@@ -1,0 +1,64 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using SOS.DAL.Database;
+using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Interfaces;
+
+namespace SOS.DAL.Repositories.Implementations;
+
+public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRequestRepository
+{
+    public SosRequestRepository(SosDbContext dbContext)
+        : base(dbContext)
+    {
+    }
+
+    public Task<SosRequest?> GetByRequestIdAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        return Entities
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                request => request.SosRequestId == sosRequestId,
+                cancellationToken);
+    }
+
+    public async Task<(SosRequest Entity, bool Created)> AddIdempotentAsync(
+        SosRequest entity,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await GetByRequestIdAsync(
+            entity.SosRequestId,
+            cancellationToken);
+        if (existing is not null)
+        {
+            return (existing, false);
+        }
+
+        await Entities.AddAsync(entity, cancellationToken);
+        try
+        {
+            await DbContext.SaveChangesAsync(cancellationToken);
+            return (entity, true);
+        }
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "sos_request_pkey"
+            })
+        {
+            DbContext.Entry(entity).State = EntityState.Detached;
+            existing = await GetByRequestIdAsync(
+                entity.SosRequestId,
+                cancellationToken);
+            if (existing is null)
+            {
+                throw;
+            }
+
+            return (existing, false);
+        }
+    }
+}

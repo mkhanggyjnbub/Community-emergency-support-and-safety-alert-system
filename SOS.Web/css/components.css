@@ -1,0 +1,44 @@
+.navbar__content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.5rem;
+  background: #7a271a;
+}
+
+.navbar__content a {
+  color: #fff;
+  text-decoration: none;
+}
+
+.navbar__brand {
+  font-weight: 700;
+}
+
+.sidebar__nav {
+  display: grid;
+  gap: 0.25rem;
+  height: 100%;
+  align-content: start;
+  padding: 1rem;
+  background: #fff;
+  border-right: 1px solid #dde2e7;
+}
+
+.sidebar__nav a {
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.4rem;
+  color: #344054;
+  text-decoration: none;
+}
+
+.sidebar__nav a[aria-current="page"] {
+  color: #7a271a;
+  background: #fef3f2;
+  font-weight: 600;
+}
+
+.loading-indicator[hidden],
+.modal[hidden] {
+  display: none;
+}

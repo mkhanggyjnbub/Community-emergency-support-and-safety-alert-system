@@ -1,0 +1,33 @@
+﻿using System;
+using System.Collections.Generic;
+
+namespace SOS.DAL.Entities;
+
+public partial class RescueRequest
+{
+    public Guid RescueRequestId { get; set; }
+
+    public Guid SosRequestId { get; set; }
+
+    public Guid SupporterUserId { get; set; }
+
+    public Guid? DispatcherStaffId { get; set; }
+
+    public string Status { get; set; } = null!;
+
+    public DateTime AssignedAt { get; set; }
+
+    public DateTime? RespondedAt { get; set; }
+
+    public DateTime? CompletedAt { get; set; }
+
+    public string? CancelReason { get; set; }
+
+    public virtual Staff? DispatcherStaff { get; set; }
+
+    public virtual SosRequest SosRequest { get; set; } = null!;
+
+    public virtual ICollection<SupportPointHistory> SupportPointHistories { get; set; } = new List<SupportPointHistory>();
+
+    public virtual AppUser SupporterUser { get; set; } = null!;
+}

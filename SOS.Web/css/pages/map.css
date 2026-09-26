@@ -1,0 +1,6 @@
+.map-placeholder {
+  min-height: 28rem;
+  display: grid;
+  place-items: center;
+  background: #eaf0f5;
+}

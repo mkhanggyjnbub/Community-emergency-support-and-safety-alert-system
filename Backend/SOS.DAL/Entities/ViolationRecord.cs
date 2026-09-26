@@ -1,0 +1,43 @@
+﻿using System;
+using System.Collections.Generic;
+
+namespace SOS.DAL.Entities;
+
+public partial class ViolationRecord
+{
+    public Guid ViolationRecordId { get; set; }
+
+    public Guid UserId { get; set; }
+
+    public Guid BehaviorId { get; set; }
+
+    public Guid PenaltyId { get; set; }
+
+    public Guid? SourceReportId { get; set; }
+
+    public Guid HandledByStaffId { get; set; }
+
+    public string Status { get; set; } = null!;
+
+    public int AppliedCredibilityDeduction { get; set; }
+
+    public int AppliedSuspensionMinutes { get; set; }
+
+    public string Reason { get; set; } = null!;
+
+    public DateTime CreatedAt { get; set; }
+
+    public DateTime? ResolvedAt { get; set; }
+
+    public virtual ViolationBehavior Behavior { get; set; } = null!;
+
+    public virtual ICollection<CredibilityHistory> CredibilityHistories { get; set; } = new List<CredibilityHistory>();
+
+    public virtual Staff HandledByStaff { get; set; } = null!;
+
+    public virtual Penalty Penalty { get; set; } = null!;
+
+    public virtual Report? SourceReport { get; set; }
+
+    public virtual AppUser User { get; set; } = null!;
+}

@@ -1,0 +1,29 @@
+.app-shell {
+  display: grid;
+  min-height: 100vh;
+  grid-template-columns: 15rem 1fr;
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "navbar navbar"
+    "sidebar content";
+}
+
+[data-component="navbar"] {
+  grid-area: navbar;
+}
+
+[data-component="sidebar"] {
+  grid-area: sidebar;
+}
+
+.page-content {
+  grid-area: content;
+  padding: 1.5rem;
+}
+
+.auth-layout {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 1.5rem;
+}

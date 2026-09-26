@@ -1,0 +1,8 @@
+abstract final class ApiConstants {
+  static const auth = '/auth';
+  static const users = '/user';
+  static const sosRequests = '/sosrequest';
+  static const rescues = '/rescue';
+  static const map = '/map';
+  static const notifications = '/notification';
+}

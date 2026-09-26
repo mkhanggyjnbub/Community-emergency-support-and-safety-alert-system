@@ -1,0 +1,3 @@
+class NotificationModel {
+  const NotificationModel();
+}

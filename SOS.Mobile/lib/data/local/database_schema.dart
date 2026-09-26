@@ -1,0 +1,553 @@
+import 'package:sqflite/sqflite.dart';
+
+import 'tables/local_tables.dart';
+
+abstract final class LocalDatabaseSchema {
+  static const version = 4;
+  static const legacySosSettingTable = 'sos_setting_cache';
+
+  static const _nowEpochMilliseconds =
+      '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
+
+  static Future<void> create(DatabaseExecutor database) async {
+    final batch = database.batch();
+
+    for (final statement in _createTableStatements) {
+      batch.execute(statement);
+    }
+    for (final statement in _createIndexStatements) {
+      batch.execute(statement);
+    }
+
+    await batch.commit(noResult: true);
+  }
+
+  static Future<void> migrate(
+    Database database,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    if (oldVersion >= version) return;
+    if (await _tableExists(database, AppUserCacheTable.name)) {
+      await _mergeLegacySosSettingIntoUser(database);
+    }
+    await _migrateToVersion4WithBackups(database);
+  }
+
+  static Future<void> _migrateToVersion4WithBackups(Database database) async {
+    for (final tableName in LocalTableNames.all.reversed) {
+      final backupName = '${tableName}_v3_backup';
+      if (await _tableExists(database, tableName) &&
+          !await _tableExists(database, backupName)) {
+        await database.execute('ALTER TABLE $tableName RENAME TO $backupName');
+      }
+    }
+
+    await create(database);
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final users = await _readBackupRows(database, AppUserCacheTable.name);
+    final sosRows = await _readBackupRows(database, LocalSosRequestTable.name);
+
+    final knownUsers = <String>{};
+    for (final row in users) {
+      final userId = row['user_id']! as String;
+      knownUsers.add(userId);
+      await database.insert(AppUserCacheTable.name, {
+        'user_id': userId,
+        'full_name': row['full_name'],
+        'email':
+            row['email'] ?? 'offline-${userId.substring(0, 8)}@local.invalid',
+        'phone_number': row['phone_number'],
+        'avatar_url': row['avatar_url'],
+        'user_type': row['user_type'] ?? 'Customer',
+        'credibility_score': row['credibility_score'] ?? 0,
+        'supporter_status': row['supporter_status'],
+        'content_template': row['content_template'] ?? '',
+        'countdown_seconds': row['countdown_seconds'] ?? 5,
+        'auto_record_evidence': row['auto_record_evidence'] ?? 0,
+        'notify_contacts': row['notify_contacts'] ?? 1,
+        'share_live_location': row['share_live_location'] ?? 1,
+        'sos_settings_updated_at': _epoch(row['sos_settings_updated_at'], now),
+        'updated_at': _epoch(
+          row['updated_at'] ?? row['server_updated_at'],
+          now,
+        ),
+        'cache_fetched_at': _epoch(row['cache_fetched_at'], now),
+      });
+    }
+
+    for (final row in sosRows) {
+      final ownerId = row['owner_user_id']! as String;
+      if (!knownUsers.contains(ownerId)) {
+        knownUsers.add(ownerId);
+        await database.insert(AppUserCacheTable.name, {
+          'user_id': ownerId,
+          'full_name': row['reporter_name_snapshot'] ?? 'Người dùng SOS',
+          'email': 'offline-${ownerId.substring(0, 8)}@local.invalid',
+          'phone_number': row['reporter_phone_snapshot'],
+          'user_type': 'Customer',
+          'content_template': '',
+          'countdown_seconds': 5,
+          'sos_settings_updated_at': now,
+          'updated_at': now,
+        });
+      }
+      await database.insert(
+        LocalSosRequestTable.name,
+        _migrateSosRow(row, now),
+      );
+    }
+
+    for (final row in await _readBackupRows(
+      database,
+      LocalLocationQueueTable.name,
+    )) {
+      await database.insert(LocalLocationQueueTable.name, row);
+    }
+    for (final row in await _readBackupRows(
+      database,
+      LocalEvidenceTable.name,
+    )) {
+      await database.insert(LocalEvidenceTable.name, row);
+    }
+    for (final row in await _readBackupRows(database, SyncQueueTable.name)) {
+      await database.insert(SyncQueueTable.name, _migrateSyncRow(row, now));
+    }
+
+    for (final statement in _createIndexStatements) {
+      await database.execute(
+        statement.replaceFirst(
+          'CREATE INDEX IF NOT EXISTS ',
+          'CREATE INDEX IF NOT EXISTS v4_',
+        ),
+      );
+    }
+  }
+
+  static Future<bool> _tableExists(Database database, String tableName) async {
+    final rows = await database.rawQuery(
+      '''SELECT name FROM sqlite_master
+         WHERE type = 'table' AND name = ?''',
+      [tableName],
+    );
+    return rows.isNotEmpty;
+  }
+
+  static Future<List<Map<String, Object?>>> _readBackupRows(
+    Database database,
+    String tableName,
+  ) async {
+    final backupName = '${tableName}_v3_backup';
+    return await _tableExists(database, backupName)
+        ? database.query(backupName)
+        : <Map<String, Object?>>[];
+  }
+
+  static Map<String, Object?> _migrateSosRow(
+    Map<String, Object?> row,
+    int now,
+  ) {
+    return {
+      'local_sos_id': row['local_sos_id'] ?? row['id'],
+      'server_sos_id': row['server_sos_id'],
+      'owner_user_id': row['owner_user_id'],
+      'shortcut_id': row['shortcut_id'],
+      'sos_message': row['sos_message'] ?? row['message_snapshot'],
+      'settings_snapshot_json': row['settings_snapshot_json'],
+      'danger_level': row['danger_level'],
+      'latitude': row['latitude'] ?? 0.0,
+      'longitude': row['longitude'] ?? 0.0,
+      'accuracy_meters': row['accuracy_meters'] ?? row['location_accuracy_m'],
+      'location_captured_at': _epoch(
+        row['location_captured_at'],
+        _epoch(row['created_at'], now),
+      ),
+      'created_at': _epoch(row['created_at'], now),
+      'lifecycle_state': switch (row['lifecycle_state'] ?? row['sos_status']) {
+        'CANCELLED' => 'CANCELLED',
+        'CLOSED' || 'COMPLETED' => 'CLOSED',
+        _ => 'OPEN',
+      },
+    };
+  }
+
+  static Map<String, Object?> _migrateSyncRow(
+    Map<String, Object?> row,
+    int now,
+  ) {
+    return {
+      'sync_id': row['sync_id'] ?? row['id'],
+      'entity_type': row['entity_type'],
+      'entity_id': row['entity_id'],
+      'operation': row['operation'],
+      'payload_json': row['payload_json'],
+      'status': switch (row['status']) {
+        'SUCCESS' || 'SUCCEEDED' => 'SUCCEEDED',
+        'RETRY_PENDING' || 'RETRY_WAIT' => 'RETRY_WAIT',
+        'SYNCING' => 'SYNCING',
+        'FAILED' || 'PAUSED_AUTH_REQUIRED' => 'FAILED',
+        'CANCELLED' => 'CANCELLED',
+        _ => 'PENDING',
+      },
+      'attempt_count': row['attempt_count'] ?? row['retry_count'] ?? 0,
+      'next_attempt_at': row['next_attempt_at'] == null
+          ? null
+          : _epoch(row['next_attempt_at'], now),
+      'created_at': _epoch(row['created_at'], now),
+      'last_attempt_at': row['last_attempt_at'] == null
+          ? null
+          : _epoch(row['last_attempt_at'], now),
+      'completed_at': row['completed_at'] == null
+          ? null
+          : _epoch(row['completed_at'], now),
+      'last_error_code':
+          row['last_error_code'] ??
+          (row['status'] == 'PAUSED_AUTH_REQUIRED' ? 'AUTH_REQUIRED' : null),
+      'last_error_message': row['last_error_message'] ?? row['last_error'],
+    };
+  }
+
+  static int _epoch(Object? value, int fallback) {
+    if (value is int) return value;
+    if (value is String) {
+      return DateTime.tryParse(value)?.toUtc().millisecondsSinceEpoch ??
+          fallback;
+    }
+    return fallback;
+  }
+
+  static Future<void> _mergeLegacySosSettingIntoUser(Database database) async {
+    final userColumns = await database.rawQuery(
+      'PRAGMA table_info(${AppUserCacheTable.name})',
+    );
+    final columnNames = userColumns
+        .map((row) => row['name'])
+        .whereType<String>()
+        .toSet();
+    final missingColumns = <String, String>{
+      AppUserCacheTable.contentTemplate:
+          'TEXT NOT NULL DEFAULT \'Tôi đang gặp nguy hiểm\' '
+          'CHECK(length(content_template) <= 2000)',
+      AppUserCacheTable.countdownSeconds:
+          'INTEGER NOT NULL DEFAULT 3 CHECK(countdown_seconds BETWEEN 0 AND 30)',
+      AppUserCacheTable.autoRecordEvidence:
+          'INTEGER NOT NULL DEFAULT 0 CHECK(auto_record_evidence IN (0, 1))',
+      AppUserCacheTable.notifyContacts:
+          'INTEGER NOT NULL DEFAULT 1 CHECK(notify_contacts IN (0, 1))',
+      AppUserCacheTable.shareLiveLocation:
+          'INTEGER NOT NULL DEFAULT 1 CHECK(share_live_location IN (0, 1))',
+      AppUserCacheTable.sosSettingsUpdatedAt: 'INTEGER',
+    };
+    for (final entry in missingColumns.entries) {
+      if (!columnNames.contains(entry.key)) {
+        await database.execute(
+          'ALTER TABLE ${AppUserCacheTable.name} '
+          'ADD COLUMN ${entry.key} ${entry.value}',
+        );
+      }
+    }
+
+    final legacyTable = await database.rawQuery(
+      '''SELECT name FROM sqlite_master
+         WHERE type = 'table' AND name = ?''',
+      [legacySosSettingTable],
+    );
+    if (legacyTable.isEmpty) return;
+
+    await database.execute('''
+      UPDATE ${AppUserCacheTable.name}
+      SET content_template = COALESCE(
+            (SELECT content_template FROM $legacySosSettingTable
+             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
+            content_template
+          ),
+          countdown_seconds = COALESCE(
+            (SELECT countdown_seconds FROM $legacySosSettingTable
+             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
+            countdown_seconds
+          ),
+          auto_record_evidence = COALESCE(
+            (SELECT auto_record_evidence FROM $legacySosSettingTable
+             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
+            auto_record_evidence
+          ),
+          notify_contacts = COALESCE(
+            (SELECT notify_contacts FROM $legacySosSettingTable
+             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
+            notify_contacts
+          ),
+          share_live_location = COALESCE(
+            (SELECT share_live_location FROM $legacySosSettingTable
+             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
+            share_live_location
+          ),
+          sos_settings_updated_at = COALESCE(
+            (SELECT server_updated_at FROM $legacySosSettingTable
+             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
+            sos_settings_updated_at
+          )
+      WHERE EXISTS (
+        SELECT 1 FROM $legacySosSettingTable
+        WHERE $legacySosSettingTable.user_id = app_user_cache.user_id
+      )
+    ''');
+    await database.execute('DROP TABLE $legacySosSettingTable');
+  }
+
+  static final List<String> _createTableStatements = [
+    '''
+      CREATE TABLE IF NOT EXISTS ${AppUserCacheTable.name} (
+        user_id TEXT NOT NULL PRIMARY KEY CHECK(length(user_id) = 36),
+        full_name TEXT NOT NULL CHECK(length(trim(full_name)) BETWEEN 1 AND 150),
+        email TEXT NOT NULL CHECK(length(email) BETWEEN 1 AND 254),
+        phone_number TEXT CHECK(phone_number IS NULL OR length(phone_number) <= 20),
+        avatar_url TEXT CHECK(avatar_url IS NULL OR length(avatar_url) <= 2048),
+        user_type TEXT NOT NULL CHECK(length(user_type) BETWEEN 1 AND 30),
+        credibility_score INTEGER NOT NULL DEFAULT 0 CHECK(credibility_score >= 0),
+        supporter_status TEXT CHECK(supporter_status IS NULL OR length(supporter_status) <= 30),
+        content_template TEXT NOT NULL DEFAULT ''
+          CHECK(length(content_template) <= 2000),
+        countdown_seconds INTEGER NOT NULL DEFAULT 5
+          CHECK(countdown_seconds >= 0),
+        auto_record_evidence INTEGER NOT NULL DEFAULT 0
+          CHECK(auto_record_evidence IN (0, 1)),
+        notify_contacts INTEGER NOT NULL DEFAULT 1
+          CHECK(notify_contacts IN (0, 1)),
+        share_live_location INTEGER NOT NULL DEFAULT 1
+          CHECK(share_live_location IN (0, 1)),
+        sos_settings_updated_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${ContactCacheTable.name} (
+        contact_id TEXT NOT NULL PRIMARY KEY CHECK(length(contact_id) = 36),
+        owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
+        linked_user_id TEXT CHECK(linked_user_id IS NULL OR length(linked_user_id) = 36),
+        contact_name TEXT NOT NULL CHECK(length(trim(contact_name)) BETWEEN 1 AND 150),
+        phone_number TEXT CHECK(phone_number IS NULL OR length(phone_number) <= 20),
+        email TEXT CHECK(email IS NULL OR length(email) <= 254),
+        notify_on_sos INTEGER NOT NULL DEFAULT 1 CHECK(notify_on_sos IN (0, 1)),
+        share_location INTEGER NOT NULL DEFAULT 1 CHECK(share_location IN (0, 1)),
+        priority_order INTEGER NOT NULL DEFAULT 1 CHECK(priority_order >= 1),
+        updated_at INTEGER NOT NULL,
+        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${SafetyCircleCacheTable.name} (
+        circle_id TEXT NOT NULL PRIMARY KEY CHECK(length(circle_id) = 36),
+        owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
+        circle_name TEXT NOT NULL CHECK(length(trim(circle_name)) BETWEEN 1 AND 150),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${SafetyCircleMemberCacheTable.name} (
+        circle_member_id TEXT NOT NULL PRIMARY KEY CHECK(length(circle_member_id) = 36),
+        circle_id TEXT NOT NULL CHECK(length(circle_id) = 36),
+        member_user_id TEXT NOT NULL CHECK(length(member_user_id) = 36),
+        evocative_name TEXT CHECK(evocative_name IS NULL OR length(evocative_name) <= 150),
+        status TEXT NOT NULL CHECK(length(status) BETWEEN 1 AND 30),
+        location_sharing_consent INTEGER NOT NULL DEFAULT 0 CHECK(location_sharing_consent IN (0, 1)),
+        invited_at INTEGER,
+        joined_at INTEGER,
+        updated_at INTEGER NOT NULL,
+        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        UNIQUE(circle_id, member_user_id),
+        FOREIGN KEY(circle_id) REFERENCES ${SafetyCircleCacheTable.name}(circle_id) ON DELETE CASCADE
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${SosShortcutCacheTable.name} (
+        shortcut_id TEXT NOT NULL PRIMARY KEY CHECK(length(shortcut_id) = 36),
+        owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
+        shortcut_name TEXT NOT NULL CHECK(length(trim(shortcut_name)) BETWEEN 1 AND 150),
+        sos_message_template TEXT
+          CHECK(sos_message_template IS NULL OR length(sos_message_template) <= 2000),
+        countdown_seconds INTEGER CHECK(countdown_seconds IS NULL OR countdown_seconds >= 0),
+        auto_record_evidence INTEGER NOT NULL CHECK(auto_record_evidence IN (0, 1)),
+        notify_contacts INTEGER NOT NULL CHECK(notify_contacts IN (0, 1)),
+        share_live_location INTEGER NOT NULL CHECK(share_live_location IN (0, 1)),
+        is_enabled INTEGER NOT NULL DEFAULT 1 CHECK(is_enabled IN (0, 1)),
+        updated_at INTEGER NOT NULL,
+        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${CheckpointCacheTable.name} (
+        checkpoint_id TEXT NOT NULL PRIMARY KEY CHECK(length(checkpoint_id) = 36),
+        name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 150),
+        description TEXT CHECK(description IS NULL OR length(description) <= 2000),
+        latitude REAL NOT NULL CHECK(latitude BETWEEN -90 AND 90),
+        longitude REAL NOT NULL CHECK(longitude BETWEEN -180 AND 180),
+        risk_level TEXT NOT NULL CHECK(length(risk_level) BETWEEN 1 AND 30),
+        status TEXT NOT NULL CHECK(length(status) BETWEEN 1 AND 30),
+        updated_at INTEGER NOT NULL,
+        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        expires_at INTEGER CHECK(expires_at IS NULL OR expires_at >= cache_fetched_at)
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${DangerZoneCacheTable.name} (
+        zone_id TEXT NOT NULL PRIMARY KEY CHECK(length(zone_id) = 36),
+        zone_name TEXT NOT NULL CHECK(length(trim(zone_name)) BETWEEN 1 AND 150),
+        description TEXT CHECK(description IS NULL OR length(description) <= 2000),
+        geometry_geojson TEXT NOT NULL CHECK(length(geometry_geojson) BETWEEN 1 AND 262144),
+        risk_level TEXT NOT NULL CHECK(length(risk_level) BETWEEN 1 AND 30),
+        status TEXT NOT NULL CHECK(length(status) BETWEEN 1 AND 30),
+        updated_at INTEGER NOT NULL,
+        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        expires_at INTEGER CHECK(expires_at IS NULL OR expires_at >= cache_fetched_at)
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${RouteCacheTable.name} (
+        route_id TEXT NOT NULL PRIMARY KEY CHECK(length(route_id) = 36),
+        route_name TEXT NOT NULL CHECK(length(trim(route_name)) BETWEEN 1 AND 150),
+        description TEXT CHECK(description IS NULL OR length(description) <= 2000),
+        route_geometry_geojson TEXT NOT NULL CHECK(length(route_geometry_geojson) BETWEEN 1 AND 262144),
+        risk_level TEXT NOT NULL CHECK(length(risk_level) BETWEEN 1 AND 30),
+        status TEXT NOT NULL CHECK(length(status) BETWEEN 1 AND 30),
+        updated_at INTEGER NOT NULL,
+        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        expires_at INTEGER CHECK(expires_at IS NULL OR expires_at >= cache_fetched_at)
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${NotificationCacheTable.name} (
+        recipient_id TEXT NOT NULL PRIMARY KEY CHECK(length(recipient_id) = 36),
+        notification_id TEXT NOT NULL CHECK(length(notification_id) = 36),
+        user_id TEXT NOT NULL CHECK(length(user_id) = 36),
+        title TEXT NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 150),
+        content TEXT NOT NULL CHECK(length(content) BETWEEN 1 AND 4000),
+        notification_type TEXT NOT NULL CHECK(length(notification_type) BETWEEN 1 AND 30),
+        is_read INTEGER NOT NULL DEFAULT 0 CHECK(is_read IN (0, 1)),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER,
+        expires_at INTEGER,
+        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        UNIQUE(notification_id, user_id),
+        FOREIGN KEY(user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${LocalSosRequestTable.name} (
+        local_sos_id TEXT NOT NULL PRIMARY KEY CHECK(length(local_sos_id) = 36),
+        server_sos_id TEXT UNIQUE
+          CHECK(server_sos_id IS NULL OR length(server_sos_id) = 36),
+        owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
+        shortcut_id TEXT CHECK(shortcut_id IS NULL OR length(shortcut_id) = 36),
+        sos_message TEXT NOT NULL
+          CHECK(length(trim(sos_message)) BETWEEN 1 AND 2000),
+        settings_snapshot_json TEXT NOT NULL
+          CHECK(length(settings_snapshot_json) BETWEEN 1 AND 65536),
+        danger_level TEXT NOT NULL CHECK(length(danger_level) BETWEEN 1 AND 30),
+        latitude REAL NOT NULL CHECK(latitude BETWEEN -90 AND 90),
+        longitude REAL NOT NULL CHECK(longitude BETWEEN -180 AND 180),
+        accuracy_meters REAL CHECK(accuracy_meters IS NULL OR accuracy_meters >= 0),
+        location_captured_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        lifecycle_state TEXT NOT NULL DEFAULT 'OPEN'
+          CHECK(lifecycle_state IN ('OPEN', 'CANCELLED', 'CLOSED')),
+        FOREIGN KEY(owner_user_id)
+          REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE RESTRICT
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${LocalLocationQueueTable.name} (
+        location_id TEXT NOT NULL PRIMARY KEY CHECK(length(location_id) = 36),
+        local_sos_id TEXT NOT NULL CHECK(length(local_sos_id) = 36),
+        sequence_no INTEGER NOT NULL CHECK(sequence_no >= 1),
+        latitude REAL NOT NULL CHECK(latitude BETWEEN -90 AND 90),
+        longitude REAL NOT NULL CHECK(longitude BETWEEN -180 AND 180),
+        accuracy_meters REAL CHECK(accuracy_meters IS NULL OR accuracy_meters >= 0),
+        captured_at INTEGER NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'PENDING' CHECK(sync_status IN ('PENDING', 'UPLOADING', 'ACKNOWLEDGED', 'FAILED')),
+        attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count >= 0),
+        last_attempt_at INTEGER,
+        server_acknowledged_at INTEGER,
+        last_error_code TEXT CHECK(last_error_code IS NULL OR length(last_error_code) <= 100),
+        UNIQUE(local_sos_id, sequence_no),
+        FOREIGN KEY(local_sos_id)
+          REFERENCES ${LocalSosRequestTable.name}(local_sos_id) ON DELETE RESTRICT
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${LocalEvidenceTable.name} (
+        local_evidence_id TEXT NOT NULL PRIMARY KEY CHECK(length(local_evidence_id) = 36),
+        server_evidence_id TEXT UNIQUE CHECK(server_evidence_id IS NULL OR length(server_evidence_id) = 36),
+        local_sos_id TEXT NOT NULL CHECK(length(local_sos_id) = 36),
+        evidence_title TEXT NOT NULL CHECK(length(trim(evidence_title)) BETWEEN 1 AND 150),
+        description TEXT CHECK(description IS NULL OR length(description) <= 2000),
+        file_path TEXT NOT NULL CHECK(length(file_path) BETWEEN 1 AND 4096),
+        evidence_type TEXT NOT NULL CHECK(evidence_type IN ('IMAGE', 'VIDEO', 'AUDIO')),
+        mime_type TEXT NOT NULL CHECK(length(mime_type) BETWEEN 1 AND 127),
+        file_size_bytes INTEGER NOT NULL CHECK(file_size_bytes >= 0),
+        sha256_hex TEXT NOT NULL CHECK(length(sha256_hex) = 64 AND sha256_hex NOT GLOB '*[^0-9A-Fa-f]*'),
+        captured_at INTEGER NOT NULL,
+        upload_status TEXT NOT NULL DEFAULT 'LOCAL' CHECK(upload_status IN ('LOCAL', 'QUEUED', 'UPLOADING', 'UPLOADED', 'FAILED')),
+        created_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        FOREIGN KEY(local_sos_id)
+          REFERENCES ${LocalSosRequestTable.name}(local_sos_id) ON DELETE RESTRICT
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS ${SyncQueueTable.name} (
+        sync_id TEXT NOT NULL PRIMARY KEY CHECK(length(sync_id) = 36),
+        entity_type TEXT NOT NULL
+          CHECK(entity_type IN ('SOS_REQUEST', 'EVIDENCE')),
+        entity_id TEXT NOT NULL CHECK(length(entity_id) = 36),
+        operation TEXT NOT NULL
+          CHECK(operation IN ('CREATE', 'UPDATE', 'UPLOAD', 'DELETE')),
+        payload_json TEXT CHECK(payload_json IS NULL OR length(payload_json) <= 65536),
+        status TEXT NOT NULL DEFAULT 'PENDING'
+          CHECK(status IN ('PENDING', 'RETRY_WAIT', 'SYNCING', 'SUCCEEDED', 'FAILED', 'CANCELLED')),
+        attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count >= 0),
+        next_attempt_at INTEGER,
+        created_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        last_attempt_at INTEGER,
+        completed_at INTEGER,
+        last_error_code TEXT
+          CHECK(last_error_code IS NULL OR length(last_error_code) <= 100),
+        last_error_message TEXT
+          CHECK(last_error_message IS NULL OR length(last_error_message) <= 500)
+      )
+    ''',
+  ];
+
+  static final List<String> _createIndexStatements = [
+    'CREATE INDEX IF NOT EXISTS ix_contact_cache_owner_priority '
+        'ON ${ContactCacheTable.name}(owner_user_id, priority_order)',
+    'CREATE INDEX IF NOT EXISTS ix_safety_circle_cache_owner '
+        'ON ${SafetyCircleCacheTable.name}(owner_user_id)',
+    'CREATE INDEX IF NOT EXISTS ix_circle_member_cache_circle_status '
+        'ON ${SafetyCircleMemberCacheTable.name}(circle_id, status)',
+    'CREATE INDEX IF NOT EXISTS ix_sos_shortcut_cache_owner_enabled '
+        'ON ${SosShortcutCacheTable.name}(owner_user_id, is_enabled)',
+    'CREATE INDEX IF NOT EXISTS ix_checkpoint_cache_expiry '
+        'ON ${CheckpointCacheTable.name}(expires_at)',
+    'CREATE INDEX IF NOT EXISTS ix_danger_zone_cache_expiry '
+        'ON ${DangerZoneCacheTable.name}(expires_at)',
+    'CREATE INDEX IF NOT EXISTS ix_route_cache_expiry '
+        'ON ${RouteCacheTable.name}(expires_at)',
+    'CREATE INDEX IF NOT EXISTS ix_notification_cache_user_created '
+        'ON ${NotificationCacheTable.name}(user_id, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS ix_local_sos_owner_created '
+        'ON ${LocalSosRequestTable.name}(owner_user_id, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS ix_location_queue_sos_status_captured '
+        'ON ${LocalLocationQueueTable.name}(local_sos_id, sync_status, captured_at)',
+    'CREATE INDEX IF NOT EXISTS ix_local_evidence_sos_status '
+        'ON ${LocalEvidenceTable.name}(local_sos_id, upload_status)',
+    'CREATE INDEX IF NOT EXISTS ix_sync_queue_status_retry_created '
+        'ON ${SyncQueueTable.name}(status, next_attempt_at, created_at)',
+    'CREATE INDEX IF NOT EXISTS ix_sync_queue_entity '
+        'ON ${SyncQueueTable.name}(entity_type, entity_id)',
+  ];
+}

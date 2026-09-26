@@ -1,0 +1,48 @@
+﻿using System;
+using System.Collections.Generic;
+using NetTopologySuite.Geometries;
+
+namespace SOS.DAL.Entities;
+
+public partial class SosRequest
+{
+    public Guid SosRequestId { get; set; }
+
+    public Guid RequesterUserId { get; set; }
+
+    public Guid? ShortcutId { get; set; }
+
+    public Guid? ExtensionDeviceId { get; set; }
+
+    public string MessageSnapshot { get; set; } = null!;
+
+    public string SettingsSnapshot { get; set; } = null!;
+
+    public Point Location { get; set; } = null!;
+
+    public DateTime LocationCapturedAt { get; set; }
+
+    public decimal? LocationAccuracyM { get; set; }
+
+    public string DangerLevel { get; set; } = null!;
+
+    public string Status { get; set; } = null!;
+
+    public DateTime TriggeredAt { get; set; }
+
+    public DateTime? ClosedAt { get; set; }
+
+    public Point? LastLocation { get; set; }
+
+    public DateTime? LastLocationCapturedAt { get; set; }
+
+    public virtual ICollection<Evidence> Evidences { get; set; } = new List<Evidence>();
+
+    public virtual SosExtensionDevice? ExtensionDevice { get; set; }
+
+    public virtual AppUser RequesterUser { get; set; } = null!;
+
+    public virtual ICollection<RescueRequest> RescueRequests { get; set; } = new List<RescueRequest>();
+
+    public virtual SosShortcut? Shortcut { get; set; }
+}

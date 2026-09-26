@@ -1,0 +1,16 @@
+@media (max-width: 48rem) {
+  .app-shell {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "navbar"
+      "sidebar"
+      "content";
+  }
+
+  .sidebar__nav {
+    grid-auto-flow: column;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid #dde2e7;
+  }
+}

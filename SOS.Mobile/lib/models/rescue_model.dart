@@ -1,0 +1,3 @@
+class RescueModel {
+  const RescueModel();
+}

@@ -1,0 +1,14 @@
+using SOS.DAL.Entities;
+
+namespace SOS.DAL.Repositories.Interfaces;
+
+public interface ISosRequestRepository : IGenericRepository<SosRequest>
+{
+    Task<SosRequest?> GetByRequestIdAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken = default);
+
+    Task<(SosRequest Entity, bool Created)> AddIdempotentAsync(
+        SosRequest entity,
+        CancellationToken cancellationToken = default);
+}

@@ -1,0 +1,8 @@
+.auth-card {
+  width: min(100%, 26rem);
+}
+
+.auth-form {
+  display: grid;
+  gap: 1rem;
+}

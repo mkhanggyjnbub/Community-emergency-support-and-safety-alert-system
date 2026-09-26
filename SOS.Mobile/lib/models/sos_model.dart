@@ -1,0 +1,100 @@
+import 'dart:convert';
+
+enum SosStatus { open, cancelled, completed }
+
+class SosModel {
+  const SosModel({
+    required this.id,
+    required this.ownerUserId,
+    required this.status,
+    required this.messageSnapshot,
+    required this.settingsSnapshot,
+    required this.latitude,
+    required this.longitude,
+    required this.locationCapturedAt,
+    required this.dangerLevel,
+    required this.createdAt,
+    this.serverSosId,
+    this.shortcutId,
+    this.locationAccuracyM,
+  });
+
+  final String id;
+  final String ownerUserId;
+  final String? serverSosId;
+  final String? shortcutId;
+  final SosStatus status;
+  final String messageSnapshot;
+  final Map<String, Object?> settingsSnapshot;
+  final double latitude;
+  final double longitude;
+  final double? locationAccuracyM;
+  final DateTime locationCapturedAt;
+  final String dangerLevel;
+  final DateTime createdAt;
+
+  Map<String, Object?> toLocalMap() => {
+    'local_sos_id': id,
+    'server_sos_id': serverSosId,
+    'owner_user_id': ownerUserId,
+    'shortcut_id': shortcutId,
+    'sos_message': messageSnapshot,
+    'settings_snapshot_json': jsonEncode(settingsSnapshot),
+    'danger_level': dangerLevel,
+    'latitude': latitude,
+    'longitude': longitude,
+    'accuracy_meters': locationAccuracyM,
+    'location_captured_at': locationCapturedAt.toUtc().millisecondsSinceEpoch,
+    'created_at': createdAt.toUtc().millisecondsSinceEpoch,
+    'lifecycle_state': switch (status) {
+      SosStatus.open => 'OPEN',
+      SosStatus.cancelled => 'CANCELLED',
+      SosStatus.completed => 'CLOSED',
+    },
+  };
+
+  Map<String, Object?> toApiJson() => {
+    'clientRequestId': id,
+    'requesterUserId': ownerUserId,
+    'messageSnapshot': messageSnapshot,
+    'settingsSnapshot': settingsSnapshot,
+    'latitude': latitude,
+    'longitude': longitude,
+    'locationAccuracyM': locationAccuracyM,
+    'locationCapturedAt': locationCapturedAt.toUtc().toIso8601String(),
+    'dangerLevel': dangerLevel,
+    'triggeredAt': createdAt.toUtc().toIso8601String(),
+  };
+
+  factory SosModel.fromLocalMap(Map<String, Object?> map) {
+    return SosModel(
+      id: map['local_sos_id']! as String,
+      serverSosId: map['server_sos_id'] as String?,
+      ownerUserId: map['owner_user_id']! as String,
+      shortcutId: map['shortcut_id'] as String?,
+      messageSnapshot: map['sos_message']! as String,
+      settingsSnapshot: Map<String, Object?>.from(
+        jsonDecode(map['settings_snapshot_json']! as String) as Map,
+      ),
+      dangerLevel: map['danger_level']! as String,
+      latitude: (map['latitude']! as num).toDouble(),
+      longitude: (map['longitude']! as num).toDouble(),
+      locationAccuracyM: (map['accuracy_meters'] as num?)?.toDouble(),
+      locationCapturedAt: _dateFromEpoch(map['location_captured_at']),
+      createdAt: _dateFromEpoch(map['created_at']),
+      status: switch (map['lifecycle_state']! as String) {
+        'OPEN' => SosStatus.open,
+        'CANCELLED' => SosStatus.cancelled,
+        'CLOSED' => SosStatus.completed,
+        final value => throw FormatException('Unknown SOS state: $value'),
+      },
+    );
+  }
+
+  static DateTime _dateFromEpoch(Object? value) {
+    if (value is! int) {
+      throw const FormatException('SOS timestamp must be an integer epoch.');
+    }
+    return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
+  }
+}

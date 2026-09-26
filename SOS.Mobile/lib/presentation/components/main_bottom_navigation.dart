@@ -1,0 +1,58 @@
+import 'package:flutter/material.dart';
+
+import '../../app/routes.dart';
+
+class MainBottomNavigation extends StatelessWidget {
+  const MainBottomNavigation({required this.selectedIndex, super.key});
+
+  final int selectedIndex;
+
+  @override
+  Widget build(BuildContext context) {
+    return NavigationBar(
+      selectedIndex: selectedIndex,
+      height: 72,
+      backgroundColor: Colors.white,
+      indicatorColor: const Color(0xFFD5F5EA),
+      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      onDestinationSelected: (index) => _navigate(context, index),
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.home_outlined),
+          selectedIcon: Icon(Icons.home_rounded),
+          label: 'Home',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.timer_outlined),
+          selectedIcon: Icon(Icons.timer_rounded),
+          label: 'Timer',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.map_outlined),
+          selectedIcon: Icon(Icons.map_rounded),
+          label: 'Map',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.person_outline_rounded),
+          selectedIcon: Icon(Icons.person_rounded),
+          label: 'Profile',
+        ),
+      ],
+    );
+  }
+
+  void _navigate(BuildContext context, int index) {
+    if (index == selectedIndex) return;
+
+    switch (index) {
+      case 0:
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      case 1:
+        Navigator.pushNamed(context, AppRoutes.sosHistory);
+      case 2:
+        Navigator.pushNamed(context, AppRoutes.map);
+      case 3:
+        Navigator.pushNamed(context, AppRoutes.profile);
+    }
+  }
+}

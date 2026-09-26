@@ -1,0 +1,24 @@
+using Microsoft.Extensions.DependencyInjection;
+using SOS.BLL.Services.Implementations;
+using SOS.BLL.Services.Interfaces;
+using SOS.DAL.Extensions;
+
+namespace SOS.BLL.Extensions;
+
+public static class ServiceCollectionExtensions
+{
+    public static IServiceCollection AddBusinessLogic(this IServiceCollection services)
+    {
+        services.AddDataAccess();
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IUserService, UserService>();
+        services.AddScoped<ISosRequestService, SosRequestService>();
+        services.AddScoped<IRescueService, RescueService>();
+        services.AddScoped<IMapService, MapService>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<ICredibilityService, CredibilityService>();
+        services.AddScoped<IReportService, ReportService>();
+
+        return services;
+    }
+}

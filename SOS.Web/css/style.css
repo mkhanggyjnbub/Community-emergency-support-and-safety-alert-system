@@ -1,0 +1,32 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #17202a;
+  background: #f5f7fa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+a {
+  color: #b42318;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.page-card {
+  padding: 1.5rem;
+  border: 1px solid #dde2e7;
+  border-radius: 0.75rem;
+  background: #fff;
+}
