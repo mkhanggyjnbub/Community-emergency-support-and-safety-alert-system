@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Safety Circle | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout.css">
+  <link rel="stylesheet" href="../../css/components.css">
+  <link rel="stylesheet" href="../../css/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/safety-circle.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header data-component="navbar"></header>
+    <aside data-component="sidebar"></aside>
+    <main class="page-content">
+      <section class="page-card safety-circle" data-feature="safety-circle" aria-labelledby="safety-circle-title">
+        <div class="safety-circle__heading">
+          <div>
+            <h1 id="safety-circle-title">Safety Circle</h1>
+            <p>Trusted people in your circle, with the names you use for them.</p>
+          </div>
+          <span class="safety-circle__count" data-member-count hidden></span>
+        </div>
+        <p class="safety-circle__feedback" data-feedback role="status" hidden></p>
+        <div class="loading-indicator safety-circle__state" data-loading role="status">Loading your Safety Circle…</div>
+        <div class="safety-circle__state" data-error role="alert" hidden>
+          <p data-error-message>Could not load your Safety Circle.</p>
+          <button class="safety-circle__button" type="button" data-retry>Retry</button>
+          <a href="../auth/login.html" data-sign-in hidden>Go to sign in</a>
+        </div>
+        <div class="safety-circle__state safety-circle__empty" data-empty hidden>
+          <span class="safety-circle__empty-icon" aria-hidden="true">♡</span>
+          <h2>No one is in your Safety Circle yet</h2>
+          <p>People you trust will appear here when they join your circle.</p>
+        </div>
+        <div class="safety-circle__grid" data-members aria-live="polite"></div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="../../js/app.js"></script>
+</body>
+</html>

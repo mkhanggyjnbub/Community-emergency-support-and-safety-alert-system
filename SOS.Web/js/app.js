@@ -9,6 +9,7 @@ const routes = Object.freeze({
   notifications: "/pages/notification/notification.html",
   users: "/pages/user/user-management.html",
   profile: "/pages/profile/profile.html",
+  safetyCircle: "/pages/safety-circle/safety-circle.html",
 });
 
 async function bootstrap() {
@@ -20,6 +21,11 @@ async function bootstrap() {
     tasks.push(mountSidebar(element));
   });
   await Promise.all(tasks);
+  const safetyCirclePage = document.querySelector('[data-feature="safety-circle"]');
+  if (safetyCirclePage) {
+    const { mountSafetyCircle } = await import("./pages/safetyCirclePage.js");
+    mountSafetyCircle(safetyCirclePage);
+  }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }
 
