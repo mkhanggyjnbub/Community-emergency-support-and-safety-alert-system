@@ -17,6 +17,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
+        services.AddScoped<IStaffRepository, StaffRepository>();
+        services.AddScoped<IAuthTokenRepository, AuthTokenRepository>();
 
         return services;
     }

@@ -66,4 +66,36 @@ public sealed class AuthController : ControllerBase
             return BadRequest(new { success = false, message = ex.Message });
         }
     }
+
+    [HttpPost("logout")]
+    [Authorize]
+    public async Task<IActionResult> Logout([FromBody] LogoutRequestDto request)
+    {
+        if (!ModelState.IsValid)
+        {
+            return BadRequest(ModelState);
+        }
+
+        try
+        {
+            // You can optionally verify that the token provided matches the currently authenticated user's token,
+            // but for simplicity, we just revoke the token passed in the request.
+            var response = await _authService.LogoutAsync(request);
+            
+            if (response.Success)
+            {
+                return Ok(new { success = true, message = response.Message });
+            }
+            
+            return BadRequest(new { success = false, message = response.Message });
+        }
+        catch (Exception ex)
+        {
+            if (ex.Message == "Invalid token")
+            {
+                return Unauthorized(new { success = false, message = ex.Message });
+            }
+            return BadRequest(new { success = false, message = ex.Message });
+        }
+    }
 }
