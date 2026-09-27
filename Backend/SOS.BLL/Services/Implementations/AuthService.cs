@@ -89,6 +89,51 @@ public sealed class AuthService : IAuthService
         throw new Exception("Invalid LoginType");
     }
 
+    public async Task<bool> ChangePasswordAsync(Guid userId, string loginType, ChangePasswordRequestDto request, CancellationToken cancellationToken = default)
+    {
+        if (request.OldPassword == request.NewPassword)
+        {
+            throw new Exception("Mật khẩu mới không được trùng mật khẩu cũ");
+        }
+
+        if (loginType.ToUpper() == "USER")
+        {
+            var user = await _userRepository.FirstOrDefaultAsync(u => u.AppUserId == userId, cancellationToken);
+            if (user == null) throw new Exception("Tài khoản không tồn tại");
+
+            if (!VerifyPassword(request.OldPassword, user.PasswordHash))
+            {
+                throw new Exception("Mật khẩu hiện tại không chính xác");
+            }
+
+            user.PasswordHash = HashPassword(request.NewPassword);
+            _userRepository.Update(user);
+            await _userRepository.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        else if (loginType.ToUpper() == "STAFF")
+        {
+            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffId == userId, cancellationToken);
+            if (staff == null) throw new Exception("Tài khoản không tồn tại");
+
+            if (!VerifyPassword(request.OldPassword, staff.PasswordHash))
+            {
+                throw new Exception("Mật khẩu hiện tại không chính xác");
+            }
+
+            staff.PasswordHash = HashPassword(request.NewPassword);
+            if (staff.MustChangePassword)
+            {
+                staff.MustChangePassword = false;
+            }
+            _staffRepository.Update(staff);
+            await _staffRepository.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
+        throw new Exception("Invalid LoginType");
+    }
+
     private bool VerifyPassword(string password, string? passwordHash)
     {
         if (string.IsNullOrEmpty(passwordHash)) return false;
@@ -99,6 +144,18 @@ public sealed class AuthService : IAuthService
         catch
         {
             return password == passwordHash;
+        }
+    }
+
+    private string HashPassword(string password)
+    {
+        try
+        {
+            return BCrypt.Net.BCrypt.HashPassword(password);
+        }
+        catch
+        {
+            return password; // Fallback for dev without BCrypt
         }
     }
 
