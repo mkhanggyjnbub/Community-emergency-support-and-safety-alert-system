@@ -26,6 +26,11 @@ async function bootstrap() {
     const { mountSafetyCircle } = await import("./pages/safetyCirclePage.js");
     mountSafetyCircle(safetyCirclePage);
   }
+  const safetyCircleJoinPage = document.querySelector('[data-feature="safety-circle-join"]');
+  if (safetyCircleJoinPage) {
+    const { mountSafetyCircleJoin } = await import("./pages/safetyCircleJoinPage.js");
+    mountSafetyCircleJoin(safetyCircleJoinPage);
+  }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }
 

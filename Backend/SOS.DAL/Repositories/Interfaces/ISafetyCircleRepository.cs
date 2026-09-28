@@ -4,11 +4,29 @@ namespace SOS.DAL.Repositories.Interfaces;
 
 public interface ISafetyCircleRepository : IGenericRepository<SafetyCircleMember>
 {
+    Task<SafetyCircle?> GetOverviewByOwnerAsync(
+        Guid ownerUserId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<SafetyCircleMember>> GetMembersByOwnerAsync(
         Guid ownerUserId,
         CancellationToken cancellationToken = default);
 
     Task<SafetyCircleMember?> GetMemberAsync(
+        Guid ownerUserId,
+        Guid memberId,
+        CancellationToken cancellationToken = default);
+
+    Task<SafetyCircle?> GetCircleByConnectionCodeAsync(
+        string connectionCode,
+        CancellationToken cancellationToken = default);
+
+    Task<SafetyCircleMember?> GetMemberByCircleAndUserAsync(
+        Guid circleId,
+        Guid memberUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<SafetyCircleMember?> GetPendingRequestAsync(
         Guid ownerUserId,
         Guid memberId,
         CancellationToken cancellationToken = default);

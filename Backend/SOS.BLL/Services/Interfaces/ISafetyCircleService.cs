@@ -4,6 +4,10 @@ namespace SOS.BLL.Services.Interfaces;
 
 public interface ISafetyCircleService
 {
+    Task<SafetyCircleOverviewResponse?> GetOverviewAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<SafetyCircleMemberResponse>> GetMembersAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
@@ -17,5 +21,20 @@ public interface ISafetyCircleService
     Task DeleteMemberAsync(
         Guid userId,
         Guid memberId,
+        CancellationToken cancellationToken = default);
+
+    Task<SafetyCircleJoinRequestResponse> RequestToJoinAsync(
+        Guid userId,
+        string? code,
+        CancellationToken cancellationToken = default);
+
+    Task<SafetyCircleJoinPreviewResponse> GetJoinPreviewAsync(
+        string? code,
+        CancellationToken cancellationToken = default);
+
+    Task ReviewJoinRequestAsync(
+        Guid ownerUserId,
+        Guid memberId,
+        bool approve,
         CancellationToken cancellationToken = default);
 }
