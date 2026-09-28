@@ -13,6 +13,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
+        services.AddScoped<ISafetyCircleService, SafetyCircleService>();
         services.AddScoped<IRescueService, RescueService>();
         services.AddScoped<IMapService, MapService>();
         services.AddScoped<INotificationService, NotificationService>();
