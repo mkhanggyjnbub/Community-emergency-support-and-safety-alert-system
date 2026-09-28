@@ -2,6 +2,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Contracts.Evidence;
 
@@ -15,7 +16,8 @@ public sealed class EvidenceServiceTests
     {
         var service = new EvidenceService(
             new EvidenceRepositoryStub(),
-            new EvidenceFileStorageStub());
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
         var request = new SetEvidencePinRequest(Guid.NewGuid(), "12345", "12345");
 
         var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
@@ -28,7 +30,10 @@ public sealed class EvidenceServiceTests
     public async Task SetPinAsync_StoresBcryptHashInsteadOfPlainPin()
     {
         var repository = new EvidenceRepositoryStub { UserExists = true };
-        var service = new EvidenceService(repository, new EvidenceFileStorageStub());
+        var service = new EvidenceService(
+            repository,
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
         var request = new SetEvidencePinRequest(Guid.NewGuid(), "123456", "123456");
 
         var response = await service.SetPinAsync(request);
@@ -47,7 +52,10 @@ public sealed class EvidenceServiceTests
         var userId = Guid.NewGuid();
         var clientRequestId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true };
-        var service = new EvidenceService(repository, new EvidenceFileStorageStub());
+        var service = new EvidenceService(
+            repository,
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
         await service.SetPinAsync(
             new SetEvidencePinRequest(userId, "123456", "123456"));
         var request = new CreateEvidenceRequest(
@@ -104,7 +112,10 @@ public sealed class EvidenceServiceTests
         {
             ActiveEvidence = [evidence]
         };
-        var service = new EvidenceService(repository, new EvidenceFileStorageStub());
+        var service = new EvidenceService(
+            repository,
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
 
         var result = await service.GetAllAsync(userId);
 

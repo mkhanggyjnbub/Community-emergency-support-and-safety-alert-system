@@ -19,13 +19,16 @@ public sealed class EvidenceService : IEvidenceService
         RegexOptions.CultureInvariant);
     private readonly IEvidenceRepository _repository;
     private readonly IEvidenceFileStorage _fileStorage;
+    private readonly IPasswordHasher _passwordHasher;
 
     public EvidenceService(
         IEvidenceRepository repository,
-        IEvidenceFileStorage fileStorage)
+        IEvidenceFileStorage fileStorage,
+        IPasswordHasher passwordHasher)
     {
         _repository = repository;
         _fileStorage = fileStorage;
+        _passwordHasher = passwordHasher;
     }
 
     public async Task<EvidenceAccessStatusResponse> GetAccessStatusAsync(Guid userId, CancellationToken cancellationToken = default)
@@ -51,7 +54,7 @@ public sealed class EvidenceService : IEvidenceService
         {
             UserId = request.UserId,
         };
-        password.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Pin, workFactor: 12);
+        password.PasswordHash = _passwordHasher.Hash(request.Pin);
         password.IsEnabled = true;
         password.FailedAttemptCount = 0;
         password.LockedUntil = null;
@@ -244,7 +247,7 @@ public sealed class EvidenceService : IEvidenceService
         var valid = pin is not null
             && PinPattern.IsMatch(pin)
             && IsBcryptHash(password.PasswordHash)
-            && BCrypt.Net.BCrypt.Verify(pin, password.PasswordHash);
+            && _passwordHasher.Verify(pin, password.PasswordHash);
         if (valid)
         {
             password.FailedAttemptCount = 0;

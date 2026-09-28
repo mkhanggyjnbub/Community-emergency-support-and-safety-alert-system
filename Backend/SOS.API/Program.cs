@@ -1,6 +1,20 @@
 using SOS.API.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+const string developmentWebCorsPolicy = "DevelopmentWeb";
+
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddCors(options => options.AddPolicy(
+        developmentWebCorsPolicy,
+        policy => policy
+            .SetIsOriginAllowed(origin =>
+                Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
+                uri.IsLoopback &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            .AllowAnyHeader()
+            .AllowAnyMethod()));
+}
 
 builder.Services.AddPresentation(builder.Configuration);
 
@@ -16,6 +30,11 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseCors(developmentWebCorsPolicy);
+}
 
 app.UseAuthentication();
 app.UseAuthorization();

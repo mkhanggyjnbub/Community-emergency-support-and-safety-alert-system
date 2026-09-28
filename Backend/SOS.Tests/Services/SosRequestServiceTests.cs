@@ -110,6 +110,11 @@ public sealed class SosRequestServiceTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TEntity>>([]);
 
+        public Task<TEntity?> FirstOrDefaultAsync(
+            Expression<Func<TEntity, bool>> predicate,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<TEntity?>(null);
+
         public Task<bool> ExistsAsync(
             Expression<Func<TEntity, bool>> predicate,
             CancellationToken cancellationToken = default) =>

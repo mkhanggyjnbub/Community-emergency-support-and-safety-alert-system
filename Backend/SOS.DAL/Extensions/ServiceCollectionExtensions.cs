@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.ExternalServices.Cloudinary;
 using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.ExternalServices.QrCode;
+using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Implementations;
 using SOS.DAL.Repositories.Interfaces;
 
@@ -29,11 +31,16 @@ public static class ServiceCollectionExtensions
             .ValidateOnStart();
         services.AddSingleton<IEvidenceFileStorage, CloudinaryEvidenceStorage>();
         services.AddHttpClient("CloudinaryEvidence");
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
+        services.AddSingleton<IAccessTokenProvider, JwtAccessTokenProvider>();
+        services.AddSingleton<IQrCodeGenerator, QrCodeSvgGenerator>();
 
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ISosRequestRepository, SosRequestRepository>();
+        services.AddScoped<ISafetyCircleRepository, SafetyCircleRepository>();
         services.AddScoped<IRescueRepository, RescueRepository>();
         services.AddScoped<IMapRepository, MapRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
@@ -41,6 +48,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();
         services.AddScoped<IDatabaseHealthRepository, DatabaseHealthRepository>();
+        services.AddScoped<IStaffRepository, StaffRepository>();
+        services.AddScoped<IAuthTokenRepository, AuthTokenRepository>();
 
         return services;
     }

@@ -29,4 +29,18 @@ public sealed class LayerDependencyTests
 
         Assert.HasCount(0, references);
     }
+
+    [TestMethod]
+    public void BusinessLogic_DoesNotReferenceInfrastructureImplementations()
+    {
+        var references = typeof(IEvidenceService).Assembly
+            .GetReferencedAssemblies()
+            .Select(assembly => assembly.Name ?? string.Empty)
+            .ToArray();
+
+        CollectionAssert.DoesNotContain(references, "BCrypt.Net-Next");
+        CollectionAssert.DoesNotContain(references, "BCrypt.Net");
+        CollectionAssert.DoesNotContain(references, "QRCoder");
+        CollectionAssert.DoesNotContain(references, "System.IdentityModel.Tokens.Jwt");
+    }
 }
