@@ -37,4 +37,8 @@ public interface ISafetyCircleService
         Guid memberId,
         bool approve,
         CancellationToken cancellationToken = default);
+
+    Task<SafetyCircleQrResponse> GetInviteQrAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
 }

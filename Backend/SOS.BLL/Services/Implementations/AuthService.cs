@@ -1,15 +1,12 @@
-using System;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using Microsoft.Extensions.Configuration;
-using Microsoft.IdentityModel.Tokens;
-using SOS.BLL.DTOs.Auth;
-using SOS.DAL.Entities;
-using SOS.DAL.Repositories.Interfaces;
 using SOS.BLL.Services.Interfaces;
+using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.Repositories.Interfaces;
+using SOS.Shared.Constants;
+using SOS.Shared.Contracts.Auth;
+using SOS.Shared.Exceptions;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -18,234 +15,220 @@ public sealed class AuthService : IAuthService
     private readonly IUserRepository _userRepository;
     private readonly IStaffRepository _staffRepository;
     private readonly IAuthTokenRepository _authTokenRepository;
-    private readonly IConfiguration _configuration;
+    private readonly IPasswordHasher _passwordHasher;
+    private readonly IAccessTokenProvider _accessTokenProvider;
+    private readonly TimeProvider _timeProvider;
 
     public AuthService(
         IUserRepository userRepository,
         IStaffRepository staffRepository,
         IAuthTokenRepository authTokenRepository,
-        IConfiguration configuration)
+        IPasswordHasher passwordHasher,
+        IAccessTokenProvider accessTokenProvider,
+        TimeProvider timeProvider)
     {
         _userRepository = userRepository;
         _staffRepository = staffRepository;
         _authTokenRepository = authTokenRepository;
-        _configuration = configuration;
+        _passwordHasher = passwordHasher;
+        _accessTokenProvider = accessTokenProvider;
+        _timeProvider = timeProvider;
     }
 
-    public async Task<LoginResponseDto> LoginAsync(LoginRequestDto request, CancellationToken cancellationToken = default)
+    public async Task<LoginResponse> LoginAsync(
+        LoginRequest request,
+        CancellationToken cancellationToken = default)
     {
-        if (request.LoginType.ToUpper() == "USER")
+        var loginType = NormalizeLoginType(request.LoginType);
+
+        if (loginType == AuthConstants.UserLoginType)
         {
-            var user = await _userRepository.FirstOrDefaultAsync(u => u.Email == request.Username, cancellationToken);
-            if (user == null)
-            {
-                throw new Exception("Tài khoản không tồn tại"); 
-            }
+            var user = await _userRepository.FirstOrDefaultAsync(
+                candidate => candidate.Email == request.Username,
+                cancellationToken);
+            if (user is null || !_passwordHasher.Verify(request.Password, user.PasswordHash))
+                throw new AuthenticationFailedException();
+            EnsureAccountEnabled(user.Status);
 
-            if (!VerifyPassword(request.Password, user.PasswordHash))
-            {
-                throw new Exception("Sai mật khẩu");
-            }
-
-            if (user.Status == "Banned") 
-            {
-                throw new Exception("Tài khoản của bạn đã bị vô hiệu hóa");
-            }
-
-            var token = GenerateJwtToken(user.AppUserId, "User", request.LoginType, user.Email, out int expireDays);
-            
-            var authToken = new AuthToken
-            {
-                TokenId = Guid.NewGuid(),
-                AppUserId = user.AppUserId,
-                Purpose = "ACCESS_TOKEN",
-                TokenHash = HashToken(token),
-                ExpiresAt = DateTime.UtcNow.AddDays(expireDays),
-                CreatedAt = DateTime.UtcNow
-            };
-            await _authTokenRepository.AddAsync(authToken, cancellationToken);
-            await _authTokenRepository.SaveChangesAsync(cancellationToken);
-
-            return new LoginResponseDto
-            {
-                Token = token,
-                UserId = user.AppUserId,
-                FullName = user.FullName,
-                LoginType = request.LoginType
-            };
-        }
-        else if (request.LoginType.ToUpper() == "STAFF")
-        {
-            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.Email == request.Username, cancellationToken);
-            if (staff == null)
-            {
-                throw new Exception("Tài khoản không tồn tại");
-            }
-
-            if (!VerifyPassword(request.Password, staff.PasswordHash))
-            {
-                throw new Exception("Sai mật khẩu");
-            }
-
-            if (staff.Status == "Banned")
-            {
-                throw new Exception("Tài khoản của bạn đã bị vô hiệu hóa");
-            }
-
-            var token = GenerateJwtToken(staff.StaffId, staff.Position, request.LoginType, staff.Email, out int expireDays);
-            
-            var authToken = new AuthToken
-            {
-                TokenId = Guid.NewGuid(),
-                StaffId = staff.StaffId,
-                Purpose = "ACCESS_TOKEN",
-                TokenHash = HashToken(token),
-                ExpiresAt = DateTime.UtcNow.AddDays(expireDays),
-                CreatedAt = DateTime.UtcNow
-            };
-            await _authTokenRepository.AddAsync(authToken, cancellationToken);
-            await _authTokenRepository.SaveChangesAsync(cancellationToken);
-
-            return new LoginResponseDto
-            {
-                Token = token,
-                UserId = staff.StaffId,
-                FullName = staff.FullName,
-                LoginType = request.LoginType
-            };
+            return await IssueTokenAsync(
+                user.AppUserId,
+                user.UserType,
+                loginType,
+                user.Email,
+                user.FullName,
+                cancellationToken);
         }
 
-        throw new Exception("Invalid LoginType");
+        var staff = await _staffRepository.FirstOrDefaultAsync(
+            candidate => candidate.Email == request.Username,
+            cancellationToken);
+        if (staff is null || !_passwordHasher.Verify(request.Password, staff.PasswordHash))
+            throw new AuthenticationFailedException();
+        EnsureAccountEnabled(staff.Status);
+
+        return await IssueTokenAsync(
+            staff.StaffId,
+            staff.Position,
+            loginType,
+            staff.Email,
+            staff.FullName,
+            cancellationToken);
     }
 
-    public async Task<bool> ChangePasswordAsync(Guid userId, string loginType, ChangePasswordRequestDto request, CancellationToken cancellationToken = default)
+    public async Task ChangePasswordAsync(
+        Guid userId,
+        string loginType,
+        ChangePasswordRequest request,
+        CancellationToken cancellationToken = default)
     {
-        if (request.OldPassword == request.NewPassword)
+        if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
+        if (string.Equals(request.OldPassword, request.NewPassword, StringComparison.Ordinal))
+            throw new ArgumentException("The new password must be different from the current password.", nameof(request));
+
+        var normalizedLoginType = NormalizeLoginType(loginType);
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        if (normalizedLoginType == AuthConstants.UserLoginType)
         {
-            throw new Exception("Mật khẩu mới không được trùng mật khẩu cũ");
-        }
+            var user = await _userRepository.FirstOrDefaultAsync(
+                candidate => candidate.AppUserId == userId,
+                cancellationToken) ?? throw new KeyNotFoundException();
+            if (!_passwordHasher.Verify(request.OldPassword, user.PasswordHash))
+                throw new AuthenticationFailedException();
 
-        if (loginType.ToUpper() == "USER")
-        {
-            var user = await _userRepository.FirstOrDefaultAsync(u => u.AppUserId == userId, cancellationToken);
-            if (user == null) throw new Exception("Tài khoản không tồn tại");
-
-            if (!VerifyPassword(request.OldPassword, user.PasswordHash))
-            {
-                throw new Exception("Mật khẩu hiện tại không chính xác");
-            }
-
-            user.PasswordHash = HashPassword(request.NewPassword);
+            user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+            user.UpdatedAt = now;
             _userRepository.Update(user);
             await _userRepository.SaveChangesAsync(cancellationToken);
-            return true;
-        }
-        else if (loginType.ToUpper() == "STAFF")
-        {
-            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffId == userId, cancellationToken);
-            if (staff == null) throw new Exception("Tài khoản không tồn tại");
-
-            if (!VerifyPassword(request.OldPassword, staff.PasswordHash))
-            {
-                throw new Exception("Mật khẩu hiện tại không chính xác");
-            }
-
-            staff.PasswordHash = HashPassword(request.NewPassword);
-            if (staff.MustChangePassword)
-            {
-                staff.MustChangePassword = false;
-            }
-            _staffRepository.Update(staff);
-            await _staffRepository.SaveChangesAsync(cancellationToken);
-            return true;
+            return;
         }
 
-        throw new Exception("Invalid LoginType");
+        var staff = await _staffRepository.FirstOrDefaultAsync(
+            candidate => candidate.StaffId == userId,
+            cancellationToken) ?? throw new KeyNotFoundException();
+        if (!_passwordHasher.Verify(request.OldPassword, staff.PasswordHash))
+            throw new AuthenticationFailedException();
+
+        staff.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+        staff.MustChangePassword = false;
+        staff.UpdatedAt = now;
+        _staffRepository.Update(staff);
+        await _staffRepository.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<LogoutResponseDto> LogoutAsync(LogoutRequestDto request, CancellationToken cancellationToken = default)
+    public async Task<LogoutResponse> LogoutAsync(
+        Guid userId,
+        string loginType,
+        LogoutRequest request,
+        CancellationToken cancellationToken = default)
     {
-        var tokenHash = HashToken(request.Token);
-        var authToken = await _authTokenRepository.FirstOrDefaultAsync(t => t.TokenHash == tokenHash, cancellationToken);
-        
-        if (authToken == null)
-        {
-            throw new Exception("Invalid token");
-        }
-        
-        if (authToken.UsedAt != null || authToken.ExpiresAt < DateTime.UtcNow)
-        {
-            return new LogoutResponseDto { Success = true, Message = "Token is already invalid or expired" };
-        }
-        
-        authToken.UsedAt = DateTime.UtcNow;
-        _authTokenRepository.Update(authToken);
-        await _authTokenRepository.SaveChangesAsync(cancellationToken);
-        
-        return new LogoutResponseDto { Success = true, Message = "Logout successful" };
-    }
+        if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
+        var normalizedLoginType = NormalizeLoginType(loginType);
+        var authToken = await _authTokenRepository.FirstOrDefaultAsync(
+            token => token.TokenHash == HashToken(request.Token),
+            cancellationToken);
 
-    private bool VerifyPassword(string password, string? passwordHash)
-    {
-        if (string.IsNullOrEmpty(passwordHash)) return false;
-        try
+        var belongsToCaller = normalizedLoginType == AuthConstants.UserLoginType
+            ? authToken?.AppUserId == userId
+            : authToken?.StaffId == userId;
+        if (authToken is null || !belongsToCaller)
+            throw new InvalidAuthTokenException();
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        if (authToken.UsedAt is null && authToken.ExpiresAt >= now)
         {
-            return BCrypt.Net.BCrypt.Verify(password, passwordHash);
+            authToken.UsedAt = now;
+            _authTokenRepository.Update(authToken);
+            await _authTokenRepository.SaveChangesAsync(cancellationToken);
         }
-        catch
+
+        return new LogoutResponse
         {
-            return password == passwordHash;
-        }
-    }
-
-    private string HashPassword(string password)
-    {
-        try
-        {
-            return BCrypt.Net.BCrypt.HashPassword(password);
-        }
-        catch
-        {
-            return password; // Fallback for dev without BCrypt
-        }
-    }
-
-    private string HashToken(string token)
-    {
-        using var sha256 = System.Security.Cryptography.SHA256.Create();
-        var bytes = Encoding.UTF8.GetBytes(token);
-        var hash = sha256.ComputeHash(bytes);
-        return Convert.ToBase64String(hash);
-    }
-
-    private string GenerateJwtToken(Guid userId, string role, string loginType, string email, out int expireDays)
-    {
-        var jwtSettings = _configuration.GetSection("Jwt");
-        var secretKey = jwtSettings["Key"] ?? "super-secret-key-for-development-only-please-change-in-production-1234567890!";
-        var issuer = jwtSettings["Issuer"] ?? "SOSAPI";
-        var audience = jwtSettings["Audience"] ?? "SOSClients";
-        expireDays = Convert.ToInt32(jwtSettings["ExpireDays"] ?? "7");
-
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey));
-        var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-
-        var claims = new[]
-        {
-            new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
-            new Claim(JwtRegisteredClaimNames.Email, email),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-            new Claim(ClaimTypes.Role, role),
-            new Claim("LoginType", loginType)
+            Success = true,
+            Message = "Logout successful."
         };
-
-        var token = new JwtSecurityToken(
-            issuer: issuer,
-            audience: audience,
-            claims: claims,
-            expires: DateTime.UtcNow.AddDays(expireDays),
-            signingCredentials: creds
-        );
-
-        return new JwtSecurityTokenHandler().WriteToken(token);
     }
+
+    public async Task<bool> IsAccessTokenActiveAsync(
+        Guid userId,
+        string loginType,
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty || string.IsNullOrWhiteSpace(token)) return false;
+
+        string normalizedLoginType;
+        try
+        {
+            normalizedLoginType = NormalizeLoginType(loginType);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+
+        var authToken = await _authTokenRepository.FirstOrDefaultAsync(
+            candidate => candidate.TokenHash == HashToken(token),
+            cancellationToken);
+        if (authToken is null
+            || authToken.UsedAt is not null
+            || authToken.ExpiresAt < _timeProvider.GetUtcNow().UtcDateTime)
+        {
+            return false;
+        }
+
+        return normalizedLoginType == AuthConstants.UserLoginType
+            ? authToken.AppUserId == userId
+            : authToken.StaffId == userId;
+    }
+
+    private async Task<LoginResponse> IssueTokenAsync(
+        Guid subjectId,
+        string role,
+        string loginType,
+        string email,
+        string fullName,
+        CancellationToken cancellationToken)
+    {
+        var issuedToken = _accessTokenProvider.Create(subjectId, role, loginType, email);
+        var authToken = new AuthToken
+        {
+            TokenId = Guid.NewGuid(),
+            AppUserId = loginType == AuthConstants.UserLoginType ? subjectId : null,
+            StaffId = loginType == AuthConstants.StaffLoginType ? subjectId : null,
+            Purpose = AuthConstants.AccessTokenPurpose,
+            TokenHash = HashToken(issuedToken.Value),
+            ExpiresAt = issuedToken.ExpiresAt,
+            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
+        };
+        await _authTokenRepository.AddAsync(authToken, cancellationToken);
+        await _authTokenRepository.SaveChangesAsync(cancellationToken);
+
+        return new LoginResponse
+        {
+            Token = issuedToken.Value,
+            UserId = subjectId,
+            FullName = fullName,
+            LoginType = loginType,
+            ExpiresAt = issuedToken.ExpiresAt
+        };
+    }
+
+    private static string NormalizeLoginType(string loginType)
+    {
+        if (string.Equals(loginType, AuthConstants.UserLoginType, StringComparison.OrdinalIgnoreCase))
+            return AuthConstants.UserLoginType;
+        if (string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase))
+            return AuthConstants.StaffLoginType;
+        throw new ArgumentException("Unsupported login type.", nameof(loginType));
+    }
+
+    private static void EnsureAccountEnabled(string status)
+    {
+        if (string.Equals(status, "Banned", StringComparison.OrdinalIgnoreCase))
+            throw new AccountDisabledException();
+    }
+
+    private static string HashToken(string token) =>
+        Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }

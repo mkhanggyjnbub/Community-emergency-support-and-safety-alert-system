@@ -4,7 +4,6 @@ import '../presentation/screens/auth/forgot_password_screen.dart';
 import '../presentation/screens/auth/login_screen.dart';
 import '../presentation/screens/auth/register_screen.dart';
 import '../presentation/screens/contact/contact_screen.dart';
-import '../presentation/screens/home/home_screen.dart';
 import '../presentation/screens/map/map_screen.dart';
 import '../presentation/screens/notification/notification_screen.dart';
 import '../presentation/screens/profile/profile_screen.dart';
@@ -32,7 +31,6 @@ abstract final class AppRoutes {
   static const profile = '/profile';
 
   static final Map<String, WidgetBuilder> routes = {
-    home: (_) => const HomeScreen(),
     login: (_) => const LoginScreen(),
     register: (_) => const RegisterScreen(),
     forgotPassword: (_) => const ForgotPasswordScreen(),

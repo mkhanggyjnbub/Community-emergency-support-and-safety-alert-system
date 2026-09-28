@@ -147,16 +147,36 @@ abstract final class LocalEvidenceTable {
   static const name = 'local_evidence';
   static const localEvidenceId = 'local_evidence_id';
   static const serverEvidenceId = 'server_evidence_id';
+  static const evidenceGroupId = 'evidence_group_id';
+  static const ownerUserId = 'owner_user_id';
   static const localSosId = 'local_sos_id';
+  static const sosRequestId = 'sos_request_id';
+  static const operation = 'operation';
   static const evidenceTitle = 'evidence_title';
   static const description = 'description';
-  static const filePath = 'file_path';
-  static const evidenceType = 'evidence_type';
-  static const mimeType = 'mime_type';
+  static const localFilePath = 'local_file_path';
+  static const fileUrl = 'file_url';
+  static const mediaType = 'media_type';
   static const fileSizeBytes = 'file_size_bytes';
-  static const sha256Hex = 'sha256_hex';
   static const capturedAt = 'captured_at';
-  static const uploadStatus = 'upload_status';
+  static const versionNumber = 'version_number';
+  static const versionStatus = 'version_status';
+  static const sourceType = 'source_type';
+  static const syncStatus = 'sync_status';
+  static const lastError = 'last_error';
+  static const createdAt = 'created_at';
+}
+
+abstract final class LocalEvidenceAttachmentTable {
+  static const name = 'local_evidence_attachment';
+  static const localAttachmentId = 'local_attachment_id';
+  static const localEvidenceId = 'local_evidence_id';
+  static const mediaType = 'media_type';
+  static const localFilePath = 'local_file_path';
+  static const fileUrl = 'file_url';
+  static const fileSizeBytes = 'file_size_bytes';
+  static const capturedAt = 'captured_at';
+  static const sortOrder = 'sort_order';
   static const createdAt = 'created_at';
 }
 
@@ -210,6 +230,7 @@ abstract final class LocalTableNames {
     LocalSosRequestTable.name,
     LocalLocationQueueTable.name,
     LocalEvidenceTable.name,
+    LocalEvidenceAttachmentTable.name,
     SyncQueueTable.name,
   ];
 }

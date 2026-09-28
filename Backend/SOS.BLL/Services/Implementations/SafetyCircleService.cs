@@ -1,5 +1,6 @@
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Contracts.SafetyCircles;
 
@@ -8,10 +9,14 @@ namespace SOS.BLL.Services.Implementations;
 public sealed class SafetyCircleService : ISafetyCircleService
 {
     private readonly ISafetyCircleRepository _safetyCircleRepository;
+    private readonly IQrCodeGenerator _qrCodeGenerator;
 
-    public SafetyCircleService(ISafetyCircleRepository safetyCircleRepository)
+    public SafetyCircleService(
+        ISafetyCircleRepository safetyCircleRepository,
+        IQrCodeGenerator qrCodeGenerator)
     {
         _safetyCircleRepository = safetyCircleRepository;
+        _qrCodeGenerator = qrCodeGenerator;
     }
 
     public async Task<SafetyCircleOverviewResponse?> GetOverviewAsync(
@@ -228,6 +233,21 @@ public sealed class SafetyCircleService : ISafetyCircleService
         member.LocationSharingConsent = false;
         member.JoinedAt = approve ? DateTime.UtcNow : null;
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<SafetyCircleQrResponse> GetInviteQrAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
+
+        var circle = await _safetyCircleRepository.GetOverviewByOwnerAsync(
+            userId,
+            cancellationToken) ?? throw new KeyNotFoundException();
+        return new SafetyCircleQrResponse
+        {
+            Svg = _qrCodeGenerator.GenerateSvg(circle.OwnerUser.ConnectionCode)
+        };
     }
 
     private static SafetyCircleMemberResponse ToResponse(SafetyCircleMember member)

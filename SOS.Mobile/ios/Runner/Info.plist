@@ -66,5 +66,11 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Take photos to attach as evidence.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Select photos to attach as evidence.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record audio to attach as protected evidence.</string>
 </dict>
 </plist>

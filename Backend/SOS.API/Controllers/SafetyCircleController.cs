@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using QRCoder;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Contracts.SafetyCircles;
 
@@ -220,12 +219,13 @@ public sealed class SafetyCircleController : ControllerBase
     {
         var claimValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         if (!Guid.TryParse(claimValue, out var userId) || userId == Guid.Empty) return Unauthorized();
-        var overview = await _safetyCircleService.GetOverviewAsync(userId, cancellationToken);
-        if (overview is null) return NotFound();
-
-        using var generator = new QRCodeGenerator();
-        using var data = generator.CreateQrCode(overview.Owner.ConnectionCode, QRCodeGenerator.ECCLevel.Q);
-        var svg = new SvgQRCode(data).GetGraphic(8);
-        return Ok(new SafetyCircleQrResponse { Svg = svg });
+        try
+        {
+            return Ok(await _safetyCircleService.GetInviteQrAsync(userId, cancellationToken));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
     }
 }
