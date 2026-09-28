@@ -10,20 +10,31 @@ import '../../../models/evidence_model.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/evidence_media_provider.dart';
 import '../../../providers/evidence_provider.dart';
-import '../../../services/evidence_media_service.dart';
 import 'evidence_theme.dart';
 import 'protected_evidence_image.dart';
 
-class EvidenceFormScreen extends StatefulWidget {
+class EvidenceFormScreen extends StatelessWidget {
   const EvidenceFormScreen({super.key, this.initial});
 
   final EvidenceModel? initial;
 
   @override
-  State<EvidenceFormScreen> createState() => _EvidenceFormScreenState();
+  Widget build(BuildContext context) => ChangeNotifierProvider(
+    create: (_) => EvidenceMediaProvider.device(),
+    child: _EvidenceFormView(initial: initial),
+  );
 }
 
-class _EvidenceFormScreenState extends State<EvidenceFormScreen> {
+class _EvidenceFormView extends StatefulWidget {
+  const _EvidenceFormView({this.initial});
+
+  final EvidenceModel? initial;
+
+  @override
+  State<_EvidenceFormView> createState() => _EvidenceFormScreenState();
+}
+
+class _EvidenceFormScreenState extends State<_EvidenceFormView> {
   final _formKey = GlobalKey<FormState>();
   final Set<String> _removedAttachmentIds = {};
   late final TextEditingController _titleController;
@@ -78,7 +89,11 @@ class _EvidenceFormScreenState extends State<EvidenceFormScreen> {
   int _remainingPhotoSlots(EvidenceMediaProvider media) =>
       5 - _attachmentCount(media);
 
-  Future<void> _pickImage(EvidenceImageSource source) async {
+  Future<void> _pickFromGallery() => _pickImage(fromCamera: false);
+
+  Future<void> _takePhoto() => _pickImage(fromCamera: true);
+
+  Future<void> _pickImage({required bool fromCamera}) async {
     final media = context.read<EvidenceMediaProvider>();
     final remaining = _remainingPhotoSlots(media);
     if (remaining <= 0) {
@@ -86,7 +101,11 @@ class _EvidenceFormScreenState extends State<EvidenceFormScreen> {
       return;
     }
     try {
-      await media.pickImages(source, maximumAdditionalCount: remaining);
+      if (fromCamera) {
+        await media.takePhoto(maximumAdditionalCount: remaining);
+      } else {
+        await media.pickFromGallery(maximumAdditionalCount: remaining);
+      }
     } catch (_) {
       if (mounted) _showMessage('Unable to open the camera or photo library.');
     }
@@ -279,7 +298,7 @@ class _EvidenceFormScreenState extends State<EvidenceFormScreen> {
                                     media.isRecording ||
                                     _remainingPhotoSlots(media) <= 0
                                 ? null
-                                : () => _pickImage(EvidenceImageSource.gallery),
+                                : _pickFromGallery,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -293,7 +312,7 @@ class _EvidenceFormScreenState extends State<EvidenceFormScreen> {
                                     media.isRecording ||
                                     _remainingPhotoSlots(media) <= 0
                                 ? null
-                                : () => _pickImage(EvidenceImageSource.camera),
+                                : _takePhoto,
                           ),
                         ),
                       ],

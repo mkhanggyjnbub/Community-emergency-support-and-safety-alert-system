@@ -10,6 +10,8 @@ import 'connectivity_provider.dart';
 
 enum EvidenceLoadState { idle, loading, loaded, error }
 
+enum EvidenceSyncState { idle, pending, syncing, success, error }
+
 class EvidenceProvider extends ChangeNotifier {
   EvidenceProvider(this._repository, this._connectivity) {
     _connectivity.addListener(_onConnectivityChanged);
@@ -20,8 +22,10 @@ class EvidenceProvider extends ChangeNotifier {
 
   EvidenceAccessStatus? accessStatus;
   EvidenceLoadState listState = EvidenceLoadState.idle;
+  EvidenceSyncState syncState = EvidenceSyncState.idle;
   List<EvidenceModel> items = const [];
   AppFailure? failure;
+  AppFailure? syncFailure;
   String? _userId;
   String? _pin;
   String? _offlineUserId;
@@ -145,6 +149,9 @@ class EvidenceProvider extends ChangeNotifier {
       ];
       failure = null;
       listState = EvidenceLoadState.loaded;
+      syncState = saved.isPending
+          ? EvidenceSyncState.pending
+          : EvidenceSyncState.success;
       notifyListeners();
       if (isOnline && isUnlocked) {
         unawaited(_synchronizeInBackground(force: true));
@@ -232,7 +239,9 @@ class EvidenceProvider extends ChangeNotifier {
     _retryTimer?.cancel();
     items = const [];
     listState = EvidenceLoadState.idle;
+    syncState = EvidenceSyncState.idle;
     failure = null;
+    syncFailure = null;
     notifyListeners();
   }
 
@@ -260,6 +269,9 @@ class EvidenceProvider extends ChangeNotifier {
   Future<void> _synchronizeInBackground({bool force = false}) async {
     if (_syncing || !isOnline || !isUnlocked) return;
     _syncing = true;
+    syncState = EvidenceSyncState.syncing;
+    syncFailure = null;
+    notifyListeners();
     final userId = _requireUserId();
     final pin = _requirePin();
     try {
@@ -274,10 +286,28 @@ class EvidenceProvider extends ChangeNotifier {
       items = refreshed;
       failure = null;
       listState = EvidenceLoadState.loaded;
+      syncState = items.any((item) => item.hasSyncFailed)
+          ? EvidenceSyncState.error
+          : items.any((item) => item.isRetryable)
+          ? EvidenceSyncState.pending
+          : EvidenceSyncState.success;
+      if (syncState == EvidenceSyncState.error) {
+        syncFailure = const AppFailure(
+          FailureKind.validation,
+          'Some Evidence items require your attention before they can sync.',
+        );
+      }
       notifyListeners();
-    } catch (_) {
+    } catch (error) {
       if (isUnlocked && _userId == userId) {
         items = await _repository.getCached(userId);
+        syncFailure = error is AppFailure
+            ? error
+            : const AppFailure(
+                FailureKind.server,
+                'Evidence synchronization failed unexpectedly.',
+              );
+        syncState = EvidenceSyncState.error;
         notifyListeners();
       }
     } finally {

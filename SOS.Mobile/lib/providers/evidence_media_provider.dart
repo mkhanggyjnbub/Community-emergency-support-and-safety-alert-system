@@ -12,6 +12,9 @@ class EvidenceMediaProvider extends ChangeNotifier {
     });
   }
 
+  factory EvidenceMediaProvider.device() =>
+      EvidenceMediaProvider(DeviceEvidenceMediaService());
+
   final EvidenceMediaService _service;
   late final StreamSubscription<void> _playbackSubscription;
   final List<String> selectedImagePaths = [];
@@ -55,6 +58,17 @@ class EvidenceMediaProvider extends ChangeNotifier {
     notifyListeners();
     return accepted.length;
   }
+
+  Future<int> pickFromGallery({required int maximumAdditionalCount}) =>
+      pickImages(
+        EvidenceImageSource.gallery,
+        maximumAdditionalCount: maximumAdditionalCount,
+      );
+
+  Future<int> takePhoto({required int maximumAdditionalCount}) => pickImages(
+    EvidenceImageSource.camera,
+    maximumAdditionalCount: maximumAdditionalCount,
+  );
 
   Future<bool> startRecording() async {
     if (isRecording) return true;
@@ -138,8 +152,20 @@ class EvidenceMediaProvider extends ChangeNotifier {
   @override
   void dispose() {
     _recordingTimer?.cancel();
-    unawaited(_playbackSubscription.cancel());
-    unawaited(_service.dispose());
+    unawaited(_disposeResources());
     super.dispose();
+  }
+
+  Future<void> _disposeResources() async {
+    String? temporaryRecording = recordedAudioPath;
+    if (isRecording) {
+      temporaryRecording = await _service.stopRecording();
+    }
+    await _service.stopAudio();
+    if (temporaryRecording != null) {
+      await _service.deleteTemporaryFile(temporaryRecording);
+    }
+    await _playbackSubscription.cancel();
+    await _service.dispose();
   }
 }

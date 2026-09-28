@@ -41,6 +41,38 @@ public sealed class SosRequestService : ISosRequestService
             cancellationToken);
     }
 
+    public async Task<CloseSosResponse> CloseAsync(
+        Guid requesterUserId,
+        Guid sosRequestId,
+        CloseSosRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (requesterUserId == Guid.Empty || sosRequestId == Guid.Empty)
+        {
+            throw new ArgumentException("A requester and SOS request are required.");
+        }
+
+        var entity = await _sosRequestRepository.GetForUpdateAsync(
+            sosRequestId,
+            cancellationToken) ?? throw new KeyNotFoundException();
+        EnsureSameRequester(entity, requesterUserId);
+
+        if (!string.Equals(entity.Status, "resolved", StringComparison.OrdinalIgnoreCase))
+        {
+            entity.Status = "resolved";
+            entity.ClosedAt = (request.ClosedAt ?? DateTimeOffset.UtcNow).UtcDateTime;
+            await _sosRequestRepository.SaveChangesAsync(cancellationToken);
+        }
+
+        return new CloseSosResponse
+        {
+            SosRequestId = entity.SosRequestId,
+            Status = entity.Status,
+            ClosedAt = new DateTimeOffset(entity.ClosedAt ?? DateTime.UtcNow)
+        };
+    }
+
     private static void Validate(
         Guid requesterUserId,
         CreateSosRequest request)

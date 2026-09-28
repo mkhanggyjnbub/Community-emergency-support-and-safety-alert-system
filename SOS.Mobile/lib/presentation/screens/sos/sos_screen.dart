@@ -781,6 +781,11 @@ class _StatusPanel extends StatelessWidget {
         const Color(0xFFF59E0B),
         _retryMessage(provider.syncErrorMessage),
       ),
+      SosSyncState.permanentFailure => (
+        Icons.error_outline_rounded,
+        const Color(0xFFDC2626),
+        'SOS was saved locally, but the server rejected its data.',
+      ),
       _ => (
         Icons.check_circle_outline_rounded,
         const Color(0xFF059669),

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:record/record.dart';
 
 import '../../../constants/storage_constants.dart';
 import '../../../providers/session_provider.dart';
+import '../../../providers/sos_provider.dart';
 
 class SosSettingsScreen extends StatefulWidget {
   const SosSettingsScreen({super.key});
@@ -66,9 +66,10 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
     );
     if (shouldRequest != true || !mounted) return;
     setState(() => _checkingMicrophonePermission = true);
-    final recorder = AudioRecorder();
     try {
-      final granted = await recorder.hasPermission(request: true);
+      final granted = await context
+          .read<SosProvider>()
+          .requestRecordingPermission();
       if (!mounted) return;
       if (granted) {
         setState(() => _autoRecordEvidence = true);
@@ -96,7 +97,6 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
         const SnackBar(content: Text('Không thể kiểm tra quyền microphone.')),
       );
     } finally {
-      await recorder.dispose();
       if (mounted) setState(() => _checkingMicrophonePermission = false);
     }
   }

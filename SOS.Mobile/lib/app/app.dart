@@ -15,13 +15,11 @@ import '../data/remote/sos_api.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
 import '../providers/evidence_provider.dart';
-import '../providers/evidence_media_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/session_provider.dart';
 import '../providers/sos_provider.dart';
 import '../presentation/screens/auth/auth_gate.dart';
 import '../services/location_service.dart';
-import '../services/evidence_media_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/sos_evidence_recorder.dart';
 import '../services/storage_service.dart';
@@ -100,16 +98,12 @@ class _SosAppState extends State<SosApp> {
               EvidenceProvider(_evidenceRepository, _connectivityProvider),
         ),
         ChangeNotifierProvider(
-          create: (_) => EvidenceMediaProvider(DeviceEvidenceMediaService()),
-        ),
-        ChangeNotifierProvider(
           create: (_) => SosProvider(
             _sosRepository,
-            _storageService,
             _locationService,
             widget.enableConnectivitySync ? _connectivity : null,
             LocalSosEvidenceRecorder(_evidenceRepository),
-          ),
+          )..initialize(),
         ),
       ],
       child: MaterialApp(

@@ -12,16 +12,28 @@ import 'evidence_form_screen.dart';
 import 'evidence_theme.dart';
 import 'protected_evidence_image.dart';
 
-class EvidenceDetailScreen extends StatefulWidget {
+class EvidenceDetailScreen extends StatelessWidget {
   const EvidenceDetailScreen({super.key, required this.evidenceGroupId});
 
   final String evidenceGroupId;
 
   @override
-  State<EvidenceDetailScreen> createState() => _EvidenceDetailScreenState();
+  Widget build(BuildContext context) => ChangeNotifierProvider(
+    create: (_) => EvidenceMediaProvider.device(),
+    child: _EvidenceDetailView(evidenceGroupId: evidenceGroupId),
+  );
 }
 
-class _EvidenceDetailScreenState extends State<EvidenceDetailScreen> {
+class _EvidenceDetailView extends StatefulWidget {
+  const _EvidenceDetailView({required this.evidenceGroupId});
+
+  final String evidenceGroupId;
+
+  @override
+  State<_EvidenceDetailView> createState() => _EvidenceDetailScreenState();
+}
+
+class _EvidenceDetailScreenState extends State<_EvidenceDetailView> {
   late Future<EvidenceDetailModel> _detail;
   EvidenceMediaProvider? _media;
   bool _deleting = false;

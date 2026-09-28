@@ -9,6 +9,8 @@ import '../models/evidence_draft.dart';
 abstract interface class SosEvidenceRecorder {
   bool get isRecording;
 
+  Future<bool> requestPermission();
+
   Future<bool> start();
 
   Future<void> stopAndSave({
@@ -30,6 +32,9 @@ class LocalSosEvidenceRecorder implements SosEvidenceRecorder {
 
   @override
   bool get isRecording => _recordingPath != null;
+
+  @override
+  Future<bool> requestPermission() => _recorder.hasPermission(request: true);
 
   @override
   Future<bool> start() async {

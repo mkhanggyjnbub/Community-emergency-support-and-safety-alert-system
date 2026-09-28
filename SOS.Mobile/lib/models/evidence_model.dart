@@ -85,6 +85,7 @@ class EvidenceModel {
 
   bool get isPending => syncStatus != 'SYNCED';
   bool get isRetryable => syncStatus == 'PENDING' || syncStatus == 'UPLOADING';
+  bool get hasSyncFailed => syncStatus == 'FAILED';
   List<EvidenceAttachmentModel> get imageAttachments =>
       attachments.where((item) => item.isImage).toList(growable: false);
   EvidenceAttachmentModel? get audioAttachment {
