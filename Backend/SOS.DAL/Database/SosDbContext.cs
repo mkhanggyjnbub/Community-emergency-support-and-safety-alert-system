@@ -42,6 +42,8 @@ public partial class SosDbContext : DbContext
 
     public virtual DbSet<Evidence> Evidences { get; set; }
 
+    public virtual DbSet<EvidenceAttachment> EvidenceAttachments { get; set; }
+
     public virtual DbSet<EvidencePassword> EvidencePasswords { get; set; }
 
     public virtual DbSet<LoginDevice> LoginDevices { get; set; }
@@ -734,7 +736,17 @@ public partial class SosDbContext : DbContext
         {
             entity.HasKey(e => e.EvidenceId).HasName("evidence_pkey");
 
-            entity.ToTable("evidence");
+            entity.ToTable("evidence", tb =>
+            {
+                tb.HasCheckConstraint("ck_evidence_version_number", "version_number > 0");
+                tb.HasCheckConstraint("ck_evidence_version_status", "version_status IN ('ACTIVE', 'HIDDEN')");
+            });
+
+            entity.HasIndex(e => new { e.EvidenceGroupId, e.VersionNumber }, "uq_evidence_group_version").IsUnique();
+
+            entity.HasIndex(e => e.EvidenceGroupId, "uq_evidence_one_active_version")
+                .IsUnique()
+                .HasFilter("version_status = 'ACTIVE'");
 
             entity.HasIndex(e => new { e.OwnerUserId, e.CreatedAt }, "ix_evidence_owner").IsDescending(false, true);
 
@@ -743,7 +755,7 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.EvidenceId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("evidence_id");
-            entity.Property(e => e.CapturedAt).HasColumnName("captured_at");
+            entity.Property(e => e.EvidenceGroupId).HasColumnName("evidence_group_id");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("created_at");
@@ -752,15 +764,15 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.EvidenceTitle)
                 .HasMaxLength(150)
                 .HasColumnName("evidence_title");
-            entity.Property(e => e.FileSizeBytes).HasColumnName("file_size_bytes");
-            entity.Property(e => e.FileUrl)
-                .HasMaxLength(2048)
-                .HasColumnName("file_url");
-            entity.Property(e => e.MediaType)
-                .HasMaxLength(30)
-                .HasColumnName("media_type");
             entity.Property(e => e.OwnerUserId).HasColumnName("owner_user_id");
             entity.Property(e => e.SosRequestId).HasColumnName("sos_request_id");
+            entity.Property(e => e.VersionNumber)
+                .HasDefaultValue(1)
+                .HasColumnName("version_number");
+            entity.Property(e => e.VersionStatus)
+                .HasMaxLength(20)
+                .HasDefaultValue("ACTIVE")
+                .HasColumnName("version_status");
 
             entity.HasOne(d => d.OwnerUser).WithMany(p => p.Evidences)
                 .HasForeignKey(d => d.OwnerUserId)
@@ -770,6 +782,54 @@ public partial class SosDbContext : DbContext
                 .HasForeignKey(d => d.SosRequestId)
                 .OnDelete(DeleteBehavior.SetNull)
                 .HasConstraintName("fk_evidence_sos");
+        });
+
+        modelBuilder.Entity<EvidenceAttachment>(entity =>
+        {
+            entity.HasKey(e => e.EvidenceAttachmentId)
+                .HasName("evidence_attachment_pkey");
+
+            entity.ToTable("evidence_attachment", tb =>
+            {
+                tb.HasCheckConstraint(
+                    "ck_evidence_attachment_media_type",
+                    "media_type IN ('image', 'video', 'audio')");
+                tb.HasCheckConstraint(
+                    "ck_evidence_attachment_file_size",
+                    "file_size_bytes > 0 AND file_size_bytes <= 20971520");
+                tb.HasCheckConstraint(
+                    "ck_evidence_attachment_sort_order",
+                    "sort_order BETWEEN 1 AND 5");
+            });
+
+            entity.HasIndex(e => new { e.EvidenceId, e.SortOrder },
+                "uq_evidence_attachment_sort_order").IsUnique();
+            entity.HasIndex(e => e.EvidenceId, "uq_evidence_attachment_one_audio")
+                .IsUnique()
+                .HasFilter("media_type = 'audio'");
+
+            entity.Property(e => e.EvidenceAttachmentId)
+                .HasDefaultValueSql("uuidv7()")
+                .HasColumnName("evidence_attachment_id");
+            entity.Property(e => e.EvidenceId).HasColumnName("evidence_id");
+            entity.Property(e => e.MediaType)
+                .HasMaxLength(20)
+                .HasColumnName("media_type");
+            entity.Property(e => e.FileUrl)
+                .HasMaxLength(2048)
+                .HasColumnName("file_url");
+            entity.Property(e => e.FileSizeBytes).HasColumnName("file_size_bytes");
+            entity.Property(e => e.CapturedAt).HasColumnName("captured_at");
+            entity.Property(e => e.SortOrder).HasColumnName("sort_order");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("clock_timestamp()")
+                .HasColumnName("created_at");
+
+            entity.HasOne(e => e.Evidence)
+                .WithMany(e => e.Attachments)
+                .HasForeignKey(e => e.EvidenceId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_evidence_attachment_evidence");
         });
 
         modelBuilder.Entity<EvidencePassword>(entity =>
@@ -782,6 +842,9 @@ public partial class SosDbContext : DbContext
                 .ValueGeneratedNever()
                 .HasColumnName("user_id");
             entity.Property(e => e.FailedAttemptCount).HasColumnName("failed_attempt_count");
+            entity.Property(e => e.IsEnabled)
+                .HasDefaultValue(false)
+                .HasColumnName("is_enabled");
             entity.Property(e => e.LockedUntil).HasColumnName("locked_until");
             entity.Property(e => e.PasswordHash)
                 .HasMaxLength(60)

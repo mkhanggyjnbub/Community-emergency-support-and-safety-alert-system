@@ -1,0 +1,187 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SOS.BLL.Services.Implementations;
+using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.Repositories.Interfaces;
+using SOS.Shared.Contracts.Evidence;
+
+namespace SOS.Tests.Services;
+
+[TestClass]
+public sealed class EvidenceServiceTests
+{
+    [TestMethod]
+    public async Task SetPinAsync_RejectsPinThatIsNotExactlySixDigits()
+    {
+        var service = new EvidenceService(
+            new EvidenceRepositoryStub(),
+            new EvidenceFileStorageStub());
+        var request = new SetEvidencePinRequest(Guid.NewGuid(), "12345", "12345");
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => service.SetPinAsync(request));
+
+        StringAssert.Contains(exception.Message, "six digits");
+    }
+
+    [TestMethod]
+    public async Task SetPinAsync_StoresBcryptHashInsteadOfPlainPin()
+    {
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub());
+        var request = new SetEvidencePinRequest(Guid.NewGuid(), "123456", "123456");
+
+        var response = await service.SetPinAsync(request);
+
+        Assert.IsTrue(response.IsEnabled);
+        Assert.IsTrue(response.HasPin);
+        Assert.IsNotNull(repository.Password);
+        Assert.AreNotEqual(request.Pin, repository.Password.PasswordHash);
+        Assert.IsTrue(BCrypt.Net.BCrypt.Verify(request.Pin, repository.Password.PasswordHash));
+        Assert.AreEqual(1, repository.SaveChangesCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_ReturnsExistingEvidenceForRepeatedClientRequestId()
+    {
+        var userId = Guid.NewGuid();
+        var clientRequestId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub());
+        await service.SetPinAsync(
+            new SetEvidencePinRequest(userId, "123456", "123456"));
+        var request = new CreateEvidenceRequest(
+            clientRequestId,
+            userId,
+            "123456",
+            null,
+            "Idempotent evidence",
+            null,
+            [new EvidenceAttachmentRequest(
+                "image",
+                "https://example.test/evidence.jpg",
+                42,
+                DateTime.UtcNow,
+                1)]);
+
+        var first = await service.CreateAsync(request);
+        var repeated = await service.CreateAsync(request);
+
+        Assert.AreEqual(clientRequestId, first.EvidenceId);
+        Assert.AreEqual(first.EvidenceId, repeated.EvidenceId);
+        Assert.AreEqual(1, repository.AddEvidenceCallCount);
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_ReturnsMetadataWithoutProtectedFileUrls()
+    {
+        var userId = Guid.NewGuid();
+        var evidenceId = Guid.NewGuid();
+        var evidence = new Evidence
+        {
+            EvidenceId = evidenceId,
+            EvidenceGroupId = evidenceId,
+            OwnerUserId = userId,
+            EvidenceTitle = "Visible metadata",
+            VersionNumber = 1,
+            VersionStatus = "ACTIVE",
+            CreatedAt = DateTime.UtcNow,
+            Attachments =
+            [
+                new EvidenceAttachment
+                {
+                    EvidenceAttachmentId = Guid.NewGuid(),
+                    EvidenceId = evidenceId,
+                    MediaType = "image",
+                    FileUrl = "https://protected.example.test/file.jpg",
+                    FileSizeBytes = 42,
+                    SortOrder = 1,
+                    CreatedAt = DateTime.UtcNow
+                }
+            ]
+        };
+        var repository = new EvidenceRepositoryStub
+        {
+            ActiveEvidence = [evidence]
+        };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub());
+
+        var result = await service.GetAllAsync(userId);
+
+        Assert.AreEqual(1, result.Count);
+        Assert.AreEqual("Visible metadata", result[0].EvidenceTitle);
+        Assert.AreEqual(string.Empty, result[0].Attachments[0].FileUrl);
+    }
+
+    private sealed class EvidenceRepositoryStub : IEvidenceRepository
+    {
+        public bool UserExists { get; init; }
+        public EvidencePassword? Password { get; private set; }
+        public int SaveChangesCallCount { get; private set; }
+        public int AddEvidenceCallCount { get; private set; }
+        public IReadOnlyList<Evidence> ActiveEvidence { get; init; } = [];
+        private readonly Dictionary<Guid, Evidence> _evidence = [];
+
+        public Task<bool> UserExistsAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(UserExists);
+
+        public Task<bool> SosRequestOwnedByUserAsync(Guid sosRequestId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<bool> EvidenceFileReferencedAsync(Guid ownerUserId, string fileName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<EvidencePassword?> GetPasswordAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Password);
+
+        public Task AddPasswordAsync(EvidencePassword password, CancellationToken cancellationToken = default)
+        {
+            Password = password;
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<Evidence>> GetActiveAsync(Guid ownerUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ActiveEvidence);
+
+        public Task<IReadOnlyList<Evidence>> GetGroupAsync(Guid ownerUserId, Guid evidenceGroupId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Evidence>>([]);
+
+        public Task<Evidence?> GetByIdAsync(Guid ownerUserId, Guid evidenceId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(
+                _evidence.GetValueOrDefault(evidenceId) is { } evidence
+                    && evidence.OwnerUserId == ownerUserId
+                    ? evidence
+                    : null);
+
+        public Task AddEvidenceAsync(Evidence evidence, CancellationToken cancellationToken = default)
+        {
+            AddEvidenceCallCount++;
+            _evidence[evidence.EvidenceId] = evidence;
+            return Task.CompletedTask;
+        }
+
+        public Task<Evidence> CreateVersionAsync(Guid ownerUserId, Guid evidenceGroupId, Evidence newVersion, CancellationToken cancellationToken = default) =>
+            Task.FromResult(newVersion);
+
+        public Task<bool> SoftDeleteGroupAsync(Guid ownerUserId, Guid evidenceGroupId, DateTime deletedAt, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            SaveChangesCallCount++;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class EvidenceFileStorageStub : IEvidenceFileStorage
+    {
+        public Task<EvidenceStoredFile> UploadAsync(Guid userId, Stream content, string fileName, string? contentType, long fileSizeBytes, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<EvidenceFileContent?> DownloadAsync(Guid userId, string fileName, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task DeleteAsync(Guid userId, string fileName, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+}
