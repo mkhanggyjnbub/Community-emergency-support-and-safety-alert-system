@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets('renders the application shell', (tester) async {
-    await tester.pumpWidget(const SosApp(enableConnectivitySync: false));
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
 
     expect(find.text('SOS'), findsOneWidget);
     expect(find.text('Chat'), findsNothing);

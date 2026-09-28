@@ -12,7 +12,7 @@ class LocalDatabase {
   Future<Database> get instance async {
     return _database ??= await openDatabase(
       path.join(await getDatabasesPath(), StorageConstants.databaseName),
-      version: StorageConstants.databaseVersion,
+      version: LocalDatabaseSchema.version,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,

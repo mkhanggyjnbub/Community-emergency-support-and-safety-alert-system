@@ -612,10 +612,12 @@ class _MainSosButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final busy =
         provider.triggerState == SosTriggerState.countingDown ||
-        provider.triggerState == SosTriggerState.saving;
+        provider.triggerState == SosTriggerState.saving ||
+        provider.isSosActive;
     final label = switch (provider.triggerState) {
       SosTriggerState.countingDown => '${provider.countdown}',
       SosTriggerState.saving => '...',
+      _ when provider.isSosActive => 'ON',
       _ => 'SOS',
     };
 
@@ -696,29 +698,43 @@ class _StatusPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, color, message) = switch (provider.triggerState) {
-      SosTriggerState.idle => (
-        Icons.shield_outlined,
-        const Color(0xFF0F766E),
-        'SOS chưa được kích hoạt',
-      ),
-      SosTriggerState.countingDown => (
-        Icons.timer_outlined,
-        const Color(0xFFF59E0B),
-        'Đang chuẩn bị hồ sơ và vị trí...',
-      ),
-      SosTriggerState.saving => (
-        Icons.save_outlined,
-        const Color(0xFFF59E0B),
-        'Đang lưu SOS an toàn trên thiết bị...',
-      ),
-      SosTriggerState.error => (
-        Icons.error_outline_rounded,
-        const Color(0xFFDC2626),
-        provider.errorMessage ?? 'Không thể tạo SOS',
-      ),
-      SosTriggerState.saved => _savedStatus(provider.syncState),
-    };
+    final (icon, color, message) = provider.isSosActive
+        ? provider.isRecordingEvidence
+              ? (
+                  Icons.mic_rounded,
+                  const Color(0xFFDC2626),
+                  provider.isStoppingSos
+                      ? 'Đang dừng SOS và lưu bản ghi âm vào Evidence...'
+                      : 'SOS đang hoạt động · Đang ghi âm',
+                )
+              : (
+                  Icons.emergency_share_outlined,
+                  const Color(0xFFDC2626),
+                  provider.recordingErrorMessage ?? 'SOS đang hoạt động',
+                )
+        : switch (provider.triggerState) {
+            SosTriggerState.idle => (
+              Icons.shield_outlined,
+              const Color(0xFF0F766E),
+              'SOS chưa được kích hoạt',
+            ),
+            SosTriggerState.countingDown => (
+              Icons.timer_outlined,
+              const Color(0xFFF59E0B),
+              'Đang chuẩn bị hồ sơ và vị trí...',
+            ),
+            SosTriggerState.saving => (
+              Icons.save_outlined,
+              const Color(0xFFF59E0B),
+              'Đang lưu SOS an toàn trên thiết bị...',
+            ),
+            SosTriggerState.error => (
+              Icons.error_outline_rounded,
+              const Color(0xFFDC2626),
+              provider.errorMessage ?? 'Không thể tạo SOS',
+            ),
+            SosTriggerState.saved => _savedStatus(provider.syncState),
+          };
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
@@ -801,6 +817,32 @@ class _ActionButtons extends StatelessWidget {
           style: OutlinedButton.styleFrom(
             foregroundColor: const Color(0xFFDC2626),
             side: const BorderSide(color: Color(0xFFFCA5A5)),
+          ),
+        ),
+      );
+    }
+
+    if (provider.isSosActive) {
+      return SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          onPressed: provider.isStoppingSos ? null : provider.stopActiveSos,
+          icon: provider.isStoppingSos
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Icon(Icons.stop_circle_outlined),
+          label: Text(
+            provider.isStoppingSos ? 'Đang dừng và lưu...' : 'Dừng SOS',
+          ),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFDC2626),
+            foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(50),
           ),
         ),
       );

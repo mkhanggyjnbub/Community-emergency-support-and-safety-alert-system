@@ -3,6 +3,7 @@ import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
+import 'package:community_emergency_sos/services/sos_evidence_recorder.dart';
 import 'package:community_emergency_sos/services/storage_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -51,6 +52,36 @@ void main() {
     expect(provider.triggerState, SosTriggerState.idle);
     provider.dispose();
   });
+
+  testWidgets('records from SOS activation until stop and saves evidence', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository();
+    final recorder = _FakeSosEvidenceRecorder();
+    final provider = SosProvider(
+      repository,
+      _AutoRecordStorageService(),
+      _FakeLocationService(),
+      null,
+      recorder,
+    );
+
+    final trigger = provider.startTrigger();
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+
+    expect(provider.isSosActive, isTrue);
+    expect(provider.isRecordingEvidence, isTrue);
+    expect(recorder.started, isTrue);
+
+    await provider.stopActiveSos();
+
+    expect(provider.isSosActive, isFalse);
+    expect(provider.isRecordingEvidence, isFalse);
+    expect(recorder.savedOwnerUserId, 'user-1');
+    expect(recorder.savedSosRequestId, repository.requests.single.id);
+    provider.dispose();
+  });
 }
 
 class _FakeSosRepository implements SosRepository {
@@ -89,6 +120,47 @@ class _FakeStorageService extends StorageService {
       contentTemplate: sosMessage,
     );
   }
+}
+
+class _AutoRecordStorageService extends StorageService {
+  @override
+  Future<UserModel?> readCurrentUser() async => const UserModel(
+    id: 'user-1',
+    fullName: 'Test User',
+    email: 'test@example.com',
+    contentTemplate: 'Emergency message',
+    autoRecordEvidence: true,
+  );
+}
+
+class _FakeSosEvidenceRecorder implements SosEvidenceRecorder {
+  bool started = false;
+  String? savedOwnerUserId;
+  String? savedSosRequestId;
+
+  @override
+  bool get isRecording => started && savedSosRequestId == null;
+
+  @override
+  Future<bool> start() async {
+    started = true;
+    return true;
+  }
+
+  @override
+  Future<void> stopAndSave({
+    required String ownerUserId,
+    required String sosRequestId,
+  }) async {
+    savedOwnerUserId = ownerUserId;
+    savedSosRequestId = sosRequestId;
+  }
+
+  @override
+  Future<void> cancel() async {}
+
+  @override
+  Future<void> dispose() async {}
 }
 
 class _FakeLocationService extends LocationService {

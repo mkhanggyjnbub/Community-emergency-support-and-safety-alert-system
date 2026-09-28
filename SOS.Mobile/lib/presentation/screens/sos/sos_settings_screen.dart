@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:record/record.dart';
 
 import '../../../constants/storage_constants.dart';
-import '../../../services/storage_service.dart';
+import '../../../providers/session_provider.dart';
 
 class SosSettingsScreen extends StatefulWidget {
   const SosSettingsScreen({super.key});
@@ -13,9 +15,10 @@ class SosSettingsScreen extends StatefulWidget {
 class _SosSettingsScreenState extends State<SosSettingsScreen> {
   final _formKey = GlobalKey<FormState>();
   final _messageController = TextEditingController();
-  final _storageService = StorageService();
   bool _loading = true;
   bool _saving = false;
+  bool _autoRecordEvidence = false;
+  bool _checkingMicrophonePermission = false;
 
   @override
   void initState() {
@@ -24,24 +27,101 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
   }
 
   Future<void> _loadMessage() async {
-    final user = await _storageService.readCurrentUser();
+    final user = context.read<SessionProvider>().currentUser;
     if (!mounted) return;
     final contentTemplate = user?.contentTemplate.trim();
     _messageController.text = contentTemplate == null || contentTemplate.isEmpty
         ? StorageConstants.defaultSosMessage
         : contentTemplate;
+    _autoRecordEvidence = user?.autoRecordEvidence ?? false;
     setState(() => _loading = false);
+  }
+
+  Future<void> _changeAutoRecord(bool enabled) async {
+    if (!enabled) {
+      setState(() => _autoRecordEvidence = false);
+      return;
+    }
+    if (_checkingMicrophonePermission) return;
+    final shouldRequest = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.mic_none_rounded),
+        title: const Text('Cho phép ghi âm SOS?'),
+        content: const Text(
+          'Microphone chỉ được sử dụng từ lúc SOS kích hoạt đến khi bạn bấm Dừng SOS. Bản ghi được lưu vào Evidence trên thiết bị trước rồi mới đồng bộ.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Để sau'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            icon: const Icon(Icons.mic_rounded),
+            label: const Text('Tiếp tục'),
+          ),
+        ],
+      ),
+    );
+    if (shouldRequest != true || !mounted) return;
+    setState(() => _checkingMicrophonePermission = true);
+    final recorder = AudioRecorder();
+    try {
+      final granted = await recorder.hasPermission(request: true);
+      if (!mounted) return;
+      if (granted) {
+        setState(() => _autoRecordEvidence = true);
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          icon: const Icon(Icons.mic_off_outlined),
+          title: const Text('Cần quyền microphone'),
+          content: const Text(
+            'Ứng dụng chỉ ghi âm sau khi SOS được kích hoạt và sẽ dừng khi bạn bấm Dừng SOS. Hãy cấp quyền microphone để bật tính năng này.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Đã hiểu'),
+            ),
+          ],
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Không thể kiểm tra quyền microphone.')),
+      );
+    } finally {
+      await recorder.dispose();
+      if (mounted) setState(() => _checkingMicrophonePermission = false);
+    }
   }
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate() || _saving) return;
     setState(() => _saving = true);
-    await _storageService.updateCurrentUserSosMessage(_messageController.text);
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Đã lưu nội dung SOS')));
-    Navigator.of(context).pop(true);
+    try {
+      await context.read<SessionProvider>().updateSosSettings(
+        message: _messageController.text,
+        autoRecordEvidence: _autoRecordEvidence,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Đã lưu nội dung SOS')));
+      Navigator.of(context).pop(true);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Không thể lưu cài đặt SOS.')),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   void _restoreDefault() {
@@ -142,6 +222,12 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                     const SizedBox(height: 12),
                     const _MessageUsageCard(),
                     const SizedBox(height: 24),
+                    _AutoRecordCard(
+                      enabled: _autoRecordEvidence,
+                      checkingPermission: _checkingMicrophonePermission,
+                      onChanged: _saving ? null : _changeAutoRecord,
+                    ),
+                    const SizedBox(height: 24),
                     FilledButton.icon(
                       onPressed: _saving ? null : _save,
                       icon: _saving
@@ -240,6 +326,66 @@ class _MessageUsageCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _AutoRecordCard extends StatelessWidget {
+  const _AutoRecordCard({
+    required this.enabled,
+    required this.checkingPermission,
+    required this.onChanged,
+  });
+
+  final bool enabled;
+  final bool checkingPermission;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: enabled ? const Color(0xFF8BD8C0) : const Color(0xFFDCE7E3),
+        ),
+      ),
+      child: SwitchListTile.adaptive(
+        contentPadding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+        value: enabled,
+        onChanged: checkingPermission ? null : onChanged,
+        secondary: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: enabled ? const Color(0xFFD9FAED) : const Color(0xFFF1F5F4),
+            shape: BoxShape.circle,
+          ),
+          child: checkingPermission
+              ? const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(
+                  enabled ? Icons.mic_rounded : Icons.mic_off_outlined,
+                  color: enabled
+                      ? const Color(0xFF0FAD7E)
+                      : const Color(0xFF64748B),
+                ),
+        ),
+        title: const Text(
+          'Ghi âm khi SOS hoạt động',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        subtitle: const Padding(
+          padding: EdgeInsets.only(top: 5),
+          child: Text(
+            'Mặc định tắt. Khi bật, âm thanh được ghi từ lúc SOS kích hoạt đến khi bạn dừng SOS, sau đó lưu vào Evidence.',
+            style: TextStyle(height: 1.4),
+          ),
+        ),
       ),
     );
   }

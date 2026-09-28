@@ -8,6 +8,7 @@ import '../constants/storage_constants.dart';
 import '../data/repositories/sos_repository.dart';
 import '../models/sos_model.dart';
 import '../services/location_service.dart';
+import '../services/sos_evidence_recorder.dart';
 import '../services/storage_service.dart';
 import '../utils/uuid_v7.dart';
 
@@ -21,7 +22,8 @@ class SosProvider extends ChangeNotifier {
     this._storageService,
     this._locationService, [
     Connectivity? connectivity,
-  ]) {
+    SosEvidenceRecorder? evidenceRecorder,
+  ]) : _evidenceRecorder = evidenceRecorder {
     _connectivitySubscription = connectivity?.onConnectivityChanged.listen(
       _handleConnectivityChanged,
     );
@@ -32,6 +34,7 @@ class SosProvider extends ChangeNotifier {
   final SosRepository _repository;
   final StorageService _storageService;
   final LocationService _locationService;
+  final SosEvidenceRecorder? _evidenceRecorder;
 
   SosTriggerState triggerState = SosTriggerState.idle;
   SosSyncState syncState = SosSyncState.idle;
@@ -39,6 +42,11 @@ class SosProvider extends ChangeNotifier {
   String? lastSosId;
   String? errorMessage;
   String? syncErrorMessage;
+  String? recordingErrorMessage;
+  bool isSosActive = false;
+  bool isRecordingEvidence = false;
+  bool isStoppingSos = false;
+  String? _activeOwnerUserId;
   int _attemptSerial = 0;
   bool _disposed = false;
   bool _syncInProgress = false;
@@ -48,7 +56,8 @@ class SosProvider extends ChangeNotifier {
 
   Future<void> startTrigger({String? shortcut}) async {
     if (triggerState == SosTriggerState.countingDown ||
-        triggerState == SosTriggerState.saving) {
+        triggerState == SosTriggerState.saving ||
+        isSosActive) {
       return;
     }
 
@@ -56,6 +65,7 @@ class SosProvider extends ChangeNotifier {
     final attemptId = UuidV7.generate();
     errorMessage = null;
     syncErrorMessage = null;
+    recordingErrorMessage = null;
     syncState = SosSyncState.idle;
     triggerState = SosTriggerState.countingDown;
     countdown = defaultCountdownSeconds;
@@ -94,6 +104,21 @@ class SosProvider extends ChangeNotifier {
       countdown = 0;
       triggerState = SosTriggerState.saving;
       _notify();
+
+      if (profile.autoRecordEvidence && _evidenceRecorder != null) {
+        try {
+          isRecordingEvidence = await _evidenceRecorder.start();
+          if (!isRecordingEvidence) {
+            recordingErrorMessage =
+                'Không có quyền microphone nên SOS vẫn chạy nhưng không ghi âm.';
+          }
+        } catch (_) {
+          isRecordingEvidence = false;
+          recordingErrorMessage =
+              'Không thể bắt đầu ghi âm. SOS vẫn tiếp tục hoạt động.';
+        }
+        _notify();
+      }
 
       final lastLocation = await lastLocationFuture;
       final freshLocation = await freshLocationFuture;
@@ -136,14 +161,50 @@ class SosProvider extends ChangeNotifier {
       if (attempt != _attemptSerial || _disposed) return;
 
       lastSosId = sos.id;
+      _activeOwnerUserId = profile.id;
+      isSosActive = true;
       triggerState = SosTriggerState.saved;
       syncState = SosSyncState.pending;
       _notify();
       unawaited(_syncSavedRequest(sos.id));
     } catch (error) {
       if (attempt != _attemptSerial || _disposed) return;
+      if (isRecordingEvidence) {
+        try {
+          await _evidenceRecorder?.cancel();
+        } catch (_) {
+          // Preserve the SOS creation error as the primary failure.
+        }
+        isRecordingEvidence = false;
+      }
       triggerState = SosTriggerState.error;
       errorMessage = error.toString().replaceFirst('Bad state: ', '');
+      _notify();
+    }
+  }
+
+  Future<void> stopActiveSos() async {
+    if (!isSosActive || isStoppingSos) return;
+    final sosId = lastSosId;
+    final ownerUserId = _activeOwnerUserId;
+    isStoppingSos = true;
+    _notify();
+    try {
+      if (isRecordingEvidence && sosId != null && ownerUserId != null) {
+        await _evidenceRecorder?.stopAndSave(
+          ownerUserId: ownerUserId,
+          sosRequestId: sosId,
+        );
+      }
+      recordingErrorMessage = null;
+    } catch (error) {
+      recordingErrorMessage =
+          'SOS đã dừng nhưng không thể lưu bản ghi âm: ${error.toString().replaceFirst('Bad state: ', '')}';
+    } finally {
+      isRecordingEvidence = false;
+      isSosActive = false;
+      isStoppingSos = false;
+      _activeOwnerUserId = null;
       _notify();
     }
   }
@@ -213,6 +274,9 @@ class SosProvider extends ChangeNotifier {
     _disposed = true;
     _attemptSerial++;
     unawaited(_connectivitySubscription?.cancel());
+    if (_evidenceRecorder != null) {
+      unawaited(_evidenceRecorder.dispose());
+    }
     super.dispose();
   }
 }

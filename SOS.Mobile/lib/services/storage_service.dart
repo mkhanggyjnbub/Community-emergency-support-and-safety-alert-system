@@ -11,17 +11,18 @@ class StorageService {
 
   final AppUserCacheDao _userDao;
 
-  Future<String?> readString(String key) async {
-    final preferences = await SharedPreferences.getInstance();
-    return preferences.getString(key);
-  }
-
-  Future<void> writeString(String key, String value) async {
-    final preferences = await SharedPreferences.getInstance();
-    await preferences.setString(key, value);
-  }
-
   Future<void> updateCurrentUserSosMessage(String message) async {
+    final currentUser = await readCurrentUser();
+    await updateCurrentUserSosSettings(
+      message: message,
+      autoRecordEvidence: currentUser?.autoRecordEvidence ?? false,
+    );
+  }
+
+  Future<void> updateCurrentUserSosSettings({
+    required String message,
+    required bool autoRecordEvidence,
+  }) async {
     final normalizedMessage = message.trim();
     if (normalizedMessage.isEmpty) {
       throw ArgumentError.value(
@@ -38,6 +39,7 @@ class StorageService {
     await writeCurrentUser(
       currentUser.copyWith(
         contentTemplate: normalizedMessage,
+        autoRecordEvidence: autoRecordEvidence,
         sosSettingsUpdatedAt: DateTime.now().toUtc(),
       ),
     );
@@ -49,91 +51,17 @@ class StorageService {
     if (id == null || id.isEmpty) {
       return null;
     }
-
-    final cachedUser = await _userDao.getById(id);
-    if (cachedUser != null) return cachedUser;
-
-    final fullName = preferences.getString(
-      StorageConstants.currentUserFullNameKey,
-    );
-    if (fullName == null || fullName.trim().isEmpty) return null;
-
-    final legacyMessage = preferences.getString(StorageConstants.sosMessageKey);
-    final storedMessage = preferences.getString(
-      StorageConstants.currentUserSosContentTemplateKey,
-    );
-    final user = UserModel(
-      id: id,
-      fullName: fullName,
-      email:
-          preferences.getString(StorageConstants.currentUserEmailKey) ??
-          'offline-${id.substring(0, 8)}@local.invalid',
-      phoneNumber: preferences.getString(StorageConstants.currentUserPhoneKey),
-      contentTemplate: _normalizeMessage(storedMessage ?? legacyMessage),
-      countdownSeconds:
-          preferences.getInt(
-            StorageConstants.currentUserSosCountdownSecondsKey,
-          ) ??
-          5,
-      autoRecordEvidence:
-          preferences.getBool(
-            StorageConstants.currentUserSosAutoRecordEvidenceKey,
-          ) ??
-          false,
-      notifyContacts:
-          preferences.getBool(
-            StorageConstants.currentUserSosNotifyContactsKey,
-          ) ??
-          true,
-      shareLiveLocation:
-          preferences.getBool(
-            StorageConstants.currentUserSosShareLiveLocationKey,
-          ) ??
-          true,
-      sosSettingsUpdatedAt: DateTime.tryParse(
-        preferences.getString(
-              StorageConstants.currentUserSosSettingsUpdatedAtKey,
-            ) ??
-            '',
-      ),
-    );
-    await _userDao.upsert(user);
-    await _clearLegacyProfilePreferences(preferences);
-    return user;
+    return _userDao.getById(id);
   }
 
   Future<void> writeCurrentUser(UserModel user) async {
     final preferences = await SharedPreferences.getInstance();
     await _userDao.upsert(user);
     await preferences.setString(StorageConstants.currentUserIdKey, user.id);
-    await _clearLegacyProfilePreferences(preferences);
   }
 
-  Future<void> _clearLegacyProfilePreferences(
-    SharedPreferences preferences,
-  ) async {
-    for (final key in _legacyProfileKeys) {
-      await preferences.remove(key);
-    }
-  }
-
-  static const _legacyProfileKeys = <String>[
-    StorageConstants.currentUserFullNameKey,
-    StorageConstants.currentUserEmailKey,
-    StorageConstants.currentUserPhoneKey,
-    StorageConstants.currentUserSosContentTemplateKey,
-    StorageConstants.currentUserSosCountdownSecondsKey,
-    StorageConstants.currentUserSosAutoRecordEvidenceKey,
-    StorageConstants.currentUserSosNotifyContactsKey,
-    StorageConstants.currentUserSosShareLiveLocationKey,
-    StorageConstants.currentUserSosSettingsUpdatedAtKey,
-    StorageConstants.sosMessageKey,
-  ];
-
-  String _normalizeMessage(String? message) {
-    final normalized = message?.trim();
-    return normalized == null || normalized.isEmpty
-        ? StorageConstants.defaultSosMessage
-        : normalized;
+  Future<void> clearCurrentUser() async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(StorageConstants.currentUserIdKey);
   }
 }
