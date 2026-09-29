@@ -1,6 +1,6 @@
 # SOS.Web
 
-Static client-side web application skeleton for the Community Emergency Support and Safety Alert System.
+Static client-side web application for the Community Emergency Support and Safety Alert System.
 
 ## Architecture
 
@@ -10,7 +10,15 @@ The browser loads an HTML page, which delegates user interactions to JavaScript 
 
 Serve this directory with any static HTTP server. ES modules and HTML component loading do not work reliably when pages are opened directly with the `file://` protocol.
 
-Configure the future backend addresses in `config/apiConfig.js`. No real API endpoint is invoked automatically by this skeleton.
+Configure the backend addresses in `config/apiConfig.js`. Authentication, User management,
+Staff management, and Safety Circle pages call the corresponding `SOS.API` endpoints.
+
+The shared sign-in page supports both account families:
+
+- `USER`: Customer and Supporter accounts.
+- `STAFF`: Dispatcher, MapModerator, and Administrator accounts.
+
+Only Administrator staff accounts can access User management and Staff management.
 
 ## Boundaries
 

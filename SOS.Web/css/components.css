@@ -15,6 +15,13 @@
   font-weight: 700;
 }
 
+.navbar__account {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: #fff;
+}
+
 .sidebar__nav {
   display: grid;
   gap: 0.25rem;
@@ -41,4 +48,50 @@
 .loading-indicator[hidden],
 .modal[hidden] {
   display: none;
+}
+
+.button,
+button {
+  padding: 0.65rem 0.9rem;
+  border: 1px solid #7a271a;
+  border-radius: 0.4rem;
+  background: #7a271a;
+  color: #fff;
+  cursor: pointer;
+}
+
+.button--secondary {
+  border-color: #cfd6dd;
+  background: #fff;
+  color: #344054;
+}
+
+.button--ghost {
+  border-color: rgba(255, 255, 255, 0.6);
+  background: transparent;
+}
+
+.button--small {
+  padding: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.form-feedback {
+  padding: 0.75rem;
+  border-radius: 0.4rem;
+}
+
+.form-feedback--success {
+  background: #ecfdf3;
+  color: #027a48;
+}
+
+.form-feedback--error {
+  background: #fef3f2;
+  color: #b42318;
 }

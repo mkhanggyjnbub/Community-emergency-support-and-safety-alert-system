@@ -1,4 +1,8 @@
 <div class="navbar__content">
   <a class="navbar__brand" href="/index.html">Community SOS</a>
-  <a href="/pages/auth/login.html">Sign in</a>
+  <div class="navbar__account">
+    <span data-auth-user hidden></span>
+    <a data-auth-login href="/pages/auth/login.html">Sign in</a>
+    <button class="button button--ghost" type="button" data-auth-logout hidden>Sign out</button>
+  </div>
 </div>
