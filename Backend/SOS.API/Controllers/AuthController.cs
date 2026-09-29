@@ -165,4 +165,59 @@ public sealed class AuthController : ControllerBase
             && userId != Guid.Empty
             && !string.IsNullOrWhiteSpace(loginType);
     }
+
+    [AllowAnonymous]
+    [HttpPost("forgot-password")]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<object>>> ForgotPassword(
+        [FromBody] ForgotPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _authService.InitiateForgotPasswordAsync(request, cancellationToken);
+        // We always return OK to prevent email enumeration
+        return Ok(ApiResponse<object>.Ok(new { }, "If the email is registered, an OTP has been sent."));
+    }
+
+    [AllowAnonymous]
+    [HttpPost("verify-forgot-password-otp")]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ApiResponse<object>>> VerifyForgotPasswordOtp(
+        [FromBody] VerifyForgotPasswordOtpRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var token = await _authService.VerifyForgotPasswordOtpAsync(request, cancellationToken);
+            return Ok(ApiResponse<object>.Ok(new { ResetToken = token }, "OTP verified successfully."));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [AllowAnonymous]
+    [HttpPost("reset-password")]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<object>>> ResetPassword(
+        [FromBody] ResetPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _authService.ResetPasswordAsync(request, cancellationToken);
+            return Ok(ApiResponse<object>.Ok(new { }, "Password has been reset successfully."));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
 }
