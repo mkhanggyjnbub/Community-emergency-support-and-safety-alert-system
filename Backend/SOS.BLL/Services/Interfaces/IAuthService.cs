@@ -33,4 +33,16 @@ public interface IAuthService
     Task VerifyRegistrationOtpAsync(
         VerifyOtpRequest request,
         CancellationToken cancellationToken = default);
+
+    Task InitiateForgotPasswordAsync(
+        ForgotPasswordRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<string> VerifyForgotPasswordOtpAsync(
+        VerifyForgotPasswordOtpRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task ResetPasswordAsync(
+        ResetPasswordRequest request,
+        CancellationToken cancellationToken = default);
 }

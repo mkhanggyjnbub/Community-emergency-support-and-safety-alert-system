@@ -275,6 +275,109 @@ public sealed class AuthService : IAuthService
         _memoryCache.Remove(cacheKey);
     }
 
+    public async Task InitiateForgotPasswordAsync(
+        ForgotPasswordRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedLoginType = NormalizeLoginType(request.LoginType);
+        bool userExists = false;
+
+        if (normalizedLoginType == AuthConstants.UserLoginType)
+        {
+            var user = await _userRepository.FirstOrDefaultAsync(u => u.Email == request.Email, cancellationToken);
+            userExists = user != null;
+        }
+        else
+        {
+            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.Email == request.Email, cancellationToken);
+            userExists = staff != null;
+        }
+
+        if (!userExists)
+        {
+            // Do not throw an error to prevent email enumeration, just return.
+            // Or if you prefer to throw, we can throw here. But returning silently is more secure.
+            return;
+        }
+
+        var otp = RandomNumberGenerator.GetInt32(100000, 999999).ToString();
+        var cacheKey = $"FORGOT_PWD_OTP_{request.Email.ToLowerInvariant()}_{normalizedLoginType}";
+        
+        _memoryCache.Set(cacheKey, otp, TimeSpan.FromMinutes(5));
+
+        var subject = "SOS SAFETY - Password Reset Verification Code";
+        var body = $"Your password reset verification code is: {otp}. It will expire in 5 minutes.";
+        await _emailSender.SendEmailAsync(request.Email, subject, body, cancellationToken);
+    }
+
+    public Task<string> VerifyForgotPasswordOtpAsync(
+        VerifyForgotPasswordOtpRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedLoginType = NormalizeLoginType(request.LoginType);
+        var cacheKey = $"FORGOT_PWD_OTP_{request.Email.ToLowerInvariant()}_{normalizedLoginType}";
+
+        if (!_memoryCache.TryGetValue(cacheKey, out string? cachedOtp) || string.IsNullOrEmpty(cachedOtp))
+        {
+            throw new ArgumentException("OTP expired or invalid email.");
+        }
+
+        if (cachedOtp != request.Otp)
+        {
+            throw new ArgumentException("Invalid OTP.");
+        }
+
+        // OTP valid, remove it
+        _memoryCache.Remove(cacheKey);
+
+        // Generate a temporary reset token and cache it for 15 minutes
+        var resetToken = Guid.NewGuid().ToString("N");
+        var resetTokenCacheKey = $"FORGOT_PWD_TOKEN_{request.Email.ToLowerInvariant()}_{normalizedLoginType}";
+        
+        _memoryCache.Set(resetTokenCacheKey, resetToken, TimeSpan.FromMinutes(15));
+
+        return Task.FromResult(resetToken);
+    }
+
+    public async Task ResetPasswordAsync(
+        ResetPasswordRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedLoginType = NormalizeLoginType(request.LoginType);
+        var resetTokenCacheKey = $"FORGOT_PWD_TOKEN_{request.Email.ToLowerInvariant()}_{normalizedLoginType}";
+
+        if (!_memoryCache.TryGetValue(resetTokenCacheKey, out string? cachedToken) || cachedToken != request.ResetToken)
+        {
+            throw new ArgumentException("Invalid or expired reset token. Please verify OTP again.");
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        if (normalizedLoginType == AuthConstants.UserLoginType)
+        {
+            var user = await _userRepository.FirstOrDefaultAsync(u => u.Email == request.Email, cancellationToken);
+            if (user == null) throw new KeyNotFoundException("User not found.");
+
+            user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+            user.UpdatedAt = now;
+            _userRepository.Update(user);
+            await _userRepository.SaveChangesAsync(cancellationToken);
+        }
+        else
+        {
+            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.Email == request.Email, cancellationToken);
+            if (staff == null) throw new KeyNotFoundException("Staff not found.");
+
+            staff.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+            staff.UpdatedAt = now;
+            _staffRepository.Update(staff);
+            await _staffRepository.SaveChangesAsync(cancellationToken);
+        }
+
+        // Remove token after successful reset
+        _memoryCache.Remove(resetTokenCacheKey);
+    }
+
     private sealed class RegistrationCacheData
     {
         public RegisterRequest Request { get; init; } = null!;
