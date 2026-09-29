@@ -8,7 +8,12 @@ public interface ISosRequestRepository : IGenericRepository<SosRequest>
         Guid sosRequestId,
         CancellationToken cancellationToken = default);
 
+    Task<SosRequest?> GetForUpdateAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken = default);
+
     Task<(SosRequest Entity, bool Created)> AddIdempotentAsync(
         SosRequest entity,
         CancellationToken cancellationToken = default);
+
 }

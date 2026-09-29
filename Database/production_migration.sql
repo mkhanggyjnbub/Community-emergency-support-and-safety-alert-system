@@ -233,6 +233,7 @@ CREATE TABLE rescue_request (
 CREATE TABLE evidence_password (
     user_id uuid PRIMARY KEY,
     password_hash varchar(60) NOT NULL,
+    is_enabled boolean NOT NULL DEFAULT false,
     failed_attempt_count integer NOT NULL DEFAULT 0 CHECK (failed_attempt_count >= 0),
     locked_until timestamptz,
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
@@ -242,14 +243,28 @@ CREATE TABLE evidence (
     evidence_id uuid PRIMARY KEY DEFAULT uuidv7(),
     owner_user_id uuid NOT NULL,
     sos_request_id uuid,
+    evidence_group_id uuid NOT NULL,
+    version_number integer NOT NULL DEFAULT 1 CHECK (version_number > 0),
+    version_status varchar(20) NOT NULL DEFAULT 'ACTIVE' CHECK (version_status IN ('ACTIVE', 'HIDDEN')),
     evidence_title varchar(150) NOT NULL,
     description text,
-    media_type varchar(30) NOT NULL CHECK (media_type IN ('image', 'audio', 'video', 'document')),
-    file_url varchar(2048) NOT NULL,
-    file_size_bytes bigint NOT NULL CHECK (file_size_bytes >= 0),
-    captured_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    deleted_at timestamptz
+    deleted_at timestamptz,
+    CONSTRAINT uq_evidence_group_version UNIQUE (evidence_group_id, version_number)
+);
+
+CREATE TABLE evidence_attachment (
+    evidence_attachment_id uuid PRIMARY KEY DEFAULT uuidv7(),
+    evidence_id uuid NOT NULL,
+    media_type varchar(20) NOT NULL CHECK (media_type IN ('image', 'video', 'audio')),
+    file_url varchar(2048) NOT NULL,
+    file_size_bytes bigint NOT NULL CHECK (file_size_bytes > 0 AND file_size_bytes <= 20971520),
+    captured_at timestamptz,
+    sort_order integer NOT NULL CHECK (sort_order BETWEEN 1 AND 5),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT fk_evidence_attachment_evidence
+        FOREIGN KEY (evidence_id) REFERENCES evidence(evidence_id) ON DELETE CASCADE,
+    CONSTRAINT uq_evidence_attachment_sort_order UNIQUE (evidence_id, sort_order)
 );
 
 -- 5. Map and reports
@@ -621,6 +636,9 @@ CREATE INDEX ix_rescue_sos_status ON rescue_request (sos_request_id, status);
 CREATE INDEX ix_rescue_supporter_status ON rescue_request (supporter_user_id, status);
 CREATE INDEX ix_evidence_owner ON evidence (owner_user_id, created_at DESC);
 CREATE INDEX ix_evidence_sos ON evidence (sos_request_id);
+CREATE UNIQUE INDEX uq_evidence_one_active_version ON evidence (evidence_group_id) WHERE version_status = 'ACTIVE';
+CREATE INDEX ix_evidence_attachment_evidence ON evidence_attachment (evidence_id, sort_order);
+CREATE UNIQUE INDEX uq_evidence_attachment_one_audio ON evidence_attachment (evidence_id) WHERE media_type = 'audio';
 CREATE INDEX ix_checkpoint_location ON checkpoint USING gist (location);
 CREATE INDEX ix_checkpoint_status_risk ON checkpoint (status, risk_level);
 CREATE INDEX ix_route_geometry ON dangerous_route USING gist (path_geometry);

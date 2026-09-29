@@ -1,6 +1,13 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
 import '../../models/sos_model.dart';
+import '../../models/user_model.dart';
 import '../../services/storage_service.dart';
 import '../local/dao/sos_dao.dart';
+import '../remote/api_client.dart';
 import '../remote/sos_api.dart';
 import 'sos_repository.dart';
 
@@ -12,12 +19,27 @@ class LocalFirstSosRepository implements SosRepository {
   final StorageService _storageService;
 
   @override
+  Future<UserModel?> getCurrentUser() => _storageService.readCurrentUser();
+
+  @override
   Future<void> enqueueOfflineRequest(SosModel request) {
     return _dao.insertSosWithSyncQueue(request);
   }
 
   @override
+  Future<void> enqueueClose(String sosId, DateTime closedAt) =>
+      _dao.enqueueClose(sosId, closedAt);
+
+  @override
   Future<List<SosModel>> getActiveRequests() => _dao.getActiveRequests();
+
+  @override
+  Future<bool> hasPermanentFailure(String sosId) =>
+      _dao.hasPermanentFailure(sosId);
+
+  @override
+  Future<bool> hasRetryablePendingRequests() =>
+      _dao.hasRetryablePendingRequests();
 
   @override
   Future<String?> getLastSyncError(String sosId) {
@@ -44,8 +66,42 @@ class LocalFirstSosRepository implements SosRepository {
       await _dao.markSyncSuccess(sosId: sos.id, serverSosId: serverSosId);
       return true;
     } catch (error) {
-      await _dao.markSyncRetry(sosId, error);
+      return _handleSyncFailure(sosId, 'CREATE', error);
+    }
+  }
+
+  @override
+  Future<bool> trySyncClose(String sosId) async {
+    var sos = await _dao.getById(sosId);
+    if (sos == null) return false;
+    final currentUser = await _storageService.readCurrentUser();
+    if (currentUser == null || currentUser.id != sos.ownerUserId) {
+      await _dao.markAuthRequired(sosId, operation: 'UPDATE');
       return false;
+    }
+    if (sos.serverSosId == null) {
+      if (await _dao.hasPermanentFailure(sosId)) {
+        await _dao.markSyncPermanentFailure(
+          sosId,
+          'UPDATE',
+          StateError('The SOS create request was permanently rejected.'),
+        );
+        return false;
+      }
+      if (!await trySyncRequest(sosId)) return false;
+      sos = await _dao.getById(sosId);
+      if (sos?.serverSosId == null) return false;
+    }
+    final close = (await _dao.getReadySosCloses())
+        .where((item) => item.sosId == sosId)
+        .firstOrNull;
+    if (close == null || !await _dao.claimCloseForSync(sosId)) return false;
+    try {
+      await _api.close(sos!, close.closedAt);
+      await _dao.markCloseSyncSuccess(sosId);
+      return true;
+    } catch (error) {
+      return _handleSyncFailure(sosId, 'UPDATE', error);
     }
   }
 
@@ -63,6 +119,46 @@ class LocalFirstSosRepository implements SosRepository {
         successCount++;
       }
     }
+    final closes = await _dao.getReadySosCloses();
+    for (final close in closes) {
+      if (await trySyncClose(close.sosId)) successCount++;
+    }
     return successCount;
+  }
+
+  Future<bool> _handleSyncFailure(
+    String sosId,
+    String operation,
+    Object error,
+  ) async {
+    if (error is ApiException &&
+        (error.statusCode == 401 || error.statusCode == 403)) {
+      await _dao.markAuthRequired(sosId, operation: operation);
+      return false;
+    }
+    final retryable =
+        error is TimeoutException ||
+        error is SocketException ||
+        error is http.ClientException ||
+        (error is ApiException &&
+            (error.statusCode == 408 ||
+                error.statusCode == 429 ||
+                error.statusCode >= 500));
+    if (retryable) {
+      if (operation == 'CREATE') {
+        await _dao.markSyncRetry(sosId, error);
+      } else {
+        await _dao.markCloseSyncRetry(sosId, error);
+      }
+      return false;
+    }
+    if (error is ApiException || error is FormatException) {
+      await _dao.markSyncPermanentFailure(sosId, operation, error);
+      if (operation == 'CREATE') {
+        await _dao.markSyncPermanentFailure(sosId, 'UPDATE', error);
+      }
+      return false;
+    }
+    throw error;
   }
 }

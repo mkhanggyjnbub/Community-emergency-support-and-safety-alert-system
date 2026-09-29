@@ -24,6 +24,13 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
                 cancellationToken);
     }
 
+    public Task<SosRequest?> GetForUpdateAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken = default) =>
+        Entities.SingleOrDefaultAsync(
+            request => request.SosRequestId == sosRequestId,
+            cancellationToken);
+
     public async Task<(SosRequest Entity, bool Created)> AddIdempotentAsync(
         SosRequest entity,
         CancellationToken cancellationToken = default)
@@ -61,4 +68,5 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
             return (existing, false);
         }
     }
+
 }

@@ -1,22 +1,22 @@
-using Microsoft.EntityFrameworkCore;
 using SOS.API.Extensions;
-using SOS.DAL.Database;
 
 var builder = WebApplication.CreateBuilder(args);
+const string developmentWebCorsPolicy = "DevelopmentWeb";
 
-builder.Services.AddDbContext<SosDbContext>(options =>
+if (builder.Environment.IsDevelopment())
 {
-    options.UseNpgsql(
-        builder.Configuration.GetConnectionString("DefaultConnection"),
-        npgsqlOptions =>
-        {
-            npgsqlOptions.UseNetTopologySuite();
-        });
-});
+    builder.Services.AddCors(options => options.AddPolicy(
+        developmentWebCorsPolicy,
+        policy => policy
+            .SetIsOriginAllowed(origin =>
+                Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
+                uri.IsLoopback &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            .AllowAnyHeader()
+            .AllowAnyMethod()));
+}
 
-builder.Services.AddSignalR();
-
-builder.Services.AddPresentation();
+builder.Services.AddPresentation(builder.Configuration);
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -30,6 +30,11 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseCors(developmentWebCorsPolicy);
+}
 
 app.UseAuthentication();
 app.UseAuthorization();

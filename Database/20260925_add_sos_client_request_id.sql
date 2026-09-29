@@ -1,3 +1,0 @@
--- Obsolete: no database change is required.
--- Mobile clientRequestId is now stored directly as sos_request.sos_request_id.
--- Idempotency is enforced by the existing sos_request primary key.
