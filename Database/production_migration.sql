@@ -100,7 +100,7 @@ CREATE TABLE auth_token (
     token_id uuid PRIMARY KEY DEFAULT uuidv7(),
     app_user_id uuid,
     staff_id uuid,
-    purpose varchar(30) NOT NULL CHECK (purpose IN ('access_token', 'email_verification', 'password_reset', 'evidence_recovery', 'otp')),
+    purpose varchar(30) NOT NULL CHECK (purpose IN ('email_verification', 'password_reset', 'evidence_recovery', 'otp')),
     token_hash varchar(64) NOT NULL UNIQUE,
     expires_at timestamptz NOT NULL,
     used_at timestamptz,

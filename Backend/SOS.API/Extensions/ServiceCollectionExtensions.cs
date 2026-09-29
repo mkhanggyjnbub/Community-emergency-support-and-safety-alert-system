@@ -47,15 +47,7 @@ public static class ServiceCollectionExtensions
                 };
             });
 
-        services.AddAuthorization(options =>
-        {
-            options.AddPolicy(
-                AuthorizationPolicies.AdministratorStaff,
-                policy => policy
-                    .RequireAuthenticatedUser()
-                    .RequireClaim(AuthConstants.LoginTypeClaim, AuthConstants.StaffLoginType)
-                    .RequireRole(AccountConstants.AdministratorPosition));
-        });
+        services.AddAuthorization();
         services.AddBusinessLogic(configuration);
 
         return services;

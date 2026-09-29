@@ -1,12 +1,11 @@
 import { authApi } from "../api/authApi.js";
-import { authSession } from "../utils/authSession.js";
 import { storage } from "../utils/storage.js";
 
 export const authService = {
   async login(credentials) {
     const response = await authApi.login(credentials);
     const result = response?.data;
-    if (result?.token) authSession.save(result);
+    if (result?.token) storage.set("accessToken", result.token);
     return result;
   },
   changePassword: (request) => authApi.changePassword(request),
@@ -16,7 +15,7 @@ export const authService = {
     try {
       if (token) await authApi.logout({ token });
     } finally {
-      authSession.clear();
+      storage.remove("accessToken");
     }
   },
 };

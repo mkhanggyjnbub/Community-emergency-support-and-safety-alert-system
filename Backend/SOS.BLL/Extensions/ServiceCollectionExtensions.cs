@@ -15,7 +15,6 @@ public static class ServiceCollectionExtensions
         services.AddDataAccess(configuration);
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
-        services.AddScoped<IStaffService, StaffService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
         services.AddScoped<ISafetyCircleService, SafetyCircleService>();
         services.AddScoped<IRescueService, RescueService>();
