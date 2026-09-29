@@ -7,6 +7,7 @@ using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
 using SOS.Shared.Contracts.Auth;
 using SOS.Shared.Exceptions;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -18,6 +19,8 @@ public sealed class AuthService : IAuthService
     private readonly IPasswordHasher _passwordHasher;
     private readonly IAccessTokenProvider _accessTokenProvider;
     private readonly TimeProvider _timeProvider;
+    private readonly IMemoryCache _memoryCache;
+    private readonly IEmailSender _emailSender;
 
     public AuthService(
         IUserRepository userRepository,
@@ -25,7 +28,9 @@ public sealed class AuthService : IAuthService
         IAuthTokenRepository authTokenRepository,
         IPasswordHasher passwordHasher,
         IAccessTokenProvider accessTokenProvider,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IMemoryCache memoryCache,
+        IEmailSender emailSender)
     {
         _userRepository = userRepository;
         _staffRepository = staffRepository;
@@ -33,6 +38,8 @@ public sealed class AuthService : IAuthService
         _passwordHasher = passwordHasher;
         _accessTokenProvider = accessTokenProvider;
         _timeProvider = timeProvider;
+        _memoryCache = memoryCache;
+        _emailSender = emailSender;
     }
 
     public async Task<LoginResponse> LoginAsync(
@@ -180,6 +187,98 @@ public sealed class AuthService : IAuthService
         return normalizedLoginType == AuthConstants.UserLoginType
             ? authToken.AppUserId == userId
             : authToken.StaffId == userId;
+    }
+
+    public async Task<string> InitiateRegistrationAsync(
+        RegisterRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        // 1. Validate if email already exists
+        var existingUser = await _userRepository.FirstOrDefaultAsync(
+            u => u.Email == request.Email, cancellationToken);
+        
+        if (existingUser != null)
+        {
+            throw new ArgumentException("Email is already registered.");
+        }
+
+        // 2. Generate OTP
+        var otp = RandomNumberGenerator.GetInt32(100000, 999999).ToString();
+        
+        // 3. Store in cache (expires in 5 minutes)
+        var cacheKey = $"REG_OTP_{request.Email.ToLowerInvariant()}";
+        var registrationData = new RegistrationCacheData
+        {
+            Request = request,
+            Otp = otp
+        };
+        
+        _memoryCache.Set(
+            cacheKey, 
+            registrationData, 
+            TimeSpan.FromMinutes(5));
+
+        // 4. Send Email
+        var subject = "SOS SAFETY - Verification Code";
+        var body = $"Your verification code is: {otp}. It will expire in 5 minutes.";
+        await _emailSender.SendEmailAsync(request.Email, subject, body, cancellationToken);
+
+        return "OTP sent successfully.";
+    }
+
+    public async Task VerifyRegistrationOtpAsync(
+        VerifyOtpRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var cacheKey = $"REG_OTP_{request.Email.ToLowerInvariant()}";
+        
+        if (!_memoryCache.TryGetValue(cacheKey, out RegistrationCacheData? cachedData) || cachedData == null)
+        {
+            throw new ArgumentException("OTP expired or invalid email.");
+        }
+
+        if (cachedData.Otp != request.Otp)
+        {
+            throw new ArgumentException("Invalid OTP.");
+        }
+
+        var registerRequest = cachedData.Request;
+
+        // OTP is valid. Proceed to create user.
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        
+        var newUser = new AppUser
+        {
+            AppUserId = Guid.NewGuid(),
+            Email = registerRequest.Email,
+            PhoneNumber = registerRequest.Phone,
+            FullName = registerRequest.FullName,
+            PasswordHash = _passwordHasher.Hash(registerRequest.Password),
+            UserType = "Customer", // Default user type must match constraint ('Customer', 'Supporter')
+            Status = "active", // Status must be lowercase to match constraint ('pending', 'active', 'suspended', 'deleted')
+            ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
+            CreatedAt = now,
+            UpdatedAt = now,
+            ContentTemplate = "Tôi đang gặp nguy hiểm, xin hãy giúp đỡ!",
+            CountdownSeconds = 5,
+            AutoRecordEvidence = false,
+            NotifyContacts = true,
+            ShareLiveLocation = true,
+            SosSettingsUpdatedAt = now,
+            EmailVerifiedAt = now
+        };
+
+        await _userRepository.AddAsync(newUser, cancellationToken);
+        await _userRepository.SaveChangesAsync(cancellationToken);
+
+        // Remove from cache once successfully registered
+        _memoryCache.Remove(cacheKey);
+    }
+
+    private sealed class RegistrationCacheData
+    {
+        public RegisterRequest Request { get; init; } = null!;
+        public string Otp { get; init; } = string.Empty;
     }
 
     private async Task<LoginResponse> IssueTokenAsync(

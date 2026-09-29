@@ -116,6 +116,46 @@ public sealed class AuthController : ControllerBase
         }
     }
 
+    [AllowAnonymous]
+    [HttpPost("register")]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ApiResponse<object>>> Register(
+        [FromBody] RegisterRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var message = await _authService.InitiateRegistrationAsync(request, cancellationToken);
+            return Ok(ApiResponse<object>.Ok(new { }, message));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [AllowAnonymous]
+    [HttpPost("verify-email")]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ApiResponse<object>>> VerifyEmail(
+        [FromBody] VerifyOtpRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _authService.VerifyRegistrationOtpAsync(request, cancellationToken);
+            return StatusCode(
+                StatusCodes.Status201Created, 
+                ApiResponse<object>.Ok(new { }, "Registration successful."));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
     private bool TryGetCurrentIdentity(out Guid userId, out string loginType)
     {
         var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier)

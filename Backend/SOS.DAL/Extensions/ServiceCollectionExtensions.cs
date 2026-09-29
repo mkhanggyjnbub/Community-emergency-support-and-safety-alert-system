@@ -6,6 +6,7 @@ using SOS.DAL.ExternalServices.Cloudinary;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.QrCode;
 using SOS.DAL.ExternalServices.Security;
+using SOS.DAL.ExternalServices.Implementations;
 using SOS.DAL.Repositories.Implementations;
 using SOS.DAL.Repositories.Interfaces;
 
@@ -35,6 +36,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
         services.AddSingleton<IAccessTokenProvider, JwtAccessTokenProvider>();
         services.AddSingleton<IQrCodeGenerator, QrCodeSvgGenerator>();
+        
+        services.Configure<SOS.Shared.Options.SmtpOptions>(configuration.GetSection(SOS.Shared.Options.SmtpOptions.SectionName));
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
 

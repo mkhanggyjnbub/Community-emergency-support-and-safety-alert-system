@@ -25,4 +25,12 @@ public interface IAuthService
         string loginType,
         string token,
         CancellationToken cancellationToken = default);
+
+    Task<string> InitiateRegistrationAsync(
+        RegisterRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task VerifyRegistrationOtpAsync(
+        VerifyOtpRequest request,
+        CancellationToken cancellationToken = default);
 }

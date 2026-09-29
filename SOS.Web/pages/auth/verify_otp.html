@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verify OTP | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout.css">
+  <link rel="stylesheet" href="../../css/pages/login.css">
+  <link rel="stylesheet" href="../../css/pages/verify_otp.css">
+</head>
+<body>
+  <main class="auth-layout">
+    <section class="page-card auth-card">
+      <div class="auth-header">
+        <div class="shield-icon">🛡️</div>
+        <h2>SOS SAFETY</h2>
+        <p>Map Control</p>
+      </div>
+      
+      <h3 class="verify-title">Verify OTP</h3>
+      <p class="verify-desc">Enter the verification code sent to the registered email <br><strong id="displayEmail"></strong></p>
+      
+      <form id="otpForm">
+        <div class="otp-label-container">
+          <label>Verification Code</label>
+          <span>6-digit code</span>
+        </div>
+        
+        <div class="otp-inputs">
+          <input type="text" maxlength="1" class="otp-box" required>
+          <input type="text" maxlength="1" class="otp-box" required>
+          <input type="text" maxlength="1" class="otp-box" required>
+          <input type="text" maxlength="1" class="otp-box" required>
+          <input type="text" maxlength="1" class="otp-box" required>
+          <input type="text" maxlength="1" class="otp-box" required>
+        </div>
+        
+        <div class="resend-container">
+          <span>Didn't receive the code?</span>
+          <span class="resend-timer" id="resendTimer">Resend OTP in 00:48</span>
+        </div>
+        
+        <button type="submit" class="btn-primary">
+          Confirm <span>&rarr;</span>
+        </button>
+      </form>
+      
+      <div class="or-divider"><span>OR</span></div>
+      
+      <a href="./user_login.html" class="btn-secondary">
+        <span>&larr;</span> Back to Login
+      </a>
+      
+      <div class="auth-footer">
+        Authorized Map Moderator Access Only<br>
+        SOS Safety Emergency Operations Network • v2.4.0
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="../../js/pages/auth/verify_otp.js"></script>
+</body>
+</html>
