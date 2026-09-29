@@ -25,6 +25,7 @@ textarea {
 }
 
 .page-card {
+  min-width: 0;
   padding: 1.5rem;
   border: 1px solid #dde2e7;
   border-radius: 0.75rem;

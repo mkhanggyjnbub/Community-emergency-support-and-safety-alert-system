@@ -18,6 +18,7 @@
 
 .page-content {
   grid-area: content;
+  min-width: 0;
   padding: 1.5rem;
 }
 

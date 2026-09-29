@@ -47,10 +47,73 @@ public sealed class AuthServiceTests
 
         Assert.AreEqual("signed-token", response.Token);
         Assert.AreEqual(AuthConstants.UserLoginType, response.LoginType);
+        Assert.IsFalse(response.MustChangePassword);
         Assert.IsNotNull(tokenRepository.Added);
         Assert.AreEqual(user.AppUserId, tokenRepository.Added.AppUserId);
+        Assert.AreEqual(AuthConstants.AccessTokenPurpose, tokenRepository.Added.Purpose);
         Assert.AreNotEqual("signed-token", tokenRepository.Added.TokenHash);
         Assert.AreEqual(1, tokenRepository.SaveChangesCallCount);
+    }
+
+    [TestMethod]
+    public async Task LoginAsync_WithNewStaff_ReturnsPasswordChangeRequirement()
+    {
+        var staff = new Staff
+        {
+            StaffId = Guid.NewGuid(),
+            Email = "staff@example.com",
+            FullName = "Test Staff",
+            Position = AccountConstants.DispatcherPosition,
+            Status = AccountConstants.ActiveStatus,
+            MustChangePassword = true,
+            PasswordHash = "stored-hash"
+        };
+        var service = CreateService(
+            new UserRepositoryStub(null),
+            new StaffRepositoryStub(staff),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(verifyResult: true),
+            new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
+
+        var response = await service.LoginAsync(new LoginRequest
+        {
+            Username = staff.Email,
+            Password = "temporary-password",
+            LoginType = AuthConstants.StaffLoginType
+        });
+
+        Assert.IsTrue(response.MustChangePassword);
+    }
+
+    [TestMethod]
+    public async Task LoginAsync_WithSuspendedAccount_IsRejected()
+    {
+        var user = new AppUser
+        {
+            AppUserId = Guid.NewGuid(),
+            Email = "suspended@example.com",
+            FullName = "Suspended User",
+            UserType = "Customer",
+            Status = AccountConstants.SuspendedStatus,
+            PasswordHash = "stored-hash"
+        };
+        var tokenRepository = new AuthTokenRepositoryStub();
+        var service = CreateService(
+            new UserRepositoryStub(user),
+            new StaffRepositoryStub(null),
+            tokenRepository,
+            new PasswordHasherStub(verifyResult: true),
+            new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
+
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() =>
+            service.LoginAsync(new LoginRequest
+            {
+                Username = user.Email,
+                Password = "correct-password",
+                LoginType = AuthConstants.UserLoginType
+            }));
+
+        Assert.IsNull(tokenRepository.Added);
     }
 
     [TestMethod]

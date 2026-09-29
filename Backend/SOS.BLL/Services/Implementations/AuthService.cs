@@ -56,6 +56,7 @@ public sealed class AuthService : IAuthService
                 loginType,
                 user.Email,
                 user.FullName,
+                false,
                 cancellationToken);
         }
 
@@ -72,6 +73,7 @@ public sealed class AuthService : IAuthService
             loginType,
             staff.Email,
             staff.FullName,
+            staff.MustChangePassword,
             cancellationToken);
     }
 
@@ -171,6 +173,10 @@ public sealed class AuthService : IAuthService
             candidate => candidate.TokenHash == HashToken(token),
             cancellationToken);
         if (authToken is null
+            || !string.Equals(
+                authToken.Purpose,
+                AuthConstants.AccessTokenPurpose,
+                StringComparison.OrdinalIgnoreCase)
             || authToken.UsedAt is not null
             || authToken.ExpiresAt < _timeProvider.GetUtcNow().UtcDateTime)
         {
@@ -188,6 +194,7 @@ public sealed class AuthService : IAuthService
         string loginType,
         string email,
         string fullName,
+        bool mustChangePassword,
         CancellationToken cancellationToken)
     {
         var issuedToken = _accessTokenProvider.Create(subjectId, role, loginType, email);
@@ -210,6 +217,7 @@ public sealed class AuthService : IAuthService
             UserId = subjectId,
             FullName = fullName,
             LoginType = loginType,
+            MustChangePassword = mustChangePassword,
             ExpiresAt = issuedToken.ExpiresAt
         };
     }
@@ -225,7 +233,10 @@ public sealed class AuthService : IAuthService
 
     private static void EnsureAccountEnabled(string status)
     {
-        if (string.Equals(status, "Banned", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(
+                status,
+                AccountConstants.ActiveStatus,
+                StringComparison.OrdinalIgnoreCase))
             throw new AccountDisabledException();
     }
 
