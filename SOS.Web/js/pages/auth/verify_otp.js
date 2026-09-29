@@ -50,15 +50,24 @@ if (otpForm) {
     }
 
     try {
-        const response = await fetch('http://localhost:5080/api/auth/verify-email', {
+        const otpFlow = sessionStorage.getItem('otp_flow') || 'register';
+        let endpoint = 'http://localhost:5080/api/auth/verify-email';
+        let payload = { Email: email, Otp: otp };
+
+        if (otpFlow === 'forgot_password_user') {
+            endpoint = 'http://localhost:5080/api/auth/verify-forgot-password-otp';
+            payload.LoginType = 'User';
+        } else if (otpFlow === 'forgot_password_staff') {
+            endpoint = 'http://localhost:5080/api/auth/verify-forgot-password-otp';
+            payload.LoginType = 'Staff';
+        }
+
+        const response = await fetch(endpoint, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify({
-                Email: email,
-                Otp: otp
-            })
+            body: JSON.stringify(payload)
         });
 
         let data;
@@ -70,9 +79,17 @@ if (otpForm) {
         }
 
         if (response.ok) {
-            alert("Registration Successful!");
-            sessionStorage.removeItem('temp_register_email');
-            window.location.href = './user_login.html';
+            if (otpFlow === 'register') {
+                alert("Registration Successful!");
+                sessionStorage.removeItem('temp_register_email');
+                window.location.href = './user_login.html';
+            } else {
+                alert("OTP Verified! Please enter your new password.");
+                sessionStorage.setItem('reset_token', data.data.resetToken);
+                window.location.href = otpFlow === 'forgot_password_staff' 
+                    ? './staff_reset_password.html' 
+                    : './user_reset_password.html';
+            }
         } else {
             alert(data.message || "Invalid OTP or OTP expired.");
         }
