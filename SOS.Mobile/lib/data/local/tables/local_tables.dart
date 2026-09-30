@@ -33,6 +33,12 @@ abstract final class ContactCacheTable {
   static const cacheFetchedAt = 'cache_fetched_at';
 }
 
+abstract final class ContactCacheStateTable {
+  static const name = 'contact_cache_state';
+  static const ownerUserId = 'owner_user_id';
+  static const fetchedAt = 'fetched_at';
+}
+
 abstract final class SafetyCircleCacheTable {
   static const name = 'safety_circle_cache';
   static const circleId = 'circle_id';
@@ -220,6 +226,7 @@ abstract final class LocalTableNames {
   static const all = <String>[
     AppUserCacheTable.name,
     ContactCacheTable.name,
+    ContactCacheStateTable.name,
     SafetyCircleCacheTable.name,
     SafetyCircleMemberCacheTable.name,
     SosShortcutCacheTable.name,

@@ -1,0 +1,37 @@
+.contacts {
+  max-width: 56rem;
+}
+
+.contacts__list {
+  list-style: none;
+  padding: 0;
+  margin: 1.5rem 0 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.contacts__item {
+  padding: 1rem;
+  border: 1px solid #dde2e7;
+  border-radius: 0.65rem;
+}
+
+.contacts__item-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.contacts__badge {
+  padding: 0.2rem 0.5rem;
+  border-radius: 1rem;
+  background: #fef3f2;
+  color: #7a271a;
+  font-size: 0.8rem;
+}
+
+.contacts__item p {
+  margin: 0.4rem 0 0;
+  overflow-wrap: anywhere;
+}
