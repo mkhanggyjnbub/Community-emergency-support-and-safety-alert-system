@@ -6,15 +6,19 @@ import 'package:provider/provider.dart';
 
 import '../data/local/dao/sos_dao.dart';
 import '../data/local/dao/evidence_dao.dart';
+import '../data/local/dao/contact_dao.dart';
 import '../data/local/database.dart';
 import '../data/local/evidence_file_outbox.dart';
 import '../data/local/evidence_access_cache.dart';
 import '../data/remote/api_client.dart';
 import '../data/remote/evidence_api.dart';
+import '../data/remote/contact_api.dart';
 import '../data/remote/sos_api.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
+import '../data/repositories/cached_contact_repository.dart';
 import '../providers/evidence_provider.dart';
+import '../providers/contact_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/session_provider.dart';
 import '../providers/sos_provider.dart';
@@ -49,6 +53,7 @@ class _SosAppState extends State<SosApp> {
   late final ApiClient _apiClient;
   late final LocalFirstSosRepository _sosRepository;
   late final LocalFirstEvidenceRepository _evidenceRepository;
+  late final CachedContactRepository _contactRepository;
 
   @override
   void initState() {
@@ -75,6 +80,10 @@ class _SosAppState extends State<SosApp> {
       const EvidenceFileOutbox(),
       const EvidenceAccessCache(),
     );
+    _contactRepository = CachedContactRepository(
+      ContactDao(LocalDatabase.shared),
+      ContactApi(_apiClient),
+    );
   }
 
   @override
@@ -92,6 +101,12 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider(
           create: (_) =>
               SessionProvider(_storageService, _secureStorageService),
+        ),
+        ChangeNotifierProvider(
+          create: (context) => ContactProvider(
+            _contactRepository,
+            context.read<SessionProvider>(),
+          ),
         ),
         ChangeNotifierProvider(
           create: (_) =>

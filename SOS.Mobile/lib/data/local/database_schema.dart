@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 7;
+  static const version = 8;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -35,6 +35,9 @@ abstract final class LocalDatabaseSchema {
     if (oldVersion < 6) await _migrateEvidenceAttachmentsToVersion6(database);
     if (oldVersion >= 6 && oldVersion < 7) {
       await _removeServerAttachmentId(database);
+    }
+    if (oldVersion < 8) {
+      await database.execute(_createContactCacheStateTableStatement);
     }
   }
 
@@ -339,6 +342,7 @@ abstract final class LocalDatabaseSchema {
         FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
       )
     ''',
+    _createContactCacheStateTableStatement,
     '''
       CREATE TABLE IF NOT EXISTS ${SafetyCircleCacheTable.name} (
         circle_id TEXT NOT NULL PRIMARY KEY CHECK(length(circle_id) = 36),
@@ -542,6 +546,16 @@ abstract final class LocalDatabaseSchema {
     'CREATE INDEX IF NOT EXISTS ix_sync_queue_entity '
         'ON ${SyncQueueTable.name}(entity_type, entity_id)',
   ];
+
+  static const _createContactCacheStateTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${ContactCacheStateTable.name} (
+      owner_user_id TEXT NOT NULL PRIMARY KEY CHECK(length(owner_user_id) = 36),
+      fetched_at INTEGER NOT NULL,
+      FOREIGN KEY(owner_user_id)
+        REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+    )
+  ''';
 
   static const _createLocalEvidenceTableStatement =
       '''

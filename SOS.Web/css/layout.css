@@ -8,6 +8,10 @@
     "sidebar content";
 }
 
+.app-shell[hidden] {
+  display: none;
+}
+
 [data-component="navbar"] {
   grid-area: navbar;
 }
