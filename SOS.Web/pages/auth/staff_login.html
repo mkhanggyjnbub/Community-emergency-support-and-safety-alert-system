@@ -72,23 +72,45 @@
   </div>
   
   <script type="module">
-    document.getElementById('staffLoginForm').addEventListener('submit', (e) => {
+    document.getElementById('staffLoginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = document.getElementById('email').value;
       const password = document.getElementById('password').value;
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Logging in...";
       
       const payload = {
-        email: email,
+        username: email,
         password: password,
-        roleType: "STAFF" // Gửi kèm tham số phân biệt STAFF
+        loginType: "STAFF"
       };
       
-      console.log('Gửi request Staff Login:', payload);
-      // alert('Staff Login Data: ' + JSON.stringify(payload));
-      // Code gọi API (fetch) ở đây
+      try {
+        const response = await fetch('http://localhost:5080/api/auth/login', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(payload)
+        });
 
-      // Giả lập sau khi login thành công, chuyển hướng về trang dashboard
-      window.location.href = '../dashboard/dashboard.html';
+        const data = await response.json();
+        
+        if (response.ok && data.success) {
+          localStorage.setItem('access_token', data.data.token);
+          window.location.href = '../dashboard/dashboard.html';
+        } else {
+          alert('Login failed: ' + (data.message || 'Invalid credentials'));
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Login as Staff";
+        }
+      } catch (error) {
+        console.error('Error:', error);
+        alert('An error occurred. Please try again.');
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Login as Staff";
+      }
     });
   </script>
 </body>

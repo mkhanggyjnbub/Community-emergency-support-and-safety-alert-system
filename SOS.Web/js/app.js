@@ -8,7 +8,7 @@ const routes = Object.freeze({
   map: "/pages/map/map.html",
   notifications: "/pages/notification/notification.html",
   users: "/pages/user/user-management.html",
-  profile: "/pages/profile/profile.html",
+  profile: "/pages/profile/staff_profile.html",
   safetyCircle: "/pages/safety-circle/safety-circle.html",
 });
 
