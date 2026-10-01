@@ -8,4 +8,7 @@ class AuthApi {
 
   Future<Object?> login(Map<String, Object?> request) =>
       _client.post('${ApiConstants.auth}/login', body: request);
+      
+  Future<Object?> refreshToken(Map<String, Object?> request) =>
+      _client.post('${ApiConstants.auth}/refresh', body: request);
 }

@@ -50,6 +50,25 @@ public sealed class AuthController : ControllerBase
         }
     }
 
+    [AllowAnonymous]
+    [HttpPost("refresh")]
+    [ProducesResponseType<ApiResponse<LoginResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<ApiResponse<LoginResponse>>> RefreshToken(
+        [FromBody] RefreshTokenRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await _authService.RefreshTokenAsync(request, cancellationToken);
+            return Ok(ApiResponse<LoginResponse>.Ok(response));
+        }
+        catch (InvalidAuthTokenException)
+        {
+            return Unauthorized(ApiResponse<object>.Fail("Invalid or expired refresh token."));
+        }
+    }
+
     [Authorize]
     [HttpPost("change-password")]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]

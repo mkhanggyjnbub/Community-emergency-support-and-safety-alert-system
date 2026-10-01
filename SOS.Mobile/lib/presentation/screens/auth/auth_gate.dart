@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../data/repositories/auth_repository.dart';
+import '../../../providers/connectivity_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../home/home_screen.dart';
 import 'login_screen.dart';
@@ -19,8 +21,27 @@ class _AuthGateState extends State<AuthGate> {
   void initState() {
     super.initState();
     if (widget.requireAuthentication) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        context.read<SessionProvider>().initialize();
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final connectivityProvider = context.read<ConnectivityProvider>();
+        final sessionProvider = context.read<SessionProvider>();
+        final authRepo = context.read<AuthRepository>();
+        
+        await sessionProvider.initialize();
+        
+        if (sessionProvider.state == SessionState.unauthenticated) {
+          // If offline, bypass login screen
+          if (connectivityProvider.isOffline) {
+            if (mounted) {
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute(builder: (_) => const HomeScreen()),
+              );
+            }
+            return;
+          }
+          
+          // Try to refresh token
+          await sessionProvider.attemptRefresh(authRepo);
+        }
       });
     }
   }
