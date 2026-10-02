@@ -39,6 +39,7 @@ abstract final class LocalDatabaseSchema {
     if (oldVersion < 8) {
       await database.execute('ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.connectionCode} TEXT CHECK(${AppUserCacheTable.connectionCode} IS NULL OR length(${AppUserCacheTable.connectionCode}) <= 50)');
       await database.execute('ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.createdAt} INTEGER');
+      await database.execute(_createContactCacheStateTableStatement);
     }
   }
 
@@ -345,6 +346,7 @@ abstract final class LocalDatabaseSchema {
         FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
       )
     ''',
+    _createContactCacheStateTableStatement,
     '''
       CREATE TABLE IF NOT EXISTS ${SafetyCircleCacheTable.name} (
         circle_id TEXT NOT NULL PRIMARY KEY CHECK(length(circle_id) = 36),
@@ -548,6 +550,16 @@ abstract final class LocalDatabaseSchema {
     'CREATE INDEX IF NOT EXISTS ix_sync_queue_entity '
         'ON ${SyncQueueTable.name}(entity_type, entity_id)',
   ];
+
+  static const _createContactCacheStateTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${ContactCacheStateTable.name} (
+      owner_user_id TEXT NOT NULL PRIMARY KEY CHECK(length(owner_user_id) = 36),
+      fetched_at INTEGER NOT NULL,
+      FOREIGN KEY(owner_user_id)
+        REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+    )
+  ''';
 
   static const _createLocalEvidenceTableStatement =
       '''

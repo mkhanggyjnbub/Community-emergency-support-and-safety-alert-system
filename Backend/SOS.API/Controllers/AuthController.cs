@@ -70,6 +70,25 @@ public sealed class AuthController : ControllerBase
     }
 
     [Authorize]
+    [HttpGet("session")]
+    [ProducesResponseType<ApiResponse<SessionResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
+    public ActionResult<ApiResponse<SessionResponse>> Session()
+    {
+        var role = User.FindFirstValue(ClaimTypes.Role);
+        if (!TryGetCurrentIdentity(out var userId, out var loginType)
+            || string.IsNullOrWhiteSpace(role))
+            return Unauthorized(ApiResponse<object>.Fail("Invalid token claims."));
+
+        return Ok(ApiResponse<SessionResponse>.Ok(new SessionResponse
+        {
+            UserId = userId,
+            LoginType = loginType,
+            Role = role
+        }));
+    }
+
+    [Authorize]
     [HttpPost("change-password")]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
