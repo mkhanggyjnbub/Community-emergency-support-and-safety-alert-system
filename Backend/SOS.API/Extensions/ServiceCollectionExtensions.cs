@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using SOS.BLL.Extensions;
 using SOS.BLL.Services.Interfaces;
+using SOS.API.Hubs;
 using SOS.Shared.Constants;
 using SOS.Shared.Options;
 
@@ -19,6 +20,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddControllers();
         services.AddSignalR();
+        services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
 
         var jwtOptions = ReadJwtOptions(configuration);
         services.AddSingleton<IOptions<JwtOptions>>(Options.Create(jwtOptions));
@@ -43,6 +45,15 @@ public static class ServiceCollectionExtensions
                 };
                 options.Events = new JwtBearerEvents
                 {
+                    OnMessageReceived = context =>
+                    {
+                        if (context.Request.Path.StartsWithSegments("/hubs/safety-alerts") &&
+                            !string.IsNullOrEmpty(context.Request.Query["access_token"]))
+                        {
+                            context.Token = context.Request.Query["access_token"];
+                        }
+                        return Task.CompletedTask;
+                    },
                     OnTokenValidated = ValidateStoredTokenAsync
                 };
             });
@@ -62,6 +73,11 @@ public static class ServiceCollectionExtensions
         var token = authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
             ? authorization["Bearer ".Length..].Trim()
             : string.Empty;
+        if (string.IsNullOrEmpty(token) &&
+            context.Request.Path.StartsWithSegments("/hubs/safety-alerts"))
+        {
+            token = context.Request.Query["access_token"].ToString();
+        }
 
         if (!Guid.TryParse(userIdValue, out var userId)
             || userId == Guid.Empty

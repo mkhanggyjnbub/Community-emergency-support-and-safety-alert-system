@@ -67,6 +67,23 @@
             </div>
           </aside>
         </div>
+        <section class="safety-circle__joined" aria-labelledby="joined-circles-title">
+          <div class="safety-circle__joined-heading">
+            <div>
+              <span class="safety-circle__eyebrow">Your memberships</span>
+              <h2 id="joined-circles-title">Other Safety Circles</h2>
+              <p>Circles you have joined or requested to join.</p>
+            </div>
+            <button class="safety-circle__button" type="button" data-memberships-refresh>Refresh</button>
+          </div>
+          <p class="safety-circle__joined-state" data-memberships-loading role="status">Loading other circles…</p>
+          <div class="safety-circle__joined-state" data-memberships-error role="alert" hidden>
+            <p>Could not load your other circles.</p>
+            <button class="safety-circle__button" type="button" data-memberships-retry>Retry</button>
+          </div>
+          <p class="safety-circle__joined-state" data-memberships-empty hidden>You have not joined another Safety Circle yet.</p>
+          <div class="safety-circle__joined-list" data-memberships-list></div>
+        </section>
       </section>
     </main>
   </div>

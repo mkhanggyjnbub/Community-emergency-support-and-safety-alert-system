@@ -7,7 +7,7 @@ using SOS.Shared.Contracts.SafetyCircles;
 namespace SOS.API.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Roles = "Customer,Supporter")]
 [Route("api/[controller]")]
 public sealed class SafetyCircleController : ControllerBase
 {
@@ -35,6 +35,20 @@ public sealed class SafetyCircleController : ControllerBase
 
         var overview = await _safetyCircleService.GetOverviewAsync(userId, cancellationToken);
         return overview is null ? NotFound() : Ok(overview);
+    }
+
+    [HttpGet("memberships")]
+    [ProducesResponseType<IReadOnlyList<SafetyCircleMembershipResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IReadOnlyList<SafetyCircleMembershipResponse>>> GetMemberships(
+        CancellationToken cancellationToken)
+    {
+        var claimValue = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue("sub");
+        if (!Guid.TryParse(claimValue, out var userId) || userId == Guid.Empty)
+            return Unauthorized();
+
+        return Ok(await _safetyCircleService.GetMembershipsAsync(userId, cancellationToken));
     }
 
     [HttpGet("members")]
