@@ -30,8 +30,6 @@ class SecureStorageService {
 
   Future<void> deleteAccessToken() =>
       _storage.delete(key: StorageConstants.accessTokenKey);
-<<<<<<< HEAD
-=======
 
   Future<String?> readRefreshToken() async {
     final token = await _storage.read(key: StorageConstants.refreshTokenKey);
@@ -44,5 +42,4 @@ class SecureStorageService {
 
   Future<void> deleteRefreshToken() =>
       _storage.delete(key: StorageConstants.refreshTokenKey);
->>>>>>> origin/develop
 }

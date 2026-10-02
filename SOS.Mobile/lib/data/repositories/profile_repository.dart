@@ -13,7 +13,7 @@ class RemoteProfileRepository implements ProfileRepository {
   @override
   Future<UserModel> getProfile() async {
     final response = await _api.getProfile();
-    
+
     if (response is Map<String, dynamic> && response['success'] == true) {
       final data = response['data'] as Map<String, dynamic>;
       return UserModel(
@@ -25,14 +25,16 @@ class RemoteProfileRepository implements ProfileRepository {
         userType: 'Customer', // Derived from token normally, or fallback
         credibilityScore: data['credibilityScore'] as int? ?? 0,
         connectionCode: data['connectionCode'] as String?,
-        createdAt: data['createdAt'] != null 
-            ? DateTime.tryParse(data['createdAt'] as String) 
+        createdAt: data['createdAt'] != null
+            ? DateTime.tryParse(data['createdAt'] as String)
             : null,
       );
     }
-    
+
     throw Exception(
-      response is Map<String, dynamic> ? response['message'] : 'Failed to fetch profile',
+      response is Map<String, dynamic>
+          ? response['message']
+          : 'Failed to fetch profile',
     );
   }
 }

@@ -1,6 +1,8 @@
+import '../../models/login_result.dart';
+
 abstract interface class AuthRepository {
-  Future<Map<String, dynamic>> login(String email, String password);
-  Future<Map<String, dynamic>> refreshToken(String refreshToken);
+  Future<LoginResult> login(String email, String password);
+  Future<LoginResult> refreshToken(String refreshToken);
   Future<void> register(
     String fullName,
     String phone,
@@ -10,6 +12,15 @@ abstract interface class AuthRepository {
   Future<void> verifyOtp(String email, String otp);
   Future<void> requestPasswordReset(String email);
   Future<String> verifyForgotPasswordOtp(String email, String otp);
-  Future<void> resetPassword(String email, String resetToken, String newPassword, String confirmPassword);
-  Future<void> changePassword(String currentPassword, String newPassword, String confirmPassword);
+  Future<void> resetPassword(
+    String email,
+    String resetToken,
+    String newPassword,
+    String confirmPassword,
+  );
+  Future<void> changePassword(
+    String currentPassword,
+    String newPassword,
+    String confirmPassword,
+  );
 }

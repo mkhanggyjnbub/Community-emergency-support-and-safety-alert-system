@@ -45,13 +45,12 @@ public sealed class ProfileController : ControllerBase
     }
 
     [HttpPut]
+    [Consumes("multipart/form-data")]
     [ProducesResponseType<ApiResponse<ProfileResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ApiResponse<ProfileResponse>>> UpdateProfile(
-        [FromForm] string? fullName,
-        [FromForm] string? phoneNumber,
-        [FromForm] IFormFile? avatar,
+        [FromForm] UpdateProfileForm form,
         CancellationToken cancellationToken)
     {
         var userIdString = User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -68,15 +67,15 @@ public sealed class ProfileController : ControllerBase
             string? avatarFileName = null;
             long avatarSizeBytes = 0;
 
-            if (avatar != null && avatar.Length > 0)
+            if (form.Avatar != null && form.Avatar.Length > 0)
             {
-                avatarStream = avatar.OpenReadStream();
-                avatarFileName = avatar.FileName;
-                avatarSizeBytes = avatar.Length;
+                avatarStream = form.Avatar.OpenReadStream();
+                avatarFileName = form.Avatar.FileName;
+                avatarSizeBytes = form.Avatar.Length;
             }
 
             var profile = await _profileService.UpdateProfileAsync(
-                userId, loginType, fullName, phoneNumber, avatarStream, avatarFileName, avatarSizeBytes, cancellationToken);
+                userId, loginType, form.FullName, form.PhoneNumber, avatarStream, avatarFileName, avatarSizeBytes, cancellationToken);
             
             return Ok(ApiResponse<ProfileResponse>.Ok(profile));
         }
@@ -89,4 +88,11 @@ public sealed class ProfileController : ControllerBase
             return BadRequest(ApiResponse<object>.Fail(ex.Message));
         }
     }
+}
+
+public sealed class UpdateProfileForm
+{
+    public string? FullName { get; init; }
+    public string? PhoneNumber { get; init; }
+    public IFormFile? Avatar { get; init; }
 }

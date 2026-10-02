@@ -1,0 +1,272 @@
+using System.Linq.Expressions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SOS.BLL.Services.Implementations;
+using SOS.BLL.Services.Interfaces;
+using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.Repositories.Interfaces;
+using SOS.Shared.Contracts.Notifications;
+
+namespace SOS.Tests.Services;
+
+[TestClass]
+public sealed class SafetyCircleServiceTests
+{
+    [TestMethod]
+    public async Task OwnerCannotRequestOwnCircle()
+    {
+        var repository = new CircleRepositoryStub();
+        var service = CreateService(repository);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.RequestToJoinAsync(repository.OwnerId, "OWNER"));
+        Assert.IsNull(repository.Member);
+    }
+
+    [TestMethod]
+    [DataRow("accepted")]
+    [DataRow("invited")]
+    public async Task CurrentMemberOrPendingRequestCannotRequestAgain(string status)
+    {
+        var repository = new CircleRepositoryStub();
+        repository.Member = NewMember(repository, status);
+        var notifications = new NotificationStub();
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            CreateService(repository, notifications).RequestToJoinAsync(repository.MemberId, "OWNER"));
+
+        Assert.AreEqual(status, repository.Member.Status);
+        Assert.AreEqual(0, notifications.Queued);
+    }
+
+    [TestMethod]
+    public async Task NewUserCreatesPendingRequest()
+    {
+        var repository = new CircleRepositoryStub();
+        var response = await CreateService(repository).RequestToJoinAsync(repository.MemberId, "OWNER");
+
+        Assert.AreEqual("invited", response.Status);
+        Assert.AreEqual("invited", repository.Member?.Status);
+        Assert.AreEqual(1, repository.AddCount);
+        Assert.IsFalse(repository.Member!.LocationSharingConsent);
+    }
+
+    [TestMethod]
+    public async Task RemovedMemberRejoinsUsingSameRelationshipWithConsentRevoked()
+    {
+        var repository = new CircleRepositoryStub();
+        repository.Member = NewMember(repository, "accepted");
+        repository.Member.LocationSharingConsent = true;
+        repository.Member.EvocativeName = "Old name";
+        repository.Member.JoinedAt = DateTime.UtcNow.AddDays(-1);
+        var originalId = repository.Member.CircleMemberId;
+        var service = CreateService(repository);
+
+        await service.DeleteMemberAsync(repository.OwnerId, originalId);
+        Assert.AreEqual("removed", repository.Member.Status);
+        Assert.IsFalse(repository.Member.LocationSharingConsent);
+        Assert.HasCount(0, await service.GetMembersAsync(repository.OwnerId));
+        Assert.HasCount(0, await service.GetMembershipsAsync(repository.MemberId));
+
+        var response = await service.RequestToJoinAsync(repository.MemberId, "OWNER");
+
+        Assert.AreEqual("invited", response.Status);
+        Assert.AreEqual(originalId, response.CircleMemberId);
+        Assert.AreEqual(0, repository.AddCount);
+        Assert.IsNull(repository.Member.JoinedAt);
+        Assert.IsNull(repository.Member.EvocativeName);
+        Assert.IsFalse(repository.Member.LocationSharingConsent);
+        Assert.IsNotNull(repository.Member.InvitedAt);
+        var memberships = await service.GetMembershipsAsync(repository.MemberId);
+        Assert.HasCount(1, memberships);
+        Assert.AreEqual("invited", memberships[0].Status);
+    }
+
+    [TestMethod]
+    public async Task RemovedMemberCanBeApprovedAgain()
+    {
+        var repository = new CircleRepositoryStub();
+        repository.Member = NewMember(repository, "accepted");
+        var service = CreateService(repository);
+
+        await service.DeleteMemberAsync(repository.OwnerId, repository.Member.CircleMemberId);
+        await service.RequestToJoinAsync(repository.MemberId, "OWNER");
+        await service.ReviewJoinRequestAsync(repository.OwnerId, repository.Member.CircleMemberId, true);
+
+        Assert.AreEqual("accepted", repository.Member.Status);
+        Assert.IsNotNull(repository.Member.JoinedAt);
+        Assert.IsFalse(repository.Member.LocationSharingConsent);
+        Assert.HasCount(1, await service.GetMembersAsync(repository.OwnerId));
+    }
+
+    [TestMethod]
+    public async Task ConcurrentRequestsCreateOnePendingRelationship()
+    {
+        var repository = new CircleRepositoryStub();
+        var notifications = new NotificationStub();
+        var service = CreateService(repository, notifications);
+
+        var results = await Task.WhenAll(
+            CaptureJoinAsync(service, repository.MemberId),
+            CaptureJoinAsync(service, repository.MemberId));
+
+        Assert.AreEqual(1, results.Count(error => error is null));
+        Assert.AreEqual(1, results.Count(error => error is InvalidOperationException));
+        Assert.AreEqual(1, repository.AddCount);
+        Assert.AreEqual(1, notifications.Queued);
+        Assert.AreEqual("invited", repository.Member?.Status);
+    }
+
+    private static async Task<Exception?> CaptureJoinAsync(SafetyCircleService service, Guid userId)
+    {
+        try
+        {
+            await service.RequestToJoinAsync(userId, "OWNER");
+            return null;
+        }
+        catch (Exception exception)
+        {
+            return exception;
+        }
+    }
+
+    private static SafetyCircleMember NewMember(CircleRepositoryStub repository, string status) => new()
+    {
+        CircleMemberId = Guid.NewGuid(),
+        CircleId = repository.CircleId,
+        MemberUserId = repository.MemberId,
+        Status = status,
+        Circle = new SafetyCircle
+        {
+            CircleId = repository.CircleId,
+            CircleName = "Family",
+            OwnerUser = new AppUser { FullName = "Owner" }
+        },
+        MemberUser = new AppUser { FullName = "Member" }
+    };
+
+    private static SafetyCircleService CreateService(
+        CircleRepositoryStub repository, NotificationStub? notifications = null) =>
+        new(repository, new QrStub(), notifications ?? new NotificationStub());
+
+    private sealed class QrStub : IQrCodeGenerator
+    {
+        public string GenerateSvg(string value) => string.Empty;
+    }
+
+    private sealed class NotificationStub : INotificationService
+    {
+        public int Queued { get; private set; }
+
+        public Task<NotificationResponse> QueueSafetyCircleRequestAsync(
+            Guid requesterId, Guid ownerUserId, Guid circleMemberId,
+            CancellationToken cancellationToken = default)
+        {
+            Queued++;
+            return Task.FromResult(new NotificationResponse
+            {
+                NotificationId = Guid.NewGuid(),
+                NotificationType = "request",
+                Title = "Request",
+                Summary = "Request",
+                CreatedAt = DateTime.UtcNow,
+                IsRead = false
+            });
+        }
+
+        public Task PublishSafetyCircleRequestAsync(
+            Guid ownerUserId, NotificationResponse notification,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<NotificationResponse>> GetUserNotificationsAsync(
+            Guid actorId, string loginType, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<NotificationResponse>>([]);
+
+        public Task<NotificationDetailResponse?> GetNotificationDetailAsync(
+            Guid notificationId, Guid actorId, string loginType,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<NotificationDetailResponse?>(null);
+    }
+
+    private sealed class CircleRepositoryStub : ISafetyCircleRepository
+    {
+        private readonly SemaphoreSlim _joinLock = new(1, 1);
+        public Guid CircleId { get; } = Guid.NewGuid();
+        public Guid OwnerId { get; } = Guid.NewGuid();
+        public Guid MemberId { get; } = Guid.NewGuid();
+        public SafetyCircleMember? Member { get; set; }
+        public int AddCount { get; private set; }
+
+        public Task<SafetyCircle?> GetCircleByConnectionCodeAsync(
+            string connectionCode, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SafetyCircle?>(connectionCode == "OWNER" ? new SafetyCircle
+            {
+                CircleId = CircleId,
+                OwnerUserId = OwnerId,
+                CircleName = "Family",
+                OwnerUser = new AppUser { ConnectionCode = "OWNER", FullName = "Owner" }
+            } : null);
+
+        public async Task<ISafetyCircleJoinTransaction?> BeginJoinRequestAsync(
+            Guid circleId, CancellationToken cancellationToken = default)
+        {
+            await _joinLock.WaitAsync(cancellationToken);
+            return new JoinTransactionStub(_joinLock);
+        }
+
+        public Task<SafetyCircleMember?> GetMemberByCircleAndUserAsync(
+            Guid circleId, Guid memberUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Member?.CircleId == circleId && Member.MemberUserId == memberUserId ? Member : null);
+
+        public Task<SafetyCircleMember?> GetMemberAsync(
+            Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(OwnerId == ownerUserId && Member?.CircleMemberId == memberId && Member.Status == "accepted"
+                ? Member : null);
+
+        public Task<SafetyCircleMember?> GetPendingRequestAsync(
+            Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(OwnerId == ownerUserId && Member?.CircleMemberId == memberId && Member.Status == "invited"
+                ? Member : null);
+
+        public Task<IReadOnlyList<SafetyCircleMember>> GetMembersByOwnerAsync(
+            Guid ownerUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<SafetyCircleMember>>(OwnerId == ownerUserId &&
+                Member is { Status: "accepted" or "invited" } ? [Member] : []);
+
+        public Task<IReadOnlyList<SafetyCircleMember>> GetMembershipsByUserAsync(
+            Guid memberUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<SafetyCircleMember>>(Member?.MemberUserId == memberUserId &&
+                Member.Status is "accepted" or "invited" ? [Member] : []);
+
+        public Task AddAsync(SafetyCircleMember entity, CancellationToken cancellationToken = default)
+        {
+            AddCount++;
+            Member = entity;
+            return Task.CompletedTask;
+        }
+
+        public Task SaveJoinRequestAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
+        public Task<SafetyCircle?> GetOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
+        public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
+        public Task<SafetyCircleMember?> GetByIdAsync(object[] keyValues, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
+        public Task<IReadOnlyList<SafetyCircleMember>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SafetyCircleMember>>([]);
+        public Task<SafetyCircleMember?> FirstOrDefaultAsync(Expression<Func<SafetyCircleMember, bool>> predicate, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
+        public Task<bool> ExistsAsync(Expression<Func<SafetyCircleMember, bool>> predicate, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<int> CountAsync(Expression<Func<SafetyCircleMember, bool>>? predicate = null, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task AddRangeAsync(IEnumerable<SafetyCircleMember> entities, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Update(SafetyCircleMember entity) { }
+        public void Delete(SafetyCircleMember entity) { }
+        public void DeleteRange(IEnumerable<SafetyCircleMember> entities) { }
+    }
+
+    private sealed class JoinTransactionStub(SemaphoreSlim joinLock) : ISafetyCircleJoinTransaction
+    {
+        public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            joinLock.Release();
+            return ValueTask.CompletedTask;
+        }
+    }
+}

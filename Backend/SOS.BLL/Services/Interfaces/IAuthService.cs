@@ -8,13 +8,10 @@ public interface IAuthService
         LoginRequest request,
         CancellationToken cancellationToken = default);
 
-<<<<<<< HEAD
-=======
     Task<LoginResponse> RefreshTokenAsync(
         RefreshTokenRequest request,
         CancellationToken cancellationToken = default);
 
->>>>>>> origin/develop
     Task ChangePasswordAsync(
         Guid userId,
         string loginType,
@@ -32,8 +29,6 @@ public interface IAuthService
         string loginType,
         string token,
         CancellationToken cancellationToken = default);
-<<<<<<< HEAD
-=======
 
     Task<string> InitiateRegistrationAsync(
         RegisterRequest request,
@@ -54,5 +49,4 @@ public interface IAuthService
     Task ResetPasswordAsync(
         ResetPasswordRequest request,
         CancellationToken cancellationToken = default);
->>>>>>> origin/develop
 }

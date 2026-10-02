@@ -3,11 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-<<<<<<< HEAD
-  static const version = 7;
-=======
   static const version = 8;
->>>>>>> origin/develop
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -40,14 +36,28 @@ abstract final class LocalDatabaseSchema {
     if (oldVersion >= 6 && oldVersion < 7) {
       await _removeServerAttachmentId(database);
     }
-<<<<<<< HEAD
-=======
-    if (oldVersion < 8) {
-      await database.execute('ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.connectionCode} TEXT CHECK(${AppUserCacheTable.connectionCode} IS NULL OR length(${AppUserCacheTable.connectionCode}) <= 50)');
-      await database.execute('ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.createdAt} INTEGER');
+    if (oldVersion < 8 &&
+        await _tableExists(database, AppUserCacheTable.name)) {
+      if (!await _columnExists(
+        database,
+        AppUserCacheTable.name,
+        AppUserCacheTable.connectionCode,
+      )) {
+        await database.execute(
+          'ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.connectionCode} TEXT CHECK(${AppUserCacheTable.connectionCode} IS NULL OR length(${AppUserCacheTable.connectionCode}) <= 50)',
+        );
+      }
+      if (!await _columnExists(
+        database,
+        AppUserCacheTable.name,
+        AppUserCacheTable.createdAt,
+      )) {
+        await database.execute(
+          'ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.createdAt} INTEGER',
+        );
+      }
       await database.execute(_createContactCacheStateTableStatement);
     }
->>>>>>> origin/develop
   }
 
   static Future<void> _removeServerAttachmentId(Database database) async {
@@ -224,6 +234,15 @@ abstract final class LocalDatabaseSchema {
       [tableName],
     );
     return rows.isNotEmpty;
+  }
+
+  static Future<bool> _columnExists(
+    Database database,
+    String tableName,
+    String columnName,
+  ) async {
+    final columns = await database.rawQuery('PRAGMA table_info($tableName)');
+    return columns.any((column) => column['name'] == columnName);
   }
 
   static Future<List<Map<String, Object?>>> _readBackupRows(
@@ -558,8 +577,6 @@ abstract final class LocalDatabaseSchema {
         'ON ${SyncQueueTable.name}(entity_type, entity_id)',
   ];
 
-<<<<<<< HEAD
-=======
   static const _createContactCacheStateTableStatement =
       '''
     CREATE TABLE IF NOT EXISTS ${ContactCacheStateTable.name} (
@@ -570,7 +587,6 @@ abstract final class LocalDatabaseSchema {
     )
   ''';
 
->>>>>>> origin/develop
   static const _createLocalEvidenceTableStatement =
       '''
     CREATE TABLE IF NOT EXISTS ${LocalEvidenceTable.name} (

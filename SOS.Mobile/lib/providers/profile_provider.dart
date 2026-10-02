@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/profile_repository.dart';
-import '../models/user_model.dart';
 import 'session_provider.dart';
 
 class ProfileProvider extends ChangeNotifier {
@@ -18,14 +17,14 @@ class ProfileProvider extends ChangeNotifier {
 
   Future<void> fetchProfile() async {
     if (_sessionProvider.currentUser == null) return;
-    
+
     _isLoading = true;
     _error = null;
     notifyListeners();
 
     try {
       final freshProfile = await _repository.getProfile();
-      
+
       // Update session provider's user with fresh data
       // Preserve local-only settings like contentTemplate, countdownSeconds
       final updatedUser = _sessionProvider.currentUser!.copyWith(
@@ -37,7 +36,7 @@ class ProfileProvider extends ChangeNotifier {
         connectionCode: freshProfile.connectionCode,
         createdAt: freshProfile.createdAt,
       );
-      
+
       await _sessionProvider.updateUserLocally(updatedUser);
     } catch (e) {
       _error = e.toString();

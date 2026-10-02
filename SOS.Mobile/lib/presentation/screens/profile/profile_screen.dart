@@ -9,10 +9,7 @@ import '../../../models/user_model.dart';
 import '../../../providers/evidence_provider.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/session_provider.dart';
-<<<<<<< HEAD
-=======
 import '../../../providers/profile_provider.dart';
->>>>>>> origin/develop
 import '../../components/main_bottom_navigation.dart';
 import '../evidence/evidence_management_screen.dart';
 
@@ -161,38 +158,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           final data = snapshot.data!;
-<<<<<<< HEAD
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-            children: [
-              _ProfileHeader(user: data.user),
-              const SizedBox(height: 24),
-              const Text(
-                'EMERGENCY SETTINGS',
-                style: TextStyle(
-                  color: Color(0xFF64748B),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.1,
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (data.user != null && data.evidenceAccess != null) ...[
-                _EvidenceSettingsCard(
-                  access: data.evidenceAccess!,
-                  changing: _changingEvidenceAccess,
-                  onTap: () => _openEvidence(data.evidenceAccess!),
-                  onChanged: (value) => _changeEvidenceAccess(
-                    data.user!,
-                    data.evidenceAccess!,
-                    value,
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              _SosSettingsCard(user: data.user, onTap: _openSosSettings),
-            ],
-=======
           // Use user from session provider directly for real-time updates
           return RefreshIndicator(
             onRefresh: () => context.read<ProfileProvider>().fetchProfile(),
@@ -244,7 +209,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   child: ListTile(
                     contentPadding: const EdgeInsets.all(16),
-                    onTap: () => Navigator.pushNamed(context, AppRoutes.changePassword),
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.changePassword),
                     leading: Container(
                       width: 48,
                       height: 48,
@@ -267,7 +233,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ],
             ),
->>>>>>> origin/develop
           );
         },
       ),
@@ -684,8 +649,6 @@ class _ProfileData {
 
   final UserModel? user;
   final EvidenceAccessStatus? evidenceAccess;
-<<<<<<< HEAD
-=======
 }
 
 class _UserInfoSection extends StatelessWidget {
@@ -729,11 +692,16 @@ class _UserInfoSection extends StatelessWidget {
               label: 'Connection Code',
               value: user!.connectionCode ?? '-',
               trailing: IconButton(
-                icon: const Icon(Icons.copy, size: 20, color: Color(0xFF0FAD7E)),
+                icon: const Icon(
+                  Icons.copy,
+                  size: 20,
+                  color: Color(0xFF0FAD7E),
+                ),
                 onPressed: user!.connectionCode != null
                     ? () {
                         Clipboard.setData(
-                            ClipboardData(text: user!.connectionCode!));
+                          ClipboardData(text: user!.connectionCode!),
+                        );
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('Code copied!')),
                         );
@@ -774,10 +742,7 @@ class _InfoRow extends StatelessWidget {
       leading: Icon(icon, color: const Color(0xFF64748B)),
       title: Text(
         label,
-        style: const TextStyle(
-          color: Color(0xFF64748B),
-          fontSize: 12,
-        ),
+        style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
       ),
       subtitle: Text(
         value,
@@ -790,5 +755,4 @@ class _InfoRow extends StatelessWidget {
       trailing: trailing,
     );
   }
->>>>>>> origin/develop
 }

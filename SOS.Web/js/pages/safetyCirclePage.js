@@ -69,6 +69,12 @@ export function mountSafetyCircle(root) {
   const feedback = root.querySelector("[data-feedback]");
   const heading = root.querySelector("#safety-circle-title");
   const addMember = root.querySelector("[data-add-member]");
+  const membershipsList = root.querySelector("[data-memberships-list]");
+  const membershipsLoading = root.querySelector("[data-memberships-loading]");
+  const membershipsError = root.querySelector("[data-memberships-error]");
+  const membershipsEmpty = root.querySelector("[data-memberships-empty]");
+  const membershipsRefresh = root.querySelector("[data-memberships-refresh]");
+  const membershipsRetry = root.querySelector("[data-memberships-retry]");
   heading.tabIndex = -1;
   let owner = null;
   let ownerCode = "";
@@ -407,6 +413,57 @@ export function mountSafetyCircle(root) {
     cancel.focus();
   }
 
+  function renderMemberships(memberships) {
+    const cards = memberships.map((membership) => {
+      const card = makeElement("article", "safety-circle__joined-card");
+      const status = membership.status === "accepted" ? "Member" : "Waiting for approval";
+      const title = makeElement("h3", "", membership.circleName);
+      const badge = makeElement("span", "safety-circle__joined-status", status);
+      const owner = makeElement("div", "safety-circle__joined-owner");
+      owner.append(memberAvatar({
+        fullName: membership.ownerName,
+        avatarUrl: membership.ownerAvatarUrl,
+      }));
+      owner.append(makeElement("span", "", `Owned by ${membership.ownerName}`));
+      card.append(title, badge, owner);
+
+      if (membership.status === "accepted") {
+        const members = makeElement("div", "safety-circle__joined-members");
+        members.append(makeElement("strong", "", `${membership.members.length} ${membership.members.length === 1 ? "member" : "members"}`));
+        const list = makeElement("ul", "");
+        membership.members.forEach((member) => {
+          const item = makeElement("li", "");
+          item.append(memberAvatar(member), makeElement("span", "", member.fullName));
+          list.append(item);
+        });
+        members.append(list);
+        card.append(members);
+      } else {
+        card.append(makeElement("p", "safety-circle__joined-note", "The owner needs to approve your request before you can see members."));
+      }
+      return card;
+    });
+    membershipsList.replaceChildren(...cards);
+    membershipsEmpty.hidden = memberships.length !== 0;
+  }
+
+  async function loadMemberships() {
+    if (membershipsRefresh.disabled) return;
+    membershipsRefresh.disabled = true;
+    membershipsLoading.hidden = false;
+    membershipsError.hidden = true;
+    try {
+      renderMemberships(await safetyCircleService.getMemberships());
+    } catch {
+      membershipsList.replaceChildren();
+      membershipsEmpty.hidden = true;
+      membershipsError.hidden = false;
+    } finally {
+      membershipsLoading.hidden = true;
+      membershipsRefresh.disabled = false;
+    }
+  }
+
   async function loadOverview() {
     if (isLoading) return;
     isLoading = true;
@@ -422,6 +479,11 @@ export function mountSafetyCircle(root) {
       circleName.textContent = result.circleName || "Safety Circle";
       overviewName.textContent = result.circleName || "Safety Circle";
       render();
+      const requestId = new URLSearchParams(window.location.search).get("requestId");
+      const requestedMember = members.find((member) => member.circleMemberId === requestId);
+      if (requestedMember?.status === "invited") {
+        openMemberDetail(requestedMember, addMember);
+      }
     } catch (requestError) {
       people.replaceChildren();
       layout.hidden = true;
@@ -437,7 +499,10 @@ export function mountSafetyCircle(root) {
   }
 
   retry.addEventListener("click", loadOverview);
+  membershipsRefresh.addEventListener("click", loadMemberships);
+  membershipsRetry.addEventListener("click", loadMemberships);
   addMember.addEventListener("click", () => openAddMember(addMember));
   compactOrbit.addEventListener("change", () => { if (owner) render(); });
   loadOverview();
+  void loadMemberships();
 }

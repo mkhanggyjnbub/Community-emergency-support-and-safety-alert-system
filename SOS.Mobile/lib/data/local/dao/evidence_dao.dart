@@ -477,7 +477,6 @@ class EvidenceDao {
       whereArgs: [localEvidenceId],
     );
     for (final attachment in attachments) {
-<<<<<<< HEAD
       await database.insert(LocalEvidenceAttachmentTable.name, {
         LocalEvidenceAttachmentTable.localAttachmentId:
             attachment.evidenceAttachmentId,
@@ -496,30 +495,6 @@ class EvidenceDao {
             .toUtc()
             .millisecondsSinceEpoch,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-=======
-      await database.insert(
-        LocalEvidenceAttachmentTable.name,
-        {
-          LocalEvidenceAttachmentTable.localAttachmentId:
-              attachment.evidenceAttachmentId,
-          LocalEvidenceAttachmentTable.localEvidenceId: localEvidenceId,
-          LocalEvidenceAttachmentTable.mediaType: attachment.mediaType,
-          LocalEvidenceAttachmentTable.localFilePath: attachment.localFilePath,
-          LocalEvidenceAttachmentTable.fileUrl: attachment.fileUrl.isEmpty
-              ? null
-              : attachment.fileUrl,
-          LocalEvidenceAttachmentTable.fileSizeBytes: attachment.fileSizeBytes,
-          LocalEvidenceAttachmentTable.capturedAt: attachment.capturedAt
-              ?.toUtc()
-              .millisecondsSinceEpoch,
-          LocalEvidenceAttachmentTable.sortOrder: attachment.sortOrder,
-          LocalEvidenceAttachmentTable.createdAt: attachment.createdAt
-              .toUtc()
-              .millisecondsSinceEpoch,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
->>>>>>> origin/develop
     }
   }
 

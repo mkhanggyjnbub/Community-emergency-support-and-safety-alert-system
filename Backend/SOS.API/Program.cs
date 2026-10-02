@@ -54,6 +54,8 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
+app.UseRouting();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseCors(developmentWebCorsPolicy);

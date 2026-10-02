@@ -25,7 +25,10 @@ class AuthApi {
       _client.post('${ApiConstants.auth}/forgot-password', body: request);
 
   Future<Object?> verifyForgotPasswordOtp(Map<String, Object?> request) =>
-      _client.post('${ApiConstants.auth}/verify-forgot-password-otp', body: request);
+      _client.post(
+        '${ApiConstants.auth}/verify-forgot-password-otp',
+        body: request,
+      );
 
   Future<Object?> resetPassword(Map<String, Object?> request) =>
       _client.post('${ApiConstants.auth}/reset-password', body: request);

@@ -20,11 +20,7 @@ public sealed class AuthController : ControllerBase
         _authService = authService;
     }
 
-<<<<<<< HEAD
-    [AllowAnonymous]
-=======
 
->>>>>>> origin/develop
     [HttpPost("login")]
     [ProducesResponseType<ApiResponse<LoginResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
@@ -54,8 +50,6 @@ public sealed class AuthController : ControllerBase
         }
     }
 
-<<<<<<< HEAD
-=======
     [AllowAnonymous]
     [HttpPost("refresh")]
     [ProducesResponseType<ApiResponse<LoginResponse>>(StatusCodes.Status200OK)]
@@ -94,7 +88,6 @@ public sealed class AuthController : ControllerBase
         }));
     }
 
->>>>>>> origin/develop
     [Authorize]
     [HttpPost("change-password")]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
@@ -161,8 +154,6 @@ public sealed class AuthController : ControllerBase
         }
     }
 
-<<<<<<< HEAD
-=======
     [AllowAnonymous]
     [HttpPost("register")]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
@@ -203,7 +194,6 @@ public sealed class AuthController : ControllerBase
         }
     }
 
->>>>>>> origin/develop
     private bool TryGetCurrentIdentity(out Guid userId, out string loginType)
     {
         var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -213,8 +203,6 @@ public sealed class AuthController : ControllerBase
             && userId != Guid.Empty
             && !string.IsNullOrWhiteSpace(loginType);
     }
-<<<<<<< HEAD
-=======
 
     [AllowAnonymous]
     [HttpPost("forgot-password")]
@@ -270,5 +258,4 @@ public sealed class AuthController : ControllerBase
             return NotFound(ApiResponse<object>.Fail(exception.Message));
         }
     }
->>>>>>> origin/develop
 }

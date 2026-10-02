@@ -17,7 +17,21 @@ abstract interface class SessionRepository {
   Future<void> clearSession();
 }
 
-class LocalSessionRepository implements SessionRepository {
+abstract interface class RefreshTokenSessionRepository {
+  Future<String?> readRefreshToken();
+
+  Future<void> writeRefreshToken(String refreshToken);
+}
+
+abstract interface class MutableSessionRepository {
+  Future<void> writeCurrentUser(UserModel user);
+}
+
+class LocalSessionRepository
+    implements
+        SessionRepository,
+        RefreshTokenSessionRepository,
+        MutableSessionRepository {
   LocalSessionRepository({
     StorageService? storageService,
     SecureStorageService? secureStorageService,
@@ -32,6 +46,18 @@ class LocalSessionRepository implements SessionRepository {
 
   @override
   Future<String?> readAccessToken() => _secureStorageService.readAccessToken();
+
+  @override
+  Future<String?> readRefreshToken() =>
+      _secureStorageService.readRefreshToken();
+
+  @override
+  Future<void> writeRefreshToken(String refreshToken) =>
+      _secureStorageService.writeRefreshToken(refreshToken);
+
+  @override
+  Future<void> writeCurrentUser(UserModel user) =>
+      _storageService.writeCurrentUser(user);
 
   @override
   Future<void> establishSession(UserModel user, String accessToken) async {
@@ -54,6 +80,7 @@ class LocalSessionRepository implements SessionRepository {
   @override
   Future<void> clearSession() async {
     await _secureStorageService.deleteAccessToken();
+    await _secureStorageService.deleteRefreshToken();
     await _storageService.clearCurrentUser();
   }
 }

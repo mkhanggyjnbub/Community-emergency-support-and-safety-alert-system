@@ -1,0 +1,89 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SOS.API.Controllers;
+using SOS.BLL.Services.Interfaces;
+using SOS.Shared.Contracts.SosRequests;
+
+namespace SOS.Tests.Controllers;
+
+[TestClass]
+public sealed class SosRequestControllerTests
+{
+    [TestMethod]
+    public void Controller_RequiresAuthentication()
+    {
+        var attribute = typeof(SosRequestController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .SingleOrDefault();
+
+        Assert.IsNotNull(attribute);
+    }
+
+    [TestMethod]
+    public async Task Create_UsesAuthenticatedClaimAsRequester()
+    {
+        var authenticatedUserId = Guid.NewGuid();
+        var service = new SosRequestServiceStub();
+        var controller = new SosRequestController(service)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(
+                        new ClaimsIdentity(
+                            [
+                                new Claim(
+                                    ClaimTypes.NameIdentifier,
+                                    authenticatedUserId.ToString())
+                            ],
+                            "test"))
+                }
+            }
+        };
+        var request = new CreateSosRequest
+        {
+            ClientRequestId = Guid.NewGuid(),
+            MessageSnapshot = "Help",
+            DangerLevel = "high"
+        };
+
+        await controller.Create(
+            request,
+            request.ClientRequestId.ToString(),
+            CancellationToken.None);
+
+        Assert.AreEqual(authenticatedUserId, service.CreateRequesterUserId);
+    }
+
+    private sealed class SosRequestServiceStub : ISosRequestService
+    {
+        public Guid? CreateRequesterUserId { get; private set; }
+
+        public Task<CreateSosResponse> CreateAsync(
+            Guid requesterUserId,
+            CreateSosRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            CreateRequesterUserId = requesterUserId;
+            return Task.FromResult(new CreateSosResponse
+            {
+                SosRequestId = request.ClientRequestId,
+                ClientRequestId = request.ClientRequestId,
+                Status = "pending",
+                TriggeredAt = DateTimeOffset.UtcNow,
+                Created = true
+            });
+        }
+
+        public Task<CloseSosResponse> CloseAsync(
+            Guid requesterUserId,
+            Guid sosRequestId,
+            CloseSosRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+}

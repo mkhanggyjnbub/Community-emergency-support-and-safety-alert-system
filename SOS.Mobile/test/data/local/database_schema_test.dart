@@ -25,10 +25,6 @@ void main() {
     );
     final names = rows.map((row) => row['name']).whereType<String>().toSet();
 
-<<<<<<< HEAD
-    expect(LocalTableNames.all, hasLength(14));
-    expect(names, containsAll(LocalTableNames.all));
-=======
     expect(LocalTableNames.all, hasLength(15));
     expect(names, containsAll(LocalTableNames.all));
   });
@@ -43,7 +39,6 @@ void main() {
       [ContactCacheStateTable.name],
     );
     expect(tables, hasLength(1));
->>>>>>> origin/develop
   });
 
   test(

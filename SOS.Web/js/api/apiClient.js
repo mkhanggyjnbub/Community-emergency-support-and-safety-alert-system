@@ -40,9 +40,6 @@ class ApiClient {
     });
 
     if (!response.ok) {
-<<<<<<< HEAD
-      const error = new Error(`API request failed with status ${response.status}.`);
-=======
       let message = `API request failed with status ${response.status}.`;
       try {
         const errorBody = await response.json();
@@ -51,7 +48,6 @@ class ApiClient {
         // Keep the HTTP status message for non-JSON responses.
       }
       const error = new Error(message);
->>>>>>> origin/develop
       error.status = response.status;
       throw error;
     }

@@ -8,6 +8,10 @@ public interface ISafetyCircleService
         Guid userId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<SafetyCircleMembershipResponse>> GetMembershipsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<SafetyCircleMemberResponse>> GetMembersAsync(
         Guid userId,
         CancellationToken cancellationToken = default);

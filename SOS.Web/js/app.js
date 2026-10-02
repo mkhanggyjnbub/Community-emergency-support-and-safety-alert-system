@@ -1,19 +1,12 @@
 import { mountNavbar } from "./components/navbar.js";
 import { mountSidebar } from "./components/sidebar.js";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
+import { notificationService } from "./services/notificationService.js";
+import { createSignalRClient } from "./realtime/signalrClient.js";
+import { API_CONFIG } from "../config/apiConfig.js";
 
 const webRoot = new URL("../", import.meta.url);
 const routes = Object.freeze({
-<<<<<<< HEAD
-  dashboard: "/pages/dashboard/dashboard.html",
-  sos: "/pages/sos/sos-monitoring.html",
-  rescue: "/pages/rescue/rescue-management.html",
-  map: "/pages/map/map.html",
-  notifications: "/pages/notification/notification.html",
-  users: "/pages/user/user-management.html",
-  profile: "/pages/profile/profile.html",
-  safetyCircle: "/pages/safety-circle/safety-circle.html",
-=======
   dashboard: new URL("pages/dashboard/dashboard.html", webRoot).href,
   sos: new URL("pages/sos/sos-monitoring.html", webRoot).href,
   rescue: new URL("pages/rescue/rescue-management.html", webRoot).href,
@@ -23,8 +16,90 @@ const routes = Object.freeze({
   profile: new URL("pages/profile/staff_profile.html", webRoot).href,
   safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
   contacts: new URL("pages/contact/contacts.html", webRoot).href,
->>>>>>> origin/develop
 });
+
+let signalRLibraryPromise;
+let realtimeStopped = false;
+let realtimeRetryTimer = null;
+let realtimeStartPromise = null;
+let realtimeClient = null;
+
+function retryNotificationRealtime() {
+  if (realtimeStopped || realtimeRetryTimer !== null) return;
+  realtimeRetryTimer = window.setTimeout(() => {
+    realtimeRetryTimer = null;
+    void startNotificationRealtime();
+  }, 15000);
+}
+
+function loadSignalRLibrary() {
+  if (globalThis.signalR) return Promise.resolve();
+  if (!signalRLibraryPromise) {
+    signalRLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = API_CONFIG.signalRClientUrl;
+      script.onload = () => globalThis.signalR
+        ? resolve()
+        : reject(new Error("SignalR client is unavailable."));
+      script.onerror = () => reject(new Error("SignalR client could not load."));
+      document.head.append(script);
+    }).catch((error) => {
+      signalRLibraryPromise = null;
+      throw error;
+    });
+  }
+  return signalRLibraryPromise;
+}
+
+function mountUnreadBadge() {
+  const badge = document.querySelector("[data-unread-badge]");
+  if (!badge) return;
+  const bell = badge.closest("[data-notification-link]");
+  let loadSequence = 0;
+  async function refresh() {
+    const sequence = ++loadSequence;
+    try {
+      const notifications = await notificationService.listNotifications();
+      if (sequence !== loadSequence || !Array.isArray(notifications)) return;
+      const unread = notifications.filter((item) => !item.isRead).length;
+      badge.textContent = unread > 99 ? "99+" : String(unread);
+      badge.hidden = unread === 0;
+      bell?.setAttribute("aria-label", unread === 0
+        ? "Notifications" : `Notifications, ${unread} unread`);
+    } catch {
+      // Keep the last confirmed count until REST can synchronize again.
+    }
+  }
+  document.addEventListener("sos:notification-received", refresh);
+  document.addEventListener("sos:notification-read", refresh);
+  document.addEventListener("sos:notification-sync", refresh);
+  void refresh();
+}
+
+async function startNotificationRealtime() {
+  if (realtimeStopped) return;
+  if (realtimeStartPromise) return realtimeStartPromise;
+  realtimeStartPromise = (async () => {
+    await loadSignalRLibrary();
+    if (realtimeStopped) return;
+    if (!realtimeClient) {
+      realtimeClient = createSignalRClient();
+      realtimeClient.onNotificationReceived(() => {
+        document.dispatchEvent(new Event("sos:notification-received"));
+      });
+      realtimeClient.onReconnected(() => {
+        document.dispatchEvent(new Event("sos:notification-sync"));
+      });
+      realtimeClient.onClosed(retryNotificationRealtime);
+    }
+    await realtimeClient.start();
+    document.dispatchEvent(new Event("sos:notification-sync"));
+  })().catch(() => {
+    // REST remains authoritative while realtime is unavailable.
+    retryNotificationRealtime();
+  }).finally(() => { realtimeStartPromise = null; });
+  return realtimeStartPromise;
+}
 
 async function bootstrap() {
   let activeLoginType = "USER";
@@ -57,16 +132,14 @@ async function bootstrap() {
 
   const tasks = [];
   document.querySelectorAll('[data-component="navbar"]').forEach((element) => {
-    tasks.push(mountNavbar(element));
+    tasks.push(mountNavbar(element, session));
   });
   document.querySelectorAll('[data-component="sidebar"]').forEach((element) => {
     tasks.push(mountSidebar(element, session));
   });
   await Promise.all(tasks);
-<<<<<<< HEAD
-=======
 
-  document.querySelectorAll('[data-component="navbar"] a:last-child').forEach((link) => {
+  document.querySelectorAll("[data-auth-link]").forEach((link) => {
     link.textContent = "Logout";
     link.href = loginPage(activeLoginType);
     link.dataset.logout = "";
@@ -75,6 +148,7 @@ async function bootstrap() {
     link.addEventListener("click", async (event) => {
       event.preventDefault();
       try {
+        document.dispatchEvent(new Event("sos:logout"));
         await authService.logout();
       } catch (error) {
         console.warn("Server logout failed; local session was cleared.", error.status);
@@ -83,7 +157,21 @@ async function bootstrap() {
       }
     });
   });
->>>>>>> origin/develop
+  if (session) {
+    document.addEventListener("sos:logout", () => {
+      realtimeStopped = true;
+      if (realtimeRetryTimer !== null) window.clearTimeout(realtimeRetryTimer);
+      realtimeRetryTimer = null;
+      void realtimeClient?.stop();
+    }, { once: true });
+    mountUnreadBadge();
+    void startNotificationRealtime();
+  }
+  const notificationPage = document.querySelector('[data-feature="notifications"]');
+  if (notificationPage) {
+    const { mountNotificationPage } = await import("./pages/notificationPage.js");
+    mountNotificationPage(notificationPage, loginPage(activeLoginType));
+  }
   const safetyCirclePage = document.querySelector('[data-feature="safety-circle"]');
   if (safetyCirclePage) {
     const { mountSafetyCircle } = await import("./pages/safetyCirclePage.js");
@@ -94,12 +182,6 @@ async function bootstrap() {
     const { mountSafetyCircleJoin } = await import("./pages/safetyCircleJoinPage.js");
     mountSafetyCircleJoin(safetyCircleJoinPage);
   }
-<<<<<<< HEAD
-  const mapPage = document.querySelector('[data-feature="map"]');
-  if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js");
-    await mountMap(mapPage);
-=======
   const contactsPage = document.querySelector('[data-feature="contacts"]');
   if (contactsPage) {
     if (!["Customer", "Supporter"].includes(session?.role)) {
@@ -108,7 +190,6 @@ async function bootstrap() {
     }
     const { mountContactPage } = await import("./pages/contactPage.js");
     mountContactPage(contactsPage);
->>>>>>> origin/develop
   }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }

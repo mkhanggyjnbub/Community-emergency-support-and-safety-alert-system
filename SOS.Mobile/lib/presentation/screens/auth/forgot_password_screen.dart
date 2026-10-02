@@ -15,7 +15,6 @@ class ForgotPasswordScreen extends StatefulWidget {
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   _ForgotPasswordStep _currentStep = _ForgotPasswordStep.email;
   String _email = '';
-  String _otp = '';
   String _resetToken = '';
 
   final _emailController = TextEditingController();
@@ -70,14 +69,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
     if (token != null) {
       setState(() {
-        _otp = otp;
         _resetToken = token;
         _currentStep = _ForgotPasswordStep.newPassword;
       });
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(provider.error ?? 'Invalid OTP')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(provider.error ?? 'Invalid OTP')));
     }
   }
 
@@ -86,14 +84,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final confirmPassword = _confirmPasswordController.text;
 
     if (newPassword.isEmpty || newPassword != confirmPassword) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Passwords do not match')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Passwords do not match')));
       return;
     }
 
     final provider = context.read<AuthProvider>();
-    final success = await provider.resetPassword(_email, _resetToken, newPassword, confirmPassword);
+    final success = await provider.resetPassword(
+      _email,
+      _resetToken,
+      newPassword,
+      confirmPassword,
+    );
 
     if (!mounted) return;
 
@@ -138,7 +141,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               decoration: InputDecoration(
                 labelText: 'Email Address',
                 prefixIcon: const Icon(Icons.email_outlined),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               keyboardType: TextInputType.emailAddress,
             ),
@@ -147,11 +152,22 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               onPressed: isLoading ? null : _requestOtp,
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               child: isLoading
-                  ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : const Text('SEND OTP', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ? const SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Text(
+                      'SEND OTP',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
             ),
           ],
         );
@@ -169,7 +185,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               decoration: InputDecoration(
                 labelText: 'OTP',
                 prefixIcon: const Icon(Icons.password),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               keyboardType: TextInputType.number,
             ),
@@ -178,11 +196,22 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               onPressed: isLoading ? null : _verifyOtp,
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               child: isLoading
-                  ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : const Text('VERIFY OTP', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ? const SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Text(
+                      'VERIFY OTP',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
             ),
           ],
         );
@@ -202,10 +231,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 labelText: 'New Password',
                 prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(
-                  icon: Icon(_obscureNew ? Icons.visibility : Icons.visibility_off),
+                  icon: Icon(
+                    _obscureNew ? Icons.visibility : Icons.visibility_off,
+                  ),
                   onPressed: () => setState(() => _obscureNew = !_obscureNew),
                 ),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -216,10 +249,15 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 labelText: 'Confirm New Password',
                 prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(
-                  icon: Icon(_obscureConfirm ? Icons.visibility : Icons.visibility_off),
-                  onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
+                  icon: Icon(
+                    _obscureConfirm ? Icons.visibility : Icons.visibility_off,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscureConfirm = !_obscureConfirm),
                 ),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
             const SizedBox(height: 32),
@@ -227,11 +265,22 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               onPressed: isLoading ? null : _resetPassword,
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               child: isLoading
-                  ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : const Text('RESET PASSWORD', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ? const SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Text(
+                      'RESET PASSWORD',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
             ),
           ],
         );

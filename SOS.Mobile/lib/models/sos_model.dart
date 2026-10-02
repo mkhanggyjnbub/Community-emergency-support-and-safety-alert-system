@@ -55,7 +55,6 @@ class SosModel {
 
   Map<String, Object?> toApiJson() => {
     'clientRequestId': id,
-    'requesterUserId': ownerUserId,
     'messageSnapshot': messageSnapshot,
     'settingsSnapshot': settingsSnapshot,
     'latitude': latitude,

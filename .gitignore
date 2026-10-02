@@ -72,8 +72,16 @@ Desktop.ini
 /Backend/AGENTS.md
 /SOS.Mobile/AGENTS.md
 /SOS.Web/AGENTS.md
-<<<<<<< HEAD
 # ASP.NET Core development-only Data Protection keys
 Backend/SOS.API/.data-protection/
-=======
->>>>>>> origin/develop
+
+
+
+neon_schema.sql
+Backend_Architecture_Structure_Description_Vietnamese_Updated.docx
+Git_Branch_Structure_Description_Vietnamese.docx
+Git_Total_Repository_Structure_Description_Vietnamese_Updated.docx
+Mobile_Architecture_Structure_Description_Vietnamese.docx
+SOS_DB_Field_Length_Constraint_Specification_UUIDv7.docx
+Web_Architecture_Structure_Description_Vietnamese.docx
+AGENTS.md.txt

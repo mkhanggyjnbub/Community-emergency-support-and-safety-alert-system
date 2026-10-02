@@ -4,6 +4,7 @@ const memberPath = (circleMemberId) => `/SafetyCircle/${encodeURIComponent(circl
 
 export const safetyCircleApi = {
   getOverview: () => apiClient.get("/SafetyCircle/overview"),
+  getMemberships: () => apiClient.get("/SafetyCircle/memberships"),
   getMembers: () => apiClient.get("/SafetyCircle/members"),
   updateEvocativeName: (circleMemberId, newName) =>
     apiClient.patch(`${memberPath(circleMemberId)}/name`, { newName }),

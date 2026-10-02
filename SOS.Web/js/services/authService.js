@@ -22,13 +22,6 @@ export function roleDestination(session, baseUrl = webRoot) {
 
 export const authService = {
   async login(credentials) {
-<<<<<<< HEAD
-    const response = await authApi.login(credentials);
-    const result = response?.data;
-    if (result?.token) storage.set("accessToken", result.token);
-    return result;
-  },
-=======
     storage.remove("accessToken");
     const response = await authApi.login(credentials);
     const result = response?.data;
@@ -66,7 +59,6 @@ export const authService = {
       throw error;
     }
   },
->>>>>>> origin/develop
   changePassword: (request) => authApi.changePassword(request),
   requestPasswordReset: (request) => authApi.requestPasswordReset(request),
   async logout() {

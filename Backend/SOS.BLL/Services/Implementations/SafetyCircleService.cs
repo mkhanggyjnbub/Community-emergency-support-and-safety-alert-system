@@ -10,13 +10,16 @@ public sealed class SafetyCircleService : ISafetyCircleService
 {
     private readonly ISafetyCircleRepository _safetyCircleRepository;
     private readonly IQrCodeGenerator _qrCodeGenerator;
+    private readonly INotificationService _notificationService;
 
     public SafetyCircleService(
         ISafetyCircleRepository safetyCircleRepository,
-        IQrCodeGenerator qrCodeGenerator)
+        IQrCodeGenerator qrCodeGenerator,
+        INotificationService notificationService)
     {
         _safetyCircleRepository = safetyCircleRepository;
         _qrCodeGenerator = qrCodeGenerator;
+        _notificationService = notificationService;
     }
 
     public async Task<SafetyCircleOverviewResponse?> GetOverviewAsync(
@@ -28,7 +31,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
             throw new ArgumentException(null, nameof(userId));
         }
 
-        var circle = await _safetyCircleRepository.GetOverviewByOwnerAsync(userId, cancellationToken);
+        var circle = await _safetyCircleRepository.GetOrCreateOverviewByOwnerAsync(userId, cancellationToken);
         if (circle is null) return null;
 
         return new SafetyCircleOverviewResponse
@@ -60,6 +63,41 @@ public sealed class SafetyCircleService : ISafetyCircleService
                 })
                 .ToList()
         };
+    }
+
+    public async Task<IReadOnlyList<SafetyCircleMembershipResponse>> GetMembershipsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
+
+        var memberships = await _safetyCircleRepository.GetMembershipsByUserAsync(
+            userId, cancellationToken);
+        return memberships
+            .Where(member => member.MemberUserId == userId &&
+                member.Status is "accepted" or "invited")
+            .Select(member => new SafetyCircleMembershipResponse
+            {
+                CircleId = member.CircleId,
+                CircleName = member.Circle.CircleName,
+                OwnerName = member.Circle.OwnerUser.FullName,
+                OwnerAvatarUrl = member.Circle.OwnerUser.AvatarUrl,
+                Status = member.Status,
+                JoinedAt = member.JoinedAt,
+                Members = member.Status == "accepted"
+                    ? member.Circle.SafetyCircleMembers
+                        .Where(other => other.Status == "accepted")
+                        .OrderBy(other => other.JoinedAt)
+                        .Select(other => new SafetyCircleParticipantResponse
+                        {
+                            UserId = other.MemberUserId,
+                            FullName = other.MemberUser.FullName,
+                            AvatarUrl = other.MemberUser.AvatarUrl
+                        })
+                        .ToList()
+                    : []
+            })
+            .ToList();
     }
 
     public async Task<IReadOnlyList<SafetyCircleMemberResponse>> GetMembersAsync(
@@ -178,6 +216,9 @@ public sealed class SafetyCircleService : ISafetyCircleService
         if (circle.OwnerUserId == userId)
             throw new InvalidOperationException("You are already the owner of this Safety Circle.");
 
+        await using var transaction = await _safetyCircleRepository.BeginJoinRequestAsync(
+            circle.CircleId, cancellationToken) ?? throw new KeyNotFoundException();
+
         var member = await _safetyCircleRepository.GetMemberByCircleAndUserAsync(
             circle.CircleId, userId, cancellationToken);
         if (member is not null && (member.Status == "accepted" || member.Status == "invited"))
@@ -204,9 +245,15 @@ public sealed class SafetyCircleService : ISafetyCircleService
             member.LocationSharingConsent = false;
             member.InvitedAt = DateTime.UtcNow;
             member.JoinedAt = null;
+            member.UpdatedAt = DateTime.UtcNow;
         }
 
-        await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
+        var notification = await _notificationService.QueueSafetyCircleRequestAsync(
+            userId, circle.OwnerUserId, member.CircleMemberId, cancellationToken);
+        await _safetyCircleRepository.SaveJoinRequestAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        await _notificationService.PublishSafetyCircleRequestAsync(
+            circle.OwnerUserId, notification, cancellationToken);
         return new SafetyCircleJoinRequestResponse
         {
             CircleMemberId = member.CircleMemberId,

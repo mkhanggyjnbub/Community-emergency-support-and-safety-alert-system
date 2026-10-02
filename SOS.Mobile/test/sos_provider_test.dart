@@ -1,25 +1,16 @@
-import 'package:community_emergency_sos/data/repositories/location_repository.dart';
-import 'package:community_emergency_sos/data/repositories/sos_evidence_repository.dart';
 import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
-import 'package:community_emergency_sos/models/device_location.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
-<<<<<<< HEAD
-=======
 import 'package:community_emergency_sos/services/location_service.dart';
 import 'package:community_emergency_sos/services/sos_evidence_recorder.dart';
->>>>>>> origin/develop
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
 
 void main() {
   testWidgets('does not create SOS before countdown finishes', (tester) async {
     final repository = _FakeSosRepository(sosMessage: 'Please help me now');
-<<<<<<< HEAD
-    final provider = SosProvider(repository, _FakeLocationRepository());
-=======
     final provider = SosProvider(repository, _FakeLocationService());
->>>>>>> origin/develop
 
     final trigger = provider.startTrigger(shortcut: 'Medical');
     await tester.pump(const Duration(seconds: 4));
@@ -38,11 +29,7 @@ void main() {
 
   testWidgets('cancelling countdown discards the SOS attempt', (tester) async {
     final repository = _FakeSosRepository();
-<<<<<<< HEAD
-    final provider = SosProvider(repository, _FakeLocationRepository());
-=======
     final provider = SosProvider(repository, _FakeLocationService());
->>>>>>> origin/develop
 
     final trigger = provider.startTrigger();
     await tester.pump(const Duration(seconds: 1));
@@ -61,11 +48,7 @@ void main() {
     final recorder = _FakeSosEvidenceRecorder();
     final provider = SosProvider(
       repository,
-<<<<<<< HEAD
-      _FakeLocationRepository(),
-=======
       _FakeLocationService(),
->>>>>>> origin/develop
       null,
       recorder,
     );
@@ -85,14 +68,60 @@ void main() {
     provider.dispose();
   });
 
+  testWidgets('does not record when automatic SOS recording is disabled', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository(autoRecordEvidence: false);
+    final recorder = _FakeSosEvidenceRecorder();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      recorder,
+    );
+
+    final trigger = provider.startTrigger();
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+
+    expect(provider.isSosActive, isTrue);
+    expect(provider.isRecordingEvidence, isFalse);
+    expect(recorder.startCalls, 0);
+    expect(
+      repository.requests.single.settingsSnapshot['autoRecordEvidence'],
+      isFalse,
+    );
+    provider.dispose();
+  });
+
+  testWidgets('keeps SOS active when microphone permission is unavailable', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository(autoRecordEvidence: true);
+    final recorder = _FakeSosEvidenceRecorder(startResult: false);
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      recorder,
+    );
+
+    final trigger = provider.startTrigger();
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+
+    expect(provider.isSosActive, isTrue);
+    expect(provider.isRecordingEvidence, isFalse);
+    expect(recorder.startCalls, 1);
+    expect(provider.recordingErrorMessage, isNotNull);
+    expect(repository.requests, hasLength(1));
+    provider.dispose();
+  });
+
   test('initialize restores an active SOS and starts pending sync', () async {
     final repository = _FakeSosRepository()
       ..requests.add(_FakeSosRepository.sos());
-<<<<<<< HEAD
-    final provider = SosProvider(repository, _FakeLocationRepository());
-=======
     final provider = SosProvider(repository, _FakeLocationService());
->>>>>>> origin/develop
 
     await provider.initialize();
     expect(provider.isSosActive, isTrue);
@@ -171,12 +200,12 @@ class _FakeSosRepository implements SosRepository {
   Future<bool> trySyncClose(String sosId) async => true;
 }
 
-<<<<<<< HEAD
-class _FakeSosEvidenceRecorder implements SosEvidenceRepository {
-=======
 class _FakeSosEvidenceRecorder implements SosEvidenceRecorder {
->>>>>>> origin/develop
+  _FakeSosEvidenceRecorder({this.startResult = true});
+
+  final bool startResult;
   bool started = false;
+  int startCalls = 0;
   String? savedOwnerUserId;
   String? savedSosRequestId;
 
@@ -188,11 +217,10 @@ class _FakeSosEvidenceRecorder implements SosEvidenceRecorder {
 
   @override
   Future<bool> start() async {
-    started = true;
-    return true;
+    startCalls++;
+    started = startResult;
+    return startResult;
   }
-<<<<<<< HEAD
-=======
 
   @override
   Future<void> stopAndSave({
@@ -209,49 +237,26 @@ class _FakeSosEvidenceRecorder implements SosEvidenceRecorder {
   @override
   Future<void> dispose() async {}
 }
->>>>>>> origin/develop
 
+class _FakeLocationService extends LocationService {
   @override
-<<<<<<< HEAD
-  Future<void> stopAndSave({
-    required String ownerUserId,
-    required String sosRequestId,
-  }) async {
-    savedOwnerUserId = ownerUserId;
-    savedSosRequestId = sosRequestId;
-  }
-=======
   Future<Position?> getCurrentPositionOrNull({
     Duration timeout = const Duration(seconds: 3),
   }) async => _position;
->>>>>>> origin/develop
 
   @override
-  Future<void> cancel() async {}
+  Future<Position?> getLastKnownPositionOrNull() async => _position;
 
-  @override
-  Future<void> dispose() async {}
-}
-
-class _FakeLocationRepository implements LocationRepository {
-  @override
-  Future<DeviceLocation> getCurrentPosition() async => _position;
-
-  @override
-  Future<DeviceLocation?> getCurrentPositionOrNull({
-    Duration timeout = const Duration(seconds: 3),
-  }) async => _position;
-
-  @override
-  Future<DeviceLocation?> getLastKnownPositionOrNull() async => _position;
-
-  @override
-  Stream<DeviceLocation> watchPosition() => Stream.value(_position);
-
-  static final _position = DeviceLocation(
+  static final _position = Position(
     longitude: 106.7009,
     latitude: 10.7769,
     timestamp: DateTime.utc(2026, 9, 26),
     accuracy: 5,
+    altitude: 0,
+    altitudeAccuracy: 0,
+    heading: 0,
+    headingAccuracy: 0,
+    speed: 0,
+    speedAccuracy: 0,
   );
 }
