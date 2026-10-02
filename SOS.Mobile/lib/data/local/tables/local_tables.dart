@@ -7,6 +7,8 @@ abstract final class AppUserCacheTable {
   static const avatarUrl = 'avatar_url';
   static const userType = 'user_type';
   static const credibilityScore = 'credibility_score';
+  static const connectionCode = 'connection_code';
+  static const createdAt = 'created_at';
   static const supporterStatus = 'supporter_status';
   static const contentTemplate = 'content_template';
   static const countdownSeconds = 'countdown_seconds';

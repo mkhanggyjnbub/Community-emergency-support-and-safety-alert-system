@@ -50,26 +50,26 @@ class _LoginScreenState extends State<LoginScreen> {
         fullName: result['fullName'] ?? 'SOS User',
         email: email,
       );
-      
+
       await context.read<SessionProvider>().establishSession(
-        user, 
-        token, 
+        user,
+        token,
         refreshToken: refreshToken,
       );
       // Navigation is handled by AuthGate automatically watching SessionProvider
     } else {
       final error = authProvider.error ?? 'Login failed';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
     }
   }
 
   void _handleOfflineAccess() {
     // Navigate directly to HomeScreen
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const HomeScreen()),
-    );
+    Navigator.of(
+      context,
+    ).pushReplacement(MaterialPageRoute(builder: (_) => const HomeScreen()));
   }
 
   @override
@@ -99,7 +99,11 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       // Logo & Title
                       const Center(
-                        child: Icon(Icons.shield, size: 48, color: Color(0xFF2563EB)),
+                        child: Icon(
+                          Icons.shield,
+                          size: 48,
+                          color: Color(0xFF2563EB),
+                        ),
                       ),
                       const SizedBox(height: 16),
                       const Text(
@@ -139,9 +143,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           hintText: 'Enter your email',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8),
-                            borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                            borderSide: const BorderSide(
+                              color: Color(0xFFCBD5E1),
+                            ),
                           ),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
                         ),
                         keyboardType: TextInputType.emailAddress,
                       ),
@@ -162,7 +171,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           TextButton(
                             onPressed: () {
-                              Navigator.pushNamed(context, AppRoutes.forgotPassword);
+                              Navigator.pushNamed(
+                                context,
+                                AppRoutes.forgotPassword,
+                              );
                             },
                             style: TextButton.styleFrom(
                               padding: EdgeInsets.zero,
@@ -171,7 +183,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             child: const Text(
                               'Forgot Password?',
-                              style: TextStyle(fontSize: 12, color: Color(0xFF2563EB)),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF2563EB),
+                              ),
                             ),
                           ),
                         ],
@@ -184,12 +199,19 @@ class _LoginScreenState extends State<LoginScreen> {
                           hintText: 'Enter your password',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8),
-                            borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                            borderSide: const BorderSide(
+                              color: Color(0xFFCBD5E1),
+                            ),
                           ),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
                           suffixIcon: IconButton(
                             icon: Icon(
-                              _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                              _obscurePassword
+                                  ? Icons.visibility_off
+                                  : Icons.visibility,
                               color: const Color(0xFF94A3B8),
                             ),
                             onPressed: () {
@@ -238,7 +260,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       // OR Divider
                       Row(
                         children: [
-                          const Expanded(child: Divider(color: Color(0xFFE2E8F0))),
+                          const Expanded(
+                            child: Divider(color: Color(0xFFE2E8F0)),
+                          ),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 16),
                             child: Text(
@@ -250,7 +274,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                           ),
-                          const Expanded(child: Divider(color: Color(0xFFE2E8F0))),
+                          const Expanded(
+                            child: Divider(color: Color(0xFFE2E8F0)),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 24),
@@ -262,7 +288,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           onPressed: () {
                             // TODO: Implement Google Sign In
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Google login coming soon')),
+                              const SnackBar(
+                                content: Text('Google login coming soon'),
+                              ),
                             );
                           },
                           style: OutlinedButton.styleFrom(
@@ -296,12 +324,42 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 24),
+
+                      // Register Link
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text(
+                            'Don\'t have an account?',
+                            style: TextStyle(
+                              color: Color(0xFF64748B),
+                              fontSize: 14,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              Navigator.of(
+                                context,
+                              ).pushNamed(AppRoutes.register);
+                            },
+                            child: const Text(
+                              'Register',
+                              style: TextStyle(
+                                color: Color(0xFF059669),
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
               ),
               const SizedBox(height: 32),
-              
+
               // Use Without Logging In
               TextButton(
                 onPressed: _handleOfflineAccess,

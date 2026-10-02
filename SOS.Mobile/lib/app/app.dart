@@ -12,13 +12,16 @@ import '../data/local/evidence_access_cache.dart';
 import '../data/remote/api_client.dart';
 import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
+import '../data/remote/profile_api.dart';
 import '../data/remote/sos_api.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
 import '../data/repositories/remote_auth_repository.dart';
+import '../data/repositories/profile_repository.dart';
 import '../providers/auth_provider.dart';
 import '../providers/evidence_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../providers/profile_provider.dart';
 import '../providers/session_provider.dart';
 import '../providers/sos_provider.dart';
 import '../presentation/screens/auth/auth_gate.dart';
@@ -52,6 +55,7 @@ class _SosAppState extends State<SosApp> {
   late final ApiClient _apiClient;
   late final LocalFirstSosRepository _sosRepository;
   late final LocalFirstEvidenceRepository _evidenceRepository;
+  late final RemoteProfileRepository _profileRepository;
 
   @override
   void initState() {
@@ -78,6 +82,7 @@ class _SosAppState extends State<SosApp> {
       const EvidenceFileOutbox(),
       const EvidenceAccessCache(),
     );
+    _profileRepository = RemoteProfileRepository(ProfileApi(_apiClient));
   }
 
   @override
@@ -112,6 +117,10 @@ class _SosAppState extends State<SosApp> {
           create: (_) => AuthProvider(
             repository: RemoteAuthRepository(AuthApi(_apiClient)),
           ),
+        ),
+        ChangeNotifierProxyProvider<SessionProvider, ProfileProvider>(
+          create: (ctx) => ProfileProvider(_profileRepository, ctx.read<SessionProvider>()),
+          update: (_, session, previous) => previous ?? ProfileProvider(_profileRepository, session),
         ),
       ],
       child: MaterialApp(

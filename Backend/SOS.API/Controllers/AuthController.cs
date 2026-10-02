@@ -20,7 +20,7 @@ public sealed class AuthController : ControllerBase
         _authService = authService;
     }
 
-    [AllowAnonymous]
+
     [HttpPost("login")]
     [ProducesResponseType<ApiResponse<LoginResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]

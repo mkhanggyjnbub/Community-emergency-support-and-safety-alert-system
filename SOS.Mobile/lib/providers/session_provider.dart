@@ -19,31 +19,27 @@ class SessionProvider extends ChangeNotifier {
   Future<void> initialize() async {
     currentUser = await _storageService.readCurrentUser();
     final accessToken = await _secureStorageService.readAccessToken();
-    final hasDevelopmentSession = kDebugMode && currentUser != null;
-    
+
     bool isExpired = false;
     if (accessToken != null && accessToken.isNotEmpty) {
       isExpired = _isTokenExpired(accessToken);
     }
-    
-    state =
-        currentUser == null ||
-            (accessToken?.isEmpty != false && !hasDevelopmentSession) ||
-            isExpired
+
+    state = currentUser == null || (accessToken?.isEmpty != false) || isExpired
         ? SessionState.unauthenticated
         : SessionState.authenticated;
     notifyListeners();
   }
-  
+
   Future<bool> attemptRefresh(dynamic authRepository) async {
     final refreshToken = await _secureStorageService.readRefreshToken();
     if (refreshToken == null || refreshToken.isEmpty) return false;
-    
+
     try {
       final result = await authRepository.refreshToken(refreshToken);
       final token = result['token'] as String;
       final newRefreshToken = result['refreshToken'] as String?;
-      
+
       final user = currentUser ?? await _storageService.readCurrentUser();
       if (user != null) {
         await establishSession(user, token, refreshToken: newRefreshToken);
@@ -60,7 +56,9 @@ class SessionProvider extends ChangeNotifier {
     try {
       final parts = token.split('.');
       if (parts.length != 3) return true;
-      final payload = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
+      final payload = utf8.decode(
+        base64Url.decode(base64Url.normalize(parts[1])),
+      );
       final payloadMap = jsonDecode(payload);
       if (payloadMap is Map<String, dynamic> && payloadMap.containsKey('exp')) {
         final exp = payloadMap['exp'] as int;
@@ -73,7 +71,11 @@ class SessionProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> establishSession(UserModel user, String accessToken, {String? refreshToken}) async {
+  Future<void> establishSession(
+    UserModel user,
+    String accessToken, {
+    String? refreshToken,
+  }) async {
     await _storageService.writeCurrentUser(user);
     await _secureStorageService.writeAccessToken(accessToken);
     if (refreshToken != null) {
@@ -101,6 +103,11 @@ class SessionProvider extends ChangeNotifier {
     state = currentUser == null
         ? SessionState.unauthenticated
         : SessionState.authenticated;
+    notifyListeners();
+  }
+  Future<void> updateUserLocally(UserModel updatedUser) async {
+    await _storageService.writeCurrentUser(updatedUser);
+    currentUser = updatedUser;
     notifyListeners();
   }
 
