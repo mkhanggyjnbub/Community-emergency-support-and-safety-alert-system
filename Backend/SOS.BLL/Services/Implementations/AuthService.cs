@@ -63,6 +63,7 @@ public sealed class AuthService : IAuthService
                 loginType,
                 user.Email,
                 user.FullName,
+                user,
                 cancellationToken);
         }
 
@@ -79,6 +80,7 @@ public sealed class AuthService : IAuthService
             loginType,
             staff.Email,
             staff.FullName,
+            null,
             cancellationToken);
     }
 
@@ -196,7 +198,7 @@ public sealed class AuthService : IAuthService
         // 1. Validate if email already exists
         var existingUser = await _userRepository.FirstOrDefaultAsync(
             u => u.Email == request.Email, cancellationToken);
-        
+
         if (existingUser != null)
         {
             throw new ArgumentException("Email is already registered.");
@@ -204,7 +206,7 @@ public sealed class AuthService : IAuthService
 
         // 2. Generate OTP
         var otp = RandomNumberGenerator.GetInt32(100000, 999999).ToString();
-        
+
         // 3. Store in cache (expires in 5 minutes)
         var cacheKey = $"REG_OTP_{request.Email.ToLowerInvariant()}";
         var registrationData = new RegistrationCacheData
@@ -212,10 +214,10 @@ public sealed class AuthService : IAuthService
             Request = request,
             Otp = otp
         };
-        
+
         _memoryCache.Set(
-            cacheKey, 
-            registrationData, 
+            cacheKey,
+            registrationData,
             TimeSpan.FromMinutes(5));
 
         // 4. Send Email
@@ -231,7 +233,7 @@ public sealed class AuthService : IAuthService
         CancellationToken cancellationToken = default)
     {
         var cacheKey = $"REG_OTP_{request.Email.ToLowerInvariant()}";
-        
+
         if (!_memoryCache.TryGetValue(cacheKey, out RegistrationCacheData? cachedData) || cachedData == null)
         {
             throw new ArgumentException("OTP expired or invalid email.");
@@ -246,7 +248,7 @@ public sealed class AuthService : IAuthService
 
         // OTP is valid. Proceed to create user.
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        
+
         var newUser = new AppUser
         {
             AppUserId = Guid.NewGuid(),
@@ -302,7 +304,7 @@ public sealed class AuthService : IAuthService
 
         var otp = RandomNumberGenerator.GetInt32(100000, 999999).ToString();
         var cacheKey = $"FORGOT_PWD_OTP_{request.Email.ToLowerInvariant()}_{normalizedLoginType}";
-        
+
         _memoryCache.Set(cacheKey, otp, TimeSpan.FromMinutes(5));
 
         var subject = "SOS SAFETY - Password Reset Verification Code";
@@ -333,7 +335,7 @@ public sealed class AuthService : IAuthService
         // Generate a temporary reset token and cache it for 15 minutes
         var resetToken = Guid.NewGuid().ToString("N");
         var resetTokenCacheKey = $"FORGOT_PWD_TOKEN_{request.Email.ToLowerInvariant()}_{normalizedLoginType}";
-        
+
         _memoryCache.Set(resetTokenCacheKey, resetToken, TimeSpan.FromMinutes(15));
 
         return Task.FromResult(resetToken);
@@ -408,6 +410,7 @@ public sealed class AuthService : IAuthService
         string email;
         string fullName;
         Guid subjectId;
+        AppUser? appUser;
 
         if (authToken.AppUserId != null)
         {
@@ -419,6 +422,7 @@ public sealed class AuthService : IAuthService
             email = user.Email;
             fullName = user.FullName;
             subjectId = user.AppUserId;
+            appUser = user;
         }
         else if (authToken.StaffId != null)
         {
@@ -430,13 +434,21 @@ public sealed class AuthService : IAuthService
             email = staff.Email;
             fullName = staff.FullName;
             subjectId = staff.StaffId;
+            appUser = null;
         }
         else
         {
             throw new InvalidAuthTokenException();
         }
 
-        return await IssueTokenAsync(subjectId, role, loginType, email, fullName, cancellationToken);
+        return await IssueTokenAsync(
+            subjectId,
+            role,
+            loginType,
+            email,
+            fullName,
+            appUser,
+            cancellationToken);
     }
 
     private async Task<LoginResponse> IssueTokenAsync(
@@ -445,6 +457,7 @@ public sealed class AuthService : IAuthService
         string loginType,
         string email,
         string fullName,
+        AppUser? appUser,
         CancellationToken cancellationToken)
     {
         var issuedToken = _accessTokenProvider.Create(subjectId, role, loginType, email);
@@ -482,9 +495,22 @@ public sealed class AuthService : IAuthService
             Token = issuedToken.Value,
             UserId = subjectId,
             FullName = fullName,
+            Email = email,
+            Role = role,
             LoginType = loginType,
             ExpiresAt = issuedToken.ExpiresAt,
-            RefreshToken = refreshTokenString
+            RefreshToken = refreshTokenString,
+            PhoneNumber = appUser?.PhoneNumber,
+            AvatarUrl = appUser?.AvatarUrl,
+            CredibilityScore = appUser?.CredibilityScore ?? 0,
+            SupporterStatus = appUser?.SupporterStatus,
+            ContentTemplate = appUser?.ContentTemplate ?? string.Empty,
+            CountdownSeconds = appUser?.CountdownSeconds ?? 5,
+            AutoRecordEvidence = appUser?.AutoRecordEvidence ?? false,
+            NotifyContacts = appUser?.NotifyContacts ?? true,
+            ShareLiveLocation = appUser?.ShareLiveLocation ?? true,
+            SosSettingsUpdatedAt = appUser?.SosSettingsUpdatedAt,
+            UpdatedAt = appUser?.UpdatedAt
         };
     }
 

@@ -57,6 +57,8 @@ class _SosAppState extends State<SosApp> {
   late final Connectivity _connectivity;
   late final ConnectivityProvider _connectivityProvider;
   late final ApiClient _apiClient;
+  late final SessionProvider _sessionProvider;
+  late final AuthProvider _authProvider;
   late final LocalFirstSosRepository _sosRepository;
   late final LocalFirstEvidenceRepository _evidenceRepository;
   late final RemoteProfileRepository _profileRepository;
@@ -75,6 +77,11 @@ class _SosAppState extends State<SosApp> {
     }
     _apiClient = ApiClient(
       accessTokenProvider: _secureStorageService.readAccessToken,
+    );
+    _sessionProvider = SessionProvider(_storageService, _secureStorageService);
+    _authProvider = AuthProvider(
+      repository: RemoteAuthRepository(AuthApi(_apiClient)),
+      sessionProvider: _sessionProvider,
     );
     _sosRepository = LocalFirstSosRepository(
       SosDao(LocalDatabase.shared),
@@ -97,6 +104,8 @@ class _SosAppState extends State<SosApp> {
   @override
   void dispose() {
     _apiClient.close();
+    _authProvider.dispose();
+    _sessionProvider.dispose();
     _connectivityProvider.dispose();
     super.dispose();
   }
@@ -106,10 +115,8 @@ class _SosAppState extends State<SosApp> {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: _connectivityProvider),
-        ChangeNotifierProvider(
-          create: (_) =>
-              SessionProvider(_storageService, _secureStorageService),
-        ),
+        ChangeNotifierProvider.value(value: _sessionProvider),
+        ChangeNotifierProvider.value(value: _authProvider),
         ChangeNotifierProvider(
           create: (context) => ContactProvider(
             _contactRepository,
@@ -126,16 +133,15 @@ class _SosAppState extends State<SosApp> {
             _locationService,
             widget.enableConnectivitySync ? _connectivity : null,
             LocalSosEvidenceRecorder(_evidenceRepository),
-          )..initialize(),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => AuthProvider(
-            repository: RemoteAuthRepository(AuthApi(_apiClient)),
           ),
         ),
         ChangeNotifierProxyProvider<SessionProvider, ProfileProvider>(
-          create: (ctx) => ProfileProvider(_profileRepository, ctx.read<SessionProvider>()),
-          update: (_, session, previous) => previous ?? ProfileProvider(_profileRepository, session),
+          create: (context) => ProfileProvider(
+            _profileRepository,
+            context.read<SessionProvider>(),
+          ),
+          update: (_, session, previous) =>
+              previous ?? ProfileProvider(_profileRepository, session),
         ),
       ],
       child: MaterialApp(

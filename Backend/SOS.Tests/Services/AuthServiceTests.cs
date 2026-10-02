@@ -28,7 +28,12 @@ public sealed class AuthServiceTests
             FullName = "Test User",
             UserType = "Customer",
             Status = "Active",
-            PasswordHash = "stored-hash"
+            PasswordHash = "stored-hash",
+            ContentTemplate = "Please help me",
+            CountdownSeconds = 3,
+            AutoRecordEvidence = true,
+            NotifyContacts = false,
+            ShareLiveLocation = true
         };
         var tokenRepository = new AuthTokenRepositoryStub();
         var service = CreateService(
@@ -46,6 +51,14 @@ public sealed class AuthServiceTests
         });
 
         Assert.AreEqual("signed-token", response.Token);
+        Assert.AreEqual(user.AppUserId, response.UserId);
+        Assert.AreEqual(user.Email, response.Email);
+        Assert.AreEqual(user.UserType, response.Role);
+        Assert.AreEqual(user.ContentTemplate, response.ContentTemplate);
+        Assert.AreEqual(user.CountdownSeconds, response.CountdownSeconds);
+        Assert.AreEqual(user.AutoRecordEvidence, response.AutoRecordEvidence);
+        Assert.AreEqual(user.NotifyContacts, response.NotifyContacts);
+        Assert.AreEqual(user.ShareLiveLocation, response.ShareLiveLocation);
         Assert.AreEqual(AuthConstants.UserLoginType, response.LoginType);
         Assert.IsNotNull(tokenRepository.Added);
         Assert.AreEqual(user.AppUserId, tokenRepository.Added.AppUserId);

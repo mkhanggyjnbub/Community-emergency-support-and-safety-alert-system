@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Contracts.SosRequests;
@@ -6,18 +7,15 @@ using SOS.Shared.Contracts.SosRequests;
 namespace SOS.API.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public sealed class SosRequestController : ControllerBase
 {
     private readonly ISosRequestService _sosRequestService;
-    private readonly IWebHostEnvironment _environment;
 
-    public SosRequestController(
-        ISosRequestService sosRequestService,
-        IWebHostEnvironment environment)
+    public SosRequestController(ISosRequestService sosRequestService)
     {
         _sosRequestService = sosRequestService;
-        _environment = environment;
     }
 
     [HttpPost]
@@ -36,7 +34,7 @@ public sealed class SosRequestController : ControllerBase
             return BadRequest();
         }
 
-        var requesterUserId = ResolveRequesterUserId(request);
+        var requesterUserId = ResolveRequesterUserId();
         if (requesterUserId is null)
         {
             return Unauthorized();
@@ -59,7 +57,7 @@ public sealed class SosRequestController : ControllerBase
         [FromBody] CloseSosRequest request,
         CancellationToken cancellationToken)
     {
-        var requesterUserId = ResolveRequesterUserId(request.RequesterUserId);
+        var requesterUserId = ResolveRequesterUserId();
         if (requesterUserId is null)
         {
             return Unauthorized();
@@ -87,12 +85,7 @@ public sealed class SosRequestController : ControllerBase
         }
     }
 
-    private Guid? ResolveRequesterUserId(CreateSosRequest request)
-    {
-        return ResolveRequesterUserId(request.RequesterUserId);
-    }
-
-    private Guid? ResolveRequesterUserId(Guid? requestedUserId)
+    private Guid? ResolveRequesterUserId()
     {
         var claimValue =
             User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -102,9 +95,7 @@ public sealed class SosRequestController : ControllerBase
             return authenticatedUserId;
         }
 
-        return _environment.IsDevelopment()
-            ? requestedUserId
-            : null;
+        return null;
     }
 
     private static bool IsIdempotencyKeyValid(

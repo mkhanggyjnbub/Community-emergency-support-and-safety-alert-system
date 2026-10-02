@@ -1,9 +1,11 @@
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
+import '../data/repositories/auth_repository.dart';
+import '../models/app_failure.dart';
 import '../models/user_model.dart';
 import '../services/secure_storage_service.dart';
 import '../services/storage_service.dart';
+import '../utils/jwt_access_token.dart';
 
 enum SessionState { initializing, authenticated, unauthenticated }
 
@@ -19,55 +21,36 @@ class SessionProvider extends ChangeNotifier {
   Future<void> initialize() async {
     currentUser = await _storageService.readCurrentUser();
     final accessToken = await _secureStorageService.readAccessToken();
-
-    bool isExpired = false;
-    if (accessToken != null && accessToken.isNotEmpty) {
-      isExpired = _isTokenExpired(accessToken);
-    }
-
-    state = currentUser == null || (accessToken?.isEmpty != false) || isExpired
-        ? SessionState.unauthenticated
-        : SessionState.authenticated;
+    final authenticatedUserId = accessToken == null
+        ? null
+        : JwtAccessToken.activeSubject(accessToken);
+    state = currentUser != null && authenticatedUserId == currentUser!.id
+        ? SessionState.authenticated
+        : SessionState.unauthenticated;
     notifyListeners();
   }
 
-  Future<bool> attemptRefresh(dynamic authRepository) async {
+  Future<bool> attemptRefresh(AuthRepository authRepository) async {
     final refreshToken = await _secureStorageService.readRefreshToken();
     if (refreshToken == null || refreshToken.isEmpty) return false;
 
     try {
       final result = await authRepository.refreshToken(refreshToken);
-      final token = result['token'] as String;
-      final newRefreshToken = result['refreshToken'] as String?;
-
-      final user = currentUser ?? await _storageService.readCurrentUser();
-      if (user != null) {
-        await establishSession(user, token, refreshToken: newRefreshToken);
-        return true;
-      }
-    } catch (e) {
-      // Refresh failed, clean up
-      await signOut();
-    }
-    return false;
-  }
-
-  bool _isTokenExpired(String token) {
-    try {
-      final parts = token.split('.');
-      if (parts.length != 3) return true;
-      final payload = utf8.decode(
-        base64Url.decode(base64Url.normalize(parts[1])),
+      await establishSession(
+        result.user,
+        result.accessToken,
+        refreshToken: result.refreshToken,
       );
-      final payloadMap = jsonDecode(payload);
-      if (payloadMap is Map<String, dynamic> && payloadMap.containsKey('exp')) {
-        final exp = payloadMap['exp'] as int;
-        final expirationDate = DateTime.fromMillisecondsSinceEpoch(exp * 1000);
-        return DateTime.now().isAfter(expirationDate);
+      return true;
+    } on AppFailure catch (error) {
+      if (error.kind == FailureKind.unauthorized ||
+          error.kind == FailureKind.validation) {
+        await signOut();
       }
-      return true;
-    } catch (e) {
-      return true;
+      return false;
+    } catch (_) {
+      await signOut();
+      return false;
     }
   }
 
@@ -76,6 +59,9 @@ class SessionProvider extends ChangeNotifier {
     String accessToken, {
     String? refreshToken,
   }) async {
+    if (JwtAccessToken.activeSubject(accessToken) != user.id) {
+      throw StateError('Access token does not belong to the signed-in user.');
+    }
     await _storageService.writeCurrentUser(user);
     await _secureStorageService.writeAccessToken(accessToken);
     if (refreshToken != null) {
@@ -98,13 +84,8 @@ class SessionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> refreshProfile() async {
-    currentUser = await _storageService.readCurrentUser();
-    state = currentUser == null
-        ? SessionState.unauthenticated
-        : SessionState.authenticated;
-    notifyListeners();
-  }
+  Future<void> refreshProfile() => initialize();
+
   Future<void> updateUserLocally(UserModel updatedUser) async {
     await _storageService.writeCurrentUser(updatedUser);
     currentUser = updatedUser;

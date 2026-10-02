@@ -68,6 +68,56 @@ void main() {
     provider.dispose();
   });
 
+  testWidgets('does not record when automatic SOS recording is disabled', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository(autoRecordEvidence: false);
+    final recorder = _FakeSosEvidenceRecorder();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      recorder,
+    );
+
+    final trigger = provider.startTrigger();
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+
+    expect(provider.isSosActive, isTrue);
+    expect(provider.isRecordingEvidence, isFalse);
+    expect(recorder.startCalls, 0);
+    expect(
+      repository.requests.single.settingsSnapshot['autoRecordEvidence'],
+      isFalse,
+    );
+    provider.dispose();
+  });
+
+  testWidgets('keeps SOS active when microphone permission is unavailable', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository(autoRecordEvidence: true);
+    final recorder = _FakeSosEvidenceRecorder(startResult: false);
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      recorder,
+    );
+
+    final trigger = provider.startTrigger();
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+
+    expect(provider.isSosActive, isTrue);
+    expect(provider.isRecordingEvidence, isFalse);
+    expect(recorder.startCalls, 1);
+    expect(provider.recordingErrorMessage, isNotNull);
+    expect(repository.requests, hasLength(1));
+    provider.dispose();
+  });
+
   test('initialize restores an active SOS and starts pending sync', () async {
     final repository = _FakeSosRepository()
       ..requests.add(_FakeSosRepository.sos());
@@ -151,7 +201,11 @@ class _FakeSosRepository implements SosRepository {
 }
 
 class _FakeSosEvidenceRecorder implements SosEvidenceRecorder {
+  _FakeSosEvidenceRecorder({this.startResult = true});
+
+  final bool startResult;
   bool started = false;
+  int startCalls = 0;
   String? savedOwnerUserId;
   String? savedSosRequestId;
 
@@ -163,8 +217,9 @@ class _FakeSosEvidenceRecorder implements SosEvidenceRecorder {
 
   @override
   Future<bool> start() async {
-    started = true;
-    return true;
+    startCalls++;
+    started = startResult;
+    return startResult;
   }
 
   @override
