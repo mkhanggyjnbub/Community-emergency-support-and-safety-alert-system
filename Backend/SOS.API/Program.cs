@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.FileProviders;
 using SOS.API.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -5,16 +7,36 @@ const string developmentWebCorsPolicy = "DevelopmentWeb";
 
 if (builder.Environment.IsDevelopment())
 {
+    // The Windows Event Log provider requires elevated permissions on some
+    // machines. Local development only needs console/debug output.
+    builder.Logging.ClearProviders();
+    builder.Logging.AddConsole();
+    builder.Logging.AddDebug();
+
     builder.Services.AddCors(options => options.AddPolicy(
         developmentWebCorsPolicy,
         policy => policy
-            .WithOrigins("http://localhost:3000")
+            .SetIsOriginAllowed(origin =>
+                Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
+                uri.IsLoopback &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
             .AllowAnyHeader()
-            .AllowAnyMethod()
-            .AllowCredentials()));
+            .AllowAnyMethod()));
 }
 
 builder.Services.AddPresentation(builder.Configuration);
+
+if (builder.Environment.IsDevelopment())
+{
+    // Keep development keys with the application so runs with different Windows
+    // privilege levels do not read an incompatible user-profile DPAPI key ring.
+    var developmentKeyDirectory = new DirectoryInfo(
+        Path.Combine(builder.Environment.ContentRootPath, ".data-protection"));
+    builder.Services
+        .AddDataProtection()
+        .SetApplicationName("SOS.API.Development")
+        .PersistKeysToFileSystem(developmentKeyDirectory);
+}
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -27,12 +49,31 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
 app.UseRouting();
 
 if (app.Environment.IsDevelopment())
 {
     app.UseCors(developmentWebCorsPolicy);
+
+    var webClientPath = Path.GetFullPath(
+        Path.Combine(app.Environment.ContentRootPath, "..", "..", "SOS.Web"));
+    if (Directory.Exists(webClientPath))
+    {
+        var webClientFiles = new PhysicalFileProvider(webClientPath);
+        app.UseDefaultFiles(new DefaultFilesOptions
+        {
+            FileProvider = webClientFiles
+        });
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = webClientFiles
+        });
+    }
 }
 
 app.UseAuthentication();

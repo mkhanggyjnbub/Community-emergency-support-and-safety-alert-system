@@ -612,8 +612,7 @@ class _MainSosButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final canCancel = provider.canCancel;
     final blocksNewTrigger =
-        provider.triggerState == SosTriggerState.saving ||
-        provider.isSosActive;
+        provider.triggerState == SosTriggerState.saving || provider.isSosActive;
     final label = switch (provider.triggerState) {
       SosTriggerState.countingDown => '${provider.countdown}',
       SosTriggerState.saving => '...',

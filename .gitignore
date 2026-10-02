@@ -72,6 +72,8 @@ Desktop.ini
 /Backend/AGENTS.md
 /SOS.Mobile/AGENTS.md
 /SOS.Web/AGENTS.md
+# ASP.NET Core development-only Data Protection keys
+Backend/SOS.API/.data-protection/
 
 
 

@@ -1,0 +1,134 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SOS.BLL.Services.Implementations;
+using SOS.DAL.ExternalServices.Interfaces;
+using SOS.Shared.Contracts.Map;
+
+namespace SOS.Tests.Services;
+
+[TestClass]
+public sealed class MapServiceTests
+{
+    [TestMethod]
+    public void GetProviderConfiguration_ReturnsConfiguredProvider()
+    {
+        var service = CreateService();
+
+        var configuration = service.GetProviderConfiguration();
+
+        Assert.AreEqual("Mapbox", configuration.Provider);
+        Assert.AreEqual("test-key", configuration.ApiKey);
+        Assert.IsTrue(configuration.IsConfigured);
+    }
+
+    [TestMethod]
+    public async Task SearchPlacesAsync_BlankQuery_DoesNotCallProvider()
+    {
+        var placesClient = new MapPlacesClientStub();
+        var service = CreateService(placesClient);
+
+        var results = await service.SearchPlacesAsync(" ");
+
+        Assert.HasCount(0, results);
+        Assert.IsNull(placesClient.LastQuery);
+    }
+
+    [TestMethod]
+    public async Task SearchPlacesAsync_TrimsQueryAndUsesPlaceProvider()
+    {
+        var placesClient = new MapPlacesClientStub
+        {
+            Suggestions = [CreateSuggestion("FPT Shop")]
+        };
+        var service = CreateService(placesClient);
+
+        var results = await service.SearchPlacesAsync("  FPT  ");
+
+        Assert.HasCount(1, results);
+        Assert.AreEqual("FPT", placesClient.LastQuery);
+    }
+
+    [TestMethod]
+    public async Task GetPlaceDetailAsync_BlankReference_ThrowsArgumentException()
+    {
+        var service = CreateService();
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.GetPlaceDetailAsync(" "));
+    }
+
+    [TestMethod]
+    public async Task GetPlaceDetailAsync_UsesPlaceProvider()
+    {
+        var placesClient = new MapPlacesClientStub
+        {
+            Detail = new MapPlaceDetailResponse
+            {
+                Display = "FPT Shop, Hà Nội",
+                Name = "FPT Shop",
+                Address = "Hà Nội",
+                Street = "Phố Trần Quốc Hoàn",
+                Ward = "Phường Cầu Giấy",
+                District = "Cầu Giấy",
+                City = "Hà Nội",
+                Latitude = 21.0285,
+                Longitude = 105.8542
+            }
+        };
+        var service = CreateService(placesClient);
+
+        var result = await service.GetPlaceDetailAsync("osm:N12345");
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual("osm:N12345", placesClient.LastRefId);
+    }
+
+    private static MapService CreateService(IMapPlacesClient? placesClient = null) =>
+        new(
+            new MapProviderConfigurationStub(),
+            placesClient ?? new MapPlacesClientStub());
+
+    private static MapPlaceSuggestionResponse CreateSuggestion(string name) =>
+        new()
+        {
+            RefId = "osm:N12345",
+            Name = name,
+            Address = "Hà Nội",
+            Display = $"{name}, Hà Nội"
+        };
+
+    private sealed class MapProviderConfigurationStub : IMapProviderConfiguration
+    {
+        public MapProviderConfigurationResponse GetConfiguration() =>
+            new()
+            {
+                Provider = "Mapbox",
+                ApiKey = "test-key",
+                SdkVersion = "3.30.0",
+                StyleUrl = "mapbox://styles/mapbox/streets-v12"
+            };
+    }
+
+    private sealed class MapPlacesClientStub : IMapPlacesClient
+    {
+        public IReadOnlyList<MapPlaceSuggestionResponse> Suggestions { get; init; } = [];
+        public MapPlaceDetailResponse? Detail { get; init; }
+        public string? LastQuery { get; private set; }
+        public string? LastRefId { get; private set; }
+
+        public Task<IReadOnlyList<MapPlaceSuggestionResponse>> SearchAsync(
+            string query,
+            CancellationToken cancellationToken = default)
+        {
+            LastQuery = query;
+            return Task.FromResult(Suggestions);
+        }
+
+        public Task<MapPlaceDetailResponse?> GetDetailAsync(
+            string placeId,
+            CancellationToken cancellationToken = default)
+        {
+            LastRefId = placeId;
+            return Task.FromResult(Detail);
+        }
+    }
+}

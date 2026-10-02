@@ -209,7 +209,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   child: ListTile(
                     contentPadding: const EdgeInsets.all(16),
-                    onTap: () => Navigator.pushNamed(context, AppRoutes.changePassword),
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.changePassword),
                     leading: Container(
                       width: 48,
                       height: 48,
@@ -691,11 +692,16 @@ class _UserInfoSection extends StatelessWidget {
               label: 'Connection Code',
               value: user!.connectionCode ?? '-',
               trailing: IconButton(
-                icon: const Icon(Icons.copy, size: 20, color: Color(0xFF0FAD7E)),
+                icon: const Icon(
+                  Icons.copy,
+                  size: 20,
+                  color: Color(0xFF0FAD7E),
+                ),
                 onPressed: user!.connectionCode != null
                     ? () {
                         Clipboard.setData(
-                            ClipboardData(text: user!.connectionCode!));
+                          ClipboardData(text: user!.connectionCode!),
+                        );
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('Code copied!')),
                         );
@@ -736,10 +742,7 @@ class _InfoRow extends StatelessWidget {
       leading: Icon(icon, color: const Color(0xFF64748B)),
       title: Text(
         label,
-        style: const TextStyle(
-          color: Color(0xFF64748B),
-          fontSize: 12,
-        ),
+        style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
       ),
       subtitle: Text(
         value,

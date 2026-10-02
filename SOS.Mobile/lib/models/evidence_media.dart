@@ -1,0 +1,1 @@
+enum EvidenceImageSource { gallery, camera }

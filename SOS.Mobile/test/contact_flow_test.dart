@@ -7,12 +7,11 @@ import 'package:community_emergency_sos/data/remote/api_client.dart';
 import 'package:community_emergency_sos/data/remote/contact_api.dart';
 import 'package:community_emergency_sos/data/repositories/cached_contact_repository.dart';
 import 'package:community_emergency_sos/data/repositories/contact_repository.dart';
+import 'package:community_emergency_sos/data/repositories/session_repository.dart';
 import 'package:community_emergency_sos/models/contact_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/contact_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
-import 'package:community_emergency_sos/services/secure_storage_service.dart';
-import 'package:community_emergency_sos/services/storage_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -169,7 +168,7 @@ class _ContactApiFake extends ContactApi {
 }
 
 class _SessionFake extends SessionProvider {
-  _SessionFake() : super(StorageService(), SecureStorageService());
+  _SessionFake() : super(LocalSessionRepository());
 
   void setUser(UserModel? user) {
     currentUser = user;

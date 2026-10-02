@@ -9,6 +9,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const firstUserId = '018f47a0-7b7c-7000-8000-000000000001';
   const secondUserId = '018f47a0-7b7c-7000-8000-000000000002';
+  const firstSosId = '018f47a0-7b7c-7000-8000-000000000101';
+  const secondSosId = '018f47a0-7b7c-7000-8000-000000000102';
+  final testDatabase = LocalDatabase(databaseName: 'sos_dao_test.db');
 
   setUpAll(() {
     sqfliteFfiInit();
@@ -16,8 +19,8 @@ void main() {
   });
 
   setUp(() async {
-    await LocalDatabase.shared.close();
-    final database = await LocalDatabase.shared.instance;
+    await testDatabase.close();
+    final database = await testDatabase.instance;
     await database.delete(SyncQueueTable.name);
     await database.delete(LocalSosRequestTable.name);
     await database.delete(AppUserCacheTable.name);
@@ -25,18 +28,18 @@ void main() {
     await _insertUser(database, secondUserId);
   });
 
-  tearDown(() => LocalDatabase.shared.close());
+  tearDown(testDatabase.close);
 
   test('active requests and pending queues are isolated by owner', () async {
-    final dao = SosDao(LocalDatabase.shared);
-    await dao.insertSosWithSyncQueue(_sos('local-sos-1', firstUserId));
-    await dao.insertSosWithSyncQueue(_sos('local-sos-2', secondUserId));
+    final dao = SosDao(testDatabase);
+    await dao.insertSosWithSyncQueue(_sos(firstSosId, firstUserId));
+    await dao.insertSosWithSyncQueue(_sos(secondSosId, secondUserId));
 
     final active = await dao.getActiveRequests(firstUserId);
     final pendingIds = await dao.getReadySosIds(firstUserId);
 
     expect(active.map((item) => item.ownerUserId), [firstUserId]);
-    expect(pendingIds, ['local-sos-1']);
+    expect(pendingIds, [firstSosId]);
     expect(await dao.hasRetryablePendingRequests(firstUserId), isTrue);
   });
 }

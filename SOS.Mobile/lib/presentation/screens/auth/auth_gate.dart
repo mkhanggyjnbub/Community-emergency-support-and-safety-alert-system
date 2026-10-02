@@ -54,6 +54,23 @@ class _AuthGateState extends State<AuthGate> {
           ),
           SessionState.authenticated => const HomeScreen(),
           SessionState.unauthenticated => const LoginScreen(),
+          SessionState.error => Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    session.errorMessage ?? 'Unable to restore your session.',
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: session.initialize,
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
+            ),
+          ),
         };
       },
     );

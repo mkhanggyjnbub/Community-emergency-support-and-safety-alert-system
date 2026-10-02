@@ -36,9 +36,26 @@ abstract final class LocalDatabaseSchema {
     if (oldVersion >= 6 && oldVersion < 7) {
       await _removeServerAttachmentId(database);
     }
-    if (oldVersion < 8) {
-      await database.execute('ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.connectionCode} TEXT CHECK(${AppUserCacheTable.connectionCode} IS NULL OR length(${AppUserCacheTable.connectionCode}) <= 50)');
-      await database.execute('ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.createdAt} INTEGER');
+    if (oldVersion < 8 &&
+        await _tableExists(database, AppUserCacheTable.name)) {
+      if (!await _columnExists(
+        database,
+        AppUserCacheTable.name,
+        AppUserCacheTable.connectionCode,
+      )) {
+        await database.execute(
+          'ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.connectionCode} TEXT CHECK(${AppUserCacheTable.connectionCode} IS NULL OR length(${AppUserCacheTable.connectionCode}) <= 50)',
+        );
+      }
+      if (!await _columnExists(
+        database,
+        AppUserCacheTable.name,
+        AppUserCacheTable.createdAt,
+      )) {
+        await database.execute(
+          'ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.createdAt} INTEGER',
+        );
+      }
       await database.execute(_createContactCacheStateTableStatement);
     }
   }
@@ -217,6 +234,15 @@ abstract final class LocalDatabaseSchema {
       [tableName],
     );
     return rows.isNotEmpty;
+  }
+
+  static Future<bool> _columnExists(
+    Database database,
+    String tableName,
+    String columnName,
+  ) async {
+    final columns = await database.rawQuery('PRAGMA table_info($tableName)');
+    return columns.any((column) => column['name'] == columnName);
   }
 
   static Future<List<Map<String, Object?>>> _readBackupRows(
