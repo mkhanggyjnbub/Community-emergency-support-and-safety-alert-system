@@ -56,6 +56,7 @@ public sealed class AuthService : IAuthService
                 loginType,
                 user.Email,
                 user.FullName,
+                user,
                 cancellationToken);
         }
 
@@ -72,6 +73,7 @@ public sealed class AuthService : IAuthService
             loginType,
             staff.Email,
             staff.FullName,
+            null,
             cancellationToken);
     }
 
@@ -188,6 +190,7 @@ public sealed class AuthService : IAuthService
         string loginType,
         string email,
         string fullName,
+        AppUser? appUser,
         CancellationToken cancellationToken)
     {
         var issuedToken = _accessTokenProvider.Create(subjectId, role, loginType, email);
@@ -209,8 +212,21 @@ public sealed class AuthService : IAuthService
             Token = issuedToken.Value,
             UserId = subjectId,
             FullName = fullName,
+            Email = email,
+            Role = role,
             LoginType = loginType,
-            ExpiresAt = issuedToken.ExpiresAt
+            ExpiresAt = issuedToken.ExpiresAt,
+            PhoneNumber = appUser?.PhoneNumber,
+            AvatarUrl = appUser?.AvatarUrl,
+            CredibilityScore = appUser?.CredibilityScore ?? 0,
+            SupporterStatus = appUser?.SupporterStatus,
+            ContentTemplate = appUser?.ContentTemplate ?? string.Empty,
+            CountdownSeconds = appUser?.CountdownSeconds ?? 5,
+            AutoRecordEvidence = appUser?.AutoRecordEvidence ?? false,
+            NotifyContacts = appUser?.NotifyContacts ?? true,
+            ShareLiveLocation = appUser?.ShareLiveLocation ?? true,
+            SosSettingsUpdatedAt = appUser?.SosSettingsUpdatedAt,
+            UpdatedAt = appUser?.UpdatedAt
         };
     }
 

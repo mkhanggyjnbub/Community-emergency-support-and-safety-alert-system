@@ -54,18 +54,26 @@ class SosProvider extends ChangeNotifier {
   int _attemptSerial = 0;
   bool _disposed = false;
   bool _syncInProgress = false;
-  bool _initialized = false;
+  String? _initializedOwnerUserId;
   Timer? _retryTimer;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
   bool get canCancel => triggerState == SosTriggerState.countingDown;
 
   Future<void> initialize() async {
-    if (_initialized || _disposed) return;
-    _initialized = true;
+    if (_disposed) return;
     try {
-      final active = await _repository.getActiveRequests();
+      final currentUser = await _repository.getCurrentUser();
       if (_disposed) return;
+      if (currentUser == null) {
+        clearSession();
+        return;
+      }
+      final ownerUserId = currentUser.id;
+      if (_initializedOwnerUserId == ownerUserId) return;
+      _resetSessionState(ownerUserId);
+      final active = await _repository.getActiveRequests();
+      if (_disposed || _initializedOwnerUserId != ownerUserId) return;
       if (active.isNotEmpty) {
         final latest = active.first;
         lastSosId = latest.id;
@@ -81,6 +89,30 @@ class SosProvider extends ChangeNotifier {
       syncErrorMessage = _message(error);
       _notify();
     }
+  }
+
+  void clearSession() {
+    if (_disposed || _initializedOwnerUserId == null) return;
+    _resetSessionState(null);
+    unawaited(_evidenceRecorder?.cancel());
+    _notify();
+  }
+
+  void _resetSessionState(String? ownerUserId) {
+    _initializedOwnerUserId = ownerUserId;
+    _attemptSerial++;
+    _retryTimer?.cancel();
+    triggerState = SosTriggerState.idle;
+    syncState = SosSyncState.idle;
+    countdown = defaultCountdownSeconds;
+    lastSosId = null;
+    errorMessage = null;
+    syncErrorMessage = null;
+    recordingErrorMessage = null;
+    isSosActive = false;
+    isRecordingEvidence = false;
+    isStoppingSos = false;
+    _activeOwnerUserId = null;
   }
 
   Future<bool> requestRecordingPermission() async {

@@ -2,8 +2,6 @@ namespace SOS.Shared.Contracts.SosRequests;
 
 public sealed class CloseSosRequest
 {
-    public Guid? RequesterUserId { get; init; }
-
     public DateTimeOffset? ClosedAt { get; init; }
 }
 

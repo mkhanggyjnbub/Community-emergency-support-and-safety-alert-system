@@ -10,10 +10,13 @@ import '../data/local/database.dart';
 import '../data/local/evidence_file_outbox.dart';
 import '../data/local/evidence_access_cache.dart';
 import '../data/remote/api_client.dart';
+import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
 import '../data/remote/sos_api.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
+import '../data/repositories/remote_auth_repository.dart';
+import '../providers/auth_provider.dart';
 import '../providers/evidence_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/session_provider.dart';
@@ -47,6 +50,8 @@ class _SosAppState extends State<SosApp> {
   late final Connectivity _connectivity;
   late final ConnectivityProvider _connectivityProvider;
   late final ApiClient _apiClient;
+  late final SessionProvider _sessionProvider;
+  late final AuthProvider _authProvider;
   late final LocalFirstSosRepository _sosRepository;
   late final LocalFirstEvidenceRepository _evidenceRepository;
 
@@ -64,6 +69,11 @@ class _SosAppState extends State<SosApp> {
     _apiClient = ApiClient(
       accessTokenProvider: _secureStorageService.readAccessToken,
     );
+    _sessionProvider = SessionProvider(_storageService, _secureStorageService);
+    _authProvider = AuthProvider(
+      RemoteAuthRepository(AuthApi(_apiClient)),
+      _sessionProvider,
+    );
     _sosRepository = LocalFirstSosRepository(
       SosDao(LocalDatabase.shared),
       SosApi(_apiClient),
@@ -80,6 +90,8 @@ class _SosAppState extends State<SosApp> {
   @override
   void dispose() {
     _apiClient.close();
+    _authProvider.dispose();
+    _sessionProvider.dispose();
     _connectivityProvider.dispose();
     super.dispose();
   }
@@ -89,10 +101,8 @@ class _SosAppState extends State<SosApp> {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: _connectivityProvider),
-        ChangeNotifierProvider(
-          create: (_) =>
-              SessionProvider(_storageService, _secureStorageService),
-        ),
+        ChangeNotifierProvider.value(value: _sessionProvider),
+        ChangeNotifierProvider.value(value: _authProvider),
         ChangeNotifierProvider(
           create: (_) =>
               EvidenceProvider(_evidenceRepository, _connectivityProvider),
@@ -103,7 +113,7 @@ class _SosAppState extends State<SosApp> {
             _locationService,
             widget.enableConnectivitySync ? _connectivity : null,
             LocalSosEvidenceRecorder(_evidenceRepository),
-          )..initialize(),
+          ),
         ),
       ],
       child: MaterialApp(

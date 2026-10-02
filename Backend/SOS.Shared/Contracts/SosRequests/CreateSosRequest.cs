@@ -7,8 +7,6 @@ public sealed class CreateSosRequest
 {
     public Guid ClientRequestId { get; init; }
 
-    public Guid? RequesterUserId { get; init; }
-
     [Required]
     [MaxLength(2000)]
     public string MessageSnapshot { get; init; } = string.Empty;

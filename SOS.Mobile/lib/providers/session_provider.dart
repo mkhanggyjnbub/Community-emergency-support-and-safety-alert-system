@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/user_model.dart';
 import '../services/secure_storage_service.dart';
 import '../services/storage_service.dart';
+import '../utils/jwt_access_token.dart';
 
 enum SessionState { initializing, authenticated, unauthenticated }
 
@@ -18,16 +19,26 @@ class SessionProvider extends ChangeNotifier {
   Future<void> initialize() async {
     currentUser = await _storageService.readCurrentUser();
     final accessToken = await _secureStorageService.readAccessToken();
-    final hasDevelopmentSession = kDebugMode && currentUser != null;
-    state =
-        currentUser == null ||
-            (accessToken?.isEmpty != false && !hasDevelopmentSession)
-        ? SessionState.unauthenticated
-        : SessionState.authenticated;
+    final authenticatedUserId = accessToken == null
+        ? null
+        : JwtAccessToken.activeSubject(accessToken);
+    final isValidSession =
+        currentUser != null && authenticatedUserId == currentUser!.id;
+    if (!isValidSession) {
+      await _secureStorageService.deleteAccessToken();
+      await _storageService.clearCurrentUser();
+      currentUser = null;
+    }
+    state = isValidSession
+        ? SessionState.authenticated
+        : SessionState.unauthenticated;
     notifyListeners();
   }
 
   Future<void> establishSession(UserModel user, String accessToken) async {
+    if (JwtAccessToken.activeSubject(accessToken) != user.id) {
+      throw StateError('Access token does not belong to the signed-in user.');
+    }
     await _storageService.writeCurrentUser(user);
     await _secureStorageService.writeAccessToken(accessToken);
     currentUser = user;
@@ -48,11 +59,7 @@ class SessionProvider extends ChangeNotifier {
   }
 
   Future<void> refreshProfile() async {
-    currentUser = await _storageService.readCurrentUser();
-    state = currentUser == null
-        ? SessionState.unauthenticated
-        : SessionState.authenticated;
-    notifyListeners();
+    await initialize();
   }
 
   Future<void> signOut() async {

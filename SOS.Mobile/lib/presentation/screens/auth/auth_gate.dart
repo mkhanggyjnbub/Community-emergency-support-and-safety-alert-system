@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../providers/session_provider.dart';
+import '../../../providers/sos_provider.dart';
 import '../home/home_screen.dart';
 import 'login_screen.dart';
 
@@ -15,6 +16,8 @@ class AuthGate extends StatefulWidget {
 }
 
 class _AuthGateState extends State<AuthGate> {
+  String? _sosOwnerUserId;
+
   @override
   void initState() {
     super.initState();
@@ -29,13 +32,33 @@ class _AuthGateState extends State<AuthGate> {
   Widget build(BuildContext context) {
     if (!widget.requireAuthentication) return const HomeScreen();
     return Consumer<SessionProvider>(
-      builder: (_, session, _) => switch (session.state) {
-        SessionState.initializing => const Scaffold(
-          body: Center(child: CircularProgressIndicator()),
-        ),
-        SessionState.authenticated => const HomeScreen(),
-        SessionState.unauthenticated => const LoginScreen(),
+      builder: (_, session, _) {
+        _synchronizeSosSession(session);
+        return switch (session.state) {
+          SessionState.initializing => const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          ),
+          SessionState.authenticated => const HomeScreen(),
+          SessionState.unauthenticated => const LoginScreen(),
+        };
       },
     );
+  }
+
+  void _synchronizeSosSession(SessionProvider session) {
+    final ownerUserId = session.state == SessionState.authenticated
+        ? session.currentUser?.id
+        : null;
+    if (_sosOwnerUserId == ownerUserId) return;
+    _sosOwnerUserId = ownerUserId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final sosProvider = context.read<SosProvider>();
+      if (ownerUserId == null) {
+        sosProvider.clearSession();
+      } else {
+        sosProvider.initialize();
+      }
+    });
   }
 }
