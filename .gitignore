@@ -15,6 +15,7 @@ coverage/
 appsettings.Development.local.json
 appsettings.Local.json
 secrets.json
+Backend/SOS.API/App_Data/
 
 # Flutter / Dart
 .dart_tool/
@@ -27,6 +28,7 @@ build/
 **/ios/Pods/
 **/ios/.symlinks/
 **/android/.gradle/
+**/android/.kotlin/
 **/android/local.properties
 **/android/key.properties
 **/*.jks
@@ -64,3 +66,11 @@ Desktop.ini
 .env
 .env.*
 !.env.example
+
+# Local Codex/agent instructions (kept in the workspace, not committed)
+/AGENTS.md
+/Backend/AGENTS.md
+/SOS.Mobile/AGENTS.md
+/SOS.Web/AGENTS.md
+# ASP.NET Core development-only Data Protection keys
+Backend/SOS.API/.data-protection/

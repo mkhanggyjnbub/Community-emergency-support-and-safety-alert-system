@@ -9,6 +9,8 @@ public partial class EvidencePassword
 
     public string PasswordHash { get; set; } = null!;
 
+    public bool IsEnabled { get; set; }
+
     public int FailedAttemptCount { get; set; }
 
     public DateTime? LockedUntil { get; set; }

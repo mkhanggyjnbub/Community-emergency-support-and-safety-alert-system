@@ -1,9 +1,15 @@
 import '../../models/sos_model.dart';
+import '../../models/user_model.dart';
 
 abstract interface class SosRepository {
+  Future<UserModel?> getCurrentUser();
   Future<List<SosModel>> getActiveRequests();
   Future<void> enqueueOfflineRequest(SosModel request);
+  Future<void> enqueueClose(String sosId, DateTime closedAt);
   Future<bool> trySyncRequest(String sosId);
+  Future<bool> trySyncClose(String sosId);
   Future<String?> getLastSyncError(String sosId);
+  Future<bool> hasPermanentFailure(String sosId);
+  Future<bool> hasRetryablePendingRequests();
   Future<int> synchronizePendingRequests();
 }

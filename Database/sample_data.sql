@@ -136,19 +136,20 @@ BEGIN
     ) ON CONFLICT (rescue_request_id) DO NOTHING;
 
     INSERT INTO evidence (
-        evidence_id, owner_user_id, sos_request_id, evidence_title, description,
-        media_type, file_url, file_size_bytes, captured_at
+        evidence_id, owner_user_id, sos_request_id, evidence_group_id,
+        evidence_title, description
     ) VALUES (
-        demo_evidence, demo_customer, demo_sos, 'Demo evidence placeholder',
-        'Demo metadata only. Replace file_url with a real object-storage reference.',
-        'image', 'demo://replace-with-object-storage-key', 0, clock_timestamp()
+        demo_evidence, demo_customer, demo_sos, demo_evidence,
+        'Demo evidence placeholder',
+        'Demo metadata only.'
     ) ON CONFLICT (evidence_id) DO NOTHING;
 
-    INSERT INTO evidence_password (
-        user_id, password_hash, failed_attempt_count
+    INSERT INTO evidence_attachment (
+        evidence_id, media_type, file_url, file_size_bytes, captured_at, sort_order
     ) VALUES (
-        demo_customer, repeat('x', 60), 0
-    ) ON CONFLICT (user_id) DO NOTHING;
+        demo_evidence, 'image', 'demo://replace-with-object-storage-key', 1,
+        clock_timestamp(), 1
+    ) ON CONFLICT (evidence_id, sort_order) DO NOTHING;
 
     INSERT INTO checkpoint (
         checkpoint_id, checkpoint_name, description, location, risk_level, status,

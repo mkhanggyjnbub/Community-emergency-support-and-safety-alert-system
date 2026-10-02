@@ -6,4 +6,13 @@
     <IsTestProject>true</IsTestProject>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
+    <PackageReference Include="MSTest" Version="4.4.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SOS.API\SOS.API.csproj" />
+    <ProjectReference Include="..\SOS.BLL\SOS.BLL.csproj" />
+    <ProjectReference Include="..\SOS.DAL\SOS.DAL.csproj" />
+  </ItemGroup>
 </Project>

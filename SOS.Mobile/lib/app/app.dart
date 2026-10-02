@@ -1,74 +1,129 @@
-import 'package:connectivity_plus/connectivity_plus.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../constants/storage_constants.dart';
 import '../data/local/dao/sos_dao.dart';
+import '../data/local/dao/evidence_dao.dart';
 import '../data/local/database.dart';
+import '../data/local/evidence_file_outbox.dart';
+import '../data/local/evidence_access_cache.dart';
 import '../data/remote/api_client.dart';
+import '../data/remote/evidence_api.dart';
+import '../data/remote/map_api.dart';
 import '../data/remote/sos_api.dart';
+import '../data/repositories/connectivity_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
-import '../providers/auth_provider.dart';
+import '../data/repositories/local_first_evidence_repository.dart';
+import '../data/repositories/location_repository.dart';
+import '../data/repositories/map_repository.dart';
+import '../data/repositories/session_repository.dart';
+import '../data/repositories/sos_evidence_repository.dart';
+import '../providers/evidence_provider.dart';
 import '../providers/connectivity_provider.dart';
-import '../providers/location_provider.dart';
 import '../providers/map_provider.dart';
-import '../providers/notification_provider.dart';
-import '../providers/rescue_provider.dart';
+import '../providers/session_provider.dart';
 import '../providers/sos_provider.dart';
-import '../providers/user_provider.dart';
-import '../services/location_service.dart';
+import '../presentation/screens/auth/auth_gate.dart';
+import '../services/secure_storage_service.dart';
 import '../services/storage_service.dart';
 import 'routes.dart';
 import 'theme.dart';
 
-class SosApp extends StatelessWidget {
-  const SosApp({super.key, this.enableConnectivitySync = true});
+class SosApp extends StatefulWidget {
+  const SosApp({
+    super.key,
+    this.enableConnectivitySync = true,
+    this.requireAuthentication = true,
+  });
 
   final bool enableConnectivitySync;
+  final bool requireAuthentication;
+
+  @override
+  State<SosApp> createState() => _SosAppState();
+}
+
+class _SosAppState extends State<SosApp> {
+  late final StorageService _storageService;
+  late final SecureStorageService _secureStorageService;
+  late final SessionRepository _sessionRepository;
+  late final LocationRepository _locationRepository;
+  late final ConnectivityRepository _connectivityRepository;
+  late final ConnectivityProvider _connectivityProvider;
+  late final ApiClient _apiClient;
+  late final LocalFirstSosRepository _sosRepository;
+  late final LocalFirstEvidenceRepository _evidenceRepository;
+  late final SosEvidenceRepository _sosEvidenceRepository;
+  late final RemoteMapRepository _mapRepository;
+
+  @override
+  void initState() {
+    super.initState();
+    _storageService = StorageService();
+    _secureStorageService = SecureStorageService();
+    _sessionRepository = LocalSessionRepository(
+      storageService: _storageService,
+      secureStorageService: _secureStorageService,
+    );
+    _locationRepository = DeviceLocationRepository();
+    _connectivityRepository = DeviceConnectivityRepository();
+    _connectivityProvider = ConnectivityProvider(_connectivityRepository);
+    if (widget.enableConnectivitySync) {
+      unawaited(_connectivityProvider.initialize());
+    }
+    _apiClient = ApiClient(
+      accessTokenProvider: _sessionRepository.readAccessToken,
+    );
+    _sosRepository = LocalFirstSosRepository(
+      SosDao(LocalDatabase.shared),
+      SosApi(_apiClient),
+      _storageService,
+    );
+    _evidenceRepository = LocalFirstEvidenceRepository(
+      EvidenceDao(LocalDatabase.shared),
+      EvidenceApi(_apiClient),
+      const EvidenceFileOutbox(),
+      const EvidenceAccessCache(),
+    );
+    _sosEvidenceRepository = LocalSosEvidenceRepository(_evidenceRepository);
+    _mapRepository = RemoteMapRepository(MapApi(_apiClient));
+  }
+
+  @override
+  void dispose() {
+    _apiClient.close();
+    _connectivityProvider.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final storageService = StorageService();
-    final locationService = LocationService();
-    final connectivity = Connectivity();
-    final sosRepository = LocalFirstSosRepository(
-      SosDao(LocalDatabase.shared),
-      SosApi(
-        ApiClient(
-          accessTokenProvider: () =>
-              storageService.readString(StorageConstants.accessTokenKey),
-        ),
-      ),
-      storageService,
-    );
-
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthProvider()),
-        ChangeNotifierProvider(create: (_) => UserProvider()),
+        ChangeNotifierProvider.value(value: _connectivityProvider),
+        ChangeNotifierProvider(
+          create: (_) => SessionProvider(_sessionRepository),
+        ),
+        ChangeNotifierProvider(
+          create: (_) =>
+              EvidenceProvider(_evidenceRepository, _connectivityRepository),
+        ),
         ChangeNotifierProvider(
           create: (_) => SosProvider(
-            sosRepository,
-            storageService,
-            locationService,
-            enableConnectivitySync ? connectivity : null,
-          ),
+            _sosRepository,
+            _locationRepository,
+            widget.enableConnectivitySync ? _connectivityRepository : null,
+            _sosEvidenceRepository,
+          )..initialize(),
         ),
-        ChangeNotifierProvider(create: (_) => RescueProvider()),
-        ChangeNotifierProvider(create: (_) => MapProvider()),
-        ChangeNotifierProvider(create: (_) => NotificationProvider()),
-        ChangeNotifierProvider(
-          create: (_) => LocationProvider(service: locationService),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => ConnectivityProvider(connectivity: connectivity),
-        ),
+        ChangeNotifierProvider(create: (_) => MapProvider(_mapRepository)),
       ],
       child: MaterialApp(
         title: 'Community SOS',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
-        initialRoute: AppRoutes.home,
+        home: AuthGate(requireAuthentication: widget.requireAuthentication),
         routes: AppRoutes.routes,
       ),
     );

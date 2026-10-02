@@ -15,7 +15,30 @@ Device integrations are represented by dedicated services for GPS, Firebase Clou
 
 ## Configuration
 
-Backend URLs are placeholders in `lib/config/api_config.dart`. Firebase platform configuration, production API addresses, permissions, database schema creation, and feature logic must be supplied in later implementation stages.
+The default API URL is `http://10.0.2.2:5080/api`, which points from an Android
+emulator to SOS.API on the host computer. Override it for a physical device or
+another environment with `--dart-define=API_BASE_URL=...`.
+
+## View Map
+
+The Map screen uses the official Mapbox Flutter SDK for the base map. Mapbox
+configuration, location search and location detail follow the application
+layers instead of calling HTTP from the screen:
+
+```text
+MapScreen -> MapProvider -> MapRepository -> MapApi -> SOS.API
+```
+
+The public Mapbox token is obtained from `GET /api/map/configuration`; it is not
+stored in Mobile source code. Location search and detail also go through the
+Backend, so the Backend's Nominatim Redis cache policy applies to Mobile.
+
+For a physical phone, replace `192.168.1.10` with the development computer's
+LAN address:
+
+```sh
+flutter run --dart-define=API_BASE_URL=http://192.168.1.10:5080/api
+```
 
 ## Commands
 

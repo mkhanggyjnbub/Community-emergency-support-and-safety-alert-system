@@ -35,6 +35,15 @@ public class GenericRepository<TEntity> : IGenericRepository<TEntity>
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<TEntity?> FirstOrDefaultAsync(
+        Expression<Func<TEntity, bool>> predicate,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+
+        return await Entities.FirstOrDefaultAsync(predicate, cancellationToken);
+    }
+
     public Task<bool> ExistsAsync(
         Expression<Func<TEntity, bool>> predicate,
         CancellationToken cancellationToken = default)

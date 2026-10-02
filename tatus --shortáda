@@ -1,0 +1,225 @@
+warning: in the working copy of '.gitattributes', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.API/Configurations/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.API/Filters/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.API/Middleware/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.API/Properties/launchSettings.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.API/appsettings.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.BLL/BackgroundJobs/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.BLL/DTOs/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.BLL/Events/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.BLL/Mappings/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.BLL/Strategies/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.BLL/Validators/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.DAL/ExternalServices/Cloudinary/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.DAL/ExternalServices/Firebase/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.DAL/ExternalServices/Map4D/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.DAL/ExternalServices/Redis/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.DAL/SeedData/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.Shared/Helpers/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.Shared/Messages/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.Shared/Options/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.Tests/IntegrationTests/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.Tests/SystemTests/AuthenticationFlow/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.Tests/SystemTests/MapFlow/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.Tests/SystemTests/NotificationFlow/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.Tests/SystemTests/RescueFlow/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.Tests/SystemTests/SOSFlow/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.Tests/TestData/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/SOS.Tests/UnitTests/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Database/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Database/production_migration.sql', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Database/sample_data.sql', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Documents/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/.metadata', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/app/build.gradle.kts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/app/src/debug/AndroidManifest.xml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/app/src/main/AndroidManifest.xml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/app/src/main/kotlin/com/example/community_emergency_sos/MainActivity.kt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/app/src/main/res/drawable-v21/launch_background.xml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/app/src/main/res/drawable/launch_background.xml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/app/src/main/res/values-night/styles.xml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/app/src/main/res/values/styles.xml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/app/src/profile/AndroidManifest.xml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/build.gradle.kts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/gradle.properties', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/gradle/wrapper/gradle-wrapper.properties', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/android/settings.gradle.kts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/assets/files/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/assets/fonts/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/assets/icons/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/assets/images/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Flutter/AppFrameworkInfo.plist', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Flutter/Debug.xcconfig', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Flutter/Release.xcconfig', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner.xcodeproj/project.pbxproj', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner.xcodeproj/project.xcworkspace/contents.xcworkspacedata', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner.xcworkspace/contents.xcworkspacedata', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner/AppDelegate.swift', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner/Base.lproj/LaunchScreen.storyboard', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner/Base.lproj/Main.storyboard', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner/Info.plist', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner/Runner-Bridging-Header.h', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/Runner/SceneDelegate.swift', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/ios/RunnerTests/RunnerTests.swift', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/lib/presentation/dialogs/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/lib/presentation/widgets/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Mobile/pubspec.lock', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/assets/files/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/assets/fonts/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/assets/icons/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/assets/images/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/components/layout/navbar.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/components/layout/sidebar.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/components/map/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/components/modal/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/components/notification/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/components/table/.gitkeep', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/config/apiConfig.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/css/components.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/css/layout.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/css/pages/dashboard.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/css/pages/login.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/css/pages/map.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/css/pages/sos.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/css/responsive.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/css/style.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/index.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/api/apiClient.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/api/authApi.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/api/mapApi.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/api/notificationApi.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/api/reportApi.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/api/rescueApi.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/api/sosApi.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/api/userApi.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/app.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/components/loading.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/components/modal.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/components/navbar.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/components/pagination.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/components/sidebar.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/components/table.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/realtime/signalrClient.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/services/authService.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/services/mapService.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/services/notificationService.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/services/rescueService.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/services/sosService.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/services/userService.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/utils/formatter.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/utils/storage.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/js/utils/validator.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/pages/auth/forgot-password.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/pages/dashboard/dashboard.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/pages/map/map.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/pages/notification/notification.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/pages/profile/profile.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/pages/rescue/rescue-detail.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/pages/rescue/rescue-management.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/pages/sos/sos-detail.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/pages/sos/sos-monitoring.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/pages/user/user-management.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/services/authService.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/services/mapService.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/services/notificationService.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/services/rescueService.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/services/sosService.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'SOS.Web/services/userService.js', LF will be replaced by CRLF the next time Git touches it
+ .gitignore                                         |  10 [32m+[m
+ Backend/SOS.API/Controllers/AuthController.cs      | 119 [32m+++++[m
+ Backend/SOS.API/Controllers/EvidenceController.cs  | 299 [32m++++++++++++[m
+ Backend/SOS.API/Controllers/MapController.cs       |  61 [32m+++[m
+ .../SOS.API/Controllers/SafetyCircleController.cs  | 222 [32m+++++++++[m
+ .../SOS.API/Controllers/SosRequestController.cs    |  46 [32m+[m[31m-[m
+ Backend/SOS.API/Controllers/TestController.cs      |  57 [32m++[m[31m-[m
+ .../Extensions/ServiceCollectionExtensions.cs      | 105 [32m++++[m[31m-[m
+ Backend/SOS.API/Program.cs                         |  71 [32m++[m[31m-[m
+ Backend/SOS.API/SOS.API.csproj                     |   3 [32m+[m[31m-[m
+ Backend/SOS.API/appsettings.json                   |  23 [32m+[m[31m-[m
+ .../Extensions/ServiceCollectionExtensions.cs      |  10 [32m+[m[31m-[m
+ Backend/SOS.BLL/SOS.BLL.csproj                     |   5 [32m+[m[31m-[m
+ .../Services/Implementations/AuthService.cs        | 227 [32m+++++++++[m
+ .../SOS.BLL/Services/Implementations/MapService.cs |  43 [32m++[m
+ .../Services/Implementations/SosRequestService.cs  |  32 [32m++[m
+ .../SOS.BLL/Services/Interfaces/IAuthService.cs    |  23 [32m+[m
+ Backend/SOS.BLL/Services/Interfaces/IMapService.cs |  11 [32m+[m
+ .../Services/Interfaces/ISosRequestService.cs      |   6 [32m+[m
+ Backend/SOS.DAL/Database/SosDbContext.cs           |  81 [32m+++[m[31m-[m
+ Backend/SOS.DAL/Entities/Evidence.cs               |  14 [32m+[m[31m-[m
+ Backend/SOS.DAL/Entities/EvidencePassword.cs       |   2 [32m+[m
+ .../Extensions/ServiceCollectionExtensions.cs      | 113 [32m++++[m[31m-[m
+ .../Implementations/GenericRepository.cs           |   9 [32m+[m
+ .../Implementations/SosRequestRepository.cs        |   8 [32m+[m
+ .../Repositories/Interfaces/IGenericRepository.cs  |   4 [32m+[m
+ .../Interfaces/ISosRequestRepository.cs            |   5 [32m+[m
+ Backend/SOS.DAL/SOS.DAL.csproj                     |  14 [32m+[m[31m-[m
+ Backend/SOS.Shared/Responses/ApiResponse.cs        |  20 [32m+[m
+ Backend/SOS.Tests/SOS.Tests.csproj                 |   9 [32m+[m
+ Database/production_migration.sql                  |  24 [32m+[m[31m-[m
+ Database/sample_data.sql                           |  19 [32m+[m[31m-[m
+ SOS.Mobile/README.md                               |  25 [32m+[m[31m-[m
+ SOS.Mobile/analysis_options.yaml                   |   5 [32m+[m
+ .../android/app/src/main/AndroidManifest.xml       |   1 [32m+[m
+ SOS.Mobile/android/gradle.properties               |   5 [32m+[m[31m-[m
+ SOS.Mobile/ios/Runner.xcodeproj/project.pbxproj    |   6 [32m+[m[31m-[m
+ SOS.Mobile/ios/Runner/Info.plist                   |   6 [32m+[m
+ SOS.Mobile/lib/app/app.dart                        | 127 [32m+++[m[31m--[m
+ SOS.Mobile/lib/app/routes.dart                     |   2 [31m-[m
+ SOS.Mobile/lib/constants/api_constants.dart        |   1 [32m+[m
+ SOS.Mobile/lib/constants/storage_constants.dart    |  19 [31m-[m
+ SOS.Mobile/lib/data/local/dao/sos_dao.dart         | 190 [32m+++++++[m[31m-[m
+ SOS.Mobile/lib/data/local/database.dart            |   2 [32m+[m[31m-[m
+ SOS.Mobile/lib/data/local/database_schema.dart     | 258 [32m+++++[m[31m-----[m
+ SOS.Mobile/lib/data/local/tables/local_tables.dart |  31 [32m+[m[31m-[m
+ SOS.Mobile/lib/data/remote/api_client.dart         |  66 [32m++[m[31m-[m
+ SOS.Mobile/lib/data/remote/map_api.dart            |  39 [32m+[m[31m-[m
+ SOS.Mobile/lib/data/remote/sos_api.dart            |  10 [32m+[m
+ .../repositories/local_first_sos_repository.dart   |  98 [32m+++[m[31m-[m
+ .../lib/data/repositories/map_repository.dart      |  82 [32m+++[m[31m-[m
+ .../lib/data/repositories/sos_repository.dart      |   6 [32m+[m
+ SOS.Mobile/lib/models/location_model.dart          |  92 [32m+++[m[31m-[m
+ .../lib/presentation/screens/map/map_screen.dart   | 425 [32m++++++++++++++++[m[31m-[m
+ .../screens/profile/profile_screen.dart            | 519 [32m+++++++++++++++++++[m[31m--[m
+ .../lib/presentation/screens/sos/sos_screen.dart   | 257 [32m+++++++[m[31m---[m
+ .../screens/sos/sos_settings_screen.dart           | 164 [32m++++++[m[31m-[m
+ .../lib/providers/connectivity_provider.dart       |  33 [32m+[m[31m-[m
+ SOS.Mobile/lib/providers/location_provider.dart    |  10 [32m+[m[31m-[m
+ SOS.Mobile/lib/providers/map_provider.dart         | 154 [32m+++++[m[31m-[m
+ SOS.Mobile/lib/providers/sos_provider.dart         | 210 [32m++++++++[m[31m-[m
+ SOS.Mobile/lib/services/storage_service.dart       | 102 [32m+[m[31m---[m
+ SOS.Mobile/pubspec.lock                            | 448 [32m+++++++++++++++++[m[31m-[m
+ SOS.Mobile/pubspec.yaml                            |   6 [32m+[m
+ .../test/data/local/database_schema_test.dart      | 128 [32m++++[m[31m-[m
+ SOS.Mobile/test/sos_provider_test.dart             | 180 [32m+++++[m[31m--[m
+ SOS.Mobile/test/storage_service_test.dart          |  56 [32m+[m[31m--[m
+ SOS.Mobile/test/widget_test.dart                   |  24 [32m+[m[31m-[m
+ SOS.Web/components/layout/sidebar.html             |   1 [32m+[m
+ SOS.Web/config/apiConfig.js                        |   5 [32m+[m[31m-[m
+ SOS.Web/css/pages/map.css                          | 254 [32m+++++++++[m[31m-[m
+ SOS.Web/css/responsive.css                         |   5 [32m+[m[31m-[m
+ SOS.Web/index.html                                 |  18 [32m+[m[31m-[m
+ SOS.Web/js/api/apiClient.js                        |  15 [32m+[m[31m-[m
+ SOS.Web/js/api/authApi.js                          |   2 [32m+[m
+ SOS.Web/js/api/mapApi.js                           |   6 [32m+[m[31m-[m
+ SOS.Web/js/app.js                                  |  16 [32m+[m
+ SOS.Web/js/components/modal.js                     |   5 [32m+[m[31m-[m
+ SOS.Web/js/services/authService.js                 |  13 [32m+[m[31m-[m
+ SOS.Web/js/services/mapService.js                  |  19 [32m+[m[31m-[m
+ SOS.Web/pages/dashboard/dashboard.html             |   7 [32m+[m
+ SOS.Web/pages/map/map.html                         |  52 [32m++[m[31m-[m
+ 82 files changed, 5262 insertions(+), 638 deletions(-)

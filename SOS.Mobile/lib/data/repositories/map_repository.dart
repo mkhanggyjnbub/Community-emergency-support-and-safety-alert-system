@@ -1,5 +1,85 @@
+import 'dart:async';
+import 'dart:io';
+
+import '../../models/app_failure.dart';
 import '../../models/location_model.dart';
+import '../remote/api_client.dart';
+import '../remote/map_api.dart';
 
 abstract interface class MapRepository {
-  Future<List<LocationModel>> getEmergencyLocations();
+  Future<MapConfiguration> getConfiguration();
+
+  Future<List<LocationSuggestion>> searchPlaces(String query);
+
+  Future<LocationDetail> getPlaceDetail(String refId);
+}
+
+class RemoteMapRepository implements MapRepository {
+  const RemoteMapRepository(this._api);
+
+  final MapApi _api;
+
+  @override
+  Future<MapConfiguration> getConfiguration() => _guard(_api.getConfiguration);
+
+  @override
+  Future<List<LocationSuggestion>> searchPlaces(String query) =>
+      _guard(() => _api.searchPlaces(query));
+
+  @override
+  Future<LocationDetail> getPlaceDetail(String refId) =>
+      _guard(() => _api.getPlaceDetail(refId));
+
+  Future<T> _guard<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on ApiException catch (error) {
+      throw AppFailure(
+        _failureKind(error.statusCode),
+        _messageForStatus(error.statusCode),
+        statusCode: error.statusCode,
+      );
+    } on TimeoutException {
+      throw const AppFailure(
+        FailureKind.network,
+        'The map service took too long to respond. Please try again.',
+      );
+    } on SocketException {
+      throw const AppFailure(
+        FailureKind.network,
+        'No connection to the map service. Check your network and API URL.',
+      );
+    } on FormatException {
+      throw const AppFailure(
+        FailureKind.server,
+        'The map service returned invalid data.',
+      );
+    } on Exception {
+      throw const AppFailure(
+        FailureKind.network,
+        'Unable to connect to the map service.',
+      );
+    }
+  }
+
+  static FailureKind _failureKind(int statusCode) {
+    return switch (statusCode) {
+      400 => FailureKind.validation,
+      401 => FailureKind.unauthorized,
+      404 => FailureKind.notFound,
+      >= 500 => FailureKind.server,
+      _ => FailureKind.network,
+    };
+  }
+
+  static String _messageForStatus(int statusCode) {
+    return switch (statusCode) {
+      400 => 'The location request is not valid.',
+      401 => 'Please sign in again to use location search.',
+      404 => 'This location is no longer available.',
+      503 => 'Location providers are temporarily unavailable.',
+      >= 500 => 'The map service is temporarily unavailable.',
+      _ => 'Unable to load map data. Please try again.',
+    };
+  }
 }
