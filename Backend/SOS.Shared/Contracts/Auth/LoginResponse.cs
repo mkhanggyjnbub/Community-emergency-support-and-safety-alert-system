@@ -9,6 +9,7 @@ public sealed class LoginResponse
     public required string Role { get; init; }
     public required string LoginType { get; init; }
     public required DateTime ExpiresAt { get; init; }
+    public required string RefreshToken { get; init; }
 
     public string? PhoneNumber { get; init; }
     public string? AvatarUrl { get; init; }

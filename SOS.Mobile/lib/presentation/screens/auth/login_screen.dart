@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/routes.dart';
 import '../../../providers/auth_provider.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -133,7 +134,16 @@ class _LoginScreenState extends State<LoginScreen> {
                               ? null
                               : 'Vui lòng nhập mật khẩu.',
                         ),
-                        const SizedBox(height: 14),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.forgotPassword,
+                            ),
+                            child: const Text('Quên mật khẩu?'),
+                          ),
+                        ),
                         Consumer<AuthProvider>(
                           builder: (_, auth, _) => Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -169,6 +179,20 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ],
                           ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Text('Chưa có tài khoản?'),
+                            TextButton(
+                              onPressed: () => Navigator.pushNamed(
+                                context,
+                                AppRoutes.register,
+                              ),
+                              child: const Text('Đăng ký'),
+                            ),
+                          ],
                         ),
                       ],
                     ),

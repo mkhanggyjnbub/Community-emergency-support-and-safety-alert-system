@@ -6,6 +6,7 @@ using SOS.DAL.ExternalServices.Cloudinary;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.QrCode;
 using SOS.DAL.ExternalServices.Security;
+using SOS.DAL.ExternalServices.Implementations;
 using SOS.DAL.Repositories.Implementations;
 using SOS.DAL.Repositories.Interfaces;
 
@@ -30,17 +31,22 @@ public static class ServiceCollectionExtensions
             .Validate(options => !string.IsNullOrWhiteSpace(options.ApiSecret), "Cloudinary:ApiSecret is required.")
             .ValidateOnStart();
         services.AddSingleton<IEvidenceFileStorage, CloudinaryEvidenceStorage>();
+        services.AddSingleton<IAvatarStorage, CloudinaryAvatarStorage>();
         services.AddHttpClient("CloudinaryEvidence");
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
         services.AddSingleton<IAccessTokenProvider, JwtAccessTokenProvider>();
         services.AddSingleton<IQrCodeGenerator, QrCodeSvgGenerator>();
+        
+        services.Configure<SOS.Shared.Options.SmtpOptions>(configuration.GetSection(SOS.Shared.Options.SmtpOptions.SectionName));
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ISosRequestRepository, SosRequestRepository>();
         services.AddScoped<ISafetyCircleRepository, SafetyCircleRepository>();
+        services.AddScoped<IContactRepository, ContactRepository>();
         services.AddScoped<IRescueRepository, RescueRepository>();
         services.AddScoped<IMapRepository, MapRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();

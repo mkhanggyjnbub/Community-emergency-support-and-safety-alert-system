@@ -25,8 +25,20 @@ void main() {
     );
     final names = rows.map((row) => row['name']).whereType<String>().toSet();
 
-    expect(LocalTableNames.all, hasLength(14));
+    expect(LocalTableNames.all, hasLength(15));
     expect(names, containsAll(LocalTableNames.all));
+  });
+
+  test('version 7 migration creates the contact snapshot marker', () async {
+    await database.execute('DROP TABLE ${ContactCacheStateTable.name}');
+
+    await LocalDatabaseSchema.migrate(database, 7, 8);
+
+    final tables = await database.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      [ContactCacheStateTable.name],
+    );
+    expect(tables, hasLength(1));
   });
 
   test(

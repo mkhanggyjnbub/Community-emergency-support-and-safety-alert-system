@@ -13,10 +13,12 @@ public static class ServiceCollectionExtensions
         IConfiguration configuration)
     {
         services.AddDataAccess(configuration);
+        services.AddMemoryCache();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
         services.AddScoped<ISafetyCircleService, SafetyCircleService>();
+        services.AddScoped<IContactService, ContactService>();
         services.AddScoped<IRescueService, RescueService>();
         services.AddScoped<IMapService, MapService>();
         services.AddScoped<INotificationService, NotificationService>();
@@ -24,6 +26,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddScoped<ISystemHealthService, SystemHealthService>();
+        services.AddScoped<IProfileService, ProfileService>();
 
         return services;
     }

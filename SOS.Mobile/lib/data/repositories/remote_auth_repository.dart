@@ -16,14 +16,25 @@ class RemoteAuthRepository implements AuthRepository {
   final AuthApi _api;
 
   @override
-  Future<LoginResult> login(String email, String password) async {
+  Future<LoginResult> login(String email, String password) => _authenticate(
+    () => _api.login({
+      'username': email.trim(),
+      'password': password,
+      'loginType': 'USER',
+    }),
+    fallbackEmail: email.trim(),
+  );
+
+  @override
+  Future<LoginResult> refreshToken(String refreshToken) =>
+      _authenticate(() => _api.refreshToken({'refreshToken': refreshToken}));
+
+  Future<LoginResult> _authenticate(
+    Future<Object?> Function() request, {
+    String fallbackEmail = '',
+  }) async {
     try {
-      final response = await _api.login({
-        'username': email.trim(),
-        'password': password,
-        'loginType': 'USER',
-      });
-      return _parseLogin(response, email.trim());
+      return _parseLogin(await request(), fallbackEmail);
     } on ApiException catch (error) {
       throw _mapApiError(error);
     } on TimeoutException {
@@ -44,32 +55,102 @@ class RemoteAuthRepository implements AuthRepository {
     }
   }
 
+  @override
+  Future<void> register(
+    String fullName,
+    String phone,
+    String email,
+    String password,
+  ) async {
+    _ensureSuccess(
+      await _api.register({
+        'fullName': fullName,
+        'phone': phone,
+        'email': email,
+        'password': password,
+      }),
+      'Registration failed',
+    );
+  }
+
+  @override
+  Future<void> verifyOtp(String email, String otp) async {
+    _ensureSuccess(
+      await _api.verifyOtp({'email': email, 'otp': otp}),
+      'OTP verification failed',
+    );
+  }
+
+  @override
+  Future<void> requestPasswordReset(String email) async {
+    _ensureSuccess(
+      await _api.forgotPassword({'email': email, 'loginType': 'USER'}),
+      'Forgot password request failed',
+    );
+  }
+
+  @override
+  Future<String> verifyForgotPasswordOtp(String email, String otp) async {
+    final data = _requireData(
+      await _api.verifyForgotPasswordOtp({
+        'email': email,
+        'otp': otp,
+        'loginType': 'USER',
+      }),
+      'OTP verification failed',
+    );
+    final resetToken = data['resetToken'];
+    if (resetToken is! String || resetToken.isEmpty) {
+      throw const FormatException('Reset token is missing.');
+    }
+    return resetToken;
+  }
+
+  @override
+  Future<void> resetPassword(
+    String email,
+    String resetToken,
+    String newPassword,
+    String confirmPassword,
+  ) async {
+    _ensureSuccess(
+      await _api.resetPassword({
+        'email': email,
+        'resetToken': resetToken,
+        'newPassword': newPassword,
+        'confirmPassword': confirmPassword,
+        'loginType': 'USER',
+      }),
+      'Reset password failed',
+    );
+  }
+
+  @override
+  Future<void> changePassword(
+    String currentPassword,
+    String newPassword,
+    String confirmPassword,
+  ) async {
+    _ensureSuccess(
+      await _api.changePassword({
+        'oldPassword': currentPassword,
+        'newPassword': newPassword,
+        'confirmPassword': confirmPassword,
+      }),
+      'Change password failed',
+    );
+  }
+
   LoginResult _parseLogin(Object? response, String fallbackEmail) {
-    if (response is! Map) {
-      throw const AppFailure(
-        FailureKind.server,
-        'Phản hồi đăng nhập không hợp lệ.',
-      );
-    }
-    final root = Map<String, Object?>.from(response);
-    if (root['success'] == false) {
-      throw AppFailure(
-        FailureKind.unauthorized,
-        root['message'] as String? ?? 'Email hoặc mật khẩu không đúng.',
-      );
-    }
-    if (root['data'] is! Map) {
-      throw const AppFailure(
-        FailureKind.server,
-        'Phản hồi đăng nhập không có dữ liệu người dùng.',
-      );
-    }
-    final data = Map<String, Object?>.from(root['data']! as Map);
+    final data = _requireData(response, 'Login failed');
     final token = data['token'];
+    final refreshToken = data['refreshToken'];
     final userId = data['userId'];
     final fullName = data['fullName'];
     if (token is! String ||
         token.isEmpty ||
+        refreshToken is! String ||
+        refreshToken.isEmpty ||
         userId is! String ||
         userId.isEmpty ||
         fullName is! String ||
@@ -80,9 +161,9 @@ class RemoteAuthRepository implements AuthRepository {
       );
     }
 
-    final now = DateTime.now().toUtc();
     return LoginResult(
       accessToken: token,
+      refreshToken: refreshToken,
       user: UserModel(
         id: userId,
         fullName: fullName,
@@ -99,9 +180,26 @@ class RemoteAuthRepository implements AuthRepository {
         shareLiveLocation: data['shareLiveLocation'] != false,
         sosSettingsUpdatedAt: _date(data['sosSettingsUpdatedAt']),
         updatedAt: _date(data['updatedAt']),
-        cacheFetchedAt: now,
+        cacheFetchedAt: DateTime.now().toUtc(),
       ),
     );
+  }
+
+  Map<String, Object?> _requireData(Object? response, String fallbackMessage) {
+    if (response is! Map) throw FormatException(fallbackMessage);
+    final root = Map<String, Object?>.from(response);
+    if (root['success'] != true || root['data'] is! Map) {
+      throw Exception(_string(root['message']) ?? fallbackMessage);
+    }
+    return Map<String, Object?>.from(root['data']! as Map);
+  }
+
+  void _ensureSuccess(Object? response, String fallbackMessage) {
+    if (response is! Map) throw FormatException(fallbackMessage);
+    final root = Map<String, Object?>.from(response);
+    if (root['success'] != true) {
+      throw Exception(_string(root['message']) ?? fallbackMessage);
+    }
   }
 
   AppFailure _mapApiError(ApiException error) {

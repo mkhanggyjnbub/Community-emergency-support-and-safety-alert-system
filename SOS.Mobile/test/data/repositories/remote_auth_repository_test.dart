@@ -21,6 +21,7 @@ void main() {
           'success': true,
           'data': {
             'token': 'signed-jwt',
+            'refreshToken': 'refresh-token',
             'userId': userId,
             'fullName': 'Real User',
             'email': 'real.user@example.com',
@@ -47,6 +48,7 @@ void main() {
     );
 
     expect(result.accessToken, 'signed-jwt');
+    expect(result.refreshToken, 'refresh-token');
     expect(result.user.id, userId);
     expect(result.user.fullName, 'Real User');
     expect(result.user.userType, 'Supporter');

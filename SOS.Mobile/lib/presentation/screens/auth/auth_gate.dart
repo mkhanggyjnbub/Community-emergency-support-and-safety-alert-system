@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../providers/auth_provider.dart';
+import '../../../providers/connectivity_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
 import '../home/home_screen.dart';
@@ -22,9 +24,21 @@ class _AuthGateState extends State<AuthGate> {
   void initState() {
     super.initState();
     if (widget.requireAuthentication) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        context.read<SessionProvider>().initialize();
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkSession());
+    }
+  }
+
+  Future<void> _checkSession() async {
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final sessionProvider = context.read<SessionProvider>();
+    final authRepo = context.read<AuthProvider>().repository;
+
+    await connectivityProvider.initialize();
+    await sessionProvider.initialize();
+
+    if (sessionProvider.state == SessionState.unauthenticated &&
+        connectivityProvider.isOnline) {
+      await sessionProvider.attemptRefresh(authRepo);
     }
   }
 

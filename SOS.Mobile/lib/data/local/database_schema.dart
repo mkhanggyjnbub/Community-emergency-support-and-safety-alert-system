@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 7;
+  static const version = 8;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -35,6 +35,11 @@ abstract final class LocalDatabaseSchema {
     if (oldVersion < 6) await _migrateEvidenceAttachmentsToVersion6(database);
     if (oldVersion >= 6 && oldVersion < 7) {
       await _removeServerAttachmentId(database);
+    }
+    if (oldVersion < 8) {
+      await database.execute('ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.connectionCode} TEXT CHECK(${AppUserCacheTable.connectionCode} IS NULL OR length(${AppUserCacheTable.connectionCode}) <= 50)');
+      await database.execute('ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.createdAt} INTEGER');
+      await database.execute(_createContactCacheStateTableStatement);
     }
   }
 
@@ -307,6 +312,8 @@ abstract final class LocalDatabaseSchema {
         avatar_url TEXT CHECK(avatar_url IS NULL OR length(avatar_url) <= 2048),
         user_type TEXT NOT NULL CHECK(length(user_type) BETWEEN 1 AND 30),
         credibility_score INTEGER NOT NULL DEFAULT 0 CHECK(credibility_score >= 0),
+        connection_code TEXT CHECK(connection_code IS NULL OR length(connection_code) <= 50),
+        created_at INTEGER,
         supporter_status TEXT CHECK(supporter_status IS NULL OR length(supporter_status) <= 30),
         content_template TEXT NOT NULL DEFAULT ''
           CHECK(length(content_template) <= 2000),
@@ -339,6 +346,7 @@ abstract final class LocalDatabaseSchema {
         FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
       )
     ''',
+    _createContactCacheStateTableStatement,
     '''
       CREATE TABLE IF NOT EXISTS ${SafetyCircleCacheTable.name} (
         circle_id TEXT NOT NULL PRIMARY KEY CHECK(length(circle_id) = 36),
@@ -542,6 +550,16 @@ abstract final class LocalDatabaseSchema {
     'CREATE INDEX IF NOT EXISTS ix_sync_queue_entity '
         'ON ${SyncQueueTable.name}(entity_type, entity_id)',
   ];
+
+  static const _createContactCacheStateTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${ContactCacheStateTable.name} (
+      owner_user_id TEXT NOT NULL PRIMARY KEY CHECK(length(owner_user_id) = 36),
+      fetched_at INTEGER NOT NULL,
+      FOREIGN KEY(owner_user_id)
+        REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+    )
+  ''';
 
   static const _createLocalEvidenceTableStatement =
       '''
