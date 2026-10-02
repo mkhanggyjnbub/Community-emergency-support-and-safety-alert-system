@@ -24,6 +24,16 @@ export const safetyCircleService = {
   },
   getCircleStats: circleStats,
   getMemberDisplayName: memberDisplayName,
+  async getMemberships() {
+    const memberships = await safetyCircleApi.getMemberships();
+    if (!Array.isArray(memberships) || memberships.some((membership) =>
+      !membership?.circleId || !membership?.circleName ||
+      !["accepted", "invited"].includes(membership.status) ||
+      !Array.isArray(membership.members))) {
+      throw new Error("Unexpected Safety Circle membership response.");
+    }
+    return memberships;
+  },
   getMembers: () => safetyCircleApi.getMembers(),
   updateEvocativeName: (circleMemberId, newName) =>
     safetyCircleApi.updateEvocativeName(circleMemberId, newName),

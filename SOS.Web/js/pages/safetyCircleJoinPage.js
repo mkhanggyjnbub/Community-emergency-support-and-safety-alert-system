@@ -82,9 +82,10 @@ export function mountSafetyCircleJoin(root) {
       const messages = {
         401: "Please sign in before requesting to join.",
         404: "This Safety Circle is no longer available.",
-        409: "You are already the owner, a member, or have a pending request for this Circle.",
       };
-      showError(messages[requestError.status] || "Could not send your request. Please try again.");
+      showError(requestError.status === 409
+        ? requestError.message
+        : messages[requestError.status] || "Could not send your request. Please try again.");
     } finally {
       requestButton.disabled = false;
       requestButton.textContent = "Request to join";

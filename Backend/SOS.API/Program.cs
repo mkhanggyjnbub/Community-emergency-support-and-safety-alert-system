@@ -8,12 +8,10 @@ if (builder.Environment.IsDevelopment())
     builder.Services.AddCors(options => options.AddPolicy(
         developmentWebCorsPolicy,
         policy => policy
-            .SetIsOriginAllowed(origin =>
-                Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
-                uri.IsLoopback &&
-                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            .WithOrigins("http://localhost:3000")
             .AllowAnyHeader()
-            .AllowAnyMethod()));
+            .AllowAnyMethod()
+            .AllowCredentials()));
 }
 
 builder.Services.AddPresentation(builder.Configuration);
@@ -30,6 +28,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseRouting();
 
 if (app.Environment.IsDevelopment())
 {

@@ -342,6 +342,112 @@
   line-height: 1.45;
 }
 
+.safety-circle__joined {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid #eadbd4;
+}
+
+.safety-circle__joined-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.safety-circle__joined-heading h2 {
+  margin: 0.4rem 0 0.2rem;
+  color: #482c25;
+  font-size: 1.3rem;
+}
+
+.safety-circle__joined-heading p,
+.safety-circle__joined-state,
+.safety-circle__joined-note {
+  margin: 0;
+  color: #667085;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.safety-circle__joined-state {
+  margin-top: 1rem;
+}
+
+.safety-circle__joined-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.safety-circle__joined-card {
+  min-width: 0;
+  padding: 1.2rem;
+  border: 1px solid #e9dfda;
+  border-radius: 1rem;
+  background: #fffdfb;
+  box-shadow: 0 7px 22px rgb(67 43 35 / 5%);
+}
+
+.safety-circle__joined-card h3 {
+  margin: 0 0 0.55rem;
+  color: #482c25;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.safety-circle__joined-status {
+  display: inline-block;
+  padding: 0.28rem 0.6rem;
+  border-radius: 999px;
+  background: #fdf0e8;
+  color: #7a271a;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.safety-circle__joined-owner,
+.safety-circle__joined-members li {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.safety-circle__joined-owner {
+  margin-top: 0.9rem;
+  color: #482c25;
+  font-size: 0.85rem;
+}
+
+.safety-circle__joined-owner .safety-circle__avatar,
+.safety-circle__joined-members .safety-circle__avatar {
+  width: 2.3rem;
+  height: 2.3rem;
+  flex: none;
+  font-size: 0.75rem;
+}
+
+.safety-circle__joined-members {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid #f1e8e4;
+  font-size: 0.82rem;
+}
+
+.safety-circle__joined-members ul {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0.7rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.safety-circle__joined-note {
+  margin-top: 1rem;
+}
+
 .safety-circle__button {
   min-height: 2.5rem;
   padding: 0.5rem 0.85rem;
