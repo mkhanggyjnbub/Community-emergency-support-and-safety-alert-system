@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../models/user_model.dart';
@@ -18,18 +19,68 @@ class SessionProvider extends ChangeNotifier {
   Future<void> initialize() async {
     currentUser = await _storageService.readCurrentUser();
     final accessToken = await _secureStorageService.readAccessToken();
-    final hasDevelopmentSession = kDebugMode && currentUser != null;
-    state =
-        currentUser == null ||
-            (accessToken?.isEmpty != false && !hasDevelopmentSession)
+
+    bool isExpired = false;
+    if (accessToken != null && accessToken.isNotEmpty) {
+      isExpired = _isTokenExpired(accessToken);
+    }
+
+    state = currentUser == null || (accessToken?.isEmpty != false) || isExpired
         ? SessionState.unauthenticated
         : SessionState.authenticated;
     notifyListeners();
   }
 
-  Future<void> establishSession(UserModel user, String accessToken) async {
+  Future<bool> attemptRefresh(dynamic authRepository) async {
+    final refreshToken = await _secureStorageService.readRefreshToken();
+    if (refreshToken == null || refreshToken.isEmpty) return false;
+
+    try {
+      final result = await authRepository.refreshToken(refreshToken);
+      final token = result['token'] as String;
+      final newRefreshToken = result['refreshToken'] as String?;
+
+      final user = currentUser ?? await _storageService.readCurrentUser();
+      if (user != null) {
+        await establishSession(user, token, refreshToken: newRefreshToken);
+        return true;
+      }
+    } catch (e) {
+      // Refresh failed, clean up
+      await signOut();
+    }
+    return false;
+  }
+
+  bool _isTokenExpired(String token) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return true;
+      final payload = utf8.decode(
+        base64Url.decode(base64Url.normalize(parts[1])),
+      );
+      final payloadMap = jsonDecode(payload);
+      if (payloadMap is Map<String, dynamic> && payloadMap.containsKey('exp')) {
+        final exp = payloadMap['exp'] as int;
+        final expirationDate = DateTime.fromMillisecondsSinceEpoch(exp * 1000);
+        return DateTime.now().isAfter(expirationDate);
+      }
+      return true;
+    } catch (e) {
+      return true;
+    }
+  }
+
+  Future<void> establishSession(
+    UserModel user,
+    String accessToken, {
+    String? refreshToken,
+  }) async {
     await _storageService.writeCurrentUser(user);
     await _secureStorageService.writeAccessToken(accessToken);
+    if (refreshToken != null) {
+      await _secureStorageService.writeRefreshToken(refreshToken);
+    }
     currentUser = user;
     state = SessionState.authenticated;
     notifyListeners();
@@ -54,9 +105,15 @@ class SessionProvider extends ChangeNotifier {
         : SessionState.authenticated;
     notifyListeners();
   }
+  Future<void> updateUserLocally(UserModel updatedUser) async {
+    await _storageService.writeCurrentUser(updatedUser);
+    currentUser = updatedUser;
+    notifyListeners();
+  }
 
   Future<void> signOut() async {
     await _secureStorageService.deleteAccessToken();
+    await _secureStorageService.deleteRefreshToken();
     await _storageService.clearCurrentUser();
     currentUser = null;
     state = SessionState.unauthenticated;

@@ -10,7 +10,7 @@ const routes = Object.freeze({
   map: new URL("pages/map/map.html", webRoot).href,
   notifications: new URL("pages/notification/notification.html", webRoot).href,
   users: new URL("pages/user/user-management.html", webRoot).href,
-  profile: new URL("pages/profile/profile.html", webRoot).href,
+  profile: new URL("pages/profile/staff_profile.html", webRoot).href,
   safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
   contacts: new URL("pages/contact/contacts.html", webRoot).href,
 });

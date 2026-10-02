@@ -8,6 +8,10 @@ public interface IAuthService
         LoginRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<LoginResponse> RefreshTokenAsync(
+        RefreshTokenRequest request,
+        CancellationToken cancellationToken = default);
+
     Task ChangePasswordAsync(
         Guid userId,
         string loginType,

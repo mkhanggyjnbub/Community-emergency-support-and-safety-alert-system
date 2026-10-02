@@ -26,6 +26,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddScoped<ISystemHealthService, SystemHealthService>();
+        services.AddScoped<IProfileService, ProfileService>();
 
         return services;
     }

@@ -20,7 +20,7 @@ public sealed class AuthController : ControllerBase
         _authService = authService;
     }
 
-    [AllowAnonymous]
+
     [HttpPost("login")]
     [ProducesResponseType<ApiResponse<LoginResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
@@ -47,6 +47,25 @@ public sealed class AuthController : ControllerBase
         catch (ArgumentException)
         {
             return BadRequest(ApiResponse<object>.Fail("Invalid login request."));
+        }
+    }
+
+    [AllowAnonymous]
+    [HttpPost("refresh")]
+    [ProducesResponseType<ApiResponse<LoginResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<ApiResponse<LoginResponse>>> RefreshToken(
+        [FromBody] RefreshTokenRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await _authService.RefreshTokenAsync(request, cancellationToken);
+            return Ok(ApiResponse<LoginResponse>.Ok(response));
+        }
+        catch (InvalidAuthTokenException)
+        {
+            return Unauthorized(ApiResponse<object>.Fail("Invalid or expired refresh token."));
         }
     }
 

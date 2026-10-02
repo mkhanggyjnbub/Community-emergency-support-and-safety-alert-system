@@ -31,6 +31,7 @@ public static class ServiceCollectionExtensions
             .Validate(options => !string.IsNullOrWhiteSpace(options.ApiSecret), "Cloudinary:ApiSecret is required.")
             .ValidateOnStart();
         services.AddSingleton<IEvidenceFileStorage, CloudinaryEvidenceStorage>();
+        services.AddSingleton<IAvatarStorage, CloudinaryAvatarStorage>();
         services.AddHttpClient("CloudinaryEvidence");
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();

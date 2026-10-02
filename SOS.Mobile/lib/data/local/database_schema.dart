@@ -37,6 +37,8 @@ abstract final class LocalDatabaseSchema {
       await _removeServerAttachmentId(database);
     }
     if (oldVersion < 8) {
+      await database.execute('ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.connectionCode} TEXT CHECK(${AppUserCacheTable.connectionCode} IS NULL OR length(${AppUserCacheTable.connectionCode}) <= 50)');
+      await database.execute('ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.createdAt} INTEGER');
       await database.execute(_createContactCacheStateTableStatement);
     }
   }
@@ -310,6 +312,8 @@ abstract final class LocalDatabaseSchema {
         avatar_url TEXT CHECK(avatar_url IS NULL OR length(avatar_url) <= 2048),
         user_type TEXT NOT NULL CHECK(length(user_type) BETWEEN 1 AND 30),
         credibility_score INTEGER NOT NULL DEFAULT 0 CHECK(credibility_score >= 0),
+        connection_code TEXT CHECK(connection_code IS NULL OR length(connection_code) <= 50),
+        created_at INTEGER,
         supporter_status TEXT CHECK(supporter_status IS NULL OR length(supporter_status) <= 30),
         content_template TEXT NOT NULL DEFAULT ''
           CHECK(length(content_template) <= 2000),

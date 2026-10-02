@@ -7,6 +7,8 @@ class UserModel {
     this.avatarUrl,
     this.userType = 'Customer',
     this.credibilityScore = 0,
+    this.connectionCode,
+    this.createdAt,
     this.supporterStatus,
     this.contentTemplate = '',
     this.countdownSeconds = 5,
@@ -25,6 +27,8 @@ class UserModel {
   final String? avatarUrl;
   final String userType;
   final int credibilityScore;
+  final String? connectionCode;
+  final DateTime? createdAt;
   final String? supporterStatus;
   final String contentTemplate;
   final int countdownSeconds;
@@ -36,6 +40,14 @@ class UserModel {
   final DateTime? cacheFetchedAt;
 
   UserModel copyWith({
+    String? fullName,
+    String? email,
+    String? phoneNumber,
+    String? avatarUrl,
+    String? userType,
+    int? credibilityScore,
+    String? connectionCode,
+    DateTime? createdAt,
     String? contentTemplate,
     int? countdownSeconds,
     bool? autoRecordEvidence,
@@ -45,12 +57,14 @@ class UserModel {
   }) {
     return UserModel(
       id: id,
-      fullName: fullName,
-      email: email,
-      phoneNumber: phoneNumber,
-      avatarUrl: avatarUrl,
-      userType: userType,
-      credibilityScore: credibilityScore,
+      fullName: fullName ?? this.fullName,
+      email: email ?? this.email,
+      phoneNumber: phoneNumber ?? this.phoneNumber,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
+      userType: userType ?? this.userType,
+      credibilityScore: credibilityScore ?? this.credibilityScore,
+      connectionCode: connectionCode ?? this.connectionCode,
+      createdAt: createdAt ?? this.createdAt,
       supporterStatus: supporterStatus,
       contentTemplate: contentTemplate ?? this.contentTemplate,
       countdownSeconds: countdownSeconds ?? this.countdownSeconds,

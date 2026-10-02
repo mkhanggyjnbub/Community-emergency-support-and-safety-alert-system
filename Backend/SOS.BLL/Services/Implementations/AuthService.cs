@@ -384,6 +384,61 @@ public sealed class AuthService : IAuthService
         public string Otp { get; init; } = string.Empty;
     }
 
+    public async Task<LoginResponse> RefreshTokenAsync(
+        RefreshTokenRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var tokenHash = HashToken(request.RefreshToken);
+        var authToken = await _authTokenRepository.FirstOrDefaultAsync(
+            t => t.TokenHash == tokenHash && t.Purpose == AuthConstants.RefreshTokenPurpose,
+            cancellationToken);
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        if (authToken == null || authToken.UsedAt != null || authToken.ExpiresAt < now)
+        {
+            throw new InvalidAuthTokenException();
+        }
+
+        authToken.UsedAt = now;
+        _authTokenRepository.Update(authToken);
+
+        string role;
+        string loginType;
+        string email;
+        string fullName;
+        Guid subjectId;
+
+        if (authToken.AppUserId != null)
+        {
+            var user = await _userRepository.FirstOrDefaultAsync(u => u.AppUserId == authToken.AppUserId, cancellationToken)
+                ?? throw new InvalidAuthTokenException();
+            EnsureAccountEnabled(user.Status);
+            role = user.UserType;
+            loginType = AuthConstants.UserLoginType;
+            email = user.Email;
+            fullName = user.FullName;
+            subjectId = user.AppUserId;
+        }
+        else if (authToken.StaffId != null)
+        {
+            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffId == authToken.StaffId, cancellationToken)
+                ?? throw new InvalidAuthTokenException();
+            EnsureAccountEnabled(staff.Status);
+            role = staff.Position;
+            loginType = AuthConstants.StaffLoginType;
+            email = staff.Email;
+            fullName = staff.FullName;
+            subjectId = staff.StaffId;
+        }
+        else
+        {
+            throw new InvalidAuthTokenException();
+        }
+
+        return await IssueTokenAsync(subjectId, role, loginType, email, fullName, cancellationToken);
+    }
+
     private async Task<LoginResponse> IssueTokenAsync(
         Guid subjectId,
         string role,
@@ -393,7 +448,10 @@ public sealed class AuthService : IAuthService
         CancellationToken cancellationToken)
     {
         var issuedToken = _accessTokenProvider.Create(subjectId, role, loginType, email);
-        var authToken = new AuthToken
+        var refreshTokenString = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var authAccessToken = new AuthToken
         {
             TokenId = Guid.NewGuid(),
             AppUserId = loginType == AuthConstants.UserLoginType ? subjectId : null,
@@ -401,9 +459,22 @@ public sealed class AuthService : IAuthService
             Purpose = AuthConstants.AccessTokenPurpose,
             TokenHash = HashToken(issuedToken.Value),
             ExpiresAt = issuedToken.ExpiresAt,
-            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
+            CreatedAt = now
         };
-        await _authTokenRepository.AddAsync(authToken, cancellationToken);
+
+        var authRefreshToken = new AuthToken
+        {
+            TokenId = Guid.NewGuid(),
+            AppUserId = loginType == AuthConstants.UserLoginType ? subjectId : null,
+            StaffId = loginType == AuthConstants.StaffLoginType ? subjectId : null,
+            Purpose = AuthConstants.RefreshTokenPurpose,
+            TokenHash = HashToken(refreshTokenString),
+            ExpiresAt = now.AddDays(90),
+            CreatedAt = now
+        };
+
+        await _authTokenRepository.AddAsync(authAccessToken, cancellationToken);
+        await _authTokenRepository.AddAsync(authRefreshToken, cancellationToken);
         await _authTokenRepository.SaveChangesAsync(cancellationToken);
 
         return new LoginResponse
@@ -412,7 +483,8 @@ public sealed class AuthService : IAuthService
             UserId = subjectId,
             FullName = fullName,
             LoginType = loginType,
-            ExpiresAt = issuedToken.ExpiresAt
+            ExpiresAt = issuedToken.ExpiresAt,
+            RefreshToken = refreshTokenString
         };
     }
 
