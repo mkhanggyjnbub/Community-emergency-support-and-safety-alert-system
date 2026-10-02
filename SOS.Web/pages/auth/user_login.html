@@ -12,6 +12,7 @@
   <main class="auth-layout">
     <section class="page-card auth-card">
       <h1>Sign in</h1>
+<<<<<<< HEAD
       <form class="auth-form" data-feature="login">
         <label>Email <input type="email" name="email" autocomplete="email" required></label>
         <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
@@ -40,6 +41,22 @@
       // Ở thực tế, bạn sẽ đợi response từ API (fetch) thành công rồi mới gọi chuyển hướng
       window.location.href = '../../index.html';
     });
+=======
+      <form class="auth-form" data-feature="login" data-login-type="USER">
+        <label>Email <input type="email" name="username" autocomplete="username" required></label>
+        <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+        <button type="submit">Sign in</button>
+        <p data-login-error role="alert" tabindex="-1" hidden></p>
+      </form>
+      <p><a href="./user_forgot_password.html">Forgot password?</a></p>
+      <p>Don't have an account? <a href="./register.html">Register</a></p>
+      <p><a href="../../index.html">Return home</a></p>
+    </section>
+  </main>
+  <script type="module">
+    import { mountLogin } from "../../js/pages/auth/login.js";
+    mountLogin(document.querySelector('[data-feature="login"]'));
+>>>>>>> origin/develop
   </script>
 </body>
 </html>

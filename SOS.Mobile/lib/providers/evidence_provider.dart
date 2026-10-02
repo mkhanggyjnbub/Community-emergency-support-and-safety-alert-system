@@ -2,11 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+<<<<<<< HEAD
 import '../data/repositories/connectivity_repository.dart';
+=======
+>>>>>>> origin/develop
 import '../data/repositories/evidence_repository.dart';
 import '../models/app_failure.dart';
 import '../models/evidence_draft.dart';
 import '../models/evidence_model.dart';
+<<<<<<< HEAD
+=======
+import 'connectivity_provider.dart';
+>>>>>>> origin/develop
 
 enum EvidenceLoadState { idle, loading, loaded, error }
 
@@ -14,6 +21,7 @@ enum EvidenceSyncState { idle, pending, syncing, success, error }
 
 class EvidenceProvider extends ChangeNotifier {
   EvidenceProvider(this._repository, this._connectivity) {
+<<<<<<< HEAD
     _connectivitySubscription = _connectivity.statusChanges.listen(
       _onConnectivityChanged,
     );
@@ -22,6 +30,13 @@ class EvidenceProvider extends ChangeNotifier {
 
   final EvidenceRepository _repository;
   final ConnectivityRepository _connectivity;
+=======
+    _connectivity.addListener(_onConnectivityChanged);
+  }
+
+  final EvidenceRepository _repository;
+  final ConnectivityProvider _connectivity;
+>>>>>>> origin/develop
 
   EvidenceAccessStatus? accessStatus;
   EvidenceLoadState listState = EvidenceLoadState.idle;
@@ -35,6 +50,7 @@ class EvidenceProvider extends ChangeNotifier {
   bool _syncing = false;
   int _listRevision = 0;
   Timer? _retryTimer;
+<<<<<<< HEAD
   StreamSubscription<bool>? _connectivitySubscription;
   bool _isOnline = true;
   bool _disposed = false;
@@ -47,6 +63,11 @@ class EvidenceProvider extends ChangeNotifier {
     if (_disposed) return;
     _onConnectivityChanged(online);
   }
+=======
+
+  bool get isUnlocked => _userId != null && _pin != null;
+  bool get isOnline => _connectivity.isOnline;
+>>>>>>> origin/develop
 
   Future<void> loadAccess(String userId) async {
     try {
@@ -269,9 +290,13 @@ class EvidenceProvider extends ChangeNotifier {
     }
   }
 
+<<<<<<< HEAD
   void _onConnectivityChanged(bool online) {
     if (_disposed || online == _isOnline) return;
     _isOnline = online;
+=======
+  void _onConnectivityChanged() {
+>>>>>>> origin/develop
     if (isOnline && isUnlocked) {
       unawaited(_synchronizeInBackground(force: true));
     } else if (!isOnline && _offlineUserId != null) {
@@ -349,6 +374,7 @@ class EvidenceProvider extends ChangeNotifier {
   }
 
   @override
+<<<<<<< HEAD
   void notifyListeners() {
     if (!_disposed) super.notifyListeners();
   }
@@ -357,6 +383,10 @@ class EvidenceProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     unawaited(_connectivitySubscription?.cancel());
+=======
+  void dispose() {
+    _connectivity.removeListener(_onConnectivityChanged);
+>>>>>>> origin/develop
     _retryTimer?.cancel();
     super.dispose();
   }

@@ -2,21 +2,35 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+<<<<<<< HEAD
 import '../data/repositories/evidence_media_repository.dart';
 import '../models/evidence_media.dart';
 
 class EvidenceMediaProvider extends ChangeNotifier {
   EvidenceMediaProvider(this._repository) {
     _playbackSubscription = _repository.onPlaybackComplete.listen((_) {
+=======
+import '../services/evidence_media_service.dart';
+
+class EvidenceMediaProvider extends ChangeNotifier {
+  EvidenceMediaProvider(this._service) {
+    _playbackSubscription = _service.onPlaybackComplete.listen((_) {
+>>>>>>> origin/develop
       isPlaying = false;
       notifyListeners();
     });
   }
 
   factory EvidenceMediaProvider.device() =>
+<<<<<<< HEAD
       EvidenceMediaProvider(DeviceEvidenceMediaRepository());
 
   final EvidenceMediaRepository _repository;
+=======
+      EvidenceMediaProvider(DeviceEvidenceMediaService());
+
+  final EvidenceMediaService _service;
+>>>>>>> origin/develop
   late final StreamSubscription<void> _playbackSubscription;
   final List<String> selectedImagePaths = [];
   String? recordedAudioPath;
@@ -25,7 +39,10 @@ class EvidenceMediaProvider extends ChangeNotifier {
   bool isLoadingAudio = false;
   bool isPlaying = false;
   Timer? _recordingTimer;
+<<<<<<< HEAD
   bool _disposed = false;
+=======
+>>>>>>> origin/develop
 
   Future<void> resetCapture() async {
     if (isRecording) await stopRecording();
@@ -35,13 +52,21 @@ class EvidenceMediaProvider extends ChangeNotifier {
     recordedAudioPath = null;
     recordingDuration = Duration.zero;
     if (oldRecording != null) {
+<<<<<<< HEAD
       await _repository.deleteTemporaryFile(oldRecording);
+=======
+      await _service.deleteTemporaryFile(oldRecording);
+>>>>>>> origin/develop
     }
     notifyListeners();
   }
 
   Future<void> recoverLostImages({required int maximumCount}) async {
+<<<<<<< HEAD
     final paths = await _repository.recoverLostImages();
+=======
+    final paths = await _service.recoverLostImages();
+>>>>>>> origin/develop
     if (paths.isEmpty) return;
     selectedImagePaths
       ..clear()
@@ -54,7 +79,11 @@ class EvidenceMediaProvider extends ChangeNotifier {
     required int maximumAdditionalCount,
   }) async {
     if (maximumAdditionalCount <= 0) return 0;
+<<<<<<< HEAD
     final paths = await _repository.pickImages(source);
+=======
+    final paths = await _service.pickImages(source);
+>>>>>>> origin/develop
     final accepted = paths.take(maximumAdditionalCount).toList();
     selectedImagePaths.addAll(accepted);
     notifyListeners();
@@ -74,6 +103,7 @@ class EvidenceMediaProvider extends ChangeNotifier {
 
   Future<bool> startRecording() async {
     if (isRecording) return true;
+<<<<<<< HEAD
     if (!await _repository.hasMicrophonePermission()) return false;
     await stopPlayback();
     final oldRecording = recordedAudioPath;
@@ -81,6 +111,15 @@ class EvidenceMediaProvider extends ChangeNotifier {
       await _repository.deleteTemporaryFile(oldRecording);
     }
     await _repository.startRecording();
+=======
+    if (!await _service.hasMicrophonePermission()) return false;
+    await stopPlayback();
+    final oldRecording = recordedAudioPath;
+    if (oldRecording != null) {
+      await _service.deleteTemporaryFile(oldRecording);
+    }
+    await _service.startRecording();
+>>>>>>> origin/develop
     recordedAudioPath = null;
     recordingDuration = Duration.zero;
     isRecording = true;
@@ -95,7 +134,11 @@ class EvidenceMediaProvider extends ChangeNotifier {
 
   Future<void> stopRecording() async {
     if (!isRecording) return;
+<<<<<<< HEAD
     recordedAudioPath = await _repository.stopRecording();
+=======
+    recordedAudioPath = await _service.stopRecording();
+>>>>>>> origin/develop
     _recordingTimer?.cancel();
     isRecording = false;
     notifyListeners();
@@ -113,11 +156,19 @@ class EvidenceMediaProvider extends ChangeNotifier {
     final path = recordedAudioPath;
     recordedAudioPath = null;
     recordingDuration = Duration.zero;
+<<<<<<< HEAD
     if (path != null) await _repository.deleteTemporaryFile(path);
     notifyListeners();
   }
 
   Future<int> localFileSize(String path) => _repository.localFileSize(path);
+=======
+    if (path != null) await _service.deleteTemporaryFile(path);
+    notifyListeners();
+  }
+
+  Future<int> localFileSize(String path) => _service.localFileSize(path);
+>>>>>>> origin/develop
 
   Future<void> togglePlayback({
     String? localPath,
@@ -125,7 +176,11 @@ class EvidenceMediaProvider extends ChangeNotifier {
   }) async {
     if (isLoadingAudio) return;
     if (isPlaying) {
+<<<<<<< HEAD
       await _repository.stopAudio();
+=======
+      await _service.stopAudio();
+>>>>>>> origin/develop
       isPlaying = false;
       notifyListeners();
       return;
@@ -133,10 +188,17 @@ class EvidenceMediaProvider extends ChangeNotifier {
     isLoadingAudio = true;
     notifyListeners();
     try {
+<<<<<<< HEAD
       if (localPath != null && await _repository.localFileExists(localPath)) {
         await _repository.playLocalAudio(localPath);
       } else {
         await _repository.playAudioBytes(await loadRemoteBytes());
+=======
+      if (localPath != null && await _service.localFileExists(localPath)) {
+        await _service.playLocalAudio(localPath);
+      } else {
+        await _service.playAudioBytes(await loadRemoteBytes());
+>>>>>>> origin/develop
       }
       isPlaying = true;
     } finally {
@@ -146,12 +208,17 @@ class EvidenceMediaProvider extends ChangeNotifier {
   }
 
   Future<void> stopPlayback() async {
+<<<<<<< HEAD
     await _repository.stopAudio();
+=======
+    await _service.stopAudio();
+>>>>>>> origin/develop
     isPlaying = false;
     notifyListeners();
   }
 
   @override
+<<<<<<< HEAD
   void notifyListeners() {
     if (!_disposed) super.notifyListeners();
   }
@@ -159,6 +226,9 @@ class EvidenceMediaProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+=======
+  void dispose() {
+>>>>>>> origin/develop
     _recordingTimer?.cancel();
     unawaited(_disposeResources());
     super.dispose();
@@ -167,6 +237,7 @@ class EvidenceMediaProvider extends ChangeNotifier {
   Future<void> _disposeResources() async {
     String? temporaryRecording = recordedAudioPath;
     if (isRecording) {
+<<<<<<< HEAD
       temporaryRecording = await _repository.stopRecording();
     }
     await _repository.stopAudio();
@@ -175,5 +246,15 @@ class EvidenceMediaProvider extends ChangeNotifier {
     }
     await _playbackSubscription.cancel();
     await _repository.dispose();
+=======
+      temporaryRecording = await _service.stopRecording();
+    }
+    await _service.stopAudio();
+    if (temporaryRecording != null) {
+      await _service.deleteTemporaryFile(temporaryRecording);
+    }
+    await _playbackSubscription.cancel();
+    await _service.dispose();
+>>>>>>> origin/develop
   }
 }

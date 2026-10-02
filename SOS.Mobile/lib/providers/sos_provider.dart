@@ -9,6 +9,11 @@ import '../data/repositories/sos_evidence_repository.dart';
 import '../data/repositories/sos_repository.dart';
 import '../models/device_location.dart';
 import '../models/sos_model.dart';
+<<<<<<< HEAD
+=======
+import '../services/location_service.dart';
+import '../services/sos_evidence_recorder.dart';
+>>>>>>> origin/develop
 import '../utils/uuid_v7.dart';
 
 enum SosTriggerState { idle, countingDown, saving, saved, error }
@@ -25,11 +30,19 @@ enum SosSyncState {
 class SosProvider extends ChangeNotifier {
   SosProvider(
     this._repository,
+<<<<<<< HEAD
     this._locationRepository, [
     ConnectivityRepository? connectivityRepository,
     SosEvidenceRepository? evidenceRepository,
   ]) : _evidenceRepository = evidenceRepository {
     _connectivitySubscription = connectivityRepository?.statusChanges.listen(
+=======
+    this._locationService, [
+    Connectivity? connectivity,
+    SosEvidenceRecorder? evidenceRecorder,
+  ]) : _evidenceRecorder = evidenceRecorder {
+    _connectivitySubscription = connectivity?.onConnectivityChanged.listen(
+>>>>>>> origin/develop
       _handleConnectivityChanged,
     );
   }
@@ -37,8 +50,13 @@ class SosProvider extends ChangeNotifier {
   static const defaultCountdownSeconds = 5;
 
   final SosRepository _repository;
+<<<<<<< HEAD
   final LocationRepository _locationRepository;
   final SosEvidenceRepository? _evidenceRepository;
+=======
+  final LocationService _locationService;
+  final SosEvidenceRecorder? _evidenceRecorder;
+>>>>>>> origin/develop
 
   SosTriggerState triggerState = SosTriggerState.idle;
   SosSyncState syncState = SosSyncState.idle;
@@ -56,7 +74,11 @@ class SosProvider extends ChangeNotifier {
   bool _syncInProgress = false;
   bool _initialized = false;
   Timer? _retryTimer;
+<<<<<<< HEAD
   StreamSubscription<bool>? _connectivitySubscription;
+=======
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+>>>>>>> origin/develop
 
   bool get canCancel => triggerState == SosTriggerState.countingDown;
 
@@ -84,8 +106,13 @@ class SosProvider extends ChangeNotifier {
   }
 
   Future<bool> requestRecordingPermission() async {
+<<<<<<< HEAD
     final repository = _evidenceRepository;
     return repository != null && await repository.requestPermission();
+=======
+    final recorder = _evidenceRecorder;
+    return recorder != null && await recorder.requestPermission();
+>>>>>>> origin/develop
   }
 
   Future<void> startTrigger({String? shortcut}) async {
@@ -106,7 +133,11 @@ class SosProvider extends ChangeNotifier {
     _notify();
 
     final profileFuture = _repository.getCurrentUser();
+<<<<<<< HEAD
     final lastLocationFuture = _locationRepository.getLastKnownPositionOrNull();
+=======
+    final lastLocationFuture = _locationService.getLastKnownPositionOrNull();
+>>>>>>> origin/develop
 
     try {
       final profile = await profileFuture;
@@ -139,9 +170,15 @@ class SosProvider extends ChangeNotifier {
       triggerState = SosTriggerState.saving;
       _notify();
 
+<<<<<<< HEAD
       if (profile.autoRecordEvidence && _evidenceRepository != null) {
         try {
           isRecordingEvidence = await _evidenceRepository.start();
+=======
+      if (profile.autoRecordEvidence && _evidenceRecorder != null) {
+        try {
+          isRecordingEvidence = await _evidenceRecorder.start();
+>>>>>>> origin/develop
           if (!isRecordingEvidence) {
             recordingErrorMessage =
                 'Không có quyền microphone nên SOS vẫn chạy nhưng không ghi âm.';
@@ -205,7 +242,11 @@ class SosProvider extends ChangeNotifier {
       if (attempt != _attemptSerial || _disposed) return;
       if (isRecordingEvidence) {
         try {
+<<<<<<< HEAD
           await _evidenceRepository?.cancel();
+=======
+          await _evidenceRecorder?.cancel();
+>>>>>>> origin/develop
         } catch (_) {
           // Preserve the SOS creation error as the primary failure.
         }
@@ -225,7 +266,11 @@ class SosProvider extends ChangeNotifier {
     _notify();
     try {
       if (isRecordingEvidence && sosId != null && ownerUserId != null) {
+<<<<<<< HEAD
         await _evidenceRepository?.stopAndSave(
+=======
+        await _evidenceRecorder?.stopAndSave(
+>>>>>>> origin/develop
           ownerUserId: ownerUserId,
           sosRequestId: sosId,
         );
@@ -329,6 +374,22 @@ class SosProvider extends ChangeNotifier {
     } else {
       unawaited(_scheduleRetryIfNeeded());
     }
+<<<<<<< HEAD
+=======
+  }
+
+  String _message(Object error) =>
+      error.toString().replaceFirst('Bad state: ', '');
+
+  Future<void> _scheduleRetryIfNeeded() async {
+    _retryTimer?.cancel();
+    if (_disposed || syncState != SosSyncState.retryPending) return;
+    if (!await _repository.hasRetryablePendingRequests() || _disposed) return;
+    _retryTimer = Timer(
+      const Duration(seconds: 6),
+      () => unawaited(synchronizePendingRequests()),
+    );
+>>>>>>> origin/develop
   }
 
   String _message(Object error) =>
@@ -370,8 +431,13 @@ class SosProvider extends ChangeNotifier {
     _attemptSerial++;
     _retryTimer?.cancel();
     unawaited(_connectivitySubscription?.cancel());
+<<<<<<< HEAD
     if (_evidenceRepository != null) {
       unawaited(_evidenceRepository.dispose());
+=======
+    if (_evidenceRecorder != null) {
+      unawaited(_evidenceRecorder.dispose());
+>>>>>>> origin/develop
     }
     super.dispose();
   }

@@ -1,0 +1,127 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const values = new Map();
+globalThis.window = {
+  location: new URL("http://localhost:8080/"),
+  localStorage: {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  },
+};
+
+const { authService, roleDestination, loginPage } = await import("../js/services/authService.js");
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const roles = [
+  ["USER", "Customer", "pages/safety-circle/safety-circle.html"],
+  ["USER", "Supporter", "pages/rescue/rescue-management.html"],
+  ["STAFF", "Administrator", "pages/dashboard/dashboard.html"],
+  ["STAFF", "MapModerator", "pages/map/map.html"],
+  ["STAFF", "Dispatcher", "pages/sos/sos-monitoring.html"],
+];
+
+for (const [loginType, role, destination] of roles) {
+  test(`${role} logs in with the API contract and reaches ${destination}`, async () => {
+    values.clear();
+    const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith("/auth/login")) {
+        return json({ success: true, data: {
+          token: "test-token", userId: "user-id", loginType,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        } });
+      }
+      return json({ success: true, data: { userId: "user-id", loginType, role } });
+    };
+
+    const session = await authService.login({ username: "a@example.test", password: "secret", loginType });
+    assert.equal(roleDestination(session).endsWith(destination), true);
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+      username: "a@example.test", password: "secret", loginType,
+    });
+    assert.equal(calls[0].url, "http://localhost:5080/api/auth/login");
+    assert.equal(calls[1].url, "http://localhost:5080/api/auth/session");
+    assert.equal(calls[1].options.headers.Authorization, "Bearer test-token");
+    assert.equal(values.get("accessToken"), "test-token");
+  });
+}
+
+test("login and role paths resolve at root and /SOS.Web/", () => {
+  for (const base of ["http://localhost:8080/", "http://localhost:8080/SOS.Web/"]) {
+    assert.equal(loginPage("USER", base), `${base}pages/auth/user_login.html`);
+    assert.equal(loginPage("STAFF", base), `${base}pages/auth/staff_login.html`);
+    for (const [loginType, role, destination] of roles) {
+      assert.equal(roleDestination({ loginType, role }, base), `${base}${destination}`);
+    }
+  }
+});
+
+test("failed login keeps the user on the form without a session", async () => {
+  values.set("accessToken", "old-token");
+  globalThis.fetch = async () => json({ success: false, message: "Invalid username or password." }, 401);
+  await assert.rejects(authService.login({ username: "bad", password: "bad", loginType: "USER" }),
+    /Invalid username or password/);
+  assert.equal(values.has("accessToken"), false);
+});
+
+test("invalid role never leaves a session", async () => {
+  values.clear();
+  globalThis.fetch = async (url) => url.endsWith("/auth/login")
+    ? json({ success: true, data: { token: "token", userId: "id", loginType: "USER",
+      expiresAt: new Date(Date.now() + 60_000).toISOString() } })
+    : json({ success: true, data: { userId: "id", loginType: "USER", role: "Administrator" } });
+  await assert.rejects(authService.login({ username: "a", password: "b", loginType: "USER" }));
+  assert.equal(values.has("accessToken"), false);
+});
+
+test("expired login response never leaves a session", async () => {
+  values.clear();
+  globalThis.fetch = async () => json({ success: true, data: {
+    token: "token", userId: "id", loginType: "USER",
+    expiresAt: new Date(Date.now() - 60_000).toISOString(),
+  } });
+  await assert.rejects(authService.login({ username: "a", password: "b", loginType: "USER" }));
+  assert.equal(values.has("accessToken"), false);
+});
+
+test("login form shows API errors without navigating", async () => {
+  values.clear();
+  const { mountLogin } = await import("../js/pages/auth/login.js");
+  let submit;
+  let destination;
+  window.location.assign = (url) => { destination = url; };
+  const button = { disabled: false };
+  const feedback = { hidden: true, textContent: "", focus() {} };
+  const form = {
+    dataset: { loginType: "STAFF" },
+    elements: { username: { value: " staff@example.test " }, password: { value: "bad" } },
+    querySelector: (selector) => selector === '[data-login-error]' ? feedback : button,
+    addEventListener: (_name, handler) => { submit = handler; },
+  };
+  mountLogin(form);
+  globalThis.fetch = async () => json({ success: false, message: "Invalid username or password." }, 401);
+  await submit({ preventDefault() {} });
+  assert.equal(feedback.hidden, false);
+  assert.match(feedback.textContent, /Invalid username or password/);
+  assert.equal(destination, undefined);
+  assert.equal(button.disabled, false);
+});
+
+test("revoked session clears local token and logout clears it after server failure", async () => {
+  values.set("accessToken", "revoked");
+  globalThis.fetch = async () => json({ success: false, message: "Unauthorized" }, 401);
+  await assert.rejects(authService.getSession());
+  assert.equal(values.has("accessToken"), false);
+  values.set("accessToken", "token");
+  await assert.rejects(authService.logout());
+  assert.equal(values.has("accessToken"), false);
+});

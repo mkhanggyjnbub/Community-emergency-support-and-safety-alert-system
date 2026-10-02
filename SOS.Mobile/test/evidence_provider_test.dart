@@ -1,10 +1,17 @@
 import 'dart:async';
 
+<<<<<<< HEAD
 import 'package:community_emergency_sos/data/repositories/connectivity_repository.dart';
+=======
+>>>>>>> origin/develop
 import 'package:community_emergency_sos/data/repositories/evidence_repository.dart';
 import 'package:community_emergency_sos/models/evidence_draft.dart';
 import 'package:community_emergency_sos/models/evidence_model.dart';
 import 'package:community_emergency_sos/providers/evidence_provider.dart';
+<<<<<<< HEAD
+=======
+import 'package:community_emergency_sos/providers/connectivity_provider.dart';
+>>>>>>> origin/develop
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -14,7 +21,11 @@ void main() {
     'unlock verifies the PIN and loads evidence through repository',
     () async {
       final repository = _EvidenceRepositoryFake();
+<<<<<<< HEAD
       final provider = EvidenceProvider(repository, _OnlineRepository());
+=======
+      final provider = EvidenceProvider(repository, ConnectivityProvider());
+>>>>>>> origin/develop
 
       await provider.unlock(userId, '123456');
 
@@ -31,7 +42,11 @@ void main() {
 
   test('list metadata loads before the PIN is verified', () async {
     final repository = _EvidenceRepositoryFake();
+<<<<<<< HEAD
     final provider = EvidenceProvider(repository, _OnlineRepository());
+=======
+    final provider = EvidenceProvider(repository, ConnectivityProvider());
+>>>>>>> origin/develop
 
     await provider.loadList(userId);
 
@@ -43,7 +58,11 @@ void main() {
 
   test('save updates provider state without exposing API to the UI', () async {
     final repository = _EvidenceRepositoryFake();
+<<<<<<< HEAD
     final provider = EvidenceProvider(repository, _OnlineRepository());
+=======
+    final provider = EvidenceProvider(repository, ConnectivityProvider());
+>>>>>>> origin/develop
     await provider.unlock(userId, '123456');
 
     final saved = await provider.save(
@@ -59,7 +78,11 @@ void main() {
     final repository = _EvidenceRepositoryFake();
     final delayedList = Completer<List<EvidenceModel>>();
     repository.getAllCompleter = delayedList;
+<<<<<<< HEAD
     final provider = EvidenceProvider(repository, _OnlineRepository());
+=======
+    final provider = EvidenceProvider(repository, ConnectivityProvider());
+>>>>>>> origin/develop
     final loading = provider.loadList(userId);
     await Future<void>.delayed(Duration.zero);
 
@@ -75,7 +98,11 @@ void main() {
 
   test('offline preview can create evidence without an unlocked PIN', () async {
     final repository = _EvidenceRepositoryFake();
+<<<<<<< HEAD
     final provider = EvidenceProvider(repository, _OnlineRepository());
+=======
+    final provider = EvidenceProvider(repository, ConnectivityProvider());
+>>>>>>> origin/develop
     await provider.loadOfflinePreview(userId);
 
     final saved = await provider.save(
@@ -91,6 +118,7 @@ void main() {
   });
 }
 
+<<<<<<< HEAD
 class _OnlineRepository implements ConnectivityRepository {
   @override
   Future<bool> checkIsOnline() async => true;
@@ -99,6 +127,8 @@ class _OnlineRepository implements ConnectivityRepository {
   Stream<bool> get statusChanges => const Stream.empty();
 }
 
+=======
+>>>>>>> origin/develop
 class _EvidenceRepositoryFake implements EvidenceRepository {
   String? verifiedPin;
   Completer<List<EvidenceModel>>? getAllCompleter;

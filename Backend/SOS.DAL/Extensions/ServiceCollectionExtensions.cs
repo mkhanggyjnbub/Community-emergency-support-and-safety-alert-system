@@ -1,10 +1,12 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using System.Net.Http.Headers;
 using SOS.DAL.Database;
 using SOS.DAL.ExternalServices.Caching;
 using SOS.DAL.ExternalServices.Cloudinary;
+using SOS.DAL.ExternalServices.Implementations;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Mapbox;
 using SOS.DAL.ExternalServices.Nominatim;
@@ -35,12 +37,12 @@ public static class ServiceCollectionExtensions
             .Validate(options => !string.IsNullOrWhiteSpace(options.ApiSecret), "Cloudinary:ApiSecret is required.")
             .ValidateOnStart();
         services.AddSingleton<IEvidenceFileStorage, CloudinaryEvidenceStorage>();
+        services.AddSingleton<IAvatarStorage, CloudinaryAvatarStorage>();
         services.AddHttpClient("CloudinaryEvidence");
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
         services.AddSingleton<IAccessTokenProvider, JwtAccessTokenProvider>();
         services.AddSingleton<IQrCodeGenerator, QrCodeSvgGenerator>();
-
         services
             .AddOptions<MapboxOptions>()
             .Bind(configuration.GetSection(MapboxOptions.SectionName));
@@ -71,9 +73,13 @@ public static class ServiceCollectionExtensions
         var maxNominatimCacheEntries = configuration.GetValue<int?>(
                 $"{NominatimOptions.SectionName}:MaxCacheEntries")
             ?? 500;
-        services.AddMemoryCache(options =>
-            options.SizeLimit = Math.Clamp(maxNominatimCacheEntries, 10, 10000));
-        services.AddSingleton<MemoryPlaceSearchCache>();
+        services.AddMemoryCache();
+        services.AddSingleton(_ => new MemoryCache(new MemoryCacheOptions
+        {
+            SizeLimit = Math.Clamp(maxNominatimCacheEntries, 10, 10000)
+        }));
+        services.AddSingleton<MemoryPlaceSearchCache>(provider =>
+            new MemoryPlaceSearchCache(provider.GetRequiredService<MemoryCache>()));
 
         services
             .AddOptions<RedisOptions>()
@@ -113,11 +119,15 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<NominatimPlacesClient>());
         services.AddTransient<IMapPlacesClient, HybridMapPlacesClient>();
 
+        services.Configure<SOS.Shared.Options.SmtpOptions>(configuration.GetSection(SOS.Shared.Options.SmtpOptions.SectionName));
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
+
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ISosRequestRepository, SosRequestRepository>();
         services.AddScoped<ISafetyCircleRepository, SafetyCircleRepository>();
+        services.AddScoped<IContactRepository, ContactRepository>();
         services.AddScoped<IRescueRepository, RescueRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();

@@ -7,6 +7,8 @@ abstract final class AppUserCacheTable {
   static const avatarUrl = 'avatar_url';
   static const userType = 'user_type';
   static const credibilityScore = 'credibility_score';
+  static const connectionCode = 'connection_code';
+  static const createdAt = 'created_at';
   static const supporterStatus = 'supporter_status';
   static const contentTemplate = 'content_template';
   static const countdownSeconds = 'countdown_seconds';
@@ -31,6 +33,12 @@ abstract final class ContactCacheTable {
   static const priorityOrder = 'priority_order';
   static const updatedAt = 'updated_at';
   static const cacheFetchedAt = 'cache_fetched_at';
+}
+
+abstract final class ContactCacheStateTable {
+  static const name = 'contact_cache_state';
+  static const ownerUserId = 'owner_user_id';
+  static const fetchedAt = 'fetched_at';
 }
 
 abstract final class SafetyCircleCacheTable {
@@ -220,6 +228,7 @@ abstract final class LocalTableNames {
   static const all = <String>[
     AppUserCacheTable.name,
     ContactCacheTable.name,
+    ContactCacheStateTable.name,
     SafetyCircleCacheTable.name,
     SafetyCircleMemberCacheTable.name,
     SosShortcutCacheTable.name,

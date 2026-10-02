@@ -5,12 +5,21 @@ import 'package:community_emergency_sos/models/device_location.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
+<<<<<<< HEAD
+=======
+import 'package:community_emergency_sos/services/location_service.dart';
+import 'package:community_emergency_sos/services/sos_evidence_recorder.dart';
+>>>>>>> origin/develop
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets('does not create SOS before countdown finishes', (tester) async {
     final repository = _FakeSosRepository(sosMessage: 'Please help me now');
+<<<<<<< HEAD
     final provider = SosProvider(repository, _FakeLocationRepository());
+=======
+    final provider = SosProvider(repository, _FakeLocationService());
+>>>>>>> origin/develop
 
     final trigger = provider.startTrigger(shortcut: 'Medical');
     await tester.pump(const Duration(seconds: 4));
@@ -29,7 +38,11 @@ void main() {
 
   testWidgets('cancelling countdown discards the SOS attempt', (tester) async {
     final repository = _FakeSosRepository();
+<<<<<<< HEAD
     final provider = SosProvider(repository, _FakeLocationRepository());
+=======
+    final provider = SosProvider(repository, _FakeLocationService());
+>>>>>>> origin/develop
 
     final trigger = provider.startTrigger();
     await tester.pump(const Duration(seconds: 1));
@@ -48,7 +61,11 @@ void main() {
     final recorder = _FakeSosEvidenceRecorder();
     final provider = SosProvider(
       repository,
+<<<<<<< HEAD
       _FakeLocationRepository(),
+=======
+      _FakeLocationService(),
+>>>>>>> origin/develop
       null,
       recorder,
     );
@@ -71,7 +88,11 @@ void main() {
   test('initialize restores an active SOS and starts pending sync', () async {
     final repository = _FakeSosRepository()
       ..requests.add(_FakeSosRepository.sos());
+<<<<<<< HEAD
     final provider = SosProvider(repository, _FakeLocationRepository());
+=======
+    final provider = SosProvider(repository, _FakeLocationService());
+>>>>>>> origin/develop
 
     await provider.initialize();
     expect(provider.isSosActive, isTrue);
@@ -150,7 +171,11 @@ class _FakeSosRepository implements SosRepository {
   Future<bool> trySyncClose(String sosId) async => true;
 }
 
+<<<<<<< HEAD
 class _FakeSosEvidenceRecorder implements SosEvidenceRepository {
+=======
+class _FakeSosEvidenceRecorder implements SosEvidenceRecorder {
+>>>>>>> origin/develop
   bool started = false;
   String? savedOwnerUserId;
   String? savedSosRequestId;
@@ -166,6 +191,8 @@ class _FakeSosEvidenceRecorder implements SosEvidenceRepository {
     started = true;
     return true;
   }
+<<<<<<< HEAD
+=======
 
   @override
   Future<void> stopAndSave({
@@ -175,6 +202,29 @@ class _FakeSosEvidenceRecorder implements SosEvidenceRepository {
     savedOwnerUserId = ownerUserId;
     savedSosRequestId = sosRequestId;
   }
+
+  @override
+  Future<void> cancel() async {}
+
+  @override
+  Future<void> dispose() async {}
+}
+>>>>>>> origin/develop
+
+  @override
+<<<<<<< HEAD
+  Future<void> stopAndSave({
+    required String ownerUserId,
+    required String sosRequestId,
+  }) async {
+    savedOwnerUserId = ownerUserId;
+    savedSosRequestId = sosRequestId;
+  }
+=======
+  Future<Position?> getCurrentPositionOrNull({
+    Duration timeout = const Duration(seconds: 3),
+  }) async => _position;
+>>>>>>> origin/develop
 
   @override
   Future<void> cancel() async {}

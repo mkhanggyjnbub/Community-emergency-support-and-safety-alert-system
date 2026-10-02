@@ -6,7 +6,11 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+<<<<<<< HEAD
 import '../models/evidence_media.dart';
+=======
+enum EvidenceImageSource { gallery, camera }
+>>>>>>> origin/develop
 
 abstract interface class EvidenceMediaService {
   Stream<void> get onPlaybackComplete;

@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../data/local/database.dart';
 import '../models/user_model.dart';
@@ -15,10 +17,14 @@ abstract final class AppInitializer {
 
   static Future<void> initialize() async {
     WidgetsFlutterBinding.ensureInitialized();
-    await LocalDatabase.shared.instance;
-    if (kDebugMode) {
-      await _seedDebugProfile();
+    if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
     }
+    await LocalDatabase.shared.instance;
+    // if (kDebugMode) {
+    //   await _seedDebugProfile();
+    // }
   }
 
   static Future<void> _seedDebugProfile() async {

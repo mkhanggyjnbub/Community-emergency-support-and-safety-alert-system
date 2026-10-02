@@ -205,7 +205,13 @@ public sealed class AuthServiceTests
             tokenRepository,
             passwordHasher,
             tokenProvider,
+<<<<<<< HEAD
             new TestTimeProvider(Now));
+=======
+            new TestTimeProvider(Now),
+            new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
+            new EmailSenderStub());
+>>>>>>> origin/develop
 
     private sealed class UserRepositoryStub(AppUser? entity)
         : GenericRepositoryStub<AppUser>(entity), IUserRepository;
@@ -315,4 +321,12 @@ public sealed class AuthServiceTests
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
     }
+<<<<<<< HEAD
+=======
+
+    private sealed class EmailSenderStub : IEmailSender
+    {
+        public Task SendEmailAsync(string to, string subject, string body, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+>>>>>>> origin/develop
 }
