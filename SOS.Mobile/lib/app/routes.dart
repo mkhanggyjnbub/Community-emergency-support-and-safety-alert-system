@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../presentation/screens/auth/change_password_screen.dart';
 import '../presentation/screens/auth/forgot_password_screen.dart';
 import '../presentation/screens/auth/login_screen.dart';
 import '../presentation/screens/auth/register_screen.dart';
@@ -30,6 +31,7 @@ abstract final class AppRoutes {
   static const map = '/map';
   static const notifications = '/notifications';
   static const profile = '/profile';
+  static const changePassword = '/change-password';
 
   static final Map<String, WidgetBuilder> routes = {
     login: (_) => const LoginScreen(),
@@ -46,5 +48,6 @@ abstract final class AppRoutes {
     notifications: (_) => const NotificationScreen(),
     profile: (_) => const SettingsScreen(),
     settings: (_) => const SettingsScreen(),
+    changePassword: (_) => const ChangePasswordScreen(),
   };
 }

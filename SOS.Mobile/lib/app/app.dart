@@ -11,15 +11,26 @@ import '../data/local/database.dart';
 import '../data/local/evidence_file_outbox.dart';
 import '../data/local/evidence_access_cache.dart';
 import '../data/remote/api_client.dart';
+import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
 import '../data/remote/contact_api.dart';
+import '../data/remote/map_api.dart';
+import '../data/remote/profile_api.dart';
 import '../data/remote/sos_api.dart';
+import '../data/repositories/cached_contact_repository.dart';
+import '../data/repositories/connectivity_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
-import '../data/repositories/cached_contact_repository.dart';
+import '../data/repositories/map_repository.dart';
+import '../data/repositories/remote_auth_repository.dart';
+import '../data/repositories/session_repository.dart';
+import '../data/repositories/profile_repository.dart';
+import '../providers/auth_provider.dart';
 import '../providers/evidence_provider.dart';
+import '../providers/map_provider.dart';
 import '../providers/contact_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../providers/profile_provider.dart';
 import '../providers/session_provider.dart';
 import '../providers/sos_provider.dart';
 import '../presentation/screens/auth/auth_gate.dart';
@@ -51,8 +62,12 @@ class _SosAppState extends State<SosApp> {
   late final Connectivity _connectivity;
   late final ConnectivityProvider _connectivityProvider;
   late final ApiClient _apiClient;
+  late final SessionProvider _sessionProvider;
+  late final AuthProvider _authProvider;
   late final LocalFirstSosRepository _sosRepository;
   late final LocalFirstEvidenceRepository _evidenceRepository;
+  late final RemoteMapRepository _mapRepository;
+  late final RemoteProfileRepository _profileRepository;
   late final CachedContactRepository _contactRepository;
 
   @override
@@ -62,12 +77,24 @@ class _SosAppState extends State<SosApp> {
     _secureStorageService = SecureStorageService();
     _locationService = LocationService();
     _connectivity = Connectivity();
-    _connectivityProvider = ConnectivityProvider(connectivity: _connectivity);
+    _connectivityProvider = ConnectivityProvider(
+      DeviceConnectivityRepository(connectivity: _connectivity),
+    );
     if (widget.enableConnectivitySync) {
       unawaited(_connectivityProvider.initialize());
     }
     _apiClient = ApiClient(
       accessTokenProvider: _secureStorageService.readAccessToken,
+    );
+    _sessionProvider = SessionProvider(
+      LocalSessionRepository(
+        storageService: _storageService,
+        secureStorageService: _secureStorageService,
+      ),
+    );
+    _authProvider = AuthProvider(
+      repository: RemoteAuthRepository(AuthApi(_apiClient)),
+      sessionProvider: _sessionProvider,
     );
     _sosRepository = LocalFirstSosRepository(
       SosDao(LocalDatabase.shared),
@@ -80,6 +107,8 @@ class _SosAppState extends State<SosApp> {
       const EvidenceFileOutbox(),
       const EvidenceAccessCache(),
     );
+    _mapRepository = RemoteMapRepository(MapApi(_apiClient));
+    _profileRepository = RemoteProfileRepository(ProfileApi(_apiClient));
     _contactRepository = CachedContactRepository(
       ContactDao(LocalDatabase.shared),
       ContactApi(_apiClient),
@@ -89,6 +118,8 @@ class _SosAppState extends State<SosApp> {
   @override
   void dispose() {
     _apiClient.close();
+    _authProvider.dispose();
+    _sessionProvider.dispose();
     _connectivityProvider.dispose();
     super.dispose();
   }
@@ -98,10 +129,8 @@ class _SosAppState extends State<SosApp> {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: _connectivityProvider),
-        ChangeNotifierProvider(
-          create: (_) =>
-              SessionProvider(_storageService, _secureStorageService),
-        ),
+        ChangeNotifierProvider.value(value: _sessionProvider),
+        ChangeNotifierProvider.value(value: _authProvider),
         ChangeNotifierProvider(
           create: (context) => ContactProvider(
             _contactRepository,
@@ -112,13 +141,22 @@ class _SosAppState extends State<SosApp> {
           create: (_) =>
               EvidenceProvider(_evidenceRepository, _connectivityProvider),
         ),
+        ChangeNotifierProvider(create: (_) => MapProvider(_mapRepository)),
         ChangeNotifierProvider(
           create: (_) => SosProvider(
             _sosRepository,
             _locationService,
             widget.enableConnectivitySync ? _connectivity : null,
             LocalSosEvidenceRecorder(_evidenceRepository),
-          )..initialize(),
+          ),
+        ),
+        ChangeNotifierProxyProvider<SessionProvider, ProfileProvider>(
+          create: (context) => ProfileProvider(
+            _profileRepository,
+            context.read<SessionProvider>(),
+          ),
+          update: (_, session, previous) =>
+              previous ?? ProfileProvider(_profileRepository, session),
         ),
       ],
       child: MaterialApp(

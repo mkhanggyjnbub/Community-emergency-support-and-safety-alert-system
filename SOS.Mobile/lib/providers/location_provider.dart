@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
 
-import '../services/location_service.dart';
+import '../data/repositories/location_repository.dart';
 
 class LocationProvider extends ChangeNotifier {
-  LocationProvider({LocationService? service})
-    : service = service ?? LocationService();
+  LocationProvider(this.repository);
 
-  final LocationService service;
+  factory LocationProvider.device() =>
+      LocationProvider(DeviceLocationRepository());
+
+  final LocationRepository repository;
 }

@@ -6,5 +6,6 @@ abstract final class ApiConstants {
   static const map = '/map';
   static const notifications = '/notifications';
   static const evidence = '/evidence';
+  static const profile = '/Profile';
   static const contacts = '/contacts';
 }

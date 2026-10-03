@@ -158,9 +158,13 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                       ? null
                       : DeviceContactsService.normalizePhone(value);
                   if (normalized == null) return 'Số điện thoại không hợp lệ.';
-                  if (_contacts.any((item) =>
-                      item != contact && item.phone != null &&
-                      DeviceContactsService.normalizePhone(item.phone!) == normalized)) {
+                  if (_contacts.any(
+                    (item) =>
+                        item != contact &&
+                        item.phone != null &&
+                        DeviceContactsService.normalizePhone(item.phone!) ==
+                            normalized,
+                  )) {
                     return 'Số điện thoại đã có trong danh sách.';
                   }
                   return null;

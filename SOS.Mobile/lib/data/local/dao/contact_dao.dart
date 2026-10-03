@@ -21,33 +21,29 @@ class ContactDao {
       orderBy:
           '${ContactCacheTable.priorityOrder}, ${ContactCacheTable.contactName}',
     );
-    final contacts = rows
-        .map(
-          (row) {
-            final stored = row[ContactCacheTable.priorityOrder]! as int;
-            final encoded = (stored & _priorityMarker) != 0;
-            final call = encoded ? (stored & 2) != 0 : stored > 0;
-            return ContactModel(
-            contactId: row[ContactCacheTable.contactId]! as String,
-            contactName: row[ContactCacheTable.contactName]! as String,
-            phoneNumber: row[ContactCacheTable.phoneNumber] as String?,
-            email: row[ContactCacheTable.email] as String?,
-            notifyOnSos: row[ContactCacheTable.notifyOnSos] == 1,
-            smsEnabled: encoded
-                ? (stored & 1) != 0
-                : row[ContactCacheTable.notifyOnSos] == 1,
-            callEnabled: call,
-            priorityOrder: call
-                ? (encoded ? (stored & ~_priorityMarker) >> 2 : stored)
-                : 0,
-            updatedAt: DateTime.fromMillisecondsSinceEpoch(
-              row[ContactCacheTable.updatedAt]! as int,
-              isUtc: true,
-            ),
-          );
-          },
-        )
-        .toList();
+    final contacts = rows.map((row) {
+      final stored = row[ContactCacheTable.priorityOrder]! as int;
+      final encoded = (stored & _priorityMarker) != 0;
+      final call = encoded ? (stored & 2) != 0 : stored > 0;
+      return ContactModel(
+        contactId: row[ContactCacheTable.contactId]! as String,
+        contactName: row[ContactCacheTable.contactName]! as String,
+        phoneNumber: row[ContactCacheTable.phoneNumber] as String?,
+        email: row[ContactCacheTable.email] as String?,
+        notifyOnSos: row[ContactCacheTable.notifyOnSos] == 1,
+        smsEnabled: encoded
+            ? (stored & 1) != 0
+            : row[ContactCacheTable.notifyOnSos] == 1,
+        callEnabled: call,
+        priorityOrder: call
+            ? (encoded ? (stored & ~_priorityMarker) >> 2 : stored)
+            : 0,
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(
+          row[ContactCacheTable.updatedAt]! as int,
+          isUtc: true,
+        ),
+      );
+    }).toList();
     contacts.sort((a, b) {
       final first = a.callEnabled ? a.priorityOrder : 1 << 29;
       final second = b.callEnabled ? b.priorityOrder : 1 << 29;

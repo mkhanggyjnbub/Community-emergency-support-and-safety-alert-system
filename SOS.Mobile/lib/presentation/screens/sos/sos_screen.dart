@@ -342,7 +342,7 @@ class _EmergencyDial extends StatelessWidget {
                   shortcutsVisible
                       ? 'Giữ tay, vuốt về shortcut rồi thả để kích hoạt'
                       : provider.canCancel
-                      ? 'Chạm Hủy SOS trước khi hết thời gian đếm ngược'
+                      ? 'Chạm lại nút SOS để hủy trước khi hết thời gian đếm ngược'
                       : 'Chạm để gửi SOS • Giữ 0,5 giây để chọn shortcut',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
@@ -610,10 +610,9 @@ class _MainSosButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final busy =
-        provider.triggerState == SosTriggerState.countingDown ||
-        provider.triggerState == SosTriggerState.saving ||
-        provider.isSosActive;
+    final canCancel = provider.canCancel;
+    final blocksNewTrigger =
+        provider.triggerState == SosTriggerState.saving || provider.isSosActive;
     final label = switch (provider.triggerState) {
       SosTriggerState.countingDown => '${provider.countdown}',
       SosTriggerState.saving => '...',
@@ -626,15 +625,27 @@ class _MainSosButton extends StatelessWidget {
       onPointerCancel: (_) => onShortcutGestureEnded(),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: busy ? null : provider.startTrigger,
-        onLongPressStart: busy ? null : (_) => onShortcutMenuOpened(),
-        onLongPressMoveUpdate: busy
+        onTap: canCancel
+            ? provider.cancelCountdown
+            : blocksNewTrigger
+            ? null
+            : provider.startTrigger,
+        onLongPressStart: canCancel || blocksNewTrigger
+            ? null
+            : (_) => onShortcutMenuOpened(),
+        onLongPressMoveUpdate: canCancel || blocksNewTrigger
             ? null
             : (details) => onShortcutDrag(details.offsetFromOrigin),
         child: Semantics(
           button: true,
-          label: busy ? 'SOS $label' : 'Kích hoạt SOS',
-          hint: 'Chạm để gửi ngay hoặc giữ 0,5 giây để chọn shortcut',
+          label: canCancel
+              ? 'Hủy SOS đang đếm ngược'
+              : blocksNewTrigger
+              ? 'SOS $label'
+              : 'Kích hoạt SOS',
+          hint: canCancel
+              ? 'Chạm lại để hủy SOS'
+              : 'Chạm để gửi ngay hoặc giữ 0,5 giây để chọn shortcut',
           child: AnimatedScale(
             duration: const Duration(milliseconds: 160),
             scale: shortcutMenuVisible ? .94 : 1,
@@ -813,18 +824,7 @@ class _ActionButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (provider.canCancel) {
-      return SizedBox(
-        width: double.infinity,
-        child: OutlinedButton.icon(
-          onPressed: provider.cancelCountdown,
-          icon: const Icon(Icons.close_rounded),
-          label: const Text('Hủy SOS'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFFDC2626),
-            side: const BorderSide(color: Color(0xFFFCA5A5)),
-          ),
-        ),
-      );
+      return const SizedBox.shrink();
     }
 
     if (provider.isSosActive) {

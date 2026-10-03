@@ -23,6 +23,7 @@ Backend/SOS.API/App_Data/
 .flutter-plugins-dependencies
 .packages
 build/
+/SOS.Mobile/windows/
 **/doc/api/
 **/ios/Flutter/.last_build_id
 **/ios/Pods/
@@ -42,6 +43,7 @@ build/
 node_modules/
 dist/
 .parcel-cache/
+/Backend/check_db/
 
 # IDEs and editors
 .idea/
@@ -72,9 +74,12 @@ Desktop.ini
 /Backend/AGENTS.md
 /SOS.Mobile/AGENTS.md
 /SOS.Web/AGENTS.md
+# ASP.NET Core development-only Data Protection keys
+Backend/SOS.API/.data-protection/
 
 
 
+AGENTS.md.txt
 neon_schema.sql
 Backend_Architecture_Structure_Description_Vietnamese_Updated.docx
 Git_Branch_Structure_Description_Vietnamese.docx
@@ -83,3 +88,5 @@ Mobile_Architecture_Structure_Description_Vietnamese.docx
 SOS_DB_Field_Length_Constraint_Specification_UUIDv7.docx
 Web_Architecture_Structure_Description_Vietnamese.docx
 AGENTS.md.txt
+
+SOS.Mobile/README.md

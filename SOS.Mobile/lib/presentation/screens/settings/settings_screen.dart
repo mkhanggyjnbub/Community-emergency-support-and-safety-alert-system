@@ -10,6 +10,7 @@ import '../../../providers/evidence_provider.dart';
 import '../../../providers/contact_provider.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/session_provider.dart';
+import '../../../providers/profile_provider.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../evidence/evidence_management_screen.dart';
 
@@ -29,6 +30,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _profileData = _loadProfile();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadContactSummary());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<ProfileProvider>().fetchProfile();
+    });
   }
 
   Future<void> _loadContactSummary() async {
@@ -153,12 +157,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ContactLoadState.error => 'Chưa tải được cài đặt liên hệ.',
       _ => 'Đang tải cài đặt liên hệ…',
     };
+    final session = context.watch<SessionProvider>();
+    final user = session.currentUser;
+    final profileProvider = context.watch<ProfileProvider>();
     return Scaffold(
       backgroundColor: const Color(0xFFF6F9F8),
       appBar: AppBar(
         title: const Text('Cài đặt'),
         backgroundColor: const Color(0xFFF6F9F8),
         surfaceTintColor: Colors.transparent,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout, color: Colors.redAccent),
+            tooltip: 'Logout',
+            onPressed: () async {
+              await session.signOut();
+            },
+          ),
+        ],
       ),
       body: FutureBuilder<_ProfileData>(
         future: _profileData,
@@ -167,63 +183,98 @@ class _SettingsScreenState extends State<SettingsScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           final data = snapshot.data!;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-            children: [
-              _ProfileHeader(user: data.user),
-              const SizedBox(height: 24),
-              const Text(
-                'TÀI KHOẢN CỦA BẠN',
-                style: TextStyle(
-                  color: Color(0xFF64748B),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.1,
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'KHẨN CẤP',
-                style: TextStyle(
-                  color: Color(0xFF64748B),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.1,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Thiết lập cách app phản ứng khi bạn kích hoạt SOS.',
-                style: TextStyle(color: Color(0xFF64748B)),
-              ),
-              const SizedBox(height: 10),
-              if (data.user != null && data.evidenceAccess != null) ...[
-                _EvidenceSettingsCard(
-                  access: data.evidenceAccess!,
-                  changing: _changingEvidenceAccess,
-                  onTap: () => _openEvidence(data.evidenceAccess!),
-                  onChanged: (value) => _changeEvidenceAccess(
-                    data.user!,
-                    data.evidenceAccess!,
-                    value,
+          return RefreshIndicator(
+            onRefresh: () => context.read<ProfileProvider>().fetchProfile(),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              children: [
+                _ProfileHeader(user: user),
+                if (profileProvider.isLoading && user?.connectionCode == null)
+                  const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(8.0),
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                const SizedBox(height: 24),
+                _UserInfoSection(user: user),
+                const SizedBox(height: 24),
+                const Text(
+                  'KHẨN CẤP',
+                  style: TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1,
                   ),
                 ),
                 const SizedBox(height: 10),
+                const Text(
+                  'Thiết lập cách app phản ứng khi bạn kích hoạt SOS.',
+                  style: TextStyle(color: Color(0xFF64748B)),
+                ),
+                const SizedBox(height: 10),
+                if (user != null && data.evidenceAccess != null) ...[
+                  _EvidenceSettingsCard(
+                    access: data.evidenceAccess!,
+                    changing: _changingEvidenceAccess,
+                    onTap: () => _openEvidence(data.evidenceAccess!),
+                    onChanged: (value) => _changeEvidenceAccess(
+                      user,
+                      data.evidenceAccess!,
+                      value,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                _SettingItem(
+                  icon: Icons.emergency_share_outlined,
+                  title: 'Cấu hình SOS',
+                  subtitle:
+                      'Cấu hình nội dung yêu cầu SOS và ghi âm bằng chứng.',
+                  onTap: _openSosSettings,
+                ),
+                const SizedBox(height: 10),
+                Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: const BorderSide(color: Color(0xFFDDE9E5)),
+                  ),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.all(16),
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.changePassword),
+                    leading: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFF1F5F9),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.lock_reset_outlined,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    title: const Text(
+                      'Change Password',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    subtitle: const Text('Update your account password'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.sms_outlined,
+                  title: 'Cài đặt tính năng SMS',
+                  subtitle: contactSubtitle,
+                  onTap: _openContactSettings,
+                ),
               ],
-              _SettingItem(
-                icon: Icons.emergency_share_outlined,
-                title: 'Cấu hình SOS',
-                subtitle: 'Cấu hình nội dung yêu cầu SOS và ghi âm bằng chứng.',
-                onTap: _openSosSettings,
-              ),
-              const SizedBox(height: 10),
-              _SettingItem(
-                icon: Icons.sms_outlined,
-                title: 'Cài đặt tính năng SMS',
-                subtitle: contactSubtitle,
-                onTap: _openContactSettings,
-              ),
-            ],
+            ),
           );
         },
       ),
@@ -635,4 +686,110 @@ class _ProfileData {
 
   final UserModel? user;
   final EvidenceAccessStatus? evidenceAccess;
+}
+
+class _UserInfoSection extends StatelessWidget {
+  const _UserInfoSection({required this.user});
+  final UserModel? user;
+
+  @override
+  Widget build(BuildContext context) {
+    if (user == null) return const SizedBox();
+    return Card(
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0xFFDDE9E5)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          children: [
+            _InfoRow(
+              icon: Icons.email_outlined,
+              label: 'Email',
+              value: user!.email,
+            ),
+            const Divider(height: 1, indent: 56),
+            _InfoRow(
+              icon: Icons.phone_outlined,
+              label: 'Phone',
+              value: user!.phoneNumber ?? 'Not provided',
+            ),
+            const Divider(height: 1, indent: 56),
+            _InfoRow(
+              icon: Icons.person_outline,
+              label: 'Account Type',
+              value: user!.userType,
+            ),
+            const Divider(height: 1, indent: 56),
+            _InfoRow(
+              icon: Icons.qr_code_2_outlined,
+              label: 'Connection Code',
+              value: user!.connectionCode ?? '-',
+              trailing: IconButton(
+                icon: const Icon(
+                  Icons.copy,
+                  size: 20,
+                  color: Color(0xFF0FAD7E),
+                ),
+                onPressed: user!.connectionCode != null
+                    ? () {
+                        Clipboard.setData(
+                          ClipboardData(text: user!.connectionCode!),
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Code copied!')),
+                        );
+                      }
+                    : null,
+              ),
+            ),
+            const Divider(height: 1, indent: 56),
+            _InfoRow(
+              icon: Icons.star_outline,
+              label: 'Credibility Score',
+              value: '${user!.credibilityScore} pts',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      dense: true,
+      leading: Icon(icon, color: const Color(0xFF64748B)),
+      title: Text(
+        label,
+        style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+      ),
+      subtitle: Text(
+        value,
+        style: const TextStyle(
+          color: Color(0xFF17211E),
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      trailing: trailing,
+    );
+  }
 }

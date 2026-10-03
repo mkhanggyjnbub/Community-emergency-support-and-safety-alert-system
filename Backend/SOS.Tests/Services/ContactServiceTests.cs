@@ -21,6 +21,7 @@ public sealed class ContactServiceTests
             PhoneNumber = "+84901234567",
             Email = "contact@example.test",
             NotifyOnSos = true,
+            CallEnabled = true,
             PriorityOrder = 2,
             UpdatedAt = DateTime.UtcNow
         };
