@@ -183,6 +183,11 @@ async function bootstrap() {
     const { mountSafetyCircleJoin } = await import("./pages/safetyCircleJoinPage.js");
     mountSafetyCircleJoin(safetyCircleJoinPage);
   }
+  const mapPage = document.querySelector('[data-feature="map"]');
+  if (mapPage) {
+    const { mountMap } = await import("./pages/mapPage.js");
+    await mountMap(mapPage);
+  }
   const settingsHome = document.querySelector('[data-feature="settings-home"]');
   const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');
   if (settingsHome && !["Customer", "Supporter"].includes(session?.role)) {
