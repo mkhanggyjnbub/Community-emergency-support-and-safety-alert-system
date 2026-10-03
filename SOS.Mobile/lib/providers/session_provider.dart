@@ -55,6 +55,21 @@ class SessionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> applyContactSmsContent(
+    String ownerUserId,
+    String content,
+    DateTime updatedAt,
+  ) async {
+    final user = currentUser;
+    if (user == null || user.id != ownerUserId) return;
+    currentUser = user.copyWith(
+      contentTemplate: content,
+      sosSettingsUpdatedAt: updatedAt,
+    );
+    await _storageService.writeCurrentUser(currentUser!);
+    notifyListeners();
+  }
+
   Future<void> signOut() async {
     await _secureStorageService.deleteAccessToken();
     await _storageService.clearCurrentUser();

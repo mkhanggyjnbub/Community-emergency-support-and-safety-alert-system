@@ -7,19 +7,20 @@ import '../../../models/app_failure.dart';
 import '../../../models/evidence_model.dart';
 import '../../../models/user_model.dart';
 import '../../../providers/evidence_provider.dart';
+import '../../../providers/contact_provider.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../evidence/evidence_management_screen.dart';
 
-class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
 
   @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
+  State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _SettingsScreenState extends State<SettingsScreen> {
   late Future<_ProfileData> _profileData;
   bool _changingEvidenceAccess = false;
 
@@ -27,6 +28,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _profileData = _loadProfile();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadContactSummary());
+  }
+
+  Future<void> _loadContactSummary() async {
+    if (!mounted) return;
+    final user = context.read<SessionProvider>().currentUser;
+    if (user != null) await context.read<ContactProvider>().load(user);
   }
 
   Future<_ProfileData> _loadProfile() async {
@@ -50,6 +58,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await context.read<SessionProvider>().refreshProfile();
     if (!mounted) return;
     setState(() => _profileData = _loadProfile());
+  }
+
+  Future<void> _openContactSettings() async {
+    await Navigator.pushNamed(context, AppRoutes.contactSettings);
+    if (!mounted) return;
+    await context.read<SessionProvider>().refreshProfile();
+    if (!mounted) return;
+    setState(() => _profileData = _loadProfile());
+    await _loadContactSummary();
   }
 
   Future<void> _changeEvidenceAccess(
@@ -127,10 +144,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final contactSettings = context.watch<ContactProvider>();
+    final contactSubtitle = switch (contactSettings.state) {
+      ContactLoadState.loaded =>
+        'Đã chọn ${contactSettings.contacts.where((item) => item.smsEnabled || item.callEnabled).length} số SOS. '
+            'SMS: ${contactSettings.contacts.where((item) => item.smsEnabled).length}, '
+            'Gọi: ${contactSettings.contacts.where((item) => item.callEnabled).length}.',
+      ContactLoadState.error => 'Chưa tải được cài đặt liên hệ.',
+      _ => 'Đang tải cài đặt liên hệ…',
+    };
     return Scaffold(
       backgroundColor: const Color(0xFFF6F9F8),
       appBar: AppBar(
-        title: const Text('Profile'),
+        title: const Text('Cài đặt'),
         backgroundColor: const Color(0xFFF6F9F8),
         surfaceTintColor: Colors.transparent,
       ),
@@ -147,13 +173,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _ProfileHeader(user: data.user),
               const SizedBox(height: 24),
               const Text(
-                'EMERGENCY SETTINGS',
+                'TÀI KHOẢN CỦA BẠN',
                 style: TextStyle(
                   color: Color(0xFF64748B),
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.1,
                 ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'KHẨN CẤP',
+                style: TextStyle(
+                  color: Color(0xFF64748B),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.1,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Thiết lập cách app phản ứng khi bạn kích hoạt SOS.',
+                style: TextStyle(color: Color(0xFF64748B)),
               ),
               const SizedBox(height: 10),
               if (data.user != null && data.evidenceAccess != null) ...[
@@ -169,7 +210,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 10),
               ],
-              _SosSettingsCard(user: data.user, onTap: _openSosSettings),
+              _SettingItem(
+                icon: Icons.emergency_share_outlined,
+                title: 'Cấu hình SOS',
+                subtitle: 'Cấu hình nội dung yêu cầu SOS và ghi âm bằng chứng.',
+                onTap: _openSosSettings,
+              ),
+              const SizedBox(height: 10),
+              _SettingItem(
+                icon: Icons.sms_outlined,
+                title: 'Cài đặt tính năng SMS',
+                subtitle: contactSubtitle,
+                onTap: _openContactSettings,
+              ),
             ],
           );
         },
@@ -495,10 +548,17 @@ class _EvidenceSettingsCard extends StatelessWidget {
   );
 }
 
-class _SosSettingsCard extends StatelessWidget {
-  const _SosSettingsCard({required this.user, required this.onTap});
+class _SettingItem extends StatelessWidget {
+  const _SettingItem({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
 
-  final UserModel? user;
+  final IconData icon;
+  final String title;
+  final String subtitle;
   final VoidCallback onTap;
 
   @override
@@ -519,24 +579,12 @@ class _SosSettingsCard extends StatelessWidget {
           color: Color(0xFFD9FAED),
           shape: BoxShape.circle,
         ),
-        child: const Icon(
-          Icons.emergency_share_outlined,
-          color: Color(0xFF0FAD7E),
-        ),
+        child: Icon(icon, color: const Color(0xFF0FAD7E)),
       ),
-      title: const Text(
-        'SOS Setting',
-        style: TextStyle(fontWeight: FontWeight.w800),
-      ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 5),
-        child: Text(
-          user?.contentTemplate.trim().isNotEmpty == true
-              ? user!.contentTemplate.trim()
-              : 'I am in danger and need help',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
+        child: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
       ),
       trailing: const Icon(Icons.chevron_right_rounded),
     ),

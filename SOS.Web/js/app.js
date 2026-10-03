@@ -15,7 +15,8 @@ const routes = Object.freeze({
   users: new URL("pages/user/user-management.html", webRoot).href,
   profile: new URL("pages/profile/profile.html", webRoot).href,
   safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
-  contacts: new URL("pages/contact/contacts.html", webRoot).href,
+  settings: new URL("pages/settings/settings.html", webRoot).href,
+  contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
 });
 
 let signalRLibraryPromise;
@@ -182,14 +183,23 @@ async function bootstrap() {
     const { mountSafetyCircleJoin } = await import("./pages/safetyCircleJoinPage.js");
     mountSafetyCircleJoin(safetyCircleJoinPage);
   }
-  const contactsPage = document.querySelector('[data-feature="contacts"]');
-  if (contactsPage) {
+  const settingsHome = document.querySelector('[data-feature="settings-home"]');
+  const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');
+  if (settingsHome && !["Customer", "Supporter"].includes(session?.role)) {
+    window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+    return;
+  }
+  if (settingsHome) {
+    const { mountSettingsPage } = await import("./pages/settingsPage.js");
+    mountSettingsPage(settingsHome);
+  }
+  if (contactSettingsPage) {
     if (!["Customer", "Supporter"].includes(session?.role)) {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountContactPage } = await import("./pages/contactPage.js");
-    mountContactPage(contactsPage);
+    const { mountContactSettingsPage } = await import("./pages/contactSettingsPage.js");
+    mountContactSettingsPage(contactSettingsPage);
   }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }
