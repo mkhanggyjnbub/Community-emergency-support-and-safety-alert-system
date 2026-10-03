@@ -76,7 +76,7 @@ public sealed class ProfileController : ControllerBase
 
             var profile = await _profileService.UpdateProfileAsync(
                 userId, loginType, form.FullName, form.PhoneNumber, avatarStream, avatarFileName, avatarSizeBytes, cancellationToken);
-            
+
             return Ok(ApiResponse<ProfileResponse>.Ok(profile));
         }
         catch (KeyNotFoundException)

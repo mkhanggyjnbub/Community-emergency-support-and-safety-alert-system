@@ -13,12 +13,12 @@
   <div class="app-shell">
     <header data-component="navbar"></header>
     <aside data-component="sidebar"></aside>
-    
+
     <main class="page-content">
       <div class="page-header">
         <h1>My Profile</h1>
       </div>
-      
+
       <div class="profile-container">
         <!-- LEFT COLUMN: Avatar & Quick Info -->
         <div class="profile-sidebar">
@@ -32,7 +32,7 @@
                 <span class="badge badge-secondary" id="profileCode">MOD-XXXXX</span>
               </div>
             </div>
-            
+
             <ul class="profile-info-list">
               <li class="profile-info-item">
                 <div class="info-label">
@@ -88,7 +88,7 @@
                 <div class="info-value" id="profileJoined">...</div>
               </li>
             </ul>
-            
+
             <div style="margin-top: 1.5rem; text-align: center;">
               <button class="btn-outline" id="btnViewQR" style="width: 100%; justify-content: center; font-size: 0.875rem; padding: 0.5rem;">
                 <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 16px; height: 16px; margin-right: 0.25rem;">
@@ -100,10 +100,10 @@
             </div>
           </div>
         </div>
-        
+
         <!-- RIGHT COLUMN: Detailed Info -->
         <div class="profile-main">
-          
+
           <!-- Personal Information Card -->
           <div class="profile-card">
             <div class="card-header">
@@ -118,7 +118,7 @@
                 Update Profile
               </button>
             </div>
-            
+
             <form id="profileForm">
 
               <div class="form-grid">
@@ -130,16 +130,16 @@
                   <label for="lastName">Last Name</label>
                   <input type="text" id="lastName" value="" disabled>
                 </div>
-                
+
                 <div class="form-group form-group-full">
                   <label for="displayName">Professional Display Name (Audit Identifier)</label>
                   <input type="text" id="displayName" value="" disabled>
                   <div class="input-hint">Displayed on public verification timestamps, emergency pin audits, and peer triage cards.</div>
                 </div>
-                
+
                 <div class="form-group">
                   <label for="opEmail">
-                    Operational Email 
+                    Operational Email
                     <span class="label-badge">
                       <svg xmlns="http://www.3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="width: 12px; height: 12px;">
                         <path fill-rule="evenodd" d="M12 1.5a5.25 5.25 0 0 0-5.25 5.25v3a3 3 0 0 0-3 3v6.75a3 3 0 0 0 3 3h10.5a3 3 0 0 0 3-3v-6.75a3 3 0 0 0-3-3v-3c0-2.9-2.35-5.25-5.25-5.25Zm3.75 8.25v-3a3.75 3.75 0 1 0-7.5 0v3h7.5Z" clip-rule="evenodd" />
@@ -153,7 +153,7 @@
                   <label for="contactPhone">Contact Phone</label>
                   <input type="tel" id="contactPhone" value="" disabled>
                 </div>
-                
+
                 <div class="form-group">
                   <label for="timezone">Timezone / Operational Shift</label>
                   <select id="timezone" disabled>
@@ -163,7 +163,7 @@
                     <option value="UTC+07:00" selected>UTC+07:00 (Indochina Time - APAC Shift)</option>
                   </select>
                 </div>
-                
+
                 <div class="form-group">
                   <label for="language">Language</label>
                   <select id="language" disabled>
@@ -171,7 +171,7 @@
                     <option value="vi">Vietnamese - Secondary</option>
                   </select>
                 </div>
-                
+
                 <div class="form-group form-group-full">
                   <label for="dispatchId">
                     Emergency Operations Dispatch ID (Assigned Node)
@@ -182,7 +182,7 @@
               </div>
             </form>
           </div>
-          
+
           <!-- Security & Authentication Card -->
           <div class="profile-card">
             <div class="card-header" style="margin-bottom: 0.5rem;">
@@ -191,9 +191,9 @@
                 <p>Manage password credentials and active session access.</p>
               </div>
             </div>
-            
+
             <h3 class="section-header">PASSWORD CREDENTIALS</h3>
-            
+
             <div class="security-section">
               <div class="security-info">
                 <div class="security-icon">
@@ -206,7 +206,7 @@
                   <p>Password last changed <span id="pwdLastChanged">recently</span> (Meets enterprise complexity policy)</p>
                 </div>
               </div>
-              
+
               <button class="btn-outline" id="btnChangePassword" onclick="window.location.href='../auth/change_password.html'">
                 <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 16px; height: 16px;">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487zm0 0L19.5 7.125" />
@@ -214,18 +214,18 @@
                 Change Password
               </button>
             </div>
-            
+
           </div>
-          
+
         </div>
       </div>
     </main>
   </div>
-  
+
   <!-- Update Profile Modal -->
   <div id="updateProfileModal" style="display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.6); backdrop-filter: blur(4px); z-index: 1000; align-items: center; justify-content: center;">
     <div style="background: white; border-radius: 8px; width: 90%; max-width: 600px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04); position: relative;">
-      
+
       <!-- Modal Header -->
       <div style="padding: 1.5rem; border-bottom: 1px solid #e2e8f0; position: sticky; top: 0; background: white; z-index: 10; display: flex; justify-content: space-between; align-items: flex-start;">
         <div>
@@ -243,10 +243,10 @@
           </svg>
         </button>
       </div>
-      
+
       <!-- Modal Body -->
       <div style="padding: 1.5rem;">
-        
+
         <div style="margin-bottom: 1.5rem;">
           <label style="text-transform: uppercase; letter-spacing: 1px; font-size: 0.75rem; font-weight: 700; color: #64748b; margin-bottom: 0.75rem; display: block;">Profile Photo & Operational Beacon</label>
           <div style="display: flex; align-items: center; gap: 1rem; background-color: #f8fafc; padding: 1rem; border-radius: 0.5rem; border: 1px solid #e2e8f0;">
@@ -269,7 +269,7 @@
             </div>
           </div>
         </div>
-        
+
         <div class="form-grid" style="margin-bottom: 1.5rem;">
           <div class="form-group">
             <label for="modalFirstName">First Name</label>
@@ -279,7 +279,7 @@
             <label for="modalLastName">Last Name</label>
             <input type="text" id="modalLastName" value="" style="background: white;">
           </div>
-          
+
           <div class="form-group form-group-full">
             <label style="display: flex; justify-content: space-between;">
               Professional Display Name
@@ -288,7 +288,7 @@
             <input type="text" id="modalDisplayName" value="" disabled style="background: #f8fafc; border-color: #e2e8f0;">
             <div class="input-hint">Shown on public map pins, verification audit logs, and incident timestamps.</div>
           </div>
-          
+
           <div class="form-group form-group-full">
             <label style="display: flex; justify-content: space-between;">
               Contact Phone Number
@@ -309,17 +309,17 @@
             </div>
             <div class="input-hint">Used for two-factor security alerts and high-priority dispatch notifications.</div>
           </div>
-          
+
           <div class="form-group form-group-full">
             <label>Operational Base Address</label>
             <input type="text" id="modalOpAddress" value="742 Evergreen Operations Blvd, Suite 400" style="background: white;">
           </div>
-          
+
           <div class="form-group" style="grid-column: span 1;">
             <label>City</label>
             <input type="text" id="modalCity" value="Baltimore" style="background: white;">
           </div>
-          
+
           <div class="form-group" style="grid-column: span 1; display: flex; gap: 1rem;">
              <div style="flex: 1;">
                <label>State</label>
@@ -331,7 +331,7 @@
              </div>
           </div>
         </div>
-        
+
         <!-- Cryptographic Binding block -->
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 0.5rem; padding: 1rem;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
@@ -370,9 +370,9 @@
              Role, jurisdiction sector, credential rank, and credibility scores are cryptographically bound to your eKYC identity and cannot be edited here.
           </p>
         </div>
-        
+
       </div>
-      
+
       <!-- Modal Footer -->
       <div style="padding: 1rem 1.5rem; border-top: 1px solid #e2e8f0; background: #f8fafc; display: flex; justify-content: flex-end; gap: 0.75rem; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
          <button type="button" class="btn-outline" id="btnCancelModal" style="background: white;">Cancel</button>
@@ -383,14 +383,14 @@
            Save Changes
          </button>
       </div>
-      
+
     </div>
   </div>
-  
+
   <!-- View QR Code Modal -->
   <div id="qrCodeModal" style="display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.6); backdrop-filter: blur(4px); z-index: 1000; align-items: center; justify-content: center;">
     <div style="background: white; border-radius: 8px; width: 90%; max-width: 400px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); position: relative;">
-      
+
       <!-- Modal Header -->
       <div style="padding: 1.5rem; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: flex-start;">
         <div>
@@ -403,13 +403,13 @@
           </svg>
         </button>
       </div>
-      
+
       <!-- Modal Body -->
       <div style="padding: 2rem; text-align: center;">
         <div style="background: white; padding: 1rem; display: inline-block; border-radius: 0.5rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06); margin-bottom: 1.5rem;">
            <img id="qrCodeImage" src="" alt="QR Code" style="width: 200px; height: 200px; display: block;">
         </div>
-        
+
         <div>
           <p style="font-size: 0.75rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 1px; margin: 0 0 0.5rem 0;">Manual Connection Code</p>
           <div style="background: #f1f5f9; padding: 0.75rem; border-radius: 0.375rem; font-family: monospace; font-size: 1.25rem; color: #0f172a; letter-spacing: 2px; font-weight: 600;" id="manualConnectionCode">
@@ -417,10 +417,10 @@
           </div>
         </div>
       </div>
-      
+
     </div>
   </div>
-  
+
   <script type="module" src="../../js/app.js"></script>
   <script>
     document.addEventListener("DOMContentLoaded", async () => {
@@ -438,12 +438,12 @@
             'Authorization': `Bearer ${token}`
           }
         });
-        
+
         const data = await response.json();
 
         if (response.ok && data.success && data.data) {
           const profile = data.data;
-          
+
           // Left Card
           document.getElementById('profileName').textContent = profile.fullName;
           document.getElementById('profilePosition').textContent = profile.position || 'Staff';
@@ -451,7 +451,7 @@
           document.getElementById('profileEmail').textContent = profile.email;
           document.getElementById('profilePhone').textContent = profile.phoneNumber || 'N/A';
           document.getElementById('profileJurisdiction').textContent = profile.assignedArea || 'Global';
-          
+
           if(profile.avatarUrl) {
             document.getElementById('avatarImage').src = profile.avatarUrl;
             document.getElementById('editAvatarPreview').src = profile.avatarUrl;
@@ -460,43 +460,43 @@
              document.getElementById('avatarImage').src = defaultAvatar;
              document.getElementById('editAvatarPreview').src = defaultAvatar;
           }
-          
+
           if(profile.createdAt) {
             const date = new Date(profile.createdAt);
             document.getElementById('profileJoined').textContent = date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
           }
-          
+
           // QR Code Generation Logic
           if(profile.id && profile.createdAt) {
             // Generate simple hash from Id + CreatedAt
             const rawString = `${profile.id}-${profile.createdAt}`;
-            
+
             // Use subtle crypto to hash
             const msgBuffer = new TextEncoder().encode(rawString);
             crypto.subtle.digest('SHA-256', msgBuffer).then(hashBuffer => {
               const hashArray = Array.from(new Uint8Array(hashBuffer));
               const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-              
+
               // Format as XXXX-XXXX (uppercase)
               const connectionCode = (hashHex.substring(0, 4) + '-' + hashHex.substring(4, 8)).toUpperCase();
               document.getElementById('manualConnectionCode').textContent = connectionCode;
-              
+
               // Set QR image using public API
               document.getElementById('qrCodeImage').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(connectionCode)}`;
             });
           }
-          
+
           // Right Card
           const nameParts = profile.fullName.split(' ');
           const firstName = nameParts[0];
           const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : '';
-          
+
           document.getElementById('firstName').value = firstName;
           document.getElementById('lastName').value = lastName;
           document.getElementById('displayName').value = `${profile.fullName} (${profile.position || 'Staff'} #${profile.staffCode || 'N/A'})`;
           document.getElementById('opEmail').value = profile.email;
           document.getElementById('contactPhone').value = profile.phoneNumber || '';
-          
+
         } else {
           console.error("Profile fetch failed", data);
           document.getElementById('profileName').textContent = "Error loading profile";
@@ -515,7 +515,7 @@
       const avatarInput = document.getElementById('avatarInput');
       const btnUploadPhoto = document.getElementById('btnUploadPhoto');
       const editAvatarPreview = document.getElementById('editAvatarPreview');
-      
+
       const openModal = () => {
         // Populate modal with current data from the main page fields
         document.getElementById('modalFirstName').value = document.getElementById('firstName').value;
@@ -523,7 +523,7 @@
         document.getElementById('modalDisplayName').value = document.getElementById('displayName').value;
         document.getElementById('modalContactPhone').value = document.getElementById('contactPhone').value;
         document.getElementById('modalOpEmail').value = document.getElementById('opEmail').value;
-        
+
         // Setup Authority Node mock logic based on assigned area
         const jurisdiction = document.getElementById('profileJurisdiction').textContent;
         document.getElementById('modalAuthority').value = `AUTH-NODE-${jurisdiction.toUpperCase()}`;
@@ -539,11 +539,11 @@
       const qrCodeModal = document.getElementById('qrCodeModal');
       const btnViewQR = document.getElementById('btnViewQR');
       const btnCloseQRModal = document.getElementById('btnCloseQRModal');
-      
+
       btnViewQR.addEventListener('click', () => {
         qrCodeModal.style.display = 'flex';
       });
-      
+
       btnCloseQRModal.addEventListener('click', () => {
         qrCodeModal.style.display = 'none';
       });
@@ -556,7 +556,7 @@
       btnUploadPhoto.addEventListener('click', () => {
         avatarInput.click();
       });
-      
+
       avatarInput.addEventListener('change', (e) => {
         if (e.target.files && e.target.files[0]) {
           const reader = new FileReader();
@@ -577,10 +577,10 @@
         const firstName = document.getElementById('modalFirstName').value.trim();
         const lastName = document.getElementById('modalLastName').value.trim();
         const fullName = (firstName + ' ' + lastName).trim();
-        
+
         formData.append('fullName', fullName);
         formData.append('phoneNumber', document.getElementById('modalContactPhone').value);
-        
+
         if (avatarInput.files.length > 0) {
           formData.append('avatar', avatarInput.files[0]);
         }
@@ -596,7 +596,7 @@
           });
 
           const data = await response.json();
-          
+
           if (response.ok && data.success) {
             alert('Profile updated successfully!');
             // Reload page as requested
@@ -613,7 +613,7 @@
           btnModalSave.disabled = false;
         }
       });
-      
+
     });
   </script>
 </body>

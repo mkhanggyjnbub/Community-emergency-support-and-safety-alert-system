@@ -13,7 +13,8 @@ export async function mountSidebar(element, session = null) {
 
   const currentPath = window.location.pathname.toLowerCase();
   element.querySelectorAll("[data-nav-path]").forEach((link) => {
-    if (currentPath.endsWith(link.dataset.navPath.toLowerCase())) {
+    if (currentPath.endsWith(link.dataset.navPath.toLowerCase()) ||
+        (link.dataset.navSection && currentPath.includes(link.dataset.navSection.toLowerCase()))) {
       link.setAttribute("aria-current", "page");
     }
   });

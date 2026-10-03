@@ -8,7 +8,7 @@ public sealed record ProfileResponse
     public string? PhoneNumber { get; init; }
     public string? AvatarUrl { get; init; }
     public DateTime CreatedAt { get; init; }
-    
+
     // Staff specific
     public string? Position { get; init; }
     public string? StaffCode { get; init; }

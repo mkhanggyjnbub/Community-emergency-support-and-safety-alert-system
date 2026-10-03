@@ -444,6 +444,8 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.NotifyOnSos)
                 .HasDefaultValue(true)
                 .HasColumnName("notify_on_sos");
+            entity.Ignore(e => e.SmsEnabled);
+            entity.Ignore(e => e.CallEnabled);
             entity.Property(e => e.OwnerUserId).HasColumnName("owner_user_id");
             entity.Property(e => e.PhoneNumber)
                 .HasMaxLength(20)

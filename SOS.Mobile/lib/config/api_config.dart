@@ -1,11 +1,14 @@
+import 'dart:io';
+
 abstract final class ApiConfig {
-  static const baseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'http://localhost:5080/api',
-  );
-  static const signalRHubUrl = String.fromEnvironment(
-    'SIGNALR_HUB_URL',
-    defaultValue: 'http://localhost:5080/hubs/safety-alerts',
-  );
+  static const _baseUrlOverride = String.fromEnvironment('API_BASE_URL');
+  static const _hubUrlOverride = String.fromEnvironment('SIGNALR_HUB_URL');
+  static final _localHost = Platform.isAndroid ? '10.0.2.2' : 'localhost';
+  static final baseUrl = _baseUrlOverride.isNotEmpty
+      ? _baseUrlOverride
+      : 'http://$_localHost:5080/api';
+  static final signalRHubUrl = _hubUrlOverride.isNotEmpty
+      ? _hubUrlOverride
+      : 'http://$_localHost:5080/hubs/safety-alerts';
   static const timeout = Duration(seconds: 15);
 }

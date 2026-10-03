@@ -9,6 +9,7 @@ import 'app_user_cache_dao.dart';
 class ContactDao {
   const ContactDao(this.database);
 
+  static const _priorityMarker = 1 << 30;
   final LocalDatabase database;
 
   Future<List<ContactModel>> getByOwner(String ownerUserId) async {
@@ -20,22 +21,36 @@ class ContactDao {
       orderBy:
           '${ContactCacheTable.priorityOrder}, ${ContactCacheTable.contactName}',
     );
-    return rows
-        .map(
-          (row) => ContactModel(
-            contactId: row[ContactCacheTable.contactId]! as String,
-            contactName: row[ContactCacheTable.contactName]! as String,
-            phoneNumber: row[ContactCacheTable.phoneNumber] as String?,
-            email: row[ContactCacheTable.email] as String?,
-            notifyOnSos: row[ContactCacheTable.notifyOnSos] == 1,
-            priorityOrder: row[ContactCacheTable.priorityOrder]! as int,
-            updatedAt: DateTime.fromMillisecondsSinceEpoch(
-              row[ContactCacheTable.updatedAt]! as int,
-              isUtc: true,
-            ),
-          ),
-        )
-        .toList();
+    final contacts = rows.map((row) {
+      final stored = row[ContactCacheTable.priorityOrder]! as int;
+      final encoded = (stored & _priorityMarker) != 0;
+      final call = encoded ? (stored & 2) != 0 : stored > 0;
+      return ContactModel(
+        contactId: row[ContactCacheTable.contactId]! as String,
+        contactName: row[ContactCacheTable.contactName]! as String,
+        phoneNumber: row[ContactCacheTable.phoneNumber] as String?,
+        email: row[ContactCacheTable.email] as String?,
+        notifyOnSos: row[ContactCacheTable.notifyOnSos] == 1,
+        smsEnabled: encoded
+            ? (stored & 1) != 0
+            : row[ContactCacheTable.notifyOnSos] == 1,
+        callEnabled: call,
+        priorityOrder: call
+            ? (encoded ? (stored & ~_priorityMarker) >> 2 : stored)
+            : 0,
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(
+          row[ContactCacheTable.updatedAt]! as int,
+          isUtc: true,
+        ),
+      );
+    }).toList();
+    contacts.sort((a, b) {
+      final first = a.callEnabled ? a.priorityOrder : 1 << 29;
+      final second = b.callEnabled ? b.priorityOrder : 1 << 29;
+      final order = first.compareTo(second);
+      return order != 0 ? order : a.contactName.compareTo(b.contactName);
+    });
+    return contacts;
   }
 
   Future<bool> hasSnapshot(String ownerUserId) async {
@@ -72,7 +87,11 @@ class ContactDao {
           ContactCacheTable.phoneNumber: contact.phoneNumber,
           ContactCacheTable.email: contact.email,
           ContactCacheTable.notifyOnSos: contact.notifyOnSos ? 1 : 0,
-          ContactCacheTable.priorityOrder: contact.priorityOrder,
+          ContactCacheTable.priorityOrder:
+              _priorityMarker |
+              (contact.priorityOrder << 2) |
+              (contact.smsEnabled ? 1 : 0) |
+              (contact.callEnabled ? 2 : 0),
           ContactCacheTable.updatedAt: contact.updatedAt.millisecondsSinceEpoch,
           ContactCacheTable.cacheFetchedAt: now,
         });

@@ -10,10 +10,10 @@ void main() {
 
     expect(find.text('SOS'), findsOneWidget);
     expect(find.text('Chat'), findsNothing);
-    expect(find.text('Home'), findsOneWidget);
-    expect(find.text('Timer'), findsOneWidget);
-    expect(find.text('Map'), findsOneWidget);
-    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Trang chủ'), findsOneWidget);
+    expect(find.text('Hẹn giờ'), findsOneWidget);
+    expect(find.text('Bản đồ'), findsOneWidget);
+    expect(find.text('Cài đặt'), findsOneWidget);
     expect(find.text('Family'), findsNothing);
 
     final gesture = await tester.startGesture(

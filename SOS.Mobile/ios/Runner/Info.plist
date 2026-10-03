@@ -72,5 +72,7 @@
 	<string>Select photos to attach as evidence.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record audio to attach as protected evidence.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Chọn người thân để thêm vào danh sách liên hệ SOS.</string>
 </dict>
 </plist>
