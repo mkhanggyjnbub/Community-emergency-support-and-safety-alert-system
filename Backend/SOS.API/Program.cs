@@ -16,12 +16,13 @@ if (builder.Environment.IsDevelopment())
     builder.Services.AddCors(options => options.AddPolicy(
         developmentWebCorsPolicy,
         policy => policy
-            .SetIsOriginAllowed(origin =>
-                Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
-                uri.IsLoopback &&
-                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            .WithOrigins(
+                "http://localhost:3000",
+                "http://127.0.0.1:3000",
+                "http://192.168.1.109:3000")
             .AllowAnyHeader()
-            .AllowAnyMethod()));
+            .AllowAnyMethod()
+            .AllowCredentials()));
 }
 
 builder.Services.AddPresentation(builder.Configuration);
