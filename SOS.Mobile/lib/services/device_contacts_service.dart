@@ -10,15 +10,18 @@ class ContactsPermissionDenied implements Exception {}
 
 class DeviceContactsService {
   static String? normalizePhone(String value) {
-    var phone = value.trim().replaceAll(RegExp(r'[\s().-]'), '');
-    if (phone.startsWith('00')) {
-      phone = '+${phone.substring(2)}';
-    } else if (RegExp(r'^0[35789][0-9]{8}$').hasMatch(phone)) {
-      phone = '+84${phone.substring(1)}';
-    } else if (RegExp(r'^84[35789][0-9]{8}$').hasMatch(phone)) {
-      phone = '+$phone';
-    }
-    return RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(phone) ? phone : null;
+    final phone = value.trim();
+    return RegExp(r'^0(?:3[2-9]|5[25689]|7[06789]|8[1-9]|9[0-9])[0-9]{7}$')
+            .hasMatch(phone)
+        ? phone
+        : null;
+  }
+
+  static String? _devicePhone(String value) {
+    final phone = value.trim().replaceAll(RegExp(r'[\s().-]'), '');
+    return normalizePhone(phone.startsWith('+84')
+        ? '0${phone.substring(3)}'
+        : phone);
   }
 
   Future<List<DeviceContactChoice>> readContacts() async {
@@ -38,9 +41,8 @@ class DeviceContactsService {
       if (name.isEmpty) continue;
       final seen = <String>{};
       for (final phone in contact.phones) {
-        final usable =
-            normalizePhone(phone.normalizedNumber ?? phone.number) ??
-            normalizePhone(phone.number);
+        final usable = _devicePhone(phone.number) ??
+            _devicePhone(phone.normalizedNumber ?? '');
         if (usable != null && seen.add(usable)) {
           choices.add(DeviceContactChoice(name, usable));
         }

@@ -21,7 +21,7 @@ export function mountContactSettingsPage(root) {
 
   function normalize() {
     let priority = 0;
-    for (const item of draft) item.priorityOrder = item.callEnabled ? ++priority : 0;
+    for (const item of draft) item.priorityOrder = ++priority;
   }
 
   function element(tag, className, value) {
@@ -105,8 +105,8 @@ export function mountContactSettingsPage(root) {
       card.append(heading);
       card.append(element("p", "contacts__status",
         `SMS: ${contact.smsEnabled ? "Bật" : "Tắt"} · Gọi: ${contact.callEnabled ? "Bật" : "Tắt"}`));
-      if (contact.callEnabled) card.append(element("p", "contacts__status",
-        `Thứ tự gọi: ${contact.priorityOrder}`));
+      card.append(element("p", "contacts__status",
+        `Thứ tự ưu tiên: ${contact.priorityOrder}`));
       const controls = element("div", "contacts__controls");
       for (const [label, key] of [["SMS", "smsEnabled"], ["Gọi", "callEnabled"]]) {
         const wrapper = element("label", "contacts__toggle");
@@ -118,16 +118,13 @@ export function mountContactSettingsPage(root) {
         wrapper.append(input, document.createTextNode(label));
         controls.append(wrapper);
       }
-      const callItems = draft.filter((item) => item.callEnabled);
-      const position = callItems.indexOf(contact);
+      const position = draft.indexOf(contact);
       for (const [label, step] of [["Lên trên", -1], ["Xuống dưới", 1]]) {
         controls.append(button(label, () => {
-          const neighbor = callItems[position + step];
-          const from = draft.indexOf(contact), to = draft.indexOf(neighbor);
-          [draft[from], draft[to]] = [draft[to], draft[from]];
+          [draft[position], draft[position + step]] =
+            [draft[position + step], draft[position]];
           render();
-        }, !contact.callEnabled || position + step < 0 ||
-          position + step >= callItems.length));
+        }, position + step < 0 || position + step >= draft.length));
       }
       card.append(controls);
       list.append(card);

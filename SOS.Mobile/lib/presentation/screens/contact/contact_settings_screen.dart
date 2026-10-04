@@ -72,7 +72,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   void _normalize() {
     var priority = 0;
     for (final item in _contacts) {
-      item.priority = item.call ? ++priority : 0;
+      item.priority = ++priority;
     }
   }
 
@@ -108,7 +108,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     }
     final normalized = DeviceContactsService.normalizePhone(phone);
     if (normalized == null) {
-      _notice('Số phải theo E.164 hoặc là số di động Việt Nam hợp lệ.');
+      _notice('Số di động Việt Nam phải có 10 chữ số và đầu số hợp lệ.');
       return;
     }
     if (_contacts.any(
@@ -123,6 +123,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       _contacts.add(
         _DraftContact(null, name.trim(), normalized, true, false, 0),
       );
+      _normalize();
       _name.clear();
       _phone.clear();
     });
@@ -253,15 +254,12 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   }
 
   void _move(_DraftContact contact, int direction) {
-    final calls = _contacts.where((item) => item.call).toList();
-    final target = calls.indexOf(contact) + direction;
-    if (target < 0 || target >= calls.length) return;
+    final index = _contacts.indexOf(contact);
+    final target = index + direction;
+    if (target < 0 || target >= _contacts.length) return;
     setState(() {
-      final other = calls[target];
-      final first = _contacts.indexOf(contact),
-          second = _contacts.indexOf(other);
-      _contacts[first] = other;
-      _contacts[second] = contact;
+      _contacts[index] = _contacts[target];
+      _contacts[target] = contact;
       _normalize();
     });
   }
@@ -420,8 +418,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                   Text(
                                     'SMS: ${contact.sms ? 'Bật' : 'Tắt'}   Gọi: ${contact.call ? 'Bật' : 'Tắt'}',
                                   ),
-                                  if (contact.call)
-                                    Text('Thứ tự gọi: ${contact.priority}'),
+                                  Text('Thứ tự ưu tiên: ${contact.priority}'),
                                   Wrap(
                                     spacing: 8,
                                     children: [
@@ -441,19 +438,18 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                             ? null
                                             : (value) => setState(() {
                                                 contact.call = value;
-                                                _normalize();
                                               }),
                                       ),
                                       TextButton(
-                                        onPressed: contact.call
-                                            ? () => _move(contact, -1)
-                                            : null,
+                                        onPressed: _contacts.first == contact
+                                            ? null
+                                            : () => _move(contact, -1),
                                         child: const Text('Lên trên'),
                                       ),
                                       TextButton(
-                                        onPressed: contact.call
-                                            ? () => _move(contact, 1)
-                                            : null,
+                                        onPressed: _contacts.last == contact
+                                            ? null
+                                            : () => _move(contact, 1),
                                         child: const Text('Xuống dưới'),
                                       ),
                                     ],

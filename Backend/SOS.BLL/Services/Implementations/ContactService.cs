@@ -72,10 +72,10 @@ public sealed class ContactService : IContactService
         {
             ContactId = item.ContactId,
             ContactName = item.ContactName,
-            PhoneNumber = item.PhoneNumber,
+            PhoneNumber = ContactSettingValidator.ToLocalPhone(item.PhoneNumber),
             SmsEnabled = item.SmsEnabled,
             CallEnabled = item.CallEnabled,
-            PriorityOrder = item.CallEnabled ? item.PriorityOrder : 0
+            PriorityOrder = item.PriorityOrder
         }).ToList();
         mutation(contacts);
         var priority = 0;
@@ -86,7 +86,7 @@ public sealed class ContactService : IContactService
             PhoneNumber = item.PhoneNumber,
             SmsEnabled = item.SmsEnabled,
             CallEnabled = item.CallEnabled,
-            PriorityOrder = item.CallEnabled ? ++priority : 0
+            PriorityOrder = ++priority
         }).ToList();
         return await SaveSettingsAsync(userId, new SaveContactSettingsRequest
         {
@@ -139,12 +139,12 @@ public sealed class ContactService : IContactService
         {
             ContactId = contact.ContactId,
             ContactName = contact.ContactName,
-            PhoneNumber = contact.PhoneNumber,
+            PhoneNumber = ContactSettingValidator.ToLocalPhone(contact.PhoneNumber),
             Email = contact.Email,
             NotifyOnSos = contact.NotifyOnSos,
             SmsEnabled = contact.SmsEnabled,
             CallEnabled = contact.CallEnabled,
-            PriorityOrder = contact.CallEnabled ? contact.PriorityOrder : 0,
+            PriorityOrder = contact.PriorityOrder,
             UpdatedAt = contact.UpdatedAt
         };
 }
