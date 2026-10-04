@@ -129,10 +129,12 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
                           onShortcutDrag: _updateShortcutSelection,
                           onShortcutGestureEnded: _finishShortcutGesture,
                         ),
-                        const SizedBox(height: 8),
-                        _StatusPanel(provider: provider),
-                        const SizedBox(height: 12),
-                        _ActionButtons(provider: provider),
+                        if (!provider.isSosActive) ...[
+                          const SizedBox(height: 8),
+                          _StatusPanel(provider: provider),
+                          const SizedBox(height: 12),
+                          _ActionButtons(provider: provider),
+                        ],
                       ],
                     ),
                   ),
@@ -341,6 +343,9 @@ class _EmergencyDial extends StatelessWidget {
                 child: Text(
                   shortcutsVisible
                       ? 'Giữ tay, vuốt về shortcut rồi thả để kích hoạt'
+                      : provider.isSosActive
+                      ? provider.emergencyContactMessage ??
+                            'Chạm nút DỪNG để kết thúc SOS'
                       : provider.canCancel
                       ? 'Chạm lại nút SOS để hủy trước khi hết thời gian đếm ngược'
                       : 'Chạm để gửi SOS • Giữ 0,5 giây để chọn shortcut',
@@ -611,12 +616,15 @@ class _MainSosButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final canCancel = provider.canCancel;
-    final blocksNewTrigger =
-        provider.triggerState == SosTriggerState.saving || provider.isSosActive;
+    final isActive = provider.isSosActive;
+    final isStopping = provider.isStoppingSos;
+    final isSaving = provider.triggerState == SosTriggerState.saving;
+    final blocksShortcut = canCancel || isSaving || isActive;
     final label = switch (provider.triggerState) {
       SosTriggerState.countingDown => '${provider.countdown}',
       SosTriggerState.saving => '...',
-      _ when provider.isSosActive => 'ON',
+      _ when isStopping => '...',
+      _ when isActive => 'DỪNG',
       _ => 'SOS',
     };
 
@@ -627,23 +635,31 @@ class _MainSosButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: canCancel
             ? provider.cancelCountdown
-            : blocksNewTrigger
+            : isActive
+            ? isStopping
+                  ? null
+                  : provider.stopActiveSos
+            : isSaving
             ? null
             : provider.startTrigger,
-        onLongPressStart: canCancel || blocksNewTrigger
-            ? null
-            : (_) => onShortcutMenuOpened(),
-        onLongPressMoveUpdate: canCancel || blocksNewTrigger
+        onLongPressStart: blocksShortcut ? null : (_) => onShortcutMenuOpened(),
+        onLongPressMoveUpdate: blocksShortcut
             ? null
             : (details) => onShortcutDrag(details.offsetFromOrigin),
         child: Semantics(
           button: true,
           label: canCancel
               ? 'Hủy SOS đang đếm ngược'
-              : blocksNewTrigger
-              ? 'SOS $label'
+              : isStopping
+              ? 'Đang dừng SOS'
+              : isActive
+              ? 'Dừng SOS'
+              : isSaving
+              ? 'Đang lưu SOS'
               : 'Kích hoạt SOS',
-          hint: canCancel
+          hint: isActive
+              ? 'Chạm để dừng SOS ngay'
+              : canCancel
               ? 'Chạm lại để hủy SOS'
               : 'Chạm để gửi ngay hoặc giữ 0,5 giây để chọn shortcut',
           child: AnimatedScale(
@@ -654,23 +670,36 @@ class _MainSosButton extends StatelessWidget {
               height: 164,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFFBFEDE0).withValues(alpha: .55),
+                color:
+                    (isActive
+                            ? const Color(0xFFFECACA)
+                            : const Color(0xFFBFEDE0))
+                        .withValues(alpha: .55),
                 shape: BoxShape.circle,
               ),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: const LinearGradient(
+                  gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xFF22C997), Color(0xFF08A979)],
+                    colors: isActive
+                        ? const [Color(0xFFF43F5E), Color(0xFFDC2626)]
+                        : const [Color(0xFF22C997), Color(0xFF08A979)],
                   ),
-                  border: Border.all(color: const Color(0xFF6EE7C1), width: 3),
-                  boxShadow: const [
+                  border: Border.all(
+                    color: isActive
+                        ? const Color(0xFFFCA5A5)
+                        : const Color(0xFF6EE7C1),
+                    width: 3,
+                  ),
+                  boxShadow: [
                     BoxShadow(
-                      color: Color(0x4D059669),
+                      color: isActive
+                          ? const Color(0x4DDC2626)
+                          : const Color(0x4D059669),
                       blurRadius: 22,
-                      offset: Offset(0, 12),
+                      offset: const Offset(0, 12),
                     ),
                   ],
                 ),
@@ -685,7 +714,7 @@ class _MainSosButton extends StatelessWidget {
                         key: ValueKey(label),
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 38,
+                          fontSize: 34,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.5,
                         ),
@@ -709,20 +738,12 @@ class _StatusPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, color, message) = provider.isSosActive
-        ? provider.isRecordingEvidence
-              ? (
-                  Icons.mic_rounded,
-                  const Color(0xFFDC2626),
-                  provider.isStoppingSos
-                      ? 'Đang dừng SOS và lưu bản ghi âm vào Evidence...'
-                      : 'SOS đang hoạt động · Đang ghi âm',
-                )
-              : (
-                  Icons.emergency_share_outlined,
-                  const Color(0xFFDC2626),
-                  provider.recordingErrorMessage ?? 'SOS đang hoạt động',
-                )
+    final (icon, color, message) = provider.recordingErrorMessage != null
+        ? (
+            Icons.warning_amber_rounded,
+            const Color(0xFFF59E0B),
+            provider.recordingErrorMessage!,
+          )
         : switch (provider.triggerState) {
             SosTriggerState.idle => (
               Icons.shield_outlined,
@@ -825,32 +846,6 @@ class _ActionButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     if (provider.canCancel) {
       return const SizedBox.shrink();
-    }
-
-    if (provider.isSosActive) {
-      return SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
-          onPressed: provider.isStoppingSos ? null : provider.stopActiveSos,
-          icon: provider.isStoppingSos
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-              : const Icon(Icons.stop_circle_outlined),
-          label: Text(
-            provider.isStoppingSos ? 'Đang dừng và lưu...' : 'Dừng SOS',
-          ),
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFFDC2626),
-            foregroundColor: Colors.white,
-            minimumSize: const Size.fromHeight(50),
-          ),
-        ),
-      );
     }
 
     if (provider.syncState == SosSyncState.retryPending) {

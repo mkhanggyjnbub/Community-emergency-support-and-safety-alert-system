@@ -14,11 +14,18 @@ import '../remote/contact_api.dart';
 import 'contact_repository.dart';
 
 class CachedContactRepository
-    implements ContactManagementRepository, ContactSettingsRepository {
+    implements
+        ContactManagementRepository,
+        ContactSettingsRepository,
+        EmergencyContactRepository {
   const CachedContactRepository(this._dao, this._api);
 
   final ContactDao _dao;
   final ContactApi _api;
+
+  @override
+  Future<List<ContactModel>> getCachedEmergencyContacts(String ownerUserId) =>
+      _dao.getByOwner(ownerUserId);
 
   @override
   Future<ContactModel> createContact(

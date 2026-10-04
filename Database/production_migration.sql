@@ -167,6 +167,8 @@ CREATE TABLE contact (
     phone_number varchar(20),
     email varchar(254),
     notify_on_sos boolean NOT NULL DEFAULT true,
+    sms_enabled boolean NOT NULL DEFAULT false,
+    call_enabled boolean NOT NULL DEFAULT false,
     share_location boolean NOT NULL DEFAULT true,
     priority_order integer NOT NULL DEFAULT 0 CHECK (priority_order >= 0),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),

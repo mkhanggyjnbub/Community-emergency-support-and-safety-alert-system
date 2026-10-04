@@ -3,6 +3,7 @@ import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
+import 'package:community_emergency_sos/services/emergency_contact_dispatcher.dart';
 import 'package:community_emergency_sos/services/sos_evidence_recorder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -127,6 +128,31 @@ void main() {
     expect(provider.isSosActive, isTrue);
     expect(provider.lastSosId, repository.requests.single.id);
     expect(repository.synchronizeCalls, 1);
+    provider.dispose();
+  });
+
+  testWidgets('dispatches emergency contacts after SOS is saved locally', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository();
+    final dispatcher = _FakeEmergencyContactDispatcher();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      null,
+      dispatcher,
+    );
+
+    final trigger = provider.startTrigger();
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+    await tester.pump();
+
+    expect(dispatcher.ownerUserId, 'user-1');
+    expect(dispatcher.message, 'I am in danger');
+    expect(dispatcher.latitude, 10.7769);
+    expect(dispatcher.longitude, 106.7009);
     provider.dispose();
   });
 }
@@ -259,4 +285,32 @@ class _FakeLocationService extends LocationService {
     speed: 0,
     speedAccuracy: 0,
   );
+}
+
+class _FakeEmergencyContactDispatcher implements EmergencyContactDispatcher {
+  String? ownerUserId;
+  String? message;
+  double? latitude;
+  double? longitude;
+
+  @override
+  Future<EmergencyContactDispatchResult> dispatch({
+    required String ownerUserId,
+    required String message,
+    required double latitude,
+    required double longitude,
+  }) async {
+    this.ownerUserId = ownerUserId;
+    this.message = message;
+    this.latitude = latitude;
+    this.longitude = longitude;
+    return const EmergencyContactDispatchResult(
+      smsSent: 1,
+      smsFailed: 0,
+      callStarted: true,
+      smsPermissionDenied: false,
+      callPermissionDenied: false,
+      supported: true,
+    );
+  }
 }

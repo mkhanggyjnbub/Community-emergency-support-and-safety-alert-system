@@ -9,6 +9,10 @@ abstract class ContactRepository {
   });
 }
 
+abstract interface class EmergencyContactRepository {
+  Future<List<ContactModel>> getCachedEmergencyContacts(String ownerUserId);
+}
+
 abstract class ContactManagementRepository extends ContactRepository {
   Future<ContactModel> createContact(
     UserModel user,
