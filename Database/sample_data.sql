@@ -96,10 +96,10 @@ BEGIN
 
     INSERT INTO contact (
         contact_id, owner_user_id, linked_user_id, contact_name, phone_number,
-        email, notify_on_sos, share_location, priority_order
+        email, notify_on_sos, sms_enabled, call_enabled, share_location, priority_order
     ) VALUES (
         demo_contact, demo_customer, demo_supporter, 'Demo Emergency Contact', '+84900000001',
-        'demo.contact@example.test', true, true, 1
+        'demo.contact@example.test', true, true, true, true, 1
     ) ON CONFLICT (contact_id) DO NOTHING;
 
     INSERT INTO sos_shortcut (

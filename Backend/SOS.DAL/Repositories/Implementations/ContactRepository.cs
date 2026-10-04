@@ -10,11 +10,6 @@ namespace SOS.DAL.Repositories.Implementations;
 
 public sealed class ContactRepository : IContactRepository
 {
-    // The current database has no channel columns. The marker distinguishes packed
-    // channel settings from legacy priority values without rewriting existing rows.
-    private const int EncodedPriorityMarker = 1 << 30;
-    private const int SmsFlag = 1;
-    private const int CallFlag = 2;
     private readonly SosDbContext _dbContext;
 
     public ContactRepository(SosDbContext dbContext)
@@ -30,7 +25,6 @@ public sealed class ContactRepository : IContactRepository
             .AsNoTracking()
             .Where(contact => contact.OwnerUserId == ownerUserId)
             .ToListAsync(cancellationToken);
-        foreach (var contact in contacts) DecodeChannels(contact);
         return contacts.OrderBy(contact => contact.CallEnabled ? contact.PriorityOrder : int.MaxValue)
             .ThenBy(contact => contact.ContactName)
             .ThenBy(contact => contact.ContactId)
@@ -84,7 +78,10 @@ public sealed class ContactRepository : IContactRepository
                 };
             contact.ContactName = item.ContactName;
             contact.PhoneNumber = item.PhoneNumber;
-            contact.PriorityOrder = EncodeChannels(item);
+            contact.NotifyOnSos = item.SmsEnabled || item.CallEnabled;
+            contact.SmsEnabled = item.SmsEnabled;
+            contact.CallEnabled = item.CallEnabled;
+            contact.PriorityOrder = item.CallEnabled ? item.PriorityOrder : 0;
             contact.UpdatedAt = now;
             if (!item.ContactId.HasValue) _dbContext.Contacts.Add(contact);
         }
@@ -100,30 +97,4 @@ public sealed class ContactRepository : IContactRepository
         }
     }
 
-    private static int EncodeChannels(ContactSettingItem item)
-    {
-        if (item.PriorityOrder > (int.MaxValue - EncodedPriorityMarker - 3) / 4)
-            throw new ArgumentException("Call priority is too large.");
-        return EncodedPriorityMarker | (item.PriorityOrder << 2)
-            | (item.SmsEnabled ? SmsFlag : 0)
-            | (item.CallEnabled ? CallFlag : 0);
-    }
-
-    private static void DecodeChannels(Contact contact)
-    {
-        var storedPriority = contact.PriorityOrder;
-        if ((storedPriority & EncodedPriorityMarker) != 0)
-        {
-            contact.SmsEnabled = (storedPriority & SmsFlag) != 0;
-            contact.CallEnabled = (storedPriority & CallFlag) != 0;
-            contact.PriorityOrder = contact.CallEnabled
-                ? (storedPriority & ~EncodedPriorityMarker) >> 2 : 0;
-            return;
-        }
-
-        // Legacy rows only recorded general SOS notification and a call order.
-        contact.SmsEnabled = contact.NotifyOnSos;
-        contact.CallEnabled = storedPriority > 0;
-        contact.PriorityOrder = contact.CallEnabled ? storedPriority : 0;
-    }
 }

@@ -290,7 +290,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final sms = _contacts.where((item) => item.sms).length;
     final calls = _contacts.where((item) => item.call).length;
     return Scaffold(
-      appBar: AppBar(title: const Text('Cài đặt tính năng SMS')),
+      appBar: AppBar(title: const Text('Setting Contact')),
       body: provider.state == ContactLoadState.error
           ? Center(
               child: Column(

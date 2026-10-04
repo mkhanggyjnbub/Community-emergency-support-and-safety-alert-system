@@ -35,6 +35,8 @@ import '../providers/session_provider.dart';
 import '../providers/sos_provider.dart';
 import '../presentation/screens/auth/auth_gate.dart';
 import '../services/location_service.dart';
+import '../services/emergency_communication_service.dart';
+import '../services/emergency_contact_dispatcher.dart';
 import '../services/secure_storage_service.dart';
 import '../services/sos_evidence_recorder.dart';
 import '../services/storage_service.dart';
@@ -69,6 +71,8 @@ class _SosAppState extends State<SosApp> {
   late final RemoteMapRepository _mapRepository;
   late final RemoteProfileRepository _profileRepository;
   late final CachedContactRepository _contactRepository;
+  late final EmergencyCommunicationGateway _emergencyCommunication;
+  late final EmergencyContactDispatcher _emergencyContactDispatcher;
 
   @override
   void initState() {
@@ -113,6 +117,11 @@ class _SosAppState extends State<SosApp> {
       ContactDao(LocalDatabase.shared),
       ContactApi(_apiClient),
     );
+    _emergencyCommunication = const AndroidEmergencyCommunicationService();
+    _emergencyContactDispatcher = DeviceEmergencyContactDispatcher(
+      _contactRepository,
+      _emergencyCommunication,
+    );
   }
 
   @override
@@ -135,6 +144,7 @@ class _SosAppState extends State<SosApp> {
           create: (context) => ContactProvider(
             _contactRepository,
             context.read<SessionProvider>(),
+            _emergencyCommunication,
           ),
         ),
         ChangeNotifierProvider(
@@ -148,6 +158,7 @@ class _SosAppState extends State<SosApp> {
             _locationService,
             widget.enableConnectivitySync ? _connectivity : null,
             LocalSosEvidenceRecorder(_evidenceRepository),
+            _emergencyContactDispatcher,
           ),
         ),
         ChangeNotifierProxyProvider<SessionProvider, ProfileProvider>(
