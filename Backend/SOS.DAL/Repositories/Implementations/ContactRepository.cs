@@ -31,7 +31,7 @@ public sealed class ContactRepository : IContactRepository
             .Where(contact => contact.OwnerUserId == ownerUserId)
             .ToListAsync(cancellationToken);
         foreach (var contact in contacts) DecodeChannels(contact);
-        return contacts.OrderBy(contact => contact.CallEnabled ? contact.PriorityOrder : int.MaxValue)
+        return contacts.OrderBy(contact => contact.PriorityOrder > 0 ? contact.PriorityOrder : int.MaxValue)
             .ThenBy(contact => contact.ContactName)
             .ThenBy(contact => contact.ContactId)
             .ToList();
@@ -103,7 +103,7 @@ public sealed class ContactRepository : IContactRepository
     private static int EncodeChannels(ContactSettingItem item)
     {
         if (item.PriorityOrder > (int.MaxValue - EncodedPriorityMarker - 3) / 4)
-            throw new ArgumentException("Call priority is too large.");
+            throw new ArgumentException("Contact priority is too large.");
         return EncodedPriorityMarker | (item.PriorityOrder << 2)
             | (item.SmsEnabled ? SmsFlag : 0)
             | (item.CallEnabled ? CallFlag : 0);
@@ -116,8 +116,7 @@ public sealed class ContactRepository : IContactRepository
         {
             contact.SmsEnabled = (storedPriority & SmsFlag) != 0;
             contact.CallEnabled = (storedPriority & CallFlag) != 0;
-            contact.PriorityOrder = contact.CallEnabled
-                ? (storedPriority & ~EncodedPriorityMarker) >> 2 : 0;
+            contact.PriorityOrder = (storedPriority & ~EncodedPriorityMarker) >> 2;
             return;
         }
 

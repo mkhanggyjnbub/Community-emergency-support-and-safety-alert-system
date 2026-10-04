@@ -35,9 +35,7 @@ class ContactDao {
             ? (stored & 1) != 0
             : row[ContactCacheTable.notifyOnSos] == 1,
         callEnabled: call,
-        priorityOrder: call
-            ? (encoded ? (stored & ~_priorityMarker) >> 2 : stored)
-            : 0,
+        priorityOrder: encoded ? (stored & ~_priorityMarker) >> 2 : stored,
         updatedAt: DateTime.fromMillisecondsSinceEpoch(
           row[ContactCacheTable.updatedAt]! as int,
           isUtc: true,
@@ -45,8 +43,8 @@ class ContactDao {
       );
     }).toList();
     contacts.sort((a, b) {
-      final first = a.callEnabled ? a.priorityOrder : 1 << 29;
-      final second = b.callEnabled ? b.priorityOrder : 1 << 29;
+      final first = a.priorityOrder > 0 ? a.priorityOrder : 1 << 29;
+      final second = b.priorityOrder > 0 ? b.priorityOrder : 1 << 29;
       final order = first.compareTo(second);
       return order != 0 ? order : a.contactName.compareTo(b.contactName);
     });
