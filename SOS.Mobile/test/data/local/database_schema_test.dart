@@ -41,6 +41,54 @@ void main() {
     expect(tables, hasLength(1));
   });
 
+  test('version 10 migration separates packed contact channels', () async {
+    const userId = '018f47a0-7b7c-7000-8000-000000000001';
+    const contactId = '018f47a0-7b7c-7000-8000-000000000002';
+    const packedSmsCallPriorityTwo = (1 << 30) | (2 << 2) | 1 | 2;
+    await database.insert(AppUserCacheTable.name, {
+      AppUserCacheTable.userId: userId,
+      AppUserCacheTable.fullName: 'Test User',
+      AppUserCacheTable.email: 'test@example.com',
+      AppUserCacheTable.userType: 'Customer',
+      AppUserCacheTable.sosSettingsUpdatedAt: 1,
+      AppUserCacheTable.updatedAt: 1,
+    });
+    await database.execute('DROP TABLE ${ContactCacheTable.name}');
+    await database.execute('''
+      CREATE TABLE ${ContactCacheTable.name} (
+        contact_id TEXT NOT NULL PRIMARY KEY,
+        owner_user_id TEXT NOT NULL,
+        linked_user_id TEXT,
+        contact_name TEXT NOT NULL,
+        phone_number TEXT,
+        email TEXT,
+        notify_on_sos INTEGER NOT NULL DEFAULT 1,
+        share_location INTEGER NOT NULL DEFAULT 1,
+        priority_order INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL,
+        cache_fetched_at INTEGER NOT NULL
+      )
+    ''');
+    await database.insert(ContactCacheTable.name, {
+      ContactCacheTable.contactId: contactId,
+      ContactCacheTable.ownerUserId: userId,
+      ContactCacheTable.contactName: 'Emergency Contact',
+      ContactCacheTable.phoneNumber: '+84900000001',
+      ContactCacheTable.notifyOnSos: 1,
+      ContactCacheTable.shareLocation: 1,
+      ContactCacheTable.priorityOrder: packedSmsCallPriorityTwo,
+      ContactCacheTable.updatedAt: 1,
+      ContactCacheTable.cacheFetchedAt: 1,
+    });
+
+    await LocalDatabaseSchema.migrate(database, 9, 10);
+
+    final row = (await database.query(ContactCacheTable.name)).single;
+    expect(row[ContactCacheTable.smsEnabled], 1);
+    expect(row[ContactCacheTable.callEnabled], 1);
+    expect(row[ContactCacheTable.priorityOrder], 2);
+  });
+
   test(
     'stores SOS setting columns in app_user_cache with document defaults',
     () async {

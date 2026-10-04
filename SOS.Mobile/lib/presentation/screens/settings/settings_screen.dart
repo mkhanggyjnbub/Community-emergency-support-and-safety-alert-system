@@ -269,7 +269,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 10),
                 _SettingItem(
                   icon: Icons.sms_outlined,
-                  title: 'Cài đặt tính năng SMS',
+                  title: 'Setting Contact',
                   subtitle: contactSubtitle,
                   onTap: _openContactSettings,
                 ),

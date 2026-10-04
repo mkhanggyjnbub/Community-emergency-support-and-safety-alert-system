@@ -8,6 +8,7 @@ import '../constants/storage_constants.dart';
 import '../data/repositories/sos_repository.dart';
 import '../models/sos_model.dart';
 import '../services/location_service.dart';
+import '../services/emergency_contact_dispatcher.dart';
 import '../services/sos_evidence_recorder.dart';
 import '../utils/uuid_v7.dart';
 
@@ -28,7 +29,9 @@ class SosProvider extends ChangeNotifier {
     this._locationService, [
     Connectivity? connectivity,
     SosEvidenceRecorder? evidenceRecorder,
-  ]) : _evidenceRecorder = evidenceRecorder {
+    EmergencyContactDispatcher? emergencyContactDispatcher,
+  ]) : _evidenceRecorder = evidenceRecorder,
+       _emergencyContactDispatcher = emergencyContactDispatcher {
     _connectivitySubscription = connectivity?.onConnectivityChanged.listen(
       _handleConnectivityChanged,
     );
@@ -39,6 +42,7 @@ class SosProvider extends ChangeNotifier {
   final SosRepository _repository;
   final LocationService _locationService;
   final SosEvidenceRecorder? _evidenceRecorder;
+  final EmergencyContactDispatcher? _emergencyContactDispatcher;
 
   SosTriggerState triggerState = SosTriggerState.idle;
   SosSyncState syncState = SosSyncState.idle;
@@ -47,6 +51,7 @@ class SosProvider extends ChangeNotifier {
   String? errorMessage;
   String? syncErrorMessage;
   String? recordingErrorMessage;
+  String? emergencyContactMessage;
   bool isSosActive = false;
   bool isRecordingEvidence = false;
   bool isStoppingSos = false;
@@ -109,6 +114,7 @@ class SosProvider extends ChangeNotifier {
     errorMessage = null;
     syncErrorMessage = null;
     recordingErrorMessage = null;
+    emergencyContactMessage = null;
     isSosActive = false;
     isRecordingEvidence = false;
     isStoppingSos = false;
@@ -132,6 +138,7 @@ class SosProvider extends ChangeNotifier {
     errorMessage = null;
     syncErrorMessage = null;
     recordingErrorMessage = null;
+    emergencyContactMessage = null;
     syncState = SosSyncState.idle;
     triggerState = SosTriggerState.countingDown;
     countdown = defaultCountdownSeconds;
@@ -233,6 +240,15 @@ class SosProvider extends ChangeNotifier {
       syncState = SosSyncState.pending;
       _notify();
       unawaited(_syncSavedRequest(sos.id));
+      unawaited(
+        _dispatchEmergencyContacts(
+          ownerUserId: profile.id,
+          message: sos.messageSnapshot,
+          latitude: sos.latitude,
+          longitude: sos.longitude,
+          sosId: sos.id,
+        ),
+      );
     } catch (error) {
       if (attempt != _attemptSerial || _disposed) return;
       if (isRecordingEvidence) {
@@ -247,6 +263,32 @@ class SosProvider extends ChangeNotifier {
       errorMessage = error.toString().replaceFirst('Bad state: ', '');
       _notify();
     }
+  }
+
+  Future<void> _dispatchEmergencyContacts({
+    required String ownerUserId,
+    required String message,
+    required double latitude,
+    required double longitude,
+    required String sosId,
+  }) async {
+    final dispatcher = _emergencyContactDispatcher;
+    if (dispatcher == null) return;
+    try {
+      final result = await dispatcher.dispatch(
+        ownerUserId: ownerUserId,
+        message: message,
+        latitude: latitude,
+        longitude: longitude,
+      );
+      if (_disposed || lastSosId != sosId) return;
+      emergencyContactMessage = result.userMessage;
+    } catch (_) {
+      if (_disposed || lastSosId != sosId) return;
+      emergencyContactMessage =
+          'Không thể tự động gửi SMS hoặc bắt đầu cuộc gọi.';
+    }
+    _notify();
   }
 
   Future<void> stopActiveSos() async {

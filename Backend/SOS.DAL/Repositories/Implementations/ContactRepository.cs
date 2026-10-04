@@ -10,11 +10,6 @@ namespace SOS.DAL.Repositories.Implementations;
 
 public sealed class ContactRepository : IContactRepository
 {
-    // The current database has no channel columns. The marker distinguishes packed
-    // channel settings from legacy priority values without rewriting existing rows.
-    private const int EncodedPriorityMarker = 1 << 30;
-    private const int SmsFlag = 1;
-    private const int CallFlag = 2;
     private readonly SosDbContext _dbContext;
 
     public ContactRepository(SosDbContext dbContext)
@@ -30,8 +25,12 @@ public sealed class ContactRepository : IContactRepository
             .AsNoTracking()
             .Where(contact => contact.OwnerUserId == ownerUserId)
             .ToListAsync(cancellationToken);
+<<<<<<< HEAD
         foreach (var contact in contacts) DecodeChannels(contact);
         return contacts.OrderBy(contact => contact.PriorityOrder > 0 ? contact.PriorityOrder : int.MaxValue)
+=======
+        return contacts.OrderBy(contact => contact.CallEnabled ? contact.PriorityOrder : int.MaxValue)
+>>>>>>> 35a296b833037c44b58dfc176ac520845ac13b7c
             .ThenBy(contact => contact.ContactName)
             .ThenBy(contact => contact.ContactId)
             .ToList();
@@ -84,7 +83,10 @@ public sealed class ContactRepository : IContactRepository
                 };
             contact.ContactName = item.ContactName;
             contact.PhoneNumber = item.PhoneNumber;
-            contact.PriorityOrder = EncodeChannels(item);
+            contact.NotifyOnSos = item.SmsEnabled || item.CallEnabled;
+            contact.SmsEnabled = item.SmsEnabled;
+            contact.CallEnabled = item.CallEnabled;
+            contact.PriorityOrder = item.CallEnabled ? item.PriorityOrder : 0;
             contact.UpdatedAt = now;
             if (!item.ContactId.HasValue) _dbContext.Contacts.Add(contact);
         }
@@ -100,6 +102,7 @@ public sealed class ContactRepository : IContactRepository
         }
     }
 
+<<<<<<< HEAD
     private static int EncodeChannels(ContactSettingItem item)
     {
         if (item.PriorityOrder > (int.MaxValue - EncodedPriorityMarker - 3) / 4)
@@ -125,4 +128,6 @@ public sealed class ContactRepository : IContactRepository
         contact.CallEnabled = storedPriority > 0;
         contact.PriorityOrder = contact.CallEnabled ? storedPriority : 0;
     }
+=======
+>>>>>>> 35a296b833037c44b58dfc176ac520845ac13b7c
 }

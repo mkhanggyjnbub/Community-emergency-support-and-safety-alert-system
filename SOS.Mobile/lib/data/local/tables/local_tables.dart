@@ -29,6 +29,8 @@ abstract final class ContactCacheTable {
   static const phoneNumber = 'phone_number';
   static const email = 'email';
   static const notifyOnSos = 'notify_on_sos';
+  static const smsEnabled = 'sms_enabled';
+  static const callEnabled = 'call_enabled';
   static const shareLocation = 'share_location';
   static const priorityOrder = 'priority_order';
   static const updatedAt = 'updated_at';

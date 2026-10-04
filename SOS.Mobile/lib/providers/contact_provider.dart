@@ -4,17 +4,19 @@ import '../data/repositories/contact_repository.dart';
 import '../models/app_failure.dart';
 import '../models/contact_model.dart';
 import '../models/user_model.dart';
+import '../services/emergency_communication_service.dart';
 import 'session_provider.dart';
 
 enum ContactLoadState { idle, loading, loaded, error }
 
 class ContactProvider extends ChangeNotifier {
-  ContactProvider(this._repository, this._session) {
+  ContactProvider(this._repository, this._session, [this._communication]) {
     _session.addListener(_onSessionChanged);
   }
 
   final ContactRepository _repository;
   final SessionProvider _session;
+  final EmergencyCommunicationGateway? _communication;
   ContactLoadState state = ContactLoadState.idle;
   List<ContactModel> contacts = const [];
   String smsContent = '';
@@ -105,6 +107,33 @@ class ContactProvider extends ChangeNotifier {
     saving = true;
     notifyListeners();
     try {
+      final needsSms = draft.any((item) => item['smsEnabled'] == true);
+      final needsCall = draft.any((item) => item['callEnabled'] == true);
+      final communication = _communication;
+      if (communication != null && (needsSms || needsCall)) {
+        final permissions = await communication.requestPermissions(
+          sms: needsSms,
+          call: needsCall,
+        );
+        if (!permissions.supported) {
+          throw const AppFailure(
+            FailureKind.validation,
+            'Tự động SMS và gọi chỉ hỗ trợ trên Android.',
+          );
+        }
+        if (needsSms && !permissions.smsGranted) {
+          throw const AppFailure(
+            FailureKind.validation,
+            'Bạn cần cấp quyền gửi SMS trước khi bật tự động SMS.',
+          );
+        }
+        if (needsCall && !permissions.callGranted) {
+          throw const AppFailure(
+            FailureKind.validation,
+            'Bạn cần cấp quyền gọi điện trước khi bật tự động gọi.',
+          );
+        }
+      }
       final saved = await (_repository as ContactSettingsRepository)
           .saveSettings(
             user,
