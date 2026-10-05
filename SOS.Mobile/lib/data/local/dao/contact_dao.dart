@@ -27,17 +27,9 @@ class ContactDao {
         phoneNumber: row[ContactCacheTable.phoneNumber] as String?,
         email: row[ContactCacheTable.email] as String?,
         notifyOnSos: row[ContactCacheTable.notifyOnSos] == 1,
-<<<<<<< HEAD
-        smsEnabled: encoded
-            ? (stored & 1) != 0
-            : row[ContactCacheTable.notifyOnSos] == 1,
-        callEnabled: call,
-        priorityOrder: encoded ? (stored & ~_priorityMarker) >> 2 : stored,
-=======
         smsEnabled: row[ContactCacheTable.smsEnabled] == 1,
         callEnabled: row[ContactCacheTable.callEnabled] == 1,
         priorityOrder: row[ContactCacheTable.priorityOrder]! as int,
->>>>>>> 35a296b833037c44b58dfc176ac520845ac13b7c
         updatedAt: DateTime.fromMillisecondsSinceEpoch(
           row[ContactCacheTable.updatedAt]! as int,
           isUtc: true,

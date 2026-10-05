@@ -34,12 +34,51 @@ class ProfileProvider extends ChangeNotifier {
         avatarUrl: freshProfile.avatarUrl,
         credibilityScore: freshProfile.credibilityScore,
         connectionCode: freshProfile.connectionCode,
+        gender: freshProfile.gender,
+        dateOfBirth: freshProfile.dateOfBirth,
+        address: freshProfile.address,
         createdAt: freshProfile.createdAt,
       );
 
       await _sessionProvider.updateUserLocally(updatedUser);
     } catch (e) {
       _error = e.toString();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> updateProfile({
+    required Map<String, String> data,
+    String? avatarPath,
+  }) async {
+    if (_sessionProvider.currentUser == null) return;
+
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final updatedProfile = await _repository.updateProfile(data, avatarPath: avatarPath);
+      
+      final updatedUser = _sessionProvider.currentUser!.copyWith(
+        fullName: updatedProfile.fullName,
+        email: updatedProfile.email,
+        phoneNumber: updatedProfile.phoneNumber,
+        avatarUrl: updatedProfile.avatarUrl,
+        credibilityScore: updatedProfile.credibilityScore,
+        connectionCode: updatedProfile.connectionCode,
+        gender: updatedProfile.gender,
+        dateOfBirth: updatedProfile.dateOfBirth,
+        address: updatedProfile.address,
+        createdAt: updatedProfile.createdAt,
+      );
+
+      await _sessionProvider.updateUserLocally(updatedUser);
+    } catch (e) {
+      _error = e.toString();
+      throw e;
     } finally {
       _isLoading = false;
       notifyListeners();
