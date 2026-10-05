@@ -24,12 +24,12 @@
         <div class="profile-sidebar">
           <div class="profile-card">
             <div class="profile-avatar-section">
-              <img src="https://ui-avatars.com/api/?name=Staff+Member&background=0D8ABC&color=fff" alt="Avatar" class="profile-avatar" id="avatarImage">
+              <img src="https://ui-avatars.com/api/?name=Loading&background=0D8ABC&color=fff" alt="Avatar" class="profile-avatar" id="avatarImage">
               <div class="status-dot"></div>
               <h3 class="profile-name" id="profileName">Loading...</h3>
               <div class="profile-badges">
-                <span class="badge badge-primary" id="profilePosition">Staff</span>
-                <span class="badge badge-secondary" id="profileCode">MOD-XXXXX</span>
+                <span class="badge badge-primary" id="profileRoleBadge">...</span>
+                <span class="badge badge-secondary" id="profileCodeBadge" style="display:none;">...</span>
               </div>
             </div>
 
@@ -43,11 +43,11 @@
                 </div>
                 <div class="info-value-verified">
                   <span id="profileEmail">...</span>
-                  <span class="verified-tag">
+                  <span class="verified-tag" id="profileEmailVerified" style="display: none;">
                     <svg xmlns="http://www.3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="width: 12px; height: 12px;">
                       <path fill-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12Zm13.36-1.814a.75.75 0 1 0-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 0 0-1.06 1.06l2.25 2.25a.75.75 0 0 0 1.14-.094l3.75-5.25Z" clip-rule="evenodd" />
                     </svg>
-                    Primary Verified
+                    Verified
                   </span>
                 </div>
               </li>
@@ -64,11 +64,11 @@
                     <svg xmlns="http://www.3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="width: 12px; height: 12px;">
                       <path fill-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12Zm13.36-1.814a.75.75 0 1 0-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 0 0-1.06 1.06l2.25 2.25a.75.75 0 0 0 1.14-.094l3.75-5.25Z" clip-rule="evenodd" />
                     </svg>
-                    SMS Verified
+                    Verified
                   </span>
                 </div>
               </li>
-              <li class="profile-info-item">
+              <li class="profile-info-item" id="itemJurisdiction" style="display: none;">
                 <div class="info-label">
                   <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
@@ -77,6 +77,15 @@
                   Jurisdiction
                 </div>
                 <div class="info-value" id="profileJurisdiction">...</div>
+              </li>
+              <li class="profile-info-item" id="itemCredibilityScore" style="display: none;">
+                <div class="info-label">
+                  <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
+                  </svg>
+                  Credibility Score
+                </div>
+                <div class="info-value" id="profileCredibilityScore">0</div>
               </li>
               <li class="profile-info-item">
                 <div class="info-label">
@@ -89,8 +98,8 @@
               </li>
             </ul>
 
-            <div style="margin-top: 1.5rem; text-align: center;">
-              <button class="btn-outline" id="btnViewQR" style="width: 100%; justify-content: center; font-size: 0.875rem; padding: 0.5rem;">
+            <div style="margin-top: 1.5rem; text-align: center; display: none;" id="qrCodeContainer">
+              <button type="button" class="btn-outline" id="btnViewQR" onclick="document.getElementById('qrCodeModal').style.display='flex';" style="width: 100%; justify-content: center; font-size: 0.875rem; padding: 0.5rem;">
                 <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 16px; height: 16px; margin-right: 0.25rem;">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0 1 3.75 9.375v-4.5ZM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 0 1-1.125-1.125v-4.5ZM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0 1 13.5 9.375v-4.5Z" />
                   <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 6.75h.75v.75h-.75v-.75ZM6.75 16.5h.75v.75h-.75v-.75ZM16.5 6.75h.75v.75h-.75v-.75ZM13.5 13.5h.75v.75h-.75v-.75ZM13.5 19.5h.75v.75h-.75v-.75ZM19.5 13.5h.75v.75h-.75v-.75ZM19.5 19.5h.75v.75h-.75v-.75ZM16.5 16.5h.75v.75h-.75v-.75Z" />
@@ -109,7 +118,7 @@
             <div class="card-header">
               <div class="card-title-group">
                 <h2>Personal Information</h2>
-                <p>Permitted profile details for map moderation audit trails.</p>
+                <p>Manage your account profile details.</p>
               </div>
               <button class="btn-primary" id="btnUpdateProfile">
                 <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 16px; height: 16px; vertical-align: text-bottom; margin-right: 4px;">
@@ -122,6 +131,7 @@
             <form id="profileForm">
 
               <div class="form-grid">
+                <!-- Common Fields -->
                 <div class="form-group">
                   <label for="firstName">First Name</label>
                   <input type="text" id="firstName" value="" disabled>
@@ -131,55 +141,80 @@
                   <input type="text" id="lastName" value="" disabled>
                 </div>
 
-                <div class="form-group form-group-full">
-                  <label for="displayName">Professional Display Name (Audit Identifier)</label>
-                  <input type="text" id="displayName" value="" disabled>
-                  <div class="input-hint">Displayed on public verification timestamps, emergency pin audits, and peer triage cards.</div>
+                <div class="form-group" id="fgGender">
+                  <label for="gender">Gender</label>
+                  <input type="text" id="gender" value="" disabled>
+                </div>
+                <div class="form-group" id="fgDob">
+                  <label for="dob">Date of Birth</label>
+                  <input type="date" id="dob" value="" disabled>
+                </div>
+
+                <div class="form-group form-group-full" id="fgAddress">
+                  <label for="address">Address</label>
+                  <input type="text" id="address" value="" disabled>
                 </div>
 
                 <div class="form-group">
-                  <label for="opEmail">
-                    Operational Email
-                    <span class="label-badge">
-                      <svg xmlns="http://www.3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="width: 12px; height: 12px;">
-                        <path fill-rule="evenodd" d="M12 1.5a5.25 5.25 0 0 0-5.25 5.25v3a3 3 0 0 0-3 3v6.75a3 3 0 0 0 3 3h10.5a3 3 0 0 0 3-3v-6.75a3 3 0 0 0-3-3v-3c0-2.9-2.35-5.25-5.25-5.25Zm3.75 8.25v-3a3.75 3.75 0 1 0-7.5 0v3h7.5Z" clip-rule="evenodd" />
-                      </svg>
-                      Locked
-                    </span>
-                  </label>
-                  <input type="email" id="opEmail" value="" disabled readonly>
+                  <label for="commonEmail">Email</label>
+                  <input type="email" id="commonEmail" value="" disabled readonly>
                 </div>
                 <div class="form-group">
                   <label for="contactPhone">Contact Phone</label>
                   <input type="tel" id="contactPhone" value="" disabled>
                 </div>
+              </div>
 
-                <div class="form-group">
-                  <label for="timezone">Timezone / Operational Shift</label>
-                  <select id="timezone" disabled>
-                    <option value="UTC-05:00">UTC-05:00 (Eastern Time - Operations Shift A)</option>
-                    <option value="UTC-08:00">UTC-08:00 (Pacific Time - Operations Shift B)</option>
-                    <option value="UTC+00:00">UTC+00:00 (GMT - Global Support)</option>
-                    <option value="UTC+07:00" selected>UTC+07:00 (Indochina Time - APAC Shift)</option>
-                  </select>
-                </div>
+              <!-- STAFF SPECIFIC SECTION -->
+              <div id="staffSpecificFields" style="display: none; border-top: 1px solid #e2e8f0; margin-top: 1.5rem; padding-top: 1.5rem;">
+                <h3 style="font-size: 1rem; color: #0f172a; margin-bottom: 1rem;">Staff Operational Details</h3>
+                <div class="form-grid">
+                  <div class="form-group form-group-full">
+                    <label for="displayName">Professional Display Name (Audit Identifier)</label>
+                    <input type="text" id="displayName" value="" disabled>
+                    <div class="input-hint">Displayed on public verification timestamps, emergency pin audits, and peer triage cards.</div>
+                  </div>
 
-                <div class="form-group">
-                  <label for="language">Language</label>
-                  <select id="language" disabled>
-                    <option value="en">English (US) - Primary</option>
-                    <option value="vi">Vietnamese - Secondary</option>
-                  </select>
-                </div>
+                  <div class="form-group">
+                    <label for="timezone">Timezone / Operational Shift</label>
+                    <select id="timezone" disabled>
+                      <option value="UTC+07:00" selected>UTC+07:00 (Indochina Time - APAC Shift)</option>
+                    </select>
+                  </div>
 
-                <div class="form-group form-group-full">
-                  <label for="dispatchId">
-                    Emergency Operations Dispatch ID (Assigned Node)
-                    <span class="label-badge" style="font-weight: 400;">Read-Only System Value</span>
-                  </label>
-                  <input type="text" id="dispatchId" value="EOD-NODE-4029" readonly disabled>
+                  <div class="form-group">
+                    <label for="language">Language</label>
+                    <select id="language" disabled>
+                      <option value="en">English (US) - Primary</option>
+                      <option value="vi" selected>Vietnamese - Secondary</option>
+                    </select>
+                  </div>
+
+                  <div class="form-group form-group-full">
+                    <label for="dispatchId">
+                      Emergency Operations Dispatch ID (Assigned Node)
+                      <span class="label-badge" style="font-weight: 400;">Read-Only System Value</span>
+                    </label>
+                    <input type="text" id="dispatchId" value="EOD-NODE-4029" readonly disabled>
+                  </div>
                 </div>
               </div>
+
+              <!-- USER SPECIFIC SECTION -->
+              <div id="userSpecificFields" style="display: none; border-top: 1px solid #e2e8f0; margin-top: 1.5rem; padding-top: 1.5rem;">
+                <h3 style="font-size: 1rem; color: #0f172a; margin-bottom: 1rem;">User Account Status</h3>
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label for="supporterStatus">Supporter Status</label>
+                    <input type="text" id="supporterStatus" value="" disabled>
+                  </div>
+                  <div class="form-group">
+                    <label for="accountStatus">Account Status</label>
+                    <input type="text" id="accountStatus" value="" disabled>
+                  </div>
+                </div>
+              </div>
+
             </form>
           </div>
 
@@ -214,7 +249,6 @@
                 Change Password
               </button>
             </div>
-
           </div>
 
         </div>
@@ -235,7 +269,7 @@
             </svg>
             Update Profile
           </h2>
-          <p style="font-size: 0.875rem; color: #64748b; margin: 0; max-width: 400px;">Modify your permitted moderator profile information. Immutable system credentials require administrator authorization.</p>
+          <p style="font-size: 0.875rem; color: #64748b; margin: 0; max-width: 400px;">Modify your profile information. Email and system credentials cannot be edited here.</p>
         </div>
         <button id="btnCloseModal" style="background: none; border: none; color: #94a3b8; cursor: pointer; padding: 0.25rem;">
           <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 20px; height: 20px;">
@@ -248,7 +282,7 @@
       <div style="padding: 1.5rem;">
 
         <div style="margin-bottom: 1.5rem;">
-          <label style="text-transform: uppercase; letter-spacing: 1px; font-size: 0.75rem; font-weight: 700; color: #64748b; margin-bottom: 0.75rem; display: block;">Profile Photo & Operational Beacon</label>
+          <label style="text-transform: uppercase; letter-spacing: 1px; font-size: 0.75rem; font-weight: 700; color: #64748b; margin-bottom: 0.75rem; display: block;">Profile Photo</label>
           <div style="display: flex; align-items: center; gap: 1rem; background-color: #f8fafc; padding: 1rem; border-radius: 0.5rem; border: 1px solid #e2e8f0;">
             <div style="position: relative;">
                <img id="editAvatarPreview" src="" alt="Avatar" style="width: 64px; height: 64px; border-radius: 8px; object-fit: cover; border: 2px solid white; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
@@ -263,9 +297,8 @@
                   </svg>
                   Upload New Photo
                 </button>
-                <!-- <button type="button" style="color: #ef4444; background: none; border: none; font-size: 0.875rem; font-weight: 500; cursor: pointer;">Remove</button> -->
               </div>
-              <p style="font-size: 0.75rem; color: #64748b; margin: 0;">Recommended: JPG or PNG, min 400x400px. Professional operational attire required.</p>
+              <p style="font-size: 0.75rem; color: #64748b; margin: 0;">Recommended: JPG or PNG, min 400x400px.</p>
             </div>
           </div>
         </div>
@@ -279,25 +312,28 @@
             <label for="modalLastName">Last Name</label>
             <input type="text" id="modalLastName" value="" style="background: white;">
           </div>
-
-          <div class="form-group form-group-full">
-            <label style="display: flex; justify-content: space-between;">
-              Professional Display Name
-              <span style="color: #2563eb; font-weight: 500;">Map Protocol Format</span>
-            </label>
-            <input type="text" id="modalDisplayName" value="" disabled style="background: #f8fafc; border-color: #e2e8f0;">
-            <div class="input-hint">Shown on public map pins, verification audit logs, and incident timestamps.</div>
+          
+          <div class="form-group" id="modalFgGender">
+            <label for="modalGender">Gender</label>
+            <select id="modalGender" style="background: white;">
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="form-group" id="modalFgDob">
+            <label for="modalDob">Date of Birth</label>
+            <input type="date" id="modalDob" value="" style="background: white;">
+          </div>
+          
+          <div class="form-group form-group-full" id="modalFgAddress">
+            <label for="modalAddress">Address</label>
+            <input type="text" id="modalAddress" value="" style="background: white;">
           </div>
 
           <div class="form-group form-group-full">
             <label style="display: flex; justify-content: space-between;">
               Contact Phone Number
-              <span style="color: #2563eb; font-weight: 500; display: flex; align-items: center; gap: 0.25rem;">
-                <svg xmlns="http://www.3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="width: 14px; height: 14px;">
-                  <path fill-rule="evenodd" d="M8.603 3.799A4.49 4.49 0 0 1 12 2.25c1.357 0 2.573.6 3.397 1.549a4.49 4.49 0 0 1 3.498 1.307 4.491 4.491 0 0 1 1.307 3.497A4.49 4.49 0 0 1 21.75 12a4.49 4.49 0 0 1-1.549 3.397 4.491 4.491 0 0 1-1.307 3.497 4.491 4.491 0 0 1-3.497 1.307A4.49 4.49 0 0 1 12 21.75a4.49 4.49 0 0 1-3.397-1.549 4.49 4.49 0 0 1-3.498-1.306 4.491 4.491 0 0 1-1.307-3.498A4.49 4.49 0 0 1 2.25 12c0-1.357.6-2.573 1.549-3.397a4.49 4.49 0 0 1 1.307-3.497 4.49 4.49 0 0 1 3.497-1.307Zm7.007 6.387a.75.75 0 1 0-1.22-.872l-3.236 4.53L9.53 11.22a.75.75 0 0 0-1.06 1.06l2.25 2.25a.75.75 0 0 0 1.14-.094l3.75-5.25Z" clip-rule="evenodd" />
-                </svg>
-                SMS Verified
-              </span>
             </label>
             <div style="position: relative;">
               <span style="position: absolute; left: 0.75rem; top: 0.6rem; color: #64748b;">
@@ -307,68 +343,7 @@
               </span>
               <input type="tel" id="modalContactPhone" value="" style="padding-left: 2.25rem; background: white;">
             </div>
-            <div class="input-hint">Used for two-factor security alerts and high-priority dispatch notifications.</div>
           </div>
-
-          <div class="form-group form-group-full">
-            <label>Operational Base Address</label>
-            <input type="text" id="modalOpAddress" value="742 Evergreen Operations Blvd, Suite 400" style="background: white;">
-          </div>
-
-          <div class="form-group" style="grid-column: span 1;">
-            <label>City</label>
-            <input type="text" id="modalCity" value="Baltimore" style="background: white;">
-          </div>
-
-          <div class="form-group" style="grid-column: span 1; display: flex; gap: 1rem;">
-             <div style="flex: 1;">
-               <label>State</label>
-               <input type="text" id="modalState" value="MD" style="background: white;">
-             </div>
-             <div style="flex: 1;">
-               <label>ZIP Code</label>
-               <input type="text" id="modalZip" value="21201" style="background: white;">
-             </div>
-          </div>
-        </div>
-
-        <!-- Cryptographic Binding block -->
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 0.5rem; padding: 1rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-            <div style="font-size: 0.75rem; font-weight: 700; color: #64748b; display: flex; align-items: center; gap: 0.25rem;">
-              <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" style="width: 14px; height: 14px;">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" />
-              </svg>
-              CRYPTOGRAPHIC IDENTITY BINDING
-            </div>
-            <div style="font-size: 0.75rem; font-weight: 500; color: #94a3b8;">Immutable System State</div>
-          </div>
-          <div class="form-grid" style="margin-bottom: 0.75rem;">
-            <div class="form-group">
-              <label>Operational Email</label>
-              <div style="position: relative;">
-                <input type="text" id="modalOpEmail" value="" disabled style="background: #e2e8f0; color: #475569; padding-right: 2rem;">
-                <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="#64748b" style="width: 14px; height: 14px; position: absolute; right: 0.5rem; top: 0.65rem;">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" />
-                </svg>
-              </div>
-            </div>
-            <div class="form-group">
-              <label>Moderator Node / Authority</label>
-              <div style="position: relative;">
-                <input type="text" id="modalAuthority" value="" disabled style="background: #e0e7ff; color: #312e81; font-weight: 500; border-color: #c7d2fe; padding-right: 2rem;">
-                <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="#4f46e5" style="width: 14px; height: 14px; position: absolute; right: 0.5rem; top: 0.65rem;">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-                </svg>
-              </div>
-            </div>
-          </div>
-          <p style="font-size: 0.75rem; color: #64748b; margin: 0; display: flex; align-items: flex-start; gap: 0.25rem;">
-             <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" style="width: 12px; height: 12px; margin-top: 0.1rem; flex-shrink: 0;">
-               <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
-             </svg>
-             Role, jurisdiction sector, credential rank, and credibility scores are cryptographically bound to your eKYC identity and cannot be edited here.
-          </p>
         </div>
 
       </div>
@@ -387,7 +362,7 @@
     </div>
   </div>
 
-  <!-- View QR Code Modal -->
+  <!-- View QR Code Modal (User Only) -->
   <div id="qrCodeModal" style="display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.6); backdrop-filter: blur(4px); z-index: 1000; align-items: center; justify-content: center;">
     <div style="background: white; border-radius: 8px; width: 90%; max-width: 400px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); position: relative;">
 
@@ -397,7 +372,7 @@
           <h2 style="font-size: 1.125rem; font-weight: 600; color: #0f172a; margin: 0 0 0.25rem 0;">Personal QR Code</h2>
           <p style="font-size: 0.875rem; color: #64748b; margin: 0;">Show this to connect instantly.</p>
         </div>
-        <button id="btnCloseQRModal" style="background: none; border: none; color: #94a3b8; cursor: pointer; padding: 0.25rem;">
+        <button type="button" id="btnCloseQRModal" onclick="document.getElementById('qrCodeModal').style.display='none';" style="background: none; border: none; color: #94a3b8; cursor: pointer; padding: 0.25rem;">
           <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 20px; height: 20px;">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
@@ -425,12 +400,14 @@
   <script type="module">
     import { API_URL } from '../../config/apiConfig.js';
 
-    document.addEventListener("DOMContentLoaded", async () => {
+    // Top-level await is supported in modern browsers for ES modules.
+    // If not, we can wrap it in an IIFE. Let's use an IIFE for maximum compatibility.
+    (async () => {
       try {
-        const token = localStorage.getItem('access_token');
+        const token = localStorage.getItem('accessToken');
         if (!token) {
           alert('You must be logged in to view your profile.');
-          window.location.href = '../auth/staff_login.html';
+          window.location.href = '../auth/user_login.html';
           return;
         }
 
@@ -446,19 +423,23 @@
         if (response.ok && data.success && data.data) {
           const profile = data.data;
 
-          // Left Card
-          document.getElementById('profileName').textContent = profile.fullName;
-          document.getElementById('profilePosition').textContent = profile.position || 'Staff';
-          document.getElementById('profileCode').textContent = profile.staffCode || 'N/A';
-          document.getElementById('profileEmail').textContent = profile.email;
+          // Determine profile type
+          const isStaff = profile.type === 'Staff';
+
+          // --- LEFT COLUMN ---
+          document.getElementById('profileName').textContent = profile.fullName || 'Unknown';
+          document.getElementById('profileEmail').textContent = profile.email || 'N/A';
           document.getElementById('profilePhone').textContent = profile.phoneNumber || 'N/A';
-          document.getElementById('profileJurisdiction').textContent = profile.assignedArea || 'Global';
+          
+          if(profile.emailVerifiedAt) {
+            document.getElementById('profileEmailVerified').style.display = 'inline-flex';
+          }
 
           if(profile.avatarUrl) {
             document.getElementById('avatarImage').src = profile.avatarUrl;
             document.getElementById('editAvatarPreview').src = profile.avatarUrl;
           } else {
-             const defaultAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.fullName)}&background=0D8ABC&color=fff`;
+             const defaultAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.fullName || 'User')}&background=0D8ABC&color=fff`;
              document.getElementById('avatarImage').src = defaultAvatar;
              document.getElementById('editAvatarPreview').src = defaultAvatar;
           }
@@ -468,36 +449,64 @@
             document.getElementById('profileJoined').textContent = date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
           }
 
-          // QR Code Generation Logic
-          if(profile.id && profile.createdAt) {
-            // Generate simple hash from Id + CreatedAt
-            const rawString = `${profile.id}-${profile.createdAt}`;
+          // Role specific badging and left column UI
+          if (isStaff) {
+             document.getElementById('profileRoleBadge').textContent = profile.position || 'Staff';
+             document.getElementById('profileCodeBadge').textContent = profile.staffCode || 'N/A';
+             document.getElementById('profileCodeBadge').style.display = 'inline-flex';
+             
+             document.getElementById('profileJurisdiction').textContent = profile.assignedArea || 'Global';
+             document.getElementById('itemJurisdiction').style.display = 'flex';
+             
+             // Hide non-staff fields
+             document.getElementById('fgGender').style.display = 'none';
+             document.getElementById('fgDob').style.display = 'none';
+             document.getElementById('fgAddress').style.display = 'none';
+             
+             document.getElementById('modalFgGender').style.display = 'none';
+             document.getElementById('modalFgDob').style.display = 'none';
+             document.getElementById('modalFgAddress').style.display = 'none';
+          } else {
+             document.getElementById('profileRoleBadge').textContent = 'User';
+             
+             document.getElementById('profileCredibilityScore').textContent = profile.credibilityScore ?? 0;
+             document.getElementById('itemCredibilityScore').style.display = 'flex';
+             
+             document.getElementById('qrCodeContainer').style.display = 'block';
 
-            // Use subtle crypto to hash
-            const msgBuffer = new TextEncoder().encode(rawString);
-            crypto.subtle.digest('SHA-256', msgBuffer).then(hashBuffer => {
-              const hashArray = Array.from(new Uint8Array(hashBuffer));
-              const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-
-              // Format as XXXX-XXXX (uppercase)
-              const connectionCode = (hashHex.substring(0, 4) + '-' + hashHex.substring(4, 8)).toUpperCase();
-              document.getElementById('manualConnectionCode').textContent = connectionCode;
-
-              // Set QR image using public API
-              document.getElementById('qrCodeImage').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(connectionCode)}`;
-            });
+             // QR Code Logic for User
+             if(profile.connectionCode) {
+               document.getElementById('manualConnectionCode').textContent = profile.connectionCode;
+               document.getElementById('qrCodeImage').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(profile.connectionCode)}`;
+             }
           }
 
-          // Right Card
-          const nameParts = profile.fullName.split(' ');
+          // --- RIGHT COLUMN ---
+          const fullNameSafe = profile.fullName || '';
+          const nameParts = fullNameSafe.split(' ');
           const firstName = nameParts[0];
           const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : '';
 
           document.getElementById('firstName').value = firstName;
           document.getElementById('lastName').value = lastName;
-          document.getElementById('displayName').value = `${profile.fullName} (${profile.position || 'Staff'} #${profile.staffCode || 'N/A'})`;
-          document.getElementById('opEmail').value = profile.email;
+          document.getElementById('commonEmail').value = profile.email || '';
           document.getElementById('contactPhone').value = profile.phoneNumber || '';
+          
+          if (profile.dateOfBirth) {
+            document.getElementById('dob').value = profile.dateOfBirth.split('T')[0];
+          }
+          document.getElementById('gender').value = profile.gender || '';
+          document.getElementById('address').value = profile.address || '';
+
+          // Show specific fields
+          if (isStaff) {
+            document.getElementById('staffSpecificFields').style.display = 'block';
+            document.getElementById('displayName').value = `${fullNameSafe} (${profile.position || 'Staff'} #${profile.staffCode || 'N/A'})`;
+          } else {
+            document.getElementById('userSpecificFields').style.display = 'block';
+            document.getElementById('supporterStatus').value = profile.supporterStatus || 'None';
+            document.getElementById('accountStatus').value = profile.status || 'Active';
+          }
 
         } else {
           console.error("Profile fetch failed", data);
@@ -507,7 +516,8 @@
         console.error("Fetch error", err);
         document.getElementById('profileName').textContent = "Error loading profile";
       }
-      // Modal Logic
+
+      // --- Modal Logic ---
       const modal = document.getElementById('updateProfileModal');
       const btnUpdate = document.getElementById('btnUpdateProfile');
       const btnCloseModal = document.getElementById('btnCloseModal');
@@ -519,42 +529,24 @@
       const editAvatarPreview = document.getElementById('editAvatarPreview');
 
       const openModal = () => {
-        // Populate modal with current data from the main page fields
         document.getElementById('modalFirstName').value = document.getElementById('firstName').value;
         document.getElementById('modalLastName').value = document.getElementById('lastName').value;
-        document.getElementById('modalDisplayName').value = document.getElementById('displayName').value;
         document.getElementById('modalContactPhone').value = document.getElementById('contactPhone').value;
-        document.getElementById('modalOpEmail').value = document.getElementById('opEmail').value;
-
-        // Setup Authority Node mock logic based on assigned area
-        const jurisdiction = document.getElementById('profileJurisdiction').textContent;
-        document.getElementById('modalAuthority').value = `AUTH-NODE-${jurisdiction.toUpperCase()}`;
-
+        document.getElementById('modalGender').value = document.getElementById('gender').value || 'Male';
+        document.getElementById('modalDob').value = document.getElementById('dob').value;
+        document.getElementById('modalAddress').value = document.getElementById('address').value;
         modal.style.display = 'flex';
       };
 
       const closeModal = () => {
         modal.style.display = 'none';
-        avatarInput.value = ''; // clear any selected file
+        avatarInput.value = '';
       };
-
-      const qrCodeModal = document.getElementById('qrCodeModal');
-      const btnViewQR = document.getElementById('btnViewQR');
-      const btnCloseQRModal = document.getElementById('btnCloseQRModal');
-
-      btnViewQR.addEventListener('click', () => {
-        qrCodeModal.style.display = 'flex';
-      });
-
-      btnCloseQRModal.addEventListener('click', () => {
-        qrCodeModal.style.display = 'none';
-      });
 
       btnUpdate.addEventListener('click', openModal);
       btnCloseModal.addEventListener('click', closeModal);
       btnCancelModal.addEventListener('click', closeModal);
 
-      // Handle avatar preview inside modal
       btnUploadPhoto.addEventListener('click', () => {
         avatarInput.click();
       });
@@ -569,7 +561,6 @@
         }
       });
 
-      // Handle Save inside Modal
       btnModalSave.addEventListener('click', async () => {
         const originalContent = btnModalSave.innerHTML;
         btnModalSave.innerHTML = 'Saving...';
@@ -582,13 +573,22 @@
 
         formData.append('fullName', fullName);
         formData.append('phoneNumber', document.getElementById('modalContactPhone').value);
+        
+        // Also send Gender, DateOfBirth, Address
+        formData.append('gender', document.getElementById('modalGender').value);
+        
+        const dob = document.getElementById('modalDob').value;
+        if(dob) formData.append('dateOfBirth', dob);
+        
+        const address = document.getElementById('modalAddress').value;
+        if(address) formData.append('address', address);
 
         if (avatarInput.files.length > 0) {
           formData.append('avatar', avatarInput.files[0]);
         }
 
         try {
-          const token = localStorage.getItem('access_token');
+          const token = localStorage.getItem('accessToken');
           const response = await fetch(`${API_URL}/profile`, {
             method: 'PUT',
             headers: {
@@ -601,7 +601,6 @@
 
           if (response.ok && data.success) {
             alert('Profile updated successfully!');
-            // Reload page as requested
             window.location.reload();
           } else {
             alert('Failed to update profile: ' + (data.message || 'Unknown error'));
@@ -610,13 +609,13 @@
           }
         } catch (error) {
           console.error('Update profile error', error);
-          alert('An error occurred while updating the profile. Make sure the backend server is running and was restarted.');
+          alert('An error occurred while updating the profile.');
           btnModalSave.innerHTML = originalContent;
           btnModalSave.disabled = false;
         }
       });
 
-    });
+    })();
   </script>
 </body>
 </html>
