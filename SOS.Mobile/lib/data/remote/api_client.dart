@@ -84,6 +84,35 @@ class ApiClient {
     return content.isEmpty ? null : jsonDecode(content);
   }
 
+  Future<Object?> putMultipart(
+    String path, {
+    required Map<String, String> fields,
+    String? filePath,
+    String fileField = 'avatar',
+  }) async {
+    final request = http.MultipartRequest(
+      'PUT',
+      Uri.parse('${ApiConfig.baseUrl}$path'),
+    )..headers['Accept'] = 'application/json';
+    final token = await accessTokenProvider?.call();
+    if (token != null && token.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $token';
+    }
+    request.fields.addAll(fields);
+    if (filePath != null && filePath.isNotEmpty) {
+      request.files.add(await http.MultipartFile.fromPath(fileField, filePath));
+    }
+
+    final response = await _client.send(request).timeout(ApiConfig.timeout);
+    final content = await response.stream.bytesToString().timeout(
+      ApiConfig.timeout,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, content);
+    }
+    return content.isEmpty ? null : jsonDecode(content);
+  }
+
   Future<Object?> _send(
     String method,
     String path, {
