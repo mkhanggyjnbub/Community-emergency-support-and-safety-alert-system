@@ -129,6 +129,17 @@ public sealed class SafetyCircleRepository : GenericRepository<SafetyCircleMembe
             cancellationToken);
     }
 
+    public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
+        Guid circleId, CancellationToken cancellationToken = default)
+    {
+        return DbContext.SafetyCircles.AsNoTracking().AsSplitQuery()
+            .Include(circle => circle.OwnerUser)
+            .Include(circle => circle.SafetyCircleMembers.Where(member => member.Status == "accepted"))
+                .ThenInclude(member => member.MemberUser)
+            .FirstOrDefaultAsync(circle => circle.CircleId == circleId, cancellationToken);
+    }
+
+
     public async Task<ISafetyCircleJoinTransaction?> BeginJoinRequestAsync(
         Guid circleId,
         CancellationToken cancellationToken = default)

@@ -11,6 +11,7 @@ import '../../../providers/contact_provider.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/profile_provider.dart';
+import '../../../services/live_location_sharing_service.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../evidence/evidence_management_screen.dart';
 
@@ -171,6 +172,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: const Icon(Icons.logout, color: Colors.redAccent),
             tooltip: 'Logout',
             onPressed: () async {
+              await context.read<LiveLocationSharingService>().stop();
               await session.signOut();
             },
           ),
@@ -278,7 +280,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           );
         },
       ),
-      bottomNavigationBar: const MainBottomNavigation(selectedIndex: 3),
+      bottomNavigationBar: const MainBottomNavigation(selectedIndex: 4),
     );
   }
 }

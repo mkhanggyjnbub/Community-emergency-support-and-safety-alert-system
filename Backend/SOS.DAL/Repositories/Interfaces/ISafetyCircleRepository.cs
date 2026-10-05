@@ -40,6 +40,11 @@ public interface ISafetyCircleRepository : IGenericRepository<SafetyCircleMember
         Guid memberUserId,
         CancellationToken cancellationToken = default);
 
+    Task<SafetyCircle?> GetCircleWithParticipantsAsync(
+        Guid circleId,
+        CancellationToken cancellationToken = default);
+
+
     Task<SafetyCircleMember?> GetPendingRequestAsync(
         Guid ownerUserId,
         Guid memberId,

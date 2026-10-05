@@ -13,13 +13,11 @@ if (builder.Environment.IsDevelopment())
     builder.Logging.AddConsole();
     builder.Logging.AddDebug();
 
+    var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
     builder.Services.AddCors(options => options.AddPolicy(
         developmentWebCorsPolicy,
         policy => policy
-            .WithOrigins(
-                "http://localhost:3000",
-                "http://127.0.0.1:3000",
-                "http://192.168.1.109:3000")
+            .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials()));

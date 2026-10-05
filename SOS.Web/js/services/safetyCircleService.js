@@ -42,4 +42,10 @@ export const safetyCircleService = {
   getJoinPreview: (code) => safetyCircleApi.getJoinPreview(code),
   approveJoinRequest: (circleMemberId) => safetyCircleApi.approveJoinRequest(circleMemberId),
   declineJoinRequest: (circleMemberId) => safetyCircleApi.declineJoinRequest(circleMemberId),
+  getLiveLocations: (circleId) => safetyCircleApi.getLiveLocations(circleId),
+  getMyLiveLocationStatus: () => safetyCircleApi.getMyLiveLocationStatus(),
+  startLiveLocation: (request) => safetyCircleApi.startLiveLocation(request),
+  updateLiveLocation: (request) => safetyCircleApi.updateLiveLocation(request),
+  stopLiveLocation: () => safetyCircleApi.stopLiveLocation(),
+  updateLocationConsent: (circleId, consent) => safetyCircleApi.updateLocationConsent(circleId, consent),
 };

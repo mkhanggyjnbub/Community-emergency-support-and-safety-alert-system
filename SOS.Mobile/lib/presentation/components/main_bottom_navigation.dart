@@ -33,6 +33,11 @@ class MainBottomNavigation extends StatelessWidget {
           label: 'Bản đồ',
         ),
         NavigationDestination(
+          icon: Icon(Icons.groups_outlined),
+          selectedIcon: Icon(Icons.groups_rounded),
+          label: 'Vòng an toàn',
+        ),
+        NavigationDestination(
           icon: Icon(Icons.person_outline_rounded),
           selectedIcon: Icon(Icons.person_rounded),
           label: 'Cài đặt',
@@ -52,6 +57,8 @@ class MainBottomNavigation extends StatelessWidget {
       case 2:
         Navigator.pushNamed(context, AppRoutes.map);
       case 3:
+        Navigator.pushNamed(context, AppRoutes.safetyCircle);
+      case 4:
         Navigator.pushNamed(context, AppRoutes.settings);
     }
   }

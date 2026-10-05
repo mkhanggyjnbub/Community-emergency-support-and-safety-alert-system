@@ -1,17 +1,106 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/map_repository.dart';
+import '../data/repositories/safety_circle_repository.dart';
 import '../models/app_failure.dart';
 import '../models/location_model.dart';
+import '../models/safety_circle_model.dart';
+import '../services/signalr_service.dart';
 
 enum MapViewStatus { idle, loading, ready, error }
 
 enum MapSearchStatus { idle, loading, success, error }
 
 class MapProvider extends ChangeNotifier {
-  MapProvider(this._repository);
+  MapProvider(this._repository, {SafetyCircleRepository? safetyCircles,
+    SignalRService? realtime}) : _safetyCircles = safetyCircles, _realtime = realtime;
 
   final MapRepository _repository;
+  final SafetyCircleRepository? _safetyCircles;
+  final SignalRService? _realtime;
+  Timer? _circleRefresh;
+  bool _circleHandlersAdded = false;
+  bool circleLocationsEnabled = false;
+  String? circleLocationsError;
+  List<CircleLiveLocation> circleLocations = const [];
+
+  Future<void> setCircleLocationsEnabled(bool enabled) async {
+    circleLocationsEnabled = enabled;
+    circleLocationsError = null;
+    if (!enabled) {
+      _circleRefresh?.cancel();
+      circleLocations = const [];
+      _notify();
+      await _realtime?.disconnect();
+      return;
+    }
+    _notify();
+    await refreshCircleLocations();
+    if (!circleLocationsEnabled || _disposed) return;
+    final realtime = _realtime;
+    if (realtime != null) {
+      if (!_circleHandlersAdded) {
+        realtime.onLocationStarted(_upsertCircleLocation);
+        realtime.onLiveLocation(_upsertCircleLocation);
+        realtime.onLocationStopped(_removeCircleLocation);
+        realtime.onLocationAccessRevoked(_removeCircleAccess);
+        _circleHandlersAdded = true;
+      }
+      try { await realtime.connect(); }
+      catch (_) { circleLocationsError = 'Live updates are unavailable; refreshing locations periodically.'; _notify(); }
+      if (!circleLocationsEnabled || _disposed) {
+        await realtime.disconnect();
+        return;
+      }
+    }
+    _circleRefresh?.cancel();
+    _circleRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(refreshCircleLocations());
+    });
+  }
+
+  Future<void> refreshCircleLocations() async {
+    if (!circleLocationsEnabled || _safetyCircles == null) return;
+    try {
+      final locations = await _safetyCircles.getLiveLocations();
+      if (!circleLocationsEnabled || _disposed) return;
+      circleLocations = locations;
+      circleLocationsError = null;
+      _notify();
+    } catch (failure) {
+      circleLocationsError = failure.toString();
+      _notify();
+    }
+  }
+
+  void _upsertCircleLocation(List<Object?>? arguments) {
+    if (!circleLocationsEnabled || arguments == null || arguments.isEmpty) return;
+    try {
+      final location = CircleLiveLocation.fromJson(
+        Map<String, dynamic>.from(arguments.first as Map));
+      circleLocations = [
+        ...circleLocations.where((item) => item.key != location.key), location,
+      ];
+      _notify();
+    } catch (_) { unawaited(refreshCircleLocations()); }
+  }
+
+  void _removeCircleLocation(List<Object?>? arguments) {
+    if (!circleLocationsEnabled || arguments == null || arguments.isEmpty) return;
+    final value = Map<String, dynamic>.from(arguments.first as Map);
+    final key = '${value['circleId']}:${value['userId']}';
+    circleLocations = circleLocations.where((item) => item.key != key).toList();
+    _notify();
+  }
+
+  void _removeCircleAccess(List<Object?>? arguments) {
+    if (!circleLocationsEnabled || arguments == null || arguments.isEmpty) return;
+    final value = Map<String, dynamic>.from(arguments.first as Map);
+    circleLocations = circleLocations.where((item) => item.circleId != value['circleId']).toList();
+    _notify();
+  }
 
   MapViewStatus _viewStatus = MapViewStatus.idle;
   MapSearchStatus _searchStatus = MapSearchStatus.idle;
@@ -154,6 +243,8 @@ class MapProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _circleRefresh?.cancel();
+    unawaited(_realtime?.disconnect() ?? Future<void>.value());
     super.dispose();
   }
 }

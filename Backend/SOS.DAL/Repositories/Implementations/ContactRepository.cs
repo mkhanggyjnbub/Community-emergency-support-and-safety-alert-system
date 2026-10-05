@@ -25,12 +25,8 @@ public sealed class ContactRepository : IContactRepository
             .AsNoTracking()
             .Where(contact => contact.OwnerUserId == ownerUserId)
             .ToListAsync(cancellationToken);
-<<<<<<< HEAD
-        foreach (var contact in contacts) DecodeChannels(contact);
-        return contacts.OrderBy(contact => contact.PriorityOrder > 0 ? contact.PriorityOrder : int.MaxValue)
-=======
+
         return contacts.OrderBy(contact => contact.CallEnabled ? contact.PriorityOrder : int.MaxValue)
->>>>>>> 35a296b833037c44b58dfc176ac520845ac13b7c
             .ThenBy(contact => contact.ContactName)
             .ThenBy(contact => contact.ContactId)
             .ToList();
@@ -102,32 +98,4 @@ public sealed class ContactRepository : IContactRepository
         }
     }
 
-<<<<<<< HEAD
-    private static int EncodeChannels(ContactSettingItem item)
-    {
-        if (item.PriorityOrder > (int.MaxValue - EncodedPriorityMarker - 3) / 4)
-            throw new ArgumentException("Contact priority is too large.");
-        return EncodedPriorityMarker | (item.PriorityOrder << 2)
-            | (item.SmsEnabled ? SmsFlag : 0)
-            | (item.CallEnabled ? CallFlag : 0);
-    }
-
-    private static void DecodeChannels(Contact contact)
-    {
-        var storedPriority = contact.PriorityOrder;
-        if ((storedPriority & EncodedPriorityMarker) != 0)
-        {
-            contact.SmsEnabled = (storedPriority & SmsFlag) != 0;
-            contact.CallEnabled = (storedPriority & CallFlag) != 0;
-            contact.PriorityOrder = (storedPriority & ~EncodedPriorityMarker) >> 2;
-            return;
-        }
-
-        // Legacy rows only recorded general SOS notification and a call order.
-        contact.SmsEnabled = contact.NotifyOnSos;
-        contact.CallEnabled = storedPriority > 0;
-        contact.PriorityOrder = contact.CallEnabled ? storedPriority : 0;
-    }
-=======
->>>>>>> 35a296b833037c44b58dfc176ac520845ac13b7c
 }
