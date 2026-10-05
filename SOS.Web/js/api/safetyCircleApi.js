@@ -15,4 +15,11 @@ export const safetyCircleApi = {
     apiClient.post(`/SafetyCircle/join-requests/${encodeURIComponent(circleMemberId)}/approve`, {}),
   declineJoinRequest: (circleMemberId) =>
     apiClient.post(`/SafetyCircle/join-requests/${encodeURIComponent(circleMemberId)}/decline`, {}),
+  getLiveLocations: (circleId) => apiClient.get(`/SafetyCircle/live-locations${circleId ? `?circleId=${encodeURIComponent(circleId)}` : ""}`),
+  getMyLiveLocationStatus: () => apiClient.get("/SafetyCircle/live-location/me"),
+  startLiveLocation: (request) => apiClient.post("/SafetyCircle/live-location", request),
+  updateLiveLocation: (request) => apiClient.put("/SafetyCircle/live-location", request),
+  stopLiveLocation: () => apiClient.delete("/SafetyCircle/live-location"),
+  updateLocationConsent: (circleId, consent) =>
+    apiClient.patch(`/SafetyCircle/${encodeURIComponent(circleId)}/location-consent`, { consent }),
 };

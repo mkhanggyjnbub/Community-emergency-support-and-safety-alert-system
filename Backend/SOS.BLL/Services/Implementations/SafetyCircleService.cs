@@ -11,15 +11,18 @@ public sealed class SafetyCircleService : ISafetyCircleService
     private readonly ISafetyCircleRepository _safetyCircleRepository;
     private readonly IQrCodeGenerator _qrCodeGenerator;
     private readonly INotificationService _notificationService;
+    private readonly ILiveLocationService? _liveLocations;
 
     public SafetyCircleService(
         ISafetyCircleRepository safetyCircleRepository,
         IQrCodeGenerator qrCodeGenerator,
-        INotificationService notificationService)
+        INotificationService notificationService,
+        ILiveLocationService? liveLocations = null)
     {
         _safetyCircleRepository = safetyCircleRepository;
         _qrCodeGenerator = qrCodeGenerator;
         _notificationService = notificationService;
+        _liveLocations = liveLocations;
     }
 
     public async Task<SafetyCircleOverviewResponse?> GetOverviewAsync(
@@ -84,6 +87,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
                 OwnerAvatarUrl = member.Circle.OwnerUser.AvatarUrl,
                 Status = member.Status,
                 JoinedAt = member.JoinedAt,
+                LocationSharingConsent = member.LocationSharingConsent,
                 Members = member.Status == "accepted"
                     ? member.Circle.SafetyCircleMembers
                         .Where(other => other.Status == "accepted")
@@ -180,6 +184,8 @@ public sealed class SafetyCircleService : ISafetyCircleService
         member.Status = "removed";
         member.LocationSharingConsent = false;
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
+        if (_liveLocations is not null)
+            await _liveLocations.RevokeMemberAsync(member.CircleId, member.MemberUserId, true, cancellationToken);
     }
 
     public async Task<SafetyCircleJoinPreviewResponse> GetJoinPreviewAsync(

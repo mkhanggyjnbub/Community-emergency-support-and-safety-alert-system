@@ -1,4 +1,5 @@
 import { mapService } from "../services/mapService.js";
+import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -90,7 +91,7 @@ const VIETNAM_MARITIME_LABELS = Object.freeze({
   ],
 });
 
-export async function mountMap(root) {
+export async function mountMap(root, session) {
   const elements = getElements(root);
   setLoading(elements, true);
 
@@ -115,6 +116,9 @@ export async function mountMap(root) {
       selectedRefId: null,
     };
     bindSearch(elements, state);
+    if (["Customer", "Supporter"].includes(session?.role)) {
+      mountSafetyCircleMapOverlay(root, map, session.userId);
+    }
   } catch (error) {
     console.error("Failed to initialize Mapbox.", error);
     showMapError(elements, error.message || "Unable to initialize Mapbox.");

@@ -24,6 +24,9 @@ class _MapScreenState extends State<MapScreen> {
   MapProvider? _provider;
   MapboxMap? _map;
   CircleAnnotationManager? _markerManager;
+  CircleAnnotationManager? _circleMarkerManager;
+  Object? _renderedCircleLocations;
+  Future<void> _circleRender = Future<void>.value();
   LocationDetail? _renderedLocation;
   String? _configuredToken;
 
@@ -50,6 +53,12 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _onProviderChanged() {
+    final circles = _provider?.circleLocations;
+    if (!identical(circles, _renderedCircleLocations)) {
+      _renderedCircleLocations = circles;
+      _circleRender = _circleRender.then((_) => _renderCircleLocations())
+          .catchError((Object _) {});
+    }
     final location = _provider?.selectedLocation;
     if (identical(location, _renderedLocation)) return;
     _renderedLocation = location;
@@ -63,6 +72,33 @@ class _MapScreenState extends State<MapScreen> {
   void _onMapCreated(MapboxMap map) {
     _map = map;
     unawaited(_prepareMarkerManager());
+    unawaited(_prepareCircleMarkerManager());
+  }
+
+  Future<void> _prepareCircleMarkerManager() async {
+    final map = _map;
+    if (map == null) return;
+    final manager = await map.annotations.createCircleAnnotationManager();
+    if (!mounted || !identical(map, _map)) return;
+    _circleMarkerManager = manager;
+    await _renderCircleLocations();
+  }
+
+  Future<void> _renderCircleLocations() async {
+    final manager = _circleMarkerManager;
+    final provider = _provider;
+    if (manager == null || provider == null) return;
+    await manager.deleteAll();
+    if (!provider.circleLocationsEnabled) return;
+    for (final location in provider.circleLocations) {
+      await manager.create(CircleAnnotationOptions(
+        geometry: Point(coordinates: Position(location.longitude, location.latitude)),
+        circleColor: DateTime.now().isBefore(location.freshUntil) ? 0xFF20A879 : 0xFF909A97,
+        circleRadius: 8,
+        circleStrokeColor: 0xFFFFFFFF,
+        circleStrokeWidth: 2,
+      ));
+    }
   }
 
   Future<void> _prepareMarkerManager() async {
@@ -134,9 +170,19 @@ class _MapScreenState extends State<MapScreen> {
                 right: 12,
                 child: _buildSearch(provider),
               ),
+              Positioned(top: 82, right: 12,
+                child: Card(child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Padding(padding: EdgeInsets.only(left: 12),
+                    child: Text('Safety Circle Locations')),
+                  Switch(value: provider.circleLocationsEnabled,
+                    onChanged: provider.setCircleLocationsEnabled),
+                ]))),
+              if (provider.circleLocationsError != null)
+                Positioned(top: 140, left: 12, right: 12,
+                  child: _MessageCard(message: provider.circleLocationsError!, isError: true)),
               if (provider.suggestions.isNotEmpty)
                 Positioned(
-                  top: 78,
+                  top: 145,
                   left: 12,
                   right: 12,
                   child: _SearchResults(
@@ -146,7 +192,7 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               if (provider.searchError case final error?)
                 Positioned(
-                  top: 78,
+                  top: 145,
                   left: 12,
                   right: 12,
                   child: _MessageCard(message: error, isError: true),
@@ -155,7 +201,7 @@ class _MapScreenState extends State<MapScreen> {
                   provider.suggestions.isEmpty &&
                   provider.selectedLocation == null)
                 const Positioned(
-                  top: 78,
+                  top: 145,
                   left: 12,
                   right: 12,
                   child: _MessageCard(message: 'No matching places found.'),

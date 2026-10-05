@@ -74,5 +74,13 @@
 	<string>Record audio to attach as protected evidence.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Chọn người thân để thêm vào danh sách liên hệ SOS.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Share your live location with your Safety Circle while the app is open.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Continue sharing your live location with authorized Safety Circles in the background.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 </dict>
 </plist>
