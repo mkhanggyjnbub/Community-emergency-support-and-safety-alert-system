@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 8;
+  static const version = 10;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -58,6 +58,79 @@ abstract final class LocalDatabaseSchema {
       }
       await database.execute(_createContactCacheStateTableStatement);
     }
+    if (oldVersion < 10) await _migrateContactChannelsToVersion10(database);
+  }
+
+  static Future<void> _migrateContactChannelsToVersion10(
+    Database database,
+  ) async {
+    if (!await _tableExists(database, ContactCacheTable.name)) {
+      await database.execute(_createContactCacheTableStatement);
+      await database.execute(
+        'CREATE INDEX IF NOT EXISTS ix_contact_cache_owner_priority '
+        'ON ${ContactCacheTable.name}(owner_user_id, priority_order)',
+      );
+      return;
+    }
+
+    const backupTable = 'contact_cache_v9_backup';
+    await database.execute(
+      'ALTER TABLE ${ContactCacheTable.name} RENAME TO $backupTable',
+    );
+    await database.execute(_createContactCacheTableStatement);
+    await database.execute('''
+      INSERT INTO ${ContactCacheTable.name} (
+        contact_id,
+        owner_user_id,
+        linked_user_id,
+        contact_name,
+        phone_number,
+        email,
+        notify_on_sos,
+        sms_enabled,
+        call_enabled,
+        share_location,
+        priority_order,
+        updated_at,
+        cache_fetched_at
+      )
+      SELECT
+        contact_id,
+        owner_user_id,
+        linked_user_id,
+        contact_name,
+        phone_number,
+        email,
+        notify_on_sos,
+        CASE
+          WHEN (priority_order & 1073741824) != 0
+            THEN CASE WHEN (priority_order & 1) != 0 THEN 1 ELSE 0 END
+          ELSE notify_on_sos
+        END,
+        CASE
+          WHEN (priority_order & 1073741824) != 0
+            THEN CASE WHEN (priority_order & 2) != 0 THEN 1 ELSE 0 END
+          ELSE CASE WHEN priority_order > 0 THEN 1 ELSE 0 END
+        END,
+        share_location,
+        CASE
+          WHEN (priority_order & 1073741824) != 0 THEN
+            CASE
+              WHEN (priority_order & 2) != 0
+                THEN ((priority_order & ~1073741824) >> 2)
+              ELSE 0
+            END
+          ELSE priority_order
+        END,
+        updated_at,
+        cache_fetched_at
+      FROM $backupTable
+    ''');
+    await database.execute('DROP TABLE $backupTable');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS ix_contact_cache_owner_priority '
+      'ON ${ContactCacheTable.name}(owner_user_id, priority_order)',
+    );
   }
 
   static Future<void> _removeServerAttachmentId(Database database) async {
@@ -356,22 +429,7 @@ abstract final class LocalDatabaseSchema {
         cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds
       )
     ''',
-    '''
-      CREATE TABLE IF NOT EXISTS ${ContactCacheTable.name} (
-        contact_id TEXT NOT NULL PRIMARY KEY CHECK(length(contact_id) = 36),
-        owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
-        linked_user_id TEXT CHECK(linked_user_id IS NULL OR length(linked_user_id) = 36),
-        contact_name TEXT NOT NULL CHECK(length(trim(contact_name)) BETWEEN 1 AND 150),
-        phone_number TEXT CHECK(phone_number IS NULL OR length(phone_number) <= 20),
-        email TEXT CHECK(email IS NULL OR length(email) <= 254),
-        notify_on_sos INTEGER NOT NULL DEFAULT 1 CHECK(notify_on_sos IN (0, 1)),
-        share_location INTEGER NOT NULL DEFAULT 1 CHECK(share_location IN (0, 1)),
-        priority_order INTEGER NOT NULL DEFAULT 1 CHECK(priority_order >= 1),
-        updated_at INTEGER NOT NULL,
-        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
-        FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
-      )
-    ''',
+    _createContactCacheTableStatement,
     _createContactCacheStateTableStatement,
     '''
       CREATE TABLE IF NOT EXISTS ${SafetyCircleCacheTable.name} (
@@ -576,6 +634,26 @@ abstract final class LocalDatabaseSchema {
     'CREATE INDEX IF NOT EXISTS ix_sync_queue_entity '
         'ON ${SyncQueueTable.name}(entity_type, entity_id)',
   ];
+
+  static const _createContactCacheTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${ContactCacheTable.name} (
+      contact_id TEXT NOT NULL PRIMARY KEY CHECK(length(contact_id) = 36),
+      owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
+      linked_user_id TEXT CHECK(linked_user_id IS NULL OR length(linked_user_id) = 36),
+      contact_name TEXT NOT NULL CHECK(length(trim(contact_name)) BETWEEN 1 AND 150),
+      phone_number TEXT CHECK(phone_number IS NULL OR length(phone_number) <= 20),
+      email TEXT CHECK(email IS NULL OR length(email) <= 254),
+      notify_on_sos INTEGER NOT NULL DEFAULT 1 CHECK(notify_on_sos IN (0, 1)),
+      sms_enabled INTEGER NOT NULL DEFAULT 0 CHECK(sms_enabled IN (0, 1)),
+      call_enabled INTEGER NOT NULL DEFAULT 0 CHECK(call_enabled IN (0, 1)),
+      share_location INTEGER NOT NULL DEFAULT 1 CHECK(share_location IN (0, 1)),
+      priority_order INTEGER NOT NULL DEFAULT 0 CHECK(priority_order >= 0),
+      updated_at INTEGER NOT NULL,
+      cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+      FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+    )
+  ''';
 
   static const _createContactCacheStateTableStatement =
       '''

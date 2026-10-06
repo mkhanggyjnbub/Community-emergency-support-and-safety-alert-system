@@ -4,19 +4,25 @@ import '../data/repositories/contact_repository.dart';
 import '../models/app_failure.dart';
 import '../models/contact_model.dart';
 import '../models/user_model.dart';
+import '../services/emergency_communication_service.dart';
+import '../services/device_contacts_service.dart';
 import 'session_provider.dart';
 
 enum ContactLoadState { idle, loading, loaded, error }
 
 class ContactProvider extends ChangeNotifier {
-  ContactProvider(this._repository, this._session) {
+  ContactProvider(this._repository, this._session, [this._communication]) {
     _session.addListener(_onSessionChanged);
   }
 
   final ContactRepository _repository;
   final SessionProvider _session;
+  final EmergencyCommunicationGateway? _communication;
   ContactLoadState state = ContactLoadState.idle;
   List<ContactModel> contacts = const [];
+  String smsContent = '';
+  DateTime? settingsUpdatedAt;
+  bool saving = false;
   AppFailure? failure;
   String? _userId;
   int _revision = 0;
@@ -31,15 +37,34 @@ class ContactProvider extends ChangeNotifier {
     failure = null;
     notifyListeners();
     try {
-      final loaded = await _repository.getContacts(
-        user,
-        isCurrentSession: () =>
-            revision == _revision &&
-            _session.state == SessionState.authenticated &&
-            _session.currentUser?.id == user.id,
-      );
+      bool isCurrentSession() =>
+          revision == _revision &&
+          _session.state == SessionState.authenticated &&
+          _session.currentUser?.id == user.id;
+      final loaded = _repository is ContactSettingsRepository
+          ? await (_repository as ContactSettingsRepository).getSettings(
+              user,
+              isCurrentSession: isCurrentSession,
+            )
+          : null;
+      final legacyContacts = loaded == null
+          ? await _repository.getContacts(
+              user,
+              isCurrentSession: isCurrentSession,
+            )
+          : null;
       if (revision != _revision || _userId != user.id) return;
-      contacts = loaded;
+      contacts = loaded?.contacts ?? legacyContacts ?? [];
+      smsContent = loaded?.smsContent ?? user.contentTemplate;
+      settingsUpdatedAt = loaded?.settingsUpdatedAt;
+      if (loaded?.settingsUpdatedAt != null) {
+        await _session.applyContactSmsContent(
+          user.id,
+          loaded!.smsContent,
+          loaded.settingsUpdatedAt!,
+        );
+      }
+      if (revision != _revision || _userId != user.id) return;
       state = ContactLoadState.loaded;
     } on AppFailure catch (error) {
       if (revision != _revision || _userId != user.id) return;
@@ -57,12 +82,140 @@ class ContactProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> save(List<Map<String, dynamic>> draft, String content) async {
+    final user = _session.currentUser;
+    final revision = settingsUpdatedAt;
+    final sessionRevision = _revision;
+    if (user == null) {
+      throw const AppFailure(
+        FailureKind.unauthorized,
+        'Vui lòng đăng nhập lại.',
+      );
+    }
+    if (revision == null) {
+      throw const AppFailure(
+        FailureKind.network,
+        'Cần kết nối mạng và tải lại cài đặt trước khi lưu.',
+      );
+    }
+    if (saving) return;
+    if (_repository is! ContactSettingsRepository) {
+      throw const AppFailure(
+        FailureKind.server,
+        'Không thể lưu cài đặt liên hệ.',
+      );
+    }
+    saving = true;
+    notifyListeners();
+    try {
+      final needsSms = draft.any((item) => item['smsEnabled'] == true);
+      final needsCall = draft.any((item) => item['callEnabled'] == true);
+      final communication = _communication;
+      if (communication != null && (needsSms || needsCall)) {
+        final permissions = await communication.requestPermissions(
+          sms: needsSms,
+          call: needsCall,
+        );
+        if (!permissions.supported) {
+          throw const AppFailure(
+            FailureKind.validation,
+            'Tự động SMS và gọi chỉ hỗ trợ trên Android.',
+          );
+        }
+        if (needsSms && !permissions.smsGranted) {
+          throw const AppFailure(
+            FailureKind.validation,
+            'Bạn cần cấp quyền gửi SMS trước khi bật tự động SMS.',
+          );
+        }
+        if (needsCall && !permissions.callGranted) {
+          throw const AppFailure(
+            FailureKind.validation,
+            'Bạn cần cấp quyền gọi điện trước khi bật tự động gọi.',
+          );
+        }
+      }
+      final saved = await (_repository as ContactSettingsRepository)
+          .saveSettings(
+            user,
+            {
+              'settingsUpdatedAt': revision.toUtc().toIso8601String(),
+              'smsContent': content,
+              'contacts': draft,
+            },
+            isCurrentSession: () =>
+                _session.state == SessionState.authenticated &&
+                _session.currentUser?.id == user.id,
+          );
+      if (sessionRevision != _revision || _userId != user.id) {
+        throw const AppFailure(
+          FailureKind.unauthorized,
+          'Vui lòng đăng nhập lại.',
+        );
+      }
+      contacts = saved.contacts;
+      smsContent = saved.smsContent;
+      settingsUpdatedAt = saved.settingsUpdatedAt;
+      await _session.applyContactSmsContent(
+        user.id,
+        saved.smsContent,
+        saved.settingsUpdatedAt!,
+      );
+    } finally {
+      saving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<int> autoAddSuggestedContacts(
+    List<Map<String, dynamic>> draft,
+    String content,
+  ) async {
+    if (saving) {
+      throw const AppFailure(
+        FailureKind.conflict,
+        'Cài đặt liên hệ đang được lưu. Vui lòng thử lại.',
+      );
+    }
+    final device = DeviceContactsService();
+    final suggestions = device.familySuggestions(await device.readContacts());
+    final phones = draft
+        .map((item) => item['phoneNumber']?.toString())
+        .whereType<String>()
+        .map(DeviceContactsService.normalizePhone)
+        .whereType<String>()
+        .toSet();
+    final merged = draft.map((item) => Map<String, dynamic>.from(item)).toList();
+    var added = 0;
+    for (final suggestion in suggestions) {
+      final name = suggestion.name.trim();
+      final phone = DeviceContactsService.normalizePhone(suggestion.phone);
+      if (name.isEmpty || name.length > 150 || phone == null ||
+          !phones.add(phone)) continue;
+      merged.add({
+        'contactId': null,
+        'contactName': name,
+        'phoneNumber': phone,
+        'smsEnabled': true,
+        'callEnabled': false,
+        'shareLocation': false,
+        'priorityOrder': merged.length + 1,
+      });
+      added++;
+    }
+    if (added == 0) return 0;
+    await save(merged, content);
+    return added;
+  }
+
   void _onSessionChanged() {
     final currentId = _session.currentUser?.id;
     if (_userId == null || currentId == _userId) return;
     ++_revision;
     _userId = null;
     contacts = const [];
+    smsContent = '';
+    settingsUpdatedAt = null;
     failure = null;
     state = ContactLoadState.idle;
     notifyListeners();

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout.css">
+  <link rel="stylesheet" href="../../css/components.css">
+  <link rel="stylesheet" href="../../css/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/settings.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header data-component="navbar"></header>
+    <aside data-component="sidebar"></aside>
+    <main class="page-content">
+      <section class="page-card settings-home" data-feature="settings-home" aria-labelledby="settings-title">
+        <h1 id="settings-title">Settings</h1>
+        <h2>Khẩn cấp</h2>
+        <p>Thiết lập cách ứng dụng liên hệ người thân khi bạn kích hoạt SOS.</p>
+        <a class="settings-home__card" href="contact-settings.html">
+          <span class="settings-home__icon" aria-hidden="true">✉</span>
+          <span class="settings-home__copy"><strong>Cài đặt tính năng SMS</strong><small data-contact-summary>Đang tải cài đặt liên hệ…</small></span>
+          <span class="settings-home__arrow" aria-hidden="true">›</span>
+        </a>
+        <p class="settings-home__error" data-contact-error hidden>Không thể tải cài đặt liên hệ. <button type="button" data-contact-retry>Thử lại</button></p>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="../../js/app.js"></script>
+</body>
+</html>

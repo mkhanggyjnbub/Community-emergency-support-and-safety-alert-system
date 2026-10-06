@@ -58,6 +58,12 @@
 
         <div class="map-layout">
           <div class="map-canvas-wrap">
+            <label class="map-circle-overlay" data-circle-overlay-control hidden>
+              <input type="checkbox" data-circle-overlay>
+              Safety Circle Locations <span data-circle-count>0</span>
+            </label>
+            <p class="map-circle-overlay__status" data-circle-overlay-status role="status" hidden></p>
+            <div class="map-circle-indicators" data-circle-indicators></div>
             <div class="map-state" data-map-loading role="status">Loading map data...</div>
             <div class="map-state map-state--error" data-map-error role="alert" hidden></div>
             <div id="emergency-map" class="map-canvas" aria-label="Emergency safety map" tabindex="0"></div>

@@ -8,22 +8,12 @@ export function mountSafetyCircleJoin(root) {
   const submit = root.querySelector("[data-join-submit]");
   const previewPanel = root.querySelector("[data-join-preview]");
   const requestButton = root.querySelector("[data-request-join]");
-  const scanner = root.querySelector("[data-scanner]");
-  const video = root.querySelector("[data-scan-video]");
   let currentPreview = null;
-  let cameraStream = null;
   codeInput.value = new URLSearchParams(window.location.search).get("code") || "";
 
   function showError(message) {
     error.textContent = message;
     error.hidden = false;
-  }
-
-  function stopCamera() {
-    cameraStream?.getTracks().forEach((track) => track.stop());
-    cameraStream = null;
-    video.srcObject = null;
-    scanner.hidden = true;
   }
 
   codeInput.addEventListener("input", () => {
@@ -48,20 +38,20 @@ export function mountSafetyCircleJoin(root) {
     submit.disabled = true;
     submit.textContent = "Checking…";
     try {
-      currentPreview = await safetyCircleService.getJoinPreview(code);
-      root.querySelector("[data-preview-circle]").textContent = currentPreview.circleName;
-      root.querySelector("[data-preview-owner]").textContent = `Circle owner: ${currentPreview.ownerName}`;
+      currentPreview = await safetyCircleService.previewMemberByCode(code);
+      root.querySelector("[data-preview-circle]").textContent = currentPreview.fullName;
       previewPanel.hidden = false;
     } catch (requestError) {
       const messages = {
         400: "Enter a valid Safety Circle code.",
         401: "Please sign in before viewing this Circle.",
-        404: "No Safety Circle was found for this code.",
+        404: "No active account was found for this code.",
+        409: "You cannot add your own account.",
       };
       showError(messages[requestError.status] || "Could not check this code. Please try again.");
     } finally {
       submit.disabled = false;
-      submit.textContent = "Preview Circle";
+      submit.textContent = "Preview account";
     }
   });
 
@@ -69,65 +59,27 @@ export function mountSafetyCircleJoin(root) {
     if (!currentPreview) return;
     error.hidden = true;
     requestButton.disabled = true;
-    requestButton.textContent = "Sending request…";
+    requestButton.textContent = "Adding member…";
     try {
-      const result = await safetyCircleService.requestToJoin(currentPreview.connectionCode);
-      success.textContent = `Your request to join ${result.circleName} was sent to ${result.ownerName}. Wait for their approval.`;
+      const result = await safetyCircleService.addMemberByCode(currentPreview.connectionCode);
+      success.textContent = `${result.fullName} was added to your Safety Circle.`;
       success.hidden = false;
       form.hidden = true;
       previewPanel.hidden = true;
-      stopCamera();
-      root.querySelector("[data-scan-qr]").hidden = true;
     } catch (requestError) {
       const messages = {
-        401: "Please sign in before requesting to join.",
-        404: "This Safety Circle is no longer available.",
+        401: "Please sign in before adding a member.",
+        404: "This account is no longer available.",
       };
       showError(requestError.status === 409
         ? requestError.message
-        : messages[requestError.status] || "Could not send your request. Please try again.");
+        : messages[requestError.status] || "Could not add this member. Please try again.");
     } finally {
       requestButton.disabled = false;
-      requestButton.textContent = "Request to join";
+      requestButton.textContent = "Add member";
     }
   });
 
-  root.querySelector("[data-scan-qr]").addEventListener("click", async () => {
-    if (cameraStream) return;
-    if (!window.BarcodeDetector || !navigator.mediaDevices?.getUserMedia) {
-      showError("QR scanning is unavailable on this device. Enter the code instead.");
-      return;
-    }
-    try {
-      const detector = new BarcodeDetector({ formats: ["qr_code"] });
-      cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      video.srcObject = cameraStream;
-      scanner.hidden = false;
-      await video.play();
-      async function scanFrame() {
-        if (!cameraStream) return;
-        try {
-          const matches = await detector.detect(video);
-          if (matches.length && cameraStream) {
-            codeInput.value = matches[0].rawValue.trim();
-            stopCamera();
-            form.requestSubmit();
-            return;
-          }
-        } catch {
-          // A frame may be unavailable while the camera starts.
-        }
-        if (cameraStream) requestAnimationFrame(scanFrame);
-      }
-      requestAnimationFrame(scanFrame);
-    } catch {
-      stopCamera();
-      showError("Camera access is unavailable. Enter the code instead.");
-    }
-  });
-
-  root.querySelector("[data-stop-scan]").addEventListener("click", stopCamera);
-  window.addEventListener("pagehide", stopCamera, { once: true });
   if (codeInput.value) {
     form.requestSubmit();
   }

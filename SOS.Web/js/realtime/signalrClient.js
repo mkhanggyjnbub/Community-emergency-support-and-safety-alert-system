@@ -5,6 +5,10 @@ const eventNames = Object.freeze({
   sosUpdated: "SosUpdated",
   notificationReceived: "NotificationReceived",
   rescueStatusChanged: "RescueStatusChanged",
+  locationSharingStarted: "LocationSharingStarted",
+  locationUpdated: "LocationUpdated",
+  locationSharingStopped: "LocationSharingStopped",
+  locationAccessRevoked: "LocationAccessRevoked",
 });
 
 export function createSignalRClient(signalR = globalThis.signalR) {
@@ -26,6 +30,10 @@ export function createSignalRClient(signalR = globalThis.signalR) {
       return () => connection.off(eventNames.notificationReceived, handler);
     },
     onRescueStatusChanged: (handler) => connection.on(eventNames.rescueStatusChanged, handler),
+    onLocationSharingStarted: (handler) => connection.on(eventNames.locationSharingStarted, handler),
+    onLocationUpdated: (handler) => connection.on(eventNames.locationUpdated, handler),
+    onLocationSharingStopped: (handler) => connection.on(eventNames.locationSharingStopped, handler),
+    onLocationAccessRevoked: (handler) => connection.on(eventNames.locationAccessRevoked, handler),
     onReconnected: (handler) => connection.onreconnected(handler),
     onClosed: (handler) => connection.onclose(handler),
     start: () => connection.start(),

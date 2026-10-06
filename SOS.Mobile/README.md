@@ -15,9 +15,10 @@ Device integrations are represented by dedicated services for GPS, Firebase Clou
 
 ## Configuration
 
-The default API URL is `http://10.0.2.2:5080/api`, which points from an Android
-emulator to SOS.API on the host computer. Override it for a physical device or
-another environment with `--dart-define=API_BASE_URL=...`.
+The default API host is `10.0.2.2` on an Android emulator and `localhost` on
+an iOS simulator. Override it for a physical device or another environment
+with `--dart-define=API_BASE_URL=...` and
+`--dart-define=SIGNALR_HUB_URL=...`.
 
 ## View Map
 
@@ -37,7 +38,7 @@ For a physical phone, replace `192.168.1.10` with the development computer's
 LAN address:
 
 ```sh
-flutter run --dart-define=API_BASE_URL=http://192.168.1.10:5080/api
+flutter run --dart-define=API_BASE_URL=http://192.168.1.10:5080/api --dart-define=SIGNALR_HUB_URL=http://192.168.1.10:5080/hubs/safety-alerts
 ```
 
 ## Commands

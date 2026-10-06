@@ -20,22 +20,30 @@ class ContactDao {
       orderBy:
           '${ContactCacheTable.priorityOrder}, ${ContactCacheTable.contactName}',
     );
-    return rows
-        .map(
-          (row) => ContactModel(
-            contactId: row[ContactCacheTable.contactId]! as String,
-            contactName: row[ContactCacheTable.contactName]! as String,
-            phoneNumber: row[ContactCacheTable.phoneNumber] as String?,
-            email: row[ContactCacheTable.email] as String?,
-            notifyOnSos: row[ContactCacheTable.notifyOnSos] == 1,
-            priorityOrder: row[ContactCacheTable.priorityOrder]! as int,
-            updatedAt: DateTime.fromMillisecondsSinceEpoch(
-              row[ContactCacheTable.updatedAt]! as int,
-              isUtc: true,
-            ),
-          ),
-        )
-        .toList();
+    final contacts = rows.map((row) {
+      return ContactModel(
+        contactId: row[ContactCacheTable.contactId]! as String,
+        contactName: row[ContactCacheTable.contactName]! as String,
+        phoneNumber: row[ContactCacheTable.phoneNumber] as String?,
+        email: row[ContactCacheTable.email] as String?,
+        notifyOnSos: row[ContactCacheTable.notifyOnSos] == 1,
+        shareLocation: row[ContactCacheTable.shareLocation] == 1,
+        smsEnabled: row[ContactCacheTable.smsEnabled] == 1,
+        callEnabled: row[ContactCacheTable.callEnabled] == 1,
+        priorityOrder: row[ContactCacheTable.priorityOrder]! as int,
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(
+          row[ContactCacheTable.updatedAt]! as int,
+          isUtc: true,
+        ),
+      );
+    }).toList();
+    contacts.sort((a, b) {
+      final first = a.priorityOrder > 0 ? a.priorityOrder : 1 << 29;
+      final second = b.priorityOrder > 0 ? b.priorityOrder : 1 << 29;
+      final order = first.compareTo(second);
+      return order != 0 ? order : a.contactName.compareTo(b.contactName);
+    });
+    return contacts;
   }
 
   Future<bool> hasSnapshot(String ownerUserId) async {
@@ -72,7 +80,12 @@ class ContactDao {
           ContactCacheTable.phoneNumber: contact.phoneNumber,
           ContactCacheTable.email: contact.email,
           ContactCacheTable.notifyOnSos: contact.notifyOnSos ? 1 : 0,
-          ContactCacheTable.priorityOrder: contact.priorityOrder,
+          ContactCacheTable.shareLocation: contact.shareLocation ? 1 : 0,
+          ContactCacheTable.smsEnabled: contact.smsEnabled ? 1 : 0,
+          ContactCacheTable.callEnabled: contact.callEnabled ? 1 : 0,
+          ContactCacheTable.priorityOrder: contact.callEnabled
+              ? contact.priorityOrder
+              : 0,
           ContactCacheTable.updatedAt: contact.updatedAt.millisecondsSinceEpoch,
           ContactCacheTable.cacheFetchedAt: now,
         });

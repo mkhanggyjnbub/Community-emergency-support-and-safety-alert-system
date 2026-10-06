@@ -1,3 +1,5 @@
+import { API_URL } from '../../../config/apiConfig.js';
+
 const passwordInput = document.getElementById('password');
     
 // Validate password real-time
@@ -41,7 +43,7 @@ if (registerForm) {
         }
         
         try {
-            const response = await fetch('http://localhost:5080/api/auth/register', {
+            const response = await fetch(`${API_URL}/auth/register`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'

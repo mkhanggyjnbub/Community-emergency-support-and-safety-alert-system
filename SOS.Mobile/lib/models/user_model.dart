@@ -8,6 +8,9 @@ class UserModel {
     this.userType = 'Customer',
     this.credibilityScore = 0,
     this.connectionCode,
+    this.gender,
+    this.dateOfBirth,
+    this.address,
     this.createdAt,
     this.supporterStatus,
     this.contentTemplate = '',
@@ -28,6 +31,9 @@ class UserModel {
   final String userType;
   final int credibilityScore;
   final String? connectionCode;
+  final String? gender;
+  final String? dateOfBirth;
+  final String? address;
   final DateTime? createdAt;
   final String? supporterStatus;
   final String contentTemplate;
@@ -47,6 +53,9 @@ class UserModel {
     String? userType,
     int? credibilityScore,
     String? connectionCode,
+    String? gender,
+    String? dateOfBirth,
+    String? address,
     DateTime? createdAt,
     String? contentTemplate,
     int? countdownSeconds,
@@ -64,6 +73,9 @@ class UserModel {
       userType: userType ?? this.userType,
       credibilityScore: credibilityScore ?? this.credibilityScore,
       connectionCode: connectionCode ?? this.connectionCode,
+      gender: gender ?? this.gender,
+      dateOfBirth: dateOfBirth ?? this.dateOfBirth,
+      address: address ?? this.address,
       createdAt: createdAt ?? this.createdAt,
       supporterStatus: supporterStatus,
       contentTemplate: contentTemplate ?? this.contentTemplate,

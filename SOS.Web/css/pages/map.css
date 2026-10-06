@@ -545,3 +545,67 @@
     grid-template-columns: 1fr;
   }
 }
+.map-circle-overlay {
+  position: absolute;
+  z-index: 650;
+  top: 0.75rem;
+  left: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #d0d5dd;
+  border-radius: 0.5rem;
+  background: #fff;
+  box-shadow: 0 0.25rem 1rem rgb(16 24 40 / 10%);
+  font-weight: 600;
+}
+
+.map-circle-overlay[hidden] { display: none; }
+.map-circle-overlay input { accent-color: #7a271a; }
+.map-circle-overlay__status {
+  position: absolute;
+  z-index: 650;
+  top: 3.8rem;
+  left: 0.75rem;
+  max-width: 17rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.4rem;
+  background: #fff;
+  color: #475467;
+  font-size: 0.85rem;
+}
+
+.map-circle-indicators {
+  position: absolute;
+  z-index: 640;
+  inset: 0;
+  pointer-events: none;
+}
+
+.map-circle-marker,
+.map-circle-indicator {
+  display: grid;
+  width: 2.3rem;
+  height: 2.3rem;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #19745f;
+  box-shadow: 0 2px 9px rgb(16 24 40 / 25%);
+  color: #fff;
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.map-circle-marker--stale,
+.map-circle-indicator--stale { background: #667085; }
+.map-circle-indicator {
+  position: absolute;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+}
+.map-circle-indicator[hidden] { display: none; }
+.map-circle-popup { display: grid; gap: 0.25rem; }
+.map-circle-popup span { color: #475467; font-size: 0.85rem; }

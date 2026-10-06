@@ -126,6 +126,20 @@ class SessionProvider extends ChangeNotifier {
     _notify();
   }
 
+  Future<void> applyContactSmsContent(
+    String ownerUserId,
+    String content,
+    DateTime updatedAt,
+  ) async {
+    final user = currentUser;
+    if (user == null || user.id != ownerUserId) return;
+    final updatedUser = user.copyWith(
+      contentTemplate: content,
+      sosSettingsUpdatedAt: updatedAt,
+    );
+    await updateUserLocally(updatedUser);
+  }
+
   Future<void> signOut() async {
     await _repository.clearSession();
     if (_disposed) return;

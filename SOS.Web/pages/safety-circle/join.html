@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Join a Safety Circle | Community SOS</title>
+  <title>Add Safety Circle Member | Community SOS</title>
   <link rel="stylesheet" href="../../css/style.css">
   <link rel="stylesheet" href="../../css/layout.css">
   <link rel="stylesheet" href="../../css/components.css">
@@ -17,25 +17,20 @@
     <main class="page-content">
       <section class="page-card safety-circle safety-circle__join-page" data-feature="safety-circle-join" aria-labelledby="join-title">
         <span class="safety-circle__eyebrow">Trusted Emergency Network</span>
-        <h1 id="join-title">Join a Safety Circle</h1>
-        <p>Scan a Personal QR code or enter the Safety Circle code you received.</p>
-        <button class="safety-circle__button" type="button" data-scan-qr>Scan QR</button>
-        <div class="safety-circle__scanner" data-scanner hidden>
-          <video autoplay muted playsinline data-scan-video></video>
-          <button class="safety-circle__button" type="button" data-stop-scan>Stop scanning</button>
-        </div>
+        <h1 id="join-title">Add a Safety Circle member</h1>
+        <p>Enter the connection code shown on the other person's Profile. Their Profile QR encodes the same code.</p>
         <form class="safety-circle__form" data-join-form>
           <label class="safety-circle__field-label">Safety Circle code
             <input type="text" name="code" maxlength="100" autocomplete="off" required data-join-code>
           </label>
-          <p class="safety-circle__field-help">Check the Circle before sending a request.</p>
+          <p class="safety-circle__field-help">Preview the account before adding it to your Circle.</p>
           <p class="safety-circle__validation" data-join-error role="alert" hidden></p>
-          <button class="safety-circle__button safety-circle__button--primary" type="submit" data-join-submit>Preview Circle</button>
+          <button class="safety-circle__button safety-circle__button--primary" type="submit" data-join-submit>Preview account</button>
         </form>
         <div class="safety-circle__join-preview" data-join-preview hidden>
           <h2 data-preview-circle></h2>
-          <p data-preview-owner></p>
-          <button class="safety-circle__button safety-circle__button--primary" type="button" data-request-join>Request to join</button>
+          <p data-preview-owner>Location sharing stays off until the member enables consent.</p>
+          <button class="safety-circle__button safety-circle__button--primary" type="button" data-request-join>Add member</button>
         </div>
         <p class="safety-circle__feedback" data-join-success role="status" hidden></p>
         <a href="safety-circle.html">Back to Safety Circle</a>

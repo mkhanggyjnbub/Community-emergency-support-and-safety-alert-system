@@ -28,7 +28,7 @@ public sealed class CloudinaryAvatarStorage : IAvatarStorage
         CancellationToken cancellationToken = default)
     {
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
-        
+
         await using var bufferedContent = new MemoryStream(
             fileSizeBytes is > 0 and <= int.MaxValue ? (int)fileSizeBytes : 0);
         await content.CopyToAsync(bufferedContent, cancellationToken);

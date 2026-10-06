@@ -1,30 +1,188 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/location_repository.dart';
 import '../data/repositories/map_repository.dart';
+import '../data/repositories/safety_circle_repository.dart';
 import '../models/app_failure.dart';
 import '../models/checkpoint_model.dart';
 import '../models/location_model.dart';
+import '../models/safety_circle_model.dart';
 import '../services/checkpoint_photo_service.dart';
+import '../services/signalr_service.dart';
 import '../utils/uuid_v7.dart';
 
 enum MapViewStatus { idle, loading, ready, error }
 
 enum MapSearchStatus { idle, loading, success, error }
 
+class MapViewport {
+  const MapViewport({
+    required this.latitude,
+    required this.longitude,
+    required this.zoom,
+    required this.bearing,
+    required this.pitch,
+    required this.paddingTop,
+    required this.paddingLeft,
+    required this.paddingBottom,
+    required this.paddingRight,
+  });
+
+  final double latitude;
+  final double longitude;
+  final double zoom;
+  final double bearing;
+  final double pitch;
+  final double paddingTop;
+  final double paddingLeft;
+  final double paddingBottom;
+  final double paddingRight;
+}
+
 class MapProvider extends ChangeNotifier {
   MapProvider(
     this._repository, {
     LocationRepository? locationRepository,
     CheckpointPhotoService? photoService,
+    SafetyCircleRepository? safetyCircles,
+    SignalRService? realtime,
   }) : _locationRepository = locationRepository ?? DeviceLocationRepository(),
-       _photoService = photoService ?? CheckpointPhotoService();
+       _photoService = photoService ?? CheckpointPhotoService(),
+       _safetyCircles = safetyCircles,
+       _realtime = realtime;
 
   final MapRepository _repository;
   final LocationRepository _locationRepository;
   final CheckpointPhotoService _photoService;
+  final SafetyCircleRepository? _safetyCircles;
+  final SignalRService? _realtime;
+  MapViewport? lastViewport;
+
+  void rememberViewport(MapViewport viewport) => lastViewport = viewport;
+
+  void clearViewport() => lastViewport = null;
+
+  Timer? _circleRefresh;
+  bool _circleRefreshInFlight = false;
+  int _circleRefreshRevision = 0;
+  bool _circleHandlersAdded = false;
+  bool circleLocationsEnabled = false;
+  String? circleLocationsError;
+  List<CircleLiveLocation> circleLocations = const [];
+
+  Future<void> setCircleLocationsEnabled(bool enabled) async {
+    if (circleLocationsEnabled != enabled) _circleRefreshRevision++;
+    circleLocationsEnabled = enabled;
+    circleLocationsError = null;
+    if (!enabled) {
+      _circleRefresh?.cancel();
+      circleLocations = const [];
+      _notify();
+      await _realtime?.disconnect();
+      return;
+    }
+    _notify();
+    await refreshCircleLocations();
+    if (!circleLocationsEnabled || _disposed) return;
+    final realtime = _realtime;
+    if (realtime != null) {
+      if (!_circleHandlersAdded) {
+        realtime.onLocationStarted(_upsertCircleLocation);
+        realtime.onLiveLocation(_upsertCircleLocation);
+        realtime.onLocationStopped(_removeCircleLocation);
+        realtime.onLocationAccessRevoked(_removeCircleAccess);
+        _circleHandlersAdded = true;
+      }
+      try {
+        await realtime.connect();
+      } catch (_) {
+        circleLocationsError =
+            'Live updates are unavailable; refreshing locations periodically.';
+        _notify();
+      }
+      if (!circleLocationsEnabled || _disposed) {
+        await realtime.disconnect();
+        return;
+      }
+    }
+    _circleRefresh?.cancel();
+    _circleRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(refreshCircleLocations());
+    });
+  }
+
+  Future<void> refreshCircleLocations() async {
+    if (!circleLocationsEnabled ||
+        _safetyCircles == null ||
+        _circleRefreshInFlight) {
+      return;
+    }
+    _circleRefreshInFlight = true;
+    final revision = _circleRefreshRevision;
+    try {
+      final locations = await _safetyCircles.getLiveLocations();
+      if (!circleLocationsEnabled ||
+          _disposed ||
+          revision != _circleRefreshRevision) {
+        return;
+      }
+      circleLocations = locations;
+      circleLocationsError = null;
+      _notify();
+    } catch (_) {
+      if (!circleLocationsEnabled ||
+          _disposed ||
+          revision != _circleRefreshRevision) {
+        return;
+      }
+      circleLocationsError = 'Unable to update shared locations.';
+      _notify();
+    } finally {
+      _circleRefreshInFlight = false;
+    }
+  }
+
+  void _upsertCircleLocation(List<Object?>? arguments) {
+    if (!circleLocationsEnabled || arguments == null || arguments.isEmpty) {
+      return;
+    }
+    try {
+      final location = CircleLiveLocation.fromJson(
+        Map<String, dynamic>.from(arguments.first as Map),
+      );
+      circleLocations = [
+        ...circleLocations.where((item) => item.key != location.key),
+        location,
+      ];
+      _notify();
+    } catch (_) {
+      unawaited(refreshCircleLocations());
+    }
+  }
+
+  void _removeCircleLocation(List<Object?>? arguments) {
+    if (!circleLocationsEnabled || arguments == null || arguments.isEmpty) {
+      return;
+    }
+    final value = Map<String, dynamic>.from(arguments.first as Map);
+    final key = '${value['circleId']}:${value['userId']}';
+    circleLocations = circleLocations.where((item) => item.key != key).toList();
+    _notify();
+  }
+
+  void _removeCircleAccess(List<Object?>? arguments) {
+    if (!circleLocationsEnabled || arguments == null || arguments.isEmpty) {
+      return;
+    }
+    final value = Map<String, dynamic>.from(arguments.first as Map);
+    circleLocations = circleLocations
+        .where((item) => item.circleId != value['circleId'])
+        .toList();
+    _notify();
+  }
 
   MapViewStatus _viewStatus = MapViewStatus.idle;
   MapSearchStatus _searchStatus = MapSearchStatus.idle;
@@ -272,14 +430,13 @@ class MapProvider extends ChangeNotifier {
     final longitudeDelta = radians(secondLongitude - firstLongitude);
     final firstLatitudeRadians = radians(firstLatitude);
     final secondLatitudeRadians = radians(secondLatitude);
-    final a = (math.pow(math.sin(latitudeDelta / 2), 2) +
-            math.cos(firstLatitudeRadians) *
-                math.cos(secondLatitudeRadians) *
-                math.pow(math.sin(longitudeDelta / 2), 2))
-        .toDouble();
-    return earthRadiusMeters *
-        2 *
-        math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    final a =
+        (math.pow(math.sin(latitudeDelta / 2), 2) +
+                math.cos(firstLatitudeRadians) *
+                    math.cos(secondLatitudeRadians) *
+                    math.pow(math.sin(longitudeDelta / 2), 2))
+            .toDouble();
+    return earthRadiusMeters * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
   }
 
   void _notify() {
@@ -289,6 +446,8 @@ class MapProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _circleRefresh?.cancel();
+    unawaited(_realtime?.disconnect() ?? Future<void>.value());
     super.dispose();
   }
 }

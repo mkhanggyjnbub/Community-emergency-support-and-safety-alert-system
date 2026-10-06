@@ -1,3 +1,5 @@
+import { API_URL } from '../../../config/apiConfig.js';
+
 // Load email from session storage
 const email = sessionStorage.getItem('temp_register_email');
 if (email) {
@@ -51,14 +53,14 @@ if (otpForm) {
 
     try {
         const otpFlow = sessionStorage.getItem('otp_flow') || 'register';
-        let endpoint = 'http://localhost:5080/api/auth/verify-email';
+        let endpoint = `${API_URL}/auth/verify-email`;
         let payload = { Email: email, Otp: otp };
 
         if (otpFlow === 'forgot_password_user') {
-            endpoint = 'http://localhost:5080/api/auth/verify-forgot-password-otp';
+            endpoint = `${API_URL}/auth/verify-forgot-password-otp`;
             payload.LoginType = 'User';
         } else if (otpFlow === 'forgot_password_staff') {
-            endpoint = 'http://localhost:5080/api/auth/verify-forgot-password-otp';
+            endpoint = `${API_URL}/auth/verify-forgot-password-otp`;
             payload.LoginType = 'Staff';
         }
 

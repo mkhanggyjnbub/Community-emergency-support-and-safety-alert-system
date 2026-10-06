@@ -13,15 +13,14 @@ if (builder.Environment.IsDevelopment())
     builder.Logging.AddConsole();
     builder.Logging.AddDebug();
 
+    var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
     builder.Services.AddCors(options => options.AddPolicy(
         developmentWebCorsPolicy,
         policy => policy
-            .SetIsOriginAllowed(origin =>
-                Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
-                uri.IsLoopback &&
-                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
-            .AllowAnyMethod()));
+            .AllowAnyMethod()
+            .AllowCredentials()));
 }
 
 builder.Services.AddPresentation(builder.Configuration);

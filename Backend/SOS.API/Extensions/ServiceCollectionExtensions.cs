@@ -21,6 +21,7 @@ public static class ServiceCollectionExtensions
         services.AddControllers();
         services.AddSignalR();
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
+        services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
 
         var jwtOptions = ReadJwtOptions(configuration);
         services.AddSingleton<IOptions<JwtOptions>>(Options.Create(jwtOptions));

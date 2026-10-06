@@ -19,6 +19,10 @@ public partial class Contact
 
     public bool NotifyOnSos { get; set; }
 
+    public bool SmsEnabled { get; set; }
+
+    public bool CallEnabled { get; set; }
+
     public bool ShareLocation { get; set; }
 
     public int PriorityOrder { get; set; }

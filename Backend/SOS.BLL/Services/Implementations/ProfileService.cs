@@ -28,7 +28,14 @@ public sealed class ProfileService : IProfileService
                 throw new KeyNotFoundException("User not found.");
             }
 
-            return new ProfileResponse
+            if (string.IsNullOrWhiteSpace(user.ConnectionCode))
+            {
+                user.ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+                _userRepository.Update(user);
+                await _userRepository.SaveChangesAsync(cancellationToken);
+            }
+
+            return new UserProfileResponse
             {
                 Id = user.AppUserId,
                 FullName = user.FullName,
@@ -36,8 +43,14 @@ public sealed class ProfileService : IProfileService
                 PhoneNumber = user.PhoneNumber,
                 AvatarUrl = user.AvatarUrl,
                 CreatedAt = user.CreatedAt,
+                Status = user.Status,
+                EmailVerifiedAt = user.EmailVerifiedAt,
                 ConnectionCode = user.ConnectionCode,
-                CredibilityScore = user.CredibilityScore
+                CredibilityScore = user.CredibilityScore,
+                DateOfBirth = user.DateOfBirth,
+                Gender = user.Gender,
+                Address = user.Address,
+                SupporterStatus = user.SupporterStatus
             };
         }
         else if (string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase))
@@ -48,7 +61,7 @@ public sealed class ProfileService : IProfileService
                 throw new KeyNotFoundException("Staff not found.");
             }
 
-            return new ProfileResponse
+            return new StaffProfileResponse
             {
                 Id = staff.StaffId,
                 FullName = staff.FullName,
@@ -56,6 +69,8 @@ public sealed class ProfileService : IProfileService
                 PhoneNumber = staff.PhoneNumber,
                 AvatarUrl = staff.AvatarUrl,
                 CreatedAt = staff.CreatedAt,
+                Status = staff.Status,
+                EmailVerifiedAt = staff.EmailVerifiedAt,
                 Position = staff.Position,
                 StaffCode = staff.StaffCode,
                 AssignedArea = staff.AssignedArea
@@ -65,7 +80,7 @@ public sealed class ProfileService : IProfileService
         throw new ArgumentException("Unsupported login type.");
     }
 
-    public async Task<ProfileResponse> UpdateProfileAsync(Guid userId, string loginType, string? fullName, string? phoneNumber, Stream? avatarStream, string? avatarFileName, long avatarSizeBytes, CancellationToken cancellationToken = default)
+    public async Task<ProfileResponse> UpdateProfileAsync(Guid userId, string loginType, string? fullName, string? phoneNumber, string? gender, DateOnly? dateOfBirth, string? address, Stream? avatarStream, string? avatarFileName, long avatarSizeBytes, CancellationToken cancellationToken = default)
     {
         string? newAvatarUrl = null;
         if (avatarStream != null && !string.IsNullOrWhiteSpace(avatarFileName))
@@ -84,6 +99,9 @@ public sealed class ProfileService : IProfileService
 
             if (!string.IsNullOrWhiteSpace(fullName)) user.FullName = fullName;
             if (phoneNumber != null) user.PhoneNumber = phoneNumber;
+            if (gender != null) user.Gender = gender;
+            if (dateOfBirth != null) user.DateOfBirth = dateOfBirth;
+            if (address != null) user.Address = address;
             if (newAvatarUrl != null) user.AvatarUrl = newAvatarUrl;
 
             _userRepository.Update(user);
