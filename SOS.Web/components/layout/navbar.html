@@ -1,4 +1,11 @@
 <div class="navbar__content">
   <a class="navbar__brand" href="/index.html">Community SOS</a>
-  <a href="/pages/auth/login.html">Sign in</a>
+  <div class="navbar__actions">
+    <a class="navbar__notification" data-notification-link href="/pages/notification/notification.html" aria-label="Notifications">
+      <span aria-hidden="true">🔔</span>
+      <span class="navbar__badge" data-unread-badge hidden></span>
+    </a>
+    <span class="navbar__avatar" data-avatar aria-label="Account avatar">U</span>
+    <a data-auth-link href="/pages/auth/user_login.html">Sign in</a>
+  </div>
 </div>

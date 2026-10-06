@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Safety Circle | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout.css">
+  <link rel="stylesheet" href="../../css/components.css">
+  <link rel="stylesheet" href="../../css/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/safety-circle.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header data-component="navbar"></header>
+    <aside data-component="sidebar"></aside>
+    <main class="page-content">
+      <section class="page-card safety-circle" data-feature="safety-circle" aria-labelledby="safety-circle-title">
+        <div class="safety-circle__heading">
+          <div>
+            <span class="safety-circle__eyebrow">Trusted Emergency Network</span>
+            <h1 id="safety-circle-title">Safety Circle</h1>
+            <p>Keep your trusted people close when it matters most.</p>
+          </div>
+        </div>
+        <a class="safety-circle__join-link" href="join.html">Have a code? Request to join a Circle</a>
+        <p class="safety-circle__feedback" data-feedback role="status" hidden></p>
+        <div class="loading-indicator safety-circle__state" data-loading role="status">Loading your Safety Circle…</div>
+        <div class="safety-circle__state" data-error role="alert" hidden>
+          <p data-error-message>Could not load your Safety Circle.</p>
+          <button class="safety-circle__button" type="button" data-retry>Retry</button>
+          <a href="../auth/user_login.html" data-sign-in hidden>Go to sign in</a>
+        </div>
+        <div class="safety-circle__layout" data-layout hidden>
+          <div class="safety-circle__main">
+            <div class="safety-circle__scene" data-scene>
+              <div class="safety-circle__orbit safety-circle__orbit--outer" aria-hidden="true"></div>
+              <div class="safety-circle__orbit safety-circle__orbit--middle" aria-hidden="true"></div>
+              <div class="safety-circle__orbit safety-circle__orbit--inner" aria-hidden="true"></div>
+              <div class="safety-circle__people" data-people></div>
+              <div class="safety-circle__center">
+                <span class="safety-circle__center-icon" aria-hidden="true">♡</span>
+                <strong data-circle-name>Safety Circle</strong>
+                <span class="safety-circle__center-count" data-center-count></span>
+                <span class="safety-circle__center-sharing" data-sharing-summary></span>
+                <button class="safety-circle__button safety-circle__button--primary" type="button" data-add-member>+ Add member</button>
+                <div class="safety-circle__live-control" data-owner-live-control></div>
+              </div>
+            </div>
+          </div>
+          <aside class="safety-circle__panel safety-circle__panel--overview" aria-labelledby="circle-overview-title">
+            <span class="safety-circle__eyebrow">Circle overview</span>
+            <h2 id="circle-overview-title" data-overview-name>Safety Circle</h2>
+            <p>Your trusted network at a glance.</p>
+            <dl class="safety-circle__metrics">
+              <div><dt>People</dt><dd data-member-count>1</dd></div>
+              <div><dt>Members</dt><dd data-members-total>0</dd></div>
+              <div><dt>Sharing consent</dt><dd data-sharing-count>0</dd></div>
+            </dl>
+            <p class="safety-circle__panel-hint">Select a person on the circle to see their details.</p>
+          </aside>
+          <aside class="safety-circle__panel safety-circle__panel--activity" aria-labelledby="circle-activity-title">
+            <span class="safety-circle__eyebrow">Recent circle activity</span>
+            <h2 id="circle-activity-title">Activity</h2>
+            <div class="safety-circle__activity-empty">
+              <span aria-hidden="true">◌</span>
+              <p>Activity history is not available yet.</p>
+            </div>
+          </aside>
+        </div>
+        <section class="safety-circle__joined" aria-labelledby="joined-circles-title">
+          <div class="safety-circle__joined-heading">
+            <div>
+              <span class="safety-circle__eyebrow">Your memberships</span>
+              <h2 id="joined-circles-title">Other Safety Circles</h2>
+              <p>Circles you have joined or requested to join.</p>
+            </div>
+            <button class="safety-circle__button" type="button" data-memberships-refresh>Refresh</button>
+          </div>
+          <p class="safety-circle__joined-state" data-memberships-loading role="status">Loading other circles…</p>
+          <div class="safety-circle__joined-state" data-memberships-error role="alert" hidden>
+            <p>Could not load your other circles.</p>
+            <button class="safety-circle__button" type="button" data-memberships-retry>Retry</button>
+          </div>
+          <p class="safety-circle__joined-state" data-memberships-empty hidden>You have not joined another Safety Circle yet.</p>
+          <div class="safety-circle__joined-list" data-memberships-list></div>
+        </section>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="../../js/app.js"></script>
+</body>
+</html>

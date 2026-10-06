@@ -1,43 +1,50 @@
-﻿using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using SOS.DAL.Database;
+using Microsoft.AspNetCore.Mvc;
+using SOS.BLL.Services.Interfaces;
+using SOS.Shared.Responses;
 
 namespace SOS.API.Controllers;
 
 [ApiController]
 [Route("api/test")]
-public class TestController : ControllerBase
+public sealed class TestController : ControllerBase
 {
-    private readonly SosDbContext _context;
+    private readonly ISystemHealthService _healthService;
+    private readonly IWebHostEnvironment _environment;
 
-    public TestController(SosDbContext context)
+    public TestController(
+        ISystemHealthService healthService,
+        IWebHostEnvironment environment)
     {
-        _context = context;
+        _healthService = healthService;
+        _environment = environment;
     }
-
 
     [HttpGet("database")]
-    public async Task<IActionResult> TestDatabase()
+    public async Task<IActionResult> TestDatabase(CancellationToken cancellationToken)
     {
+        if (!_environment.IsDevelopment()) return NotFound();
+
         try
         {
-            var result = await _context.Database.CanConnectAsync();
-
-            return Ok(new
-            {
-                Connected = result,
-                Message = result
-                    ? "Neon PostgreSQL connection successful"
-                    : "Cannot connect to database"
-            });
+            var connected = await _healthService.CanConnectToDatabaseAsync(cancellationToken);
+            var data = new DatabaseHealthResponse(connected);
+            return connected
+                ? Ok(ApiResponse<DatabaseHealthResponse>.Ok(
+                    data,
+                    "Neon PostgreSQL connection successful"))
+                : StatusCode(
+                    StatusCodes.Status503ServiceUnavailable,
+                    ApiResponse<DatabaseHealthResponse>.Fail("Cannot connect to database"));
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            return BadRequest(new
-            {
-                Connected = false,
-                Error = ex.Message
-            });
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<DatabaseHealthResponse>.Fail(
+                    "Database health check failed.",
+                    exception.Message));
         }
     }
+
+    public sealed record DatabaseHealthResponse(bool Connected);
 }

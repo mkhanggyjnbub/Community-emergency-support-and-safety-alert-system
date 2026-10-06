@@ -3,8 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 4;
-  static const legacySosSettingTable = 'sos_setting_cache';
+  static const version = 10;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -28,10 +27,191 @@ abstract final class LocalDatabaseSchema {
     int newVersion,
   ) async {
     if (oldVersion >= version) return;
-    if (await _tableExists(database, AppUserCacheTable.name)) {
-      await _mergeLegacySosSettingIntoUser(database);
+    if (oldVersion < 4) {
+      await _migrateToVersion4WithBackups(database);
+      return;
     }
-    await _migrateToVersion4WithBackups(database);
+    if (oldVersion < 5) await _migrateEvidenceToVersion5(database);
+    if (oldVersion < 6) await _migrateEvidenceAttachmentsToVersion6(database);
+    if (oldVersion >= 6 && oldVersion < 7) {
+      await _removeServerAttachmentId(database);
+    }
+    if (oldVersion < 8 &&
+        await _tableExists(database, AppUserCacheTable.name)) {
+      if (!await _columnExists(
+        database,
+        AppUserCacheTable.name,
+        AppUserCacheTable.connectionCode,
+      )) {
+        await database.execute(
+          'ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.connectionCode} TEXT CHECK(${AppUserCacheTable.connectionCode} IS NULL OR length(${AppUserCacheTable.connectionCode}) <= 50)',
+        );
+      }
+      if (!await _columnExists(
+        database,
+        AppUserCacheTable.name,
+        AppUserCacheTable.createdAt,
+      )) {
+        await database.execute(
+          'ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.createdAt} INTEGER',
+        );
+      }
+      await database.execute(_createContactCacheStateTableStatement);
+    }
+    if (oldVersion < 10) await _migrateContactChannelsToVersion10(database);
+  }
+
+  static Future<void> _migrateContactChannelsToVersion10(
+    Database database,
+  ) async {
+    if (!await _tableExists(database, ContactCacheTable.name)) {
+      await database.execute(_createContactCacheTableStatement);
+      await database.execute(
+        'CREATE INDEX IF NOT EXISTS ix_contact_cache_owner_priority '
+        'ON ${ContactCacheTable.name}(owner_user_id, priority_order)',
+      );
+      return;
+    }
+
+    const backupTable = 'contact_cache_v9_backup';
+    await database.execute(
+      'ALTER TABLE ${ContactCacheTable.name} RENAME TO $backupTable',
+    );
+    await database.execute(_createContactCacheTableStatement);
+    await database.execute('''
+      INSERT INTO ${ContactCacheTable.name} (
+        contact_id,
+        owner_user_id,
+        linked_user_id,
+        contact_name,
+        phone_number,
+        email,
+        notify_on_sos,
+        sms_enabled,
+        call_enabled,
+        share_location,
+        priority_order,
+        updated_at,
+        cache_fetched_at
+      )
+      SELECT
+        contact_id,
+        owner_user_id,
+        linked_user_id,
+        contact_name,
+        phone_number,
+        email,
+        notify_on_sos,
+        CASE
+          WHEN (priority_order & 1073741824) != 0
+            THEN CASE WHEN (priority_order & 1) != 0 THEN 1 ELSE 0 END
+          ELSE notify_on_sos
+        END,
+        CASE
+          WHEN (priority_order & 1073741824) != 0
+            THEN CASE WHEN (priority_order & 2) != 0 THEN 1 ELSE 0 END
+          ELSE CASE WHEN priority_order > 0 THEN 1 ELSE 0 END
+        END,
+        share_location,
+        CASE
+          WHEN (priority_order & 1073741824) != 0 THEN
+            CASE
+              WHEN (priority_order & 2) != 0
+                THEN ((priority_order & ~1073741824) >> 2)
+              ELSE 0
+            END
+          ELSE priority_order
+        END,
+        updated_at,
+        cache_fetched_at
+      FROM $backupTable
+    ''');
+    await database.execute('DROP TABLE $backupTable');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS ix_contact_cache_owner_priority '
+      'ON ${ContactCacheTable.name}(owner_user_id, priority_order)',
+    );
+  }
+
+  static Future<void> _removeServerAttachmentId(Database database) async {
+    if (!await _tableExists(database, LocalEvidenceAttachmentTable.name)) {
+      await database.execute(_createLocalEvidenceAttachmentTableStatement);
+      return;
+    }
+    const backupTable = 'local_evidence_attachment_v6_backup';
+    await database.execute(
+      'ALTER TABLE ${LocalEvidenceAttachmentTable.name} '
+      'RENAME TO $backupTable',
+    );
+    await database.execute(_createLocalEvidenceAttachmentTableStatement);
+    await database.execute('''
+      INSERT INTO ${LocalEvidenceAttachmentTable.name} (
+        local_attachment_id,
+        local_evidence_id,
+        media_type,
+        local_file_path,
+        file_url,
+        file_size_bytes,
+        captured_at,
+        sort_order,
+        created_at
+      )
+      SELECT
+        local_attachment_id,
+        local_evidence_id,
+        media_type,
+        local_file_path,
+        file_url,
+        file_size_bytes,
+        captured_at,
+        sort_order,
+        created_at
+      FROM $backupTable
+    ''');
+    await database.execute('DROP TABLE $backupTable');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS ix_local_evidence_attachment_evidence '
+      'ON ${LocalEvidenceAttachmentTable.name}(local_evidence_id, sort_order)',
+    );
+  }
+
+  static Future<void> _migrateEvidenceAttachmentsToVersion6(
+    Database database,
+  ) async {
+    if (await _tableExists(database, SyncQueueTable.name)) {
+      await database.delete(
+        SyncQueueTable.name,
+        where: '${SyncQueueTable.entityType} = ?',
+        whereArgs: ['EVIDENCE'],
+      );
+    }
+    if (await _tableExists(database, LocalEvidenceTable.name)) {
+      await database.delete(LocalEvidenceTable.name);
+    }
+    await database.execute(_createLocalEvidenceAttachmentTableStatement);
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS ix_local_evidence_attachment_evidence '
+      'ON ${LocalEvidenceAttachmentTable.name}(local_evidence_id, sort_order)',
+    );
+  }
+
+  static Future<void> _migrateEvidenceToVersion5(Database database) async {
+    const backupName = 'local_evidence_v4_backup';
+    if (await _tableExists(database, LocalEvidenceTable.name) &&
+        !await _tableExists(database, backupName)) {
+      await database.execute(
+        'ALTER TABLE ${LocalEvidenceTable.name} RENAME TO $backupName',
+      );
+    }
+    await database.execute(_createLocalEvidenceTableStatement);
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS ix_local_evidence_owner_created '
+      'ON ${LocalEvidenceTable.name}(owner_user_id, created_at DESC)',
+    );
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS ix_local_evidence_group_sync '
+      'ON ${LocalEvidenceTable.name}(evidence_group_id, sync_status)',
+    );
   }
 
   static Future<void> _migrateToVersion4WithBackups(Database database) async {
@@ -104,12 +284,8 @@ abstract final class LocalDatabaseSchema {
     )) {
       await database.insert(LocalLocationQueueTable.name, row);
     }
-    for (final row in await _readBackupRows(
-      database,
-      LocalEvidenceTable.name,
-    )) {
-      await database.insert(LocalEvidenceTable.name, row);
-    }
+    // Legacy evidence rows remain in the v3 backup because their SOS-only
+    // schema cannot safely represent the new managed Evidence outbox.
     for (final row in await _readBackupRows(database, SyncQueueTable.name)) {
       await database.insert(SyncQueueTable.name, _migrateSyncRow(row, now));
     }
@@ -131,6 +307,15 @@ abstract final class LocalDatabaseSchema {
       [tableName],
     );
     return rows.isNotEmpty;
+  }
+
+  static Future<bool> _columnExists(
+    Database database,
+    String tableName,
+    String columnName,
+  ) async {
+    final columns = await database.rawQuery('PRAGMA table_info($tableName)');
+    return columns.any((column) => column['name'] == columnName);
   }
 
   static Future<List<Map<String, Object?>>> _readBackupRows(
@@ -216,84 +401,6 @@ abstract final class LocalDatabaseSchema {
     return fallback;
   }
 
-  static Future<void> _mergeLegacySosSettingIntoUser(Database database) async {
-    final userColumns = await database.rawQuery(
-      'PRAGMA table_info(${AppUserCacheTable.name})',
-    );
-    final columnNames = userColumns
-        .map((row) => row['name'])
-        .whereType<String>()
-        .toSet();
-    final missingColumns = <String, String>{
-      AppUserCacheTable.contentTemplate:
-          'TEXT NOT NULL DEFAULT \'Tôi đang gặp nguy hiểm\' '
-          'CHECK(length(content_template) <= 2000)',
-      AppUserCacheTable.countdownSeconds:
-          'INTEGER NOT NULL DEFAULT 3 CHECK(countdown_seconds BETWEEN 0 AND 30)',
-      AppUserCacheTable.autoRecordEvidence:
-          'INTEGER NOT NULL DEFAULT 0 CHECK(auto_record_evidence IN (0, 1))',
-      AppUserCacheTable.notifyContacts:
-          'INTEGER NOT NULL DEFAULT 1 CHECK(notify_contacts IN (0, 1))',
-      AppUserCacheTable.shareLiveLocation:
-          'INTEGER NOT NULL DEFAULT 1 CHECK(share_live_location IN (0, 1))',
-      AppUserCacheTable.sosSettingsUpdatedAt: 'INTEGER',
-    };
-    for (final entry in missingColumns.entries) {
-      if (!columnNames.contains(entry.key)) {
-        await database.execute(
-          'ALTER TABLE ${AppUserCacheTable.name} '
-          'ADD COLUMN ${entry.key} ${entry.value}',
-        );
-      }
-    }
-
-    final legacyTable = await database.rawQuery(
-      '''SELECT name FROM sqlite_master
-         WHERE type = 'table' AND name = ?''',
-      [legacySosSettingTable],
-    );
-    if (legacyTable.isEmpty) return;
-
-    await database.execute('''
-      UPDATE ${AppUserCacheTable.name}
-      SET content_template = COALESCE(
-            (SELECT content_template FROM $legacySosSettingTable
-             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
-            content_template
-          ),
-          countdown_seconds = COALESCE(
-            (SELECT countdown_seconds FROM $legacySosSettingTable
-             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
-            countdown_seconds
-          ),
-          auto_record_evidence = COALESCE(
-            (SELECT auto_record_evidence FROM $legacySosSettingTable
-             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
-            auto_record_evidence
-          ),
-          notify_contacts = COALESCE(
-            (SELECT notify_contacts FROM $legacySosSettingTable
-             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
-            notify_contacts
-          ),
-          share_live_location = COALESCE(
-            (SELECT share_live_location FROM $legacySosSettingTable
-             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
-            share_live_location
-          ),
-          sos_settings_updated_at = COALESCE(
-            (SELECT server_updated_at FROM $legacySosSettingTable
-             WHERE $legacySosSettingTable.user_id = app_user_cache.user_id),
-            sos_settings_updated_at
-          )
-      WHERE EXISTS (
-        SELECT 1 FROM $legacySosSettingTable
-        WHERE $legacySosSettingTable.user_id = app_user_cache.user_id
-      )
-    ''');
-    await database.execute('DROP TABLE $legacySosSettingTable');
-  }
-
   static final List<String> _createTableStatements = [
     '''
       CREATE TABLE IF NOT EXISTS ${AppUserCacheTable.name} (
@@ -304,6 +411,8 @@ abstract final class LocalDatabaseSchema {
         avatar_url TEXT CHECK(avatar_url IS NULL OR length(avatar_url) <= 2048),
         user_type TEXT NOT NULL CHECK(length(user_type) BETWEEN 1 AND 30),
         credibility_score INTEGER NOT NULL DEFAULT 0 CHECK(credibility_score >= 0),
+        connection_code TEXT CHECK(connection_code IS NULL OR length(connection_code) <= 50),
+        created_at INTEGER,
         supporter_status TEXT CHECK(supporter_status IS NULL OR length(supporter_status) <= 30),
         content_template TEXT NOT NULL DEFAULT ''
           CHECK(length(content_template) <= 2000),
@@ -320,22 +429,8 @@ abstract final class LocalDatabaseSchema {
         cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds
       )
     ''',
-    '''
-      CREATE TABLE IF NOT EXISTS ${ContactCacheTable.name} (
-        contact_id TEXT NOT NULL PRIMARY KEY CHECK(length(contact_id) = 36),
-        owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
-        linked_user_id TEXT CHECK(linked_user_id IS NULL OR length(linked_user_id) = 36),
-        contact_name TEXT NOT NULL CHECK(length(trim(contact_name)) BETWEEN 1 AND 150),
-        phone_number TEXT CHECK(phone_number IS NULL OR length(phone_number) <= 20),
-        email TEXT CHECK(email IS NULL OR length(email) <= 254),
-        notify_on_sos INTEGER NOT NULL DEFAULT 1 CHECK(notify_on_sos IN (0, 1)),
-        share_location INTEGER NOT NULL DEFAULT 1 CHECK(share_location IN (0, 1)),
-        priority_order INTEGER NOT NULL DEFAULT 1 CHECK(priority_order >= 1),
-        updated_at INTEGER NOT NULL,
-        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
-        FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
-      )
-    ''',
+    _createContactCacheTableStatement,
+    _createContactCacheStateTableStatement,
     '''
       CREATE TABLE IF NOT EXISTS ${SafetyCircleCacheTable.name} (
         circle_id TEXT NOT NULL PRIMARY KEY CHECK(length(circle_id) = 36),
@@ -479,25 +574,8 @@ abstract final class LocalDatabaseSchema {
           REFERENCES ${LocalSosRequestTable.name}(local_sos_id) ON DELETE RESTRICT
       )
     ''',
-    '''
-      CREATE TABLE IF NOT EXISTS ${LocalEvidenceTable.name} (
-        local_evidence_id TEXT NOT NULL PRIMARY KEY CHECK(length(local_evidence_id) = 36),
-        server_evidence_id TEXT UNIQUE CHECK(server_evidence_id IS NULL OR length(server_evidence_id) = 36),
-        local_sos_id TEXT NOT NULL CHECK(length(local_sos_id) = 36),
-        evidence_title TEXT NOT NULL CHECK(length(trim(evidence_title)) BETWEEN 1 AND 150),
-        description TEXT CHECK(description IS NULL OR length(description) <= 2000),
-        file_path TEXT NOT NULL CHECK(length(file_path) BETWEEN 1 AND 4096),
-        evidence_type TEXT NOT NULL CHECK(evidence_type IN ('IMAGE', 'VIDEO', 'AUDIO')),
-        mime_type TEXT NOT NULL CHECK(length(mime_type) BETWEEN 1 AND 127),
-        file_size_bytes INTEGER NOT NULL CHECK(file_size_bytes >= 0),
-        sha256_hex TEXT NOT NULL CHECK(length(sha256_hex) = 64 AND sha256_hex NOT GLOB '*[^0-9A-Fa-f]*'),
-        captured_at INTEGER NOT NULL,
-        upload_status TEXT NOT NULL DEFAULT 'LOCAL' CHECK(upload_status IN ('LOCAL', 'QUEUED', 'UPLOADING', 'UPLOADED', 'FAILED')),
-        created_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
-        FOREIGN KEY(local_sos_id)
-          REFERENCES ${LocalSosRequestTable.name}(local_sos_id) ON DELETE RESTRICT
-      )
-    ''',
+    _createLocalEvidenceTableStatement,
+    _createLocalEvidenceAttachmentTableStatement,
     '''
       CREATE TABLE IF NOT EXISTS ${SyncQueueTable.name} (
         sync_id TEXT NOT NULL PRIMARY KEY CHECK(length(sync_id) = 36),
@@ -544,10 +622,94 @@ abstract final class LocalDatabaseSchema {
     'CREATE INDEX IF NOT EXISTS ix_location_queue_sos_status_captured '
         'ON ${LocalLocationQueueTable.name}(local_sos_id, sync_status, captured_at)',
     'CREATE INDEX IF NOT EXISTS ix_local_evidence_sos_status '
-        'ON ${LocalEvidenceTable.name}(local_sos_id, upload_status)',
+        'ON ${LocalEvidenceTable.name}(local_sos_id, sync_status)',
+    'CREATE INDEX IF NOT EXISTS ix_local_evidence_owner_created '
+        'ON ${LocalEvidenceTable.name}(owner_user_id, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS ix_local_evidence_group_sync '
+        'ON ${LocalEvidenceTable.name}(evidence_group_id, sync_status)',
+    'CREATE INDEX IF NOT EXISTS ix_local_evidence_attachment_evidence '
+        'ON ${LocalEvidenceAttachmentTable.name}(local_evidence_id, sort_order)',
     'CREATE INDEX IF NOT EXISTS ix_sync_queue_status_retry_created '
         'ON ${SyncQueueTable.name}(status, next_attempt_at, created_at)',
     'CREATE INDEX IF NOT EXISTS ix_sync_queue_entity '
         'ON ${SyncQueueTable.name}(entity_type, entity_id)',
   ];
+
+  static const _createContactCacheTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${ContactCacheTable.name} (
+      contact_id TEXT NOT NULL PRIMARY KEY CHECK(length(contact_id) = 36),
+      owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
+      linked_user_id TEXT CHECK(linked_user_id IS NULL OR length(linked_user_id) = 36),
+      contact_name TEXT NOT NULL CHECK(length(trim(contact_name)) BETWEEN 1 AND 150),
+      phone_number TEXT CHECK(phone_number IS NULL OR length(phone_number) <= 20),
+      email TEXT CHECK(email IS NULL OR length(email) <= 254),
+      notify_on_sos INTEGER NOT NULL DEFAULT 1 CHECK(notify_on_sos IN (0, 1)),
+      sms_enabled INTEGER NOT NULL DEFAULT 0 CHECK(sms_enabled IN (0, 1)),
+      call_enabled INTEGER NOT NULL DEFAULT 0 CHECK(call_enabled IN (0, 1)),
+      share_location INTEGER NOT NULL DEFAULT 1 CHECK(share_location IN (0, 1)),
+      priority_order INTEGER NOT NULL DEFAULT 0 CHECK(priority_order >= 0),
+      updated_at INTEGER NOT NULL,
+      cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+      FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+    )
+  ''';
+
+  static const _createContactCacheStateTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${ContactCacheStateTable.name} (
+      owner_user_id TEXT NOT NULL PRIMARY KEY CHECK(length(owner_user_id) = 36),
+      fetched_at INTEGER NOT NULL,
+      FOREIGN KEY(owner_user_id)
+        REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+    )
+  ''';
+
+  static const _createLocalEvidenceTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${LocalEvidenceTable.name} (
+      local_evidence_id TEXT NOT NULL PRIMARY KEY CHECK(length(local_evidence_id) = 36),
+      server_evidence_id TEXT CHECK(server_evidence_id IS NULL OR length(server_evidence_id) = 36),
+      evidence_group_id TEXT NOT NULL CHECK(length(evidence_group_id) = 36),
+      owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
+      local_sos_id TEXT CHECK(local_sos_id IS NULL OR length(local_sos_id) = 36),
+      sos_request_id TEXT CHECK(sos_request_id IS NULL OR length(sos_request_id) = 36),
+      operation TEXT NOT NULL CHECK(operation IN ('CACHE', 'CREATE', 'UPDATE')),
+      evidence_title TEXT NOT NULL CHECK(length(trim(evidence_title)) BETWEEN 1 AND 150),
+      description TEXT CHECK(description IS NULL OR length(description) <= 2000),
+      local_file_path TEXT CHECK(local_file_path IS NULL OR length(local_file_path) BETWEEN 1 AND 4096),
+      file_url TEXT CHECK(file_url IS NULL OR length(file_url) <= 4096),
+      media_type TEXT NOT NULL CHECK(media_type IN ('image', 'video', 'audio', 'document')),
+      file_size_bytes INTEGER NOT NULL DEFAULT 0 CHECK(file_size_bytes >= 0),
+      captured_at INTEGER,
+      version_number INTEGER NOT NULL DEFAULT 1 CHECK(version_number > 0),
+      version_status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK(version_status IN ('ACTIVE', 'HIDDEN')),
+      source_type TEXT NOT NULL DEFAULT 'MANUAL' CHECK(source_type IN ('MANUAL', 'SOS')),
+      sync_status TEXT NOT NULL DEFAULT 'PENDING' CHECK(sync_status IN ('PENDING', 'UPLOADING', 'SYNCED', 'FAILED')),
+      last_error TEXT CHECK(last_error IS NULL OR length(last_error) <= 500),
+      created_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+      FOREIGN KEY(owner_user_id)
+        REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE,
+      FOREIGN KEY(local_sos_id)
+        REFERENCES ${LocalSosRequestTable.name}(local_sos_id) ON DELETE RESTRICT
+    )
+  ''';
+
+  static const _createLocalEvidenceAttachmentTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${LocalEvidenceAttachmentTable.name} (
+      local_attachment_id TEXT NOT NULL PRIMARY KEY CHECK(length(local_attachment_id) = 36),
+      local_evidence_id TEXT NOT NULL CHECK(length(local_evidence_id) = 36),
+      media_type TEXT NOT NULL CHECK(media_type IN ('image', 'video', 'audio')),
+      local_file_path TEXT CHECK(local_file_path IS NULL OR length(local_file_path) BETWEEN 1 AND 4096),
+      file_url TEXT CHECK(file_url IS NULL OR length(file_url) <= 4096),
+      file_size_bytes INTEGER NOT NULL CHECK(file_size_bytes > 0),
+      captured_at INTEGER,
+      sort_order INTEGER NOT NULL CHECK(sort_order BETWEEN 1 AND 5),
+      created_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+      UNIQUE(local_evidence_id, sort_order),
+      FOREIGN KEY(local_evidence_id)
+        REFERENCES ${LocalEvidenceTable.name}(local_evidence_id) ON DELETE CASCADE
+    )
+  ''';
 }

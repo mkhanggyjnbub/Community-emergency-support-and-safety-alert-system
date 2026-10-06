@@ -19,15 +19,74 @@ void main() {
   });
   tearDown(() => database.close());
 
-  test('creates exactly the 13 active tables from specification 1.2', () async {
+  test('creates exactly the active local tables', () async {
     final rows = await database.rawQuery(
       '''SELECT name FROM sqlite_master WHERE type = 'table' ''',
     );
     final names = rows.map((row) => row['name']).whereType<String>().toSet();
 
-    expect(LocalTableNames.all, hasLength(13));
+    expect(LocalTableNames.all, hasLength(15));
     expect(names, containsAll(LocalTableNames.all));
-    expect(names, isNot(contains(LocalDatabaseSchema.legacySosSettingTable)));
+  });
+
+  test('version 7 migration creates the contact snapshot marker', () async {
+    await database.execute('DROP TABLE ${ContactCacheStateTable.name}');
+
+    await LocalDatabaseSchema.migrate(database, 7, 8);
+
+    final tables = await database.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      [ContactCacheStateTable.name],
+    );
+    expect(tables, hasLength(1));
+  });
+
+  test('version 10 migration separates packed contact channels', () async {
+    const userId = '018f47a0-7b7c-7000-8000-000000000001';
+    const contactId = '018f47a0-7b7c-7000-8000-000000000002';
+    const packedSmsCallPriorityTwo = (1 << 30) | (2 << 2) | 1 | 2;
+    await database.insert(AppUserCacheTable.name, {
+      AppUserCacheTable.userId: userId,
+      AppUserCacheTable.fullName: 'Test User',
+      AppUserCacheTable.email: 'test@example.com',
+      AppUserCacheTable.userType: 'Customer',
+      AppUserCacheTable.sosSettingsUpdatedAt: 1,
+      AppUserCacheTable.updatedAt: 1,
+    });
+    await database.execute('DROP TABLE ${ContactCacheTable.name}');
+    await database.execute('''
+      CREATE TABLE ${ContactCacheTable.name} (
+        contact_id TEXT NOT NULL PRIMARY KEY,
+        owner_user_id TEXT NOT NULL,
+        linked_user_id TEXT,
+        contact_name TEXT NOT NULL,
+        phone_number TEXT,
+        email TEXT,
+        notify_on_sos INTEGER NOT NULL DEFAULT 1,
+        share_location INTEGER NOT NULL DEFAULT 1,
+        priority_order INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL,
+        cache_fetched_at INTEGER NOT NULL
+      )
+    ''');
+    await database.insert(ContactCacheTable.name, {
+      ContactCacheTable.contactId: contactId,
+      ContactCacheTable.ownerUserId: userId,
+      ContactCacheTable.contactName: 'Emergency Contact',
+      ContactCacheTable.phoneNumber: '+84900000001',
+      ContactCacheTable.notifyOnSos: 1,
+      ContactCacheTable.shareLocation: 1,
+      ContactCacheTable.priorityOrder: packedSmsCallPriorityTwo,
+      ContactCacheTable.updatedAt: 1,
+      ContactCacheTable.cacheFetchedAt: 1,
+    });
+
+    await LocalDatabaseSchema.migrate(database, 9, 10);
+
+    final row = (await database.query(ContactCacheTable.name)).single;
+    expect(row[ContactCacheTable.smsEnabled], 1);
+    expect(row[ContactCacheTable.callEnabled], 1);
+    expect(row[ContactCacheTable.priorityOrder], 2);
   });
 
   test(
@@ -113,5 +172,128 @@ void main() {
     expect(user[AppUserCacheTable.countdownSeconds], 4);
     expect(user[AppUserCacheTable.notifyContacts], 0);
     expect(backup, hasLength(1));
+  });
+
+  test(
+    'migrates version 4 Evidence storage to the local-first schema',
+    () async {
+      await database.close();
+      database = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      await database.execute('''
+      CREATE TABLE local_evidence (
+        local_evidence_id TEXT PRIMARY KEY,
+        server_evidence_id TEXT,
+        local_sos_id TEXT NOT NULL,
+        evidence_title TEXT NOT NULL,
+        file_path TEXT NOT NULL,
+        evidence_type TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        file_size_bytes INTEGER NOT NULL,
+        sha256_hex TEXT NOT NULL,
+        captured_at INTEGER NOT NULL,
+        upload_status TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+
+      await LocalDatabaseSchema.migrate(database, 4, 5);
+
+      final columns = await database.rawQuery(
+        'PRAGMA table_info(${LocalEvidenceTable.name})',
+      );
+      final names = columns.map((row) => row['name']).toSet();
+      expect(names, contains(LocalEvidenceTable.ownerUserId));
+      expect(names, contains(LocalEvidenceTable.evidenceGroupId));
+      expect(names, contains(LocalEvidenceTable.syncStatus));
+      final backup = await database.rawQuery('''SELECT name FROM sqlite_master
+         WHERE type = 'table' AND name = 'local_evidence_v4_backup' ''');
+      expect(backup, hasLength(1));
+    },
+  );
+
+  test('migrates version 5 Evidence storage to attachment rows', () async {
+    await database.close();
+    database = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    await database.execute('PRAGMA foreign_keys = ON');
+    await LocalDatabaseSchema.create(database);
+
+    await LocalDatabaseSchema.migrate(database, 5, 6);
+
+    final attachmentColumns = await database.rawQuery(
+      'PRAGMA table_info(${LocalEvidenceAttachmentTable.name})',
+    );
+    final names = attachmentColumns.map((row) => row['name']).toSet();
+    expect(names, contains(LocalEvidenceAttachmentTable.localAttachmentId));
+    expect(names, contains(LocalEvidenceAttachmentTable.localEvidenceId));
+    expect(names, contains(LocalEvidenceAttachmentTable.mediaType));
+    expect(names, contains(LocalEvidenceAttachmentTable.fileUrl));
+    expect(names, contains(LocalEvidenceAttachmentTable.localFilePath));
+    expect(names, contains(LocalEvidenceAttachmentTable.sortOrder));
+    expect(names, isNot(contains('server_attachment_id')));
+  });
+
+  test('migrates version 6 attachments without losing rows', () async {
+    const userId = '018f47a0-7b7c-7000-8000-000000000001';
+    const evidenceId = '018f47a0-7b7c-7000-8000-000000000011';
+    await database.insert(AppUserCacheTable.name, {
+      AppUserCacheTable.userId: userId,
+      AppUserCacheTable.fullName: 'Test User',
+      AppUserCacheTable.email: 'test@example.com',
+      AppUserCacheTable.userType: 'Customer',
+      AppUserCacheTable.sosSettingsUpdatedAt: 1,
+      AppUserCacheTable.updatedAt: 1,
+    });
+    await database.insert(LocalEvidenceTable.name, {
+      LocalEvidenceTable.localEvidenceId: evidenceId,
+      LocalEvidenceTable.evidenceGroupId:
+          '018f47a0-7b7c-7000-8000-000000000012',
+      LocalEvidenceTable.ownerUserId: userId,
+      LocalEvidenceTable.operation: 'CACHE',
+      LocalEvidenceTable.evidenceTitle: 'Migration test',
+      LocalEvidenceTable.mediaType: 'image',
+      LocalEvidenceTable.fileSizeBytes: 10,
+      LocalEvidenceTable.versionNumber: 1,
+      LocalEvidenceTable.versionStatus: 'ACTIVE',
+      LocalEvidenceTable.sourceType: 'MANUAL',
+      LocalEvidenceTable.syncStatus: 'SYNCED',
+      LocalEvidenceTable.createdAt: 1,
+    });
+    await database.execute('DROP TABLE ${LocalEvidenceAttachmentTable.name}');
+    await database.execute('''
+      CREATE TABLE ${LocalEvidenceAttachmentTable.name} (
+        local_attachment_id TEXT NOT NULL PRIMARY KEY,
+        local_evidence_id TEXT NOT NULL,
+        server_attachment_id TEXT,
+        media_type TEXT NOT NULL,
+        local_file_path TEXT,
+        file_url TEXT,
+        file_size_bytes INTEGER NOT NULL,
+        captured_at INTEGER,
+        sort_order INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await database.insert(LocalEvidenceAttachmentTable.name, {
+      LocalEvidenceAttachmentTable.localAttachmentId:
+          '018f47a0-7b7c-7000-8000-000000000010',
+      LocalEvidenceAttachmentTable.localEvidenceId: evidenceId,
+      'server_attachment_id': '018f47a0-7b7c-7000-8000-000000000013',
+      LocalEvidenceAttachmentTable.mediaType: 'image',
+      LocalEvidenceAttachmentTable.fileSizeBytes: 10,
+      LocalEvidenceAttachmentTable.sortOrder: 1,
+      LocalEvidenceAttachmentTable.createdAt: 1,
+    });
+
+    await LocalDatabaseSchema.migrate(database, 6, 7);
+
+    final columns = await database.rawQuery(
+      'PRAGMA table_info(${LocalEvidenceAttachmentTable.name})',
+    );
+    final names = columns.map((row) => row['name']).toSet();
+    expect(names, isNot(contains('server_attachment_id')));
+    expect(
+      await database.query(LocalEvidenceAttachmentTable.name),
+      hasLength(1),
+    );
   });
 }

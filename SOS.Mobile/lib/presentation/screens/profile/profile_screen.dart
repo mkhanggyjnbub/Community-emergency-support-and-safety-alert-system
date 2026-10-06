@@ -112,10 +112,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 child: ListTile(
                   contentPadding: const EdgeInsets.all(16),
-                  onTap: () => Navigator.pushNamed(
-                    context,
-                    AppRoutes.credibility,
-                  ),
+                  onTap: () =>
+                      Navigator.pushNamed(context, AppRoutes.credibility),
                   leading: Container(
                     width: 48,
                     height: 48,

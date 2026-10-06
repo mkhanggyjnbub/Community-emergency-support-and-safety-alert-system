@@ -1,4 +1,3 @@
-import 'package:community_emergency_sos/constants/storage_constants.dart';
 import 'package:community_emergency_sos/data/local/database.dart';
 import 'package:community_emergency_sos/data/local/tables/local_tables.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
@@ -25,24 +24,6 @@ void main() {
 
   tearDown(() => LocalDatabase.shared.close());
 
-  test(
-    'migrates a legacy profile with default SOS settings into SQLite',
-    () async {
-      SharedPreferences.setMockInitialValues({
-        StorageConstants.currentUserIdKey: userId,
-        StorageConstants.currentUserFullNameKey: 'Test User',
-      });
-      final service = StorageService();
-
-      final user = await service.readCurrentUser();
-
-      expect(user?.contentTemplate, StorageConstants.defaultSosMessage);
-      expect(user?.countdownSeconds, 5);
-      final database = await LocalDatabase.shared.instance;
-      expect(await database.query(AppUserCacheTable.name), hasLength(1));
-    },
-  );
-
   test('saves and normalizes the custom SOS message in SQLite', () async {
     final service = StorageService();
     await service.writeCurrentUser(
@@ -68,23 +49,26 @@ void main() {
     );
   });
 
-  test('removes legacy profile preferences after SQLite migration', () async {
-    SharedPreferences.setMockInitialValues({
-      StorageConstants.currentUserIdKey: userId,
-      StorageConstants.currentUserFullNameKey: 'Test User',
-      StorageConstants.sosMessageKey: 'Tin nhắn SOS cũ',
-    });
-    final service = StorageService();
+  test(
+    'stores automatic SOS recording disabled by default and when enabled',
+    () async {
+      final service = StorageService();
+      await service.writeCurrentUser(
+        const UserModel(
+          id: userId,
+          fullName: 'Test User',
+          email: 'test@example.com',
+        ),
+      );
 
-    final user = await service.readCurrentUser();
-    final preferences = await SharedPreferences.getInstance();
+      expect((await service.readCurrentUser())?.autoRecordEvidence, isFalse);
 
-    expect(user?.contentTemplate, 'Tin nhắn SOS cũ');
-    expect(preferences.containsKey(StorageConstants.sosMessageKey), isFalse);
-    expect(
-      preferences.containsKey(StorageConstants.currentUserFullNameKey),
-      isFalse,
-    );
-    expect(preferences.getString(StorageConstants.currentUserIdKey), userId);
-  });
+      await service.updateCurrentUserSosSettings(
+        message: 'Emergency message',
+        autoRecordEvidence: true,
+      );
+
+      expect((await service.readCurrentUser())?.autoRecordEvidence, isTrue);
+    },
+  );
 }

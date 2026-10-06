@@ -5,10 +5,16 @@ import '../config/api_config.dart';
 typedef RealtimeHandler = void Function(List<Object?>? arguments);
 
 class SignalRService {
+  SignalRService({Future<String?> Function()? accessTokenProvider})
+      : _accessTokenProvider = accessTokenProvider;
+
+  final Future<String?> Function()? _accessTokenProvider;
   HubConnection? _connection;
 
   HubConnection get connection => _connection ??= HubConnectionBuilder()
-      .withUrl(ApiConfig.signalRHubUrl)
+      .withUrl(ApiConfig.signalRHubUrl,
+        options: HttpConnectionOptions(accessTokenFactory: () async =>
+          await _accessTokenProvider?.call() ?? ''))
       .withAutomaticReconnect()
       .build();
 
@@ -22,7 +28,16 @@ class SignalRService {
       connection.on('ChatMessageReceived', handler);
 
   void onLiveLocation(RealtimeHandler handler) =>
-      connection.on('LiveLocationUpdated', handler);
+      connection.on('LocationUpdated', handler);
+
+  void onLocationStarted(RealtimeHandler handler) =>
+      connection.on('LocationSharingStarted', handler);
+
+  void onLocationStopped(RealtimeHandler handler) =>
+      connection.on('LocationSharingStopped', handler);
+
+  void onLocationAccessRevoked(RealtimeHandler handler) =>
+      connection.on('LocationAccessRevoked', handler);
 
   Future<void> connect() async {
     await connection.start();

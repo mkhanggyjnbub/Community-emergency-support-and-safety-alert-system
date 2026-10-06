@@ -7,6 +7,8 @@ abstract final class AppUserCacheTable {
   static const avatarUrl = 'avatar_url';
   static const userType = 'user_type';
   static const credibilityScore = 'credibility_score';
+  static const connectionCode = 'connection_code';
+  static const createdAt = 'created_at';
   static const supporterStatus = 'supporter_status';
   static const contentTemplate = 'content_template';
   static const countdownSeconds = 'countdown_seconds';
@@ -27,10 +29,18 @@ abstract final class ContactCacheTable {
   static const phoneNumber = 'phone_number';
   static const email = 'email';
   static const notifyOnSos = 'notify_on_sos';
+  static const smsEnabled = 'sms_enabled';
+  static const callEnabled = 'call_enabled';
   static const shareLocation = 'share_location';
   static const priorityOrder = 'priority_order';
   static const updatedAt = 'updated_at';
   static const cacheFetchedAt = 'cache_fetched_at';
+}
+
+abstract final class ContactCacheStateTable {
+  static const name = 'contact_cache_state';
+  static const ownerUserId = 'owner_user_id';
+  static const fetchedAt = 'fetched_at';
 }
 
 abstract final class SafetyCircleCacheTable {
@@ -147,16 +157,36 @@ abstract final class LocalEvidenceTable {
   static const name = 'local_evidence';
   static const localEvidenceId = 'local_evidence_id';
   static const serverEvidenceId = 'server_evidence_id';
+  static const evidenceGroupId = 'evidence_group_id';
+  static const ownerUserId = 'owner_user_id';
   static const localSosId = 'local_sos_id';
+  static const sosRequestId = 'sos_request_id';
+  static const operation = 'operation';
   static const evidenceTitle = 'evidence_title';
   static const description = 'description';
-  static const filePath = 'file_path';
-  static const evidenceType = 'evidence_type';
-  static const mimeType = 'mime_type';
+  static const localFilePath = 'local_file_path';
+  static const fileUrl = 'file_url';
+  static const mediaType = 'media_type';
   static const fileSizeBytes = 'file_size_bytes';
-  static const sha256Hex = 'sha256_hex';
   static const capturedAt = 'captured_at';
-  static const uploadStatus = 'upload_status';
+  static const versionNumber = 'version_number';
+  static const versionStatus = 'version_status';
+  static const sourceType = 'source_type';
+  static const syncStatus = 'sync_status';
+  static const lastError = 'last_error';
+  static const createdAt = 'created_at';
+}
+
+abstract final class LocalEvidenceAttachmentTable {
+  static const name = 'local_evidence_attachment';
+  static const localAttachmentId = 'local_attachment_id';
+  static const localEvidenceId = 'local_evidence_id';
+  static const mediaType = 'media_type';
+  static const localFilePath = 'local_file_path';
+  static const fileUrl = 'file_url';
+  static const fileSizeBytes = 'file_size_bytes';
+  static const capturedAt = 'captured_at';
+  static const sortOrder = 'sort_order';
   static const createdAt = 'created_at';
 }
 
@@ -200,6 +230,7 @@ abstract final class LocalTableNames {
   static const all = <String>[
     AppUserCacheTable.name,
     ContactCacheTable.name,
+    ContactCacheStateTable.name,
     SafetyCircleCacheTable.name,
     SafetyCircleMemberCacheTable.name,
     SosShortcutCacheTable.name,
@@ -210,6 +241,7 @@ abstract final class LocalTableNames {
     LocalSosRequestTable.name,
     LocalLocationQueueTable.name,
     LocalEvidenceTable.name,
+    LocalEvidenceAttachmentTable.name,
     SyncQueueTable.name,
   ];
 }

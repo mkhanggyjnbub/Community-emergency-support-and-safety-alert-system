@@ -4,5 +4,8 @@ abstract final class ApiConstants {
   static const sosRequests = '/sosrequest';
   static const rescues = '/rescue';
   static const map = '/map';
-  static const notifications = '/notification';
+  static const notifications = '/notifications';
+  static const evidence = '/evidence';
+  static const profile = '/Profile';
+  static const contacts = '/contacts';
 }

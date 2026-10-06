@@ -7,12 +7,17 @@ import 'database_schema.dart';
 class LocalDatabase {
   static final LocalDatabase shared = LocalDatabase();
 
+  LocalDatabase({String databaseName = StorageConstants.databaseName})
+    : _databaseName = databaseName;
+
+  final String _databaseName;
+
   Database? _database;
 
   Future<Database> get instance async {
     return _database ??= await openDatabase(
-      path.join(await getDatabasesPath(), StorageConstants.databaseName),
-      version: StorageConstants.databaseVersion,
+      path.join(await getDatabasesPath(), _databaseName),
+      version: LocalDatabaseSchema.version,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,

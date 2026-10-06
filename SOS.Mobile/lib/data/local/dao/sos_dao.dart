@@ -36,12 +36,14 @@ class SosDao {
     });
   }
 
-  Future<List<SosModel>> getActiveRequests() async {
+  Future<List<SosModel>> getActiveRequests(String ownerUserId) async {
     final db = await database.instance;
     final rows = await db.query(
       LocalSosRequestTable.name,
-      where: '${LocalSosRequestTable.lifecycleState} = ?',
-      whereArgs: ['OPEN'],
+      where:
+          '${LocalSosRequestTable.lifecycleState} = ? AND '
+          '${LocalSosRequestTable.ownerUserId} = ?',
+      whereArgs: ['OPEN', ownerUserId],
       orderBy: '${LocalSosRequestTable.createdAt} DESC',
     );
     return rows.map(SosModel.fromLocalMap).toList(growable: false);
@@ -66,13 +68,75 @@ class SosDao {
       where:
           '${SyncQueueTable.entityType} = ? AND '
           '${SyncQueueTable.entityId} = ? AND '
-          '${SyncQueueTable.operation} = ?',
-      whereArgs: ['SOS_REQUEST', sosId, 'CREATE'],
+          '${SyncQueueTable.lastErrorMessage} IS NOT NULL',
+      whereArgs: ['SOS_REQUEST', sosId],
+      orderBy: '${SyncQueueTable.createdAt} DESC',
       limit: 1,
     );
     return rows.isEmpty
         ? null
         : rows.first[SyncQueueTable.lastErrorMessage] as String?;
+  }
+
+  Future<bool> hasPermanentFailure(String sosId) async {
+    final db = await database.instance;
+    final count = Sqflite.firstIntValue(
+      await db.rawQuery(
+        '''SELECT COUNT(*) FROM ${SyncQueueTable.name}
+           WHERE entity_type = 'SOS_REQUEST'
+             AND entity_id = ?
+             AND status = 'FAILED'
+             AND last_error_code = 'PERMANENT_ERROR' ''',
+        [sosId],
+      ),
+    );
+    return (count ?? 0) > 0;
+  }
+
+  Future<bool> hasRetryablePendingRequests(String ownerUserId) async {
+    final db = await database.instance;
+    final count = Sqflite.firstIntValue(
+      await db.rawQuery(
+        '''SELECT COUNT(*) FROM ${SyncQueueTable.name}
+           WHERE entity_type = 'SOS_REQUEST'
+             AND status IN ('PENDING', 'RETRY_WAIT', 'SYNCING')
+             AND entity_id IN (
+               SELECT local_sos_id
+               FROM ${LocalSosRequestTable.name}
+               WHERE owner_user_id = ?
+             ) ''',
+        [ownerUserId],
+      ),
+    );
+    return (count ?? 0) > 0;
+  }
+
+  Future<void> enqueueClose(String sosId, DateTime closedAt) async {
+    final db = await database.instance;
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await db.transaction((transaction) async {
+      final updated = await transaction.update(
+        LocalSosRequestTable.name,
+        {LocalSosRequestTable.lifecycleState: 'CLOSED'},
+        where: '${LocalSosRequestTable.localSosId} = ?',
+        whereArgs: [sosId],
+      );
+      if (updated != 1) {
+        throw StateError('The active SOS request no longer exists.');
+      }
+      await transaction.insert(SyncQueueTable.name, {
+        SyncQueueTable.syncId: UuidV7.generate(),
+        SyncQueueTable.entityType: 'SOS_REQUEST',
+        SyncQueueTable.entityId: sosId,
+        SyncQueueTable.operation: 'UPDATE',
+        SyncQueueTable.payloadJson: jsonEncode({
+          'closedAt': closedAt.toUtc().toIso8601String(),
+        }),
+        SyncQueueTable.status: 'PENDING',
+        SyncQueueTable.attemptCount: 0,
+        SyncQueueTable.createdAt: now,
+      });
+    });
   }
 
   Future<void> updateLocation({
@@ -99,6 +163,14 @@ class SosDao {
   }
 
   Future<bool> claimCreateForSync(String sosId) async {
+    return _claimForSync(sosId, 'CREATE');
+  }
+
+  Future<bool> claimCloseForSync(String sosId) async {
+    return _claimForSync(sosId, 'UPDATE');
+  }
+
+  Future<bool> _claimForSync(String sosId, String operation) async {
     final db = await database.instance;
     final now = DateTime.now().toUtc();
     final staleBefore = now.subtract(const Duration(minutes: 1));
@@ -109,7 +181,7 @@ class SosDao {
           last_attempt_at = ?
       WHERE entity_type = 'SOS_REQUEST'
         AND entity_id = ?
-        AND operation = 'CREATE'
+        AND operation = ?
         AND (
           status = 'PENDING'
           OR (
@@ -126,6 +198,7 @@ class SosDao {
       [
         now.millisecondsSinceEpoch,
         sosId,
+        operation,
         now.millisecondsSinceEpoch,
         staleBefore.millisecondsSinceEpoch,
       ],
@@ -133,7 +206,10 @@ class SosDao {
     return changed == 1;
   }
 
-  Future<void> markAuthRequired(String sosId) async {
+  Future<void> markAuthRequired(
+    String sosId, {
+    String operation = 'CREATE',
+  }) async {
     final db = await database.instance;
     await db.update(
       SyncQueueTable.name,
@@ -147,7 +223,7 @@ class SosDao {
           '${SyncQueueTable.entityType} = ? AND '
           '${SyncQueueTable.entityId} = ? AND '
           '${SyncQueueTable.operation} = ?',
-      whereArgs: ['SOS_REQUEST', sosId, 'CREATE'],
+      whereArgs: ['SOS_REQUEST', sosId, operation],
     );
   }
 
@@ -203,6 +279,35 @@ class SosDao {
   }
 
   Future<void> markSyncRetry(String sosId, Object error) async {
+    await _markSyncFailure(sosId, 'CREATE', error, retryable: true);
+  }
+
+  Future<void> markCloseSyncRetry(String sosId, Object error) async {
+    await _markSyncFailure(sosId, 'UPDATE', error, retryable: true);
+  }
+
+  Future<void> markSyncPermanentFailure(
+    String sosId,
+    String operation,
+    Object error, {
+    String errorCode = 'PERMANENT_ERROR',
+  }) async {
+    await _markSyncFailure(
+      sosId,
+      operation,
+      error,
+      retryable: false,
+      errorCode: errorCode,
+    );
+  }
+
+  Future<void> _markSyncFailure(
+    String sosId,
+    String operation,
+    Object error, {
+    required bool retryable,
+    String errorCode = 'SYNC_ERROR',
+  }) async {
     final db = await database.instance;
     final rows = await db.query(
       SyncQueueTable.name,
@@ -211,7 +316,7 @@ class SosDao {
           '${SyncQueueTable.entityType} = ? AND '
           '${SyncQueueTable.entityId} = ? AND '
           '${SyncQueueTable.operation} = ?',
-      whereArgs: ['SOS_REQUEST', sosId, 'CREATE'],
+      whereArgs: ['SOS_REQUEST', sosId, operation],
       limit: 1,
     );
     if (rows.isEmpty) return;
@@ -226,12 +331,14 @@ class SosDao {
     await db.update(
       SyncQueueTable.name,
       {
-        SyncQueueTable.status: 'RETRY_WAIT',
+        SyncQueueTable.status: retryable ? 'RETRY_WAIT' : 'FAILED',
         SyncQueueTable.attemptCount: retryCount,
-        SyncQueueTable.nextAttemptAt: now
-            .add(Duration(seconds: 5 * (1 << exponent)))
-            .millisecondsSinceEpoch,
-        SyncQueueTable.lastErrorCode: 'SYNC_ERROR',
+        SyncQueueTable.nextAttemptAt: retryable
+            ? now
+                  .add(Duration(seconds: 5 * (1 << exponent)))
+                  .millisecondsSinceEpoch
+            : null,
+        SyncQueueTable.lastErrorCode: errorCode,
         SyncQueueTable.lastErrorMessage: normalizedError.substring(
           0,
           math.min(normalizedError.length, 500),
@@ -241,11 +348,31 @@ class SosDao {
           '${SyncQueueTable.entityType} = ? AND '
           '${SyncQueueTable.entityId} = ? AND '
           '${SyncQueueTable.operation} = ?',
-      whereArgs: ['SOS_REQUEST', sosId, 'CREATE'],
+      whereArgs: ['SOS_REQUEST', sosId, operation],
     );
   }
 
-  Future<List<String>> getReadySosIds() async {
+  Future<void> markCloseSyncSuccess(String sosId) async {
+    final db = await database.instance;
+    await db.update(
+      SyncQueueTable.name,
+      {
+        SyncQueueTable.status: 'SUCCEEDED',
+        SyncQueueTable.completedAt: DateTime.now()
+            .toUtc()
+            .millisecondsSinceEpoch,
+        SyncQueueTable.lastErrorCode: null,
+        SyncQueueTable.lastErrorMessage: null,
+      },
+      where:
+          '${SyncQueueTable.entityType} = ? AND '
+          '${SyncQueueTable.entityId} = ? AND '
+          '${SyncQueueTable.operation} = ?',
+      whereArgs: ['SOS_REQUEST', sosId, 'UPDATE'],
+    );
+  }
+
+  Future<List<String>> getReadySosIds(String ownerUserId) async {
     final db = await database.instance;
     final now = DateTime.now().toUtc();
     final staleBefore = now.subtract(const Duration(minutes: 1));
@@ -255,6 +382,11 @@ class SosDao {
       FROM sync_queue
       WHERE entity_type = 'SOS_REQUEST'
         AND operation = 'CREATE'
+        AND entity_id IN (
+          SELECT local_sos_id
+          FROM ${LocalSosRequestTable.name}
+          WHERE owner_user_id = ?
+        )
         AND (
           status = 'PENDING'
           OR (
@@ -269,10 +401,72 @@ class SosDao {
         )
       ORDER BY created_at ASC
       ''',
-      [now.millisecondsSinceEpoch, staleBefore.millisecondsSinceEpoch],
+      [
+        ownerUserId,
+        now.millisecondsSinceEpoch,
+        staleBefore.millisecondsSinceEpoch,
+      ],
     );
     return rows
         .map((row) => row[SyncQueueTable.entityId]! as String)
         .toList(growable: false);
   }
+
+  Future<List<SosCloseQueueItem>> getReadySosCloses(String ownerUserId) async {
+    final db = await database.instance;
+    final now = DateTime.now().toUtc();
+    final staleBefore = now.subtract(const Duration(minutes: 1));
+    final rows = await db.rawQuery(
+      '''
+      SELECT entity_id, payload_json
+      FROM sync_queue
+      WHERE entity_type = 'SOS_REQUEST'
+        AND operation = 'UPDATE'
+        AND entity_id IN (
+          SELECT local_sos_id
+          FROM ${LocalSosRequestTable.name}
+          WHERE owner_user_id = ?
+        )
+        AND (
+          status = 'PENDING'
+          OR (
+            status = 'RETRY_WAIT'
+            AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+          )
+          OR (
+            status = 'SYNCING'
+            AND last_attempt_at IS NOT NULL
+            AND last_attempt_at <= ?
+          )
+        )
+      ORDER BY created_at ASC
+      ''',
+      [
+        ownerUserId,
+        now.millisecondsSinceEpoch,
+        staleBefore.millisecondsSinceEpoch,
+      ],
+    );
+    return rows
+        .map((row) {
+          final payload = jsonDecode(
+            row[SyncQueueTable.payloadJson]! as String,
+          );
+          if (payload is! Map || payload['closedAt'] is! String) {
+            throw const FormatException('Invalid SOS close queue payload.');
+          }
+          return SosCloseQueueItem(
+            sosId: row[SyncQueueTable.entityId]! as String,
+            closedAt: DateTime.parse(payload['closedAt']! as String).toUtc(),
+          );
+        })
+        .toList(growable: false);
+  }
+}
+
+class SosCloseQueueItem {
+  const SosCloseQueueItem({required this.sosId, required this.closedAt});
+
+  final String sosId;
+  final DateTime closedAt;
 }

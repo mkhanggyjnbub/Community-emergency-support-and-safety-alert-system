@@ -1,0 +1,73 @@
+import '../../models/user_model.dart';
+import '../remote/profile_api.dart';
+
+abstract interface class ProfileRepository {
+  Future<UserModel> getProfile();
+  Future<UserModel> updateProfile(Map<String, String> data, {String? avatarPath});
+}
+
+class RemoteProfileRepository implements ProfileRepository {
+  const RemoteProfileRepository(this._api);
+
+  final ProfileApi _api;
+
+  @override
+  Future<UserModel> getProfile() async {
+    final response = await _api.getProfile();
+
+    if (response is Map<String, dynamic> && response['success'] == true) {
+      final data = response['data'] as Map<String, dynamic>;
+      return UserModel(
+        id: data['id'] as String,
+        fullName: data['fullName'] as String? ?? 'SOS User',
+        email: data['email'] as String,
+        phoneNumber: data['phoneNumber'] as String?,
+        avatarUrl: data['avatarUrl'] as String?,
+        userType: 'Customer', // Derived from token normally, or fallback
+        credibilityScore: data['credibilityScore'] as int? ?? 0,
+        connectionCode: data['connectionCode'] as String?,
+        gender: data['gender'] as String?,
+        dateOfBirth: data['dateOfBirth'] as String?,
+        address: data['address'] as String?,
+        createdAt: data['createdAt'] != null
+            ? DateTime.tryParse(data['createdAt'] as String)
+            : null,
+      );
+    }
+
+    throw Exception(
+      response is Map<String, dynamic>
+          ? response['message']
+          : 'Failed to fetch profile',
+    );
+  }
+
+  @override
+  Future<UserModel> updateProfile(Map<String, String> data, {String? avatarPath}) async {
+    final response = await _api.updateProfile(data, avatarPath: avatarPath);
+    if (response is Map<String, dynamic> && response['success'] == true) {
+      final resData = response['data'] as Map<String, dynamic>;
+      return UserModel(
+        id: resData['id'] as String,
+        fullName: resData['fullName'] as String? ?? 'SOS User',
+        email: resData['email'] as String,
+        phoneNumber: resData['phoneNumber'] as String?,
+        avatarUrl: resData['avatarUrl'] as String?,
+        userType: 'Customer',
+        credibilityScore: resData['credibilityScore'] as int? ?? 0,
+        connectionCode: resData['connectionCode'] as String?,
+        gender: resData['gender'] as String?,
+        dateOfBirth: resData['dateOfBirth'] as String?,
+        address: resData['address'] as String?,
+        createdAt: resData['createdAt'] != null
+            ? DateTime.tryParse(resData['createdAt'] as String)
+            : null,
+      );
+    }
+    throw Exception(
+      response is Map<String, dynamic>
+          ? response['message']
+          : 'Failed to update profile',
+    );
+  }
+}

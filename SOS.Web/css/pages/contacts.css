@@ -1,0 +1,32 @@
+.contacts { max-width: 70rem; margin: 0 auto; }
+.contacts__header { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
+.contacts__header h1 { margin: 0 0 .35rem; }
+.contacts__header p { margin: 0; color: #667085; }
+.contacts__header span { white-space: nowrap; padding: .4rem .75rem; border-radius: 99px; background: #fef3f2; color: #b42318; }
+.contacts h2 { margin: 1.5rem 0 1rem; }
+.contacts__add { display: grid; grid-template-columns: 1fr 1fr auto; gap: .75rem; align-items: end; }
+.contacts__add label, .contacts__message label { display: grid; gap: .35rem; font-weight: 600; }
+.contacts__add input, .contacts__message textarea { width: 100%; padding: .75rem; border: 1px solid #cbd2d9; border-radius: .55rem; }
+.contacts button { padding: .65rem .9rem; border: 1px solid #cbd2d9; border-radius: .55rem; background: white; cursor: pointer; }
+.contacts button:hover { border-color: #b42318; }
+.contacts button:disabled { opacity: .5; cursor: default; }
+.contacts__add button, .contacts__actions [data-save] { color: white; background: #b42318; border-color: #b42318; }
+.contacts__hint { font-size: .9rem; color: #667085; }
+.contacts__warning { color: #a15c00; background: #fffaeb; padding: .75rem; border-radius: .5rem; }
+.contacts__list { list-style: none; margin: 1rem 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .8rem; }
+.contacts__item { padding: 1rem; border: 1px solid #dde2e7; border-radius: .8rem; background: #fff; }
+.contacts__item-heading { display: flex; align-items: center; gap: .75rem; }
+.contacts__item-heading > div { flex: 1; min-width: 0; }
+.contacts__item-heading p { margin: .15rem 0 0; color: #667085; overflow-wrap: anywhere; }
+.contacts__avatar { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: #fef3f2; }
+.contacts__status { color: #475467; margin: .75rem 0 .25rem; }
+.contacts__controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .75rem; }
+.contacts__toggle { display: flex; align-items: center; gap: .35rem; padding: .55rem; border: 1px solid #dde2e7; border-radius: .5rem; cursor: pointer; }
+.contacts__message { margin: 1.5rem 0; }
+.contacts__message textarea { resize: vertical; }
+.contacts__message small { color: #667085; }
+.contacts__actions { position: sticky; bottom: 0; display: flex; justify-content: end; gap: .75rem; padding: 1rem 0 .2rem; background: white; }
+@media (max-width: 700px) { .contacts__add { grid-template-columns: 1fr; } .contacts__header { flex-wrap: wrap; } .contacts__actions button { flex: 1; } }
+.contacts__editor { display: grid; gap: .75rem; }
+.contacts__editor label { display: grid; gap: .35rem; font-weight: 600; }
+.contacts__editor input { width: 100%; padding: .75rem; border: 1px solid #cbd2d9; border-radius: .55rem; }

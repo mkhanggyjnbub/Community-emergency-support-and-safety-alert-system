@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Contracts.SosRequests;
@@ -6,18 +7,15 @@ using SOS.Shared.Contracts.SosRequests;
 namespace SOS.API.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public sealed class SosRequestController : ControllerBase
 {
     private readonly ISosRequestService _sosRequestService;
-    private readonly IWebHostEnvironment _environment;
 
-    public SosRequestController(
-        ISosRequestService sosRequestService,
-        IWebHostEnvironment environment)
+    public SosRequestController(ISosRequestService sosRequestService)
     {
         _sosRequestService = sosRequestService;
-        _environment = environment;
     }
 
     [HttpPost]
@@ -36,7 +34,7 @@ public sealed class SosRequestController : ControllerBase
             return BadRequest();
         }
 
-        var requesterUserId = ResolveRequesterUserId(request);
+        var requesterUserId = ResolveRequesterUserId();
         if (requesterUserId is null)
         {
             return Unauthorized();
@@ -48,7 +46,46 @@ public sealed class SosRequestController : ControllerBase
             cancellationToken);
     }
 
-    private Guid? ResolveRequesterUserId(CreateSosRequest request)
+    [HttpPut("{sosRequestId:guid}/close")]
+    [ProducesResponseType<CloseSosResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CloseSosResponse>> Close(
+        Guid sosRequestId,
+        [FromBody] CloseSosRequest request,
+        CancellationToken cancellationToken)
+    {
+        var requesterUserId = ResolveRequesterUserId();
+        if (requesterUserId is null)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            return Ok(await _sosRequestService.CloseAsync(
+                requesterUserId.Value,
+                sosRequestId,
+                request,
+                cancellationToken));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (ArgumentException)
+        {
+            return BadRequest();
+        }
+        catch (InvalidOperationException)
+        {
+            return Conflict();
+        }
+    }
+
+    private Guid? ResolveRequesterUserId()
     {
         var claimValue =
             User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -58,9 +95,7 @@ public sealed class SosRequestController : ControllerBase
             return authenticatedUserId;
         }
 
-        return _environment.IsDevelopment()
-            ? request.RequesterUserId
-            : null;
+        return null;
     }
 
     private static bool IsIdempotencyKeyValid(

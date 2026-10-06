@@ -12,6 +12,10 @@ public interface IGenericRepository<TEntity>
     Task<IReadOnlyList<TEntity>> GetAllAsync(
         CancellationToken cancellationToken = default);
 
+    Task<TEntity?> FirstOrDefaultAsync(
+        Expression<Func<TEntity, bool>> predicate,
+        CancellationToken cancellationToken = default);
+
     Task<bool> ExistsAsync(
         Expression<Func<TEntity, bool>> predicate,
         CancellationToken cancellationToken = default);
