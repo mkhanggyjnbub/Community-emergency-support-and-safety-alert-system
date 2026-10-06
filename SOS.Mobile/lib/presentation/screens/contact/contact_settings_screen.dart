@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../providers/contact_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../services/device_contacts_service.dart';
+import '../../components/notification_bell.dart';
 
 class ContactSettingsScreen extends StatefulWidget {
   const ContactSettingsScreen({super.key});
@@ -18,6 +19,7 @@ class _DraftContact {
     this.phone,
     this.sms,
     this.call,
+    this.shareLocation,
     this.priority,
   );
   final String? id;
@@ -25,6 +27,7 @@ class _DraftContact {
   String? phone;
   bool sms;
   bool call;
+  bool shareLocation;
   int priority;
   Map<String, dynamic> toJson() => {
     'contactId': id,
@@ -32,6 +35,7 @@ class _DraftContact {
     'phoneNumber': phone,
     'smsEnabled': sms,
     'callEnabled': call,
+    'shareLocation': shareLocation,
     'priorityOrder': priority,
   };
 }
@@ -87,6 +91,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
               item.phoneNumber,
               item.smsEnabled,
               item.callEnabled,
+              item.shareLocation,
               item.priorityOrder,
             ),
           )
@@ -121,7 +126,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     }
     setState(() {
       _contacts.add(
-        _DraftContact(null, name.trim(), normalized, true, false, 0),
+        _DraftContact(null, name.trim(), normalized, true, false, false, 0),
       );
       _normalize();
       _name.clear();
@@ -202,17 +207,12 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     });
   }
 
-  Future<void> _chooseDevice({bool family = false}) async {
+  Future<void> _chooseDevice() async {
     try {
-      final all = await _device.readContacts();
+      final choices = await _device.readContacts();
       if (!mounted) return;
-      final choices = family ? _device.familySuggestions(all) : all;
       if (choices.isEmpty) {
-        _notice(
-          family
-              ? 'Không tìm thấy gợi ý người thân.'
-              : 'Danh bạ không có số điện thoại.',
-        );
+        _notice('Danh bạ không có số điện thoại.');
         return;
       }
       final chosen = await showModalBottomSheet<DeviceContactChoice>(
@@ -226,7 +226,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                 Padding(
                   padding: const EdgeInsets.all(16),
                   child: Text(
-                    family ? 'Gợi ý người thân' : 'Chọn từ danh bạ',
+                    'Chọn từ danh bạ',
                     style: Theme.of(sheet).textTheme.titleLarge,
                   ),
                 ),
@@ -250,6 +250,28 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       if (mounted) _notice('Cần cấp quyền đọc danh bạ để chọn liên hệ.');
     } catch (_) {
       if (mounted) _notice('Không thể đọc danh bạ thiết bị.');
+    }
+  }
+
+  Future<void> _autoAddFamily() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final added = await context.read<ContactProvider>().autoAddSuggestedContacts(
+        _contacts.map((item) => item.toJson()).toList(),
+        _message.text,
+      );
+      if (!mounted) return;
+      if (added > 0) _restore();
+      _notice(added == 0
+          ? 'Không có người thân hợp lệ mới để thêm.'
+          : 'Đã tự động thêm $added người thân vào danh sách SOS.');
+    } on ContactsPermissionDenied {
+      if (mounted) _notice('Cần cấp quyền đọc danh bạ để thêm người thân.');
+    } catch (error) {
+      if (mounted) _notice('Không thể tự động thêm người thân: $error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -288,7 +310,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final sms = _contacts.where((item) => item.sms).length;
     final calls = _contacts.where((item) => item.call).length;
     return Scaffold(
-      appBar: AppBar(title: const Text('Setting Contact')),
+      appBar: AppBar(title: const Text('Setting Contact'),
+        actions: const [NotificationBell()]),
       body: provider.state == ContactLoadState.error
           ? Center(
               child: Column(
@@ -352,7 +375,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                               label: const Text('+ Thêm số'),
                             ),
                             TextButton.icon(
-                              onPressed: () => _chooseDevice(family: true),
+                              onPressed: _saving ? null : _autoAddFamily,
                               icon: const Icon(Icons.family_restroom),
                               label: const Text('Gợi ý người thân từ danh bạ'),
                             ),
@@ -418,6 +441,9 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                   Text(
                                     'SMS: ${contact.sms ? 'Bật' : 'Tắt'}   Gọi: ${contact.call ? 'Bật' : 'Tắt'}',
                                   ),
+                                  Text(
+                                    'Báo SOS: ${contact.sms || contact.call ? 'Bật' : 'Tắt'}   Vị trí: ${contact.shareLocation ? 'Bật' : 'Tắt'}',
+                                  ),
                                   Text('Thứ tự ưu tiên: ${contact.priority}'),
                                   Wrap(
                                     spacing: 8,
@@ -439,6 +465,13 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                             : (value) => setState(() {
                                                 contact.call = value;
                                               }),
+                                      ),
+                                      FilterChip(
+                                        label: const Text('Chia sẻ vị trí'),
+                                        selected: contact.shareLocation,
+                                        onSelected: (value) => setState(() {
+                                          contact.shareLocation = value;
+                                        }),
                                       ),
                                       TextButton(
                                         onPressed: _contacts.first == contact

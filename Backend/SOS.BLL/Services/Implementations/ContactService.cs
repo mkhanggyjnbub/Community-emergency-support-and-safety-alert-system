@@ -1,5 +1,6 @@
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories;
 using SOS.Shared.Contracts.Contacts;
 
 namespace SOS.BLL.Services.Implementations;
@@ -46,6 +47,7 @@ public sealed class ContactService : IContactService
                 PhoneNumber = request.PhoneNumber,
                 SmsEnabled = current.SmsEnabled,
                 CallEnabled = current.CallEnabled,
+                ShareLocation = current.ShareLocation,
                 PriorityOrder = current.PriorityOrder
             };
         }, cancellationToken);
@@ -75,6 +77,7 @@ public sealed class ContactService : IContactService
             PhoneNumber = ContactSettingValidator.ToLocalPhone(item.PhoneNumber),
             SmsEnabled = item.SmsEnabled,
             CallEnabled = item.CallEnabled,
+            ShareLocation = item.ShareLocation,
             PriorityOrder = item.PriorityOrder
         }).ToList();
         mutation(contacts);
@@ -86,6 +89,7 @@ public sealed class ContactService : IContactService
             PhoneNumber = item.PhoneNumber,
             SmsEnabled = item.SmsEnabled,
             CallEnabled = item.CallEnabled,
+            ShareLocation = item.ShareLocation,
             PriorityOrder = ++priority
         }).ToList();
         return await SaveSettingsAsync(userId, new SaveContactSettingsRequest
@@ -123,7 +127,9 @@ public sealed class ContactService : IContactService
     {
         var normalized = ContactSettingValidator.Validate(request);
         var snapshot = await _contacts.SaveSettingsAsync(userId, request.SettingsUpdatedAt,
-            request.SmsContent.Trim(), normalized, cancellationToken);
+            request.SmsContent.Trim(), normalized.Select(item => new ContactSettingsWrite(
+                item.ContactId, item.ContactName, item.PhoneNumber, item.SmsEnabled,
+                item.CallEnabled, item.ShareLocation, item.PriorityOrder)).ToList(), cancellationToken);
         return ToResponse(snapshot.User, snapshot.Contacts);
     }
 
@@ -142,6 +148,7 @@ public sealed class ContactService : IContactService
             PhoneNumber = ContactSettingValidator.ToLocalPhone(contact.PhoneNumber),
             Email = contact.Email,
             NotifyOnSos = contact.NotifyOnSos,
+            ShareLocation = contact.ShareLocation,
             SmsEnabled = contact.SmsEnabled,
             CallEnabled = contact.CallEnabled,
             PriorityOrder = contact.PriorityOrder,

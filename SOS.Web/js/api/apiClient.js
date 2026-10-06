@@ -28,15 +28,16 @@ class ApiClient {
 
   async request(path, { body, headers = {}, ...options } = {}) {
     const token = storage.get("accessToken");
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData;
     const response = await fetch(`${this.baseUrl}${path}`, {
       ...options,
       headers: {
         Accept: "application/json",
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(body === undefined || isForm ? {} : { "Content-Type": "application/json" }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...headers,
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
 
     if (!response.ok) {

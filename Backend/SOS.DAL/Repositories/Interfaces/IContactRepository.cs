@@ -1,5 +1,5 @@
 using SOS.DAL.Entities;
-using SOS.Shared.Contracts.Contacts;
+using SOS.DAL.Repositories;
 
 namespace SOS.DAL.Repositories.Interfaces;
 
@@ -15,7 +15,7 @@ public interface IContactRepository
 
     Task<(AppUser User, IReadOnlyList<Contact> Contacts)> SaveSettingsAsync(
         Guid ownerUserId, DateTime expectedUpdatedAt, string smsContent,
-        IReadOnlyList<ContactSettingItem> contacts,
+        IReadOnlyList<ContactSettingsWrite> contacts,
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 }

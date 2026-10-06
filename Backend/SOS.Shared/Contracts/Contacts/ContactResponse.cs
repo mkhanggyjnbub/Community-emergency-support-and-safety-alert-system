@@ -7,6 +7,7 @@ public sealed class ContactResponse
     public string? PhoneNumber { get; init; }
     public string? Email { get; init; }
     public bool NotifyOnSos { get; init; }
+    public bool ShareLocation { get; init; }
     public bool SmsEnabled { get; init; }
     public bool CallEnabled { get; init; }
     public int PriorityOrder { get; init; }

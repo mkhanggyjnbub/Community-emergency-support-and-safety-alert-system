@@ -1,12 +1,18 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../../models/location_model.dart';
+import '../../../models/safety_circle_model.dart';
 import '../../../providers/map_provider.dart';
+import '../../../providers/safety_circle_provider.dart';
 import '../../components/main_bottom_navigation.dart';
+import '../../components/main_tabs.dart';
+import '../../components/notification_bell.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -19,14 +25,22 @@ class _MapScreenState extends State<MapScreen> {
   static final Point _vietnamCenter = Point(
     coordinates: Position(108.2772, 14.0583),
   );
+  static const double _sharedLocationFocusZoom = 16.0;
 
   final TextEditingController _searchController = TextEditingController();
+  late final CameraViewportState _initialViewport = _cameraViewport(
+    _provider?.lastViewport,
+  );
   MapProvider? _provider;
   MapboxMap? _map;
   CircleAnnotationManager? _markerManager;
-  CircleAnnotationManager? _circleMarkerManager;
+  Map<String, _ProjectedCircleLocation> _projectedCircleLocations = const {};
+  ui.Size _mapSize = ui.Size.zero;
+  String? _selectedCircleKey;
+  bool _projectingLocations = false;
+  bool _projectionQueued = false;
+  bool _cameraReady = false;
   Object? _renderedCircleLocations;
-  Future<void> _circleRender = Future<void>.value();
   LocationDetail? _renderedLocation;
   String? _configuredToken;
 
@@ -38,9 +52,15 @@ class _MapScreenState extends State<MapScreen> {
 
     _provider?.removeListener(_onProviderChanged);
     _provider = provider..addListener(_onProviderChanged);
+    _renderedLocation = provider.selectedLocation;
     if (provider.viewStatus == MapViewStatus.idle) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(provider.initialize());
+      });
+    }
+    if (provider.circleLocationsEnabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(context.read<SafetyCircleProvider>().load());
       });
     }
   }
@@ -56,12 +76,19 @@ class _MapScreenState extends State<MapScreen> {
     final circles = _provider?.circleLocations;
     if (!identical(circles, _renderedCircleLocations)) {
       _renderedCircleLocations = circles;
-      _circleRender = _circleRender.then((_) => _renderCircleLocations())
-          .catchError((Object _) {});
+      if (_selectedCircleKey != null &&
+          !(circles ?? const <CircleLiveLocation>[])
+              .any((item) => item.key == _selectedCircleKey)) {
+        _selectedCircleKey = null;
+      }
     }
+    _queueLocationProjection();
     final location = _provider?.selectedLocation;
     if (identical(location, _renderedLocation)) return;
     _renderedLocation = location;
+    if (location != null && _selectedCircleKey != null) {
+      _selectedCircleKey = null;
+    }
     if (location == null) {
       unawaited(_markerManager?.deleteAll());
     } else {
@@ -71,34 +98,189 @@ class _MapScreenState extends State<MapScreen> {
 
   void _onMapCreated(MapboxMap map) {
     _map = map;
+    _cameraReady = false;
+    unawaited(_restoreCamera(map));
     unawaited(_prepareMarkerManager());
-    unawaited(_prepareCircleMarkerManager());
   }
 
-  Future<void> _prepareCircleMarkerManager() async {
-    final map = _map;
-    if (map == null) return;
-    final manager = await map.annotations.createCircleAnnotationManager();
-    if (!mounted || !identical(map, _map)) return;
-    _circleMarkerManager = manager;
-    await _renderCircleLocations();
-  }
+  CameraViewportState _cameraViewport(MapViewport? viewport) =>
+      CameraViewportState(
+        center: viewport == null
+            ? _vietnamCenter
+            : Point(coordinates: Position(viewport.longitude, viewport.latitude)),
+        zoom: viewport?.zoom ?? 4.6,
+        bearing: viewport?.bearing,
+        pitch: viewport?.pitch,
+        padding: viewport == null
+            ? null
+            : EdgeInsets.fromLTRB(
+                viewport.paddingLeft,
+                viewport.paddingTop,
+                viewport.paddingRight,
+                viewport.paddingBottom,
+              ),
+      );
 
-  Future<void> _renderCircleLocations() async {
-    final manager = _circleMarkerManager;
-    final provider = _provider;
-    if (manager == null || provider == null) return;
-    await manager.deleteAll();
-    if (!provider.circleLocationsEnabled) return;
-    for (final location in provider.circleLocations) {
-      await manager.create(CircleAnnotationOptions(
-        geometry: Point(coordinates: Position(location.longitude, location.latitude)),
-        circleColor: DateTime.now().isBefore(location.freshUntil) ? 0xFF20A879 : 0xFF909A97,
-        circleRadius: 8,
-        circleStrokeColor: 0xFFFFFFFF,
-        circleStrokeWidth: 2,
+  Future<void> _restoreCamera(MapboxMap map) async {
+    final viewport = _provider?.lastViewport;
+    try {
+      await map.setCamera(CameraOptions(
+        center: viewport == null
+            ? _vietnamCenter
+            : Point(coordinates: Position(viewport.longitude, viewport.latitude)),
+        zoom: viewport?.zoom ?? 4.6,
+        bearing: viewport?.bearing ?? 0,
+        pitch: viewport?.pitch ?? 0,
+        padding: MbxEdgeInsets(
+          top: viewport?.paddingTop ?? 0,
+          left: viewport?.paddingLeft ?? 0,
+          bottom: viewport?.paddingBottom ?? 0,
+          right: viewport?.paddingRight ?? 0,
+        ),
       ));
+    } catch (_) {
+      // MapWidget's initial viewport remains the fallback if restoration fails.
     }
+    if (!mounted || !identical(map, _map)) return;
+    _cameraReady = true;
+    _queueLocationProjection();
+  }
+
+  void _onCameraChanged(CameraChangedEventData event) {
+    if (!_cameraReady || ModalRoute.of(context)?.isCurrent != true) return;
+    final camera = event.cameraState;
+    _provider?.rememberViewport(MapViewport(
+      latitude: camera.center.coordinates.lat.toDouble(),
+      longitude: camera.center.coordinates.lng.toDouble(),
+      zoom: camera.zoom,
+      bearing: camera.bearing,
+      pitch: camera.pitch,
+      paddingTop: camera.padding.top,
+      paddingLeft: camera.padding.left,
+      paddingBottom: camera.padding.bottom,
+      paddingRight: camera.padding.right,
+    ));
+    _queueLocationProjection();
+  }
+
+  Future<void> _focusCircleLocation(CircleLiveLocation location) async {
+    setState(() => _selectedCircleKey = location.key);
+    _provider?.clearSelection();
+    await _map?.flyTo(
+      CameraOptions(
+        center: Point(coordinates: Position(location.longitude, location.latitude)),
+        zoom: _sharedLocationFocusZoom,
+        padding: MbxEdgeInsets(top: 150, left: 24, bottom: 180, right: 24),
+      ),
+      MapAnimationOptions(duration: 900),
+    );
+    _queueLocationProjection();
+  }
+
+  void _queueLocationProjection() {
+    if (_projectingLocations) {
+      _projectionQueued = true;
+      return;
+    }
+    unawaited(_updateProjectedLocations());
+  }
+
+  Future<void> _updateProjectedLocations() async {
+    _projectingLocations = true;
+    try {
+      do {
+        _projectionQueued = false;
+        await _projectCurrentLocations();
+      } while (_projectionQueued && mounted);
+    } finally {
+      _projectingLocations = false;
+    }
+  }
+
+  Future<void> _projectCurrentLocations() async {
+    final map = _map;
+    final provider = _provider;
+    final size = _mapSize;
+    if (map == null || provider == null || !_cameraReady ||
+        !provider.circleLocationsEnabled ||
+        size.isEmpty) {
+      if (mounted && _projectedCircleLocations.isNotEmpty) {
+        setState(() => _projectedCircleLocations = const {});
+      }
+      return;
+    }
+    final next = <String, _ProjectedCircleLocation>{};
+    // The usable top edge starts below the search field and Circle toggle.
+    // Keep the avatar clear of the member card and map controls at the bottom.
+    const sideInset = 30.0;
+    const topInset = 166.0;
+    final bottomInset = _selectedCircleKey != null || provider.selectedLocation != null
+        ? 165.0 : 55.0;
+    final edgeRect = ui.Rect.fromLTRB(
+      sideInset,
+      math.min(topInset, size.height - bottomInset - 1),
+      size.width - sideInset,
+      size.height - bottomInset,
+    );
+    final viewportRect = Offset.zero & size;
+    final origin = Offset(size.width / 2, size.height / 2);
+    for (final location in provider.circleLocations) {
+      try {
+        final pixel = await map.pixelForCoordinate(
+          Point(coordinates: Position(location.longitude, location.latitude)),
+        );
+        if (!mounted || !identical(map, _map)) return;
+        final target = Offset(pixel.x, pixel.y);
+        if (!target.dx.isFinite || !target.dy.isFinite) continue;
+        if (viewportRect.contains(target)) {
+          next[location.key] = _ProjectedCircleLocation(target, false);
+          continue;
+        }
+        final direction = target - origin;
+        final scale = math.min(
+          direction.dx > 0
+              ? (edgeRect.right - origin.dx) / direction.dx
+              : direction.dx < 0
+                  ? (edgeRect.left - origin.dx) / direction.dx
+                  : double.infinity,
+          direction.dy > 0
+              ? (edgeRect.bottom - origin.dy) / direction.dy
+              : direction.dy < 0
+                  ? (edgeRect.top - origin.dy) / direction.dy
+                  : double.infinity,
+        );
+        next[location.key] = _ProjectedCircleLocation(
+          origin + direction * scale, true,
+        );
+      } catch (_) {
+        // One invalid coordinate must not hide the other members.
+      }
+    }
+    if (mounted && identical(map, _map) && provider.circleLocationsEnabled) {
+      setState(() => _projectedCircleLocations = next);
+    }
+  }
+
+  String? _avatarUrlFor(
+    CircleLiveLocation location,
+    SafetyCircleProvider circles,
+  ) {
+    final own = circles.ownCircle;
+    if (own?.id == location.circleId) {
+      for (final person in [own!.owner, ...own.members]) {
+        if (person.id == location.userId) return person.avatarUrl;
+      }
+    }
+    for (final membership in circles.memberships) {
+      if (membership.id != location.circleId) continue;
+      for (final person in membership.members) {
+        if (person.id == location.userId) return person.avatarUrl;
+      }
+      if (membership.ownerName == location.name) {
+        return membership.ownerAvatarUrl;
+      }
+    }
+    return null;
   }
 
   Future<void> _prepareMarkerManager() async {
@@ -108,10 +290,10 @@ class _MapScreenState extends State<MapScreen> {
     if (!mounted || !identical(map, _map)) return;
     _markerManager = manager;
     final selected = _provider?.selectedLocation;
-    if (selected != null) await _showLocation(selected);
+    if (selected != null) await _showLocation(selected, focus: false);
   }
 
-  Future<void> _showLocation(LocationDetail location) async {
+  Future<void> _showLocation(LocationDetail location, {bool focus = true}) async {
     final map = _map;
     final manager = _markerManager;
     if (map == null || manager == null) return;
@@ -128,6 +310,7 @@ class _MapScreenState extends State<MapScreen> {
         circleStrokeWidth: 3,
       ),
     );
+    if (!focus) return;
     await map.flyTo(
       CameraOptions(
         center: Point(
@@ -158,12 +341,54 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Map')),
-      body: Consumer<MapProvider>(
-        builder: (context, provider, _) {
-          return Stack(
+      appBar: AppBar(
+        title: const Text('Map'),
+        leading: BackButton(onPressed: () {
+          final tabs = MainTabScope.maybeOf(context);
+          if (tabs != null) {
+            tabs.select(0);
+          } else {
+            Navigator.maybePop(context);
+          }
+        }),
+        actions: const [NotificationBell()],
+      ),
+      body: Consumer2<MapProvider, SafetyCircleProvider>(
+        builder: (context, provider, circles, _) {
+          return LayoutBuilder(builder: (context, constraints) {
+            final size = ui.Size(constraints.maxWidth, constraints.maxHeight);
+            if (size != _mapSize) {
+              _mapSize = size;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _queueLocationProjection();
+              });
+            }
+            final circleLocations = provider.circleLocationsEnabled
+                ? <String, CircleLiveLocation>{
+                    for (final location in provider.circleLocations)
+                      location.key: location,
+                  }.values.toList()
+                : const <CircleLiveLocation>[];
+            final selectedCircle = circleLocations.where(
+              (location) => location.key == _selectedCircleKey,
+            ).firstOrNull;
+            return Stack(
             children: [
               Positioned.fill(child: _buildMap(provider)),
+              for (final location in circleLocations)
+                if (_projectedCircleLocations[location.key] case final projected?)
+                  Positioned(
+                    key: ValueKey(location.key),
+                    left: projected.position.dx - 22,
+                    top: projected.position.dy - 22,
+                    child: _CircleMemberAvatar(
+                      name: location.name,
+                      avatarUrl: _avatarUrlFor(location, circles),
+                      fresh: DateTime.now().isBefore(location.freshUntil),
+                      edge: projected.isEdge,
+                      onTap: () => _focusCircleLocation(location),
+                    ),
+                  ),
               Positioned(
                 top: 12,
                 left: 12,
@@ -175,7 +400,10 @@ class _MapScreenState extends State<MapScreen> {
                   const Padding(padding: EdgeInsets.only(left: 12),
                     child: Text('Safety Circle Locations')),
                   Switch(value: provider.circleLocationsEnabled,
-                    onChanged: provider.setCircleLocationsEnabled),
+                    onChanged: (enabled) {
+                      if (enabled) unawaited(circles.load());
+                      unawaited(provider.setCircleLocationsEnabled(enabled));
+                    }),
                 ]))),
               if (provider.circleLocationsError != null)
                 Positioned(top: 140, left: 12, right: 12,
@@ -216,8 +444,35 @@ class _MapScreenState extends State<MapScreen> {
                     onClose: _clearSearch,
                   ),
                 ),
+              if (selectedCircle != null)
+                Positioned(
+                  left: 12, right: 12, bottom: 12,
+                  child: Card(
+                    elevation: 7,
+                    child: ListTile(
+                      leading: const Icon(Icons.location_on),
+                      title: Text(selectedCircle.name.isEmpty
+                          ? 'Safety Circle member' : selectedCircle.name),
+                      subtitle: Text(
+                        '${selectedCircle.latitude.toStringAsFixed(6)}, '
+                        '${selectedCircle.longitude.toStringAsFixed(6)}\n'
+                        'Updated ${selectedCircle.capturedAt.toLocal()}',
+                      ),
+                      isThreeLine: true,
+                      trailing: IconButton(
+                        tooltip: 'Close member location',
+                        onPressed: () {
+                          setState(() => _selectedCircleKey = null);
+                          _queueLocationProjection();
+                        },
+                        icon: const Icon(Icons.close),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           );
+          });
         },
       ),
       bottomNavigationBar: const MainBottomNavigation(selectedIndex: 2),
@@ -244,8 +499,10 @@ class _MapScreenState extends State<MapScreen> {
     return MapWidget(
       key: const ValueKey('view-map'),
       styleUri: configuration.styleUrl,
-      viewport: CameraViewportState(center: _vietnamCenter, zoom: 4.6),
+      viewport: _initialViewport,
       onMapCreated: _onMapCreated,
+      onCameraChangeListener: _onCameraChanged,
+      onMapIdleListener: (_) => _queueLocationProjection(),
     );
   }
 
@@ -292,6 +549,82 @@ class _MapScreenState extends State<MapScreen> {
           contentPadding: const EdgeInsets.symmetric(vertical: 16),
         ),
         onChanged: (_) => setState(() {}),
+      ),
+    );
+  }
+}
+
+class _ProjectedCircleLocation {
+  const _ProjectedCircleLocation(this.position, this.isEdge);
+
+  final Offset position;
+  final bool isEdge;
+}
+
+class _CircleMemberAvatar extends StatelessWidget {
+  const _CircleMemberAvatar({
+    required this.name,
+    required this.avatarUrl,
+    required this.fresh,
+    required this.edge,
+    required this.onTap,
+  });
+
+  final String name;
+  final String? avatarUrl;
+  final bool fresh;
+  final bool edge;
+  final VoidCallback onTap;
+
+  String get _initials {
+    final parts = name.trim().split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty).toList();
+    if (parts.isEmpty) return '?';
+    String first(String part) => String.fromCharCode(part.runes.first).toUpperCase();
+    return parts.length == 1
+        ? first(parts.first)
+        : '${first(parts.first)}${first(parts.last)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = CircleAvatar(
+      backgroundColor: const Color(0xFFD5F5EA),
+      child: Text(_initials, style: const TextStyle(
+        color: Color(0xFF0F766E), fontWeight: FontWeight.w700,
+      )),
+    );
+    final url = avatarUrl?.trim();
+    return Tooltip(
+      message: '${edge ? 'Focus' : 'View'} ${name.isEmpty ? 'member' : name}',
+      child: Material(
+        color: Colors.white,
+        elevation: edge ? 5 : 3,
+        shape: CircleBorder(side: BorderSide(
+          color: fresh ? const Color(0xFF20A879) : const Color(0xFF909A97),
+          width: 2,
+        )),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(2),
+            child: ClipOval(
+              child: SizedBox.square(
+                dimension: 36,
+                child: url == null || url.isEmpty
+                    ? fallback
+                    : Image.network(
+                        url,
+                        fit: BoxFit.cover,
+                        loadingBuilder: (_, image, progress) =>
+                            progress == null ? image : fallback,
+                        errorBuilder: (_, _, _) => fallback,
+                      ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

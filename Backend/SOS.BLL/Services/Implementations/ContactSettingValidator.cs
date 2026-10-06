@@ -46,6 +46,7 @@ internal static partial class ContactSettingValidator
                 PhoneNumber = phone,
                 SmsEnabled = item.SmsEnabled,
                 CallEnabled = item.CallEnabled,
+                ShareLocation = item.ShareLocation,
                 PriorityOrder = item.PriorityOrder
             });
         }

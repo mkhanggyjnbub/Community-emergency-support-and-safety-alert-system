@@ -50,9 +50,10 @@ dependencies:
   record: any
   path_provider: 2.1.5
   qr_flutter: any
-  audioplayers: any
-  flutter_contacts: any
+  audioplayers: ^6.8.1
+  flutter_contacts: ^2.2.0
   mapbox_maps_flutter: ^2.31.1
+  mobile_scanner: ^7.4.2
 
 dev_dependencies:
   flutter_test:

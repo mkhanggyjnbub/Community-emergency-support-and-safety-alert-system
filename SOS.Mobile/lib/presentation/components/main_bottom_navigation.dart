@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/routes.dart';
+import 'main_tabs.dart';
 
 class MainBottomNavigation extends StatelessWidget {
   const MainBottomNavigation({required this.selectedIndex, super.key});
@@ -48,6 +49,12 @@ class MainBottomNavigation extends StatelessWidget {
 
   void _navigate(BuildContext context, int index) {
     if (index == selectedIndex) return;
+
+    final tabs = MainTabScope.maybeOf(context);
+    if (tabs != null && index != 1) {
+      tabs.select(index);
+      return;
+    }
 
     switch (index) {
       case 0:
