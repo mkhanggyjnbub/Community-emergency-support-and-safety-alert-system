@@ -289,6 +289,7 @@ public sealed class NotificationServiceTests
 
     private sealed class SafetyCircleRepositoryStub : ISafetyCircleRepository
     {
+        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(Guid circleId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
         public bool FailSave { get; init; }
         public bool Saved { get; private set; }
         public SafetyCircle? Overview { get; init; }

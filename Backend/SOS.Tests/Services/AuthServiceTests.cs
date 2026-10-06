@@ -223,10 +223,18 @@ public sealed class AuthServiceTests
             new EmailSenderStub());
 
     private sealed class UserRepositoryStub(AppUser? entity)
-        : GenericRepositoryStub<AppUser>(entity), IUserRepository;
+        : GenericRepositoryStub<AppUser>(entity), IUserRepository
+    {
+        public Task<IReadOnlyList<AppUser>> GetUsersAsync(string? role, string? status, string? search, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AppUser>>([]);
+        public Task<AppUser?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default) => Task.FromResult<AppUser?>(null);
+    }
 
     private sealed class StaffRepositoryStub(Staff? entity)
-        : GenericRepositoryStub<Staff>(entity), IStaffRepository;
+        : GenericRepositoryStub<Staff>(entity), IStaffRepository
+    {
+        public Task<IReadOnlyList<Staff>> GetStaffsAsync(string? role, string? status, string? search, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Staff>>([]);
+        public Task<Staff?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default) => Task.FromResult<Staff?>(null);
+    }
 
     private sealed class AuthTokenRepositoryStub()
         : GenericRepositoryStub<AuthToken>(null), IAuthTokenRepository

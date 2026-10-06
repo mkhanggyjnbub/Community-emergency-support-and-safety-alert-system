@@ -241,6 +241,7 @@ public sealed class SafetyCircleServiceTests
 
     private sealed class CircleRepositoryStub : ISafetyCircleRepository
     {
+        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(Guid circleId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
         private readonly SemaphoreSlim _joinLock = new(1, 1);
         public Guid CircleId { get; } = Guid.NewGuid();
         public Guid OwnerId { get; } = Guid.NewGuid();
