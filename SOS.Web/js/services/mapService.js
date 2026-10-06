@@ -19,4 +19,28 @@ export const mapService = {
     if (!refId) throw new Error("A place id is required.");
     return mapApi.getPlaceDetail(refId);
   },
+
+  async loadCheckpoints() {
+    return normalizePlaces(await mapApi.getCheckpoints());
+  },
+
+  async loadManagedCheckpoints() {
+    return normalizePlaces(await mapApi.getManagedCheckpoints());
+  },
+
+  saveCheckpoint(checkpointId, request) {
+    return checkpointId
+      ? mapApi.updateCheckpoint(checkpointId, request)
+      : mapApi.createCheckpoint(request);
+  },
+
+  deleteCheckpoint(checkpointId) {
+    if (!checkpointId) throw new Error("A checkpoint id is required.");
+    return mapApi.deleteCheckpoint(checkpointId);
+  },
+
+  loadCheckpointImage(checkpointId) {
+    if (!checkpointId) throw new Error("A checkpoint id is required.");
+    return mapApi.getCheckpointImage(checkpointId);
+  },
 };

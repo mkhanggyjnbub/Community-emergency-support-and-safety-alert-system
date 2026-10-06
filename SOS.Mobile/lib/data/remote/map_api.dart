@@ -1,4 +1,5 @@
 import '../../constants/api_constants.dart';
+import '../../models/checkpoint_model.dart';
 import '../../models/location_model.dart';
 import 'api_client.dart';
 
@@ -29,6 +30,34 @@ class MapApi {
       '${ApiConstants.map}/places/detail?$parameters',
     );
     return LocationDetail.fromJson(_asJsonObject(response));
+  }
+
+  Future<List<CheckpointModel>> getCheckpoints() async {
+    final response = await _client.get('${ApiConstants.map}/checkpoints');
+    return _asJsonList(response)
+        .map((item) => CheckpointModel.fromJson(_asJsonObject(item)))
+        .where((item) => item.id.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input) async {
+    final response = await _client.uploadFile(
+      '${ApiConstants.map}/checkpoints',
+      filePath: input.imagePath,
+      fileField: 'image',
+      headers: {'Idempotency-Key': input.clientRequestId},
+      fields: {
+        'clientRequestId': input.clientRequestId,
+        'checkpointName': input.name,
+        'description': input.description ?? '',
+        'latitude': input.latitude.toString(),
+        'longitude': input.longitude.toString(),
+        'currentLatitude': input.currentLatitude.toString(),
+        'currentLongitude': input.currentLongitude.toString(),
+        'riskLevel': input.riskLevel,
+      },
+    );
+    return CheckpointModel.fromJson(_asJsonObject(response));
   }
 
   static Map<String, Object?> _asJsonObject(Object? value) {
