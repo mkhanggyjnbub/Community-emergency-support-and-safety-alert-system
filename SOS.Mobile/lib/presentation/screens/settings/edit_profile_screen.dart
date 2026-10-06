@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../../providers/profile_provider.dart';
 import '../../../providers/session_provider.dart';
+import '../../components/notification_bell.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
@@ -118,7 +119,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final user = context.watch<SessionProvider>().currentUser;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Edit Profile')),
+      appBar: AppBar(title: const Text('Edit Profile'),
+        actions: const [NotificationBell()]),
       body: user == null
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(

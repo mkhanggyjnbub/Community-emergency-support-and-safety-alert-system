@@ -1,7 +1,6 @@
 import { safetyCircleService } from "../services/safetyCircleService.js";
 import { createModal } from "../components/modal.js";
 import { setLoading } from "../components/loading.js";
-import { qrcode } from "../vendor/qrcode.mjs";
 import { liveLocationSharingService } from "../services/liveLocationSharingService.js";
 
 function errorMessage(error) {
@@ -79,7 +78,6 @@ export function mountSafetyCircle(root, session) {
   const ownerLiveControl = root.querySelector("[data-owner-live-control]");
   heading.tabIndex = -1;
   let owner = null;
-  let ownerCode = "";
   let members = [];
   let isLoading = false;
   let ownLiveStatus = liveLocationSharingService.getStatus();
@@ -284,56 +282,16 @@ export function mountSafetyCircle(root, session) {
   function openAddMember(trigger) {
     const dialog = createModal({ title: "Add a member" });
     const content = dialog.querySelector(".modal__content");
-    content.append(makeElement("p", "safety-circle__dialog-member", "Invite someone you trust to join your Safety Circle."));
-    const qr = makeElement("img", "safety-circle__qr");
-    qr.alt = "Personal connection QR code";
-    qr.hidden = true;
-    const qrStatus = makeElement("p", "safety-circle__qr-status", "Generating QR code…");
-    qrStatus.setAttribute("role", "status");
-    const scanLabel = makeElement("p", "safety-circle__scan-label", "Scan to request to join");
-    const divider = makeElement("div", "safety-circle__invite-divider", "OR");
-    const codeLabel = makeElement("p", "safety-circle__code-label", "Safety Circle Code");
-    const codeRow = makeElement("div", "safety-circle__code-row");
-    const code = makeElement("strong", "safety-circle__invite-code", ownerCode);
-    const copy = makeElement("button", "safety-circle__button", "Copy");
-    copy.type = "button";
-    const copyStatus = makeElement("p", "safety-circle__field-help");
-    copyStatus.setAttribute("role", "status");
-    copy.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(ownerCode);
-        copy.textContent = "Copied";
-      } catch {
-        copyStatus.textContent = "Select and copy the code manually.";
-      }
-    });
-    codeRow.append(code, copy);
-    const trustNote = makeElement("p", "safety-circle__field-help safety-circle__trust-note", "Only share this with people you trust.");
+    content.append(makeElement("p", "safety-circle__dialog-member", "Enter the other person's Profile connection code to add them. Profile is the only QR identity for each account."));
     const actions = makeElement("div", "safety-circle__dialog-actions");
+    const addByCode = makeElement("a", "safety-circle__button safety-circle__button--primary", "Add by code");
+    addByCode.href = "join.html";
     const done = makeElement("button", "safety-circle__button", "Done");
     done.type = "button";
     done.addEventListener("click", () => dialog.close());
-    actions.append(done);
-    content.append(qr, qrStatus, scanLabel, divider, codeLabel, codeRow, copyStatus, trustNote, actions);
+    actions.append(addByCode, done);
+    content.append(actions);
     openDialog(dialog, trigger, heading);
-    qr.addEventListener("load", () => {
-      qr.hidden = false;
-      qrStatus.hidden = true;
-    });
-    qr.addEventListener("error", () => {
-      qr.hidden = true;
-      qr.removeAttribute("src");
-      qrStatus.textContent = "QR unavailable. Share the code below instead.";
-    });
-    try {
-      if (!ownerCode) throw new Error("Missing connection code.");
-      const personalQr = qrcode(0, "M");
-      personalQr.addData(ownerCode);
-      personalQr.make();
-      qr.src = personalQr.createDataURL(6, 24);
-    } catch {
-      qrStatus.textContent = "QR unavailable. Share the code below instead.";
-    }
   }
 
   function openMemberDetail(member, trigger) {
@@ -607,7 +565,6 @@ export function mountSafetyCircle(root, session) {
     try {
       const result = await safetyCircleService.getOverview();
       owner = result.owner;
-      ownerCode = result.owner.connectionCode;
       members = result.members;
       circleName.textContent = result.circleName || "Safety Circle";
       overviewName.textContent = result.circleName || "Safety Circle";

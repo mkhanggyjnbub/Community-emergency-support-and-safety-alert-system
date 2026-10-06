@@ -14,6 +14,8 @@ import '../../../providers/session_provider.dart';
 import '../../../providers/profile_provider.dart';
 import '../../../services/live_location_sharing_service.dart';
 import '../../components/main_bottom_navigation.dart';
+import '../../components/main_tabs.dart';
+import '../../components/notification_bell.dart';
 import '../evidence/evidence_management_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -51,7 +53,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final evidence = context.read<EvidenceProvider>();
         await evidence.loadAccess(user.id);
         evidenceAccess = evidence.accessStatus;
-      } on AppFailure {
+      } catch (_) {
         evidenceAccess = null;
       }
     }
@@ -166,9 +168,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       backgroundColor: const Color(0xFFF6F9F8),
       appBar: AppBar(
         title: const Text('Cài đặt'),
+        leading: BackButton(onPressed: () {
+          final tabs = MainTabScope.maybeOf(context);
+          if (tabs != null) {
+            tabs.select(0);
+          } else {
+            Navigator.maybePop(context);
+          }
+        }),
         backgroundColor: const Color(0xFFF6F9F8),
         surfaceTintColor: Colors.transparent,
         actions: [
+          const NotificationBell(),
           IconButton(
             icon: const Icon(Icons.logout, color: Colors.redAccent),
             tooltip: 'Logout',
@@ -275,6 +286,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: 'Setting Contact',
                   subtitle: contactSubtitle,
                   onTap: _openContactSettings,
+                ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.contacts_outlined,
+                  title: 'Contacts',
+                  subtitle: 'View, add, edit and remove contacts.',
+                  onTap: () => Navigator.pushNamed(context, AppRoutes.contacts),
+                ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.notifications_outlined,
+                  title: 'Notifications',
+                  subtitle: 'View alerts and notification details.',
+                  onTap: () =>
+                      Navigator.pushNamed(context, AppRoutes.notifications),
                 ),
               ],
             ),

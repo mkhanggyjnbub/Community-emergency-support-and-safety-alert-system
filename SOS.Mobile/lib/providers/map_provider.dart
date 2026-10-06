@@ -13,6 +13,30 @@ enum MapViewStatus { idle, loading, ready, error }
 
 enum MapSearchStatus { idle, loading, success, error }
 
+class MapViewport {
+  const MapViewport({
+    required this.latitude,
+    required this.longitude,
+    required this.zoom,
+    required this.bearing,
+    required this.pitch,
+    required this.paddingTop,
+    required this.paddingLeft,
+    required this.paddingBottom,
+    required this.paddingRight,
+  });
+
+  final double latitude;
+  final double longitude;
+  final double zoom;
+  final double bearing;
+  final double pitch;
+  final double paddingTop;
+  final double paddingLeft;
+  final double paddingBottom;
+  final double paddingRight;
+}
+
 class MapProvider extends ChangeNotifier {
   MapProvider(this._repository, {SafetyCircleRepository? safetyCircles,
     SignalRService? realtime}) : _safetyCircles = safetyCircles, _realtime = realtime;
@@ -20,13 +44,22 @@ class MapProvider extends ChangeNotifier {
   final MapRepository _repository;
   final SafetyCircleRepository? _safetyCircles;
   final SignalRService? _realtime;
+  MapViewport? lastViewport;
+
+  void rememberViewport(MapViewport viewport) => lastViewport = viewport;
+
+  void clearViewport() => lastViewport = null;
+
   Timer? _circleRefresh;
+  bool _circleRefreshInFlight = false;
+  int _circleRefreshRevision = 0;
   bool _circleHandlersAdded = false;
   bool circleLocationsEnabled = false;
   String? circleLocationsError;
   List<CircleLiveLocation> circleLocations = const [];
 
   Future<void> setCircleLocationsEnabled(bool enabled) async {
+    if (circleLocationsEnabled != enabled) _circleRefreshRevision++;
     circleLocationsEnabled = enabled;
     circleLocationsError = null;
     if (!enabled) {
@@ -62,16 +95,24 @@ class MapProvider extends ChangeNotifier {
   }
 
   Future<void> refreshCircleLocations() async {
-    if (!circleLocationsEnabled || _safetyCircles == null) return;
+    if (!circleLocationsEnabled || _safetyCircles == null ||
+        _circleRefreshInFlight) return;
+    _circleRefreshInFlight = true;
+    final revision = _circleRefreshRevision;
     try {
       final locations = await _safetyCircles.getLiveLocations();
-      if (!circleLocationsEnabled || _disposed) return;
+      if (!circleLocationsEnabled || _disposed ||
+          revision != _circleRefreshRevision) return;
       circleLocations = locations;
       circleLocationsError = null;
       _notify();
-    } catch (failure) {
-      circleLocationsError = failure.toString();
+    } catch (_) {
+      if (!circleLocationsEnabled || _disposed ||
+          revision != _circleRefreshRevision) return;
+      circleLocationsError = 'Unable to update shared locations.';
       _notify();
+    } finally {
+      _circleRefreshInFlight = false;
     }
   }
 

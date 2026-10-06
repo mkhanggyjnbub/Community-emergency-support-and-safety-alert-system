@@ -5,6 +5,7 @@ import '../models/app_failure.dart';
 import '../models/contact_model.dart';
 import '../models/user_model.dart';
 import '../services/emergency_communication_service.dart';
+import '../services/device_contacts_service.dart';
 import 'session_provider.dart';
 
 enum ContactLoadState { idle, loading, loaded, error }
@@ -164,6 +165,47 @@ class ContactProvider extends ChangeNotifier {
       saving = false;
       notifyListeners();
     }
+  }
+
+  Future<int> autoAddSuggestedContacts(
+    List<Map<String, dynamic>> draft,
+    String content,
+  ) async {
+    if (saving) {
+      throw const AppFailure(
+        FailureKind.conflict,
+        'Cài đặt liên hệ đang được lưu. Vui lòng thử lại.',
+      );
+    }
+    final device = DeviceContactsService();
+    final suggestions = device.familySuggestions(await device.readContacts());
+    final phones = draft
+        .map((item) => item['phoneNumber']?.toString())
+        .whereType<String>()
+        .map(DeviceContactsService.normalizePhone)
+        .whereType<String>()
+        .toSet();
+    final merged = draft.map((item) => Map<String, dynamic>.from(item)).toList();
+    var added = 0;
+    for (final suggestion in suggestions) {
+      final name = suggestion.name.trim();
+      final phone = DeviceContactsService.normalizePhone(suggestion.phone);
+      if (name.isEmpty || name.length > 150 || phone == null ||
+          !phones.add(phone)) continue;
+      merged.add({
+        'contactId': null,
+        'contactName': name,
+        'phoneNumber': phone,
+        'smsEnabled': true,
+        'callEnabled': false,
+        'shareLocation': false,
+        'priorityOrder': merged.length + 1,
+      });
+      added++;
+    }
+    if (added == 0) return 0;
+    await save(merged, content);
+    return added;
   }
 
   void _onSessionChanged() {

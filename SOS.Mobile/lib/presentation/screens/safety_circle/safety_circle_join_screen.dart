@@ -1,0 +1,240 @@
+import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:provider/provider.dart';
+
+import '../../../models/safety_circle_model.dart';
+import '../../../providers/safety_circle_provider.dart';
+import '../../components/notification_bell.dart';
+
+class SafetyCircleJoinScreen extends StatefulWidget {
+  const SafetyCircleJoinScreen({super.key});
+
+  @override
+  State<SafetyCircleJoinScreen> createState() => _SafetyCircleJoinScreenState();
+}
+
+class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
+  final _code = TextEditingController();
+  SafetyCircleMemberPreview? _preview;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _scan() async {
+    final value = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const _ProfileQrScanner()),
+    );
+    if (value == null || !mounted) return;
+    _code.text = value;
+    await _previewCode();
+  }
+
+  Future<void> _previewCode() async {
+    if (_busy) return;
+    final value = _code.text.trim();
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(value)) {
+      setState(() => _error = 'Enter a valid Profile connection code.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _preview = null;
+      _error = null;
+    });
+    try {
+      final preview = await context.read<SafetyCircleProvider>().previewCode(
+        value,
+      );
+      if (mounted) setState(() => _preview = preview);
+    } catch (failure) {
+      if (mounted) setState(() => _error = _message(failure));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _addMember() async {
+    final preview = _preview;
+    if (preview == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await context.read<SafetyCircleProvider>().addMemberByCode(preview.code);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${preview.fullName} was added to your Safety Circle.',
+          ),
+        ),
+      );
+      Navigator.pop(context);
+    } catch (failure) {
+      if (mounted) setState(() => _error = _message(failure));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _message(Object failure) {
+    final text = failure.toString();
+    if (text.contains('404')) {
+      return 'No active account has this connection code.';
+    }
+    if (text.contains('409')) {
+      return 'This is your own code or you already have a request or membership.';
+    }
+    if (text.contains('400')) return 'The QR or code is invalid.';
+    return 'Could not reach Safety Circle. Try again.';
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Add Safety Circle member'),
+      actions: const [NotificationBell()]),
+    body: ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        const Text(
+          'Scan a Profile QR or enter its connection code. Both use the same account identity.',
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _code,
+          maxLength: 100,
+          decoration: const InputDecoration(
+            labelText: 'Profile connection code',
+          ),
+          onChanged: (_) => setState(() {
+            _preview = null;
+            _error = null;
+          }),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : _scan,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text('Scan QR'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton(
+                onPressed: _busy ? null : _previewCode,
+                child: const Text('Preview'),
+              ),
+            ),
+          ],
+        ),
+        if (_busy)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(12),
+              child: CircularProgressIndicator(),
+            ),
+          ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(_error!, style: const TextStyle(color: Colors.red)),
+          ),
+        if (_preview case final preview?)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    preview.fullName,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const Text('Active account · location sharing off until consent is enabled'),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: _busy ? null : _addMember,
+                    child: const Text('Add member'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _ProfileQrScanner extends StatefulWidget {
+  const _ProfileQrScanner();
+
+  @override
+  State<_ProfileQrScanner> createState() => _ProfileQrScannerState();
+}
+
+class _ProfileQrScannerState extends State<_ProfileQrScanner> {
+  final MobileScannerController _camera = MobileScannerController(
+    formats: [BarcodeFormat.qrCode],
+  );
+  bool _found = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _camera.dispose();
+    super.dispose();
+  }
+
+  void _detected(BarcodeCapture capture) {
+    if (_found) return;
+    final value = capture.barcodes.firstOrNull?.rawValue?.trim();
+    if (value == null || !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(value)) {
+      if (_error == null) {
+        setState(() => _error = 'Unsupported QR. Scan a Profile connection QR.');
+      }
+      return;
+    }
+    _found = true;
+    Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Scan Profile QR'),
+      actions: const [NotificationBell()]),
+    body: Column(
+      children: [
+        Expanded(
+          child: MobileScanner(
+            controller: _camera,
+            onDetect: _detected,
+            errorBuilder: (context, error) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  error.errorCode == MobileScannerErrorCode.permissionDenied
+                      ? 'Camera permission denied. Enable camera access in device settings.'
+                      : 'Camera unavailable: ${error.errorCode}',
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(_error!, style: const TextStyle(color: Colors.red)),
+          ),
+      ],
+    ),
+  );
+}

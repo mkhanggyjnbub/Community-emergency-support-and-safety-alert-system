@@ -5,6 +5,7 @@ import '../../../models/contact_model.dart';
 import '../../../providers/contact_management_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../services/device_contacts_service.dart';
+import '../../components/notification_bell.dart';
 
 class ContactScreen extends StatefulWidget {
   const ContactScreen({super.key});
@@ -131,11 +132,66 @@ class _ContactScreenState extends State<ContactScreen> {
     }
   }
 
+  Future<void> _importDeviceContact() async {
+    final provider = context.read<ContactManagementProvider>();
+    try {
+      final choices = await DeviceContactsService().readContacts();
+      if (!mounted) return;
+      if (choices.isEmpty) {
+        _notice('No usable phone numbers were found on this device.');
+        return;
+      }
+      final chosen = await showModalBottomSheet<DeviceContactChoice>(
+        context: context,
+        isScrollControlled: true,
+        builder: (sheet) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(sheet).height * .7,
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Choose one contact to add'),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: choices.length,
+                    itemBuilder: (_, index) => ListTile(
+                      title: Text(choices[index].name),
+                      subtitle: Text(choices[index].phone),
+                      onTap: () => Navigator.pop(sheet, choices[index]),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (chosen == null || !mounted) return;
+      if (provider.contacts.any((item) => item.phoneNumber == chosen.phone)) {
+        _notice('This phone number is already in your contacts.');
+        return;
+      }
+      await provider.create(chosen.name, chosen.phone);
+      _notice('Contact added.');
+    } on ContactsPermissionDenied {
+      if (mounted) {
+        _notice('Contacts permission denied. Enable it in device settings.');
+      }
+    } catch (failure) {
+      if (mounted) {
+        _notice('Could not add contact: $failure');
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ContactManagementProvider>();
     return Scaffold(
-      appBar: AppBar(title: const Text('Contacts')),
+      appBar: AppBar(title: const Text('Contacts'),
+        actions: const [NotificationBell()]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed:
             provider.busy || provider.state != ContactManagementState.loaded
@@ -161,6 +217,12 @@ class _ContactScreenState extends State<ContactScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
             children: [
+              OutlinedButton.icon(
+                onPressed: provider.busy ? null : _importDeviceContact,
+                icon: const Icon(Icons.contacts_outlined),
+                label: const Text('Choose from device contacts'),
+              ),
+              const SizedBox(height: 12),
               Text(
                 '${provider.contacts.length} liên hệ',
                 style: Theme.of(context).textTheme.titleLarge,
@@ -182,6 +244,8 @@ class _ContactScreenState extends State<ContactScreen> {
                       [
                         contact.phoneNumber ?? 'Chưa có số điện thoại',
                         if (contact.email != null) contact.email!,
+                        'SOS: ${contact.notifyOnSos ? 'Bật' : 'Tắt'}',
+                        'Vị trí: ${contact.shareLocation ? 'Bật' : 'Tắt'}',
                       ].join(' · '),
                     ),
                     trailing: Row(

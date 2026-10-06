@@ -398,30 +398,14 @@
 
   <script type="module" src="../../js/app.js"></script>
   <script type="module">
-    import { API_URL } from '../../config/apiConfig.js';
+    import { profileService } from '../../js/services/profileService.js';
+    import { qrcode } from '../../js/vendor/qrcode.mjs';
 
     // Top-level await is supported in modern browsers for ES modules.
     // If not, we can wrap it in an IIFE. Let's use an IIFE for maximum compatibility.
     (async () => {
       try {
-        const token = localStorage.getItem('accessToken');
-        if (!token) {
-          alert('You must be logged in to view your profile.');
-          window.location.href = '../auth/user_login.html';
-          return;
-        }
-
-        const response = await fetch(`${API_URL}/profile`, {
-          method: 'GET',
-          headers: {
-            'Authorization': `Bearer ${token}`
-          }
-        });
-
-        const data = await response.json();
-
-        if (response.ok && data.success && data.data) {
-          const profile = data.data;
+        const profile = await profileService.getProfile();
 
           // Determine profile type
           const isStaff = profile.type === 'Staff';
@@ -477,7 +461,10 @@
              // QR Code Logic for User
              if(profile.connectionCode) {
                document.getElementById('manualConnectionCode').textContent = profile.connectionCode;
-               document.getElementById('qrCodeImage').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(profile.connectionCode)}`;
+               const personalQr = qrcode(0, 'M');
+               personalQr.addData(profile.connectionCode);
+               personalQr.make();
+               document.getElementById('qrCodeImage').src = personalQr.createDataURL(6, 24);
              }
           }
 
@@ -508,10 +495,6 @@
             document.getElementById('accountStatus').value = profile.status || 'Active';
           }
 
-        } else {
-          console.error("Profile fetch failed", data);
-          document.getElementById('profileName').textContent = "Error loading profile";
-        }
       } catch (err) {
         console.error("Fetch error", err);
         document.getElementById('profileName').textContent = "Error loading profile";
@@ -588,25 +571,9 @@
         }
 
         try {
-          const token = localStorage.getItem('accessToken');
-          const response = await fetch(`${API_URL}/profile`, {
-            method: 'PUT',
-            headers: {
-              'Authorization': `Bearer ${token}`
-            },
-            body: formData
-          });
-
-          const data = await response.json();
-
-          if (response.ok && data.success) {
-            alert('Profile updated successfully!');
-            window.location.reload();
-          } else {
-            alert('Failed to update profile: ' + (data.message || 'Unknown error'));
-            btnModalSave.innerHTML = originalContent;
-            btnModalSave.disabled = false;
-          }
+          await profileService.updateProfile(formData);
+          alert('Profile updated successfully!');
+          window.location.reload();
         } catch (error) {
           console.error('Update profile error', error);
           alert('An error occurred while updating the profile.');

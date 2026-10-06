@@ -27,6 +27,7 @@ class ContactDao {
         phoneNumber: row[ContactCacheTable.phoneNumber] as String?,
         email: row[ContactCacheTable.email] as String?,
         notifyOnSos: row[ContactCacheTable.notifyOnSos] == 1,
+        shareLocation: row[ContactCacheTable.shareLocation] == 1,
         smsEnabled: row[ContactCacheTable.smsEnabled] == 1,
         callEnabled: row[ContactCacheTable.callEnabled] == 1,
         priorityOrder: row[ContactCacheTable.priorityOrder]! as int,
@@ -79,6 +80,7 @@ class ContactDao {
           ContactCacheTable.phoneNumber: contact.phoneNumber,
           ContactCacheTable.email: contact.email,
           ContactCacheTable.notifyOnSos: contact.notifyOnSos ? 1 : 0,
+          ContactCacheTable.shareLocation: contact.shareLocation ? 1 : 0,
           ContactCacheTable.smsEnabled: contact.smsEnabled ? 1 : 0,
           ContactCacheTable.callEnabled: contact.callEnabled ? 1 : 0,
           ContactCacheTable.priorityOrder: contact.callEnabled

@@ -25,7 +25,7 @@ public interface ISafetyCircleRepository : IGenericRepository<SafetyCircleMember
         Guid memberId,
         CancellationToken cancellationToken = default);
 
-    Task<SafetyCircle?> GetCircleByConnectionCodeAsync(
+    Task<AppUser?> GetActiveUserByConnectionCodeAsync(
         string connectionCode,
         CancellationToken cancellationToken = default);
 

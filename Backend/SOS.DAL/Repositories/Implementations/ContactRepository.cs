@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.Contacts;
+using SOS.DAL.Repositories;
 using System.Data;
 using Npgsql;
 
@@ -43,7 +43,7 @@ public sealed class ContactRepository : IContactRepository
 
     public async Task<(AppUser User, IReadOnlyList<Contact> Contacts)> SaveSettingsAsync(
         Guid ownerUserId, DateTime expectedUpdatedAt, string smsContent,
-        IReadOnlyList<ContactSettingItem> contacts,
+        IReadOnlyList<ContactSettingsWrite> contacts,
         CancellationToken cancellationToken = default)
     {
         try
@@ -82,6 +82,7 @@ public sealed class ContactRepository : IContactRepository
             contact.NotifyOnSos = item.SmsEnabled || item.CallEnabled;
             contact.SmsEnabled = item.SmsEnabled;
             contact.CallEnabled = item.CallEnabled;
+            contact.ShareLocation = item.ShareLocation ?? contact.ShareLocation;
             contact.PriorityOrder = item.CallEnabled ? item.PriorityOrder : 0;
             contact.UpdatedAt = now;
             if (!item.ContactId.HasValue) _dbContext.Contacts.Add(contact);

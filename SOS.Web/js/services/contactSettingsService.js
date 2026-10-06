@@ -30,8 +30,8 @@ export const contactSettingsService = {
       settingsUpdatedAt: snapshot.settingsUpdatedAt,
       smsContent,
       contacts: contacts.map(({ contactId, contactName, phoneNumber,
-        smsEnabled, callEnabled, priorityOrder }) => ({
-        contactId, contactName, phoneNumber, smsEnabled, callEnabled, priorityOrder,
+        smsEnabled, callEnabled, shareLocation, priorityOrder }) => ({
+        contactId, contactName, phoneNumber, smsEnabled, callEnabled, shareLocation, priorityOrder,
       })),
     });
   },
