@@ -1,0 +1,65 @@
+class CredibilityHistoryModel {
+  final String historyId;
+  final int pointDelta;
+  final int balanceAfter;
+  final String reason;
+  final DateTime createdAt;
+
+  CredibilityHistoryModel({
+    required this.historyId,
+    required this.pointDelta,
+    required this.balanceAfter,
+    required this.reason,
+    required this.createdAt,
+  });
+
+  factory CredibilityHistoryModel.fromJson(Map<String, dynamic> json) {
+    return CredibilityHistoryModel(
+      historyId: json['historyId'] ?? json['HistoryId'] ?? '',
+      pointDelta: json['pointDelta'] ?? json['PointDelta'] ?? 0,
+      balanceAfter: json['balanceAfter'] ?? json['BalanceAfter'] ?? 0,
+      reason: json['reason'] ?? json['Reason'] ?? '',
+      createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'])
+          : (json['CreatedAt'] != null ? DateTime.parse(json['CreatedAt']) : DateTime.now()),
+    );
+  }
+}
+
+class CredibilityModel {
+  final String userId;
+  final String fullName;
+  final String email;
+  final String userType;
+  final int credibilityScore;
+  final String credibilityStatus;
+  final List<CredibilityHistoryModel> recentHistories;
+
+  CredibilityModel({
+    required this.userId,
+    required this.fullName,
+    required this.email,
+    required this.userType,
+    required this.credibilityScore,
+    required this.credibilityStatus,
+    required this.recentHistories,
+  });
+
+  factory CredibilityModel.fromJson(Map<String, dynamic> json) {
+    var rawHistories = json['recentHistories'] ?? json['RecentHistories'] ?? [];
+    List<CredibilityHistoryModel> historiesList = [];
+    if (rawHistories is List) {
+      historiesList = rawHistories.map((h) => CredibilityHistoryModel.fromJson(h)).toList();
+    }
+
+    return CredibilityModel(
+      userId: json['userId'] ?? json['UserId'] ?? '',
+      fullName: json['fullName'] ?? json['FullName'] ?? '',
+      email: json['email'] ?? json['Email'] ?? '',
+      userType: json['userType'] ?? json['UserType'] ?? '',
+      credibilityScore: json['credibilityScore'] ?? json['CredibilityScore'] ?? 0,
+      credibilityStatus: json['credibilityStatus'] ?? json['CredibilityStatus'] ?? 'Standard',
+      recentHistories: historiesList,
+    );
+  }
+}

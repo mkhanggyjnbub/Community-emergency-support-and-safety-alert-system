@@ -10,6 +10,7 @@ import '../data/remote/sos_api.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../providers/credibility_provider.dart';
 import '../providers/location_provider.dart';
 import '../providers/map_provider.dart';
 import '../providers/notification_provider.dart';
@@ -45,6 +46,7 @@ class SosApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider(create: (_) => CredibilityProvider()),
         ChangeNotifierProvider(create: (_) => UserProvider()),
         ChangeNotifierProvider(
           create: (_) => SosProvider(

@@ -102,6 +102,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   trailing: const Icon(Icons.chevron_right_rounded),
                 ),
               ),
+              const SizedBox(height: 12),
+              Card(
+                elevation: 0,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: Color(0xFFDDE9E5)),
+                ),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.all(16),
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    AppRoutes.credibility,
+                  ),
+                  leading: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFD9FAED),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.verified_user_outlined,
+                      color: Color(0xFF0FAD7E),
+                    ),
+                  ),
+                  title: const Text(
+                    'View Current Credibility',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: const Padding(
+                    padding: EdgeInsets.only(top: 5),
+                    child: Text('Xem điểm và trạng thái uy tín hiện tại'),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                ),
+              ),
             ],
           );
         },

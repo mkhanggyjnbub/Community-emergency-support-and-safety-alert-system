@@ -139,7 +139,7 @@ abstract final class LocalDatabaseSchema {
   ) async {
     final backupName = '${tableName}_v3_backup';
     return await _tableExists(database, backupName)
-        ? database.query(backupName)
+        ? await database.query(backupName)
         : <Map<String, Object?>>[];
   }
 
