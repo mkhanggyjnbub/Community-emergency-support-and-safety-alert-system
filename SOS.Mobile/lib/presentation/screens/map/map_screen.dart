@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
+import '../../../config/api_config.dart';
+import '../../../models/checkpoint_model.dart';
 import '../../../models/location_model.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../providers/map_provider.dart';
@@ -33,7 +35,10 @@ class _MapScreenState extends State<MapScreen> {
   );
   MapProvider? _provider;
   MapboxMap? _map;
-  CircleAnnotationManager? _markerManager;
+  CircleAnnotationManager? _searchMarkerManager;
+  CircleAnnotationManager? _checkpointMarkerManager;
+  Cancelable? _checkpointTapListener;
+  final Map<String, CheckpointModel> _checkpointByAnnotationId = {};
   Map<String, _ProjectedCircleLocation> _projectedCircleLocations = const {};
   ui.Size _mapSize = ui.Size.zero;
   String? _selectedCircleKey;
@@ -42,6 +47,7 @@ class _MapScreenState extends State<MapScreen> {
   bool _cameraReady = false;
   Object? _renderedCircleLocations;
   LocationDetail? _renderedLocation;
+  List<CheckpointModel>? _renderedCheckpoints;
   String? _configuredToken;
 
   @override
@@ -51,6 +57,7 @@ class _MapScreenState extends State<MapScreen> {
     if (identical(provider, _provider)) return;
 
     _provider?.removeListener(_onProviderChanged);
+    _checkpointTapListener?.cancel();
     _provider = provider..addListener(_onProviderChanged);
     _renderedLocation = provider.selectedLocation;
     if (provider.viewStatus == MapViewStatus.idle) {
@@ -68,6 +75,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void dispose() {
     _provider?.removeListener(_onProviderChanged);
+    _checkpointTapListener?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -77,22 +85,29 @@ class _MapScreenState extends State<MapScreen> {
     if (!identical(circles, _renderedCircleLocations)) {
       _renderedCircleLocations = circles;
       if (_selectedCircleKey != null &&
-          !(circles ?? const <CircleLiveLocation>[])
-              .any((item) => item.key == _selectedCircleKey)) {
+          !(circles ?? const <CircleLiveLocation>[]).any(
+            (item) => item.key == _selectedCircleKey,
+          )) {
         _selectedCircleKey = null;
       }
     }
     _queueLocationProjection();
     final location = _provider?.selectedLocation;
-    if (identical(location, _renderedLocation)) return;
-    _renderedLocation = location;
-    if (location != null && _selectedCircleKey != null) {
-      _selectedCircleKey = null;
+    if (!identical(location, _renderedLocation)) {
+      _renderedLocation = location;
+      if (location != null && _selectedCircleKey != null) {
+        _selectedCircleKey = null;
+      }
+      if (location == null) {
+        unawaited(_searchMarkerManager?.deleteAll());
+      } else {
+        unawaited(_showLocation(location));
+      }
     }
-    if (location == null) {
-      unawaited(_markerManager?.deleteAll());
-    } else {
-      unawaited(_showLocation(location));
+    final checkpoints = _provider?.checkpoints;
+    if (!identical(checkpoints, _renderedCheckpoints) && checkpoints != null) {
+      _renderedCheckpoints = checkpoints;
+      unawaited(_renderCheckpoints(checkpoints));
     }
   }
 
@@ -107,7 +122,9 @@ class _MapScreenState extends State<MapScreen> {
       CameraViewportState(
         center: viewport == null
             ? _vietnamCenter
-            : Point(coordinates: Position(viewport.longitude, viewport.latitude)),
+            : Point(
+                coordinates: Position(viewport.longitude, viewport.latitude),
+              ),
         zoom: viewport?.zoom ?? 4.6,
         bearing: viewport?.bearing,
         pitch: viewport?.pitch,
@@ -124,20 +141,24 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _restoreCamera(MapboxMap map) async {
     final viewport = _provider?.lastViewport;
     try {
-      await map.setCamera(CameraOptions(
-        center: viewport == null
-            ? _vietnamCenter
-            : Point(coordinates: Position(viewport.longitude, viewport.latitude)),
-        zoom: viewport?.zoom ?? 4.6,
-        bearing: viewport?.bearing ?? 0,
-        pitch: viewport?.pitch ?? 0,
-        padding: MbxEdgeInsets(
-          top: viewport?.paddingTop ?? 0,
-          left: viewport?.paddingLeft ?? 0,
-          bottom: viewport?.paddingBottom ?? 0,
-          right: viewport?.paddingRight ?? 0,
+      await map.setCamera(
+        CameraOptions(
+          center: viewport == null
+              ? _vietnamCenter
+              : Point(
+                  coordinates: Position(viewport.longitude, viewport.latitude),
+                ),
+          zoom: viewport?.zoom ?? 4.6,
+          bearing: viewport?.bearing ?? 0,
+          pitch: viewport?.pitch ?? 0,
+          padding: MbxEdgeInsets(
+            top: viewport?.paddingTop ?? 0,
+            left: viewport?.paddingLeft ?? 0,
+            bottom: viewport?.paddingBottom ?? 0,
+            right: viewport?.paddingRight ?? 0,
+          ),
         ),
-      ));
+      );
     } catch (_) {
       // MapWidget's initial viewport remains the fallback if restoration fails.
     }
@@ -149,17 +170,19 @@ class _MapScreenState extends State<MapScreen> {
   void _onCameraChanged(CameraChangedEventData event) {
     if (!_cameraReady || ModalRoute.of(context)?.isCurrent != true) return;
     final camera = event.cameraState;
-    _provider?.rememberViewport(MapViewport(
-      latitude: camera.center.coordinates.lat.toDouble(),
-      longitude: camera.center.coordinates.lng.toDouble(),
-      zoom: camera.zoom,
-      bearing: camera.bearing,
-      pitch: camera.pitch,
-      paddingTop: camera.padding.top,
-      paddingLeft: camera.padding.left,
-      paddingBottom: camera.padding.bottom,
-      paddingRight: camera.padding.right,
-    ));
+    _provider?.rememberViewport(
+      MapViewport(
+        latitude: camera.center.coordinates.lat.toDouble(),
+        longitude: camera.center.coordinates.lng.toDouble(),
+        zoom: camera.zoom,
+        bearing: camera.bearing,
+        pitch: camera.pitch,
+        paddingTop: camera.padding.top,
+        paddingLeft: camera.padding.left,
+        paddingBottom: camera.padding.bottom,
+        paddingRight: camera.padding.right,
+      ),
+    );
     _queueLocationProjection();
   }
 
@@ -168,7 +191,9 @@ class _MapScreenState extends State<MapScreen> {
     _provider?.clearSelection();
     await _map?.flyTo(
       CameraOptions(
-        center: Point(coordinates: Position(location.longitude, location.latitude)),
+        center: Point(
+          coordinates: Position(location.longitude, location.latitude),
+        ),
         zoom: _sharedLocationFocusZoom,
         padding: MbxEdgeInsets(top: 150, left: 24, bottom: 180, right: 24),
       ),
@@ -201,7 +226,9 @@ class _MapScreenState extends State<MapScreen> {
     final map = _map;
     final provider = _provider;
     final size = _mapSize;
-    if (map == null || provider == null || !_cameraReady ||
+    if (map == null ||
+        provider == null ||
+        !_cameraReady ||
         !provider.circleLocationsEnabled ||
         size.isEmpty) {
       if (mounted && _projectedCircleLocations.isNotEmpty) {
@@ -214,8 +241,10 @@ class _MapScreenState extends State<MapScreen> {
     // Keep the avatar clear of the member card and map controls at the bottom.
     const sideInset = 30.0;
     const topInset = 166.0;
-    final bottomInset = _selectedCircleKey != null || provider.selectedLocation != null
-        ? 165.0 : 55.0;
+    final bottomInset =
+        _selectedCircleKey != null || provider.selectedLocation != null
+        ? 165.0
+        : 55.0;
     final edgeRect = ui.Rect.fromLTRB(
       sideInset,
       math.min(topInset, size.height - bottomInset - 1),
@@ -241,16 +270,17 @@ class _MapScreenState extends State<MapScreen> {
           direction.dx > 0
               ? (edgeRect.right - origin.dx) / direction.dx
               : direction.dx < 0
-                  ? (edgeRect.left - origin.dx) / direction.dx
-                  : double.infinity,
+              ? (edgeRect.left - origin.dx) / direction.dx
+              : double.infinity,
           direction.dy > 0
               ? (edgeRect.bottom - origin.dy) / direction.dy
               : direction.dy < 0
-                  ? (edgeRect.top - origin.dy) / direction.dy
-                  : double.infinity,
+              ? (edgeRect.top - origin.dy) / direction.dy
+              : double.infinity,
         );
         next[location.key] = _ProjectedCircleLocation(
-          origin + direction * scale, true,
+          origin + direction * scale,
+          true,
         );
       } catch (_) {
         // One invalid coordinate must not hide the other members.
@@ -286,16 +316,34 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _prepareMarkerManager() async {
     final map = _map;
     if (map == null) return;
-    final manager = await map.annotations.createCircleAnnotationManager();
+    final searchManager = await map.annotations.createCircleAnnotationManager();
+    final checkpointManager = await map.annotations
+        .createCircleAnnotationManager();
     if (!mounted || !identical(map, _map)) return;
-    _markerManager = manager;
+    _searchMarkerManager = searchManager;
+    _checkpointMarkerManager = checkpointManager;
+    _checkpointTapListener = checkpointManager.tapEvents(
+      onTap: (annotation) {
+        final checkpoint = _checkpointByAnnotationId[annotation.id];
+        if (checkpoint != null) {
+          if (_selectedCircleKey != null && mounted) {
+            setState(() => _selectedCircleKey = null);
+          }
+          _provider?.selectCheckpoint(checkpoint);
+        }
+      },
+    );
+    await _renderCheckpoints(_provider?.checkpoints ?? const []);
     final selected = _provider?.selectedLocation;
     if (selected != null) await _showLocation(selected, focus: false);
   }
 
-  Future<void> _showLocation(LocationDetail location, {bool focus = true}) async {
+  Future<void> _showLocation(
+    LocationDetail location, {
+    bool focus = true,
+  }) async {
     final map = _map;
-    final manager = _markerManager;
+    final manager = _searchMarkerManager;
     if (map == null || manager == null) return;
 
     await manager.deleteAll();
@@ -323,10 +371,39 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  Future<void> _renderCheckpoints(List<CheckpointModel> checkpoints) async {
+    final manager = _checkpointMarkerManager;
+    if (manager == null) return;
+    await manager.deleteAll();
+    _checkpointByAnnotationId.clear();
+    for (final checkpoint in checkpoints) {
+      final annotation = await manager.create(
+        CircleAnnotationOptions(
+          geometry: Point(
+            coordinates: Position(checkpoint.longitude, checkpoint.latitude),
+          ),
+          circleColor: _riskColor(checkpoint.riskLevel),
+          circleRadius: 9,
+          circleStrokeColor: 0xFFFFFFFF,
+          circleStrokeWidth: 3,
+        ),
+      );
+      _checkpointByAnnotationId[annotation.id] = checkpoint;
+    }
+  }
+
+  static int _riskColor(String riskLevel) => switch (riskLevel) {
+    'critical' => 0xFFB42318,
+    'high' => 0xFFD92D20,
+    'medium' => 0xFFF79009,
+    'low' => 0xFF039855,
+    _ => 0xFF667085,
+  };
+
   Future<void> _clearSearch() async {
     _searchController.clear();
     _provider?.clearSelection();
-    await _markerManager?.deleteAll();
+    await _searchMarkerManager?.deleteAll();
     await _map?.flyTo(
       CameraOptions(center: _vietnamCenter, zoom: 4.6),
       MapAnimationOptions(duration: 700),
@@ -343,137 +420,194 @@ class _MapScreenState extends State<MapScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Map'),
-        leading: BackButton(onPressed: () {
-          final tabs = MainTabScope.maybeOf(context);
-          if (tabs != null) {
-            tabs.select(0);
-          } else {
-            Navigator.maybePop(context);
-          }
-        }),
+        leading: BackButton(
+          onPressed: () {
+            final tabs = MainTabScope.maybeOf(context);
+            if (tabs != null) {
+              tabs.select(0);
+            } else {
+              Navigator.maybePop(context);
+            }
+          },
+        ),
         actions: const [NotificationBell()],
       ),
       body: Consumer2<MapProvider, SafetyCircleProvider>(
         builder: (context, provider, circles, _) {
-          return LayoutBuilder(builder: (context, constraints) {
-            final size = ui.Size(constraints.maxWidth, constraints.maxHeight);
-            if (size != _mapSize) {
-              _mapSize = size;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _queueLocationProjection();
-              });
-            }
-            final circleLocations = provider.circleLocationsEnabled
-                ? <String, CircleLiveLocation>{
-                    for (final location in provider.circleLocations)
-                      location.key: location,
-                  }.values.toList()
-                : const <CircleLiveLocation>[];
-            final selectedCircle = circleLocations.where(
-              (location) => location.key == _selectedCircleKey,
-            ).firstOrNull;
-            return Stack(
-            children: [
-              Positioned.fill(child: _buildMap(provider)),
-              for (final location in circleLocations)
-                if (_projectedCircleLocations[location.key] case final projected?)
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final size = ui.Size(constraints.maxWidth, constraints.maxHeight);
+              if (size != _mapSize) {
+                _mapSize = size;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _queueLocationProjection();
+                });
+              }
+              final circleLocations = provider.circleLocationsEnabled
+                  ? <String, CircleLiveLocation>{
+                      for (final location in provider.circleLocations)
+                        location.key: location,
+                    }.values.toList()
+                  : const <CircleLiveLocation>[];
+              final selectedCircle = circleLocations
+                  .where((location) => location.key == _selectedCircleKey)
+                  .firstOrNull;
+              return Stack(
+                children: [
+                  Positioned.fill(child: _buildMap(provider)),
+                  for (final location in circleLocations)
+                    if (_projectedCircleLocations[location.key]
+                        case final projected?)
+                      Positioned(
+                        key: ValueKey(location.key),
+                        left: projected.position.dx - 22,
+                        top: projected.position.dy - 22,
+                        child: _CircleMemberAvatar(
+                          name: location.name,
+                          avatarUrl: _avatarUrlFor(location, circles),
+                          fresh: DateTime.now().isBefore(location.freshUntil),
+                          edge: projected.isEdge,
+                          onTap: () => _focusCircleLocation(location),
+                        ),
+                      ),
                   Positioned(
-                    key: ValueKey(location.key),
-                    left: projected.position.dx - 22,
-                    top: projected.position.dy - 22,
-                    child: _CircleMemberAvatar(
-                      name: location.name,
-                      avatarUrl: _avatarUrlFor(location, circles),
-                      fresh: DateTime.now().isBefore(location.freshUntil),
-                      edge: projected.isEdge,
-                      onTap: () => _focusCircleLocation(location),
-                    ),
+                    top: 12,
+                    left: 12,
+                    right: 12,
+                    child: _buildSearch(provider),
                   ),
-              Positioned(
-                top: 12,
-                left: 12,
-                right: 12,
-                child: _buildSearch(provider),
-              ),
-              Positioned(top: 82, right: 12,
-                child: Card(child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Padding(padding: EdgeInsets.only(left: 12),
-                    child: Text('Safety Circle Locations')),
-                  Switch(value: provider.circleLocationsEnabled,
-                    onChanged: (enabled) {
-                      if (enabled) unawaited(circles.load());
-                      unawaited(provider.setCircleLocationsEnabled(enabled));
-                    }),
-                ]))),
-              if (provider.circleLocationsError != null)
-                Positioned(top: 140, left: 12, right: 12,
-                  child: _MessageCard(message: provider.circleLocationsError!, isError: true)),
-              if (provider.suggestions.isNotEmpty)
-                Positioned(
-                  top: 145,
-                  left: 12,
-                  right: 12,
-                  child: _SearchResults(
-                    suggestions: provider.suggestions,
-                    onSelected: provider.selectLocation,
-                  ),
-                ),
-              if (provider.searchError case final error?)
-                Positioned(
-                  top: 145,
-                  left: 12,
-                  right: 12,
-                  child: _MessageCard(message: error, isError: true),
-                )
-              else if (provider.searchStatus == MapSearchStatus.success &&
-                  provider.suggestions.isEmpty &&
-                  provider.selectedLocation == null)
-                const Positioned(
-                  top: 145,
-                  left: 12,
-                  right: 12,
-                  child: _MessageCard(message: 'No matching places found.'),
-                ),
-              if (provider.selectedLocation case final location?)
-                Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: 12,
-                  child: _LocationPopup(
-                    location: location,
-                    onClose: _clearSearch,
-                  ),
-                ),
-              if (selectedCircle != null)
-                Positioned(
-                  left: 12, right: 12, bottom: 12,
-                  child: Card(
-                    elevation: 7,
-                    child: ListTile(
-                      leading: const Icon(Icons.location_on),
-                      title: Text(selectedCircle.name.isEmpty
-                          ? 'Safety Circle member' : selectedCircle.name),
-                      subtitle: Text(
-                        '${selectedCircle.latitude.toStringAsFixed(6)}, '
-                        '${selectedCircle.longitude.toStringAsFixed(6)}\n'
-                        'Updated ${selectedCircle.capturedAt.toLocal()}',
-                      ),
-                      isThreeLine: true,
-                      trailing: IconButton(
-                        tooltip: 'Close member location',
-                        onPressed: () {
-                          setState(() => _selectedCircleKey = null);
-                          _queueLocationProjection();
-                        },
-                        icon: const Icon(Icons.close),
+                  Positioned(
+                    top: 82,
+                    right: 12,
+                    child: Card(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(left: 12),
+                            child: Text('Safety Circle Locations'),
+                          ),
+                          Switch(
+                            value: provider.circleLocationsEnabled,
+                            onChanged: (enabled) {
+                              if (enabled) unawaited(circles.load());
+                              unawaited(
+                                provider.setCircleLocationsEnabled(enabled),
+                              );
+                            },
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ),
-            ],
+                  if (provider.circleLocationsError != null)
+                    Positioned(
+                      top: 140,
+                      left: 12,
+                      right: 12,
+                      child: _MessageCard(
+                        message: provider.circleLocationsError!,
+                        isError: true,
+                      ),
+                    ),
+                  if (provider.suggestions.isNotEmpty)
+                    Positioned(
+                      top: 145,
+                      left: 12,
+                      right: 12,
+                      child: _SearchResults(
+                        suggestions: provider.suggestions,
+                        onSelected: provider.selectLocation,
+                      ),
+                    ),
+                  if (provider.searchError case final error?)
+                    Positioned(
+                      top: 145,
+                      left: 12,
+                      right: 12,
+                      child: _MessageCard(message: error, isError: true),
+                    )
+                  else if (provider.searchStatus == MapSearchStatus.success &&
+                      provider.suggestions.isEmpty &&
+                      provider.selectedLocation == null)
+                    const Positioned(
+                      top: 145,
+                      left: 12,
+                      right: 12,
+                      child: _MessageCard(message: 'No matching places found.'),
+                    ),
+                  if (provider.selectedLocation case final location?)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: _LocationPopup(
+                        location: location,
+                        onClose: _clearSearch,
+                      ),
+                    ),
+                  if (provider.selectedCheckpoint case final checkpoint?)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: _CheckpointPopup(
+                        checkpoint: checkpoint,
+                        onClose: provider.closeCheckpointDetails,
+                      ),
+                    )
+                  else if (selectedCircle != null)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: Card(
+                        elevation: 7,
+                        child: ListTile(
+                          leading: const Icon(Icons.location_on),
+                          title: Text(
+                            selectedCircle.name.isEmpty
+                                ? 'Safety Circle member'
+                                : selectedCircle.name,
+                          ),
+                          subtitle: Text(
+                            '${selectedCircle.latitude.toStringAsFixed(6)}, '
+                            '${selectedCircle.longitude.toStringAsFixed(6)}\n'
+                            'Updated ${selectedCircle.capturedAt.toLocal()}',
+                          ),
+                          isThreeLine: true,
+                          trailing: IconButton(
+                            tooltip: 'Close member location',
+                            onPressed: () {
+                              setState(() => _selectedCircleKey = null);
+                              _queueLocationProjection();
+                            },
+                            icon: const Icon(Icons.close),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           );
-          });
         },
+      ),
+      floatingActionButton: Consumer<MapProvider>(
+        builder: (context, provider, _) => FloatingActionButton.extended(
+          onPressed:
+              provider.viewStatus == MapViewStatus.ready &&
+                  !provider.isCreatingCheckpoint
+              ? () => _showCreateCheckpointDialog(provider)
+              : null,
+          icon: provider.isCreatingCheckpoint
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.add_location_alt_outlined),
+          label: const Text('Add checkpoint'),
+        ),
       ),
       bottomNavigationBar: const MainBottomNavigation(selectedIndex: 2),
     );
@@ -501,6 +635,17 @@ class _MapScreenState extends State<MapScreen> {
       styleUri: configuration.styleUrl,
       viewport: _initialViewport,
       onMapCreated: _onMapCreated,
+      onLongTapListener: (gesture) {
+        if (gesture.gestureState != GestureState.ended) return;
+        final coordinate = gesture.point.coordinates;
+        unawaited(
+          _showCreateCheckpointDialog(
+            provider,
+            latitude: coordinate.lat.toDouble(),
+            longitude: coordinate.lng.toDouble(),
+          ),
+        );
+      },
       onCameraChangeListener: _onCameraChanged,
       onMapIdleListener: (_) => _queueLocationProjection(),
     );
@@ -552,6 +697,168 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
   }
+
+  Future<void> _showCreateCheckpointDialog(
+    MapProvider provider, {
+    double? latitude,
+    double? longitude,
+  }) async {
+    final nameController = TextEditingController();
+    final descriptionController = TextEditingController();
+    var riskLevel = 'unknown';
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Create checkpoint'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'The selected point must be within 200 metres of your current GPS location. You will take a live photo after continuing.',
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameController,
+                  maxLength: 150,
+                  decoration: const InputDecoration(labelText: 'Name'),
+                ),
+                TextField(
+                  controller: descriptionController,
+                  maxLength: 2000,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'Description'),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: riskLevel,
+                  decoration: const InputDecoration(labelText: 'Risk level'),
+                  items: const [
+                    DropdownMenuItem(value: 'unknown', child: Text('Unknown')),
+                    DropdownMenuItem(value: 'low', child: Text('Low')),
+                    DropdownMenuItem(value: 'medium', child: Text('Medium')),
+                    DropdownMenuItem(value: 'high', child: Text('High')),
+                    DropdownMenuItem(
+                      value: 'critical',
+                      child: Text('Critical'),
+                    ),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => riskLevel = value ?? 'unknown'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                if (nameController.text.trim().isEmpty) return;
+                Navigator.pop(dialogContext, true);
+              },
+              icon: const Icon(Icons.camera_alt_outlined),
+              label: const Text('Use GPS & take photo'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (submitted != true || !mounted) return;
+    final created = await provider.createCheckpoint(
+      name: nameController.text,
+      description: descriptionController.text,
+      riskLevel: riskLevel,
+      latitude: latitude,
+      longitude: longitude,
+    );
+    nameController.dispose();
+    descriptionController.dispose();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          created
+              ? 'Checkpoint submitted and waiting for moderator approval.'
+              : provider.viewError ?? 'Unable to create checkpoint.',
+        ),
+      ),
+    );
+  }
+}
+
+class _CheckpointPopup extends StatelessWidget {
+  const _CheckpointPopup({required this.checkpoint, required this.onClose});
+
+  final CheckpointModel checkpoint;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final imageUrl = checkpoint.imageUrl;
+    final resolvedImageUrl = imageUrl == null
+        ? null
+        : imageUrl.startsWith('http')
+        ? imageUrl
+        : '${ApiConfig.baseUrl}$imageUrl';
+    return Card(
+      elevation: 7,
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 360),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.health_and_safety_outlined),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      checkpoint.name,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(onPressed: onClose, icon: const Icon(Icons.close)),
+                ],
+              ),
+              if (resolvedImageUrl != null) ...[
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.network(
+                    resolvedImageUrl,
+                    height: 130,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+              ],
+              if (checkpoint.description?.isNotEmpty == true) ...[
+                const SizedBox(height: 10),
+                Text(checkpoint.description!),
+              ],
+              const SizedBox(height: 10),
+              Text('Risk: ${checkpoint.riskLevel.toUpperCase()}'),
+              Text(
+                'Coordinates: ${checkpoint.latitude.toStringAsFixed(6)}, ${checkpoint.longitude.toStringAsFixed(6)}',
+              ),
+              if (checkpoint.createdBy?.isNotEmpty == true)
+                Text('Created by: ${checkpoint.createdBy}'),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _ProjectedCircleLocation {
@@ -577,10 +884,14 @@ class _CircleMemberAvatar extends StatelessWidget {
   final VoidCallback onTap;
 
   String get _initials {
-    final parts = name.trim().split(RegExp(r'\s+'))
-        .where((part) => part.isNotEmpty).toList();
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
     if (parts.isEmpty) return '?';
-    String first(String part) => String.fromCharCode(part.runes.first).toUpperCase();
+    String first(String part) =>
+        String.fromCharCode(part.runes.first).toUpperCase();
     return parts.length == 1
         ? first(parts.first)
         : '${first(parts.first)}${first(parts.last)}';
@@ -590,9 +901,13 @@ class _CircleMemberAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final fallback = CircleAvatar(
       backgroundColor: const Color(0xFFD5F5EA),
-      child: Text(_initials, style: const TextStyle(
-        color: Color(0xFF0F766E), fontWeight: FontWeight.w700,
-      )),
+      child: Text(
+        _initials,
+        style: const TextStyle(
+          color: Color(0xFF0F766E),
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
     final url = avatarUrl?.trim();
     return Tooltip(
@@ -600,10 +915,12 @@ class _CircleMemberAvatar extends StatelessWidget {
       child: Material(
         color: Colors.white,
         elevation: edge ? 5 : 3,
-        shape: CircleBorder(side: BorderSide(
-          color: fresh ? const Color(0xFF20A879) : const Color(0xFF909A97),
-          width: 2,
-        )),
+        shape: CircleBorder(
+          side: BorderSide(
+            color: fresh ? const Color(0xFF20A879) : const Color(0xFF909A97),
+            width: 2,
+          ),
+        ),
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onTap,

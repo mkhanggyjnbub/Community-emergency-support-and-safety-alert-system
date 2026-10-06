@@ -82,6 +82,32 @@ public sealed class MapServiceTests
         Assert.AreEqual("osm:N12345", placesClient.LastRefId);
     }
 
+    [TestMethod]
+    public async Task CreateCheckpointAsync_MoreThanTwoHundredMetresAway_IsRejected()
+    {
+        var service = CreateService();
+        var request = new CreateCheckpointRequest(
+            Guid.NewGuid(),
+            "Community shelter",
+            null,
+            10.7800,
+            106.7000,
+            10.7700,
+            106.7000,
+            "low");
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.CreateCheckpointAsync(
+                Guid.NewGuid(),
+                request,
+                new MemoryStream(new byte[32]),
+                "checkpoint.jpg",
+                "image/jpeg",
+                32));
+
+        StringAssert.Contains(exception.Message, "200 metres");
+    }
+
     private static MapService CreateService(IMapPlacesClient? placesClient = null) =>
         new(
             new MapProviderConfigurationStub(),
