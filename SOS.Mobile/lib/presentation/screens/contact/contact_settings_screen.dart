@@ -29,6 +29,8 @@ class _DraftContact {
   bool call;
   bool shareLocation;
   int priority;
+  _DraftContact copy() =>
+      _DraftContact(id, name, phone, sms, call, shareLocation, priority);
   Map<String, dynamic> toJson() => {
     'contactId': id,
     'contactName': name,
@@ -73,13 +75,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     }
   }
 
-  void _normalize() {
-    var priority = 0;
-    for (final item in _contacts) {
-      item.priority = ++priority;
-    }
-  }
-
   void _restore() {
     final saved = context.read<ContactProvider>();
     setState(() {
@@ -98,7 +93,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           .toList();
       _message.text = saved.smsContent;
       _ready = true;
-      _normalize();
     });
   }
 
@@ -124,14 +118,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       _notice('Số điện thoại đã có trong danh sách.');
       return;
     }
-    setState(() {
-      _contacts.add(
+    _changeDraft((draft) {
+      draft.add(
         _DraftContact(null, name.trim(), normalized, true, false, false, 0),
       );
-      _normalize();
-      _name.clear();
-      _phone.clear();
-    });
+    }, normalize: true);
   }
 
   Future<void> _edit(_DraftContact contact) async {
@@ -201,9 +192,10 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     name.dispose();
     phone.dispose();
     if (values == null || !mounted) return;
-    setState(() {
-      contact.name = values.$1;
-      contact.phone = values.$2;
+    await _changeDraft((draft) {
+      final item = draft[_contacts.indexOf(contact)];
+      item.name = values.$1;
+      item.phone = values.$2;
     });
   }
 
@@ -257,15 +249,19 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      final added = await context.read<ContactProvider>().autoAddSuggestedContacts(
-        _contacts.map((item) => item.toJson()).toList(),
-        _message.text,
-      );
+      final added = await context
+          .read<ContactProvider>()
+          .autoAddSuggestedContacts(
+            _contacts.map((item) => item.toJson()).toList(),
+            _message.text,
+          );
       if (!mounted) return;
       if (added > 0) _restore();
-      _notice(added == 0
-          ? 'Không có người thân hợp lệ mới để thêm.'
-          : 'Đã tự động thêm $added người thân vào danh sách SOS.');
+      _notice(
+        added == 0
+            ? 'Không có người thân hợp lệ mới để thêm.'
+            : 'Đã lưu $added người thân trên thiết bị.',
+      );
     } on ContactsPermissionDenied {
       if (mounted) _notice('Cần cấp quyền đọc danh bạ để thêm người thân.');
     } catch (error) {
@@ -279,24 +275,38 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final index = _contacts.indexOf(contact);
     final target = index + direction;
     if (target < 0 || target >= _contacts.length) return;
-    setState(() {
-      _contacts[index] = _contacts[target];
-      _contacts[target] = contact;
-      _normalize();
-    });
+    _changeDraft((draft) {
+      final moved = draft[index];
+      draft[index] = draft[target];
+      draft[target] = moved;
+    }, normalize: true);
   }
 
-  Future<void> _save() async {
+  Future<void> _changeDraft(void Function(List<_DraftContact>) change, {bool normalize = false}) async {
+    if (_saving) return;
+    final draft = _contacts.map((item) => item.copy()).toList();
+    change(draft);
+    if (normalize) {
+      for (var index = 0; index < draft.length; index++) {
+        draft[index].priority = index + 1;
+      }
+    }
+    await _save(draft);
+  }
+
+  Future<void> _save([List<_DraftContact>? draft]) async {
     if (_saving) return;
     setState(() => _saving = true);
     try {
       await context.read<ContactProvider>().save(
-        _contacts.map((item) => item.toJson()).toList(),
+        (draft ?? _contacts).map((item) => item.toJson()).toList(),
         _message.text,
       );
       if (!mounted) return;
       _restore();
-      _notice('Đã lưu cài đặt liên hệ.');
+      _name.clear();
+      _phone.clear();
+      _notice('Đã lưu trên thiết bị.');
     } catch (error) {
       if (mounted) _notice('Không thể lưu: $error');
     } finally {
@@ -310,227 +320,252 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final sms = _contacts.where((item) => item.sms).length;
     final calls = _contacts.where((item) => item.call).length;
     return Scaffold(
-      appBar: AppBar(title: const Text('Setting Contact'),
-        actions: const [NotificationBell()]),
-      body: provider.state == ContactLoadState.error
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(provider.failure?.message ?? 'Không thể tải liên hệ.'),
-                  TextButton(onPressed: _load, child: const Text('Thử lại')),
-                ],
-              ),
-            )
-          : !_ready
-          ? const Center(child: CircularProgressIndicator())
-          : SafeArea(
-              child: Column(
-                children: [
-                  Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
+      appBar: AppBar(
+        title: const Text('Setting Contact'),
+        actions: const [NotificationBell()],
+      ),
+      body: AbsorbPointer(
+        absorbing: _saving,
+        child: provider.state == ContactLoadState.error
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(provider.failure?.message ?? 'Không thể tải liên hệ.'),
+                    TextButton(onPressed: _load, child: const Text('Thử lại')),
+                  ],
+                ),
+              )
+            : !_ready || provider.state != ContactLoadState.loaded
+            ? const Center(child: CircularProgressIndicator())
+            : SafeArea(
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Danh sách số SOS',
+                                  style: Theme.of(context).textTheme.titleLarge,
+                                ),
+                              ),
+                              Text('${_contacts.length} số'),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _name,
+                            maxLength: 150,
+                            decoration: const InputDecoration(
+                              labelText: 'Tên liên hệ',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                          TextField(
+                            controller: _phone,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              labelText: 'Thêm số điện thoại',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () => _chooseDevice(),
+                                icon: const Icon(Icons.contacts_outlined),
+                                label: const Text('Mở danh bạ'),
+                              ),
+                              FilledButton.icon(
+                                onPressed: () => _add(_name.text, _phone.text),
+                                icon: const Icon(Icons.add),
+                                label: const Text('+ Thêm số'),
+                              ),
+                              TextButton.icon(
+                                onPressed: _saving ? null : _autoAddFamily,
+                                icon: const Icon(Icons.family_restroom),
+                                label: const Text(
+                                  'Gợi ý người thân từ danh bạ',
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text('Đã chọn SMS: $sms số. Đã chọn Gọi: $calls số.'),
+                          if (sms == 0 && calls == 0)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 8),
                               child: Text(
-                                'Danh sách số SOS',
-                                style: Theme.of(context).textTheme.titleLarge,
+                                'Chưa có liên hệ nhận SOS. Bạn vẫn có thể kích hoạt SOS.',
                               ),
                             ),
-                            Text('${_contacts.length} số'),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _name,
-                          maxLength: 150,
-                          decoration: const InputDecoration(
-                            labelText: 'Tên liên hệ',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        TextField(
-                          controller: _phone,
-                          keyboardType: TextInputType.phone,
-                          decoration: const InputDecoration(
-                            labelText: 'Thêm số điện thoại',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: () => _chooseDevice(),
-                              icon: const Icon(Icons.contacts_outlined),
-                              label: const Text('Mở danh bạ'),
-                            ),
-                            FilledButton.icon(
-                              onPressed: () => _add(_name.text, _phone.text),
-                              icon: const Icon(Icons.add),
-                              label: const Text('+ Thêm số'),
-                            ),
-                            TextButton.icon(
-                              onPressed: _saving ? null : _autoAddFamily,
-                              icon: const Icon(Icons.family_restroom),
-                              label: const Text('Gợi ý người thân từ danh bạ'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text('Đã chọn SMS: $sms số. Đã chọn Gọi: $calls số.'),
-                        if (sms == 0 && calls == 0)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 8),
-                            child: Text(
-                              'Chưa có liên hệ nhận SOS. Bạn vẫn có thể kích hoạt SOS.',
-                            ),
-                          ),
-                        const SizedBox(height: 12),
-                        for (final contact in _contacts)
-                          Card(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      const CircleAvatar(
-                                        child: Icon(Icons.person_outline),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              contact.name,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            Text(
-                                              contact.phone ??
-                                                  'Chưa có số điện thoại',
-                                            ),
-                                          ],
+                          const SizedBox(height: 12),
+                          for (final contact in _contacts)
+                            Card(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const CircleAvatar(
+                                          child: Icon(Icons.person_outline),
                                         ),
-                                      ),
-                                      IconButton(
-                                        tooltip: 'Sửa liên hệ',
-                                        icon: const Icon(Icons.edit_outlined),
-                                        onPressed: () => _edit(contact),
-                                      ),
-                                      IconButton(
-                                        tooltip: 'Xóa liên hệ',
-                                        icon: const Icon(Icons.delete_outline),
-                                        onPressed: () => setState(() {
-                                          _contacts.remove(contact);
-                                          _normalize();
-                                        }),
-                                      ),
-                                    ],
-                                  ),
-                                  Text(
-                                    'SMS: ${contact.sms ? 'Bật' : 'Tắt'}   Gọi: ${contact.call ? 'Bật' : 'Tắt'}',
-                                  ),
-                                  Text(
-                                    'Báo SOS: ${contact.sms || contact.call ? 'Bật' : 'Tắt'}   Vị trí: ${contact.shareLocation ? 'Bật' : 'Tắt'}',
-                                  ),
-                                  Text('Thứ tự ưu tiên: ${contact.priority}'),
-                                  Wrap(
-                                    spacing: 8,
-                                    children: [
-                                      FilterChip(
-                                        label: const Text('SMS'),
-                                        selected: contact.sms,
-                                        onSelected: contact.phone == null
-                                            ? null
-                                            : (value) => setState(
-                                                () => contact.sms = value,
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                contact.name,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                ),
                                               ),
-                                      ),
-                                      FilterChip(
-                                        label: const Text('Gọi'),
-                                        selected: contact.call,
-                                        onSelected: contact.phone == null
-                                            ? null
-                                            : (value) => setState(() {
-                                                contact.call = value;
-                                              }),
-                                      ),
-                                      FilterChip(
-                                        label: const Text('Chia sẻ vị trí'),
-                                        selected: contact.shareLocation,
-                                        onSelected: (value) => setState(() {
-                                          contact.shareLocation = value;
-                                        }),
-                                      ),
-                                      TextButton(
-                                        onPressed: _contacts.first == contact
-                                            ? null
-                                            : () => _move(contact, -1),
-                                        child: const Text('Lên trên'),
-                                      ),
-                                      TextButton(
-                                        onPressed: _contacts.last == contact
-                                            ? null
-                                            : () => _move(contact, 1),
-                                        child: const Text('Xuống dưới'),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                              Text(
+                                                contact.phone ??
+                                                    'Chưa có số điện thoại',
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Sửa liên hệ',
+                                          icon: const Icon(Icons.edit_outlined),
+                                          onPressed: () => _edit(contact),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Xóa liên hệ',
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                          ),
+                                          onPressed: () =>
+                                              _changeDraft((draft) {
+                                                draft.removeAt(
+                                                  _contacts.indexOf(contact),
+                                                );
+                                              }, normalize: true),
+                                        ),
+                                      ],
+                                    ),
+                                    Text(
+                                      'SMS: ${contact.sms ? 'Bật' : 'Tắt'}   Gọi: ${contact.call ? 'Bật' : 'Tắt'}',
+                                    ),
+                                    Text(
+                                      'Báo SOS: ${contact.sms || contact.call ? 'Bật' : 'Tắt'}   Vị trí: ${contact.shareLocation ? 'Bật' : 'Tắt'}',
+                                    ),
+                                    Text('Thứ tự ưu tiên: ${contact.priority}'),
+                                    Wrap(
+                                      spacing: 8,
+                                      children: [
+                                        FilterChip(
+                                          label: const Text('SMS'),
+                                          selected: contact.sms,
+                                          onSelected: contact.phone == null
+                                              ? null
+                                              : (value) =>
+                                                    _changeDraft((draft) {
+                                                      draft[_contacts.indexOf(
+                                                                contact,
+                                                              )]
+                                                              .sms =
+                                                          value;
+                                                    }),
+                                        ),
+                                        FilterChip(
+                                          label: const Text('Gọi'),
+                                          selected: contact.call,
+                                          onSelected: contact.phone == null
+                                              ? null
+                                              : (value) =>
+                                                    _changeDraft((draft) {
+                                                      draft[_contacts.indexOf(
+                                                                contact,
+                                                              )]
+                                                              .call =
+                                                          value;
+                                                    }),
+                                        ),
+                                        FilterChip(
+                                          label: const Text('Chia sẻ vị trí'),
+                                          selected: contact.shareLocation,
+                                          onSelected: (value) => _changeDraft((
+                                            draft,
+                                          ) {
+                                            draft[_contacts.indexOf(contact)]
+                                                    .shareLocation =
+                                                value;
+                                          }),
+                                        ),
+                                        TextButton(
+                                          onPressed: _contacts.first == contact
+                                              ? null
+                                              : () => _move(contact, -1),
+                                          child: const Text('Lên trên'),
+                                        ),
+                                        TextButton(
+                                          onPressed: _contacts.last == contact
+                                              ? null
+                                              : () => _move(contact, 1),
+                                          child: const Text('Xuống dưới'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
+                          Text(
+                            'Nội dung gửi SMS',
+                            style: Theme.of(context).textTheme.titleLarge,
                           ),
-                        Text(
-                          'Nội dung gửi SMS',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: _message,
-                          maxLines: 4,
-                          maxLength: 2000,
-                          decoration: const InputDecoration(
-                            border: OutlineInputBorder(),
-                            hintText: 'Nhập nội dung SOS gửi qua SMS',
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _message,
+                            maxLines: 4,
+                            maxLength: 2000,
+                            decoration: const InputDecoration(
+                              border: OutlineInputBorder(),
+                              hintText: 'Nhập nội dung SOS gửi qua SMS',
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: _saving ? null : _restore,
-                            child: const Text('Hủy'),
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _saving ? null : _restore,
+                              child: const Text('Hủy'),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: _saving ? null : _save,
-                            child: Text(_saving ? 'Đang lưu…' : 'Lưu'),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: _saving ? null : _save,
+                              child: Text(_saving ? 'Đang lưu…' : 'Lưu'),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+      ),
     );
   }
 }

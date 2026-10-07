@@ -99,7 +99,7 @@ class _ContactScreenState extends State<ContactScreen> {
       } else {
         await provider.update(contact.contactId, values.$1, values.$2);
       }
-      _notice('Đã lưu liên hệ.');
+      _notice('Đã lưu liên hệ trên thiết bị.');
     } catch (error) {
       _notice('Không thể lưu liên hệ: $error');
     }
@@ -126,7 +126,7 @@ class _ContactScreenState extends State<ContactScreen> {
     if (confirmed != true || !mounted) return;
     try {
       await context.read<ContactManagementProvider>().delete(contact.contactId);
-      _notice('Đã xóa liên hệ.');
+      _notice('Đã xóa liên hệ trên thiết bị.');
     } catch (error) {
       _notice('Không thể xóa liên hệ: $error');
     }

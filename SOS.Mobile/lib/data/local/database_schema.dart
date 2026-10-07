@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 10;
+  static const version = 11;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -29,6 +29,7 @@ abstract final class LocalDatabaseSchema {
     if (oldVersion >= version) return;
     if (oldVersion < 4) {
       await _migrateToVersion4WithBackups(database);
+      await _repairContactPriorities(database);
       return;
     }
     if (oldVersion < 5) await _migrateEvidenceToVersion5(database);
@@ -59,6 +60,51 @@ abstract final class LocalDatabaseSchema {
       await database.execute(_createContactCacheStateTableStatement);
     }
     if (oldVersion < 10) await _migrateContactChannelsToVersion10(database);
+    if (oldVersion < 11) {
+      await database.execute(_createContactCacheStateTableStatement);
+      for (final column in {
+        'sms_content': 'TEXT CHECK(length(sms_content) <= 2000)',
+        'settings_updated_at': 'INTEGER',
+        'pending_sync':
+            'INTEGER NOT NULL DEFAULT 0 CHECK(pending_sync IN (0, 1))',
+      }.entries) {
+        if (!await _columnExists(
+          database,
+          ContactCacheStateTable.name,
+          column.key,
+        )) {
+          await database.execute(
+            'ALTER TABLE ${ContactCacheStateTable.name} ADD COLUMN ${column.key} ${column.value}',
+          );
+        }
+      }
+      await _repairContactPriorities(database);
+    }
+  }
+
+  static Future<void> _repairContactPriorities(Database database) async {
+    final owners = await database.rawQuery('''
+      SELECT owner_user_id FROM ${ContactCacheTable.name}
+      GROUP BY owner_user_id
+      HAVING MIN(priority_order) < 1 OR COUNT(DISTINCT priority_order) != COUNT(*)
+    ''');
+    for (final owner in owners) {
+      final rows = await database.query(
+        ContactCacheTable.name,
+        where: 'owner_user_id = ?',
+        whereArgs: [owner['owner_user_id']],
+        orderBy:
+            'CASE WHEN priority_order > 0 THEN priority_order ELSE 2147483647 END, contact_name, contact_id',
+      );
+      for (var index = 0; index < rows.length; index++) {
+        await database.update(
+          ContactCacheTable.name,
+          {'priority_order': index + 1},
+          where: 'owner_user_id = ? AND contact_id = ?',
+          whereArgs: [owner['owner_user_id'], rows[index]['contact_id']],
+        );
+      }
+    }
   }
 
   static Future<void> _migrateContactChannelsToVersion10(
@@ -252,6 +298,37 @@ abstract final class LocalDatabaseSchema {
           row['updated_at'] ?? row['server_updated_at'],
           now,
         ),
+        'cache_fetched_at': _epoch(row['cache_fetched_at'], now),
+      });
+    }
+
+    for (final row in await _readBackupRows(database, ContactCacheTable.name)) {
+      final packed = row['priority_order'] as int? ?? 0;
+      final hasPackedChannels = (packed & (1 << 30)) != 0;
+      final call =
+          row['call_enabled'] ??
+          (hasPackedChannels
+              ? ((packed & 2) != 0 ? 1 : 0)
+              : (packed > 0 ? 1 : 0));
+      await database.insert(ContactCacheTable.name, {
+        'contact_id': row['contact_id'],
+        'owner_user_id': row['owner_user_id'],
+        'linked_user_id': row['linked_user_id'],
+        'contact_name': row['contact_name'],
+        'phone_number': row['phone_number'],
+        'email': row['email'],
+        'notify_on_sos': row['notify_on_sos'] ?? 1,
+        'sms_enabled':
+            row['sms_enabled'] ??
+            (hasPackedChannels
+                ? ((packed & 1) != 0 ? 1 : 0)
+                : (row['notify_on_sos'] ?? 0)),
+        'call_enabled': call,
+        'share_location': row['share_location'] ?? 0,
+        'priority_order': hasPackedChannels
+            ? ((packed & ~(1 << 30)) >> 2)
+            : packed,
+        'updated_at': _epoch(row['updated_at'], now),
         'cache_fetched_at': _epoch(row['cache_fetched_at'], now),
       });
     }
@@ -660,6 +737,9 @@ abstract final class LocalDatabaseSchema {
     CREATE TABLE IF NOT EXISTS ${ContactCacheStateTable.name} (
       owner_user_id TEXT NOT NULL PRIMARY KEY CHECK(length(owner_user_id) = 36),
       fetched_at INTEGER NOT NULL,
+      sms_content TEXT CHECK(length(sms_content) <= 2000),
+      settings_updated_at INTEGER,
+      pending_sync INTEGER NOT NULL DEFAULT 0 CHECK(pending_sync IN (0, 1)),
       FOREIGN KEY(owner_user_id)
         REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
     )

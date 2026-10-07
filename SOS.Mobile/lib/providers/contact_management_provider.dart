@@ -21,8 +21,15 @@ class ContactManagementProvider extends ChangeNotifier {
   bool busy = false;
   int _revision = 0;
   String? _ownerId;
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
 
   bool _isCurrent(UserModel user, int revision) =>
+      !_disposed &&
       _revision == revision &&
       _session.state == SessionState.authenticated &&
       _session.currentUser?.id == user.id;
@@ -100,7 +107,13 @@ class ContactManagementProvider extends ChangeNotifier {
           'Vui lòng đăng nhập lại.',
         );
       }
+      final saved = await _repository.getContacts(
+        user,
+        isCurrentSession: () => _isCurrent(user, revision),
+      );
+      if (!_isCurrent(user, revision)) return;
       apply(result);
+      contacts = saved;
       state = ContactManagementState.loaded;
     } finally {
       busy = false;
@@ -120,6 +133,8 @@ class ContactManagementProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    ++_revision;
     _session.removeListener(_onSessionChanged);
     super.dispose();
   }
