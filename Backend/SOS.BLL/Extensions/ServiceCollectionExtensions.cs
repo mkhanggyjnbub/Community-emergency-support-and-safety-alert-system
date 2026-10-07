@@ -18,6 +18,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRequestValidator<LoginRequest>, LoginRequestValidator>();
         services.AddSingleton<IRequestValidator<RegisterRequest>, RegisterRequestValidator>();
         services.AddSingleton<IRequestValidator<VerifyOtpRequest>, VerifyOtpRequestValidator>();
+        services.AddSingleton<IRequestValidator<ChangePasswordRequest>, ChangePasswordRequestValidator>();
+        services.AddSingleton<IRequestValidator<LogoutRequest>, LogoutRequestValidator>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IAccountService, AccountService>();

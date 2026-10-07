@@ -27,6 +27,16 @@ class RemoteAuthRepository implements AuthRepository {
   );
 
   @override
+  Future<void> logout(String token) async {
+    await _guardApi(
+      () async => _ensureSuccess(
+        await _api.logout({'token': token, 'loginType': 'USER'}),
+        'Logout failed',
+      ),
+    );
+  }
+
+  @override
   Future<LoginResult> refreshToken(String refreshToken) =>
       _authenticate(() => _api.refreshToken({'refreshToken': refreshToken}));
 

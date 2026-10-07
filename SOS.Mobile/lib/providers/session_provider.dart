@@ -140,7 +140,17 @@ class SessionProvider extends ChangeNotifier {
     await updateUserLocally(updatedUser);
   }
 
-  Future<void> signOut() async {
+  Future<void> signOut([AuthRepository? auth]) async {
+    if (auth != null) {
+      final token = await _repository.readAccessToken();
+      if (token != null) {
+        try {
+          await auth.logout(token);
+        } catch (_) {
+          // ignore network errors on logout to ensure local session is cleared
+        }
+      }
+    }
     await _repository.clearSession();
     if (_disposed) return;
     currentUser = null;

@@ -2,6 +2,7 @@ import '../../models/login_result.dart';
 
 abstract interface class AuthRepository {
   Future<LoginResult> login(String email, String password);
+  Future<void> logout(String token);
   Future<LoginResult> refreshToken(String refreshToken);
   Future<void> register(
     String fullName,

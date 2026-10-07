@@ -86,27 +86,12 @@ public sealed class AuthController : ControllerBase
         if (!TryGetCurrentIdentity(out var userId, out var loginType))
             return Unauthorized(ApiResponse<object>.Fail("Invalid token claims."));
 
-        try
-        {
-            await _authService.ChangePasswordAsync(
-                userId,
-                loginType,
-                request,
-                cancellationToken);
-            return Ok(ApiResponse<object>.Ok(new { }, "Password changed successfully."));
-        }
-        catch (AuthenticationFailedException)
-        {
-            return Unauthorized(ApiResponse<object>.Fail("The current password is invalid."));
-        }
-        catch (KeyNotFoundException)
-        {
-            return NotFound(ApiResponse<object>.Fail("Account not found."));
-        }
-        catch (ArgumentException exception)
-        {
-            return BadRequest(ApiResponse<object>.Fail(exception.Message));
-        }
+        await _authService.ChangePasswordAsync(
+            userId,
+            loginType,
+            request,
+            cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }, "Password changed successfully."));
     }
 
     [Authorize]
@@ -120,23 +105,12 @@ public sealed class AuthController : ControllerBase
         if (!TryGetCurrentIdentity(out var userId, out var loginType))
             return Unauthorized(ApiResponse<object>.Fail("Invalid token claims."));
 
-        try
-        {
-            var response = await _authService.LogoutAsync(
-                userId,
-                loginType,
-                request,
-                cancellationToken);
-            return Ok(ApiResponse<LogoutResponse>.Ok(response, response.Message));
-        }
-        catch (InvalidAuthTokenException)
-        {
-            return Unauthorized(ApiResponse<object>.Fail("Invalid access token."));
-        }
-        catch (ArgumentException)
-        {
-            return Unauthorized(ApiResponse<object>.Fail("Invalid token claims."));
-        }
+        var response = await _authService.LogoutAsync(
+            userId,
+            loginType,
+            request,
+            cancellationToken);
+        return Ok(ApiResponse<LogoutResponse>.Ok(response, response.Message));
     }
 
     [AllowAnonymous]

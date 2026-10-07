@@ -29,6 +29,8 @@ public sealed class AuthService : IAuthService
     private readonly IRequestValidator<LoginRequest> _loginValidator;
     private readonly IRequestValidator<RegisterRequest> _registerValidator;
     private readonly IRequestValidator<VerifyOtpRequest> _verifyOtpValidator;
+    private readonly IRequestValidator<ChangePasswordRequest> _changePasswordValidator;
+    private readonly IRequestValidator<LogoutRequest> _logoutValidator;
 
     public AuthService(
         IUserRepository userRepository,
@@ -41,7 +43,9 @@ public sealed class AuthService : IAuthService
         IEmailSender emailSender,
         IRequestValidator<LoginRequest> loginValidator,
         IRequestValidator<RegisterRequest> registerValidator,
-        IRequestValidator<VerifyOtpRequest> verifyOtpValidator)
+        IRequestValidator<VerifyOtpRequest> verifyOtpValidator,
+        IRequestValidator<ChangePasswordRequest> changePasswordValidator,
+        IRequestValidator<LogoutRequest> logoutValidator)
     {
         _userRepository = userRepository;
         _staffRepository = staffRepository;
@@ -54,6 +58,8 @@ public sealed class AuthService : IAuthService
         _loginValidator = loginValidator;
         _registerValidator = registerValidator;
         _verifyOtpValidator = verifyOtpValidator;
+        _changePasswordValidator = changePasswordValidator;
+        _logoutValidator = logoutValidator;
     }
 
     public async Task<LoginResponse> LoginAsync(
@@ -107,8 +113,7 @@ public sealed class AuthService : IAuthService
         CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
-        if (string.Equals(request.OldPassword, request.NewPassword, StringComparison.Ordinal))
-            throw new ArgumentException("The new password must be different from the current password.", nameof(request));
+        _changePasswordValidator.ValidateAndThrow(request);
 
         var normalizedLoginType = NormalizeLoginType(loginType);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -117,9 +122,9 @@ public sealed class AuthService : IAuthService
         {
             var user = await _userRepository.FirstOrDefaultAsync(
                 candidate => candidate.AppUserId == userId,
-                cancellationToken) ?? throw new KeyNotFoundException();
+                cancellationToken) ?? throw new KeyNotFoundException("Account not found.");
             if (!_passwordHasher.Verify(request.OldPassword, user.PasswordHash))
-                throw new AuthenticationFailedException();
+                throw new AuthenticationFailedException("The current password is invalid.");
 
             user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
             user.UpdatedAt = now;
@@ -130,9 +135,9 @@ public sealed class AuthService : IAuthService
 
         var staff = await _staffRepository.FirstOrDefaultAsync(
             candidate => candidate.StaffId == userId,
-            cancellationToken) ?? throw new KeyNotFoundException();
+            cancellationToken) ?? throw new KeyNotFoundException("Account not found.");
         if (!_passwordHasher.Verify(request.OldPassword, staff.PasswordHash))
-            throw new AuthenticationFailedException();
+            throw new AuthenticationFailedException("The current password is invalid.");
 
         staff.PasswordHash = _passwordHasher.Hash(request.NewPassword);
         staff.MustChangePassword = false;
@@ -147,7 +152,8 @@ public sealed class AuthService : IAuthService
         LogoutRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
+        if (userId == Guid.Empty) throw new InvalidAuthTokenException("Invalid token claims.");
+        _logoutValidator.ValidateAndThrow(request);
         var normalizedLoginType = NormalizeLoginType(loginType);
         var authToken = await _authTokenRepository.FirstOrDefaultAsync(
             token => token.TokenHash == HashToken(request.Token),
@@ -157,7 +163,7 @@ public sealed class AuthService : IAuthService
             ? authToken?.AppUserId == userId
             : authToken?.StaffId == userId;
         if (authToken is null || !belongsToCaller)
-            throw new InvalidAuthTokenException();
+            throw new InvalidAuthTokenException("Invalid access token.");
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         if (authToken.UsedAt is null && authToken.ExpiresAt >= now)

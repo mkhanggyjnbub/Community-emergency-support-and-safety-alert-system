@@ -127,10 +127,11 @@ public sealed class AuthServiceTests
             new ChangePasswordRequest
             {
                 OldPassword = "old-password",
-                NewPassword = "new-password"
+                NewPassword = "Str0ng!Password",
+                ConfirmPassword = "Str0ng!Password"
             });
 
-        Assert.AreEqual("hashed:new-password", user.PasswordHash);
+        Assert.AreEqual("hashed:Str0ng!Password", user.PasswordHash);
         Assert.AreEqual(Now.UtcDateTime, user.UpdatedAt);
         Assert.AreEqual(1, userRepository.SaveChangesCallCount);
     }
@@ -371,7 +372,9 @@ public sealed class AuthServiceTests
             emailSender ?? new EmailSenderStub(),
             new LoginRequestValidator(),
             new RegisterRequestValidator(),
-            new VerifyOtpRequestValidator());
+            new VerifyOtpRequestValidator(),
+            new ChangePasswordRequestValidator(),
+            new LogoutRequestValidator());
 
     private sealed class UserRepositoryStub(AppUser? entity)
         : GenericRepositoryStub<AppUser>(entity), IUserRepository
