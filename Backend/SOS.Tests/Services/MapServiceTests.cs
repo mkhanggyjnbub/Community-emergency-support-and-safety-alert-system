@@ -1,7 +1,8 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SOS.BLL.DTOs.Map;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.ExternalServices.Interfaces;
-using SOS.Shared.Contracts.Map;
+using SOS.DAL.ExternalServices.Models;
 
 namespace SOS.Tests.Services;
 
@@ -61,7 +62,7 @@ public sealed class MapServiceTests
     {
         var placesClient = new MapPlacesClientStub
         {
-            Detail = new MapPlaceDetailResponse
+            Detail = new MapPlaceDetailData
             {
                 Display = "FPT Shop, Hà Nội",
                 Name = "FPT Shop",
@@ -87,7 +88,7 @@ public sealed class MapServiceTests
             new MapProviderConfigurationStub(),
             placesClient ?? new MapPlacesClientStub());
 
-    private static MapPlaceSuggestionResponse CreateSuggestion(string name) =>
+    private static MapPlaceSuggestionData CreateSuggestion(string name) =>
         new()
         {
             RefId = "osm:N12345",
@@ -98,7 +99,7 @@ public sealed class MapServiceTests
 
     private sealed class MapProviderConfigurationStub : IMapProviderConfiguration
     {
-        public MapProviderConfigurationResponse GetConfiguration() =>
+        public MapProviderConfigurationData GetConfiguration() =>
             new()
             {
                 Provider = "Mapbox",
@@ -110,12 +111,12 @@ public sealed class MapServiceTests
 
     private sealed class MapPlacesClientStub : IMapPlacesClient
     {
-        public IReadOnlyList<MapPlaceSuggestionResponse> Suggestions { get; init; } = [];
-        public MapPlaceDetailResponse? Detail { get; init; }
+        public IReadOnlyList<MapPlaceSuggestionData> Suggestions { get; init; } = [];
+        public MapPlaceDetailData? Detail { get; init; }
         public string? LastQuery { get; private set; }
         public string? LastRefId { get; private set; }
 
-        public Task<IReadOnlyList<MapPlaceSuggestionResponse>> SearchAsync(
+        public Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(
             string query,
             CancellationToken cancellationToken = default)
         {
@@ -123,7 +124,7 @@ public sealed class MapServiceTests
             return Task.FromResult(Suggestions);
         }
 
-        public Task<MapPlaceDetailResponse?> GetDetailAsync(
+        public Task<MapPlaceDetailData?> GetDetailAsync(
             string placeId,
             CancellationToken cancellationToken = default)
         {

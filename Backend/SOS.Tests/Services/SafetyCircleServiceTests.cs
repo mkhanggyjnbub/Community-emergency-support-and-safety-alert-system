@@ -5,7 +5,7 @@ using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.Notifications;
+using SOS.BLL.DTOs.Notifications;
 
 namespace SOS.Tests.Services;
 

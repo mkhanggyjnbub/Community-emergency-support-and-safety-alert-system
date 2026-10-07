@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using SOS.BLL.Services.Interfaces;
-using SOS.Shared.Contracts.Map;
+using SOS.BLL.DTOs.Map;
 using SOS.Shared.Exceptions;
 using SOS.Shared.Responses;
 

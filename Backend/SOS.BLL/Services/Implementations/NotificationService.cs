@@ -1,9 +1,10 @@
 using Microsoft.Extensions.Logging;
+using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Notifications;
+using SOS.BLL.DTOs.Notifications;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -29,7 +30,7 @@ public sealed class NotificationService : INotificationService
         var isStaff = ValidateActor(actorId, loginType);
         var recipients = await _notificationRepository.GetNotificationsByRecipientAsync(
             actorId, isStaff, cancellationToken);
-        return recipients.Select(ToListResponse).ToList();
+        return recipients.Select(recipient => recipient.ToListResponse()).ToList();
     }
 
     public async Task<NotificationDetailResponse?> GetNotificationDetailAsync(
@@ -50,21 +51,7 @@ public sealed class NotificationService : INotificationService
             await _notificationRepository.SaveChangesAsync(cancellationToken);
         }
 
-        var notification = recipient.Notification;
-        return new NotificationDetailResponse
-        {
-            NotificationId = notification.NotificationId,
-            NotificationType = notification.NotificationType,
-            Title = notification.Title,
-            Content = notification.Content,
-            CreatedAt = notification.CreatedAt,
-            IsRead = true,
-            ReadAt = recipient.ReadAt,
-            TargetType = notification.TargetType,
-            TargetId = notification.TargetId,
-            ExpiresAt = notification.ExpiresAt,
-            IsExpired = notification.ExpiresAt <= DateTime.UtcNow
-        };
+        return recipient.ToDetailResponse(DateTime.UtcNow);
     }
 
     public async Task<NotificationResponse> QueueSafetyCircleRequestAsync(
@@ -98,15 +85,7 @@ public sealed class NotificationService : INotificationService
             ]
         };
         await _notificationRepository.AddAsync(notification, cancellationToken);
-        return new NotificationResponse
-        {
-            NotificationId = notification.NotificationId,
-            NotificationType = notification.NotificationType,
-            Title = notification.Title,
-            Summary = notification.Content,
-            CreatedAt = notification.CreatedAt,
-            IsRead = false
-        };
+        return notification.ToQueuedResponse();
     }
 
     public async Task PublishSafetyCircleRequestAsync(
@@ -137,21 +116,4 @@ public sealed class NotificationService : INotificationService
         };
     }
 
-    private static NotificationResponse ToListResponse(NotificationRecipient recipient)
-    {
-        var notification = recipient.Notification;
-        var summary = notification.Content.Length > 160
-            ? notification.Content[..160].TrimEnd() + "…"
-            : notification.Content;
-        return new NotificationResponse
-        {
-            NotificationId = notification.NotificationId,
-            NotificationType = notification.NotificationType,
-            Title = notification.Title,
-            Summary = summary,
-            CreatedAt = notification.CreatedAt,
-            IsRead = recipient.ReadAt is not null,
-            ReadAt = recipient.ReadAt
-        };
-    }
 }

@@ -244,6 +244,9 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.NotifyContacts)
                 .HasDefaultValue(true)
                 .HasColumnName("notify_contacts");
+            entity.Property(e => e.UseContactSettings)
+                .HasDefaultValue(true)
+                .HasColumnName("use_contact_settings");
             entity.Property(e => e.PasswordHash)
                 .HasMaxLength(60)
                 .HasColumnName("password_hash");
@@ -1373,6 +1376,7 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValue(true)
                 .HasColumnName("is_enabled");
             entity.Property(e => e.NotifyContacts).HasColumnName("notify_contacts");
+            entity.Property(e => e.UseContactSettings).HasColumnName("use_contact_settings");
             entity.Property(e => e.ShareLiveLocation).HasColumnName("share_live_location");
             entity.Property(e => e.ShortcutName)
                 .HasMaxLength(150)

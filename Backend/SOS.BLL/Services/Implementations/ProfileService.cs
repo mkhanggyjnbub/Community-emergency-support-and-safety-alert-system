@@ -1,7 +1,8 @@
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Mappings;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Profile;
+using SOS.BLL.DTOs.Profile;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -28,17 +29,7 @@ public sealed class ProfileService : IProfileService
                 throw new KeyNotFoundException("User not found.");
             }
 
-            return new ProfileResponse
-            {
-                Id = user.AppUserId,
-                FullName = user.FullName,
-                Email = user.Email,
-                PhoneNumber = user.PhoneNumber,
-                AvatarUrl = user.AvatarUrl,
-                CreatedAt = user.CreatedAt,
-                ConnectionCode = user.ConnectionCode,
-                CredibilityScore = user.CredibilityScore
-            };
+            return user.ToProfileResponse();
         }
         else if (string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase))
         {
@@ -48,18 +39,7 @@ public sealed class ProfileService : IProfileService
                 throw new KeyNotFoundException("Staff not found.");
             }
 
-            return new ProfileResponse
-            {
-                Id = staff.StaffId,
-                FullName = staff.FullName,
-                Email = staff.Email,
-                PhoneNumber = staff.PhoneNumber,
-                AvatarUrl = staff.AvatarUrl,
-                CreatedAt = staff.CreatedAt,
-                Position = staff.Position,
-                StaffCode = staff.StaffCode,
-                AssignedArea = staff.AssignedArea
-            };
+            return staff.ToProfileResponse();
         }
 
         throw new ArgumentException("Unsupported login type.");

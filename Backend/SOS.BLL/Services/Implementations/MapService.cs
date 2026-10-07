@@ -1,6 +1,8 @@
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Mappings;
 using SOS.DAL.ExternalServices.Interfaces;
-using SOS.Shared.Contracts.Map;
+using SOS.BLL.DTOs.Map;
+using SOS.DAL.ExternalServices.Models;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -17,8 +19,11 @@ public sealed class MapService : IMapService
         _mapPlacesClient = mapPlacesClient;
     }
 
-    public MapProviderConfigurationResponse GetProviderConfiguration() =>
-        _providerConfiguration.GetConfiguration();
+    public MapProviderConfigurationResponse GetProviderConfiguration()
+    {
+        var configuration = _providerConfiguration.GetConfiguration();
+        return configuration.ToResponse();
+    }
 
     public async Task<IReadOnlyList<MapPlaceSuggestionResponse>> SearchPlacesAsync(
         string? query,
@@ -31,7 +36,8 @@ public sealed class MapService : IMapService
         }
 
         // The combined result includes temporary Mapbox data, so BLL must not cache it.
-        return await _mapPlacesClient.SearchAsync(normalizedQuery, cancellationToken);
+        var results = await _mapPlacesClient.SearchAsync(normalizedQuery, cancellationToken);
+        return results.Select(place => place.ToResponse()).ToArray();
     }
 
     public async Task<MapPlaceDetailResponse?> GetPlaceDetailAsync(
@@ -45,6 +51,7 @@ public sealed class MapService : IMapService
         }
 
         // The result may contain temporary Mapbox data, so BLL must not cache it.
-        return await _mapPlacesClient.GetDetailAsync(normalizedRefId, cancellationToken);
+        var result = await _mapPlacesClient.GetDetailAsync(normalizedRefId, cancellationToken);
+        return result?.ToResponse();
     }
 }

@@ -1,8 +1,8 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.ExternalServices.Models;
 using SOS.DAL.ExternalServices.Places;
-using SOS.Shared.Contracts.Map;
 using SOS.Shared.Exceptions;
 
 namespace SOS.Tests.ExternalServices;
@@ -84,7 +84,7 @@ public sealed class HybridMapPlacesClientTests
     private static HybridMapPlacesClient CreateClient(params IMapPlacesProvider[] providers) =>
         new(providers, NullLogger<HybridMapPlacesClient>.Instance);
 
-    private static MapPlaceSuggestionResponse CreateSuggestion(string refId, string display) =>
+    private static MapPlaceSuggestionData CreateSuggestion(string refId, string display) =>
         new()
         {
             RefId = refId,
@@ -93,7 +93,7 @@ public sealed class HybridMapPlacesClientTests
             Display = display
         };
 
-    private static MapPlaceDetailResponse CreateDetail() =>
+    private static MapPlaceDetailData CreateDetail() =>
         new()
         {
             Display = "FPT Shop, Hà Nội",
@@ -110,16 +110,16 @@ public sealed class HybridMapPlacesClientTests
     private sealed class ProviderStub : IMapPlacesProvider
     {
         private readonly bool _handlesOsm;
-        private readonly IReadOnlyList<MapPlaceSuggestionResponse> _results;
+        private readonly IReadOnlyList<MapPlaceSuggestionData> _results;
         private readonly Exception? _searchException;
-        private readonly MapPlaceDetailResponse? _detail;
+        private readonly MapPlaceDetailData? _detail;
 
         public ProviderStub(
             string name,
             bool handlesOsm,
-            IReadOnlyList<MapPlaceSuggestionResponse>? results = null,
+            IReadOnlyList<MapPlaceSuggestionData>? results = null,
             Exception? searchException = null,
-            MapPlaceDetailResponse? detail = null)
+            MapPlaceDetailData? detail = null)
         {
             Name = name;
             _handlesOsm = handlesOsm;
@@ -137,14 +137,14 @@ public sealed class HybridMapPlacesClientTests
         public bool CanHandleReference(string placeId) =>
             placeId.StartsWith("osm:", StringComparison.OrdinalIgnoreCase) == _handlesOsm;
 
-        public Task<IReadOnlyList<MapPlaceSuggestionResponse>> SearchAsync(
+        public Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(
             string query,
             CancellationToken cancellationToken = default) =>
             _searchException is null
                 ? Task.FromResult(_results)
-                : Task.FromException<IReadOnlyList<MapPlaceSuggestionResponse>>(_searchException);
+                : Task.FromException<IReadOnlyList<MapPlaceSuggestionData>>(_searchException);
 
-        public Task<MapPlaceDetailResponse?> GetDetailAsync(
+        public Task<MapPlaceDetailData?> GetDetailAsync(
             string placeId,
             CancellationToken cancellationToken = default)
         {

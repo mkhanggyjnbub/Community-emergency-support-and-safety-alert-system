@@ -1,4 +1,4 @@
-using SOS.Shared.Contracts.Map;
+using SOS.BLL.DTOs.Map;
 
 namespace SOS.BLL.Services.Interfaces;
 

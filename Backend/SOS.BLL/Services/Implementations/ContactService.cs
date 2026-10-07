@@ -1,6 +1,9 @@
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Mappings;
+using SOS.BLL.Validators;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.Contacts;
+using SOS.DAL.Repositories.Models;
+using SOS.BLL.DTOs.Contacts;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -106,7 +109,7 @@ public sealed class ContactService : IContactService
         }
 
         var contacts = await _contacts.GetByOwnerAsync(userId, cancellationToken);
-        return contacts.Select(Map).ToList();
+        return contacts.Select(contact => contact.ToResponse()).ToList();
     }
 
     public async Task<ContactSettingsResponse> GetSettingsAsync(
@@ -114,7 +117,7 @@ public sealed class ContactService : IContactService
     {
         var snapshot = await _contacts.GetSettingsAsync(userId, cancellationToken);
         if (snapshot.User is null) throw new KeyNotFoundException("User not found.");
-        return ToResponse(snapshot.User, snapshot.Contacts);
+        return snapshot.User.ToSettingsResponse(snapshot.Contacts);
     }
 
     public async Task<ContactSettingsResponse> SaveSettingsAsync(
@@ -122,29 +125,17 @@ public sealed class ContactService : IContactService
         CancellationToken cancellationToken = default)
     {
         var normalized = ContactSettingValidator.Validate(request);
-        var snapshot = await _contacts.SaveSettingsAsync(userId, request.SettingsUpdatedAt,
-            request.SmsContent.Trim(), normalized, cancellationToken);
-        return ToResponse(snapshot.User, snapshot.Contacts);
-    }
-
-    private static ContactSettingsResponse ToResponse(
-        SOS.DAL.Entities.AppUser user, IReadOnlyList<SOS.DAL.Entities.Contact> contacts) => new()
-    {
-        Contacts = contacts.Select(Map).ToList(),
-        SmsContent = user.ContentTemplate,
-        SettingsUpdatedAt = user.SosSettingsUpdatedAt
-    };
-
-    private static ContactResponse Map(SOS.DAL.Entities.Contact contact) => new()
+        var settings = normalized.Select(item => new ContactSettingData
         {
-            ContactId = contact.ContactId,
-            ContactName = contact.ContactName,
-            PhoneNumber = contact.PhoneNumber,
-            Email = contact.Email,
-            NotifyOnSos = contact.NotifyOnSos,
-            SmsEnabled = contact.SmsEnabled,
-            CallEnabled = contact.CallEnabled,
-            PriorityOrder = contact.CallEnabled ? contact.PriorityOrder : 0,
-            UpdatedAt = contact.UpdatedAt
-        };
+            ContactId = item.ContactId,
+            ContactName = item.ContactName,
+            PhoneNumber = item.PhoneNumber,
+            SmsEnabled = item.SmsEnabled,
+            CallEnabled = item.CallEnabled,
+            PriorityOrder = item.PriorityOrder
+        }).ToList();
+        var snapshot = await _contacts.SaveSettingsAsync(userId, request.SettingsUpdatedAt,
+            request.SmsContent.Trim(), settings, cancellationToken);
+        return snapshot.User.ToSettingsResponse(snapshot.Contacts);
+    }
 }

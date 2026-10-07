@@ -1,8 +1,10 @@
 using NetTopologySuite.Geometries;
+using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Validators;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.SosRequests;
+using SOS.BLL.DTOs.SosRequests;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -24,8 +26,7 @@ public sealed class SosRequestService : ISosRequestService
         CreateSosRequest request,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        Validate(requesterUserId, request);
+        SosRequestValidator.ValidateCreate(requesterUserId, request);
 
         var requester = await _userRepository.GetByIdAsync(
             [requesterUserId],
@@ -65,32 +66,7 @@ public sealed class SosRequestService : ISosRequestService
             await _sosRequestRepository.SaveChangesAsync(cancellationToken);
         }
 
-        return new CloseSosResponse
-        {
-            SosRequestId = entity.SosRequestId,
-            Status = entity.Status,
-            ClosedAt = new DateTimeOffset(entity.ClosedAt ?? DateTime.UtcNow)
-        };
-    }
-
-    private static void Validate(
-        Guid requesterUserId,
-        CreateSosRequest request)
-    {
-        if (requesterUserId == Guid.Empty)
-        {
-            throw new ArgumentException(null, nameof(requesterUserId));
-        }
-
-        if (request.ClientRequestId == Guid.Empty)
-        {
-            throw new ArgumentException(null, nameof(request));
-        }
-
-        if (string.IsNullOrWhiteSpace(request.MessageSnapshot))
-        {
-            throw new ArgumentException(null, nameof(request));
-        }
+        return entity.ToCloseResponse();
     }
 
     private async Task<CreateSosResponse> CreateOrGetAsync(
@@ -104,7 +80,7 @@ public sealed class SosRequestService : ISosRequestService
         if (existing is not null)
         {
             EnsureSameRequester(existing, requesterUserId);
-            return ToResponse(existing, created: false);
+            return existing.ToCreateResponse(created: false);
         }
 
         return await CreateNewAsync(
@@ -149,7 +125,7 @@ public sealed class SosRequestService : ISosRequestService
             entity,
             cancellationToken);
         EnsureSameRequester(result.Entity, requesterUserId);
-        return ToResponse(result.Entity, result.Created);
+        return result.Entity.ToCreateResponse(result.Created);
     }
 
     private static void EnsureSameRequester(
@@ -163,17 +139,4 @@ public sealed class SosRequestService : ISosRequestService
         }
     }
 
-    private static CreateSosResponse ToResponse(
-        SosRequest entity,
-        bool created)
-    {
-        return new CreateSosResponse
-        {
-            SosRequestId = entity.SosRequestId,
-            ClientRequestId = entity.SosRequestId,
-            Status = entity.Status,
-            TriggeredAt = new DateTimeOffset(entity.TriggeredAt),
-            Created = created
-        };
-    }
 }
