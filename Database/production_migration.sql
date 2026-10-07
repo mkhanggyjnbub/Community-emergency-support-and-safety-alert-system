@@ -69,12 +69,18 @@ CREATE TABLE app_user (
     content_template text NOT NULL DEFAULT '',
     countdown_seconds integer NOT NULL DEFAULT 5 CHECK (countdown_seconds >= 0),
     auto_record_evidence boolean NOT NULL DEFAULT false,
-    notify_contacts boolean NOT NULL DEFAULT true,
+    notify_contacts boolean NOT NULL DEFAULT false,
+    use_contact_settings boolean NOT NULL DEFAULT true,
     share_live_location boolean NOT NULL DEFAULT true,
     sos_settings_updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT ck_app_user_auth CHECK (password_hash IS NOT NULL OR google_sub IS NOT NULL),
     CONSTRAINT ck_app_user_supporter_status CHECK (user_type = 'Supporter' OR supporter_status IS NULL)
 );
+
+COMMENT ON COLUMN app_user.notify_contacts IS
+    'Whether the main SOS flow publishes notifications to Supporters.';
+COMMENT ON COLUMN app_user.use_contact_settings IS
+    'Whether the main SOS flow uses SMS and call channels configured in Contact Setting.';
 
 CREATE TABLE staff (
     staff_id uuid PRIMARY KEY DEFAULT uuidv7(),
@@ -184,11 +190,17 @@ CREATE TABLE sos_shortcut (
     countdown_seconds integer CHECK (countdown_seconds >= 0),
     auto_record_evidence boolean,
     notify_contacts boolean,
+    use_contact_settings boolean,
     share_live_location boolean,
     is_enabled boolean NOT NULL DEFAULT true,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
+COMMENT ON COLUMN sos_shortcut.notify_contacts IS
+    'Whether this shortcut publishes an SOS notification to Supporters; NULL inherits the main SOS setting.';
+COMMENT ON COLUMN sos_shortcut.use_contact_settings IS
+    'Whether this shortcut uses SMS and call channels configured in Contact Setting; NULL inherits the main SOS setting.';
 
 CREATE TABLE sos_extension_device (
     extension_device_id uuid PRIMARY KEY DEFAULT uuidv7(),

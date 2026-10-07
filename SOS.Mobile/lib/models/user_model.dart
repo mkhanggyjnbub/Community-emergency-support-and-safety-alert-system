@@ -13,7 +13,8 @@ class UserModel {
     this.contentTemplate = '',
     this.countdownSeconds = 5,
     this.autoRecordEvidence = false,
-    this.notifyContacts = true,
+    this.notifyContacts = false,
+    this.useContactSettings = true,
     this.shareLiveLocation = true,
     this.sosSettingsUpdatedAt,
     this.updatedAt,
@@ -34,6 +35,7 @@ class UserModel {
   final int countdownSeconds;
   final bool autoRecordEvidence;
   final bool notifyContacts;
+  final bool useContactSettings;
   final bool shareLiveLocation;
   final DateTime? sosSettingsUpdatedAt;
   final DateTime? updatedAt;
@@ -52,6 +54,7 @@ class UserModel {
     int? countdownSeconds,
     bool? autoRecordEvidence,
     bool? notifyContacts,
+    bool? useContactSettings,
     bool? shareLiveLocation,
     DateTime? sosSettingsUpdatedAt,
   }) {
@@ -70,6 +73,7 @@ class UserModel {
       countdownSeconds: countdownSeconds ?? this.countdownSeconds,
       autoRecordEvidence: autoRecordEvidence ?? this.autoRecordEvidence,
       notifyContacts: notifyContacts ?? this.notifyContacts,
+      useContactSettings: useContactSettings ?? this.useContactSettings,
       shareLiveLocation: shareLiveLocation ?? this.shareLiveLocation,
       sosSettingsUpdatedAt: sosSettingsUpdatedAt ?? this.sosSettingsUpdatedAt,
       updatedAt: updatedAt,

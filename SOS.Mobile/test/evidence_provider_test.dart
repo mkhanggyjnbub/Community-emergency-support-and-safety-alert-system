@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:community_emergency_sos/data/repositories/evidence_repository.dart';
+import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/evidence_draft.dart';
 import 'package:community_emergency_sos/models/evidence_model.dart';
 import 'package:community_emergency_sos/providers/evidence_provider.dart';
@@ -89,10 +90,45 @@ void main() {
     expect(provider.isUnlocked, isFalse);
     expect(provider.items.first.evidenceTitle, 'Offline evidence');
   });
+
+  test(
+    'change PIN forwards all values and locks the evidence session',
+    () async {
+      final repository = _EvidenceRepositoryFake();
+      final provider = EvidenceProvider(repository, ConnectivityProvider());
+      await provider.unlock(userId, '123456');
+
+      await provider.changePin(userId, '123456', '654321', '654321');
+
+      expect(repository.changedPin, ('123456', '654321', '654321'));
+      expect(provider.isUnlocked, isFalse);
+      expect(provider.items, isEmpty);
+    },
+  );
+
+  test('change PIN is rejected while offline', () async {
+    final repository = _EvidenceRepositoryFake();
+    final connectivity = ConnectivityProvider()..isOnline = false;
+    final provider = EvidenceProvider(repository, connectivity);
+
+    await expectLater(
+      provider.changePin(userId, '123456', '654321', '654321'),
+      throwsA(
+        isA<AppFailure>().having(
+          (failure) => failure.kind,
+          'kind',
+          FailureKind.network,
+        ),
+      ),
+    );
+
+    expect(repository.changedPin, isNull);
+  });
 }
 
 class _EvidenceRepositoryFake implements EvidenceRepository {
   String? verifiedPin;
+  (String, String, String)? changedPin;
   Completer<List<EvidenceModel>>? getAllCompleter;
   final pendingSync = Completer<int>();
 
@@ -123,6 +159,16 @@ class _EvidenceRepositoryFake implements EvidenceRepository {
     String pin,
     String confirmation,
   ) async => const EvidenceAccessStatus(isEnabled: true, hasPin: true);
+
+  @override
+  Future<void> changePin(
+    String userId,
+    String currentPin,
+    String newPin,
+    String confirmation,
+  ) async {
+    changedPin = (currentPin, newPin, confirmation);
+  }
 
   @override
   Future<void> delete(String userId, String groupId, String pin) async {}

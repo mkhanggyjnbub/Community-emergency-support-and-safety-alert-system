@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../models/app_failure.dart';
 import '../../../providers/contact_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../services/device_contacts_service.dart';
@@ -269,18 +270,94 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   Future<void> _save() async {
     if (_saving) return;
     setState(() => _saving = true);
+    final draft = _contacts.map((item) => item.toJson()).toList();
+    final content = _message.text;
     try {
-      await context.read<ContactProvider>().save(
-        _contacts.map((item) => item.toJson()).toList(),
-        _message.text,
-      );
+      await context.read<ContactProvider>().save(draft, content);
       if (!mounted) return;
       _restore();
       _notice('Đã lưu cài đặt liên hệ.');
+    } on AppFailure catch (error) {
+      if (error.kind != FailureKind.conflict || !mounted) {
+        if (mounted) _notice('Không thể lưu: ${error.message}');
+        return;
+      }
+      await _resolveConflict(draft, content);
     } catch (error) {
       if (mounted) _notice('Không thể lưu: $error');
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _resolveConflict(
+    List<Map<String, dynamic>> draft,
+    String content,
+  ) async {
+    final choice = await showDialog<_ContactConflictChoice>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Cài đặt đã thay đổi'),
+        content: const Text(
+          'Cài đặt liên hệ đã được thay đổi trên thiết bị khác. '
+          'Bạn muốn dùng bản trên máy chủ hay giữ thay đổi hiện tại?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Hủy'),
+          ),
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dialog, _ContactConflictChoice.useServer),
+            child: const Text('Dùng bản máy chủ'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialog, _ContactConflictChoice.keepLocal),
+            child: const Text('Giữ thay đổi của tôi'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+
+    final provider = context.read<ContactProvider>();
+    final user = context.read<SessionProvider>().currentUser;
+    try {
+      if (choice == _ContactConflictChoice.useServer) {
+        if (user == null) {
+          throw const AppFailure(
+            FailureKind.unauthorized,
+            'Vui lòng đăng nhập lại.',
+          );
+        }
+        await provider.load(user);
+        if (!mounted) return;
+        if (provider.state != ContactLoadState.loaded) {
+          throw provider.failure ??
+              const AppFailure(
+                FailureKind.server,
+                'Không thể tải cài đặt từ máy chủ.',
+              );
+        }
+        _restore();
+        _notice('Đã tải cài đặt mới nhất từ máy chủ.');
+        return;
+      }
+
+      await provider.save(
+        draft,
+        content,
+        conflictResolution: ContactConflictResolution.keepLocal,
+      );
+      if (!mounted) return;
+      _restore();
+      _notice('Đã lưu thay đổi của bạn trên phiên bản mới nhất.');
+    } on AppFailure catch (error) {
+      if (mounted) _notice('Không thể xử lý xung đột: ${error.message}');
+    } catch (error) {
+      if (mounted) _notice('Không thể xử lý xung đột: $error');
     }
   }
 
@@ -505,3 +582,5 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     );
   }
 }
+
+enum _ContactConflictChoice { useServer, keepLocal }

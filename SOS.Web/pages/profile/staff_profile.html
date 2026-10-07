@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>My Profile | Community SOS</title>
   <link rel="stylesheet" href="../../css/style.css">
-  <link rel="stylesheet" href="../../css/layout.css">
-  <link rel="stylesheet" href="../../css/components.css">
+  <link rel="stylesheet" href="../../css/layout/layout.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/pages/profile.css">
 </head>
 <body>
@@ -422,27 +422,12 @@
   </div>
 
   <script type="module" src="../../js/app.js"></script>
-  <script>
+  <script type="module">
+    import { profileService } from "../../js/services/profileService.js";
+
     document.addEventListener("DOMContentLoaded", async () => {
       try {
-        const token = localStorage.getItem('access_token');
-        if (!token) {
-          alert('You must be logged in to view your profile.');
-          window.location.href = '../auth/staff_login.html';
-          return;
-        }
-
-        const response = await fetch("http://localhost:5080/api/profile", {
-          method: 'GET',
-          headers: {
-            'Authorization': `Bearer ${token}`
-          }
-        });
-
-        const data = await response.json();
-
-        if (response.ok && data.success && data.data) {
-          const profile = data.data;
+        const profile = await profileService.getProfile();
 
           // Left Card
           document.getElementById('profileName').textContent = profile.fullName;
@@ -497,12 +482,8 @@
           document.getElementById('opEmail').value = profile.email;
           document.getElementById('contactPhone').value = profile.phoneNumber || '';
 
-        } else {
-          console.error("Profile fetch failed", data);
-          document.getElementById('profileName').textContent = "Error loading profile";
-        }
       } catch (err) {
-        console.error("Fetch error", err);
+        console.error("Profile fetch failed", err);
         document.getElementById('profileName').textContent = "Error loading profile";
       }
       // Modal Logic
@@ -586,29 +567,12 @@
         }
 
         try {
-          const token = localStorage.getItem('access_token');
-          const response = await fetch("http://localhost:5080/api/profile", {
-            method: 'PUT',
-            headers: {
-              'Authorization': `Bearer ${token}`
-            },
-            body: formData
-          });
-
-          const data = await response.json();
-
-          if (response.ok && data.success) {
-            alert('Profile updated successfully!');
-            // Reload page as requested
-            window.location.reload();
-          } else {
-            alert('Failed to update profile: ' + (data.message || 'Unknown error'));
-            btnModalSave.innerHTML = originalContent;
-            btnModalSave.disabled = false;
-          }
+          await profileService.updateProfile(formData);
+          alert('Profile updated successfully!');
+          window.location.reload();
         } catch (error) {
           console.error('Update profile error', error);
-          alert('An error occurred while updating the profile. Make sure the backend server is running and was restarted.');
+          alert(error.message || 'An error occurred while updating the profile.');
           btnModalSave.innerHTML = originalContent;
           btnModalSave.disabled = false;
         }

@@ -51,6 +51,7 @@ class AppUserCacheDao {
       AppUserCacheTable.countdownSeconds: user.countdownSeconds,
       AppUserCacheTable.autoRecordEvidence: user.autoRecordEvidence ? 1 : 0,
       AppUserCacheTable.notifyContacts: user.notifyContacts ? 1 : 0,
+      AppUserCacheTable.useContactSettings: user.useContactSettings ? 1 : 0,
       AppUserCacheTable.shareLiveLocation: user.shareLiveLocation ? 1 : 0,
       AppUserCacheTable.sosSettingsUpdatedAt:
           (user.sosSettingsUpdatedAt ?? now).millisecondsSinceEpoch,
@@ -77,6 +78,7 @@ class AppUserCacheDao {
       countdownSeconds: map[AppUserCacheTable.countdownSeconds]! as int,
       autoRecordEvidence: map[AppUserCacheTable.autoRecordEvidence] == 1,
       notifyContacts: map[AppUserCacheTable.notifyContacts] == 1,
+      useContactSettings: map[AppUserCacheTable.useContactSettings] == 1,
       shareLiveLocation: map[AppUserCacheTable.shareLiveLocation] == 1,
       sosSettingsUpdatedAt: _dateFromEpoch(
         map[AppUserCacheTable.sosSettingsUpdatedAt],

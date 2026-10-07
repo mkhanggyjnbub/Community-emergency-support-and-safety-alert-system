@@ -1,3 +1,5 @@
+import { authService } from "../../services/authService.js";
+
 const passwordInput = document.getElementById('password');
     
 // Validate password real-time
@@ -41,37 +43,16 @@ if (registerForm) {
         }
         
         try {
-            const response = await fetch('http://localhost:5080/api/auth/register', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    FullName: fullName,
-                    Phone: phone,
-                    Email: email,
-                    Password: pwd
-                })
+            await authService.register({
+                fullName,
+                phone,
+                email,
+                password: pwd
             });
-
-            let data;
-            const contentType = response.headers.get("content-type");
-            if (contentType && contentType.indexOf("application/json") !== -1) {
-                data = await response.json();
-            } else {
-                data = { message: "Server returned a non-JSON response (possibly a 500 error)." };
-            }
-
-            if (response.ok) {
-                // Store email temporarily to show on next screen (OTP)
-                sessionStorage.setItem('temp_register_email', email);
-                window.location.href = './verify_otp.html';
-            } else {
-                alert(data.message || "Failed to initiate registration.");
-            }
+            sessionStorage.setItem('temp_register_email', email);
+            window.location.href = './verify_otp.html';
         } catch (error) {
-            console.error('Error:', error);
-            alert("An error occurred connecting to the server. Check console for details.");
+            alert(error.message || "Failed to initiate registration.");
         }
     });
 }

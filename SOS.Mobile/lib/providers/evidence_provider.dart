@@ -60,6 +60,25 @@ class EvidenceProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> changePin(
+    String userId,
+    String currentPin,
+    String newPin,
+    String confirmation,
+  ) async {
+    try {
+      _ensureOnline();
+      await _repository.changePin(userId, currentPin, newPin, confirmation);
+      lock();
+      failure = null;
+    } on AppFailure catch (error) {
+      failure = error;
+      rethrow;
+    } finally {
+      notifyListeners();
+    }
+  }
+
   Future<void> setAccess(String userId, bool enabled, {String? pin}) async {
     try {
       await _repository.setAccess(userId, enabled, pin: pin);

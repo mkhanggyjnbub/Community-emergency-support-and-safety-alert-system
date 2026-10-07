@@ -55,6 +55,14 @@ class LocalFirstEvidenceRepository implements EvidenceRepository {
   }
 
   @override
+  Future<void> changePin(
+    String userId,
+    String currentPin,
+    String newPin,
+    String confirmation,
+  ) => _guard(() => _api.changePin(userId, currentPin, newPin, confirmation));
+
+  @override
   Future<void> setAccess(String userId, bool enabled, {String? pin}) async {
     await _guard(() => _api.setAccess(userId, enabled, pin: pin));
     await _accessCache.save(

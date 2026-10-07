@@ -89,6 +89,70 @@ void main() {
     expect(row[ContactCacheTable.priorityOrder], 2);
   });
 
+  test('version 11 migration adds the Contact Setting toggle', () async {
+    await database.close();
+    database = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    await database.execute('''
+      CREATE TABLE ${AppUserCacheTable.name} (
+        user_id TEXT PRIMARY KEY,
+        full_name TEXT NOT NULL
+      )
+    ''');
+    await database.execute('''
+      CREATE TABLE ${SosShortcutCacheTable.name} (
+        shortcut_id TEXT PRIMARY KEY
+      )
+    ''');
+
+    await LocalDatabaseSchema.migrate(database, 10, 11);
+
+    final userColumns = await database.rawQuery(
+      'PRAGMA table_info(${AppUserCacheTable.name})',
+    );
+    final shortcutColumns = await database.rawQuery(
+      'PRAGMA table_info(${SosShortcutCacheTable.name})',
+    );
+    expect(
+      userColumns.map((column) => column['name']),
+      contains(AppUserCacheTable.useContactSettings),
+    );
+    expect(
+      shortcutColumns.map((column) => column['name']),
+      contains(SosShortcutCacheTable.useContactSettings),
+    );
+  });
+
+  test('version 12 migration disables Supporter notifications', () async {
+    const userId = '018f47a0-7b7c-7000-8000-000000000001';
+    const shortcutId = '018f47a0-7b7c-7000-8000-000000000002';
+    await database.insert(AppUserCacheTable.name, {
+      AppUserCacheTable.userId: userId,
+      AppUserCacheTable.fullName: 'Test User',
+      AppUserCacheTable.email: 'test@example.com',
+      AppUserCacheTable.userType: 'Customer',
+      AppUserCacheTable.notifyContacts: 1,
+      AppUserCacheTable.sosSettingsUpdatedAt: 1,
+      AppUserCacheTable.updatedAt: 1,
+    });
+    await database.insert(SosShortcutCacheTable.name, {
+      SosShortcutCacheTable.shortcutId: shortcutId,
+      SosShortcutCacheTable.ownerUserId: userId,
+      SosShortcutCacheTable.shortcutName: 'Medical',
+      SosShortcutCacheTable.autoRecordEvidence: 0,
+      SosShortcutCacheTable.notifyContacts: 1,
+      SosShortcutCacheTable.shareLiveLocation: 1,
+      SosShortcutCacheTable.isEnabled: 1,
+      SosShortcutCacheTable.updatedAt: 1,
+    });
+
+    await LocalDatabaseSchema.migrate(database, 11, 12);
+
+    final user = (await database.query(AppUserCacheTable.name)).single;
+    final shortcut = (await database.query(SosShortcutCacheTable.name)).single;
+    expect(user[AppUserCacheTable.notifyContacts], 0);
+    expect(shortcut[SosShortcutCacheTable.notifyContacts], 0);
+  });
+
   test(
     'stores SOS setting columns in app_user_cache with document defaults',
     () async {
@@ -106,7 +170,8 @@ void main() {
       expect(row[AppUserCacheTable.contentTemplate], '');
       expect(row[AppUserCacheTable.countdownSeconds], 5);
       expect(row[AppUserCacheTable.autoRecordEvidence], 0);
-      expect(row[AppUserCacheTable.notifyContacts], 1);
+      expect(row[AppUserCacheTable.notifyContacts], 0);
+      expect(row[AppUserCacheTable.useContactSettings], 1);
       expect(row[AppUserCacheTable.shareLiveLocation], 1);
     },
   );

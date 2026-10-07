@@ -10,6 +10,12 @@ abstract interface class EvidenceRepository {
     String pin,
     String confirmation,
   );
+  Future<void> changePin(
+    String userId,
+    String currentPin,
+    String newPin,
+    String confirmation,
+  );
   Future<void> setAccess(String userId, bool enabled, {String? pin});
   Future<void> verifyPin(String userId, String pin);
   Future<List<EvidenceModel>> getAll(String userId);
