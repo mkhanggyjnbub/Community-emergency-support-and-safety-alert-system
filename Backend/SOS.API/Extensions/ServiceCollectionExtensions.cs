@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.OData;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using SOS.API.Configurations;
@@ -17,9 +18,12 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddControllers();
+        services.AddControllers().AddOData(options =>
+            options.Select().Filter().OrderBy().SetMaxTop(100).Count().Expand()
+        );
         services.AddSignalR();
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
+        services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
 
         var jwtOptions = JwtConfiguration.ReadOptions(configuration);
         services.AddSingleton<IOptions<JwtOptions>>(Options.Create(jwtOptions));

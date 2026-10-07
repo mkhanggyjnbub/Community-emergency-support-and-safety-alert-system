@@ -1,8 +1,8 @@
 import { profileApi } from "../api/profileApi.js";
 
 function requireProfile(response) {
-  if (response?.success !== true || !response.data?.id) {
-    throw new Error("The profile response is invalid.");
+  if (response?.success !== true || !response.data) {
+    throw new Error(response?.message || "Profile response is unavailable.");
   }
   return response.data;
 }

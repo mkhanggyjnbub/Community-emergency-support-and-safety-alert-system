@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'notification_bell.dart';
 
 class FeaturePlaceholder extends StatelessWidget {
   const FeaturePlaceholder({required this.title, super.key});
@@ -8,7 +9,7 @@ class FeaturePlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(title: Text(title), actions: const [NotificationBell()]),
       body: Center(child: Text('$title screen placeholder')),
     );
   }

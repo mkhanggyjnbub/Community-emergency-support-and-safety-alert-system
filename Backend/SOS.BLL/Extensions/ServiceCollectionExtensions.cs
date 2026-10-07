@@ -15,8 +15,11 @@ public static class ServiceCollectionExtensions
         services.AddDataAccess(configuration);
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
+        services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
         services.AddScoped<ISafetyCircleService, SafetyCircleService>();
+        services.AddSingleton<ILiveLocationStore, InMemoryLiveLocationStore>();
+        services.AddScoped<ILiveLocationService, LiveLocationService>();
         services.AddScoped<IContactService, ContactService>();
         services.AddScoped<IRescueService, RescueService>();
         services.AddScoped<IMapService, MapService>();

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../constants/storage_constants.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
+import '../../components/notification_bell.dart';
 
 class SosSettingsScreen extends StatefulWidget {
   const SosSettingsScreen({super.key});
@@ -159,6 +160,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
           icon: const Icon(Icons.close_rounded),
         ),
         title: const Text('Cài đặt SOS'),
+        actions: const [NotificationBell()],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())

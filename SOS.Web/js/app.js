@@ -1,9 +1,10 @@
-import { mountNavbar } from "./components/navbar.js";
-import { mountSidebar } from "./components/sidebar.js";
+import { mountNavbar } from "./components/navbar.js?v=20261006.4";
+import { mountSidebar } from "./components/sidebar.js?v=20261006.4";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
 import { notificationService } from "./services/notificationService.js";
 import { createSignalRClient } from "./realtime/signalrClient.js";
 import { API_CONFIG } from "../config/apiConfig.js";
+import { liveLocationSharingService } from "./services/liveLocationSharingService.js";
 
 const webRoot = new URL("../", import.meta.url);
 const routes = Object.freeze({
@@ -13,7 +14,7 @@ const routes = Object.freeze({
   map: new URL("pages/map/map.html", webRoot).href,
   notifications: new URL("pages/notification/notification.html", webRoot).href,
   users: new URL("pages/user/user-management.html", webRoot).href,
-  profile: new URL("pages/profile/staff_profile.html", webRoot).href,
+  profile: new URL("pages/profile/profile.html", webRoot).href,
   safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
   settings: new URL("pages/settings/settings.html", webRoot).href,
   contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
@@ -88,13 +89,27 @@ async function startNotificationRealtime() {
       realtimeClient.onNotificationReceived(() => {
         document.dispatchEvent(new Event("sos:notification-received"));
       });
+      realtimeClient.onLocationSharingStarted((location) => {
+        document.dispatchEvent(new CustomEvent("sos:location-updated", { detail: location }));
+      });
+      realtimeClient.onLocationUpdated((location) => {
+        document.dispatchEvent(new CustomEvent("sos:location-updated", { detail: location }));
+      });
+      realtimeClient.onLocationSharingStopped((state) => {
+        document.dispatchEvent(new CustomEvent("sos:location-stopped", { detail: state }));
+      });
+      realtimeClient.onLocationAccessRevoked((state) => {
+        document.dispatchEvent(new CustomEvent("sos:location-access-revoked", { detail: state }));
+      });
       realtimeClient.onReconnected(() => {
         document.dispatchEvent(new Event("sos:notification-sync"));
+        document.dispatchEvent(new Event("sos:location-sync"));
       });
       realtimeClient.onClosed(retryNotificationRealtime);
     }
     await realtimeClient.start();
     document.dispatchEvent(new Event("sos:notification-sync"));
+    document.dispatchEvent(new Event("sos:location-sync"));
   })().catch(() => {
     // REST remains authoritative while realtime is unavailable.
     retryNotificationRealtime();
@@ -131,6 +146,12 @@ async function bootstrap() {
     shell.hidden = false;
   }
 
+  if (session && ["Customer", "Supporter"].includes(session.role)) {
+    void liveLocationSharingService.initialize(session.userId).catch((error) => {
+      document.dispatchEvent(new CustomEvent("sos:my-location-error", { detail: error }));
+    });
+  }
+
   const tasks = [];
   document.querySelectorAll('[data-component="navbar"]').forEach((element) => {
     tasks.push(mountNavbar(element, session));
@@ -149,6 +170,10 @@ async function bootstrap() {
     link.addEventListener("click", async (event) => {
       event.preventDefault();
       try {
+        if (session && ["Customer", "Supporter"].includes(session.role)) {
+          try { await liveLocationSharingService.stop(); }
+          catch (error) { console.warn("Could not confirm location sharing stopped.", error); }
+        }
         document.dispatchEvent(new Event("sos:logout"));
         await authService.logout();
       } catch (error) {
@@ -176,12 +201,17 @@ async function bootstrap() {
   const safetyCirclePage = document.querySelector('[data-feature="safety-circle"]');
   if (safetyCirclePage) {
     const { mountSafetyCircle } = await import("./pages/safetyCirclePage.js");
-    mountSafetyCircle(safetyCirclePage);
+    mountSafetyCircle(safetyCirclePage, session);
   }
   const safetyCircleJoinPage = document.querySelector('[data-feature="safety-circle-join"]');
   if (safetyCircleJoinPage) {
     const { mountSafetyCircleJoin } = await import("./pages/safetyCircleJoinPage.js");
     mountSafetyCircleJoin(safetyCircleJoinPage);
+  }
+  const mapPage = document.querySelector('[data-feature="map"]');
+  if (mapPage) {
+    const { mountMap } = await import("./pages/mapPage.js?v=20261006.6");
+    await mountMap(mapPage, session);
   }
   const settingsHome = document.querySelector('[data-feature="settings-home"]');
   const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');

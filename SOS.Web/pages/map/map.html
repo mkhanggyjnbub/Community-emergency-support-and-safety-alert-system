@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/map.css">
+  <link rel="stylesheet" href="../../css/pages/map.css?v=20261006.6">
 </head>
 <body>
   <div class="app-shell">
@@ -18,10 +18,10 @@
       <section class="page-card map-page" data-feature="map">
         <div class="map-page__header">
           <div>
-            <p class="map-page__eyebrow">FE-21 · Map Viewing</p>
+            <p class="map-page__eyebrow">FE-09 · Checkpoint Management</p>
             <h1>Emergency map</h1>
             <p class="map-page__description">
-              Search addresses and points of interest, then select a result to view its details.
+              View approved community checkpoints. Map Moderators can create, review, update, and delete them.
             </p>
           </div>
           <button class="map-button map-button--secondary" type="button" data-map-retry hidden>
@@ -58,15 +58,111 @@
 
         <div class="map-layout">
           <div class="map-canvas-wrap">
+            <div class="map-checkpoint-tools" data-checkpoint-tools hidden>
+              <button class="map-button map-checkpoint-tools__add" type="button" data-checkpoint-pick>
+                <span aria-hidden="true">+</span>
+                Add checkpoint
+              </button>
+            </div>
+            <div class="map-pick-hint" data-checkpoint-pick-hint role="status" hidden>
+              <span>Click a location on the map to place the new checkpoint.</span>
+              <button type="button" data-checkpoint-pick-cancel>Cancel</button>
+            </div>
+            <label class="map-circle-overlay" data-circle-overlay-control hidden>
+              <input type="checkbox" data-circle-overlay>
+              Safety Circle Locations <span data-circle-count>0</span>
+            </label>
+            <p class="map-circle-overlay__status" data-circle-overlay-status role="status" hidden></p>
+            <div class="map-circle-indicators" data-circle-indicators></div>
             <div class="map-state" data-map-loading role="status">Loading map data...</div>
             <div class="map-state map-state--error" data-map-error role="alert" hidden></div>
-            <div id="emergency-map" class="map-canvas" aria-label="Emergency safety map"></div>
+            <div id="emergency-map" class="map-canvas" aria-label="Emergency safety map" tabindex="0"></div>
+            <aside
+              class="map-detail-panel"
+              data-map-detail-panel
+              aria-hidden="true"
+              aria-label="Location details"
+              inert
+            >
+              <button
+                class="map-detail-panel__close"
+                type="button"
+                data-map-detail-close
+                aria-label="Close details"
+              >
+                <span aria-hidden="true">&times;</span>
+              </button>
+              <div class="map-detail-panel__content" data-map-detail-content></div>
+            </aside>
+            <div
+              class="checkpoint-dialog"
+              data-checkpoint-dialog
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="checkpoint-dialog-title"
+              hidden
+            >
+              <div class="checkpoint-dialog__card">
+                <header class="checkpoint-dialog__header">
+                  <div>
+                    <p class="map-detail-card__eyebrow">Checkpoint management</p>
+                    <h2 id="checkpoint-dialog-title" data-checkpoint-dialog-title>New checkpoint</h2>
+                  </div>
+                  <button
+                    class="checkpoint-dialog__close"
+                    type="button"
+                    data-checkpoint-dialog-close
+                    aria-label="Close checkpoint form"
+                  >&times;</button>
+                </header>
+                <p class="checkpoint-dialog__location" data-checkpoint-dialog-location></p>
+                <p class="checkpoint-dialog__status" data-checkpoint-form-status role="alert"></p>
+                <form class="checkpoint-form" data-checkpoint-form>
+                  <input type="hidden" name="checkpointId">
+                  <label>Name <input name="checkpointName" maxlength="150" required></label>
+                  <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
+                  <div class="checkpoint-form__row">
+                    <label>Latitude <input name="latitude" type="number" min="-90" max="90" step="any" required></label>
+                    <label>Longitude <input name="longitude" type="number" min="-180" max="180" step="any" required></label>
+                    <label>Risk
+                      <select name="riskLevel">
+                        <option value="unknown">Unknown</option><option value="low">Low</option>
+                        <option value="medium">Medium</option><option value="high">High</option>
+                        <option value="critical">Critical</option>
+                      </select>
+                    </label>
+                    <label>Status
+                      <select name="status">
+                        <option value="pending">Pending</option><option value="approved">Approved</option>
+                        <option value="rejected">Rejected</option><option value="archived">Archived</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="checkpoint-form__actions">
+                    <button class="map-button" type="submit">Save checkpoint</button>
+                    <button class="map-button map-button--secondary" type="button" data-checkpoint-cancel>Cancel</button>
+                  </div>
+                </form>
+              </div>
+            </div>
           </div>
         </div>
+
+        <section class="checkpoint-management" data-checkpoint-management hidden>
+          <div class="checkpoint-management__header">
+            <div>
+              <h2>Checkpoint management</h2>
+              <p>Review community submissions and maintain checkpoint information.</p>
+            </div>
+            <button class="map-button" type="button" data-checkpoint-new>Add on map</button>
+          </div>
+          <p data-checkpoint-status aria-live="polite"></p>
+          <div class="checkpoint-list" data-checkpoint-list></div>
+        </section>
       </section>
     </main>
   </div>
 
-  <script type="module" src="../../js/app.js"></script>
+  <script type="module" src="../../js/app.js?v=20261006.6"></script>
 </body>
 </html>

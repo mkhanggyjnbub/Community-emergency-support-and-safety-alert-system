@@ -44,6 +44,7 @@ internal static class SafetyCircleMappings
         OwnerAvatarUrl = member.Circle.OwnerUser.AvatarUrl,
         Status = member.Status,
         JoinedAt = member.JoinedAt,
+        LocationSharingConsent = member.LocationSharingConsent,
         Members = member.Status == "accepted"
             ? member.Circle.SafetyCircleMembers
                 .Where(other => other.Status == "accepted")

@@ -23,5 +23,6 @@ public sealed class ContactSettingItem
     public string? PhoneNumber { get; init; }
     public bool SmsEnabled { get; init; }
     public bool CallEnabled { get; init; }
+    public bool? ShareLocation { get; init; }
     public int PriorityOrder { get; init; }
 }

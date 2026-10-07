@@ -2,8 +2,8 @@ using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Mappings;
 using SOS.BLL.Validators;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.DAL.Repositories.Models;
 using SOS.BLL.DTOs.Contacts;
+using SOS.DAL.Repositories;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -49,6 +49,7 @@ public sealed class ContactService : IContactService
                 PhoneNumber = request.PhoneNumber,
                 SmsEnabled = current.SmsEnabled,
                 CallEnabled = current.CallEnabled,
+                ShareLocation = current.ShareLocation,
                 PriorityOrder = current.PriorityOrder
             };
         }, cancellationToken);
@@ -75,10 +76,11 @@ public sealed class ContactService : IContactService
         {
             ContactId = item.ContactId,
             ContactName = item.ContactName,
-            PhoneNumber = item.PhoneNumber,
+            PhoneNumber = ContactSettingValidator.ToLocalPhone(item.PhoneNumber),
             SmsEnabled = item.SmsEnabled,
             CallEnabled = item.CallEnabled,
-            PriorityOrder = item.CallEnabled ? item.PriorityOrder : 0
+            ShareLocation = item.ShareLocation,
+            PriorityOrder = item.PriorityOrder
         }).ToList();
         mutation(contacts);
         var priority = 0;
@@ -89,7 +91,8 @@ public sealed class ContactService : IContactService
             PhoneNumber = item.PhoneNumber,
             SmsEnabled = item.SmsEnabled,
             CallEnabled = item.CallEnabled,
-            PriorityOrder = item.CallEnabled ? ++priority : 0
+            ShareLocation = item.ShareLocation,
+            PriorityOrder = ++priority
         }).ToList();
         return await SaveSettingsAsync(userId, new SaveContactSettingsRequest
         {
@@ -125,17 +128,10 @@ public sealed class ContactService : IContactService
         CancellationToken cancellationToken = default)
     {
         var normalized = ContactSettingValidator.Validate(request);
-        var settings = normalized.Select(item => new ContactSettingData
-        {
-            ContactId = item.ContactId,
-            ContactName = item.ContactName,
-            PhoneNumber = item.PhoneNumber,
-            SmsEnabled = item.SmsEnabled,
-            CallEnabled = item.CallEnabled,
-            PriorityOrder = item.PriorityOrder
-        }).ToList();
         var snapshot = await _contacts.SaveSettingsAsync(userId, request.SettingsUpdatedAt,
-            request.SmsContent.Trim(), settings, cancellationToken);
+            request.SmsContent.Trim(), normalized.Select(item => new ContactSettingsWrite(
+                item.ContactId, item.ContactName, item.PhoneNumber, item.SmsEnabled,
+                item.CallEnabled, item.ShareLocation, item.PriorityOrder)).ToList(), cancellationToken);
         return snapshot.User.ToSettingsResponse(snapshot.Contacts);
     }
 }

@@ -1,6 +1,9 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.DTOs.Map;
+using SOS.Shared.Constants;
 using SOS.Shared.Exceptions;
 using SOS.Shared.Responses;
 
@@ -10,6 +13,7 @@ namespace SOS.API.Controllers;
 [Route("api/[controller]")]
 public sealed class MapController : ControllerBase
 {
+    private const string CheckpointManagerRoles = "MapModerator,Administrator";
     private readonly IMapService _mapService;
 
     public MapController(IMapService mapService)
@@ -67,4 +71,178 @@ public sealed class MapController : ControllerBase
                 ApiResponse<object>.Fail(exception.Message));
         }
     }
+
+    [HttpGet("checkpoints")]
+    [ProducesResponseType<IReadOnlyList<CheckpointResponse>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<CheckpointResponse>>> GetCheckpoints(
+        CancellationToken cancellationToken) =>
+        Ok(await _mapService.GetCheckpointsAsync(false, cancellationToken));
+
+    [HttpGet("checkpoints/{checkpointId:guid}")]
+    [ProducesResponseType<CheckpointResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CheckpointResponse>> GetCheckpoint(
+        Guid checkpointId,
+        CancellationToken cancellationToken)
+    {
+        var checkpoint = await _mapService.GetCheckpointAsync(
+            checkpointId,
+            false,
+            cancellationToken);
+        return checkpoint is null ? NotFound() : Ok(checkpoint);
+    }
+
+    [HttpGet("checkpoints/{checkpointId:guid}/image")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetCheckpointImage(
+        Guid checkpointId,
+        CancellationToken cancellationToken)
+    {
+        var image = await _mapService.GetCheckpointImageAsync(
+            checkpointId,
+            CanManageCheckpoints(),
+            cancellationToken);
+        return image is null ? NotFound() : File(image.Bytes, image.ContentType);
+    }
+
+    [Authorize]
+    [HttpPost("checkpoints")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
+    [ProducesResponseType<CheckpointResponse>(StatusCodes.Status201Created)]
+    public async Task<ActionResult<CheckpointResponse>> CreateCheckpoint(
+        [FromForm] CreateCheckpointForm form,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        var userId = ResolveSubjectId(AuthConstants.UserLoginType);
+        if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        if (form.ClientRequestId == Guid.Empty
+            || !Guid.TryParse(idempotencyKey, out var headerId)
+            || headerId != form.ClientRequestId)
+            return BadRequest(ApiResponse<object>.Fail("Invalid idempotency key."));
+        if (form.Image is null)
+            return BadRequest(ApiResponse<object>.Fail("A checkpoint photo is required."));
+
+        try
+        {
+            await using var content = form.Image.OpenReadStream();
+            var request = new CreateCheckpointRequest(
+                form.ClientRequestId,
+                form.CheckpointName,
+                form.Description,
+                form.Latitude,
+                form.Longitude,
+                form.CurrentLatitude,
+                form.CurrentLongitude,
+                form.RiskLevel);
+            var checkpoint = await _mapService.CreateCheckpointAsync(
+                userId.Value,
+                request,
+                content,
+                form.Image.FileName,
+                form.Image.ContentType,
+                form.Image.Length,
+                cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, checkpoint);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [Authorize(Roles = CheckpointManagerRoles)]
+    [HttpGet("checkpoints/moderation")]
+    public async Task<ActionResult<IReadOnlyList<CheckpointResponse>>> GetManagedCheckpoints(
+        CancellationToken cancellationToken) =>
+        Ok(await _mapService.GetCheckpointsAsync(true, cancellationToken));
+
+    [Authorize(Roles = CheckpointManagerRoles)]
+    [HttpPost("checkpoints/moderation")]
+    public async Task<ActionResult<CheckpointResponse>> CreateManagedCheckpoint(
+        [FromBody] CreateManagedCheckpointRequest request,
+        CancellationToken cancellationToken)
+    {
+        var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
+        if (staffId is null) return Unauthorized();
+        try
+        {
+            var checkpoint = await _mapService.CreateManagedCheckpointAsync(
+                staffId.Value,
+                request,
+                cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, checkpoint);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [Authorize(Roles = CheckpointManagerRoles)]
+    [HttpPut("checkpoints/{checkpointId:guid}")]
+    public async Task<ActionResult<CheckpointResponse>> UpdateCheckpoint(
+        Guid checkpointId,
+        [FromBody] UpdateCheckpointRequest request,
+        CancellationToken cancellationToken)
+    {
+        var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
+        if (staffId is null) return Unauthorized();
+        try
+        {
+            return Ok(await _mapService.UpdateCheckpointAsync(
+                checkpointId,
+                staffId.Value,
+                request,
+                cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    [Authorize(Roles = CheckpointManagerRoles)]
+    [HttpDelete("checkpoints/{checkpointId:guid}")]
+    public async Task<IActionResult> DeleteCheckpoint(
+        Guid checkpointId,
+        CancellationToken cancellationToken) =>
+        await _mapService.DeleteCheckpointAsync(checkpointId, cancellationToken)
+            ? NoContent()
+            : NotFound();
+
+    private Guid? ResolveSubjectId(string requiredLoginType)
+    {
+        var loginType = User.FindFirstValue(AuthConstants.LoginTypeClaim);
+        var subject = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        return string.Equals(loginType, requiredLoginType, StringComparison.OrdinalIgnoreCase)
+            && Guid.TryParse(subject, out var id)
+            ? id
+            : null;
+    }
+
+    private bool CanManageCheckpoints() =>
+        User.IsInRole("MapModerator") || User.IsInRole("Administrator");
+}
+
+public sealed class CreateCheckpointForm
+{
+    public Guid ClientRequestId { get; init; }
+    public string CheckpointName { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public double Latitude { get; init; }
+    public double Longitude { get; init; }
+    public double CurrentLatitude { get; init; }
+    public double CurrentLongitude { get; init; }
+    public string RiskLevel { get; init; } = "unknown";
+    public IFormFile? Image { get; init; }
 }

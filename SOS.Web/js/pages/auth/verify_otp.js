@@ -16,13 +16,13 @@ inputs.forEach((input, index) => {
         inputs[index + 1].focus();
     }
     });
-    
+
     input.addEventListener('keydown', (e) => {
     if (e.key === 'Backspace' && e.target.value === '' && index > 0) {
         inputs[index - 1].focus();
     }
     });
-    
+
     input.addEventListener('paste', (e) => {
     e.preventDefault();
     const pastedData = e.clipboardData.getData('text').slice(0, 6);
@@ -45,7 +45,7 @@ if (otpForm) {
     inputs.forEach(input => {
         otp += input.value;
     });
-    
+
     if (otp.length !== 6) {
         alert("Please enter exactly 6 digits.");
         return;

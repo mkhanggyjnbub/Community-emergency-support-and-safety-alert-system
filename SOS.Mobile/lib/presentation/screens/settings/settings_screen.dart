@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../app/routes.dart';
 import '../../../models/app_failure.dart';
@@ -11,7 +12,10 @@ import '../../../providers/contact_provider.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/profile_provider.dart';
+import '../../../services/live_location_sharing_service.dart';
 import '../../components/main_bottom_navigation.dart';
+import '../../components/main_tabs.dart';
+import '../../components/notification_bell.dart';
 import '../evidence/evidence_management_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -50,7 +54,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final evidence = context.read<EvidenceProvider>();
         await evidence.loadAccess(user.id);
         evidenceAccess = evidence.accessStatus;
-      } on AppFailure {
+      } catch (_) {
         evidenceAccess = null;
       }
     }
@@ -208,13 +212,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
       backgroundColor: const Color(0xFFF6F9F8),
       appBar: AppBar(
         title: const Text('Cài đặt'),
+        leading: BackButton(onPressed: () {
+          final tabs = MainTabScope.maybeOf(context);
+          if (tabs != null) {
+            tabs.select(0);
+          } else {
+            Navigator.maybePop(context);
+          }
+        }),
         backgroundColor: const Color(0xFFF6F9F8),
         surfaceTintColor: Colors.transparent,
         actions: [
+          const NotificationBell(),
           IconButton(
             icon: const Icon(Icons.logout, color: Colors.redAccent),
             tooltip: 'Logout',
             onPressed: () async {
+              await context.read<LiveLocationSharingService>().stop();
               await session.signOut();
             },
           ),
@@ -314,12 +328,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: contactSubtitle,
                   onTap: _openContactSettings,
                 ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.contacts_outlined,
+                  title: 'Contacts',
+                  subtitle: 'View, add, edit and remove contacts.',
+                  onTap: () => Navigator.pushNamed(context, AppRoutes.contacts),
+                ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.notifications_outlined,
+                  title: 'Notifications',
+                  subtitle: 'View alerts and notification details.',
+                  onTap: () =>
+                      Navigator.pushNamed(context, AppRoutes.notifications),
+                ),
               ],
             ),
           );
         },
       ),
-      bottomNavigationBar: const MainBottomNavigation(selectedIndex: 3),
+      bottomNavigationBar: const MainBottomNavigation(selectedIndex: 4),
     );
   }
 }
@@ -892,6 +921,19 @@ class _ProfileHeader extends StatelessWidget {
           const SizedBox(height: 4),
           Text(phone, style: const TextStyle(color: Color(0xFF64748B))),
         ],
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.pushNamed(context, AppRoutes.editProfile),
+          icon: const Icon(Icons.edit_outlined, size: 18),
+          label: const Text('Edit Profile'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFF0FAD7E),
+            side: const BorderSide(color: Color(0xFF0FAD7E)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -922,27 +964,10 @@ class _UserInfoSection extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(
           children: [
-            _InfoRow(
-              icon: Icons.email_outlined,
-              label: 'Email',
-              value: user!.email,
-            ),
-            const Divider(height: 1, indent: 56),
-            _InfoRow(
-              icon: Icons.phone_outlined,
-              label: 'Phone',
-              value: user!.phoneNumber ?? 'Not provided',
-            ),
-            const Divider(height: 1, indent: 56),
-            _InfoRow(
-              icon: Icons.person_outline,
-              label: 'Account Type',
-              value: user!.userType,
-            ),
             const Divider(height: 1, indent: 56),
             _InfoRow(
               icon: Icons.qr_code_2_outlined,
-              label: 'Connection Code',
+              label: 'QR Code',
               value: user!.connectionCode ?? '-',
               trailing: IconButton(
                 icon: const Icon(
@@ -962,12 +987,71 @@ class _UserInfoSection extends StatelessWidget {
                     : null,
               ),
             ),
+            if (user!.connectionCode != null) ...[
+              const SizedBox(height: 16),
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFDDE9E5)),
+                  ),
+                  child: QrImageView(
+                    data: user!.connectionCode!,
+                    version: QrVersions.auto,
+                    size: 150.0,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            _InfoRow(
+              icon: Icons.email_outlined,
+              label: 'Email',
+              value: user!.email,
+            ),
+            const Divider(height: 1, indent: 56),
+            _InfoRow(
+              icon: Icons.phone_outlined,
+              label: 'Phone',
+              value: user!.phoneNumber ?? 'Not provided',
+            ),
+            const Divider(height: 1, indent: 56),
+            _InfoRow(
+              icon: Icons.person_outline,
+              label: 'Account Type',
+              value: user!.userType,
+            ),
             const Divider(height: 1, indent: 56),
             _InfoRow(
               icon: Icons.star_outline,
               label: 'Credibility Score',
               value: '${user!.credibilityScore} pts',
             ),
+            if (user!.userType == 'Customer') ...[
+              const Divider(height: 1, indent: 56),
+              _InfoRow(
+                icon: Icons.transgender_outlined,
+                label: 'Gender',
+                value: user!.gender ?? 'Not provided',
+              ),
+              const Divider(height: 1, indent: 56),
+              _InfoRow(
+                icon: Icons.calendar_today_outlined,
+                label: 'Date of Birth',
+                value: user!.dateOfBirth != null
+                    ? user!.dateOfBirth!.split('T')[0]
+                    : 'Not provided',
+              ),
+              const Divider(height: 1, indent: 56),
+              _InfoRow(
+                icon: Icons.home_outlined,
+                label: 'Address',
+                value: user!.address ?? 'Not provided',
+              ),
+            ],
           ],
         ),
       ),

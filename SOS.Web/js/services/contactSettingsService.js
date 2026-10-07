@@ -8,11 +8,9 @@ export const contactSettingsService = {
   async saveSettings(snapshot, contacts, smsContent) {
     if (smsContent.length > 2000) throw new Error("Nội dung SMS tối đa 2000 ký tự.");
     const seen = new Set();
-    const callCount = contacts.filter((item) => item.callEnabled).length;
-    const order = contacts.filter((item) => item.callEnabled)
-      .map((item) => item.priorityOrder).sort((a, b) => a - b);
-    if (order.some((value, index) => value !== index + 1) || order.length !== callCount) {
-      throw new Error("Thứ tự gọi không hợp lệ.");
+    const order = contacts.map((item) => item.priorityOrder).sort((a, b) => a - b);
+    if (order.some((value, index) => value !== index + 1)) {
+      throw new Error("Thứ tự ưu tiên không hợp lệ.");
     }
     for (const item of contacts) {
       if (!item.contactName.trim() || item.contactName.length > 150) {
@@ -32,8 +30,8 @@ export const contactSettingsService = {
       settingsUpdatedAt: snapshot.settingsUpdatedAt,
       smsContent,
       contacts: contacts.map(({ contactId, contactName, phoneNumber,
-        smsEnabled, callEnabled, priorityOrder }) => ({
-        contactId, contactName, phoneNumber, smsEnabled, callEnabled, priorityOrder,
+        smsEnabled, callEnabled, shareLocation, priorityOrder }) => ({
+        contactId, contactName, phoneNumber, smsEnabled, callEnabled, shareLocation, priorityOrder,
       })),
     });
   },

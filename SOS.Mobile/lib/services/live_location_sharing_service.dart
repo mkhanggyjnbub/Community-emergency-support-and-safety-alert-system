@@ -1,0 +1,172 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../data/repositories/safety_circle_repository.dart';
+import '../data/remote/api_client.dart';
+import '../models/safety_circle_model.dart';
+import 'location_service.dart';
+
+class LiveLocationSharingService extends ChangeNotifier {
+  LiveLocationSharingService(this._repository, this._location);
+
+  final SafetyCircleRepository _repository;
+  final LocationService _location;
+  static const _intentKey = 'safety_circle_live_location_user';
+  StreamSubscription<Position>? _subscription;
+  Timer? _expiryTimer;
+  String? _userId;
+  bool _sending = false;
+  int _generation = 0;
+  bool busy = false;
+  String? error;
+  LiveLocationStatus status = const LiveLocationStatus(active: false);
+
+  Future<void> restore(String userId) async {
+    if (_userId == userId) return;
+    await clearLocal();
+    _userId = userId;
+    error = null;
+    var resumingHere = false;
+    try {
+      final restored = await _repository.getStatus();
+      if (_userId != userId) return;
+      status = restored;
+      notifyListeners();
+      final preferences = await SharedPreferences.getInstance();
+      if (_userId != userId) return;
+      if (status.active && preferences.getString(_intentKey) == userId) {
+        resumingHere = true;
+        await _location.ensureSharingPermission();
+        if (_userId != userId) return;
+        _startStream();
+        _scheduleExpiry();
+      } else if (!status.active) {
+        await preferences.remove(_intentKey);
+      }
+    } catch (failure) {
+      if (_userId != userId) return;
+      if (resumingHere) await stop();
+      error = failure.toString();
+      notifyListeners();
+    }
+  }
+
+  Future<void> start(String duration) async {
+    final userId = _userId;
+    if (userId == null || busy || status.active || _subscription != null) return;
+    busy = true;
+    error = null;
+    notifyListeners();
+    var startedOnServer = false;
+    try {
+      await _location.ensureSharingPermission();
+      final first = await _location.getCurrentPosition();
+      if (_userId != userId) return;
+      status = await _repository.start(first, duration);
+      startedOnServer = true;
+      if (_userId != userId) {
+        await _repository.stop();
+        status = const LiveLocationStatus(active: false);
+        return;
+      }
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setString(_intentKey, userId);
+      _startStream();
+      _scheduleExpiry();
+    } catch (failure) {
+      error = failure.toString();
+      if (startedOnServer) {
+        try { await _repository.stop(); }
+        catch (stopFailure) { error = '$error Could not confirm stop: $stopFailure'; }
+      }
+      status = const LiveLocationStatus(active: false);
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  void _startStream() {
+    if (_subscription != null) return;
+    final generation = _generation;
+    _subscription = _location.watchSharingPosition().listen((position) async {
+      if (_sending || !status.active || generation != _generation) return;
+      _sending = true;
+      try {
+        final updated = await _repository.update(position);
+        if (generation != _generation) return;
+        status = updated;
+        error = null;
+        _scheduleExpiry();
+        notifyListeners();
+      } catch (failure) {
+        if (generation != _generation) return;
+        error = failure.toString();
+        if (failure is ApiException &&
+            [401, 403, 404, 409].contains(failure.statusCode)) {
+          await clearLocal();
+          status = const LiveLocationStatus(active: false);
+        }
+        notifyListeners();
+      } finally {
+        _sending = false;
+      }
+    }, onError: (Object failure) async {
+      error = failure.toString();
+      await stop();
+    });
+  }
+
+  void _scheduleExpiry() {
+    _expiryTimer?.cancel();
+    final expiresAt = status.expiresAt;
+    if (expiresAt == null) return;
+    final remaining = expiresAt.difference(DateTime.now());
+    _expiryTimer = Timer(remaining.isNegative ? Duration.zero : remaining, () {
+      unawaited(stop());
+    });
+  }
+
+  Future<void> stop() async {
+    await clearLocal();
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(_intentKey);
+    try {
+      await _repository.stop();
+      status = const LiveLocationStatus(active: false);
+      error = null;
+    } catch (failure) {
+      error = failure.toString();
+    }
+    notifyListeners();
+  }
+
+  Future<void> clearLocal() async {
+    _generation++;
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
+    final subscription = _subscription;
+    _subscription = null;
+    await subscription?.cancel();
+  }
+
+  Future<void> clearSession() async {
+    _userId = null;
+    await clearLocal();
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(_intentKey);
+    status = const LiveLocationStatus(active: false);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    final subscription = _subscription;
+    if (subscription != null) unawaited(subscription.cancel());
+    super.dispose();
+  }
+}

@@ -1,0 +1,28 @@
+using System.Reflection;
+using Microsoft.AspNetCore.Authorization;
+using SOS.API.Controllers;
+
+namespace SOS.Tests.Controllers;
+
+[TestClass]
+public sealed class MapControllerAuthorizationTests
+{
+    [TestMethod]
+    [DataRow(nameof(MapController.GetManagedCheckpoints))]
+    [DataRow(nameof(MapController.CreateManagedCheckpoint))]
+    [DataRow(nameof(MapController.UpdateCheckpoint))]
+    [DataRow(nameof(MapController.DeleteCheckpoint))]
+    public void CheckpointManagementEndpoints_AllowMapModeratorAndAdministrator(
+        string methodName)
+    {
+        var method = typeof(MapController).GetMethod(methodName)
+            ?? throw new InvalidOperationException($"Method {methodName} was not found.");
+        var authorize = method.GetCustomAttribute<AuthorizeAttribute>();
+
+        Assert.IsNotNull(authorize);
+        CollectionAssert.AreEquivalent(
+            new[] { "MapModerator", "Administrator" },
+            authorize.Roles?.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                ?? Array.Empty<string>());
+    }
+}

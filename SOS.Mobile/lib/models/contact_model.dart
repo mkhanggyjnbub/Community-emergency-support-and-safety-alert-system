@@ -5,6 +5,7 @@ class ContactModel {
     this.phoneNumber,
     this.email,
     required this.notifyOnSos,
+    this.shareLocation = false,
     this.smsEnabled = false,
     this.callEnabled = false,
     required this.priorityOrder,
@@ -16,6 +17,7 @@ class ContactModel {
   final String? phoneNumber;
   final String? email;
   final bool notifyOnSos;
+  final bool shareLocation;
   final bool smsEnabled;
   final bool callEnabled;
   final int priorityOrder;
@@ -27,6 +29,7 @@ class ContactModel {
     phoneNumber: json['phoneNumber'] as String?,
     email: json['email'] as String?,
     notifyOnSos: json['notifyOnSos'] as bool,
+    shareLocation: json['shareLocation'] as bool? ?? false,
     smsEnabled: json['smsEnabled'] as bool? ?? false,
     callEnabled: json['callEnabled'] as bool? ?? false,
     priorityOrder: json['priorityOrder'] as int,
@@ -43,6 +46,7 @@ class ContactModel {
     phoneNumber: phoneNumber,
     email: email,
     notifyOnSos: notifyOnSos,
+    shareLocation: shareLocation,
     smsEnabled: smsEnabled ?? this.smsEnabled,
     callEnabled: callEnabled ?? this.callEnabled,
     priorityOrder: priorityOrder ?? this.priorityOrder,

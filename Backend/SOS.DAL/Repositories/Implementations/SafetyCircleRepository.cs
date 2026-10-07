@@ -109,15 +109,10 @@ public sealed class SafetyCircleRepository : GenericRepository<SafetyCircleMembe
                 cancellationToken);
     }
 
-    public Task<SafetyCircle?> GetCircleByConnectionCodeAsync(
-        string connectionCode,
-        CancellationToken cancellationToken = default)
-    {
-        return DbContext.SafetyCircles
-            .AsNoTracking()
-            .Include(circle => circle.OwnerUser)
-            .FirstOrDefaultAsync(circle => circle.OwnerUser.ConnectionCode == connectionCode, cancellationToken);
-    }
+    public Task<AppUser?> GetActiveUserByConnectionCodeAsync(
+        string connectionCode, CancellationToken cancellationToken = default) =>
+        DbContext.AppUsers.AsNoTracking().FirstOrDefaultAsync(user =>
+            user.ConnectionCode == connectionCode && user.Status == "active", cancellationToken);
 
     public Task<SafetyCircleMember?> GetMemberByCircleAndUserAsync(
         Guid circleId,
@@ -128,6 +123,17 @@ public sealed class SafetyCircleRepository : GenericRepository<SafetyCircleMembe
             member.CircleId == circleId && member.MemberUserId == memberUserId,
             cancellationToken);
     }
+
+    public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
+        Guid circleId, CancellationToken cancellationToken = default)
+    {
+        return DbContext.SafetyCircles.AsNoTracking().AsSplitQuery()
+            .Include(circle => circle.OwnerUser)
+            .Include(circle => circle.SafetyCircleMembers.Where(member => member.Status == "accepted"))
+                .ThenInclude(member => member.MemberUser)
+            .FirstOrDefaultAsync(circle => circle.CircleId == circleId, cancellationToken);
+    }
+
 
     public async Task<ISafetyCircleJoinTransaction?> BeginJoinRequestAsync(
         Guid circleId,

@@ -8,6 +8,7 @@ import '../../../models/evidence_model.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/evidence_provider.dart';
 import '../../../providers/session_provider.dart';
+import '../../components/notification_bell.dart';
 import 'evidence_detail_screen.dart';
 import 'evidence_form_screen.dart';
 import 'evidence_theme.dart';
@@ -119,6 +120,7 @@ class _EvidenceManagementScreenState extends State<EvidenceManagementScreen> {
             appBar: AppBar(
               title: const Text('Evidence Management'),
               actions: [
+                const NotificationBell(),
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
                   child: IconButton.filled(

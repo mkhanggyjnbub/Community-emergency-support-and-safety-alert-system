@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../../providers/sos_provider.dart';
 import '../../components/main_bottom_navigation.dart';
 import 'sos_shortcut_management_screen.dart';
+import '../../components/notification_bell.dart';
 
 class SosScreen extends StatefulWidget {
   const SosScreen({super.key, this.showBackButton = true});
@@ -222,6 +223,7 @@ class _Header extends StatelessWidget {
                 icon: const Icon(Icons.arrow_back_ios_new_rounded),
               ),
             ),
+          const Positioned(right: 8, child: NotificationBell()),
           const Column(
             mainAxisSize: MainAxisSize.min,
             children: [

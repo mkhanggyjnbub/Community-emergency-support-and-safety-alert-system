@@ -45,7 +45,7 @@ public sealed class ProfileService : IProfileService
         throw new ArgumentException("Unsupported login type.");
     }
 
-    public async Task<ProfileResponse> UpdateProfileAsync(Guid userId, string loginType, string? fullName, string? phoneNumber, Stream? avatarStream, string? avatarFileName, long avatarSizeBytes, CancellationToken cancellationToken = default)
+    public async Task<ProfileResponse> UpdateProfileAsync(Guid userId, string loginType, string? fullName, string? phoneNumber, string? gender, DateOnly? dateOfBirth, string? address, Stream? avatarStream, string? avatarFileName, long avatarSizeBytes, CancellationToken cancellationToken = default)
     {
         string? newAvatarUrl = null;
         if (avatarStream != null && !string.IsNullOrWhiteSpace(avatarFileName))
@@ -64,6 +64,9 @@ public sealed class ProfileService : IProfileService
 
             if (!string.IsNullOrWhiteSpace(fullName)) user.FullName = fullName;
             if (phoneNumber != null) user.PhoneNumber = phoneNumber;
+            if (gender != null) user.Gender = gender;
+            if (dateOfBirth != null) user.DateOfBirth = dateOfBirth;
+            if (address != null) user.Address = address;
             if (newAvatarUrl != null) user.AvatarUrl = newAvatarUrl;
 
             _userRepository.Update(user);

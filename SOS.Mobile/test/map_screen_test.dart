@@ -1,6 +1,7 @@
 import 'package:community_emergency_sos/data/repositories/map_repository.dart';
 import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
 import 'package:community_emergency_sos/models/app_failure.dart';
+import 'package:community_emergency_sos/models/checkpoint_model.dart';
 import 'package:community_emergency_sos/models/location_model.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
@@ -78,6 +79,13 @@ class _FailingMapRepository implements MapRepository {
 
   @override
   Future<List<LocationSuggestion>> searchPlaces(String query) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<CheckpointModel>> getCheckpoints() async => const [];
+
+  @override
+  Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input) =>
       throw UnimplementedError();
 }
 

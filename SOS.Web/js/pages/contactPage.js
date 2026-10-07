@@ -39,6 +39,9 @@ export function mountContactPage(root) {
       const phone = document.createElement("p");
       phone.textContent = contact.phoneNumber || "Chưa có số điện thoại";
       card.append(name, phone);
+      const settings = document.createElement("p");
+      settings.textContent = `SOS: ${contact.notifyOnSos ? "on" : "off"} · Location: ${contact.shareLocation ? "on" : "off"}`;
+      card.append(settings);
       if (contact.email) {
         const email = document.createElement("p");
         email.textContent = contact.email;

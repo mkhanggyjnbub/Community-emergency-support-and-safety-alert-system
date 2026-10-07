@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import '../../models/app_failure.dart';
+import '../../models/checkpoint_model.dart';
 import '../../models/location_model.dart';
 import '../remote/api_client.dart';
 import '../remote/map_api.dart';
@@ -12,6 +13,10 @@ abstract interface class MapRepository {
   Future<List<LocationSuggestion>> searchPlaces(String query);
 
   Future<LocationDetail> getPlaceDetail(String refId);
+
+  Future<List<CheckpointModel>> getCheckpoints();
+
+  Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input);
 }
 
 class RemoteMapRepository implements MapRepository {
@@ -29,6 +34,14 @@ class RemoteMapRepository implements MapRepository {
   @override
   Future<LocationDetail> getPlaceDetail(String refId) =>
       _guard(() => _api.getPlaceDetail(refId));
+
+  @override
+  Future<List<CheckpointModel>> getCheckpoints() =>
+      _guard(_api.getCheckpoints);
+
+  @override
+  Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input) =>
+      _guard(() => _api.createCheckpoint(input));
 
   Future<T> _guard<T>(Future<T> Function() request) async {
     try {
@@ -66,6 +79,8 @@ class RemoteMapRepository implements MapRepository {
     return switch (statusCode) {
       400 => FailureKind.validation,
       401 => FailureKind.unauthorized,
+      403 => FailureKind.unauthorized,
+      409 => FailureKind.conflict,
       404 => FailureKind.notFound,
       >= 500 => FailureKind.server,
       _ => FailureKind.network,
@@ -76,6 +91,8 @@ class RemoteMapRepository implements MapRepository {
     return switch (statusCode) {
       400 => 'The location request is not valid.',
       401 => 'Please sign in again to use location search.',
+      403 => 'You do not have permission to perform this action.',
+      409 => 'This checkpoint request has already been used.',
       404 => 'This location is no longer available.',
       503 => 'Location providers are temporarily unavailable.',
       >= 500 => 'The map service is temporarily unavailable.',

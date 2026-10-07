@@ -5,8 +5,8 @@ namespace SOS.BLL.Validators;
 
 internal static partial class ContactSettingValidator
 {
-    [GeneratedRegex("^\\+[1-9][0-9]{7,14}$")]
-    private static partial Regex E164();
+    [GeneratedRegex("^0(?:3[2-9]|5[25689]|7[06789]|8[1-9]|9[0-9])[0-9]{7}$")]
+    private static partial Regex VietnameseMobile();
 
     public static IReadOnlyList<ContactSettingItem> Validate(SaveContactSettingsRequest request)
     {
@@ -37,8 +37,8 @@ internal static partial class ContactSettingValidator
                 throw new ArgumentException("SMS and call recipients need a phone number.");
             if (phone is not null && !phones.Add(phone))
                 throw new ArgumentException("Duplicate phone number.");
-            if (item.CallEnabled ? item.PriorityOrder < 1 : item.PriorityOrder != 0)
-                throw new ArgumentException("Invalid call priority.");
+            if (item.PriorityOrder < 1)
+                throw new ArgumentException("Invalid contact priority.");
             result.Add(new ContactSettingItem
             {
                 ContactId = item.ContactId,
@@ -46,26 +46,30 @@ internal static partial class ContactSettingValidator
                 PhoneNumber = phone,
                 SmsEnabled = item.SmsEnabled,
                 CallEnabled = item.CallEnabled,
+                ShareLocation = item.ShareLocation,
                 PriorityOrder = item.PriorityOrder
             });
         }
-
         var priorities = result.Where(item => item.CallEnabled)
             .Select(item => item.PriorityOrder).Order().ToArray();
         if (!priorities.SequenceEqual(Enumerable.Range(1, priorities.Length)))
-            throw new ArgumentException("Call priorities must be consecutive and unique.");
+            throw new ArgumentException("Contact priorities must be consecutive and unique.");
         return result;
+    }
+
+    public static string? ToLocalPhone(string? value)
+    {
+        if (value is null || !value.StartsWith("+84", StringComparison.Ordinal)) return value;
+        var local = "0" + value[3..];
+        return VietnameseMobile().IsMatch(local) ? local : value;
     }
 
     private static string? NormalizePhone(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
-        var compact = Regex.Replace(value.Trim(), "[\\s().-]", "");
-        if (compact.StartsWith("00", StringComparison.Ordinal)) compact = "+" + compact[2..];
-        else if (Regex.IsMatch(compact, "^0[35789][0-9]{8}$")) compact = "+84" + compact[1..];
-        else if (Regex.IsMatch(compact, "^84[35789][0-9]{8}$")) compact = "+" + compact;
-        if (compact.Length > 20 || !E164().IsMatch(compact))
-            throw new ArgumentException("Phone number must be E.164 (or a Vietnamese mobile number).");
-        return compact;
+        var phone = value.Trim();
+        if (!VietnameseMobile().IsMatch(phone))
+            throw new ArgumentException("Phone number must be a 10-digit Vietnamese mobile number.");
+        return phone;
     }
 }

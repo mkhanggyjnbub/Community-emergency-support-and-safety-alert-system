@@ -12,7 +12,6 @@ using SOS.DAL.ExternalServices.Mapbox;
 using SOS.DAL.ExternalServices.Nominatim;
 using SOS.DAL.ExternalServices.Options;
 using SOS.DAL.ExternalServices.Places;
-using SOS.DAL.ExternalServices.QrCode;
 using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Implementations;
 using SOS.DAL.Repositories.Interfaces;
@@ -43,7 +42,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
         services.AddSingleton<IAccessTokenProvider, JwtAccessTokenProvider>();
-        services.AddSingleton<IQrCodeGenerator, QrCodeSvgGenerator>();
         services
             .AddOptions<MapboxOptions>()
             .Bind(configuration.GetSection(MapboxOptions.SectionName));
@@ -134,6 +132,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();
+        services.AddScoped<ICheckpointRepository, CheckpointRepository>();
         services.AddScoped<IDatabaseHealthRepository, DatabaseHealthRepository>();
         services.AddScoped<IStaffRepository, StaffRepository>();
         services.AddScoped<IAuthTokenRepository, AuthTokenRepository>();

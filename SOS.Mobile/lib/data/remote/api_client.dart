@@ -28,6 +28,12 @@ class ApiClient {
     Map<String, String>? headers,
   }) => _send('PUT', path, body: body, headers: headers);
 
+  Future<Object?> patch(
+    String path, {
+    Object? body,
+    Map<String, String>? headers,
+  }) => _send('PATCH', path, body: body, headers: headers);
+
   Future<Object?> delete(String path, {Map<String, String>? headers}) =>
       _send('DELETE', path, headers: headers);
 
@@ -55,6 +61,7 @@ class ApiClient {
     String path, {
     required String filePath,
     required Map<String, String> fields,
+    Map<String, String>? headers,
     String fileField = 'file',
   }) async {
     final request = http.MultipartRequest(
@@ -65,8 +72,38 @@ class ApiClient {
     if (token != null && token.isNotEmpty) {
       request.headers['Authorization'] = 'Bearer $token';
     }
+    if (headers != null) request.headers.addAll(headers);
     request.fields.addAll(fields);
     request.files.add(await http.MultipartFile.fromPath(fileField, filePath));
+
+    final response = await _client.send(request).timeout(ApiConfig.timeout);
+    final content = await response.stream.bytesToString().timeout(
+      ApiConfig.timeout,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, content);
+    }
+    return content.isEmpty ? null : jsonDecode(content);
+  }
+
+  Future<Object?> putMultipart(
+    String path, {
+    required Map<String, String> fields,
+    String? filePath,
+    String fileField = 'avatar',
+  }) async {
+    final request = http.MultipartRequest(
+      'PUT',
+      Uri.parse('${ApiConfig.baseUrl}$path'),
+    )..headers['Accept'] = 'application/json';
+    final token = await accessTokenProvider?.call();
+    if (token != null && token.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $token';
+    }
+    request.fields.addAll(fields);
+    if (filePath != null && filePath.isNotEmpty) {
+      request.files.add(await http.MultipartFile.fromPath(fileField, filePath));
+    }
 
     final response = await _client.send(request).timeout(ApiConfig.timeout);
     final content = await response.stream.bytesToString().timeout(

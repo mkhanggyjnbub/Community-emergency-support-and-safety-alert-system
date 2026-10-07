@@ -5,7 +5,7 @@ namespace SOS.BLL.Mappings;
 
 internal static class ProfileMappings
 {
-    public static ProfileResponse ToProfileResponse(this AppUser user) => new()
+    public static ProfileResponse ToProfileResponse(this AppUser user) => new UserProfileResponse
     {
         Id = user.AppUserId,
         FullName = user.FullName,
@@ -13,11 +13,17 @@ internal static class ProfileMappings
         PhoneNumber = user.PhoneNumber,
         AvatarUrl = user.AvatarUrl,
         CreatedAt = user.CreatedAt,
+        Status = user.Status,
+        EmailVerifiedAt = user.EmailVerifiedAt,
         ConnectionCode = user.ConnectionCode,
-        CredibilityScore = user.CredibilityScore
+        CredibilityScore = user.CredibilityScore,
+        DateOfBirth = user.DateOfBirth,
+        Gender = user.Gender,
+        Address = user.Address,
+        SupporterStatus = user.SupporterStatus
     };
 
-    public static ProfileResponse ToProfileResponse(this Staff staff) => new()
+    public static ProfileResponse ToProfileResponse(this Staff staff) => new StaffProfileResponse
     {
         Id = staff.StaffId,
         FullName = staff.FullName,
@@ -25,6 +31,8 @@ internal static class ProfileMappings
         PhoneNumber = staff.PhoneNumber,
         AvatarUrl = staff.AvatarUrl,
         CreatedAt = staff.CreatedAt,
+        Status = staff.Status,
+        EmailVerifiedAt = staff.EmailVerifiedAt,
         Position = staff.Position,
         StaffCode = staff.StaffCode,
         AssignedArea = staff.AssignedArea

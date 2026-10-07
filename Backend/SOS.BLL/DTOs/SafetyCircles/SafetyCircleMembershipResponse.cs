@@ -14,6 +14,8 @@ public sealed class SafetyCircleMembershipResponse
 
     public DateTime? JoinedAt { get; init; }
 
+    public bool LocationSharingConsent { get; init; }
+
     public required IReadOnlyList<SafetyCircleParticipantResponse> Members { get; init; }
 }
 
