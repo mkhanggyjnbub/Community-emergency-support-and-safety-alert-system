@@ -277,6 +277,9 @@ CREATE TABLE checkpoint (
     location geometry(Point, 4326) NOT NULL,
     risk_level varchar(30) NOT NULL CHECK (risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'archived')),
+    client_request_id uuid,
+    image_file_name varchar(255),
+    image_owner_id uuid,
     created_by_app_user_id uuid,
     created_by_staff_id uuid,
     reviewed_by_staff_id uuid,
@@ -643,6 +646,8 @@ CREATE INDEX ix_evidence_attachment_evidence ON evidence_attachment (evidence_id
 CREATE UNIQUE INDEX uq_evidence_attachment_one_audio ON evidence_attachment (evidence_id) WHERE media_type = 'audio';
 CREATE INDEX ix_checkpoint_location ON checkpoint USING gist (location);
 CREATE INDEX ix_checkpoint_status_risk ON checkpoint (status, risk_level);
+CREATE UNIQUE INDEX ux_checkpoint_client_request_id ON checkpoint (client_request_id)
+    WHERE client_request_id IS NOT NULL;
 CREATE INDEX ix_route_geometry ON dangerous_route USING gist (path_geometry);
 CREATE INDEX ix_route_status_risk ON dangerous_route (status, risk_level);
 CREATE INDEX ix_zone_geometry ON danger_zone USING gist (boundary_geometry);

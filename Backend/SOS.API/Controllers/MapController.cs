@@ -13,6 +13,7 @@ namespace SOS.API.Controllers;
 [Route("api/[controller]")]
 public sealed class MapController : ControllerBase
 {
+    private const string CheckpointManagerRoles = "MapModerator,Administrator";
     private readonly IMapService _mapService;
 
     public MapController(IMapService mapService)
@@ -100,7 +101,7 @@ public sealed class MapController : ControllerBase
     {
         var image = await _mapService.GetCheckpointImageAsync(
             checkpointId,
-            User.IsInRole("MapModerator"),
+            CanManageCheckpoints(),
             cancellationToken);
         return image is null ? NotFound() : File(image.Bytes, image.ContentType);
     }
@@ -155,13 +156,13 @@ public sealed class MapController : ControllerBase
         }
     }
 
-    [Authorize(Roles = "MapModerator")]
+    [Authorize(Roles = CheckpointManagerRoles)]
     [HttpGet("checkpoints/moderation")]
     public async Task<ActionResult<IReadOnlyList<CheckpointResponse>>> GetManagedCheckpoints(
         CancellationToken cancellationToken) =>
         Ok(await _mapService.GetCheckpointsAsync(true, cancellationToken));
 
-    [Authorize(Roles = "MapModerator")]
+    [Authorize(Roles = CheckpointManagerRoles)]
     [HttpPost("checkpoints/moderation")]
     public async Task<ActionResult<CheckpointResponse>> CreateManagedCheckpoint(
         [FromBody] CreateManagedCheckpointRequest request,
@@ -183,7 +184,7 @@ public sealed class MapController : ControllerBase
         }
     }
 
-    [Authorize(Roles = "MapModerator")]
+    [Authorize(Roles = CheckpointManagerRoles)]
     [HttpPut("checkpoints/{checkpointId:guid}")]
     public async Task<ActionResult<CheckpointResponse>> UpdateCheckpoint(
         Guid checkpointId,
@@ -210,7 +211,7 @@ public sealed class MapController : ControllerBase
         }
     }
 
-    [Authorize(Roles = "MapModerator")]
+    [Authorize(Roles = CheckpointManagerRoles)]
     [HttpDelete("checkpoints/{checkpointId:guid}")]
     public async Task<IActionResult> DeleteCheckpoint(
         Guid checkpointId,
@@ -228,6 +229,9 @@ public sealed class MapController : ControllerBase
             ? id
             : null;
     }
+
+    private bool CanManageCheckpoints() =>
+        User.IsInRole("MapModerator") || User.IsInRole("Administrator");
 }
 
 public sealed class CreateCheckpointForm

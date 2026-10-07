@@ -5,6 +5,7 @@ const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
 const LOCATION_ZOOM = 16;
 const DEFAULT_SDK_VERSION = "3.30.0";
+const CHECKPOINT_MANAGER_ROLES = new Set(["MapModerator", "Administrator"]);
 const MAP_LANGUAGE = "vi";
 const MAP_WORLDVIEW = "VN";
 const VIETNAM_MARITIME_LABELS_SOURCE = "vietnam-maritime-labels";
@@ -115,8 +116,10 @@ export async function mountMap(root, session) {
       selectedRefId: null,
       checkpointMarkers: [],
       checkpoints: [],
-      canManageCheckpoints: false,
+      canManageCheckpoints: CHECKPOINT_MANAGER_ROLES.has(session?.role),
       activeCheckpointElement: null,
+      draftCheckpointMarker: null,
+      isPickingCheckpointLocation: false,
     };
     bindDetailPanel(elements, state);
     bindSearch(elements, state);
@@ -151,6 +154,15 @@ function getElements(root) {
     checkpointForm: root.querySelector("[data-checkpoint-form]"),
     newCheckpointButton: root.querySelector("[data-checkpoint-new]"),
     cancelCheckpointButton: root.querySelector("[data-checkpoint-cancel]"),
+    checkpointTools: root.querySelector("[data-checkpoint-tools]"),
+    pickCheckpointButton: root.querySelector("[data-checkpoint-pick]"),
+    pickCheckpointHint: root.querySelector("[data-checkpoint-pick-hint]"),
+    cancelPickCheckpointButton: root.querySelector("[data-checkpoint-pick-cancel]"),
+    checkpointDialog: root.querySelector("[data-checkpoint-dialog]"),
+    checkpointDialogTitle: root.querySelector("[data-checkpoint-dialog-title]"),
+    checkpointDialogLocation: root.querySelector("[data-checkpoint-dialog-location]"),
+    checkpointDialogCloseButton: root.querySelector("[data-checkpoint-dialog-close]"),
+    checkpointFormStatus: root.querySelector("[data-checkpoint-form-status]"),
     detailPanel: root.querySelector("[data-map-detail-panel]"),
     detailContent: root.querySelector("[data-map-detail-content]"),
     detailCloseButton: root.querySelector("[data-map-detail-close]"),
@@ -176,14 +188,23 @@ async function initializeCheckpoints(elements, state) {
   state.checkpoints = publicCheckpoints;
   renderCheckpointMarkers(elements, state, publicCheckpoints);
 
+  if (!state.canManageCheckpoints) return;
+
+  elements.checkpointManagement.hidden = false;
+  elements.newCheckpointButton.disabled = true;
+  elements.checkpointStatus.textContent = "Loading checkpoint management data...";
   try {
     state.checkpoints = await mapService.loadManagedCheckpoints();
     state.canManageCheckpoints = true;
-    elements.checkpointManagement.hidden = false;
+    elements.checkpointTools.hidden = false;
+    elements.newCheckpointButton.disabled = false;
+    elements.checkpointStatus.textContent = "";
     bindCheckpointManagement(elements, state);
     renderCheckpointManagement(elements, state);
     renderCheckpointMarkers(elements, state, state.checkpoints);
   } catch (error) {
+    elements.checkpointStatus.textContent =
+      `Unable to load checkpoint management data (HTTP ${error.status || "error"}).`;
     if (error.status !== 401 && error.status !== 403) {
       console.warn("Checkpoint moderation data could not be loaded.", error);
     }
@@ -220,17 +241,19 @@ function createCheckpointMarkerElement(checkpoint) {
   const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   icon.setAttribute("viewBox", "0 0 24 24");
   icon.setAttribute("aria-hidden", "true");
-  const shield = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  shield.setAttribute("d", "M12 2 20 6v6c0 5-3.4 8.7-8 10-4.6-1.3-8-5-8-10V6l8-4Z");
-  shield.setAttribute("fill", "currentColor");
-  const check = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  check.setAttribute("d", "m8.4 12.1 2.2 2.2 4.9-5");
-  check.setAttribute("fill", "none");
-  check.setAttribute("stroke", "white");
-  check.setAttribute("stroke-width", "2.2");
-  check.setAttribute("stroke-linecap", "round");
-  check.setAttribute("stroke-linejoin", "round");
-  icon.append(shield, check);
+  const pin = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  pin.setAttribute(
+    "d",
+    "M12 2.25a7 7 0 0 0-7 7c0 5.25 5.54 10.83 6.37 11.63a.9.9 0 0 0 1.26 0C13.46 20.08 19 14.5 19 9.25a7 7 0 0 0-7-7Z",
+  );
+  pin.setAttribute("fill", "currentColor");
+  const center = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  center.setAttribute("cx", "12");
+  center.setAttribute("cy", "9.25");
+  center.setAttribute("r", "2.15");
+  center.setAttribute("fill", "white");
+  center.setAttribute("stroke", "none");
+  icon.append(pin, center);
   marker.append(icon);
   return marker;
 }
@@ -254,9 +277,10 @@ function showCheckpointDetails(elements, state, checkpoint) {
   );
   article.append(badges);
 
+  const media = document.createElement("div");
+  media.className = "map-detail-card__media";
   if (checkpoint.imageUrl) {
-    const media = document.createElement("div");
-    media.className = "map-detail-card__media is-loading";
+    media.classList.add("is-loading");
     media.textContent = "Loading checkpoint photo…";
     mapService
       .loadCheckpointImage(checkpoint.checkpointId)
@@ -273,25 +297,59 @@ function showCheckpointDetails(elements, state, checkpoint) {
         media.classList.remove("is-loading");
         media.textContent = "No checkpoint photo is available.";
       });
-    article.append(media);
+  } else {
+    media.classList.add("is-empty");
+    media.textContent = "No checkpoint photo is available.";
   }
-  if (checkpoint.description) {
-    const description = document.createElement("p");
-    description.className = "map-detail-card__description";
-    description.textContent = checkpoint.description;
-    article.append(description);
-  }
+  article.append(media);
+
+  const description = document.createElement("p");
+  description.className = "map-detail-card__description";
+  description.textContent = checkpoint.description || "No description was provided.";
+  article.append(description);
   const details = document.createElement("dl");
   details.className = "map-detail-card__details";
   [
     ["Created by", checkpoint.createdBy],
     ["Coordinates", `${Number(checkpoint.latitude).toFixed(6)}, ${Number(checkpoint.longitude).toFixed(6)}`],
+    ["Created", formatDetailDate(checkpoint.createdAt)],
     ["Last updated", formatDetailDate(checkpoint.updatedAt || checkpoint.createdAt)],
   ].forEach(([labelText, valueText]) => {
     if (!valueText) return;
     appendDetailRow(details, labelText, valueText);
   });
   article.append(details);
+
+  if (state.canManageCheckpoints) {
+    const actions = document.createElement("div");
+    actions.className = "map-detail-card__actions";
+
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "map-button map-button--secondary";
+    edit.textContent = "Edit checkpoint";
+    edit.addEventListener("click", () => {
+      openCheckpointForm(elements, state, checkpoint);
+      closeDetailPanel(elements, state);
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "map-button map-button--danger";
+    remove.textContent = "Delete checkpoint";
+    remove.addEventListener("click", async () => {
+      edit.disabled = true;
+      remove.disabled = true;
+      await deleteCheckpoint(elements, state, checkpoint);
+      if (state.checkpoints.some((item) => item.checkpointId === checkpoint.checkpointId)) {
+        edit.disabled = false;
+        remove.disabled = false;
+      }
+    });
+
+    actions.append(edit, remove);
+    article.append(actions);
+  }
   openDetailPanel(elements, article);
   state.map.flyTo({
     center: [Number(checkpoint.longitude), Number(checkpoint.latitude)],
@@ -326,10 +384,31 @@ function formatDetailDate(value) {
 }
 
 function bindCheckpointManagement(elements, state) {
-  elements.newCheckpointButton.addEventListener("click", () => openCheckpointForm(elements));
+  const startPicking = () => beginCheckpointPicking(elements, state);
+  elements.newCheckpointButton.addEventListener("click", startPicking);
+  elements.pickCheckpointButton.addEventListener("click", startPicking);
+  elements.cancelPickCheckpointButton.addEventListener("click", () => {
+    cancelCheckpointPicking(elements, state);
+  });
   elements.cancelCheckpointButton.addEventListener("click", () => {
-    elements.checkpointForm.reset();
-    elements.checkpointForm.hidden = true;
+    closeCheckpointForm(elements, state);
+  });
+  elements.checkpointDialogCloseButton.addEventListener("click", () => {
+    closeCheckpointForm(elements, state);
+  });
+  state.map.on("click", (event) => {
+    if (!state.isPickingCheckpointLocation) return;
+    const latitude = Number(event.lngLat.lat.toFixed(6));
+    const longitude = Number(event.lngLat.lng.toFixed(6));
+    finishCheckpointPicking(elements, state, latitude, longitude);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!elements.checkpointDialog.hidden) {
+      closeCheckpointForm(elements, state);
+    } else if (state.isPickingCheckpointLocation) {
+      cancelCheckpointPicking(elements, state);
+    }
   });
   elements.checkpointForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -343,18 +422,19 @@ function bindCheckpointManagement(elements, state) {
       riskLevel: form.get("riskLevel"),
       status: form.get("status"),
     };
+    elements.checkpointFormStatus.textContent = "";
     setCheckpointFormDisabled(elements, true);
     try {
       await mapService.saveCheckpoint(checkpointId, request);
-      elements.checkpointForm.reset();
-      elements.checkpointForm.hidden = true;
+      closeCheckpointForm(elements, state);
       elements.checkpointStatus.textContent = "Checkpoint saved.";
       state.checkpoints = await mapService.loadManagedCheckpoints();
       renderCheckpointManagement(elements, state);
       closeDetailPanel(elements, state);
       renderCheckpointMarkers(elements, state, state.checkpoints);
     } catch (error) {
-      elements.checkpointStatus.textContent = `Unable to save checkpoint (HTTP ${error.status || "error"}).`;
+      elements.checkpointFormStatus.textContent =
+        `Unable to save checkpoint (HTTP ${error.status || "error"}).`;
     } finally {
       setCheckpointFormDisabled(elements, false);
     }
@@ -382,7 +462,7 @@ function renderCheckpointManagement(elements, state) {
     edit.type = "button";
     edit.className = "map-button map-button--secondary";
     edit.textContent = "Edit";
-    edit.addEventListener("click", () => openCheckpointForm(elements, checkpoint));
+    edit.addEventListener("click", () => openCheckpointForm(elements, state, checkpoint));
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "map-button map-button--danger";
@@ -395,18 +475,74 @@ function renderCheckpointManagement(elements, state) {
   elements.checkpointList.replaceChildren(fragment);
 }
 
-function openCheckpointForm(elements, checkpoint = null) {
+function beginCheckpointPicking(elements, state) {
+  closeCheckpointForm(elements, state);
+  closeDetailPanel(elements, state);
+  state.isPickingCheckpointLocation = true;
+  elements.pickCheckpointHint.hidden = false;
+  elements.pickCheckpointButton.classList.add("is-active");
+  elements.pickCheckpointButton.setAttribute("aria-pressed", "true");
+  state.map.getCanvas().classList.add("is-picking-checkpoint");
+  elements.canvas.focus({ preventScroll: true });
+}
+
+function cancelCheckpointPicking(elements, state) {
+  state.isPickingCheckpointLocation = false;
+  elements.pickCheckpointHint.hidden = true;
+  elements.pickCheckpointButton.classList.remove("is-active");
+  elements.pickCheckpointButton.setAttribute("aria-pressed", "false");
+  state.map.getCanvas().classList.remove("is-picking-checkpoint");
+  state.draftCheckpointMarker?.remove();
+  state.draftCheckpointMarker = null;
+}
+
+function finishCheckpointPicking(elements, state, latitude, longitude) {
+  state.isPickingCheckpointLocation = false;
+  elements.pickCheckpointHint.hidden = true;
+  elements.pickCheckpointButton.classList.remove("is-active");
+  elements.pickCheckpointButton.setAttribute("aria-pressed", "false");
+  state.map.getCanvas().classList.remove("is-picking-checkpoint");
+
+  state.draftCheckpointMarker?.remove();
+  const markerElement = document.createElement("div");
+  markerElement.className = "checkpoint-draft-marker";
+  markerElement.setAttribute("aria-hidden", "true");
+  state.draftCheckpointMarker = new window.mapboxgl.Marker({
+    element: markerElement,
+    anchor: "bottom",
+  })
+    .setLngLat([longitude, latitude])
+    .addTo(state.map);
+
+  openCheckpointForm(elements, state, null, { latitude, longitude });
+}
+
+function openCheckpointForm(elements, state, checkpoint = null, coordinates = null) {
   const form = elements.checkpointForm;
   form.reset();
+  elements.checkpointFormStatus.textContent = "";
   form.elements.checkpointId.value = checkpoint?.checkpointId || "";
   form.elements.checkpointName.value = checkpoint?.checkpointName || "";
   form.elements.description.value = checkpoint?.description || "";
-  form.elements.latitude.value = checkpoint?.latitude ?? "";
-  form.elements.longitude.value = checkpoint?.longitude ?? "";
+  form.elements.latitude.value = checkpoint?.latitude ?? coordinates?.latitude ?? "";
+  form.elements.longitude.value = checkpoint?.longitude ?? coordinates?.longitude ?? "";
   form.elements.riskLevel.value = checkpoint?.riskLevel || "unknown";
   form.elements.status.value = checkpoint?.status || "pending";
-  form.hidden = false;
-  form.elements.checkpointName.focus();
+  elements.checkpointDialogTitle.textContent = checkpoint ? "Edit checkpoint" : "New checkpoint";
+  const latitude = Number(form.elements.latitude.value);
+  const longitude = Number(form.elements.longitude.value);
+  elements.checkpointDialogLocation.textContent = isCoordinate(latitude, longitude)
+    ? `Selected location: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
+    : "Enter the checkpoint coordinates.";
+  elements.checkpointDialog.hidden = false;
+  window.requestAnimationFrame(() => form.elements.checkpointName.focus());
+}
+
+function closeCheckpointForm(elements, state) {
+  elements.checkpointDialog.hidden = true;
+  elements.checkpointForm.reset();
+  elements.checkpointFormStatus.textContent = "";
+  cancelCheckpointPicking(elements, state);
 }
 
 async function deleteCheckpoint(elements, state, checkpoint) {
