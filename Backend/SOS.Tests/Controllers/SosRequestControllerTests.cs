@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.API.Controllers;
 using SOS.BLL.Services.Interfaces;
-using SOS.Shared.Contracts.SosRequests;
+using SOS.BLL.DTOs.SosRequests;
 
 namespace SOS.Tests.Controllers;
 

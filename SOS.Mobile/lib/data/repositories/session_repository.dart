@@ -12,6 +12,9 @@ abstract interface class SessionRepository {
   Future<UserModel?> updateSosSettings({
     required String message,
     required bool autoRecordEvidence,
+    required bool notifyContacts,
+    required bool useContactSettings,
+    required bool shareLiveLocation,
   });
 
   Future<void> clearSession();
@@ -69,10 +72,16 @@ class LocalSessionRepository
   Future<UserModel?> updateSosSettings({
     required String message,
     required bool autoRecordEvidence,
+    required bool notifyContacts,
+    required bool useContactSettings,
+    required bool shareLiveLocation,
   }) async {
     await _storageService.updateCurrentUserSosSettings(
       message: message,
       autoRecordEvidence: autoRecordEvidence,
+      notifyContacts: notifyContacts,
+      useContactSettings: useContactSettings,
+      shareLiveLocation: shareLiveLocation,
     );
     return _storageService.readCurrentUser();
   }

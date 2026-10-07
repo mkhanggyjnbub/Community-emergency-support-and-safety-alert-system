@@ -14,12 +14,12 @@ public class AccountDetailResponse
     public string Status { get; set; } = null!;
     public string? AvatarUrl { get; set; }
     public DateTime JoinedAt { get; set; }
-    
+
     // User specific fields
     public DateOnly? DateOfBirth { get; set; }
     public string? Gender { get; set; }
     public string? Address { get; set; }
-    
+
     // Staff specific fields
     public string? AssignedArea { get; set; }
 
@@ -28,7 +28,7 @@ public class AccountDetailResponse
     public string? EkycStatus { get; set; }
     public string? EkycDocumentReference { get; set; }
     public DateTime? EkycSubmittedAt { get; set; }
-    
+
     // Performance Info (User/Supporter)
     public int? CredibilityScore { get; set; }
     public int? TasksDone { get; set; }

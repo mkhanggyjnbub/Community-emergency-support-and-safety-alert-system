@@ -1,4 +1,4 @@
-using SOS.Shared.Contracts.SosRequests;
+using SOS.BLL.DTOs.SosRequests;
 
 namespace SOS.BLL.Services.Interfaces;
 

@@ -1,4 +1,4 @@
-using SOS.Shared.Contracts.SafetyCircles;
+using SOS.BLL.DTOs.SafetyCircles;
 
 namespace SOS.BLL.Services.Interfaces;
 

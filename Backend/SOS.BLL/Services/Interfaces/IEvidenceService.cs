@@ -1,4 +1,4 @@
-using SOS.Shared.Contracts.Evidence;
+using SOS.BLL.DTOs.Evidence;
 
 namespace SOS.BLL.Services.Interfaces;
 
@@ -6,6 +6,7 @@ public interface IEvidenceService
 {
     Task<EvidenceAccessStatusResponse> GetAccessStatusAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<EvidenceAccessStatusResponse> SetPinAsync(SetEvidencePinRequest request, CancellationToken cancellationToken = default);
+    Task<EvidencePinVerificationResponse> ChangePinAsync(ChangeEvidencePinRequest request, CancellationToken cancellationToken = default);
     Task<EvidencePinVerificationResponse> SetAccessAsync(SetEvidenceAccessRequest request, CancellationToken cancellationToken = default);
     Task<EvidencePinVerificationResponse> VerifyPinAsync(VerifyEvidencePinRequest request, CancellationToken cancellationToken = default);
     Task<EvidenceFileUploadResult> UploadFileAsync(

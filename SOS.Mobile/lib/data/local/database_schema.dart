@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 11;
+  static const version = 12;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -60,7 +60,7 @@ abstract final class LocalDatabaseSchema {
       await database.execute(_createContactCacheStateTableStatement);
     }
     if (oldVersion < 10) await _migrateContactChannelsToVersion10(database);
-    if (oldVersion < 11) {
+    if (oldVersion < 11 && newVersion >= 11) {
       await database.execute(_createContactCacheStateTableStatement);
       for (final column in {
         'sms_content': 'TEXT CHECK(length(sms_content) <= 2000)',
@@ -79,6 +79,55 @@ abstract final class LocalDatabaseSchema {
         }
       }
       await _repairContactPriorities(database);
+      await _migrateContactSettingToggleToVersion11(database);
+    }
+    if (oldVersion < 12 && newVersion >= 12) {
+      await _disableSupporterNotificationsToVersion12(database);
+    }
+  }
+
+  static Future<void> _disableSupporterNotificationsToVersion12(
+    Database database,
+  ) async {
+    if (await _tableExists(database, AppUserCacheTable.name)) {
+      await database.update(AppUserCacheTable.name, {
+        AppUserCacheTable.notifyContacts: 0,
+      });
+    }
+    if (await _tableExists(database, SosShortcutCacheTable.name)) {
+      await database.update(SosShortcutCacheTable.name, {
+        SosShortcutCacheTable.notifyContacts: 0,
+      });
+    }
+  }
+
+  static Future<void> _migrateContactSettingToggleToVersion11(
+    Database database,
+  ) async {
+    if (await _tableExists(database, AppUserCacheTable.name) &&
+        !await _columnExists(
+          database,
+          AppUserCacheTable.name,
+          AppUserCacheTable.useContactSettings,
+        )) {
+      await database.execute(
+        'ALTER TABLE ${AppUserCacheTable.name} '
+        'ADD COLUMN ${AppUserCacheTable.useContactSettings} INTEGER NOT NULL '
+        'DEFAULT 1 CHECK(${AppUserCacheTable.useContactSettings} IN (0, 1))',
+      );
+    }
+    if (await _tableExists(database, SosShortcutCacheTable.name) &&
+        !await _columnExists(
+          database,
+          SosShortcutCacheTable.name,
+          SosShortcutCacheTable.useContactSettings,
+        )) {
+      await database.execute(
+        'ALTER TABLE ${SosShortcutCacheTable.name} '
+        'ADD COLUMN ${SosShortcutCacheTable.useContactSettings} INTEGER '
+        'CHECK(${SosShortcutCacheTable.useContactSettings} IS NULL OR '
+        '${SosShortcutCacheTable.useContactSettings} IN (0, 1))',
+      );
     }
   }
 
@@ -291,7 +340,7 @@ abstract final class LocalDatabaseSchema {
         'content_template': row['content_template'] ?? '',
         'countdown_seconds': row['countdown_seconds'] ?? 5,
         'auto_record_evidence': row['auto_record_evidence'] ?? 0,
-        'notify_contacts': row['notify_contacts'] ?? 1,
+        'notify_contacts': 0,
         'share_live_location': row['share_live_location'] ?? 1,
         'sos_settings_updated_at': _epoch(row['sos_settings_updated_at'], now),
         'updated_at': _epoch(
@@ -497,8 +546,10 @@ abstract final class LocalDatabaseSchema {
           CHECK(countdown_seconds >= 0),
         auto_record_evidence INTEGER NOT NULL DEFAULT 0
           CHECK(auto_record_evidence IN (0, 1)),
-        notify_contacts INTEGER NOT NULL DEFAULT 1
+        notify_contacts INTEGER NOT NULL DEFAULT 0
           CHECK(notify_contacts IN (0, 1)),
+        use_contact_settings INTEGER NOT NULL DEFAULT 1
+          CHECK(use_contact_settings IN (0, 1)),
         share_live_location INTEGER NOT NULL DEFAULT 1
           CHECK(share_live_location IN (0, 1)),
         sos_settings_updated_at INTEGER NOT NULL,
@@ -545,6 +596,8 @@ abstract final class LocalDatabaseSchema {
         countdown_seconds INTEGER CHECK(countdown_seconds IS NULL OR countdown_seconds >= 0),
         auto_record_evidence INTEGER NOT NULL CHECK(auto_record_evidence IN (0, 1)),
         notify_contacts INTEGER NOT NULL CHECK(notify_contacts IN (0, 1)),
+        use_contact_settings INTEGER
+          CHECK(use_contact_settings IS NULL OR use_contact_settings IN (0, 1)),
         share_live_location INTEGER NOT NULL CHECK(share_live_location IN (0, 1)),
         is_enabled INTEGER NOT NULL DEFAULT 1 CHECK(is_enabled IN (0, 1)),
         updated_at INTEGER NOT NULL,

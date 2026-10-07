@@ -1,4 +1,4 @@
-using SOS.Shared.Contracts.Contacts;
+using SOS.BLL.DTOs.Contacts;
 
 namespace SOS.BLL.Services.Interfaces;
 

@@ -21,6 +21,10 @@ export function roleDestination(session, baseUrl = webRoot) {
 }
 
 export const authService = {
+  register: (request) => authApi.register(request),
+  verifyEmail: (request) => authApi.verifyEmail(request),
+  verifyForgotPasswordOtp: (request) => authApi.verifyForgotPasswordOtp(request),
+  resetPassword: (request) => authApi.resetPassword(request),
   async login(credentials) {
     storage.remove("accessToken");
     const response = await authApi.login(credentials);

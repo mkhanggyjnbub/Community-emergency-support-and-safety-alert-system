@@ -1,4 +1,4 @@
-using SOS.Shared.Contracts.Auth;
+using SOS.BLL.DTOs.Auth;
 
 namespace SOS.BLL.Services.Interfaces;
 

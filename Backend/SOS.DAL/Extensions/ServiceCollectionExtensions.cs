@@ -10,6 +10,7 @@ using SOS.DAL.ExternalServices.Implementations;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Mapbox;
 using SOS.DAL.ExternalServices.Nominatim;
+using SOS.DAL.ExternalServices.Options;
 using SOS.DAL.ExternalServices.Places;
 using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Implementations;
@@ -117,7 +118,7 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<NominatimPlacesClient>());
         services.AddTransient<IMapPlacesClient, HybridMapPlacesClient>();
 
-        services.Configure<SOS.Shared.Options.SmtpOptions>(configuration.GetSection(SOS.Shared.Options.SmtpOptions.SectionName));
+        services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));

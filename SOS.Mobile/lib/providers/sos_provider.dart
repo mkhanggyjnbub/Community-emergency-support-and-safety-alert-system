@@ -54,7 +54,10 @@ class SosProvider extends ChangeNotifier {
   String? emergencyContactMessage;
   bool isSosActive = false;
   bool isRecordingEvidence = false;
+  bool isSharingLiveLocation = false;
   bool isStoppingSos = false;
+  double? activeLatitude;
+  double? activeLongitude;
   String? _activeOwnerUserId;
   int _attemptSerial = 0;
   bool _disposed = false;
@@ -62,6 +65,7 @@ class SosProvider extends ChangeNotifier {
   String? _initializedOwnerUserId;
   Timer? _retryTimer;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  StreamSubscription<Position>? _liveLocationSubscription;
 
   bool get canCancel => triggerState == SosTriggerState.countingDown;
 
@@ -85,6 +89,12 @@ class SosProvider extends ChangeNotifier {
         _activeOwnerUserId = latest.ownerUserId;
         isSosActive = true;
         triggerState = SosTriggerState.saved;
+        if (latest.settingsSnapshot['shareLiveLocation'] == true) {
+          _startLiveLocationSharing(
+            latitude: latest.latitude,
+            longitude: latest.longitude,
+          );
+        }
       }
       _notify();
       await synchronizePendingRequests();
@@ -117,8 +127,13 @@ class SosProvider extends ChangeNotifier {
     emergencyContactMessage = null;
     isSosActive = false;
     isRecordingEvidence = false;
+    isSharingLiveLocation = false;
     isStoppingSos = false;
+    activeLatitude = null;
+    activeLongitude = null;
     _activeOwnerUserId = null;
+    unawaited(_liveLocationSubscription?.cancel());
+    _liveLocationSubscription = null;
   }
 
   Future<bool> requestRecordingPermission() async {
@@ -126,7 +141,13 @@ class SosProvider extends ChangeNotifier {
     return recorder != null && await recorder.requestPermission();
   }
 
-  Future<void> startTrigger({String? shortcut}) async {
+  Future<void> startTrigger({
+    String? shortcut,
+    bool? notifyContacts,
+    bool? useContactSettings,
+    bool? autoRecordEvidence,
+    bool? shareLiveLocation,
+  }) async {
     if (triggerState == SosTriggerState.countingDown ||
         triggerState == SosTriggerState.saving ||
         isSosActive) {
@@ -157,6 +178,13 @@ class SosProvider extends ChangeNotifier {
       }
 
       final configuredCountdown = profile.countdownSeconds.clamp(0, 30);
+      final shouldRecordEvidence =
+          autoRecordEvidence ?? profile.autoRecordEvidence;
+      final shouldNotifyContacts = notifyContacts ?? profile.notifyContacts;
+      final shouldUseContactSettings =
+          useContactSettings ?? profile.useContactSettings;
+      final shouldShareLiveLocation =
+          shareLiveLocation ?? profile.shareLiveLocation;
       countdown = configuredCountdown;
       _notify();
       final freshLocationFuture = _locationService.getCurrentPositionOrNull(
@@ -178,7 +206,7 @@ class SosProvider extends ChangeNotifier {
       triggerState = SosTriggerState.saving;
       _notify();
 
-      if (profile.autoRecordEvidence && _evidenceRecorder != null) {
+      if (shouldRecordEvidence && _evidenceRecorder != null) {
         try {
           isRecordingEvidence = await _evidenceRecorder.start();
           if (!isRecordingEvidence) {
@@ -207,9 +235,10 @@ class SosProvider extends ChangeNotifier {
       final settingsSnapshot = <String, Object?>{
         'snapshotVersion': 1,
         'countdownSeconds': configuredCountdown,
-        'autoRecordEvidence': profile.autoRecordEvidence,
-        'notifyContacts': profile.notifyContacts,
-        'shareLiveLocation': profile.shareLiveLocation,
+        'autoRecordEvidence': shouldRecordEvidence,
+        'notifyContacts': shouldNotifyContacts,
+        'useContactSettings': shouldUseContactSettings,
+        'shareLiveLocation': shouldShareLiveLocation,
       };
       if (shortcut != null) {
         settingsSnapshot['shortcut'] = shortcut;
@@ -238,17 +267,25 @@ class SosProvider extends ChangeNotifier {
       isSosActive = true;
       triggerState = SosTriggerState.saved;
       syncState = SosSyncState.pending;
+      if (shouldShareLiveLocation) {
+        _startLiveLocationSharing(
+          latitude: position.latitude,
+          longitude: position.longitude,
+        );
+      }
       _notify();
       unawaited(_syncSavedRequest(sos.id));
-      unawaited(
-        _dispatchEmergencyContacts(
-          ownerUserId: profile.id,
-          message: sos.messageSnapshot,
-          latitude: sos.latitude,
-          longitude: sos.longitude,
-          sosId: sos.id,
-        ),
-      );
+      if (shouldUseContactSettings) {
+        unawaited(
+          _dispatchEmergencyContacts(
+            ownerUserId: profile.id,
+            message: sos.messageSnapshot,
+            latitude: sos.latitude,
+            longitude: sos.longitude,
+            sosId: sos.id,
+          ),
+        );
+      }
     } catch (error) {
       if (attempt != _attemptSerial || _disposed) return;
       if (isRecordingEvidence) {
@@ -291,6 +328,39 @@ class SosProvider extends ChangeNotifier {
     _notify();
   }
 
+  void _startLiveLocationSharing({
+    required double latitude,
+    required double longitude,
+  }) {
+    unawaited(_liveLocationSubscription?.cancel());
+    isSharingLiveLocation = true;
+    activeLatitude = latitude;
+    activeLongitude = longitude;
+    try {
+      _liveLocationSubscription = _locationService.watchPosition().listen(
+        (position) {
+          if (_disposed || !isSosActive || !isSharingLiveLocation) return;
+          activeLatitude = position.latitude;
+          activeLongitude = position.longitude;
+          _notify();
+        },
+        onError: (_) {
+          // Keep the last valid location visible when a live update fails.
+        },
+      );
+    } catch (_) {
+      _liveLocationSubscription = null;
+    }
+  }
+
+  void _stopLiveLocationSharing() {
+    unawaited(_liveLocationSubscription?.cancel());
+    _liveLocationSubscription = null;
+    isSharingLiveLocation = false;
+    activeLatitude = null;
+    activeLongitude = null;
+  }
+
   Future<void> stopActiveSos() async {
     if (!isSosActive || isStoppingSos) return;
     final sosId = lastSosId;
@@ -321,6 +391,7 @@ class SosProvider extends ChangeNotifier {
       }
       isRecordingEvidence = false;
       isSosActive = false;
+      _stopLiveLocationSharing();
       isStoppingSos = false;
       _activeOwnerUserId = null;
       _notify();
@@ -442,6 +513,7 @@ class SosProvider extends ChangeNotifier {
     _attemptSerial++;
     _retryTimer?.cancel();
     unawaited(_connectivitySubscription?.cancel());
+    unawaited(_liveLocationSubscription?.cancel());
     if (_evidenceRecorder != null) {
       unawaited(_evidenceRecorder.dispose());
     }

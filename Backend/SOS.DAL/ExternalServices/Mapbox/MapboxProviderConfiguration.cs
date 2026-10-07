@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Options;
 using SOS.DAL.ExternalServices.Interfaces;
-using SOS.Shared.Contracts.Map;
+using SOS.DAL.ExternalServices.Models;
 
 namespace SOS.DAL.ExternalServices.Mapbox;
 
@@ -13,7 +13,7 @@ public sealed class MapboxProviderConfiguration : IMapProviderConfiguration
         _options = options.Value;
     }
 
-    public MapProviderConfigurationResponse GetConfiguration()
+    public MapProviderConfigurationData GetConfiguration()
     {
         var token = _options.AccessToken.Trim();
 

@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using SOS.BLL.Services.Interfaces;
-using SOS.Shared.Contracts.SafetyCircles;
+using SOS.BLL.DTOs.SafetyCircles;
 
 namespace SOS.BLL.Services.Implementations;
 

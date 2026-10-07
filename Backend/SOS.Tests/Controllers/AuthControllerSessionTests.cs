@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.API.Controllers;
 using SOS.DAL.ExternalServices.Security;
-using SOS.Shared.Contracts.Auth;
+using SOS.BLL.DTOs.Auth;
 using SOS.Shared.Options;
 using SOS.Shared.Responses;
 

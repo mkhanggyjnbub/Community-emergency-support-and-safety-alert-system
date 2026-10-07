@@ -1,9 +1,10 @@
 using System.Text.RegularExpressions;
+using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.Evidence;
+using SOS.BLL.DTOs.Evidence;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -63,6 +64,37 @@ public sealed class EvidenceService : IEvidenceService
             await _repository.AddPasswordAsync(password, cancellationToken);
         await _repository.SaveChangesAsync(cancellationToken);
         return ToAccessStatus(password);
+    }
+
+    public async Task<EvidencePinVerificationResponse> ChangePinAsync(
+        ChangeEvidencePinRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateUserId(request.UserId);
+        ValidatePin(request.CurrentPin);
+        ValidatePin(request.NewPin);
+        if (!string.Equals(request.NewPin, request.ConfirmNewPin, StringComparison.Ordinal))
+            throw new ArgumentException("New PIN confirmation does not match.");
+
+        var password = await _repository.GetPasswordAsync(request.UserId, cancellationToken);
+        if (password is null || !IsBcryptHash(password.PasswordHash))
+            throw new InvalidOperationException("Create an evidence PIN first.");
+
+        var verification = await VerifyPasswordAsync(
+            password,
+            request.CurrentPin,
+            requireEnabled: false,
+            cancellationToken);
+        if (!verification.IsValid) return verification;
+        if (string.Equals(request.CurrentPin, request.NewPin, StringComparison.Ordinal))
+            throw new ArgumentException("New PIN must be different from current PIN.");
+
+        password.PasswordHash = _passwordHasher.Hash(request.NewPin);
+        password.FailedAttemptCount = 0;
+        password.LockedUntil = null;
+        password.UpdatedAt = DateTime.UtcNow;
+        await _repository.SaveChangesAsync(cancellationToken);
+        return new EvidencePinVerificationResponse(true, null);
     }
 
     public async Task<EvidencePinVerificationResponse> SetAccessAsync(SetEvidenceAccessRequest request, CancellationToken cancellationToken = default)
@@ -159,7 +191,7 @@ public sealed class EvidenceService : IEvidenceService
     {
         ValidateUserId(userId);
         return (await _repository.GetActiveAsync(userId, cancellationToken))
-            .Select(ToListResponse)
+            .Select(evidence => evidence.ToListResponse())
             .ToList();
     }
 
@@ -169,7 +201,9 @@ public sealed class EvidenceService : IEvidenceService
         var versions = await _repository.GetGroupAsync(userId, evidenceGroupId, cancellationToken);
         var active = versions.SingleOrDefault(version => version.VersionStatus == "ACTIVE")
             ?? throw new KeyNotFoundException();
-        return new EvidenceDetailResponse(ToResponse(active), versions.Select(ToResponse).ToList());
+        return new EvidenceDetailResponse(
+            active.ToResponse(),
+            versions.Select(evidence => evidence.ToResponse()).ToList());
     }
 
     public async Task<EvidenceResponse> CreateAsync(CreateEvidenceRequest request, CancellationToken cancellationToken = default)
@@ -181,7 +215,7 @@ public sealed class EvidenceService : IEvidenceService
             request.ClientRequestId,
             cancellationToken);
         if (existing is not null)
-            return ToResponse(existing);
+            return existing.ToResponse();
         await ValidateEvidenceAsync(request.UserId, request.SosRequestId, request.EvidenceTitle, request.Attachments, cancellationToken);
         var evidenceId = request.ClientRequestId;
         var entity = CreateEntity(
@@ -194,7 +228,7 @@ public sealed class EvidenceService : IEvidenceService
             request.Attachments);
         entity.VersionNumber = 1;
         await _repository.AddEvidenceAsync(entity, cancellationToken);
-        return ToResponse(entity);
+        return entity.ToResponse();
     }
 
     public async Task<EvidenceResponse> UpdateAsync(Guid evidenceGroupId, UpdateEvidenceRequest request, CancellationToken cancellationToken = default)
@@ -210,7 +244,7 @@ public sealed class EvidenceService : IEvidenceService
             if (existing.EvidenceGroupId != evidenceGroupId)
                 throw new InvalidOperationException(
                     "The client request ID belongs to another evidence group.");
-            return ToResponse(existing);
+            return existing.ToResponse();
         }
         await ValidateEvidenceAsync(request.UserId, request.SosRequestId, request.EvidenceTitle, request.Attachments, cancellationToken);
         var entity = CreateEntity(
@@ -221,7 +255,8 @@ public sealed class EvidenceService : IEvidenceService
             request.EvidenceTitle,
             request.Description,
             request.Attachments);
-        return ToResponse(await _repository.CreateVersionAsync(request.UserId, evidenceGroupId, entity, cancellationToken));
+        return (await _repository.CreateVersionAsync(
+            request.UserId, evidenceGroupId, entity, cancellationToken)).ToResponse();
     }
 
     public async Task<bool> DeleteAsync(Guid userId, Guid evidenceGroupId, string pin, CancellationToken cancellationToken = default)
@@ -362,40 +397,6 @@ public sealed class EvidenceService : IEvidenceService
     private static EvidenceAccessStatusResponse ToAccessStatus(EvidencePassword? password)
     {
         var hasPin = password is not null && IsBcryptHash(password.PasswordHash);
-        return new(password?.IsEnabled == true && hasPin, hasPin, password?.LockedUntil);
-    }
-
-    private static EvidenceResponse ToResponse(Evidence evidence) =>
-        new(
-            evidence.EvidenceId,
-            evidence.EvidenceGroupId,
-            evidence.VersionNumber,
-            evidence.VersionStatus,
-            evidence.SosRequestId,
-            evidence.SosRequestId is null ? "MANUAL" : "SOS",
-            evidence.EvidenceTitle,
-            evidence.Description,
-            evidence.Attachments
-                .OrderBy(attachment => attachment.SortOrder)
-                .Select(attachment => new EvidenceAttachmentResponse(
-                    attachment.EvidenceAttachmentId,
-                    attachment.MediaType,
-                    attachment.FileUrl,
-                    attachment.FileSizeBytes,
-                    attachment.CapturedAt,
-                    attachment.SortOrder,
-                    attachment.CreatedAt))
-                .ToList(),
-            evidence.CreatedAt);
-
-    private static EvidenceResponse ToListResponse(Evidence evidence)
-    {
-        var response = ToResponse(evidence);
-        return response with
-        {
-            Attachments = response.Attachments
-                .Select(attachment => attachment with { FileUrl = string.Empty })
-                .ToList()
-        };
+        return password.ToAccessStatusResponse(hasPin);
     }
 }

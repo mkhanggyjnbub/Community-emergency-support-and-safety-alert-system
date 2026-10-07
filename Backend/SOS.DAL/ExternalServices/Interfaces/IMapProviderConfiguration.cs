@@ -1,8 +1,8 @@
-using SOS.Shared.Contracts.Map;
+using SOS.DAL.ExternalServices.Models;
 
 namespace SOS.DAL.ExternalServices.Interfaces;
 
 public interface IMapProviderConfiguration
 {
-    MapProviderConfigurationResponse GetConfiguration();
+    MapProviderConfigurationData GetConfiguration();
 }

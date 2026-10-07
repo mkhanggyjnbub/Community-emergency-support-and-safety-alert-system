@@ -31,7 +31,7 @@ public sealed class AccountService : IAccountService
         if (accountType.Equals("user", StringComparison.OrdinalIgnoreCase))
         {
             var users = await _userRepository.GetUsersAsync(role, status, search, ekyc, cancellationToken);
-            
+
             result.AddRange(users.Select(u => new AccountResponse
             {
                 Id = u.AppUserId,
@@ -47,7 +47,7 @@ public sealed class AccountService : IAccountService
         else if (accountType.Equals("staff", StringComparison.OrdinalIgnoreCase))
         {
             var staffs = await _staffRepository.GetStaffsAsync(role, status, search, cancellationToken);
-            
+
             result.AddRange(staffs.Select(s => new AccountResponse
             {
                 Id = s.StaffId,
@@ -256,8 +256,8 @@ public sealed class AccountService : IAccountService
                 PhoneNumber = request.PhoneNumber,
                 FullName = request.FullName,
                 PasswordHash = hashedPassword,
-                UserType = request.Role, 
-                Status = "active", 
+                UserType = request.Role,
+                Status = "active",
                 ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
                 CreatedAt = now,
                 UpdatedAt = now,
@@ -295,8 +295,8 @@ public sealed class AccountService : IAccountService
                 PhoneNumber = request.PhoneNumber,
                 FullName = request.FullName,
                 PasswordHash = hashedPassword,
-                Position = request.Role, 
-                Status = "active", 
+                Position = request.Role,
+                Status = "active",
                 StaffCode = "STF-" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(),
                 CreatedAt = now,
                 UpdatedAt = now,

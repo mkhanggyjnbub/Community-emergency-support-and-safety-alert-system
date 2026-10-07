@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using SOS.DAL.ExternalServices.Interfaces;
-using SOS.Shared.Contracts.Map;
+using SOS.DAL.ExternalServices.Models;
 using SOS.Shared.Exceptions;
 
 namespace SOS.DAL.ExternalServices.Places;
@@ -20,7 +20,7 @@ public sealed class HybridMapPlacesClient : IMapPlacesClient
         _logger = logger;
     }
 
-    public async Task<IReadOnlyList<MapPlaceSuggestionResponse>> SearchAsync(
+    public async Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(
         string query,
         CancellationToken cancellationToken = default)
     {
@@ -40,7 +40,7 @@ public sealed class HybridMapPlacesClient : IMapPlacesClient
             .ToArray();
     }
 
-    public async Task<MapPlaceDetailResponse?> GetDetailAsync(
+    public async Task<MapPlaceDetailData?> GetDetailAsync(
         string placeId,
         CancellationToken cancellationToken = default)
     {
@@ -100,5 +100,5 @@ public sealed class HybridMapPlacesClient : IMapPlacesClient
 
     private sealed record SearchAttempt(
         bool Succeeded,
-        IReadOnlyList<MapPlaceSuggestionResponse> Results);
+        IReadOnlyList<MapPlaceSuggestionData> Results);
 }
