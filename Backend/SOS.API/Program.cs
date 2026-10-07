@@ -70,7 +70,13 @@ if (app.Environment.IsDevelopment())
         });
         app.UseStaticFiles(new StaticFileOptions
         {
-            FileProvider = webClientFiles
+            FileProvider = webClientFiles,
+            OnPrepareResponse = context =>
+            {
+                context.Context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+                context.Context.Response.Headers.Pragma = "no-cache";
+                context.Context.Response.Headers.Expires = "0";
+            }
         });
     }
 }
