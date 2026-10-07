@@ -225,7 +225,8 @@ public sealed class AuthServiceTests
     private sealed class UserRepositoryStub(AppUser? entity)
         : GenericRepositoryStub<AppUser>(entity), IUserRepository
     {
-        public Task<IReadOnlyList<AppUser>> GetUsersAsync(string? role, string? status, string? search, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AppUser>>([]);
+        public Task<IReadOnlyList<AppUser>> GetUsersAsync(string? role, string? status, string? search, bool? ekyc, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AppUser>>([]);
+        public IQueryable<AppUser> GetUsersQuery() => Array.Empty<AppUser>().AsQueryable();
         public Task<AppUser?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default) => Task.FromResult<AppUser?>(null);
     }
 
@@ -233,6 +234,7 @@ public sealed class AuthServiceTests
         : GenericRepositoryStub<Staff>(entity), IStaffRepository
     {
         public Task<IReadOnlyList<Staff>> GetStaffsAsync(string? role, string? status, string? search, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Staff>>([]);
+        public IQueryable<Staff> GetStaffsQuery() => Array.Empty<Staff>().AsQueryable();
         public Task<Staff?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default) => Task.FromResult<Staff?>(null);
     }
 

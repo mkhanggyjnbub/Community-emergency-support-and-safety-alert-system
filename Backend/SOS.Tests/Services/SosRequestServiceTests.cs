@@ -96,7 +96,8 @@ public sealed class SosRequestServiceTests
     private sealed class UserRepositoryStub
         : GenericRepositoryStub<AppUser>, IUserRepository
     {
-        public Task<IReadOnlyList<AppUser>> GetUsersAsync(string? role, string? status, string? search, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AppUser>>([]);
+        public Task<IReadOnlyList<AppUser>> GetUsersAsync(string? role, string? status, string? search, bool? ekyc, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AppUser>>([]);
+        public IQueryable<AppUser> GetUsersQuery() => Array.Empty<AppUser>().AsQueryable();
         public Task<AppUser?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default) => Task.FromResult<AppUser?>(null);
     }
 

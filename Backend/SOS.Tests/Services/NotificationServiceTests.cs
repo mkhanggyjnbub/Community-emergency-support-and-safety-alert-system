@@ -326,8 +326,6 @@ public sealed class NotificationServiceTests
         }
 
         public Task<SafetyCircle?> GetOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
-        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(Guid circleId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<SafetyCircle?>(null);
         public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default)
         {
             LastOverviewOwnerId = ownerUserId;
