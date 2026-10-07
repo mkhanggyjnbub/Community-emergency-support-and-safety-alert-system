@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -62,23 +63,62 @@ class RemoteAuthRepository implements AuthRepository {
     String email,
     String password,
   ) async {
-    _ensureSuccess(
-      await _api.register({
-        'fullName': fullName,
-        'phone': phone,
-        'email': email,
-        'password': password,
-      }),
-      'Registration failed',
+    await _guardApi(
+      () async => _ensureSuccess(
+        await _api.register({
+          'fullName': fullName.trim(),
+          'phone': phone.trim(),
+          'email': email.trim(),
+          'password': password,
+        }),
+        'Registration failed',
+      ),
     );
   }
 
   @override
   Future<void> verifyOtp(String email, String otp) async {
-    _ensureSuccess(
-      await _api.verifyOtp({'email': email, 'otp': otp}),
-      'OTP verification failed',
+    await _guardApi(
+      () async => _ensureSuccess(
+        await _api.verifyOtp({'email': email.trim(), 'otp': otp}),
+        'OTP verification failed',
+      ),
     );
+  }
+
+  /// Converts backend error envelopes (`message` / `errors`) into [AppFailure]
+  /// so the UI shows the server's reason, not the raw transport text.
+  Future<void> _guardApi(Future<void> Function() request) async {
+    try {
+      await request();
+    } on ApiException catch (error) {
+      throw AppFailure(
+        switch (error.statusCode) {
+          400 => FailureKind.validation,
+          409 => FailureKind.conflict,
+          _ => FailureKind.server,
+        },
+        _errorMessage(error.message),
+        statusCode: error.statusCode,
+      );
+    }
+  }
+
+  static String _errorMessage(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map) {
+        final errors = decoded['errors'];
+        if (errors is List && errors.isNotEmpty && errors.first is String) {
+          return errors.first as String;
+        }
+        final message = decoded['message'];
+        if (message is String && message.isNotEmpty) return message;
+      }
+    } on FormatException {
+      // Non-JSON error body; fall through to the generic message.
+    }
+    return 'Request failed. Please try again.';
   }
 
   @override

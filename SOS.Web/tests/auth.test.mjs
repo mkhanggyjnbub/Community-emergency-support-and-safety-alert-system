@@ -125,3 +125,40 @@ test("revoked session clears local token and logout clears it after server failu
   await assert.rejects(authService.logout());
   assert.equal(values.has("accessToken"), false);
 });
+
+test("register validates locally and posts camelCase payload through apiClient", async () => {
+  values.clear();
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return json({ success: true, message: "OTP sent successfully." });
+  };
+
+  const message = await authService.register({
+    fullName: " An ", phone: "091 876 5432", email: " an@example.test ",
+    password: "Str0ng!Pass", confirmPassword: "Str0ng!Pass",
+  });
+
+  assert.equal(message, "OTP sent successfully.");
+  assert.equal(calls[0].url, "http://localhost:5080/api/auth/register");
+  assert.deepEqual(JSON.parse(calls[0].options.body), {
+    fullName: "An", phone: "091 876 5432", email: "an@example.test", password: "Str0ng!Pass",
+  });
+});
+
+test("register rejects weak password and mismatch without calling the API", async () => {
+  let called = false;
+  globalThis.fetch = async () => { called = true; return json({}); };
+  const base = { fullName: "An", phone: "0918765432", email: "an@example.test" };
+
+  await assert.rejects(authService.register({ ...base, password: "weak", confirmPassword: "weak" }));
+  await assert.rejects(authService.register({ ...base, password: "Str0ng!Pass", confirmPassword: "Other!Pass1" }),
+    /do not match/);
+  assert.equal(called, false);
+});
+
+test("verifyEmail surfaces the backend error message on conflict", async () => {
+  globalThis.fetch = async () => json({ success: false, message: "Email is already registered." }, 409);
+  await assert.rejects(authService.verifyEmail({ email: "an@example.test", otp: "123456" }),
+    (error) => error.status === 409 && error.message === "Email is already registered.");
+});

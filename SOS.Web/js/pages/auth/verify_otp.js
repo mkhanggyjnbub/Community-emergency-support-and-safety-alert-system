@@ -1,118 +1,85 @@
-import { API_URL } from '../../../config/apiConfig.js';
+import { authService } from "../../services/authService.js";
 
-// Load email from session storage
-const email = sessionStorage.getItem('temp_register_email');
-if (email) {
-    const displayEmail = document.getElementById('displayEmail');
-    if (displayEmail) displayEmail.innerText = email;
-}
+const email = sessionStorage.getItem("temp_register_email");
+const displayEmail = document.getElementById("displayEmail");
+if (email && displayEmail) displayEmail.textContent = email;
 
-const inputs = document.querySelectorAll('.otp-box');
+const inputs = document.querySelectorAll(".otp-box");
 
-// Logic for jumping to next input
 inputs.forEach((input, index) => {
-    input.addEventListener('input', (e) => {
-    if (e.target.value.length === 1 && index < inputs.length - 1) {
-        inputs[index + 1].focus();
-    }
+  input.addEventListener("input", (event) => {
+    if (event.target.value.length === 1 && index < inputs.length - 1) inputs[index + 1].focus();
+  });
+
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Backspace" && event.target.value === "" && index > 0) inputs[index - 1].focus();
+  });
+
+  input.addEventListener("paste", (event) => {
+    event.preventDefault();
+    const pastedData = event.clipboardData.getData("text").slice(0, 6);
+    if (!/^\d+$/.test(pastedData)) return;
+    pastedData.split("").forEach((char, i) => {
+      if (!inputs[i]) return;
+      inputs[i].value = char;
+      if (i < inputs.length - 1) inputs[i + 1].focus();
     });
-    
-    input.addEventListener('keydown', (e) => {
-    if (e.key === 'Backspace' && e.target.value === '' && index > 0) {
-        inputs[index - 1].focus();
-    }
-    });
-    
-    input.addEventListener('paste', (e) => {
-    e.preventDefault();
-    const pastedData = e.clipboardData.getData('text').slice(0, 6);
-    if (/^\d+$/.test(pastedData)) {
-        pastedData.split('').forEach((char, i) => {
-        if (inputs[i]) {
-            inputs[i].value = char;
-            if (i < inputs.length - 1) inputs[i + 1].focus();
-        }
-        });
-    }
-    });
+  });
 });
 
-const otpForm = document.getElementById('otpForm');
-if (otpForm) {
-    otpForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    let otp = '';
-    inputs.forEach(input => {
-        otp += input.value;
-    });
-    
-    if (otp.length !== 6) {
-        alert("Please enter exactly 6 digits.");
-        return;
-    }
+const forgotPasswordFlows = Object.freeze({
+  forgot_password_user: { loginType: "USER", next: "./user_reset_password.html" },
+  forgot_password_staff: { loginType: "STAFF", next: "./staff_reset_password.html" },
+});
 
+export function mountVerifyOtp(form) {
+  const button = form.querySelector('button[type="submit"]');
+  const feedback = form.querySelector("[data-form-error]");
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (button.disabled) return;
+    feedback.hidden = true;
+    button.disabled = true;
     try {
-        const otpFlow = sessionStorage.getItem('otp_flow') || 'register';
-        let endpoint = `${API_URL}/auth/verify-email`;
-        let payload = { Email: email, Otp: otp };
+      const otp = Array.from(inputs, (input) => input.value).join("");
+      const flow = forgotPasswordFlows[sessionStorage.getItem("otp_flow")];
 
-        if (otpFlow === 'forgot_password_user') {
-            endpoint = `${API_URL}/auth/verify-forgot-password-otp`;
-            payload.LoginType = 'User';
-        } else if (otpFlow === 'forgot_password_staff') {
-            endpoint = `${API_URL}/auth/verify-forgot-password-otp`;
-            payload.LoginType = 'Staff';
-        }
+      if (flow) {
+        const resetToken = await authService.verifyForgotPasswordOtp({ email, otp, loginType: flow.loginType });
+        sessionStorage.setItem("reset_token", resetToken);
+        window.location.assign(flow.next);
+        return;
+      }
 
-        const response = await fetch(endpoint, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(payload)
-        });
-
-        let data;
-        const contentType = response.headers.get("content-type");
-        if (contentType && contentType.indexOf("application/json") !== -1) {
-            data = await response.json();
-        } else {
-            data = { message: "Server returned a non-JSON response (possibly a 500 error)." };
-        }
-
-        if (response.ok) {
-            if (otpFlow === 'register') {
-                alert("Registration Successful!");
-                sessionStorage.removeItem('temp_register_email');
-                window.location.href = './user_login.html';
-            } else {
-                alert("OTP Verified! Please enter your new password.");
-                sessionStorage.setItem('reset_token', data.data.resetToken);
-                window.location.href = otpFlow === 'forgot_password_staff' 
-                    ? './staff_reset_password.html' 
-                    : './user_reset_password.html';
-            }
-        } else {
-            alert(data.message || "Invalid OTP or OTP expired.");
-        }
+      await authService.verifyEmail({ email, otp });
+      sessionStorage.removeItem("temp_register_email");
+      sessionStorage.removeItem("otp_flow");
+      window.location.assign("./user_login.html");
     } catch (error) {
-        console.error('Error:', error);
-        alert("An error occurred connecting to the server. Check console for details.");
+      feedback.textContent = error.message || "Invalid OTP or OTP expired.";
+      feedback.hidden = false;
+      feedback.focus();
+    } finally {
+      button.disabled = false;
     }
-    });
+  });
 }
+
+const otpForm = document.getElementById("otpForm");
+if (otpForm) mountVerifyOtp(otpForm);
 
 // Simulate countdown
 let timeLeft = 48;
-const timerElem = document.getElementById('resendTimer');
+const timerElem = document.getElementById("resendTimer");
 if (timerElem) {
-    const timerId = setInterval(() => {
-    if(timeLeft <= 0) {
-        clearInterval(timerId);
-        timerElem.innerHTML = '<a href="#" style="color:#2563eb;text-decoration:none;">Resend OTP Now</a>';
+  const timerId = setInterval(() => {
+    if (timeLeft <= 0) {
+      clearInterval(timerId);
+      timerElem.innerHTML = '<a href="#" style="color:#2563eb;text-decoration:none;">Resend OTP Now</a>';
     } else {
-        timerElem.innerText = `Resend OTP in 00:${timeLeft < 10 ? '0'+timeLeft : timeLeft}`;
+      timerElem.innerText = `Resend OTP in 00:${timeLeft < 10 ? "0" + timeLeft : timeLeft}`;
     }
     timeLeft--;
-    }, 1000);
+  }, 1000);
 }

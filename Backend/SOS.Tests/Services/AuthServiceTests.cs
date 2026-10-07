@@ -3,13 +3,14 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.BLL.Services.Implementations;
+using SOS.BLL.Validators;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Auth;
-using SOS.Shared.Exceptions;
+using SOS.BLL.DTOs.Auth;
+using SOS.BLL.Exceptions;
 
 namespace SOS.Tests.Services;
 
@@ -199,6 +200,143 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    public async Task LoginAsync_WithSuspendedAccount_ThrowsAccountDisabled()
+    {
+        var user = new AppUser
+        {
+            AppUserId = Guid.NewGuid(),
+            Email = "user@example.com",
+            FullName = "Test User",
+            UserType = "Customer",
+            Status = "suspended",
+            PasswordHash = "stored-hash"
+        };
+        var service = CreateService(
+            new UserRepositoryStub(user),
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(verifyResult: true),
+            new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
+
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() =>
+            service.LoginAsync(new LoginRequest
+            {
+                Username = user.Email,
+                Password = "correct-password",
+                LoginType = AuthConstants.UserLoginType
+            }));
+    }
+
+    [TestMethod]
+    public async Task LoginAsync_WithMissingPassword_ThrowsValidationBeforeLookup()
+    {
+        var service = CreateService(
+            new UserRepositoryStub(null),
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(verifyResult: true),
+            new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            service.LoginAsync(new LoginRequest
+            {
+                Username = "user@example.com",
+                Password = "",
+                LoginType = "user"
+            }));
+
+        CollectionAssert.Contains(exception.Errors.ToArray(), "Password is required.");
+    }
+
+    [TestMethod]
+    public async Task Registration_WithValidOtp_CreatesCustomerWithHashedPassword()
+    {
+        var userRepository = new UserRepositoryStub(null);
+        var emailSender = new EmailSenderStub();
+        var service = CreateService(
+            userRepository,
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(verifyResult: true),
+            new AccessTokenProviderStub("unused", Now.AddDays(7)),
+            emailSender);
+
+        await service.InitiateRegistrationAsync(ValidRegisterRequest("New.User@Example.com "));
+        await service.VerifyRegistrationOtpAsync(new VerifyOtpRequest
+        {
+            Email = "new.user@example.com",
+            Otp = emailSender.LastOtp
+        });
+
+        var created = userRepository.Added;
+        Assert.IsNotNull(created);
+        Assert.AreEqual("new.user@example.com", created.Email);
+        Assert.AreEqual("0918765432", created.PhoneNumber);
+        Assert.AreEqual("hashed:Str0ng!Pass", created.PasswordHash);
+        Assert.AreEqual(AuthConstants.CustomerUserType, created.UserType);
+        Assert.AreEqual(AuthConstants.ActiveStatus, created.Status);
+        Assert.AreEqual(1, userRepository.SaveChangesCallCount);
+    }
+
+    [TestMethod]
+    public async Task Registration_WithExistingEmail_ThrowsConflict()
+    {
+        var existing = new AppUser
+        {
+            AppUserId = Guid.NewGuid(),
+            Email = "new.user@example.com",
+            FullName = "Existing",
+            UserType = "Customer",
+            Status = "active"
+        };
+        var emailSender = new EmailSenderStub();
+        var service = CreateService(
+            new UserRepositoryStub(existing),
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(verifyResult: true),
+            new AccessTokenProviderStub("unused", Now.AddDays(7)),
+            emailSender);
+
+        await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.InitiateRegistrationAsync(ValidRegisterRequest("new.user@example.com")));
+
+        Assert.IsNull(emailSender.LastBody);
+    }
+
+    [TestMethod]
+    public async Task Registration_WithWrongOtp_InvalidatesAfterTooManyAttempts()
+    {
+        var userRepository = new UserRepositoryStub(null);
+        var emailSender = new EmailSenderStub();
+        var service = CreateService(
+            userRepository,
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(verifyResult: true),
+            new AccessTokenProviderStub("unused", Now.AddDays(7)),
+            emailSender);
+        await service.InitiateRegistrationAsync(ValidRegisterRequest("new.user@example.com"));
+        var wrongOtp = emailSender.LastOtp == "000000" ? "111111" : "000000";
+        var attempt = new VerifyOtpRequest { Email = "new.user@example.com", Otp = wrongOtp };
+
+        for (var i = 0; i < 5; i++)
+            await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+                service.VerifyRegistrationOtpAsync(attempt));
+
+        // Even the correct OTP no longer works once the attempt limit is exhausted.
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            service.VerifyRegistrationOtpAsync(new VerifyOtpRequest
+            {
+                Email = "new.user@example.com",
+                Otp = emailSender.LastOtp
+            }));
+
+        Assert.AreEqual("OTP expired or invalid email.", exception.Message);
+        Assert.IsNull(userRepository.Added);
+    }
+
+    [TestMethod]
     public void BcryptPasswordHasher_WithMalformedHash_ReturnsFalse()
     {
         var passwordHasher = new BcryptPasswordHasher();
@@ -206,12 +344,22 @@ public sealed class AuthServiceTests
         Assert.IsFalse(passwordHasher.Verify("password", "plain-text-password"));
     }
 
+    private static RegisterRequest ValidRegisterRequest(string email) =>
+        new()
+        {
+            FullName = "New User",
+            Phone = "091 876 5432",
+            Email = email,
+            Password = "Str0ng!Pass"
+        };
+
     private static AuthService CreateService(
         IUserRepository userRepository,
         IStaffRepository staffRepository,
         IAuthTokenRepository tokenRepository,
         IPasswordHasher passwordHasher,
-        IAccessTokenProvider tokenProvider) =>
+        IAccessTokenProvider tokenProvider,
+        EmailSenderStub? emailSender = null) =>
         new(
             userRepository,
             staffRepository,
@@ -220,12 +368,26 @@ public sealed class AuthServiceTests
             tokenProvider,
             new TestTimeProvider(Now),
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
-            new EmailSenderStub());
+            emailSender ?? new EmailSenderStub(),
+            new LoginRequestValidator(),
+            new RegisterRequestValidator(),
+            new VerifyOtpRequestValidator());
 
     private sealed class UserRepositoryStub(AppUser? entity)
         : GenericRepositoryStub<AppUser>(entity), IUserRepository
     {
-        public Task<IReadOnlyList<AppUser>> GetUsersAsync(string? role, string? status, string? search, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AppUser>>([]);
+        public AppUser? Added { get; private set; }
+
+        public override Task AddAsync(
+            AppUser entityToAdd,
+            CancellationToken cancellationToken = default)
+        {
+            Added = entityToAdd;
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<AppUser>> GetUsersAsync(string? role, string? status, string? search, bool? ekyc, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AppUser>>([]);
+        public IQueryable<AppUser> GetUsersQuery() => Array.Empty<AppUser>().AsQueryable();
         public Task<AppUser?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default) => Task.FromResult<AppUser?>(null);
     }
 
@@ -233,6 +395,7 @@ public sealed class AuthServiceTests
         : GenericRepositoryStub<Staff>(entity), IStaffRepository
     {
         public Task<IReadOnlyList<Staff>> GetStaffsAsync(string? role, string? status, string? search, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Staff>>([]);
+        public IQueryable<Staff> GetStaffsQuery() => Array.Empty<Staff>().AsQueryable();
         public Task<Staff?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default) => Task.FromResult<Staff?>(null);
     }
 
@@ -341,6 +504,14 @@ public sealed class AuthServiceTests
 
     private sealed class EmailSenderStub : IEmailSender
     {
-        public Task SendEmailAsync(string to, string subject, string body, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public string? LastBody { get; private set; }
+
+        public string LastOtp => System.Text.RegularExpressions.Regex.Match(LastBody ?? string.Empty, @"\d{6}").Value;
+
+        public Task SendEmailAsync(string to, string subject, string body, CancellationToken cancellationToken = default)
+        {
+            LastBody = body;
+            return Task.CompletedTask;
+        }
     }
 }

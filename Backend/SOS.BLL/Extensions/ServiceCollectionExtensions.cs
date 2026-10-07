@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using SOS.BLL.DTOs.Auth;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Validators;
 using SOS.DAL.Extensions;
 
 namespace SOS.BLL.Extensions;
@@ -13,6 +15,9 @@ public static class ServiceCollectionExtensions
         IConfiguration configuration)
     {
         services.AddDataAccess(configuration);
+        services.AddSingleton<IRequestValidator<LoginRequest>, LoginRequestValidator>();
+        services.AddSingleton<IRequestValidator<RegisterRequest>, RegisterRequestValidator>();
+        services.AddSingleton<IRequestValidator<VerifyOtpRequest>, VerifyOtpRequestValidator>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IAccountService, AccountService>();

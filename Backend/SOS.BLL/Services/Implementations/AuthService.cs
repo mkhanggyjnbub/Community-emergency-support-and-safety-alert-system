@@ -5,14 +5,19 @@ using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Auth;
-using SOS.Shared.Exceptions;
+using SOS.BLL.DTOs.Auth;
+using SOS.BLL.Exceptions;
+using SOS.BLL.Mappings;
+using SOS.BLL.Validators;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class AuthService : IAuthService
 {
+    private const int RegistrationOtpMaxAttempts = 5;
+    private static readonly TimeSpan RegistrationOtpLifetime = TimeSpan.FromMinutes(5);
+
     private readonly IUserRepository _userRepository;
     private readonly IStaffRepository _staffRepository;
     private readonly IAuthTokenRepository _authTokenRepository;
@@ -21,6 +26,9 @@ public sealed class AuthService : IAuthService
     private readonly TimeProvider _timeProvider;
     private readonly IMemoryCache _memoryCache;
     private readonly IEmailSender _emailSender;
+    private readonly IRequestValidator<LoginRequest> _loginValidator;
+    private readonly IRequestValidator<RegisterRequest> _registerValidator;
+    private readonly IRequestValidator<VerifyOtpRequest> _verifyOtpValidator;
 
     public AuthService(
         IUserRepository userRepository,
@@ -30,7 +38,10 @@ public sealed class AuthService : IAuthService
         IAccessTokenProvider accessTokenProvider,
         TimeProvider timeProvider,
         IMemoryCache memoryCache,
-        IEmailSender emailSender)
+        IEmailSender emailSender,
+        IRequestValidator<LoginRequest> loginValidator,
+        IRequestValidator<RegisterRequest> registerValidator,
+        IRequestValidator<VerifyOtpRequest> verifyOtpValidator)
     {
         _userRepository = userRepository;
         _staffRepository = staffRepository;
@@ -40,18 +51,23 @@ public sealed class AuthService : IAuthService
         _timeProvider = timeProvider;
         _memoryCache = memoryCache;
         _emailSender = emailSender;
+        _loginValidator = loginValidator;
+        _registerValidator = registerValidator;
+        _verifyOtpValidator = verifyOtpValidator;
     }
 
     public async Task<LoginResponse> LoginAsync(
         LoginRequest request,
         CancellationToken cancellationToken = default)
     {
+        _loginValidator.ValidateAndThrow(request);
         var loginType = NormalizeLoginType(request.LoginType);
+        var username = request.Username.Trim();
 
         if (loginType == AuthConstants.UserLoginType)
         {
             var user = await _userRepository.FirstOrDefaultAsync(
-                candidate => candidate.Email == request.Username,
+                candidate => candidate.Email == username,
                 cancellationToken);
             if (user is null || !_passwordHasher.Verify(request.Password, user.PasswordHash))
                 throw new AuthenticationFailedException();
@@ -68,7 +84,7 @@ public sealed class AuthService : IAuthService
         }
 
         var staff = await _staffRepository.FirstOrDefaultAsync(
-            candidate => candidate.Email == request.Username,
+            candidate => candidate.Email == username,
             cancellationToken);
         if (staff is null || !_passwordHasher.Verify(request.Password, staff.PasswordHash))
             throw new AuthenticationFailedException();
@@ -195,35 +211,30 @@ public sealed class AuthService : IAuthService
         RegisterRequest request,
         CancellationToken cancellationToken = default)
     {
-        // 1. Validate if email already exists
-        var existingUser = await _userRepository.FirstOrDefaultAsync(
-            u => u.Email == request.Email, cancellationToken);
+        _registerValidator.ValidateAndThrow(request);
 
-        if (existingUser != null)
-        {
-            throw new ArgumentException("Email is already registered.");
-        }
+        var email = NormalizeEmail(request.Email);
+        var phone = NormalizePhone(request.Phone);
+        await EnsureEmailAndPhoneAvailableAsync(email, phone, cancellationToken);
 
-        // 2. Generate OTP
-        var otp = RandomNumberGenerator.GetInt32(100000, 999999).ToString();
+        var otp = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
-        // 3. Store in cache (expires in 5 minutes)
-        var cacheKey = $"REG_OTP_{request.Email.ToLowerInvariant()}";
-        var registrationData = new RegistrationCacheData
-        {
-            Request = request,
-            Otp = otp
-        };
-
+        // The password is hashed before it is cached so the plain text never sits in memory.
         _memoryCache.Set(
-            cacheKey,
-            registrationData,
-            TimeSpan.FromMinutes(5));
+            RegistrationCacheKey(email),
+            new RegistrationCacheData
+            {
+                FullName = request.FullName.Trim(),
+                Email = email,
+                Phone = phone,
+                PasswordHash = _passwordHasher.Hash(request.Password),
+                Otp = otp
+            },
+            RegistrationOtpLifetime);
 
-        // 4. Send Email
         var subject = "SOS SAFETY - Verification Code";
-        var body = $"Your verification code is: {otp}. It will expire in 5 minutes.";
-        await _emailSender.SendEmailAsync(request.Email, subject, body, cancellationToken);
+        var body = $"Your verification code is: {otp}. It will expire in {RegistrationOtpLifetime.TotalMinutes:0} minutes.";
+        await _emailSender.SendEmailAsync(email, subject, body, cancellationToken);
 
         return "OTP sent successfully.";
     }
@@ -232,48 +243,39 @@ public sealed class AuthService : IAuthService
         VerifyOtpRequest request,
         CancellationToken cancellationToken = default)
     {
-        var cacheKey = $"REG_OTP_{request.Email.ToLowerInvariant()}";
+        _verifyOtpValidator.ValidateAndThrow(request);
 
-        if (!_memoryCache.TryGetValue(cacheKey, out RegistrationCacheData? cachedData) || cachedData == null)
+        var email = NormalizeEmail(request.Email);
+        var cacheKey = RegistrationCacheKey(email);
+
+        if (!_memoryCache.TryGetValue(cacheKey, out RegistrationCacheData? cachedData) || cachedData is null)
+            throw new RequestValidationException("OTP expired or invalid email.");
+
+        if (!FixedTimeEquals(cachedData.Otp, request.Otp))
         {
-            throw new ArgumentException("OTP expired or invalid email.");
+            // Limit guesses so a 6-digit OTP cannot be brute-forced within its lifetime.
+            if (++cachedData.FailedAttempts >= RegistrationOtpMaxAttempts)
+            {
+                _memoryCache.Remove(cacheKey);
+                throw new RequestValidationException("Too many invalid attempts. Please register again.");
+            }
+
+            throw new RequestValidationException("Invalid OTP.");
         }
 
-        if (cachedData.Otp != request.Otp)
-        {
-            throw new ArgumentException("Invalid OTP.");
-        }
+        // Re-check: another account may have taken the email or phone while the OTP was pending.
+        await EnsureEmailAndPhoneAvailableAsync(cachedData.Email, cachedData.Phone, cancellationToken);
 
-        var registerRequest = cachedData.Request;
-
-        // OTP is valid. Proceed to create user.
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-
-        var newUser = new AppUser
-        {
-            AppUserId = Guid.NewGuid(),
-            Email = registerRequest.Email,
-            PhoneNumber = registerRequest.Phone,
-            FullName = registerRequest.FullName,
-            PasswordHash = _passwordHasher.Hash(registerRequest.Password),
-            UserType = "Customer", // Default user type must match constraint ('Customer', 'Supporter')
-            Status = "active", // Status must be lowercase to match constraint ('pending', 'active', 'suspended', 'deleted')
-            ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
-            CreatedAt = now,
-            UpdatedAt = now,
-            ContentTemplate = "Tôi đang gặp nguy hiểm, xin hãy giúp đỡ!",
-            CountdownSeconds = 5,
-            AutoRecordEvidence = false,
-            NotifyContacts = true,
-            ShareLiveLocation = true,
-            SosSettingsUpdatedAt = now,
-            EmailVerifiedAt = now
-        };
+        var newUser = AuthMappings.ToNewCustomer(
+            cachedData.FullName,
+            cachedData.Email,
+            cachedData.Phone,
+            cachedData.PasswordHash,
+            _timeProvider.GetUtcNow().UtcDateTime);
 
         await _userRepository.AddAsync(newUser, cancellationToken);
         await _userRepository.SaveChangesAsync(cancellationToken);
 
-        // Remove from cache once successfully registered
         _memoryCache.Remove(cacheKey);
     }
 
@@ -382,8 +384,12 @@ public sealed class AuthService : IAuthService
 
     private sealed class RegistrationCacheData
     {
-        public RegisterRequest Request { get; init; } = null!;
+        public string FullName { get; init; } = string.Empty;
+        public string Email { get; init; } = string.Empty;
+        public string Phone { get; init; } = string.Empty;
+        public string PasswordHash { get; init; } = string.Empty;
         public string Otp { get; init; } = string.Empty;
+        public int FailedAttempts { get; set; }
     }
 
     public async Task<LoginResponse> RefreshTokenAsync(
@@ -490,29 +496,39 @@ public sealed class AuthService : IAuthService
         await _authTokenRepository.AddAsync(authRefreshToken, cancellationToken);
         await _authTokenRepository.SaveChangesAsync(cancellationToken);
 
-        return new LoginResponse
-        {
-            Token = issuedToken.Value,
-            UserId = subjectId,
-            FullName = fullName,
-            Email = email,
-            Role = role,
-            LoginType = loginType,
-            ExpiresAt = issuedToken.ExpiresAt,
-            RefreshToken = refreshTokenString,
-            PhoneNumber = appUser?.PhoneNumber,
-            AvatarUrl = appUser?.AvatarUrl,
-            CredibilityScore = appUser?.CredibilityScore ?? 0,
-            SupporterStatus = appUser?.SupporterStatus,
-            ContentTemplate = appUser?.ContentTemplate ?? string.Empty,
-            CountdownSeconds = appUser?.CountdownSeconds ?? 5,
-            AutoRecordEvidence = appUser?.AutoRecordEvidence ?? false,
-            NotifyContacts = appUser?.NotifyContacts ?? true,
-            ShareLiveLocation = appUser?.ShareLiveLocation ?? true,
-            SosSettingsUpdatedAt = appUser?.SosSettingsUpdatedAt,
-            UpdatedAt = appUser?.UpdatedAt
-        };
+        return AuthMappings.ToLoginResponse(
+            subjectId,
+            role,
+            loginType,
+            email,
+            fullName,
+            issuedToken.Value,
+            issuedToken.ExpiresAt,
+            refreshTokenString,
+            appUser);
     }
+
+    private async Task EnsureEmailAndPhoneAvailableAsync(
+        string email,
+        string phone,
+        CancellationToken cancellationToken)
+    {
+        if (await _userRepository.ExistsAsync(u => u.Email == email, cancellationToken))
+            throw new ConflictException("Email is already registered.");
+        if (await _userRepository.ExistsAsync(u => u.PhoneNumber == phone, cancellationToken))
+            throw new ConflictException("Phone number is already registered.");
+    }
+
+    private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
+
+    private static string NormalizePhone(string phone) => phone.Replace(" ", string.Empty).Trim();
+
+    private static string RegistrationCacheKey(string normalizedEmail) => $"REG_OTP_{normalizedEmail}";
+
+    private static bool FixedTimeEquals(string expected, string actual) =>
+        CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(expected),
+            Encoding.UTF8.GetBytes(actual));
 
     private static string NormalizeLoginType(string loginType)
     {
@@ -525,7 +541,7 @@ public sealed class AuthService : IAuthService
 
     private static void EnsureAccountEnabled(string status)
     {
-        if (string.Equals(status, "Banned", StringComparison.OrdinalIgnoreCase))
+        if (AuthConstants.BlockedStatuses.Contains(status, StringComparer.OrdinalIgnoreCase))
             throw new AccountDisabledException();
     }
 

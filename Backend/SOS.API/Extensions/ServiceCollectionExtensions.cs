@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.OData;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using SOS.API.Configurations;
 using SOS.BLL.Extensions;
 using SOS.BLL.Services.Interfaces;
 using SOS.API.Hubs;
@@ -19,9 +20,11 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddControllers().AddOData(options => 
-            options.Select().Filter().OrderBy().SetMaxTop(100).Count().Expand()
-        );
+        services.AddControllers()
+            .ConfigureApiBehaviorOptions(ApiBehaviorConfiguration.Configure)
+            .AddOData(options =>
+                options.Select().Filter().OrderBy().SetMaxTop(100).Count().Expand()
+            );
         services.AddSignalR();
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
         services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();

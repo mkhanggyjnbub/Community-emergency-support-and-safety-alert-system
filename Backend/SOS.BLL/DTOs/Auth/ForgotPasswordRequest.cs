@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace SOS.Shared.Contracts.Auth;
+namespace SOS.BLL.DTOs.Auth;
 
 public class ForgotPasswordRequest
 {

@@ -1,5 +1,6 @@
 import { authApi } from "../api/authApi.js";
 import { storage } from "../utils/storage.js";
+import { validator } from "../utils/validator.js";
 
 const webRoot = new URL("../../", import.meta.url);
 const destinations = Object.freeze({
@@ -58,6 +59,34 @@ export const authService = {
       if (error.status === 401 || error.status === 403) storage.remove("accessToken");
       throw error;
     }
+  },
+  async register({ fullName, phone, email, password, confirmPassword }) {
+    if (!validator.isRequired(fullName)) throw new Error("Full name is required.");
+    if (!validator.isPhone(phone)) throw new Error("Phone number is not valid.");
+    if (!validator.isEmail(email?.trim())) throw new Error("Email is not valid.");
+    if (!validator.isStrongPassword(password)) {
+      throw new Error("Password must be at least 8 characters with upper and lower case letters, a number and a special character.");
+    }
+    if (password !== confirmPassword) throw new Error("Passwords do not match.");
+
+    const response = await authApi.register({
+      fullName: fullName.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      password,
+    });
+    return response?.message;
+  },
+  async verifyEmail({ email, otp }) {
+    if (!/^\d{6}$/.test(otp)) throw new Error("Please enter exactly 6 digits.");
+    await authApi.verifyEmail({ email, otp });
+  },
+  async verifyForgotPasswordOtp({ email, otp, loginType }) {
+    if (!/^\d{6}$/.test(otp)) throw new Error("Please enter exactly 6 digits.");
+    const response = await authApi.verifyForgotPasswordOtp({ email, otp, loginType });
+    const resetToken = response?.data?.resetToken;
+    if (!resetToken) throw new Error("The verification response is invalid.");
+    return resetToken;
   },
   changePassword: (request) => authApi.changePassword(request),
   requestPasswordReset: (request) => authApi.requestPasswordReset(request),

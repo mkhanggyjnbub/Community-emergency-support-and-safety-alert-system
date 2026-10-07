@@ -1,4 +1,4 @@
-namespace SOS.Shared.Contracts.Auth;
+namespace SOS.BLL.DTOs.Auth;
 
 public sealed class SessionResponse
 {

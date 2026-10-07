@@ -3,8 +3,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Auth;
-using SOS.Shared.Exceptions;
+using SOS.BLL.DTOs.Auth;
+using SOS.BLL.Exceptions;
 using SOS.Shared.Responses;
 
 namespace SOS.API.Controllers;
@@ -21,33 +21,18 @@ public sealed class AuthController : ControllerBase
     }
 
 
+    [AllowAnonymous]
     [HttpPost("login")]
     [ProducesResponseType<ApiResponse<LoginResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<ApiResponse<LoginResponse>>> Login(
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var response = await _authService.LoginAsync(request, cancellationToken);
-            return Ok(ApiResponse<LoginResponse>.Ok(response));
-        }
-        catch (AuthenticationFailedException)
-        {
-            return Unauthorized(ApiResponse<object>.Fail("Invalid username or password."));
-        }
-        catch (AccountDisabledException)
-        {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                ApiResponse<object>.Fail("This account is disabled."));
-        }
-        catch (ArgumentException)
-        {
-            return BadRequest(ApiResponse<object>.Fail("Invalid login request."));
-        }
+        var response = await _authService.LoginAsync(request, cancellationToken);
+        return Ok(ApiResponse<LoginResponse>.Ok(response));
     }
 
     [AllowAnonymous]
@@ -158,40 +143,28 @@ public sealed class AuthController : ControllerBase
     [HttpPost("register")]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ApiResponse<object>>> Register(
         [FromBody] RegisterRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var message = await _authService.InitiateRegistrationAsync(request, cancellationToken);
-            return Ok(ApiResponse<object>.Ok(new { }, message));
-        }
-        catch (ArgumentException exception)
-        {
-            return BadRequest(ApiResponse<object>.Fail(exception.Message));
-        }
+        var message = await _authService.InitiateRegistrationAsync(request, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }, message));
     }
 
     [AllowAnonymous]
     [HttpPost("verify-email")]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status201Created)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ApiResponse<object>>> VerifyEmail(
         [FromBody] VerifyOtpRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            await _authService.VerifyRegistrationOtpAsync(request, cancellationToken);
-            return StatusCode(
-                StatusCodes.Status201Created, 
-                ApiResponse<object>.Ok(new { }, "Registration successful."));
-        }
-        catch (ArgumentException exception)
-        {
-            return BadRequest(ApiResponse<object>.Fail(exception.Message));
-        }
+        await _authService.VerifyRegistrationOtpAsync(request, cancellationToken);
+        return StatusCode(
+            StatusCodes.Status201Created,
+            ApiResponse<object>.Ok(new { }, "Registration successful."));
     }
 
     private bool TryGetCurrentIdentity(out Guid userId, out string loginType)

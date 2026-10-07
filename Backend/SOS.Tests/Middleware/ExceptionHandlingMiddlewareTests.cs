@@ -1,0 +1,63 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SOS.API.Middleware;
+using SOS.BLL.Exceptions;
+
+namespace SOS.Tests.Middleware;
+
+[TestClass]
+public sealed class ExceptionHandlingMiddlewareTests
+{
+    private static async Task<(int Status, JsonElement Body)> RunAsync(Exception exception)
+    {
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        var middleware = new ExceptionHandlingMiddleware(
+            _ => throw exception,
+            NullLogger<ExceptionHandlingMiddleware>.Instance);
+
+        await middleware.InvokeAsync(context);
+
+        context.Response.Body.Position = 0;
+        var body = await JsonDocument.ParseAsync(context.Response.Body);
+        return (context.Response.StatusCode, body.RootElement.Clone());
+    }
+
+    [TestMethod]
+    public async Task ValidationException_Returns400WithAllErrors()
+    {
+        var (status, body) = await RunAsync(new RequestValidationException(["a", "b"]));
+
+        Assert.AreEqual(400, status);
+        Assert.IsFalse(body.GetProperty("success").GetBoolean());
+        Assert.AreEqual(2, body.GetProperty("errors").GetArrayLength());
+    }
+
+    [TestMethod]
+    public async Task AuthenticationFailed_Returns401WithoutLeakingDetail()
+    {
+        var (status, body) = await RunAsync(new AuthenticationFailedException());
+
+        Assert.AreEqual(401, status);
+        Assert.AreEqual("Invalid username or password.", body.GetProperty("message").GetString());
+    }
+
+    [TestMethod]
+    public async Task AccountDisabled_Returns403() =>
+        Assert.AreEqual(403, (await RunAsync(new AccountDisabledException())).Status);
+
+    [TestMethod]
+    public async Task Conflict_Returns409() =>
+        Assert.AreEqual(409, (await RunAsync(new ConflictException("Email is already registered."))).Status);
+
+    [TestMethod]
+    public async Task UnexpectedException_Returns500WithGenericMessage()
+    {
+        var (status, body) = await RunAsync(new InvalidOperationException("secret db detail"));
+
+        Assert.AreEqual(500, status);
+        Assert.AreEqual("An unexpected error occurred.", body.GetProperty("message").GetString());
+    }
+}
