@@ -41,6 +41,9 @@ abstract final class ContactCacheStateTable {
   static const name = 'contact_cache_state';
   static const ownerUserId = 'owner_user_id';
   static const fetchedAt = 'fetched_at';
+  static const smsContent = 'sms_content';
+  static const settingsUpdatedAt = 'settings_updated_at';
+  static const pendingSync = 'pending_sync';
 }
 
 abstract final class SafetyCircleCacheTable {

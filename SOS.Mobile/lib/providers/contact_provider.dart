@@ -26,6 +26,12 @@ class ContactProvider extends ChangeNotifier {
   AppFailure? failure;
   String? _userId;
   int _revision = 0;
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
 
   Future<void> load(UserModel user) async {
     if (_userId != user.id) {
@@ -92,13 +98,9 @@ class ContactProvider extends ChangeNotifier {
         'Vui lòng đăng nhập lại.',
       );
     }
-    if (revision == null) {
-      throw const AppFailure(
-        FailureKind.network,
-        'Cần kết nối mạng và tải lại cài đặt trước khi lưu.',
-      );
+    if (saving) {
+      throw const AppFailure(FailureKind.conflict, 'Cài đặt đang được lưu.');
     }
-    if (saving) return;
     if (_repository is! ContactSettingsRepository) {
       throw const AppFailure(
         FailureKind.server,
@@ -108,8 +110,17 @@ class ContactProvider extends ChangeNotifier {
     saving = true;
     notifyListeners();
     try {
-      final needsSms = draft.any((item) => item['smsEnabled'] == true);
-      final needsCall = draft.any((item) => item['callEnabled'] == true);
+      final previous = {for (final item in contacts) item.contactId: item};
+      final needsSms = draft.any(
+        (item) =>
+            item['smsEnabled'] == true &&
+            previous[item['contactId']]?.smsEnabled != true,
+      );
+      final needsCall = draft.any(
+        (item) =>
+            item['callEnabled'] == true &&
+            previous[item['contactId']]?.callEnabled != true,
+      );
       final communication = _communication;
       if (communication != null && (needsSms || needsCall)) {
         final permissions = await communication.requestPermissions(
@@ -139,11 +150,13 @@ class ContactProvider extends ChangeNotifier {
           .saveSettings(
             user,
             {
-              'settingsUpdatedAt': revision.toUtc().toIso8601String(),
+              'settingsUpdatedAt': revision?.toUtc().toIso8601String(),
               'smsContent': content,
               'contacts': draft,
             },
             isCurrentSession: () =>
+                !_disposed &&
+                sessionRevision == _revision &&
                 _session.state == SessionState.authenticated &&
                 _session.currentUser?.id == user.id,
           );
@@ -156,6 +169,7 @@ class ContactProvider extends ChangeNotifier {
       contacts = saved.contacts;
       smsContent = saved.smsContent;
       settingsUpdatedAt = saved.settingsUpdatedAt;
+      notifyListeners();
       await _session.applyContactSmsContent(
         user.id,
         saved.smsContent,
@@ -185,13 +199,19 @@ class ContactProvider extends ChangeNotifier {
         .map(DeviceContactsService.normalizePhone)
         .whereType<String>()
         .toSet();
-    final merged = draft.map((item) => Map<String, dynamic>.from(item)).toList();
+    final merged = draft
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
     var added = 0;
     for (final suggestion in suggestions) {
       final name = suggestion.name.trim();
       final phone = DeviceContactsService.normalizePhone(suggestion.phone);
-      if (name.isEmpty || name.length > 150 || phone == null ||
-          !phones.add(phone)) continue;
+      if (name.isEmpty ||
+          name.length > 150 ||
+          phone == null ||
+          !phones.add(phone)) {
+        continue;
+      }
       merged.add({
         'contactId': null,
         'contactName': name,
@@ -223,6 +243,8 @@ class ContactProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    ++_revision;
     _session.removeListener(_onSessionChanged);
     super.dispose();
   }

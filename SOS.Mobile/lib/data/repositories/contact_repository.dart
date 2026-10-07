@@ -40,6 +40,9 @@ abstract class ContactSettingsRepository {
     required bool Function() isCurrentSession,
   });
 
+  /// Saves the complete desired contact list; omitted contacts are removed.
+  /// Existing contacts may omit unchanged fields. settingsUpdatedAt is the
+  /// local revision returned by getSettings (null before the first local save).
   Future<ContactSettings> saveSettings(
     UserModel user,
     Map<String, dynamic> body, {

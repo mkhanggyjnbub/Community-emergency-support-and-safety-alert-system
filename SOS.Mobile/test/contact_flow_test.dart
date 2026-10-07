@@ -114,14 +114,14 @@ void main() {
         )).single.contactName,
         'Alice emergency',
       );
-      await expectLater(
-        repository.getContacts(bob, isCurrentSession: () => true),
-        throwsA(isA<Exception>()),
+      expect(
+        await repository.getContacts(bob, isCurrentSession: () => true),
+        isEmpty,
       );
     },
   );
 
-  test('session switch prevents an old response from entering cache', () async {
+  test('session switch rejects an in-flight local read', () async {
     final dao = ContactDao(LocalDatabase.shared);
     final response = Completer<List<ContactModel>>();
     final api = _ContactApiFake()..pending = response;
