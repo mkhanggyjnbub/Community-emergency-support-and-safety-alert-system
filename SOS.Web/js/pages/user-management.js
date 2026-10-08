@@ -15,13 +15,13 @@ let currentTab = 'user'; // 'user' or 'staff'
     console.log("Loading accounts for tab:", currentTab);
     try {
       accountTableBody.innerHTML = '<tr><td colspan="6" style="text-align: center;">Loading...</td></tr>';
-      
+
       const filters = {
         role: roleFilter.value,
         status: statusFilter.value,
         search: searchInput.value
       };
-      
+
       if (currentTab === 'user' && ekycFilter.value !== '') {
         filters.ekyc = ekycFilter.value;
       }
@@ -52,7 +52,7 @@ let currentTab = 'user'; // 'user' or 'staff'
         ${currentTab === 'user' ? `<td><span class="status-badge status-${acc.hasEkyc ? 'active' : 'pending'}">${acc.hasEkyc ? 'Confirmed' : 'Unconfirmed'}</span></td>` : ''}
         <td class="table-actions">
           <button class="btn-icon" title="View Details" onclick="sessionStorage.setItem('viewAccountId', '${acc.code}'); sessionStorage.setItem('viewAccountType', '${currentTab}'); window.location.href='user-detail.html?id=${acc.code}&type=${currentTab}';">👁️</button>
-          ${acc.status.toLowerCase() === 'deleted' 
+          ${acc.status.toLowerCase() === 'deleted'
             ? `<button class="btn-icon" title="Restore" onclick="window.restoreAccount('${acc.code}', '${currentTab}')">🔙</button>`
             : `<button class="btn-icon" title="Delete" onclick="window.deleteAccount('${acc.code}', '${currentTab}')">🗑️</button>`
           }
@@ -93,12 +93,12 @@ let currentTab = 'user'; // 'user' or 'staff'
       document.querySelectorAll('.user-management-tab').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       currentTab = btn.dataset.tab;
-      
+
       // Reset filters
       searchInput.value = '';
       statusFilter.value = '';
       updateFiltersForTab();
-      
+
       loadAccounts();
     }
   });

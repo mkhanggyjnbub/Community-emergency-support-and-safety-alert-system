@@ -8,7 +8,7 @@ using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Auth;
+using SOS.BLL.DTOs.Auth;
 using SOS.Shared.Exceptions;
 
 namespace SOS.Tests.Services;
@@ -33,6 +33,7 @@ public sealed class AuthServiceTests
             CountdownSeconds = 3,
             AutoRecordEvidence = true,
             NotifyContacts = false,
+            UseContactSettings = false,
             ShareLiveLocation = true
         };
         var tokenRepository = new AuthTokenRepositoryStub();
@@ -58,6 +59,7 @@ public sealed class AuthServiceTests
         Assert.AreEqual(user.CountdownSeconds, response.CountdownSeconds);
         Assert.AreEqual(user.AutoRecordEvidence, response.AutoRecordEvidence);
         Assert.AreEqual(user.NotifyContacts, response.NotifyContacts);
+        Assert.AreEqual(user.UseContactSettings, response.UseContactSettings);
         Assert.AreEqual(user.ShareLiveLocation, response.ShareLiveLocation);
         Assert.AreEqual(AuthConstants.UserLoginType, response.LoginType);
         Assert.IsNotNull(tokenRepository.Added);

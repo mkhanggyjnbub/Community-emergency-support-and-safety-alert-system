@@ -3,7 +3,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.SosRequests;
+using SOS.BLL.DTOs.SosRequests;
 
 namespace SOS.Tests.Services;
 

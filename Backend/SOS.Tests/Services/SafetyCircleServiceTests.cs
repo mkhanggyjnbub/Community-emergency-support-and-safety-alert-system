@@ -5,7 +5,7 @@ using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.Notifications;
+using SOS.BLL.DTOs.Notifications;
 
 namespace SOS.Tests.Services;
 
@@ -241,7 +241,6 @@ public sealed class SafetyCircleServiceTests
 
     private sealed class CircleRepositoryStub : ISafetyCircleRepository
     {
-        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(Guid circleId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
         private readonly SemaphoreSlim _joinLock = new(1, 1);
         public Guid CircleId { get; } = Guid.NewGuid();
         public Guid OwnerId { get; } = Guid.NewGuid();
@@ -299,6 +298,10 @@ public sealed class SafetyCircleServiceTests
         public Task SaveJoinRequestAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
         public Task<SafetyCircle?> GetOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
+        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
+            Guid circleId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<SafetyCircle?>(null);
         public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) =>
             Task.FromResult<SafetyCircle?>(ownerUserId == OwnerId ? new SafetyCircle
             {

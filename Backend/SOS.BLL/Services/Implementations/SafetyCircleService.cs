@@ -1,8 +1,9 @@
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Mappings;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.SafetyCircles;
+using SOS.BLL.DTOs.SafetyCircles;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -34,35 +35,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
         var circle = await _safetyCircleRepository.GetOrCreateOverviewByOwnerAsync(userId, cancellationToken);
         if (circle is null) return null;
 
-        return new SafetyCircleOverviewResponse
-        {
-            CircleId = circle.CircleId,
-            CircleName = circle.CircleName,
-            Owner = new SafetyCircleOwnerResponse
-            {
-                UserId = circle.OwnerUserId,
-                ConnectionCode = circle.OwnerUser.ConnectionCode,
-                FullName = circle.OwnerUser.FullName,
-                UserType = circle.OwnerUser.UserType,
-                AvatarUrl = circle.OwnerUser.AvatarUrl
-            },
-            Members = circle.SafetyCircleMembers
-                .OrderBy(member => member.JoinedAt ?? member.InvitedAt)
-                .ThenBy(member => member.CircleMemberId)
-                .Select(member => new SafetyCircleOverviewMemberResponse
-                {
-                    CircleMemberId = member.CircleMemberId,
-                    UserId = member.MemberUserId,
-                    ConnectionCode = member.MemberUser.ConnectionCode,
-                    FullName = member.MemberUser.FullName,
-                    EvocativeName = member.EvocativeName,
-                    UserType = member.MemberUser.UserType,
-                    Status = member.Status,
-                    LocationSharingConsent = member.LocationSharingConsent,
-                    AvatarUrl = member.MemberUser.AvatarUrl
-                })
-                .ToList()
-        };
+        return circle.ToOverviewResponse();
     }
 
     public async Task<IReadOnlyList<SafetyCircleMembershipResponse>> GetMembershipsAsync(
@@ -76,28 +49,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
         return memberships
             .Where(member => member.MemberUserId == userId &&
                 member.Status is "accepted" or "invited")
-            .Select(member => new SafetyCircleMembershipResponse
-            {
-                CircleId = member.CircleId,
-                CircleName = member.Circle.CircleName,
-                OwnerName = member.Circle.OwnerUser.FullName,
-                OwnerAvatarUrl = member.Circle.OwnerUser.AvatarUrl,
-                Status = member.Status,
-                JoinedAt = member.JoinedAt,
-                LocationSharingConsent = member.LocationSharingConsent,
-                Members = member.Status == "accepted"
-                    ? member.Circle.SafetyCircleMembers
-                        .Where(other => other.Status == "accepted")
-                        .OrderBy(other => other.JoinedAt)
-                        .Select(other => new SafetyCircleParticipantResponse
-                        {
-                            UserId = other.MemberUserId,
-                            FullName = other.MemberUser.FullName,
-                            AvatarUrl = other.MemberUser.AvatarUrl
-                        })
-                        .ToList()
-                    : []
-            })
+            .Select(member => member.ToMembershipResponse())
             .ToList();
     }
 
@@ -114,7 +66,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
             userId,
             cancellationToken);
 
-        return members.Select(ToResponse).ToList();
+        return members.Select(member => member.ToResponse()).ToList();
     }
 
     public async Task<SafetyCircleMemberResponse> UpdateEvocativeNameAsync(
@@ -151,7 +103,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
         member.EvocativeName = trimmedName;
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
 
-        return ToResponse(member);
+        return member.ToResponse();
     }
 
     public async Task DeleteMemberAsync(
@@ -238,7 +190,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
         await _safetyCircleRepository.SaveJoinRequestAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         member.MemberUser = target;
-        return ToResponse(member);
+        return member.ToResponse();
     }
 
     private async Task<AppUser> ResolveTargetAsync(Guid ownerUserId, string? code,
@@ -265,12 +217,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
 
         var circle = await ResolveCircleAsync(userId, trimmedCode, cancellationToken);
 
-        return new SafetyCircleJoinPreviewResponse
-        {
-            ConnectionCode = circle.OwnerUser.ConnectionCode,
-            CircleName = circle.CircleName,
-            OwnerName = circle.OwnerUser.FullName
-        };
+        return circle.ToJoinPreviewResponse();
     }
 
     public async Task<SafetyCircleJoinRequestResponse> RequestToJoinAsync(
@@ -323,13 +270,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
         await transaction.CommitAsync(cancellationToken);
         await _notificationService.PublishSafetyCircleRequestAsync(
             circle.OwnerUserId, notification, cancellationToken);
-        return new SafetyCircleJoinRequestResponse
-        {
-            CircleMemberId = member.CircleMemberId,
-            CircleName = circle.CircleName,
-            OwnerName = circle.OwnerUser.FullName,
-            Status = member.Status
-        };
+        return circle.ToJoinRequestResponse(member);
     }
 
     public async Task ReviewJoinRequestAsync(
@@ -362,16 +303,4 @@ public sealed class SafetyCircleService : ISafetyCircleService
             ?? throw new KeyNotFoundException();
     }
 
-    private static SafetyCircleMemberResponse ToResponse(SafetyCircleMember member)
-    {
-        return new SafetyCircleMemberResponse
-        {
-            CircleMemberId = member.CircleMemberId,
-            MemberUserId = member.MemberUserId,
-            FullName = member.MemberUser.FullName,
-            AvatarUrl = member.MemberUser.AvatarUrl,
-            EvocativeName = member.EvocativeName,
-            Status = member.Status
-        };
-    }
 }

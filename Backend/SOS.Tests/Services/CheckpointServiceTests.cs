@@ -3,8 +3,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.ExternalServices.Models;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.Map;
+using SOS.BLL.DTOs.Map;
 
 namespace SOS.Tests.Services;
 
@@ -422,7 +423,7 @@ public sealed class CheckpointServiceTests
 
     private sealed class MapProviderConfigurationStub : IMapProviderConfiguration
     {
-        public MapProviderConfigurationResponse GetConfiguration() =>
+        public MapProviderConfigurationData GetConfiguration() =>
             new()
             {
                 Provider = "Mapbox",
@@ -434,14 +435,14 @@ public sealed class CheckpointServiceTests
 
     private sealed class MapPlacesClientStub : IMapPlacesClient
     {
-        public Task<IReadOnlyList<MapPlaceSuggestionResponse>> SearchAsync(
+        public Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(
             string query,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<MapPlaceSuggestionResponse>>([]);
+            Task.FromResult<IReadOnlyList<MapPlaceSuggestionData>>([]);
 
-        public Task<MapPlaceDetailResponse?> GetDetailAsync(
+        public Task<MapPlaceDetailData?> GetDetailAsync(
             string placeId,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult<MapPlaceDetailResponse?>(null);
+            Task.FromResult<MapPlaceDetailData?>(null);
     }
 }

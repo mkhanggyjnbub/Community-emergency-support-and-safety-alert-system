@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using SOS.DAL.ExternalServices.Interfaces;
-using SOS.Shared.Contracts.Map;
+using SOS.DAL.ExternalServices.Models;
 
 namespace SOS.DAL.ExternalServices.Nominatim;
 
@@ -39,7 +39,7 @@ public sealed class NominatimPlacesClient : IMapPlacesProvider
     public bool CanHandleReference(string placeId) =>
         placeId.StartsWith(ReferencePrefix, StringComparison.OrdinalIgnoreCase);
 
-    public async Task<IReadOnlyList<MapPlaceSuggestionResponse>> SearchAsync(
+    public async Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(
         string query,
         CancellationToken cancellationToken = default)
     {
@@ -49,7 +49,7 @@ public sealed class NominatimPlacesClient : IMapPlacesProvider
         }
 
         var cacheKey = SearchCacheKey(query.Trim().ToLowerInvariant());
-        var cached = await _cache.GetAsync<MapPlaceSuggestionResponse[]>(cacheKey, cancellationToken);
+        var cached = await _cache.GetAsync<MapPlaceSuggestionData[]>(cacheKey, cancellationToken);
         if (cached is not null)
         {
             return cached;
@@ -69,7 +69,7 @@ public sealed class NominatimPlacesClient : IMapPlacesProvider
         return results;
     }
 
-    public async Task<MapPlaceDetailResponse?> GetDetailAsync(
+    public async Task<MapPlaceDetailData?> GetDetailAsync(
         string refId,
         CancellationToken cancellationToken = default)
     {
@@ -79,7 +79,7 @@ public sealed class NominatimPlacesClient : IMapPlacesProvider
         }
 
         var cacheKey = DetailCacheKey(refId);
-        var cached = await _cache.GetAsync<MapPlaceDetailResponse>(cacheKey, cancellationToken);
+        var cached = await _cache.GetAsync<MapPlaceDetailData>(cacheKey, cancellationToken);
         if (cached is not null)
         {
             return cached;
@@ -140,11 +140,11 @@ public sealed class NominatimPlacesClient : IMapPlacesProvider
     private static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    private static MapPlaceSuggestionResponse ToSuggestion(NominatimPlace place)
+    private static MapPlaceSuggestionData ToSuggestion(NominatimPlace place)
     {
         var name = GetName(place);
         var display = place.DisplayName.Trim();
-        return new MapPlaceSuggestionResponse
+        return new MapPlaceSuggestionData
         {
             RefId = GetReference(place),
             Name = name,
@@ -153,10 +153,10 @@ public sealed class NominatimPlacesClient : IMapPlacesProvider
         };
     }
 
-    private static MapPlaceDetailResponse ToDetail(NominatimPlace place)
+    private static MapPlaceDetailData ToDetail(NominatimPlace place)
     {
         var address = place.Address;
-        return new MapPlaceDetailResponse
+        return new MapPlaceDetailData
         {
             Display = place.DisplayName.Trim(),
             Name = GetName(place),

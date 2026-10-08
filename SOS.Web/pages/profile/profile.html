@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>My Profile | Community SOS</title>
   <link rel="stylesheet" href="../../css/style.css">
-  <link rel="stylesheet" href="../../css/layout.css">
-  <link rel="stylesheet" href="../../css/components.css">
+  <link rel="stylesheet" href="../../css/layout/layout.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/pages/profile.css">
 </head>
 <body>
@@ -312,7 +312,7 @@
             <label for="modalLastName">Last Name</label>
             <input type="text" id="modalLastName" value="" style="background: white;">
           </div>
-          
+
           <div class="form-group" id="modalFgGender">
             <label for="modalGender">Gender</label>
             <select id="modalGender" style="background: white;">
@@ -325,7 +325,7 @@
             <label for="modalDob">Date of Birth</label>
             <input type="date" id="modalDob" value="" style="background: white;">
           </div>
-          
+
           <div class="form-group form-group-full" id="modalFgAddress">
             <label for="modalAddress">Address</label>
             <input type="text" id="modalAddress" value="" style="background: white;">
@@ -414,7 +414,7 @@
           document.getElementById('profileName').textContent = profile.fullName || 'Unknown';
           document.getElementById('profileEmail').textContent = profile.email || 'N/A';
           document.getElementById('profilePhone').textContent = profile.phoneNumber || 'N/A';
-          
+
           if(profile.emailVerifiedAt) {
             document.getElementById('profileEmailVerified').style.display = 'inline-flex';
           }
@@ -438,24 +438,24 @@
              document.getElementById('profileRoleBadge').textContent = profile.position || 'Staff';
              document.getElementById('profileCodeBadge').textContent = profile.staffCode || 'N/A';
              document.getElementById('profileCodeBadge').style.display = 'inline-flex';
-             
+
              document.getElementById('profileJurisdiction').textContent = profile.assignedArea || 'Global';
              document.getElementById('itemJurisdiction').style.display = 'flex';
-             
+
              // Hide non-staff fields
              document.getElementById('fgGender').style.display = 'none';
              document.getElementById('fgDob').style.display = 'none';
              document.getElementById('fgAddress').style.display = 'none';
-             
+
              document.getElementById('modalFgGender').style.display = 'none';
              document.getElementById('modalFgDob').style.display = 'none';
              document.getElementById('modalFgAddress').style.display = 'none';
           } else {
              document.getElementById('profileRoleBadge').textContent = 'User';
-             
+
              document.getElementById('profileCredibilityScore').textContent = profile.credibilityScore ?? 0;
              document.getElementById('itemCredibilityScore').style.display = 'flex';
-             
+
              document.getElementById('qrCodeContainer').style.display = 'block';
 
              // QR Code Logic for User
@@ -478,7 +478,7 @@
           document.getElementById('lastName').value = lastName;
           document.getElementById('commonEmail').value = profile.email || '';
           document.getElementById('contactPhone').value = profile.phoneNumber || '';
-          
+
           if (profile.dateOfBirth) {
             document.getElementById('dob').value = profile.dateOfBirth.split('T')[0];
           }
@@ -556,13 +556,13 @@
 
         formData.append('fullName', fullName);
         formData.append('phoneNumber', document.getElementById('modalContactPhone').value);
-        
+
         // Also send Gender, DateOfBirth, Address
         formData.append('gender', document.getElementById('modalGender').value);
-        
+
         const dob = document.getElementById('modalDob').value;
         if(dob) formData.append('dateOfBirth', dob);
-        
+
         const address = document.getElementById('modalAddress').value;
         if(address) formData.append('address', address);
 

@@ -1,4 +1,4 @@
-using SOS.Shared.Contracts.Map;
+using SOS.DAL.ExternalServices.Models;
 
 namespace SOS.DAL.ExternalServices.Interfaces;
 
@@ -10,11 +10,11 @@ public interface IMapPlacesProvider
 
     bool CanHandleReference(string placeId);
 
-    Task<IReadOnlyList<MapPlaceSuggestionResponse>> SearchAsync(
+    Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(
         string query,
         CancellationToken cancellationToken = default);
 
-    Task<MapPlaceDetailResponse?> GetDetailAsync(
+    Task<MapPlaceDetailData?> GetDetailAsync(
         string placeId,
         CancellationToken cancellationToken = default);
 }

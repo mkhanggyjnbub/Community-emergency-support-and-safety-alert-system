@@ -1,7 +1,9 @@
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Mappings;
+using SOS.BLL.Validators;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.BLL.DTOs.Contacts;
 using SOS.DAL.Repositories;
-using SOS.Shared.Contracts.Contacts;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -110,7 +112,7 @@ public sealed class ContactService : IContactService
         }
 
         var contacts = await _contacts.GetByOwnerAsync(userId, cancellationToken);
-        return contacts.Select(Map).ToList();
+        return contacts.Select(contact => contact.ToResponse()).ToList();
     }
 
     public async Task<ContactSettingsResponse> GetSettingsAsync(
@@ -118,7 +120,7 @@ public sealed class ContactService : IContactService
     {
         var snapshot = await _contacts.GetSettingsAsync(userId, cancellationToken);
         if (snapshot.User is null) throw new KeyNotFoundException("User not found.");
-        return ToResponse(snapshot.User, snapshot.Contacts);
+        return snapshot.User.ToSettingsResponse(snapshot.Contacts);
     }
 
     public async Task<ContactSettingsResponse> SaveSettingsAsync(
@@ -130,28 +132,6 @@ public sealed class ContactService : IContactService
             request.SmsContent.Trim(), normalized.Select(item => new ContactSettingsWrite(
                 item.ContactId, item.ContactName, item.PhoneNumber, item.SmsEnabled,
                 item.CallEnabled, item.ShareLocation, item.PriorityOrder)).ToList(), cancellationToken);
-        return ToResponse(snapshot.User, snapshot.Contacts);
+        return snapshot.User.ToSettingsResponse(snapshot.Contacts);
     }
-
-    private static ContactSettingsResponse ToResponse(
-        SOS.DAL.Entities.AppUser user, IReadOnlyList<SOS.DAL.Entities.Contact> contacts) => new()
-    {
-        Contacts = contacts.Select(Map).ToList(),
-        SmsContent = user.ContentTemplate,
-        SettingsUpdatedAt = user.SosSettingsUpdatedAt
-    };
-
-    private static ContactResponse Map(SOS.DAL.Entities.Contact contact) => new()
-        {
-            ContactId = contact.ContactId,
-            ContactName = contact.ContactName,
-            PhoneNumber = ContactSettingValidator.ToLocalPhone(contact.PhoneNumber),
-            Email = contact.Email,
-            NotifyOnSos = contact.NotifyOnSos,
-            ShareLocation = contact.ShareLocation,
-            SmsEnabled = contact.SmsEnabled,
-            CallEnabled = contact.CallEnabled,
-            PriorityOrder = contact.PriorityOrder,
-            UpdatedAt = contact.UpdatedAt
-        };
 }

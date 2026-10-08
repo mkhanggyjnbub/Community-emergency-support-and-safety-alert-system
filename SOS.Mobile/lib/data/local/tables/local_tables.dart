@@ -14,6 +14,7 @@ abstract final class AppUserCacheTable {
   static const countdownSeconds = 'countdown_seconds';
   static const autoRecordEvidence = 'auto_record_evidence';
   static const notifyContacts = 'notify_contacts';
+  static const useContactSettings = 'use_contact_settings';
   static const shareLiveLocation = 'share_live_location';
   static const sosSettingsUpdatedAt = 'sos_settings_updated_at';
   static const updatedAt = 'updated_at';
@@ -41,6 +42,9 @@ abstract final class ContactCacheStateTable {
   static const name = 'contact_cache_state';
   static const ownerUserId = 'owner_user_id';
   static const fetchedAt = 'fetched_at';
+  static const smsContent = 'sms_content';
+  static const settingsUpdatedAt = 'settings_updated_at';
+  static const pendingSync = 'pending_sync';
 }
 
 abstract final class SafetyCircleCacheTable {
@@ -76,6 +80,7 @@ abstract final class SosShortcutCacheTable {
   static const countdownSeconds = 'countdown_seconds';
   static const autoRecordEvidence = 'auto_record_evidence';
   static const notifyContacts = 'notify_contacts';
+  static const useContactSettings = 'use_contact_settings';
   static const shareLiveLocation = 'share_live_location';
   static const isEnabled = 'is_enabled';
   static const updatedAt = 'updated_at';

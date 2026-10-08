@@ -2,7 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SOS.BLL.Services.Interfaces;
-using SOS.Shared.Contracts.SosRequests;
+using SOS.BLL.DTOs.SosRequests;
 
 namespace SOS.API.Controllers;
 

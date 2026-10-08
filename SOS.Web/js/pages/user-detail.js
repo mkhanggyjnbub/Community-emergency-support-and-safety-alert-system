@@ -20,9 +20,9 @@ async function init() {
 
     try {
         const detail = await accountService.getAccountDetail(id, type);
-        
+
         document.getElementById('loadingIndicator').style.display = 'none';
-        
+
         if (detail) {
             renderDetail(detail);
             setupEventHandlers(detail, type);
@@ -46,7 +46,7 @@ function renderDetail(profile) {
     document.getElementById('fullName').textContent = profile.fullName || 'Unknown';
     document.getElementById('emailValue').textContent = profile.email || 'N/A';
     document.getElementById('phoneValue').textContent = profile.phoneNumber || 'N/A';
-    
+
     if(profile.avatarUrl) {
         document.getElementById('avatarImage').src = profile.avatarUrl;
     } else {
@@ -56,7 +56,7 @@ function renderDetail(profile) {
     const normalizedStatus = (profile.status || 'active').toLowerCase();
     statusBadge.textContent = profile.status ? profile.status.charAt(0).toUpperCase() + profile.status.slice(1) : 'Active';
     const indicator = document.getElementById('statusIndicator');
-    
+
     if(normalizedStatus === 'suspended') {
         statusBadge.className = 'badge badge-danger';
         indicator.className = 'status-indicator suspended';
@@ -85,7 +85,7 @@ function renderDetail(profile) {
         document.getElementById('rowDob').style.display = 'none';
         document.getElementById('rowGender').style.display = 'none';
         document.getElementById('rowAddress').style.display = 'none';
-        
+
         // Show assigned area in header if available
         if (profile.assignedArea) {
             document.getElementById('locationItem').style.display = 'flex';
@@ -94,7 +94,7 @@ function renderDetail(profile) {
 
         // Hide eKYC
         document.getElementById('cardEkyc').style.display = 'none';
-        
+
         // Hide Performance (unless you want to map something else for staff later)
         document.getElementById('cardPerformance').style.display = 'none';
     } else {
@@ -130,7 +130,7 @@ function renderDetail(profile) {
         if (profile.role === 'Supporter') {
             document.getElementById('statDone').textContent = profile.tasksDone || 0;
             document.getElementById('statResolved').textContent = profile.tasksResolved || 0;
-            
+
             const avgSec = profile.avgResponseSeconds || 0;
             const min = Math.floor(avgSec / 60);
             const sec = Math.floor(avgSec % 60);
@@ -171,7 +171,7 @@ function setupEventHandlers(profile, type) {
         document.getElementById('editFullName').value = profile.fullName || '';
         document.getElementById('editEmail').value = profile.email || '';
         document.getElementById('editPhone').value = profile.phoneNumber || '';
-        
+
         if (profile.accountType === 'Staff') {
             document.getElementById('userOnlyEditFields').style.display = 'none';
         } else {
@@ -180,7 +180,7 @@ function setupEventHandlers(profile, type) {
             document.getElementById('editGender').value = profile.gender || 'Male';
             document.getElementById('editAddress').value = profile.address || '';
         }
-        
+
         editProfileModal.classList.add('active');
     };
 
@@ -219,7 +219,7 @@ function setupEventHandlers(profile, type) {
     // 2. Suspend / Unban Toggle
     const btnToggleStatus = document.getElementById('btnToggleStatus');
     const isSuspended = (profile.status || '').toLowerCase() === 'suspended';
-    
+
     // Update button visual initially
     if (isSuspended) {
         btnToggleStatus.innerHTML = `
@@ -234,7 +234,7 @@ function setupEventHandlers(profile, type) {
     btnToggleStatus.onclick = async () => {
         const newStatus = isSuspended ? 'active' : 'suspended';
         const confirmMsg = isSuspended ? "Are you sure you want to unban this account?" : "Are you sure you want to suspend this account?";
-        
+
         if (!confirm(confirmMsg)) return;
 
         btnToggleStatus.disabled = true;

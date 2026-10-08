@@ -1,6 +1,8 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.API.Controllers;
+using SOS.BLL.DTOs.Auth;
 using SOS.BLL.Services.Interfaces;
+using SOS.Shared.Responses;
 
 namespace SOS.Tests.Architecture;
 
@@ -42,5 +44,34 @@ public sealed class LayerDependencyTests
         CollectionAssert.DoesNotContain(references, "BCrypt.Net");
         CollectionAssert.DoesNotContain(references, "QRCoder");
         CollectionAssert.DoesNotContain(references, "System.IdentityModel.Tokens.Jwt");
+    }
+
+    [TestMethod]
+    public void Shared_DoesNotReferenceApplicationLayers()
+    {
+        var references = typeof(ApiResponse<>).Assembly
+            .GetReferencedAssemblies()
+            .Select(assembly => assembly.Name ?? string.Empty)
+            .ToArray();
+
+        CollectionAssert.DoesNotContain(references, "SOS.API");
+        CollectionAssert.DoesNotContain(references, "SOS.BLL");
+        CollectionAssert.DoesNotContain(references, "SOS.DAL");
+    }
+
+    [TestMethod]
+    public void FeatureDtos_AreOwnedByBusinessLogic_NotShared()
+    {
+        Assert.AreEqual("SOS.BLL", typeof(LoginRequest).Assembly.GetName().Name);
+
+        var sharedFeatureContracts = typeof(ApiResponse<>).Assembly
+            .GetTypes()
+            .Where(type => type.Namespace?.StartsWith(
+                "SOS.Shared.Contracts",
+                StringComparison.Ordinal) == true)
+            .Select(type => type.FullName ?? type.Name)
+            .ToArray();
+
+        Assert.HasCount(0, sharedFeatureContracts);
     }
 }

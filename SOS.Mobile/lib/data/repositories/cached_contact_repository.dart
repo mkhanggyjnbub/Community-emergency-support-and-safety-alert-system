@@ -1,31 +1,115 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:http/http.dart' as http;
-
 import '../../models/app_failure.dart';
 import '../../models/contact_model.dart';
 import '../../models/contact_settings.dart';
 import '../../models/user_model.dart';
+import '../../services/device_contacts_service.dart';
+import '../../utils/uuid_v7.dart';
 import '../local/dao/contact_dao.dart';
-import '../remote/api_client.dart';
-import '../remote/contact_api.dart';
 import 'contact_repository.dart';
 
+/// Contacts and their SOS settings are stored only in this device's SQLite.
 class CachedContactRepository
     implements
         ContactManagementRepository,
         ContactSettingsRepository,
         EmergencyContactRepository {
-  const CachedContactRepository(this._dao, this._api);
+  const CachedContactRepository(this._dao);
 
   final ContactDao _dao;
-  final ContactApi _api;
+
+  void _checkSession(bool Function() current) {
+    if (!current()) {
+      throw const AppFailure(
+        FailureKind.unauthorized,
+        'Vui lòng đăng nhập lại.',
+      );
+    }
+  }
 
   @override
   Future<List<ContactModel>> getCachedEmergencyContacts(String ownerUserId) =>
       _dao.getByOwner(ownerUserId);
+
+  @override
+  Future<ContactSettings> getSettings(
+    UserModel user, {
+    required bool Function() isCurrentSession,
+  }) async {
+    _checkSession(isCurrentSession);
+    final result = await _dao.getSettings(user);
+    _checkSession(isCurrentSession);
+    return result;
+  }
+
+  @override
+  Future<List<ContactModel>> getContacts(
+    UserModel user, {
+    required bool Function() isCurrentSession,
+  }) async =>
+      (await getSettings(user, isCurrentSession: isCurrentSession)).contacts;
+
+  @override
+  Future<ContactSettings> saveSettings(
+    UserModel user,
+    Map<String, dynamic> body, {
+    required bool Function() isCurrentSession,
+  }) => _dao.changeSettings(user, (current) {
+    final expected = body['settingsUpdatedAt'];
+    if (expected != current.settingsUpdatedAt?.toUtc().toIso8601String()) {
+      throw const AppFailure(
+        FailureKind.conflict,
+        'Cài đặt đã thay đổi. Hãy tải lại.',
+      );
+    }
+    final existing = {
+      for (final item in current.contacts) item.contactId: item,
+    };
+    final drafts = body['contacts'] as List;
+    final ids = <String>{};
+    final contacts = <ContactModel>[];
+    for (final value in drafts) {
+      final draft = Map<String, dynamic>.from(value as Map);
+      final id = draft['contactId'] as String?;
+      final old = id == null ? null : existing[id];
+      if (id != null && old == null) {
+        throw const AppFailure(
+          FailureKind.notFound,
+          'Liên hệ không còn tồn tại.',
+        );
+      }
+      final contactId = id ?? UuidV7.generate();
+      if (!ids.add(contactId)) {
+        throw const AppFailure(FailureKind.validation, 'Liên hệ bị trùng.');
+      }
+      contacts.add(
+        ContactModel(
+          contactId: contactId,
+          contactName:
+              (draft['contactName'] as String? ?? old?.contactName ?? '')
+                  .trim(),
+          phoneNumber: draft.containsKey('phoneNumber')
+              ? draft['phoneNumber'] as String?
+              : old?.phoneNumber,
+          email: old?.email,
+          notifyOnSos: old?.notifyOnSos ?? true,
+          smsEnabled: draft['smsEnabled'] as bool? ?? old?.smsEnabled ?? true,
+          callEnabled:
+              draft['callEnabled'] as bool? ?? old?.callEnabled ?? false,
+          shareLocation:
+              draft['shareLocation'] as bool? ?? old?.shareLocation ?? false,
+          priorityOrder:
+              draft['priorityOrder'] as int? ??
+              old?.priorityOrder ??
+              contacts.length + 1,
+          updatedAt: old?.updatedAt ?? DateTime.now().toUtc(),
+        ),
+      );
+    }
+    return _validate(
+      contacts,
+      body['smsContent'] as String? ?? current.smsContent,
+    );
+  }, isCurrentSession: isCurrentSession);
 
   @override
   Future<ContactModel> createContact(
@@ -33,12 +117,30 @@ class CachedContactRepository
     String name,
     String phone, {
     required bool Function() isCurrentSession,
-  }) => _mutate(
-    user,
-    isCurrentSession,
-    () => _api.createContact(name, phone),
-    (contacts, created) => [...contacts, created],
-  );
+  }) async {
+    final id = UuidV7.generate();
+    final saved = await _dao.changeSettings(
+      user,
+      (current) => _validate(
+        [
+          ...current.contacts,
+          ContactModel(
+            contactId: id,
+            contactName: name.trim(),
+            phoneNumber: phone,
+            notifyOnSos: true,
+            smsEnabled: true,
+            priorityOrder: current.contacts.length + 1,
+            updatedAt: DateTime.now().toUtc(),
+          ),
+        ],
+        current.smsContent,
+        normalize: true,
+      ),
+      isCurrentSession: isCurrentSession,
+    );
+    return saved.contacts.firstWhere((item) => item.contactId == id);
+  }
 
   @override
   Future<ContactModel> updateContact(
@@ -47,13 +149,33 @@ class CachedContactRepository
     String name,
     String phone, {
     required bool Function() isCurrentSession,
-  }) => _mutate(
-    user,
-    isCurrentSession,
-    () => _api.updateContact(id, name, phone),
-    (contacts, updated) =>
-        contacts.map((item) => item.contactId == id ? updated : item).toList(),
-  );
+  }) async {
+    final saved = await _dao.changeSettings(user, (current) {
+      _requireContact(current, id);
+      return _validate(
+        current.contacts
+            .map(
+              (item) => item.contactId != id
+                  ? item
+                  : ContactModel(
+                      contactId: id,
+                      contactName: name.trim(),
+                      phoneNumber: phone,
+                      email: item.email,
+                      notifyOnSos: item.notifyOnSos,
+                      smsEnabled: item.smsEnabled,
+                      callEnabled: item.callEnabled,
+                      shareLocation: item.shareLocation,
+                      priorityOrder: item.priorityOrder,
+                      updatedAt: item.updatedAt,
+                    ),
+            )
+            .toList(),
+        current.smsContent,
+      );
+    }, isCurrentSession: isCurrentSession);
+    return saved.contacts.firstWhere((item) => item.contactId == id);
+  }
 
   @override
   Future<void> deleteContact(
@@ -61,277 +183,67 @@ class CachedContactRepository
     String id, {
     required bool Function() isCurrentSession,
   }) async {
-    await _mutate<bool>(
-      user,
-      isCurrentSession,
-      () async {
-        await _api.deleteContact(id);
-        return true;
-      },
-      (contacts, _) => contacts.where((item) => item.contactId != id).toList(),
-    );
+    await _dao.changeSettings(user, (current) {
+      _requireContact(current, id);
+      return _validate(
+        current.contacts.where((item) => item.contactId != id).toList(),
+        current.smsContent,
+        normalize: true,
+      );
+    }, isCurrentSession: isCurrentSession);
   }
 
-  Future<T> _mutate<T>(
-    UserModel user,
-    bool Function() isCurrentSession,
-    Future<T> Function() operation,
-    List<ContactModel> Function(List<ContactModel>, T) update,
-  ) async {
-    if (!isCurrentSession()) {
+  void _requireContact(ContactSettings current, String id) {
+    if (!current.contacts.any((item) => item.contactId == id)) {
       throw const AppFailure(
-        FailureKind.unauthorized,
-        'Vui lòng đăng nhập lại.',
+        FailureKind.notFound,
+        'Liên hệ không còn tồn tại.',
       );
     }
-    try {
-      final result = await operation();
-      if (!isCurrentSession()) {
+  }
+
+  ContactSettings _validate(
+    List<ContactModel> contacts,
+    String content, {
+    bool normalize = false,
+  }) {
+    final phones = <String>{};
+    final priorities = <int>{};
+    if (content.length > 2000) {
+      throw const AppFailure(
+        FailureKind.validation,
+        'Nội dung SMS tối đa 2000 ký tự.',
+      );
+    }
+    final result = <ContactModel>[];
+    for (final item in contacts) {
+      final phone = item.phoneNumber == null
+          ? null
+          : DeviceContactsService.normalizePhone(item.phoneNumber!);
+      if (item.contactName.isEmpty ||
+          item.contactName.length > 150 ||
+          (item.phoneNumber != null && phone == null) ||
+          (phone == null && (item.smsEnabled || item.callEnabled))) {
         throw const AppFailure(
-          FailureKind.unauthorized,
-          'Vui lòng đăng nhập lại.',
+          FailureKind.validation,
+          'Tên hoặc số điện thoại không hợp lệ.',
         );
       }
-      final cached = await _dao.getByOwner(user.id);
-      await _dao.replaceForOwner(user, update(cached, result));
-      return result;
-    } on ApiException catch (error) {
-      throw AppFailure(
-        error.statusCode == 400
-            ? FailureKind.validation
-            : error.statusCode == 401 || error.statusCode == 403
-            ? FailureKind.unauthorized
-            : error.statusCode == 404
-            ? FailureKind.notFound
-            : error.statusCode == 409
-            ? FailureKind.conflict
-            : FailureKind.server,
-        error.statusCode == 400
-            ? _validationMessage(error.message)
-            : error.statusCode == 409
-            ? 'Liên hệ đã thay đổi. Hãy tải lại.'
-            : 'Không thể lưu liên hệ.',
-        statusCode: error.statusCode,
-      );
-    } on SocketException {
-      throw const AppFailure(
-        FailureKind.network,
-        'Cần kết nối mạng để lưu liên hệ.',
-      );
-    } on http.ClientException {
-      throw const AppFailure(
-        FailureKind.network,
-        'Cần kết nối mạng để lưu liên hệ.',
-      );
-    } on TimeoutException {
-      throw const AppFailure(
-        FailureKind.network,
-        'Kết nối quá hạn. Hãy thử lại.',
-      );
-    }
-  }
-
-  @override
-  Future<ContactSettings> getSettings(
-    UserModel user, {
-    required bool Function() isCurrentSession,
-  }) async {
-    if (!isCurrentSession()) {
-      throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
-    }
-    try {
-      final settings = await _api.getSettings();
-      if (!isCurrentSession()) {
+      if (phone != null && !phones.add(phone)) {
         throw const AppFailure(
-          FailureKind.unauthorized,
-          'Please sign in again.',
+          FailureKind.validation,
+          'Số điện thoại đã có trong danh sách.',
         );
       }
-      await _dao.replaceForOwner(user, settings.contacts);
-      return settings;
-    } on ApiException catch (error) {
-      if (error.statusCode >= 500) {
-        throw AppFailure(
-          FailureKind.server,
-          'Không thể tải cài đặt liên hệ. Vui lòng thử lại.',
-          statusCode: error.statusCode,
-        );
-      }
-      throw AppFailure(
-        error.statusCode == 401 || error.statusCode == 403
-            ? FailureKind.unauthorized
-            : FailureKind.server,
-        'Failed to load contact settings.',
-        statusCode: error.statusCode,
-      );
-    } on SocketException {
-      return _cachedSettingsOrFail(user, isCurrentSession);
-    } on http.ClientException {
-      return _cachedSettingsOrFail(user, isCurrentSession);
-    } on TimeoutException {
-      return _cachedSettingsOrFail(user, isCurrentSession);
-    } on FormatException {
-      throw const AppFailure(
-        FailureKind.server,
-        'Không thể đọc cài đặt liên hệ.',
-      );
-    } on TypeError {
-      throw const AppFailure(
-        FailureKind.server,
-        'Không thể đọc cài đặt liên hệ.',
-      );
-    }
-  }
-
-  Future<ContactSettings> _cachedSettingsOrFail(
-    UserModel user,
-    bool Function() isCurrentSession,
-  ) async => ContactSettings(
-    await _cachedOrFail(user.id, isCurrentSession),
-    user.contentTemplate,
-    null,
-  );
-
-  @override
-  Future<ContactSettings> saveSettings(
-    UserModel user,
-    Map<String, dynamic> body, {
-    required bool Function() isCurrentSession,
-  }) async {
-    if (!isCurrentSession()) {
-      throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
-    }
-    try {
-      final settings = await _api.saveSettings(body);
-      if (!isCurrentSession()) {
+      final priority = normalize ? result.length + 1 : item.priorityOrder;
+      if (priority < 1 || !priorities.add(priority)) {
         throw const AppFailure(
-          FailureKind.unauthorized,
-          'Please sign in again.',
+          FailureKind.validation,
+          'Thứ tự ưu tiên phải dương và không trùng.',
         );
       }
-      await _dao.replaceForOwner(user, settings.contacts);
-      return settings;
-    } on ApiException catch (error) {
-      throw AppFailure(
-        error.statusCode == 400
-            ? FailureKind.validation
-            : error.statusCode == 401 || error.statusCode == 403
-            ? FailureKind.unauthorized
-            : error.statusCode == 404
-            ? FailureKind.notFound
-            : error.statusCode == 409
-            ? FailureKind.conflict
-            : FailureKind.server,
-        error.statusCode == 400
-            ? _validationMessage(error.message)
-            : error.statusCode == 409
-            ? 'Cài đặt đã thay đổi. Hãy tải lại.'
-            : 'Không thể lưu cài đặt.',
-        statusCode: error.statusCode,
-      );
-    } on SocketException {
-      throw const AppFailure(
-        FailureKind.network,
-        'Cần kết nối mạng để lưu cài đặt.',
-      );
-    } on http.ClientException {
-      throw const AppFailure(
-        FailureKind.network,
-        'Cần kết nối mạng để lưu cài đặt.',
-      );
-    } on TimeoutException {
-      throw const AppFailure(
-        FailureKind.network,
-        'Kết nối quá hạn. Hãy thử lại.',
-      );
-    } on FormatException {
-      throw const AppFailure(
-        FailureKind.server,
-        'Không thể đọc cài đặt liên hệ.',
-      );
-    } on TypeError {
-      throw const AppFailure(
-        FailureKind.server,
-        'Không thể đọc cài đặt liên hệ.',
-      );
+      result.add(item.copyWith(priorityOrder: priority));
     }
-  }
-
-  String _validationMessage(String body) {
-    try {
-      final value = jsonDecode(body);
-      if (value is Map && value['message'] is String) {
-        return value['message'] as String;
-      }
-    } on FormatException {
-      // Keep the localized generic message for non-JSON errors.
-    }
-    return 'Dữ liệu liên hệ không hợp lệ.';
-  }
-
-  @override
-  Future<List<ContactModel>> getContacts(
-    UserModel user, {
-    required bool Function() isCurrentSession,
-  }) async {
-    if (!isCurrentSession()) {
-      throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
-    }
-    try {
-      final contacts = await _api.getContacts();
-      if (!isCurrentSession()) {
-        throw const AppFailure(
-          FailureKind.unauthorized,
-          'Please sign in again.',
-        );
-      }
-      await _dao.replaceForOwner(user, contacts);
-      return contacts;
-    } on ApiException catch (error) {
-      if (error.statusCode == 401 || error.statusCode == 403) {
-        throw AppFailure(
-          FailureKind.unauthorized,
-          'Please sign in again.',
-          statusCode: error.statusCode,
-        );
-      }
-      if (error.statusCode >= 500) {
-        throw AppFailure(
-          FailureKind.server,
-          'Không thể tải liên hệ. Vui lòng thử lại.',
-          statusCode: error.statusCode,
-        );
-      }
-      throw AppFailure(
-        FailureKind.server,
-        'Failed to load contacts.',
-        statusCode: error.statusCode,
-      );
-    } on SocketException {
-      return _cachedOrFail(user.id, isCurrentSession);
-    } on http.ClientException {
-      return _cachedOrFail(user.id, isCurrentSession);
-    } on TimeoutException {
-      return _cachedOrFail(user.id, isCurrentSession);
-    } on FormatException {
-      throw const AppFailure(FailureKind.server, 'Failed to load contacts.');
-    } on TypeError {
-      throw const AppFailure(FailureKind.server, 'Failed to load contacts.');
-    }
-  }
-
-  Future<List<ContactModel>> _cachedOrFail(
-    String userId,
-    bool Function() isCurrentSession,
-  ) async {
-    if (!isCurrentSession()) {
-      throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
-    }
-    final cached = await _dao.getByOwner(userId);
-    if (cached.isNotEmpty || await _dao.hasSnapshot(userId)) return cached;
-    throw const AppFailure(
-      FailureKind.network,
-      'Failed to load contacts. Check your connection and try again.',
-    );
+    return ContactSettings(result, content, null);
   }
 }

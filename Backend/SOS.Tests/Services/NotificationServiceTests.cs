@@ -7,7 +7,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Notifications;
+using SOS.BLL.DTOs.Notifications;
 
 namespace SOS.Tests.Services;
 
@@ -289,7 +289,6 @@ public sealed class NotificationServiceTests
 
     private sealed class SafetyCircleRepositoryStub : ISafetyCircleRepository
     {
-        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(Guid circleId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
         public bool FailSave { get; init; }
         public bool Saved { get; private set; }
         public SafetyCircle? Overview { get; init; }
@@ -326,6 +325,10 @@ public sealed class NotificationServiceTests
         }
 
         public Task<SafetyCircle?> GetOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
+        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
+            Guid circleId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<SafetyCircle?>(null);
         public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default)
         {
             LastOverviewOwnerId = ownerUserId;

@@ -95,6 +95,49 @@ void main() {
     provider.dispose();
   });
 
+  testWidgets('shortcut overrides recording and live-location settings', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository(
+      autoRecordEvidence: false,
+      shareLiveLocation: false,
+    );
+    final recorder = _FakeSosEvidenceRecorder();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      recorder,
+    );
+
+    final trigger = provider.startTrigger(
+      shortcut: 'Custom',
+      autoRecordEvidence: true,
+      shareLiveLocation: true,
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+
+    expect(provider.isRecordingEvidence, isTrue);
+    expect(provider.isSharingLiveLocation, isTrue);
+    expect(provider.activeLatitude, 10.7769);
+    expect(provider.activeLongitude, 106.7009);
+    expect(
+      repository.requests.single.settingsSnapshot['autoRecordEvidence'],
+      isTrue,
+    );
+    expect(
+      repository.requests.single.settingsSnapshot['shareLiveLocation'],
+      isTrue,
+    );
+
+    await provider.stopActiveSos();
+    expect(recorder.savedSosRequestId, repository.requests.single.id);
+    expect(provider.isSharingLiveLocation, isFalse);
+    expect(provider.activeLatitude, isNull);
+    provider.dispose();
+  });
+
   testWidgets('keeps SOS active when microphone permission is unavailable', (
     tester,
   ) async {
@@ -155,16 +198,47 @@ void main() {
     expect(dispatcher.longitude, 106.7009);
     provider.dispose();
   });
+
+  testWidgets('shortcut can disable the shared Contact settings', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository();
+    final dispatcher = _FakeEmergencyContactDispatcher();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      null,
+      dispatcher,
+    );
+
+    final trigger = provider.startTrigger(
+      shortcut: 'Silent shortcut',
+      useContactSettings: false,
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+    await tester.pump();
+
+    expect(dispatcher.dispatchCalls, 0);
+    expect(
+      repository.requests.single.settingsSnapshot['useContactSettings'],
+      isFalse,
+    );
+    provider.dispose();
+  });
 }
 
 class _FakeSosRepository implements SosRepository {
   _FakeSosRepository({
     this.sosMessage = 'I am in danger',
     this.autoRecordEvidence = false,
+    this.shareLiveLocation = false,
   });
 
   final String sosMessage;
   final bool autoRecordEvidence;
+  final bool shareLiveLocation;
   final List<SosModel> requests = [];
   String? closedSosId;
   int synchronizeCalls = 0;
@@ -190,6 +264,7 @@ class _FakeSosRepository implements SosRepository {
     phoneNumber: '0900000000',
     contentTemplate: sosMessage,
     autoRecordEvidence: autoRecordEvidence,
+    shareLiveLocation: shareLiveLocation,
   );
 
   @override
@@ -273,6 +348,9 @@ class _FakeLocationService extends LocationService {
   @override
   Future<Position?> getLastKnownPositionOrNull() async => _position;
 
+  @override
+  Stream<Position> watchPosition() => const Stream.empty();
+
   static final _position = Position(
     longitude: 106.7009,
     latitude: 10.7769,
@@ -288,6 +366,7 @@ class _FakeLocationService extends LocationService {
 }
 
 class _FakeEmergencyContactDispatcher implements EmergencyContactDispatcher {
+  int dispatchCalls = 0;
   String? ownerUserId;
   String? message;
   double? latitude;
@@ -300,6 +379,7 @@ class _FakeEmergencyContactDispatcher implements EmergencyContactDispatcher {
     required double latitude,
     required double longitude,
   }) async {
+    dispatchCalls++;
     this.ownerUserId = ownerUserId;
     this.message = message;
     this.latitude = latitude;

@@ -28,6 +28,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late Future<_ProfileData> _profileData;
   bool _changingEvidenceAccess = false;
+  bool _changingEvidencePin = false;
 
   @override
   void initState() {
@@ -127,6 +128,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : 'Unable to disable Evidence: $error';
   }
 
+  Future<void> _changeEvidencePin(UserModel user) async {
+    if (_changingEvidencePin) return;
+    if (!context.read<ConnectivityProvider>().isOnline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Connect to the internet to change the Evidence PIN.'),
+        ),
+      );
+      return;
+    }
+
+    final values = await showDialog<(String, String, String)>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _ChangeEvidencePinDialog(),
+    );
+    if (values == null || !mounted) return;
+
+    setState(() => _changingEvidencePin = true);
+    try {
+      await context.read<EvidenceProvider>().changePin(
+        user.id,
+        values.$1,
+        values.$2,
+        values.$3,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Evidence PIN changed successfully.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is AppFailure
+          ? error.message
+          : 'Unable to change the Evidence PIN.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _changingEvidencePin = false);
+    }
+  }
+
   Future<(String, String?)?> _showPinDialog({required bool confirm}) async {
     return showDialog<(String, String?)>(
       context: context,
@@ -214,6 +258,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _UserInfoSection(user: user),
                 const SizedBox(height: 24),
                 const Text(
+                  'PROFILE SECURITY',
+                  style: TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.lock_reset_outlined,
+                  title: 'Change Password',
+                  subtitle: 'Update your account password',
+                  onTap: () =>
+                      Navigator.pushNamed(context, AppRoutes.changePassword),
+                ),
+                if (user != null && data.evidenceAccess?.hasPin == true) ...[
+                  const SizedBox(height: 10),
+                  _SettingItem(
+                    icon: Icons.pin_outlined,
+                    title: _changingEvidencePin
+                        ? 'Changing Evidence PIN...'
+                        : 'Edit Evidence PIN',
+                    subtitle:
+                        'Enter the current PIN and confirm a new 6-digit PIN',
+                    onTap: () => _changeEvidencePin(user),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                const Text(
                   'KHẨN CẤP',
                   style: TextStyle(
                     color: Color(0xFF64748B),
@@ -244,41 +318,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _SettingItem(
                   icon: Icons.emergency_share_outlined,
                   title: 'Cấu hình SOS',
-                  subtitle:
-                      'Cấu hình nội dung yêu cầu SOS và ghi âm bằng chứng.',
+                  subtitle: 'Cấu hình nội dung, ghi âm và chia sẻ vị trí SOS.',
                   onTap: _openSosSettings,
-                ),
-                const SizedBox(height: 10),
-                Card(
-                  elevation: 0,
-                  color: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                    side: const BorderSide(color: Color(0xFFDDE9E5)),
-                  ),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.all(16),
-                    onTap: () =>
-                        Navigator.pushNamed(context, AppRoutes.changePassword),
-                    leading: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFF1F5F9),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.lock_reset_outlined,
-                        color: Color(0xFF64748B),
-                      ),
-                    ),
-                    title: const Text(
-                      'Change Password',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    subtitle: const Text('Update your account password'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                  ),
                 ),
                 const SizedBox(height: 10),
                 _SettingItem(
@@ -286,13 +327,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: 'Setting Contact',
                   subtitle: contactSubtitle,
                   onTap: _openContactSettings,
-                ),
-                const SizedBox(height: 10),
-                _SettingItem(
-                  icon: Icons.contacts_outlined,
-                  title: 'Contacts',
-                  subtitle: 'View, add, edit and remove contacts.',
-                  onTap: () => Navigator.pushNamed(context, AppRoutes.contacts),
                 ),
                 const SizedBox(height: 10),
                 _SettingItem(
@@ -461,6 +495,181 @@ class _EvidencePinDialogState extends State<_EvidencePinDialog> {
                 label: Text(
                   widget.confirm ? 'Create PIN & enable' : 'Verify & enable',
                 ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _ChangeEvidencePinDialog extends StatefulWidget {
+  const _ChangeEvidencePinDialog();
+
+  @override
+  State<_ChangeEvidencePinDialog> createState() =>
+      _ChangeEvidencePinDialogState();
+}
+
+class _ChangeEvidencePinDialogState extends State<_ChangeEvidencePinDialog> {
+  final _currentPinController = TextEditingController();
+  final _newPinController = TextEditingController();
+  final _confirmationController = TextEditingController();
+  String? _error;
+  bool _hideCurrentPin = true;
+  bool _hideNewPin = true;
+  bool _hideConfirmation = true;
+
+  @override
+  void dispose() {
+    _currentPinController.dispose();
+    _newPinController.dispose();
+    _confirmationController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final currentPin = _currentPinController.text;
+    final newPin = _newPinController.text;
+    final confirmation = _confirmationController.text;
+    final pinPattern = RegExp(r'^\d{6}$');
+    if (!pinPattern.hasMatch(currentPin)) {
+      setState(() => _error = 'Current PIN must contain exactly 6 digits.');
+      return;
+    }
+    if (!pinPattern.hasMatch(newPin)) {
+      setState(() => _error = 'New PIN must contain exactly 6 digits.');
+      return;
+    }
+    if (newPin == currentPin) {
+      setState(() => _error = 'New PIN must be different from current PIN.');
+      return;
+    }
+    if (newPin != confirmation) {
+      setState(() => _error = 'The two new PIN values do not match.');
+      return;
+    }
+    Navigator.pop(context, (currentPin, newPin, confirmation));
+  }
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 400),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: const BoxDecoration(
+                color: Color(0xFFD9FAED),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.pin_outlined,
+                size: 36,
+                color: Color(0xFF0FAD7E),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Edit Evidence PIN',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF17211E),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Verify your current PIN, then enter the new 6-digit PIN twice.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Color(0xFF64748B), height: 1.4),
+            ),
+            const SizedBox(height: 24),
+            _EvidencePinField(
+              controller: _currentPinController,
+              label: 'Current PIN',
+              autofocus: true,
+              obscureText: _hideCurrentPin,
+              textInputAction: TextInputAction.next,
+              onVisibilityPressed: () =>
+                  setState(() => _hideCurrentPin = !_hideCurrentPin),
+              onChanged: (_) => setState(() => _error = null),
+            ),
+            const SizedBox(height: 14),
+            _EvidencePinField(
+              controller: _newPinController,
+              label: 'New PIN',
+              obscureText: _hideNewPin,
+              textInputAction: TextInputAction.next,
+              onVisibilityPressed: () =>
+                  setState(() => _hideNewPin = !_hideNewPin),
+              onChanged: (_) => setState(() => _error = null),
+            ),
+            const SizedBox(height: 14),
+            _EvidencePinField(
+              controller: _confirmationController,
+              label: 'Confirm new PIN',
+              obscureText: _hideConfirmation,
+              textInputAction: TextInputAction.done,
+              onVisibilityPressed: () =>
+                  setState(() => _hideConfirmation = !_hideConfirmation),
+              onChanged: (_) => setState(() => _error = null),
+              onSubmitted: (_) => _submit(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFECEA),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.error_outline,
+                      size: 19,
+                      color: Color(0xFFBA1A1A),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: const TextStyle(
+                          color: Color(0xFFBA1A1A),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: FilledButton.icon(
+                onPressed: _submit,
+                icon: const Icon(Icons.lock_reset_outlined),
+                label: const Text('Change Evidence PIN'),
               ),
             ),
             const SizedBox(height: 8),

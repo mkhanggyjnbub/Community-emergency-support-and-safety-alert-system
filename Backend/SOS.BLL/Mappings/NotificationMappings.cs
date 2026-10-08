@@ -1,0 +1,56 @@
+using SOS.BLL.DTOs.Notifications;
+using SOS.DAL.Entities;
+
+namespace SOS.BLL.Mappings;
+
+internal static class NotificationMappings
+{
+    public static NotificationDetailResponse ToDetailResponse(
+        this NotificationRecipient recipient,
+        DateTime utcNow)
+    {
+        var notification = recipient.Notification;
+        return new NotificationDetailResponse
+        {
+            NotificationId = notification.NotificationId,
+            NotificationType = notification.NotificationType,
+            Title = notification.Title,
+            Content = notification.Content,
+            CreatedAt = notification.CreatedAt,
+            IsRead = recipient.ReadAt is not null,
+            ReadAt = recipient.ReadAt,
+            TargetType = notification.TargetType,
+            TargetId = notification.TargetId,
+            ExpiresAt = notification.ExpiresAt,
+            IsExpired = notification.ExpiresAt <= utcNow
+        };
+    }
+
+    public static NotificationResponse ToListResponse(this NotificationRecipient recipient)
+    {
+        var notification = recipient.Notification;
+        var summary = notification.Content.Length > 160
+            ? notification.Content[..160].TrimEnd() + "…"
+            : notification.Content;
+        return new NotificationResponse
+        {
+            NotificationId = notification.NotificationId,
+            NotificationType = notification.NotificationType,
+            Title = notification.Title,
+            Summary = summary,
+            CreatedAt = notification.CreatedAt,
+            IsRead = recipient.ReadAt is not null,
+            ReadAt = recipient.ReadAt
+        };
+    }
+
+    public static NotificationResponse ToQueuedResponse(this Notification notification) => new()
+    {
+        NotificationId = notification.NotificationId,
+        NotificationType = notification.NotificationType,
+        Title = notification.Title,
+        Summary = notification.Content,
+        CreatedAt = notification.CreatedAt,
+        IsRead = false
+    };
+}
