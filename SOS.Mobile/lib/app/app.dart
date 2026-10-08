@@ -16,6 +16,7 @@ import '../data/remote/evidence_api.dart';
 import '../data/remote/contact_api.dart';
 import '../data/remote/credibility_api_service.dart';
 import '../data/remote/map_api.dart';
+import '../data/remote/notification_api.dart';
 import '../data/remote/profile_api.dart';
 import '../data/remote/sos_api.dart';
 import '../data/remote/safety_circle_api.dart';
@@ -26,6 +27,7 @@ import '../data/repositories/credibility_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
 import '../data/repositories/map_repository.dart';
+import '../data/repositories/notification_repository.dart';
 import '../data/repositories/safety_circle_repository.dart';
 import '../data/repositories/remote_auth_repository.dart';
 import '../data/repositories/session_repository.dart';
@@ -35,7 +37,9 @@ import '../providers/auth_provider.dart';
 import '../providers/credibility_provider.dart';
 import '../providers/evidence_provider.dart';
 import '../providers/map_provider.dart';
+import '../providers/notification_provider.dart';
 import '../providers/contact_provider.dart';
+import '../providers/contact_management_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/profile_provider.dart';
 import '../providers/session_provider.dart';
@@ -87,6 +91,7 @@ class _SosAppState extends State<SosApp> {
   late final RemoteSafetyCircleRepository _safetyCircleRepository;
   late final LiveLocationSharingService _liveSharing;
   late final SafetyCircleProvider _safetyCircleProvider;
+  late final NotificationProvider _notificationProvider;
   String? _liveSharingUserId;
   late final EmergencyCommunicationGateway _emergencyCommunication;
   late final EmergencyContactDispatcher _emergencyContactDispatcher;
@@ -123,6 +128,9 @@ class _SosAppState extends State<SosApp> {
     _safetyCircleProvider = SafetyCircleProvider(
       _safetyCircleRepository,
       _liveSharing,
+    );
+    _notificationProvider = NotificationProvider(
+      RemoteNotificationRepository(NotificationApi(_apiClient)),
     );
     _authProvider = AuthProvider(
       repository: RemoteAuthRepository(AuthApi(_apiClient)),
@@ -166,12 +174,15 @@ class _SosAppState extends State<SosApp> {
         : null;
     if (userId == _liveSharingUserId) return;
     _liveSharingUserId = userId;
+    _mapProvider.clearViewport();
     unawaited(_mapProvider.setCircleLocationsEnabled(false));
+    _notificationProvider.clearSession();
+    _safetyCircleProvider.clearSession();
     if (userId == null) {
       unawaited(_liveSharing.clearSession());
-      _safetyCircleProvider.clearSession();
     } else {
       unawaited(_liveSharing.restore(userId));
+      unawaited(_notificationProvider.load());
     }
   }
 
@@ -179,6 +190,7 @@ class _SosAppState extends State<SosApp> {
   void dispose() {
     _sessionProvider.removeListener(_syncLiveSharingSession);
     _safetyCircleProvider.dispose();
+    _notificationProvider.dispose();
     _mapProvider.dispose();
     _liveSharing.dispose();
     _apiClient.close();
@@ -197,6 +209,13 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider.value(value: _authProvider),
         ChangeNotifierProvider.value(value: _liveSharing),
         ChangeNotifierProvider.value(value: _safetyCircleProvider),
+        ChangeNotifierProvider.value(value: _notificationProvider),
+        ChangeNotifierProvider(
+          create: (context) => ContactManagementProvider(
+            _contactRepository,
+            context.read<SessionProvider>(),
+          ),
+        ),
         ChangeNotifierProvider(
           create: (_) => CredibilityProvider(
             RemoteCredibilityRepository(CredibilityApiService(_apiClient)),

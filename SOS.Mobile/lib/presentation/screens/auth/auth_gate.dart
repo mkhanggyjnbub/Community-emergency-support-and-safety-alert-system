@@ -5,7 +5,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
-import '../home/home_screen.dart';
+import '../../components/main_tabs.dart';
 import 'login_screen.dart';
 
 class AuthGate extends StatefulWidget {
@@ -44,7 +44,7 @@ class _AuthGateState extends State<AuthGate> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.requireAuthentication) return const HomeScreen();
+    if (!widget.requireAuthentication) return const MainTabs();
     return Consumer<SessionProvider>(
       builder: (_, session, _) {
         _synchronizeSosSession(session);
@@ -52,7 +52,9 @@ class _AuthGateState extends State<AuthGate> {
           SessionState.initializing => const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           ),
-          SessionState.authenticated => const HomeScreen(),
+          SessionState.authenticated => MainTabs(
+            key: ValueKey(session.currentUser?.id),
+          ),
           SessionState.unauthenticated => const LoginScreen(),
           SessionState.error => Scaffold(
             body: Center(

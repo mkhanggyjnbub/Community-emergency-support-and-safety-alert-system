@@ -7,4 +7,6 @@ class NotificationApi {
   final ApiClient _client;
 
   Future<Object?> getAll() => _client.get(ApiConstants.notifications);
+  Future<Object?> getDetail(String id) =>
+      _client.get('${ApiConstants.notifications}/${Uri.encodeComponent(id)}');
 }

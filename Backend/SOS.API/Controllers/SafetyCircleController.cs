@@ -2,7 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SOS.BLL.Services.Interfaces;
-using SOS.Shared.Contracts.SafetyCircles;
+using SOS.BLL.DTOs.SafetyCircles;
 
 namespace SOS.API.Controllers;
 
@@ -177,15 +177,47 @@ public sealed class SafetyCircleController : ControllerBase
         }
     }
 
+    [HttpGet("member-preview")]
+    public async Task<ActionResult<SafetyCircleMemberPreviewResponse>> PreviewMember(
+        [FromQuery] string? code, CancellationToken cancellationToken)
+    {
+        var claim = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (!Guid.TryParse(claim, out var userId) || userId == Guid.Empty) return Unauthorized();
+        try
+        {
+            return Ok(await _safetyCircleService.PreviewMemberByCodeAsync(userId, code, cancellationToken));
+        }
+        catch (ArgumentException) { return BadRequest(); }
+        catch (KeyNotFoundException) { return NotFound(); }
+        catch (InvalidOperationException error) { return Conflict(new { message = error.Message }); }
+    }
+
+    [HttpPost("members/by-code")]
+    public async Task<ActionResult<SafetyCircleMemberResponse>> AddMemberByCode(
+        [FromBody] CreateSafetyCircleJoinRequest request, CancellationToken cancellationToken)
+    {
+        var claim = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (!Guid.TryParse(claim, out var userId) || userId == Guid.Empty) return Unauthorized();
+        try
+        {
+            return Ok(await _safetyCircleService.AddMemberByCodeAsync(userId, request.Code, cancellationToken));
+        }
+        catch (ArgumentException) { return BadRequest(); }
+        catch (KeyNotFoundException) { return NotFound(); }
+        catch (InvalidOperationException error) { return Conflict(new { message = error.Message }); }
+    }
+
     [HttpGet("join-preview")]
     [ProducesResponseType<SafetyCircleJoinPreviewResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<SafetyCircleJoinPreviewResponse>> GetJoinPreview(
         [FromQuery] string? code,
         CancellationToken cancellationToken)
     {
+        var claimValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (!Guid.TryParse(claimValue, out var userId) || userId == Guid.Empty) return Unauthorized();
         try
         {
-            return Ok(await _safetyCircleService.GetJoinPreviewAsync(code, cancellationToken));
+            return Ok(await _safetyCircleService.GetJoinPreviewAsync(userId, code, cancellationToken));
         }
         catch (ArgumentException)
         {
@@ -194,6 +226,10 @@ public sealed class SafetyCircleController : ControllerBase
         catch (KeyNotFoundException)
         {
             return NotFound();
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new { message = exception.Message });
         }
     }
 
@@ -226,20 +262,4 @@ public sealed class SafetyCircleController : ControllerBase
         }
     }
 
-    [HttpGet("invite-qr")]
-    [ProducesResponseType<SafetyCircleQrResponse>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<SafetyCircleQrResponse>> GetInviteQr(
-        CancellationToken cancellationToken)
-    {
-        var claimValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
-        if (!Guid.TryParse(claimValue, out var userId) || userId == Guid.Empty) return Unauthorized();
-        try
-        {
-            return Ok(await _safetyCircleService.GetInviteQrAsync(userId, cancellationToken));
-        }
-        catch (KeyNotFoundException)
-        {
-            return NotFound();
-        }
-    }
 }

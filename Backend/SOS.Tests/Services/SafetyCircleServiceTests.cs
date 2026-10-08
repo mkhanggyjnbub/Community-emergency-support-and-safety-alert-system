@@ -5,13 +5,69 @@ using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.Notifications;
+using SOS.BLL.DTOs.Notifications;
 
 namespace SOS.Tests.Services;
 
 [TestClass]
 public sealed class SafetyCircleServiceTests
 {
+    [TestMethod]
+    public async Task ProfileCodePreviewAndJoinResolveTheSameAccount()
+    {
+        var repository = new CircleRepositoryStub();
+        var service = CreateService(repository);
+
+        var preview = await service.GetJoinPreviewAsync(repository.MemberId, " owner ");
+        var joined = await service.RequestToJoinAsync(repository.MemberId, preview.ConnectionCode);
+
+        Assert.AreEqual("OWNER", preview.ConnectionCode);
+        Assert.AreEqual(preview.OwnerName, joined.OwnerName);
+        Assert.AreEqual("invited", joined.Status);
+    }
+
+    [TestMethod]
+    public async Task ProfileCodePreviewRejectsOwnAndUnknownCodes()
+    {
+        var repository = new CircleRepositoryStub();
+        var service = CreateService(repository);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.GetJoinPreviewAsync(repository.OwnerId, "OWNER"));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.GetJoinPreviewAsync(repository.MemberId, "UNKNOWN"));
+    }
+
+    [TestMethod]
+    public async Task AddMemberByProfileCodeCreatesOwnerScopedMembershipWithoutLocationConsent()
+    {
+        var repository = new CircleRepositoryStub();
+        var service = CreateService(repository);
+
+        var preview = await service.PreviewMemberByCodeAsync(repository.OwnerId, " member ");
+        var added = await service.AddMemberByCodeAsync(repository.OwnerId, preview.ConnectionCode);
+
+        Assert.AreEqual("Member", preview.FullName);
+        Assert.AreEqual(repository.MemberId, added.MemberUserId);
+        Assert.AreEqual("accepted", added.Status);
+        Assert.IsFalse(repository.Member!.LocationSharingConsent);
+        Assert.AreEqual(repository.CircleId, repository.Member.CircleId);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.AddMemberByCodeAsync(repository.OwnerId, "MEMBER"));
+    }
+
+    [TestMethod]
+    public async Task AddMemberByProfileCodeRejectsOwnAndInactiveCodes()
+    {
+        var repository = new CircleRepositoryStub();
+        var service = CreateService(repository);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.AddMemberByCodeAsync(repository.OwnerId, "OWNER"));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.AddMemberByCodeAsync(repository.OwnerId, "INACTIVE"));
+    }
+
     [TestMethod]
     public async Task OwnerCannotRequestOwnCircle()
     {
@@ -147,12 +203,7 @@ public sealed class SafetyCircleServiceTests
 
     private static SafetyCircleService CreateService(
         CircleRepositoryStub repository, NotificationStub? notifications = null) =>
-        new(repository, new QrStub(), notifications ?? new NotificationStub());
-
-    private sealed class QrStub : IQrCodeGenerator
-    {
-        public string GenerateSvg(string value) => string.Empty;
-    }
+        new(repository, notifications ?? new NotificationStub());
 
     private sealed class NotificationStub : INotificationService
     {
@@ -197,15 +248,14 @@ public sealed class SafetyCircleServiceTests
         public SafetyCircleMember? Member { get; set; }
         public int AddCount { get; private set; }
 
-        public Task<SafetyCircle?> GetCircleByConnectionCodeAsync(
+        public Task<AppUser?> GetActiveUserByConnectionCodeAsync(
             string connectionCode, CancellationToken cancellationToken = default) =>
-            Task.FromResult<SafetyCircle?>(connectionCode == "OWNER" ? new SafetyCircle
+            Task.FromResult<AppUser?>(connectionCode switch
             {
-                CircleId = CircleId,
-                OwnerUserId = OwnerId,
-                CircleName = "Family",
-                OwnerUser = new AppUser { ConnectionCode = "OWNER", FullName = "Owner" }
-            } : null);
+                "OWNER" => new AppUser { AppUserId = OwnerId, ConnectionCode = "OWNER", FullName = "Owner", Status = "active" },
+                "MEMBER" => new AppUser { AppUserId = MemberId, ConnectionCode = "MEMBER", FullName = "Member", Status = "active", UserType = "Customer" },
+                _ => null
+            });
 
         public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
             Guid circleId, CancellationToken cancellationToken = default) =>
@@ -252,7 +302,12 @@ public sealed class SafetyCircleServiceTests
         public Task SaveJoinRequestAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
         public Task<SafetyCircle?> GetOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
-        public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
+        public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SafetyCircle?>(ownerUserId == OwnerId ? new SafetyCircle
+            {
+                CircleId = CircleId, OwnerUserId = OwnerId, CircleName = "Family",
+                OwnerUser = new AppUser { AppUserId = OwnerId, FullName = "Owner", ConnectionCode = "OWNER" }
+            } : null);
         public Task<SafetyCircleMember?> GetByIdAsync(object[] keyValues, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
         public Task<IReadOnlyList<SafetyCircleMember>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SafetyCircleMember>>([]);
         public Task<SafetyCircleMember?> FirstOrDefaultAsync(Expression<Func<SafetyCircleMember, bool>> predicate, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);

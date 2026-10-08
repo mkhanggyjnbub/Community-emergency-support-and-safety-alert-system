@@ -8,7 +8,9 @@ import 'package:community_emergency_sos/data/remote/contact_api.dart';
 import 'package:community_emergency_sos/data/repositories/cached_contact_repository.dart';
 import 'package:community_emergency_sos/data/repositories/contact_repository.dart';
 import 'package:community_emergency_sos/data/repositories/session_repository.dart';
+import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/contact_model.dart';
+import 'package:community_emergency_sos/models/contact_settings.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/contact_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
@@ -114,14 +116,14 @@ void main() {
         )).single.contactName,
         'Alice emergency',
       );
-      await expectLater(
-        repository.getContacts(bob, isCurrentSession: () => true),
-        throwsA(isA<Exception>()),
+      expect(
+        await repository.getContacts(bob, isCurrentSession: () => true),
+        isEmpty,
       );
     },
   );
 
-  test('session switch prevents an old response from entering cache', () async {
+  test('session switch rejects an in-flight local read', () async {
     final dao = ContactDao(LocalDatabase.shared);
     final response = Completer<List<ContactModel>>();
     final api = _ContactApiFake()..pending = response;
@@ -149,6 +151,78 @@ void main() {
     session.setUser(bob);
     expect(provider.contacts, isEmpty);
     expect(provider.state, ContactLoadState.idle);
+    provider.dispose();
+    session.dispose();
+  });
+
+  test('provider retries a conflict only when keeping local changes', () async {
+    final firstRevision = DateTime.utc(2026, 1, 1);
+    final latestRevision = DateTime.utc(2026, 1, 2);
+    final savedRevision = DateTime.utc(2026, 1, 3);
+    final session = _SessionFake()..setUser(alice);
+    final repository = _ConflictContactRepository(
+      initial: ContactSettings([aliceContact], 'old', firstRevision),
+      latest: ContactSettings(const [], 'server', latestRevision),
+      saved: ContactSettings([aliceContact], 'mine', savedRevision),
+    );
+    final provider = ContactProvider(repository, session);
+    await provider.load(alice);
+
+    final draft = [
+      {
+        'contactId': aliceContact.contactId,
+        'contactName': aliceContact.contactName,
+        'phoneNumber': aliceContact.phoneNumber,
+        'smsEnabled': true,
+        'callEnabled': false,
+        'priorityOrder': 0,
+      },
+    ];
+    await provider.save(
+      draft,
+      'mine',
+      conflictResolution: ContactConflictResolution.keepLocal,
+    );
+
+    expect(repository.submittedRevisions, [firstRevision, latestRevision]);
+    expect(repository.submittedBodies.last['contacts'], [
+      {
+        'contactId': null,
+        'contactName': aliceContact.contactName,
+        'phoneNumber': aliceContact.phoneNumber,
+        'smsEnabled': true,
+        'callEnabled': false,
+        'priorityOrder': 0,
+      },
+    ]);
+    expect(provider.smsContent, 'mine');
+    expect(provider.settingsUpdatedAt, savedRevision);
+    provider.dispose();
+    session.dispose();
+  });
+
+  test('provider does not silently retry a contact conflict', () async {
+    final revision = DateTime.utc(2026, 1, 1);
+    final session = _SessionFake()..setUser(alice);
+    final repository = _ConflictContactRepository(
+      initial: ContactSettings([aliceContact], 'old', revision),
+      latest: ContactSettings([aliceContact], 'server', revision),
+      saved: ContactSettings([aliceContact], 'mine', revision),
+    );
+    final provider = ContactProvider(repository, session);
+    await provider.load(alice);
+
+    await expectLater(
+      provider.save(const [], 'mine'),
+      throwsA(
+        isA<AppFailure>().having(
+          (error) => error.kind,
+          'kind',
+          FailureKind.conflict,
+        ),
+      ),
+    );
+    expect(repository.submittedRevisions, [revision]);
     provider.dispose();
     session.dispose();
   });
@@ -189,4 +263,46 @@ class _ContactRepositoryFake implements ContactRepository {
     UserModel user, {
     required bool Function() isCurrentSession,
   }) async => result;
+}
+
+class _ConflictContactRepository
+    implements ContactRepository, ContactSettingsRepository {
+  _ConflictContactRepository({
+    required this.initial,
+    required this.latest,
+    required this.saved,
+  });
+
+  final ContactSettings initial;
+  final ContactSettings latest;
+  final ContactSettings saved;
+  final List<DateTime> submittedRevisions = [];
+  final List<Map<String, dynamic>> submittedBodies = [];
+  var _settingsReads = 0;
+
+  @override
+  Future<List<ContactModel>> getContacts(
+    UserModel user, {
+    required bool Function() isCurrentSession,
+  }) async => initial.contacts;
+
+  @override
+  Future<ContactSettings> getSettings(
+    UserModel user, {
+    required bool Function() isCurrentSession,
+  }) async => _settingsReads++ == 0 ? initial : latest;
+
+  @override
+  Future<ContactSettings> saveSettings(
+    UserModel user,
+    Map<String, dynamic> body, {
+    required bool Function() isCurrentSession,
+  }) async {
+    submittedBodies.add(body);
+    submittedRevisions.add(DateTime.parse(body['settingsUpdatedAt'] as String));
+    if (submittedRevisions.length == 1) {
+      throw const AppFailure(FailureKind.conflict, 'Conflict');
+    }
+    return saved;
+  }
 }

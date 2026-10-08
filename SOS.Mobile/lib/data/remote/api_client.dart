@@ -61,6 +61,7 @@ class ApiClient {
     String path, {
     required String filePath,
     required Map<String, String> fields,
+    Map<String, String>? headers,
     String fileField = 'file',
   }) async {
     final request = http.MultipartRequest(
@@ -71,6 +72,7 @@ class ApiClient {
     if (token != null && token.isNotEmpty) {
       request.headers['Authorization'] = 'Bearer $token';
     }
+    if (headers != null) request.headers.addAll(headers);
     request.fields.addAll(fields);
     request.files.add(await http.MultipartFile.fromPath(fileField, filePath));
 

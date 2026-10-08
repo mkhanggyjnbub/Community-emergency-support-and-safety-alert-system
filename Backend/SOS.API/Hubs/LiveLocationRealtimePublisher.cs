@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.SignalR;
 using SOS.BLL.Services.Interfaces;
-using SOS.Shared.Contracts.SafetyCircles;
+using SOS.BLL.DTOs.SafetyCircles;
 
 namespace SOS.API.Hubs;
 

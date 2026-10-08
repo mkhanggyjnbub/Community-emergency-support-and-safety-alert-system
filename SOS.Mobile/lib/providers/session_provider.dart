@@ -100,10 +100,16 @@ class SessionProvider extends ChangeNotifier {
   Future<void> updateSosSettings({
     required String message,
     required bool autoRecordEvidence,
+    required bool notifyContacts,
+    required bool useContactSettings,
+    required bool shareLiveLocation,
   }) async {
     final updatedUser = await _repository.updateSosSettings(
       message: message,
       autoRecordEvidence: autoRecordEvidence,
+      notifyContacts: notifyContacts,
+      useContactSettings: useContactSettings,
+      shareLiveLocation: shareLiveLocation,
     );
     if (_disposed) return;
     currentUser = updatedUser;
@@ -138,12 +144,12 @@ class SessionProvider extends ChangeNotifier {
     DateTime updatedAt,
   ) async {
     final user = currentUser;
-    if (user == null || user.id != ownerUserId) return;
-    final updatedUser = user.copyWith(
-      contentTemplate: content,
-      sosSettingsUpdatedAt: updatedAt,
-    );
-    await updateUserLocally(updatedUser);
+    if (_disposed || user == null || user.id != ownerUserId) return;
+    // ContactRepository has already committed the message to SQLite. Updating
+    // session state must not perform a second write or replace the SOS revision
+    // with a local contact revision.
+    currentUser = user.copyWith(contentTemplate: content);
+    _notify();
   }
 
   Future<void> signOut() async {

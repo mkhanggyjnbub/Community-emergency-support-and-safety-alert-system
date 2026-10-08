@@ -1,4 +1,4 @@
-using SOS.Shared.Contracts.Notifications;
+using SOS.BLL.DTOs.Notifications;
 
 namespace SOS.BLL.Services.Interfaces;
 

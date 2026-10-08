@@ -2,7 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using SOS.DAL.ExternalServices.Interfaces;
-using SOS.Shared.Contracts.Map;
+using SOS.DAL.ExternalServices.Models;
 
 namespace SOS.DAL.ExternalServices.Mapbox;
 
@@ -24,7 +24,7 @@ public sealed class MapboxPlacesClient : IMapPlacesProvider
     public bool CanHandleReference(string placeId) =>
         !placeId.StartsWith("osm:", StringComparison.OrdinalIgnoreCase);
 
-    public async Task<IReadOnlyList<MapPlaceSuggestionResponse>> SearchAsync(
+    public async Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(
         string query,
         CancellationToken cancellationToken = default)
     {
@@ -36,7 +36,7 @@ public sealed class MapboxPlacesClient : IMapPlacesProvider
 
         return response?.Features
             .Where(feature => !string.IsNullOrWhiteSpace(GetPlaceId(feature)))
-            .Select(feature => new MapPlaceSuggestionResponse
+            .Select(feature => new MapPlaceSuggestionData
             {
                 RefId = GetPlaceId(feature),
                 Name = GetName(feature),
@@ -46,7 +46,7 @@ public sealed class MapboxPlacesClient : IMapPlacesProvider
             .ToArray() ?? [];
     }
 
-    public async Task<MapPlaceDetailResponse?> GetDetailAsync(
+    public async Task<MapPlaceDetailData?> GetDetailAsync(
         string placeId,
         CancellationToken cancellationToken = default)
     {
@@ -66,7 +66,7 @@ public sealed class MapboxPlacesClient : IMapPlacesProvider
         var latitude = coordinates?.Latitude ?? feature.Geometry.Coordinates.ElementAtOrDefault(1);
         var context = feature.Properties.Context;
 
-        return new MapPlaceDetailResponse
+        return new MapPlaceDetailData
         {
             Display = GetDisplay(feature),
             Name = GetName(feature),

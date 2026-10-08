@@ -244,6 +244,9 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.NotifyContacts)
                 .HasDefaultValue(true)
                 .HasColumnName("notify_contacts");
+            entity.Property(e => e.UseContactSettings)
+                .HasDefaultValue(true)
+                .HasColumnName("use_contact_settings");
             entity.Property(e => e.PasswordHash)
                 .HasMaxLength(60)
                 .HasColumnName("password_hash");
@@ -320,18 +323,27 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.Status, e.RiskLevel }, "ix_checkpoint_status_risk");
 
+            entity.HasIndex(e => e.ClientRequestId, "ux_checkpoint_client_request_id")
+                .IsUnique()
+                .HasFilter("client_request_id IS NOT NULL");
+
             entity.Property(e => e.CheckpointId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("checkpoint_id");
             entity.Property(e => e.CheckpointName)
                 .HasMaxLength(150)
                 .HasColumnName("checkpoint_name");
+            entity.Property(e => e.ClientRequestId).HasColumnName("client_request_id");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("created_at");
             entity.Property(e => e.CreatedByAppUserId).HasColumnName("created_by_app_user_id");
             entity.Property(e => e.CreatedByStaffId).HasColumnName("created_by_staff_id");
             entity.Property(e => e.Description).HasColumnName("description");
+            entity.Property(e => e.ImageFileName)
+                .HasMaxLength(255)
+                .HasColumnName("image_file_name");
+            entity.Property(e => e.ImageOwnerId).HasColumnName("image_owner_id");
             entity.Property(e => e.Location)
                 .HasColumnType("geometry(Point,4326)")
                 .HasColumnName("location");
@@ -1377,6 +1389,7 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValue(true)
                 .HasColumnName("is_enabled");
             entity.Property(e => e.NotifyContacts).HasColumnName("notify_contacts");
+            entity.Property(e => e.UseContactSettings).HasColumnName("use_contact_settings");
             entity.Property(e => e.ShareLiveLocation).HasColumnName("share_live_location");
             entity.Property(e => e.ShortcutName)
                 .HasMaxLength(150)

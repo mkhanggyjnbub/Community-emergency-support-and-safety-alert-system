@@ -28,6 +28,23 @@ class EvidenceApi {
     ),
   );
 
+  Future<void> changePin(
+    String userId,
+    String currentPin,
+    String newPin,
+    String confirmation,
+  ) async {
+    await _client.put(
+      '${ApiConstants.evidence}/pin',
+      body: {
+        'userId': userId,
+        'currentPin': currentPin,
+        'newPin': newPin,
+        'confirmNewPin': confirmation,
+      },
+    );
+  }
+
   Future<void> setAccess(String userId, bool enabled, {String? pin}) async {
     await _client.put(
       '${ApiConstants.evidence}/access',

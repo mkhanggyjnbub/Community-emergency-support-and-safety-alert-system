@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Auth;
+using SOS.BLL.DTOs.Auth;
 using SOS.Shared.Exceptions;
 using SOS.Shared.Responses;
 

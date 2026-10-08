@@ -1,4 +1,4 @@
-using SOS.Shared.Contracts.Profile;
+using SOS.BLL.DTOs.Profile;
 
 namespace SOS.BLL.Services.Interfaces;
 

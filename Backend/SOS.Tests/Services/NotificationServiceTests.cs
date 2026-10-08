@@ -7,7 +7,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Notifications;
+using SOS.BLL.DTOs.Notifications;
 
 namespace SOS.Tests.Services;
 
@@ -124,7 +124,7 @@ public sealed class NotificationServiceTests
         var notificationService = new NotificationService(
             notificationRepository, publisher, NullLogger<NotificationService>.Instance);
         var service = new SafetyCircleService(
-            circleRepository, new QrCodeGeneratorStub(), notificationService);
+            circleRepository, notificationService);
 
         await service.RequestToJoinAsync(Guid.NewGuid(), "OWNER");
 
@@ -142,7 +142,7 @@ public sealed class NotificationServiceTests
         var notificationService = new NotificationService(
             notificationRepository, publisher, NullLogger<NotificationService>.Instance);
         var service = new SafetyCircleService(
-            circleRepository, new QrCodeGeneratorStub(), notificationService);
+            circleRepository, notificationService);
 
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => service.RequestToJoinAsync(Guid.NewGuid(), "OWNER"));
@@ -171,7 +171,7 @@ public sealed class NotificationServiceTests
                 }
             }
         };
-        var service = new SafetyCircleService(circleRepository, new QrCodeGeneratorStub(),
+        var service = new SafetyCircleService(circleRepository,
             CreateService(new NotificationRepositoryStub()));
 
         var result = await service.GetOverviewAsync(supporterId);
@@ -237,7 +237,7 @@ public sealed class NotificationServiceTests
                 }
             ]
         };
-        var service = new SafetyCircleService(repository, new QrCodeGeneratorStub(),
+        var service = new SafetyCircleService(repository,
             CreateService(new NotificationRepositoryStub()));
 
         var result = await service.GetMembershipsAsync(userId);
@@ -255,7 +255,7 @@ public sealed class NotificationServiceTests
     public async Task Memberships_RejectEmptyUserId()
     {
         var service = new SafetyCircleService(new SafetyCircleRepositoryStub(),
-            new QrCodeGeneratorStub(), CreateService(new NotificationRepositoryStub()));
+            CreateService(new NotificationRepositoryStub()));
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(
             () => service.GetMembershipsAsync(Guid.Empty));
@@ -287,11 +287,6 @@ public sealed class NotificationServiceTests
         }
     }
 
-    private sealed class QrCodeGeneratorStub : IQrCodeGenerator
-    {
-        public string GenerateSvg(string value) => string.Empty;
-    }
-
     private sealed class SafetyCircleRepositoryStub : ISafetyCircleRepository
     {
         public bool FailSave { get; init; }
@@ -301,14 +296,12 @@ public sealed class NotificationServiceTests
         public IReadOnlyList<SafetyCircleMember> Memberships { get; init; } = [];
         public Guid LastMembershipUserId { get; private set; }
 
-        public Task<SafetyCircle?> GetCircleByConnectionCodeAsync(
+        public Task<AppUser?> GetActiveUserByConnectionCodeAsync(
             string connectionCode, CancellationToken cancellationToken = default) =>
-            Task.FromResult<SafetyCircle?>(new SafetyCircle
+            Task.FromResult<AppUser?>(new AppUser
             {
-                CircleId = Guid.NewGuid(),
-                OwnerUserId = Guid.NewGuid(),
-                CircleName = "Family",
-                OwnerUser = new AppUser { FullName = "Owner" }
+                AppUserId = Overview?.OwnerUserId ?? Guid.NewGuid(),
+                ConnectionCode = connectionCode, Status = "active"
             });
 
         public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
@@ -339,7 +332,11 @@ public sealed class NotificationServiceTests
         public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default)
         {
             LastOverviewOwnerId = ownerUserId;
-            return Task.FromResult(Overview);
+            return Task.FromResult<SafetyCircle?>(Overview ?? new SafetyCircle
+            {
+                CircleId = Guid.NewGuid(), OwnerUserId = ownerUserId, CircleName = "Family",
+                OwnerUser = new AppUser { AppUserId = ownerUserId, FullName = "Owner", ConnectionCode = "OWNER" }
+            });
         }
         public Task<IReadOnlyList<SafetyCircleMember>> GetMembershipsByUserAsync(Guid memberUserId, CancellationToken cancellationToken = default)
         {

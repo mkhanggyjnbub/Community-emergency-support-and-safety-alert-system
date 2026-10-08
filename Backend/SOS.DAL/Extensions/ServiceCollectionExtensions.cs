@@ -10,8 +10,8 @@ using SOS.DAL.ExternalServices.Implementations;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Mapbox;
 using SOS.DAL.ExternalServices.Nominatim;
+using SOS.DAL.ExternalServices.Options;
 using SOS.DAL.ExternalServices.Places;
-using SOS.DAL.ExternalServices.QrCode;
 using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Implementations;
 using SOS.DAL.Repositories.Interfaces;
@@ -42,7 +42,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
         services.AddSingleton<IAccessTokenProvider, JwtAccessTokenProvider>();
-        services.AddSingleton<IQrCodeGenerator, QrCodeSvgGenerator>();
         services
             .AddOptions<MapboxOptions>()
             .Bind(configuration.GetSection(MapboxOptions.SectionName));
@@ -119,7 +118,7 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<NominatimPlacesClient>());
         services.AddTransient<IMapPlacesClient, HybridMapPlacesClient>();
 
-        services.Configure<SOS.Shared.Options.SmtpOptions>(configuration.GetSection(SOS.Shared.Options.SmtpOptions.SectionName));
+        services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
@@ -133,6 +132,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();
+        services.AddScoped<ICheckpointRepository, CheckpointRepository>();
         services.AddScoped<IDatabaseHealthRepository, DatabaseHealthRepository>();
         services.AddScoped<IStaffRepository, StaffRepository>();
         services.AddScoped<IAuthTokenRepository, AuthTokenRepository>();

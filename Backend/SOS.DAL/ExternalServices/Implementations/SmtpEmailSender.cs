@@ -3,7 +3,7 @@ using System.Net.Mail;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SOS.DAL.ExternalServices.Interfaces;
-using SOS.Shared.Options;
+using SOS.DAL.ExternalServices.Options;
 
 namespace SOS.DAL.ExternalServices.Implementations;
 

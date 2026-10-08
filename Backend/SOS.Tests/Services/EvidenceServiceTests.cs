@@ -4,7 +4,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.Evidence;
+using SOS.BLL.DTOs.Evidence;
 
 namespace SOS.Tests.Services;
 
@@ -44,6 +44,91 @@ public sealed class EvidenceServiceTests
         Assert.AreNotEqual(request.Pin, repository.Password.PasswordHash);
         Assert.IsTrue(BCrypt.Net.BCrypt.Verify(request.Pin, repository.Password.PasswordHash));
         Assert.AreEqual(1, repository.SaveChangesCallCount);
+    }
+
+    [TestMethod]
+    public async Task ChangePinAsync_WithValidCurrentPin_ReplacesTheHash()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(
+            repository,
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
+        await service.SetPinAsync(
+            new SetEvidencePinRequest(userId, "123456", "123456"));
+        var previousHash = repository.Password!.PasswordHash;
+
+        var response = await service.ChangePinAsync(
+            new ChangeEvidencePinRequest(userId, "123456", "654321", "654321"));
+
+        Assert.IsTrue(response.IsValid);
+        Assert.AreNotEqual(previousHash, repository.Password.PasswordHash);
+        Assert.IsTrue(BCrypt.Net.BCrypt.Verify("654321", repository.Password.PasswordHash));
+        Assert.IsFalse(BCrypt.Net.BCrypt.Verify("123456", repository.Password.PasswordHash));
+        Assert.AreEqual(0, repository.Password.FailedAttemptCount);
+        Assert.IsNull(repository.Password.LockedUntil);
+    }
+
+    [TestMethod]
+    public async Task ChangePinAsync_WithInvalidCurrentPin_DoesNotReplaceTheHash()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(
+            repository,
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
+        await service.SetPinAsync(
+            new SetEvidencePinRequest(userId, "123456", "123456"));
+        var previousHash = repository.Password!.PasswordHash;
+
+        var response = await service.ChangePinAsync(
+            new ChangeEvidencePinRequest(userId, "000000", "654321", "654321"));
+
+        Assert.IsFalse(response.IsValid);
+        Assert.AreEqual(previousHash, repository.Password.PasswordHash);
+        Assert.AreEqual(1, repository.Password.FailedAttemptCount);
+    }
+
+    [TestMethod]
+    public async Task ChangePinAsync_RejectsMismatchedNewPinConfirmation()
+    {
+        var service = new EvidenceService(
+            new EvidenceRepositoryStub(),
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
+        var request = new ChangeEvidencePinRequest(
+            Guid.NewGuid(),
+            "123456",
+            "654321",
+            "654320");
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => service.ChangePinAsync(request));
+
+        StringAssert.Contains(exception.Message, "confirmation");
+    }
+
+    [TestMethod]
+    public async Task ChangePinAsync_RejectsNewPinThatMatchesCurrentPin()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(
+            repository,
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
+        await service.SetPinAsync(
+            new SetEvidencePinRequest(userId, "123456", "123456"));
+        var previousHash = repository.Password!.PasswordHash;
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => service.ChangePinAsync(
+                new ChangeEvidencePinRequest(userId, "123456", "123456", "123456")));
+
+        StringAssert.Contains(exception.Message, "different");
+        Assert.AreEqual(previousHash, repository.Password.PasswordHash);
     }
 
     [TestMethod]

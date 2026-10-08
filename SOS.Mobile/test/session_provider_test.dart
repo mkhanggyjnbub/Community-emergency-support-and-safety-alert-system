@@ -46,6 +46,23 @@ void main() {
     expect(provider.state, SessionState.unauthenticated);
     expect(provider.currentUser, isNull);
   });
+
+  test('updates and exposes the SOS live-location setting', () async {
+    final repository = _FakeSessionRepository(user: user, token: 'token');
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+    await provider.initialize();
+
+    await provider.updateSosSettings(
+      message: 'Emergency',
+      autoRecordEvidence: false,
+      notifyContacts: true,
+      useContactSettings: true,
+      shareLiveLocation: false,
+    );
+
+    expect(provider.currentUser?.shareLiveLocation, isFalse);
+  });
 }
 
 class _FakeSessionRepository implements SessionRepository {
@@ -85,5 +102,17 @@ class _FakeSessionRepository implements SessionRepository {
   Future<UserModel?> updateSosSettings({
     required String message,
     required bool autoRecordEvidence,
-  }) async => user;
+    required bool notifyContacts,
+    required bool useContactSettings,
+    required bool shareLiveLocation,
+  }) async {
+    user = user?.copyWith(
+      contentTemplate: message,
+      autoRecordEvidence: autoRecordEvidence,
+      notifyContacts: notifyContacts,
+      useContactSettings: useContactSettings,
+      shareLiveLocation: shareLiveLocation,
+    );
+    return user;
+  }
 }

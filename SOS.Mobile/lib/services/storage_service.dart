@@ -16,12 +16,18 @@ class StorageService {
     await updateCurrentUserSosSettings(
       message: message,
       autoRecordEvidence: currentUser?.autoRecordEvidence ?? false,
+      notifyContacts: currentUser?.notifyContacts ?? false,
+      useContactSettings: currentUser?.useContactSettings ?? true,
+      shareLiveLocation: currentUser?.shareLiveLocation ?? true,
     );
   }
 
   Future<void> updateCurrentUserSosSettings({
     required String message,
     required bool autoRecordEvidence,
+    required bool notifyContacts,
+    required bool useContactSettings,
+    required bool shareLiveLocation,
   }) async {
     final normalizedMessage = message.trim();
     if (normalizedMessage.isEmpty) {
@@ -40,6 +46,9 @@ class StorageService {
       currentUser.copyWith(
         contentTemplate: normalizedMessage,
         autoRecordEvidence: autoRecordEvidence,
+        notifyContacts: notifyContacts,
+        useContactSettings: useContactSettings,
+        shareLiveLocation: shareLiveLocation,
         sosSettingsUpdatedAt: DateTime.now().toUtc(),
       ),
     );

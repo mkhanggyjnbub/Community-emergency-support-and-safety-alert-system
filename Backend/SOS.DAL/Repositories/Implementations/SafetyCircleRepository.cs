@@ -109,15 +109,10 @@ public sealed class SafetyCircleRepository : GenericRepository<SafetyCircleMembe
                 cancellationToken);
     }
 
-    public Task<SafetyCircle?> GetCircleByConnectionCodeAsync(
-        string connectionCode,
-        CancellationToken cancellationToken = default)
-    {
-        return DbContext.SafetyCircles
-            .AsNoTracking()
-            .Include(circle => circle.OwnerUser)
-            .FirstOrDefaultAsync(circle => circle.OwnerUser.ConnectionCode == connectionCode, cancellationToken);
-    }
+    public Task<AppUser?> GetActiveUserByConnectionCodeAsync(
+        string connectionCode, CancellationToken cancellationToken = default) =>
+        DbContext.AppUsers.AsNoTracking().FirstOrDefaultAsync(user =>
+            user.ConnectionCode == connectionCode && user.Status == "active", cancellationToken);
 
     public Task<SafetyCircleMember?> GetMemberByCircleAndUserAsync(
         Guid circleId,

@@ -106,9 +106,11 @@ export function mountContactSettingsPage(root) {
       card.append(element("p", "contacts__status",
         `SMS: ${contact.smsEnabled ? "Bật" : "Tắt"} · Gọi: ${contact.callEnabled ? "Bật" : "Tắt"}`));
       card.append(element("p", "contacts__status",
+        `Báo SOS: ${contact.smsEnabled || contact.callEnabled ? "Bật" : "Tắt"} · Chia sẻ vị trí: ${contact.shareLocation ? "Bật" : "Tắt"}`));
+      card.append(element("p", "contacts__status",
         `Thứ tự ưu tiên: ${contact.priorityOrder}`));
       const controls = element("div", "contacts__controls");
-      for (const [label, key] of [["SMS", "smsEnabled"], ["Gọi", "callEnabled"]]) {
+      for (const [label, key] of [["SMS", "smsEnabled"], ["Gọi", "callEnabled"], ["Chia sẻ vị trí", "shareLocation"]]) {
         const wrapper = element("label", "contacts__toggle");
         const input = document.createElement("input");
         input.type = "checkbox";
@@ -173,7 +175,7 @@ export function mountContactSettingsPage(root) {
     }
     form.elements.phoneNumber.setCustomValidity("");
     draft.push({ contactId: null, contactName: name, phoneNumber: normalized,
-      smsEnabled: true, callEnabled: false, priorityOrder: 0 });
+      smsEnabled: true, callEnabled: false, shareLocation: false, priorityOrder: 0 });
     form.reset();
     render();
   });

@@ -1,9 +1,9 @@
 using System.Security.Claims;
-using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.OData;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.Tokens;
+using SOS.API.Configurations;
 using SOS.BLL.Extensions;
 using SOS.BLL.Services.Interfaces;
 using SOS.API.Hubs;
@@ -18,32 +18,22 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddControllers();
+        services.AddControllers().AddOData(options =>
+            options.Select().Filter().OrderBy().SetMaxTop(100).Count().Expand()
+        );
         services.AddSignalR();
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
         services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
 
-        var jwtOptions = ReadJwtOptions(configuration);
+        var jwtOptions = JwtConfiguration.ReadOptions(configuration);
         services.AddSingleton<IOptions<JwtOptions>>(Options.Create(jwtOptions));
         services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options =>
             {
                 options.MapInboundClaims = false;
-                options.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateIssuerSigningKey = true,
-                    IssuerSigningKey = new SymmetricSecurityKey(
-                        Encoding.UTF8.GetBytes(jwtOptions.Key)),
-                    ValidateIssuer = true,
-                    ValidIssuer = jwtOptions.Issuer,
-                    ValidateAudience = true,
-                    ValidAudience = jwtOptions.Audience,
-                    ValidateLifetime = true,
-                    ClockSkew = TimeSpan.FromMinutes(1),
-                    NameClaimType = ClaimTypes.NameIdentifier,
-                    RoleClaimType = ClaimTypes.Role
-                };
+                options.TokenValidationParameters =
+                    JwtConfiguration.CreateTokenValidationParameters(jwtOptions);
                 options.Events = new JwtBearerEvents
                 {
                     OnMessageReceived = context =>
@@ -101,33 +91,4 @@ public static class ServiceCollectionExtensions
         }
     }
 
-    private static JwtOptions ReadJwtOptions(IConfiguration configuration)
-    {
-        var section = configuration.GetSection(JwtOptions.SectionName);
-        var key = section[nameof(JwtOptions.Key)] ?? string.Empty;
-        var issuer = section[nameof(JwtOptions.Issuer)] ?? string.Empty;
-        var audience = section[nameof(JwtOptions.Audience)] ?? string.Empty;
-        var expireDaysValue = section[nameof(JwtOptions.ExpireDays)];
-
-        if (Encoding.UTF8.GetByteCount(key) < JwtOptions.MinimumKeyLengthBytes)
-            throw new InvalidOperationException(
-                $"{JwtOptions.SectionName}:{nameof(JwtOptions.Key)} must contain at least {JwtOptions.MinimumKeyLengthBytes} bytes.");
-        if (string.IsNullOrWhiteSpace(issuer))
-            throw new InvalidOperationException(
-                $"{JwtOptions.SectionName}:{nameof(JwtOptions.Issuer)} is required.");
-        if (string.IsNullOrWhiteSpace(audience))
-            throw new InvalidOperationException(
-                $"{JwtOptions.SectionName}:{nameof(JwtOptions.Audience)} is required.");
-        if (!int.TryParse(expireDaysValue, out var expireDays) || expireDays is < 1 or > 30)
-            throw new InvalidOperationException(
-                $"{JwtOptions.SectionName}:{nameof(JwtOptions.ExpireDays)} must be between 1 and 30.");
-
-        return new JwtOptions
-        {
-            Key = key,
-            Issuer = issuer,
-            Audience = audience,
-            ExpireDays = expireDays
-        };
-    }
 }

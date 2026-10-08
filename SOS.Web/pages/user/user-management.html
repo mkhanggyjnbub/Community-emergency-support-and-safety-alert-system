@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>User management | Community SOS</title>
   <link rel="stylesheet" href="../../css/style.css">
-  <link rel="stylesheet" href="../../css/layout.css">
-  <link rel="stylesheet" href="../../css/components.css">
-  <link rel="stylesheet" href="../../css/responsive.css">
+  <link rel="stylesheet" href="../../css/layout/layout.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/user-management.css">
 </head>
 <body>
   <div class="app-shell">
@@ -15,11 +16,65 @@
     <aside data-component="sidebar"></aside>
     <main class="page-content">
       <section class="page-card" data-feature="user-management">
-        <h1>User management</h1>
-        <div data-component="user-table">User table placeholder</div>
+        <div class="user-management-container">
+          <header class="user-management-header">
+            <h1>User management</h1>
+            <div class="user-management-tabs" id="userTabs">
+              <button class="user-management-tab active" data-tab="user">User</button>
+              <button class="user-management-tab" data-tab="staff">Staff</button>
+            </div>
+          </header>
+
+          <div class="user-management-actions">
+            <div class="user-management-filters">
+              <input type="text" class="search-input" id="searchAccount" placeholder="Search by name, email or code...">
+              <select class="filter-select" id="roleFilter">
+                <option value="">All Roles</option>
+                <option value="Customer">Customer</option>
+                <option value="Supporter">Supporter</option>
+              </select>
+              <select class="filter-select" id="statusFilter">
+                <option value="">All Status</option>
+                <option value="active">Active</option>
+                <option value="suspended">Suspended</option>
+                <option value="deleted">Deleted</option>
+                <option value="pending">Pending</option>
+              </select>
+              <select class="filter-select" id="ekycFilter" style="display: none;">
+                <option value="">All eKYC</option>
+                <option value="true">Confirmed</option>
+                <option value="false">Unconfirmed</option>
+              </select>
+              <button class="btn btn-secondary" id="btnFilterSearch" style="padding: 0.5rem 1rem;">Search / Filter</button>
+            </div>
+            <button class="btn btn-primary" id="btnCreateAccount">
+              + Create Account
+            </button>
+          </div>
+
+          <div class="user-table-container">
+            <table class="user-table" id="accountTable">
+              <thead>
+                <tr>
+                  <th>Code / ID</th>
+                  <th>Full Name</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th id="thEkyc">eKYC</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="accountTableBody">
+                <!-- Data will be populated here via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
     </main>
   </div>
   <script type="module" src="../../js/app.js"></script>
+  <script type="module" src="../../js/pages/user-management.js?v=7"></script>
 </body>
 </html>

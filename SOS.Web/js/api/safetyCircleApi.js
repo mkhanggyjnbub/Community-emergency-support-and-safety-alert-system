@@ -11,6 +11,8 @@ export const safetyCircleApi = {
   deleteMember: (circleMemberId) => apiClient.delete(memberPath(circleMemberId)),
   requestToJoin: (code) => apiClient.post("/SafetyCircle/join-requests", { code }),
   getJoinPreview: (code) => apiClient.get(`/SafetyCircle/join-preview?code=${encodeURIComponent(code)}`),
+  previewMemberByCode: (code) => apiClient.get(`/SafetyCircle/member-preview?code=${encodeURIComponent(code)}`),
+  addMemberByCode: (code) => apiClient.post("/SafetyCircle/members/by-code", { code }),
   approveJoinRequest: (circleMemberId) =>
     apiClient.post(`/SafetyCircle/join-requests/${encodeURIComponent(circleMemberId)}/approve`, {}),
   declineJoinRequest: (circleMemberId) =>

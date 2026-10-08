@@ -1,7 +1,8 @@
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Mappings;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Profile;
+using SOS.BLL.DTOs.Profile;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -28,30 +29,7 @@ public sealed class ProfileService : IProfileService
                 throw new KeyNotFoundException("User not found.");
             }
 
-            if (string.IsNullOrWhiteSpace(user.ConnectionCode))
-            {
-                user.ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-                _userRepository.Update(user);
-                await _userRepository.SaveChangesAsync(cancellationToken);
-            }
-
-            return new UserProfileResponse
-            {
-                Id = user.AppUserId,
-                FullName = user.FullName,
-                Email = user.Email,
-                PhoneNumber = user.PhoneNumber,
-                AvatarUrl = user.AvatarUrl,
-                CreatedAt = user.CreatedAt,
-                Status = user.Status,
-                EmailVerifiedAt = user.EmailVerifiedAt,
-                ConnectionCode = user.ConnectionCode,
-                CredibilityScore = user.CredibilityScore,
-                DateOfBirth = user.DateOfBirth,
-                Gender = user.Gender,
-                Address = user.Address,
-                SupporterStatus = user.SupporterStatus
-            };
+            return user.ToProfileResponse();
         }
         else if (string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase))
         {
@@ -61,20 +39,7 @@ public sealed class ProfileService : IProfileService
                 throw new KeyNotFoundException("Staff not found.");
             }
 
-            return new StaffProfileResponse
-            {
-                Id = staff.StaffId,
-                FullName = staff.FullName,
-                Email = staff.Email,
-                PhoneNumber = staff.PhoneNumber,
-                AvatarUrl = staff.AvatarUrl,
-                CreatedAt = staff.CreatedAt,
-                Status = staff.Status,
-                EmailVerifiedAt = staff.EmailVerifiedAt,
-                Position = staff.Position,
-                StaffCode = staff.StaffCode,
-                AssignedArea = staff.AssignedArea
-            };
+            return staff.ToProfileResponse();
         }
 
         throw new ArgumentException("Unsupported login type.");

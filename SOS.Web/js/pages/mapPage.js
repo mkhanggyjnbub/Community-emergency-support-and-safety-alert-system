@@ -5,6 +5,7 @@ const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
 const LOCATION_ZOOM = 16;
 const DEFAULT_SDK_VERSION = "3.30.0";
+const CHECKPOINT_MANAGER_ROLES = new Set(["MapModerator", "Administrator"]);
 const MAP_LANGUAGE = "vi";
 const MAP_WORLDVIEW = "VN";
 const VIETNAM_MARITIME_LABELS_SOURCE = "vietnam-maritime-labels";
@@ -112,10 +113,17 @@ export async function mountMap(root, session) {
     const state = {
       map,
       selectedMarker: null,
-      selectedPopup: null,
       selectedRefId: null,
+      checkpointMarkers: [],
+      checkpoints: [],
+      canManageCheckpoints: CHECKPOINT_MANAGER_ROLES.has(session?.role),
+      activeCheckpointElement: null,
+      draftCheckpointMarker: null,
+      isPickingCheckpointLocation: false,
     };
+    bindDetailPanel(elements, state);
     bindSearch(elements, state);
+    await initializeCheckpoints(elements, state);
     if (["Customer", "Supporter"].includes(session?.role)) {
       mountSafetyCircleMapOverlay(root, map, session.userId);
     }
@@ -140,7 +148,423 @@ function getElements(root) {
     clearSearchButton: root.querySelector("[data-map-clear-search]"),
     searchStatus: root.querySelector("[data-map-search-status]"),
     searchResults: root.querySelector("[data-map-search-results]"),
+    checkpointManagement: root.querySelector("[data-checkpoint-management]"),
+    checkpointList: root.querySelector("[data-checkpoint-list]"),
+    checkpointStatus: root.querySelector("[data-checkpoint-status]"),
+    checkpointForm: root.querySelector("[data-checkpoint-form]"),
+    newCheckpointButton: root.querySelector("[data-checkpoint-new]"),
+    cancelCheckpointButton: root.querySelector("[data-checkpoint-cancel]"),
+    checkpointTools: root.querySelector("[data-checkpoint-tools]"),
+    pickCheckpointButton: root.querySelector("[data-checkpoint-pick]"),
+    pickCheckpointHint: root.querySelector("[data-checkpoint-pick-hint]"),
+    cancelPickCheckpointButton: root.querySelector("[data-checkpoint-pick-cancel]"),
+    checkpointDialog: root.querySelector("[data-checkpoint-dialog]"),
+    checkpointDialogTitle: root.querySelector("[data-checkpoint-dialog-title]"),
+    checkpointDialogLocation: root.querySelector("[data-checkpoint-dialog-location]"),
+    checkpointDialogCloseButton: root.querySelector("[data-checkpoint-dialog-close]"),
+    checkpointFormStatus: root.querySelector("[data-checkpoint-form-status]"),
+    detailPanel: root.querySelector("[data-map-detail-panel]"),
+    detailContent: root.querySelector("[data-map-detail-content]"),
+    detailCloseButton: root.querySelector("[data-map-detail-close]"),
   };
+}
+
+function bindDetailPanel(elements, state) {
+  elements.detailCloseButton.addEventListener("click", () => {
+    closeDetailPanel(elements, state);
+    state.map.easeTo({ padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: 350 });
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && elements.detailPanel.classList.contains("is-open")) {
+      closeDetailPanel(elements, state);
+      state.map.easeTo({ padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: 350 });
+      elements.canvas.focus({ preventScroll: true });
+    }
+  });
+}
+
+async function initializeCheckpoints(elements, state) {
+  const publicCheckpoints = await mapService.loadCheckpoints();
+  state.checkpoints = publicCheckpoints;
+  renderCheckpointMarkers(elements, state, publicCheckpoints);
+
+  if (!state.canManageCheckpoints) return;
+
+  elements.checkpointManagement.hidden = false;
+  elements.newCheckpointButton.disabled = true;
+  elements.checkpointStatus.textContent = "Loading checkpoint management data...";
+  try {
+    state.checkpoints = await mapService.loadManagedCheckpoints();
+    state.canManageCheckpoints = true;
+    elements.checkpointTools.hidden = false;
+    elements.newCheckpointButton.disabled = false;
+    elements.checkpointStatus.textContent = "";
+    bindCheckpointManagement(elements, state);
+    renderCheckpointManagement(elements, state);
+    renderCheckpointMarkers(elements, state, state.checkpoints);
+  } catch (error) {
+    elements.checkpointStatus.textContent =
+      `Unable to load checkpoint management data (HTTP ${error.status || "error"}).`;
+    if (error.status !== 401 && error.status !== 403) {
+      console.warn("Checkpoint moderation data could not be loaded.", error);
+    }
+  }
+}
+
+function renderCheckpointMarkers(elements, state, checkpoints) {
+  state.checkpointMarkers.forEach((marker) => marker.remove());
+  state.checkpointMarkers = checkpoints
+    .filter((checkpoint) => isCoordinate(checkpoint.latitude, checkpoint.longitude))
+    .map((checkpoint) => {
+      const markerElement = createCheckpointMarkerElement(checkpoint);
+      markerElement.addEventListener("click", () => {
+        state.activeCheckpointElement?.classList.remove("is-active");
+        markerElement.classList.add("is-active");
+        state.activeCheckpointElement = markerElement;
+        showCheckpointDetails(elements, state, checkpoint);
+      });
+      return new window.mapboxgl.Marker({ element: markerElement, anchor: "bottom" })
+        .setLngLat([Number(checkpoint.longitude), Number(checkpoint.latitude)])
+        .addTo(state.map);
+    });
+}
+
+function createCheckpointMarkerElement(checkpoint) {
+  const marker = document.createElement("button");
+  marker.type = "button";
+  marker.className = "checkpoint-marker";
+  marker.dataset.risk = checkpoint.riskLevel || "unknown";
+  marker.dataset.status = checkpoint.status || "approved";
+  marker.setAttribute("aria-label", `View checkpoint ${checkpoint.checkpointName || "details"}`);
+  marker.title = checkpoint.checkpointName || "Checkpoint";
+
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  const pin = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  pin.setAttribute(
+    "d",
+    "M12 2.25a7 7 0 0 0-7 7c0 5.25 5.54 10.83 6.37 11.63a.9.9 0 0 0 1.26 0C13.46 20.08 19 14.5 19 9.25a7 7 0 0 0-7-7Z",
+  );
+  pin.setAttribute("fill", "currentColor");
+  const center = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  center.setAttribute("cx", "12");
+  center.setAttribute("cy", "9.25");
+  center.setAttribute("r", "2.15");
+  center.setAttribute("fill", "white");
+  center.setAttribute("stroke", "none");
+  icon.append(pin, center);
+  marker.append(icon);
+  return marker;
+}
+
+function showCheckpointDetails(elements, state, checkpoint) {
+  const article = document.createElement("article");
+  article.className = "map-detail-card";
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "map-detail-card__eyebrow";
+  eyebrow.textContent = "Community checkpoint";
+  const title = document.createElement("h2");
+  title.className = "map-detail-card__title";
+  title.textContent = checkpoint.checkpointName || "Checkpoint";
+  article.append(eyebrow, title);
+
+  const badges = document.createElement("div");
+  badges.className = "map-detail-card__badges";
+  badges.append(
+    createDetailBadge(checkpoint.status || "approved", `status-${checkpoint.status || "approved"}`),
+    createDetailBadge(`${checkpoint.riskLevel || "unknown"} risk`, `risk-${checkpoint.riskLevel || "unknown"}`),
+  );
+  article.append(badges);
+
+  const media = document.createElement("div");
+  media.className = "map-detail-card__media";
+  if (checkpoint.imageUrl) {
+    media.classList.add("is-loading");
+    media.textContent = "Loading checkpoint photo…";
+    mapService
+      .loadCheckpointImage(checkpoint.checkpointId)
+      .then((blob) => {
+        const objectUrl = URL.createObjectURL(blob);
+        const image = document.createElement("img");
+        image.alt = `Photo of ${title.textContent}`;
+        image.onload = () => URL.revokeObjectURL(objectUrl);
+        image.src = objectUrl;
+        media.classList.remove("is-loading");
+        media.replaceChildren(image);
+      })
+      .catch(() => {
+        media.classList.remove("is-loading");
+        media.textContent = "No checkpoint photo is available.";
+      });
+  } else {
+    media.classList.add("is-empty");
+    media.textContent = "No checkpoint photo is available.";
+  }
+  article.append(media);
+
+  const description = document.createElement("p");
+  description.className = "map-detail-card__description";
+  description.textContent = checkpoint.description || "No description was provided.";
+  article.append(description);
+  const details = document.createElement("dl");
+  details.className = "map-detail-card__details";
+  [
+    ["Created by", checkpoint.createdBy],
+    ["Coordinates", `${Number(checkpoint.latitude).toFixed(6)}, ${Number(checkpoint.longitude).toFixed(6)}`],
+    ["Created", formatDetailDate(checkpoint.createdAt)],
+    ["Last updated", formatDetailDate(checkpoint.updatedAt || checkpoint.createdAt)],
+  ].forEach(([labelText, valueText]) => {
+    if (!valueText) return;
+    appendDetailRow(details, labelText, valueText);
+  });
+  article.append(details);
+
+  if (state.canManageCheckpoints) {
+    const actions = document.createElement("div");
+    actions.className = "map-detail-card__actions";
+
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "map-button map-button--secondary";
+    edit.textContent = "Edit checkpoint";
+    edit.addEventListener("click", () => {
+      openCheckpointForm(elements, state, checkpoint);
+      closeDetailPanel(elements, state);
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "map-button map-button--danger";
+    remove.textContent = "Delete checkpoint";
+    remove.addEventListener("click", async () => {
+      edit.disabled = true;
+      remove.disabled = true;
+      await deleteCheckpoint(elements, state, checkpoint);
+      if (state.checkpoints.some((item) => item.checkpointId === checkpoint.checkpointId)) {
+        edit.disabled = false;
+        remove.disabled = false;
+      }
+    });
+
+    actions.append(edit, remove);
+    article.append(actions);
+  }
+  openDetailPanel(elements, article);
+  state.map.flyTo({
+    center: [Number(checkpoint.longitude), Number(checkpoint.latitude)],
+    zoom: Math.max(state.map.getZoom(), 14),
+    essential: true,
+    padding: detailPanelPadding(),
+  });
+}
+
+function createDetailBadge(text, modifier) {
+  const badge = document.createElement("span");
+  badge.className = `map-detail-badge ${modifier}`;
+  badge.textContent = text;
+  return badge;
+}
+
+function appendDetailRow(details, labelText, valueText) {
+  const row = document.createElement("div");
+  const label = document.createElement("dt");
+  label.textContent = labelText;
+  const value = document.createElement("dd");
+  value.textContent = valueText;
+  row.append(label, value);
+  details.append(row);
+}
+
+function formatDetailDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+function bindCheckpointManagement(elements, state) {
+  const startPicking = () => beginCheckpointPicking(elements, state);
+  elements.newCheckpointButton.addEventListener("click", startPicking);
+  elements.pickCheckpointButton.addEventListener("click", startPicking);
+  elements.cancelPickCheckpointButton.addEventListener("click", () => {
+    cancelCheckpointPicking(elements, state);
+  });
+  elements.cancelCheckpointButton.addEventListener("click", () => {
+    closeCheckpointForm(elements, state);
+  });
+  elements.checkpointDialogCloseButton.addEventListener("click", () => {
+    closeCheckpointForm(elements, state);
+  });
+  state.map.on("click", (event) => {
+    if (!state.isPickingCheckpointLocation) return;
+    const latitude = Number(event.lngLat.lat.toFixed(6));
+    const longitude = Number(event.lngLat.lng.toFixed(6));
+    finishCheckpointPicking(elements, state, latitude, longitude);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!elements.checkpointDialog.hidden) {
+      closeCheckpointForm(elements, state);
+    } else if (state.isPickingCheckpointLocation) {
+      cancelCheckpointPicking(elements, state);
+    }
+  });
+  elements.checkpointForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = new FormData(elements.checkpointForm);
+    const checkpointId = form.get("checkpointId");
+    const request = {
+      checkpointName: String(form.get("checkpointName") || "").trim(),
+      description: String(form.get("description") || "").trim() || null,
+      latitude: Number(form.get("latitude")),
+      longitude: Number(form.get("longitude")),
+      riskLevel: form.get("riskLevel"),
+      status: form.get("status"),
+    };
+    elements.checkpointFormStatus.textContent = "";
+    setCheckpointFormDisabled(elements, true);
+    try {
+      await mapService.saveCheckpoint(checkpointId, request);
+      closeCheckpointForm(elements, state);
+      elements.checkpointStatus.textContent = "Checkpoint saved.";
+      state.checkpoints = await mapService.loadManagedCheckpoints();
+      renderCheckpointManagement(elements, state);
+      closeDetailPanel(elements, state);
+      renderCheckpointMarkers(elements, state, state.checkpoints);
+    } catch (error) {
+      elements.checkpointFormStatus.textContent =
+        `Unable to save checkpoint (HTTP ${error.status || "error"}).`;
+    } finally {
+      setCheckpointFormDisabled(elements, false);
+    }
+  });
+}
+
+function renderCheckpointManagement(elements, state) {
+  const fragment = document.createDocumentFragment();
+  if (!state.checkpoints.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "No checkpoints found.";
+    fragment.append(empty);
+  }
+  state.checkpoints.forEach((checkpoint) => {
+    const row = document.createElement("article");
+    row.className = "checkpoint-list__item";
+    const content = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = checkpoint.checkpointName;
+    const meta = document.createElement("span");
+    meta.textContent = `${checkpoint.status} · ${checkpoint.riskLevel} · ${Number(checkpoint.latitude).toFixed(5)}, ${Number(checkpoint.longitude).toFixed(5)}`;
+    content.append(title, meta);
+    const actions = document.createElement("div");
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "map-button map-button--secondary";
+    edit.textContent = "Edit";
+    edit.addEventListener("click", () => openCheckpointForm(elements, state, checkpoint));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "map-button map-button--danger";
+    remove.textContent = "Delete";
+    remove.addEventListener("click", () => deleteCheckpoint(elements, state, checkpoint));
+    actions.append(edit, remove);
+    row.append(content, actions);
+    fragment.append(row);
+  });
+  elements.checkpointList.replaceChildren(fragment);
+}
+
+function beginCheckpointPicking(elements, state) {
+  closeCheckpointForm(elements, state);
+  closeDetailPanel(elements, state);
+  state.isPickingCheckpointLocation = true;
+  elements.pickCheckpointHint.hidden = false;
+  elements.pickCheckpointButton.classList.add("is-active");
+  elements.pickCheckpointButton.setAttribute("aria-pressed", "true");
+  state.map.getCanvas().classList.add("is-picking-checkpoint");
+  elements.canvas.focus({ preventScroll: true });
+}
+
+function cancelCheckpointPicking(elements, state) {
+  state.isPickingCheckpointLocation = false;
+  elements.pickCheckpointHint.hidden = true;
+  elements.pickCheckpointButton.classList.remove("is-active");
+  elements.pickCheckpointButton.setAttribute("aria-pressed", "false");
+  state.map.getCanvas().classList.remove("is-picking-checkpoint");
+  state.draftCheckpointMarker?.remove();
+  state.draftCheckpointMarker = null;
+}
+
+function finishCheckpointPicking(elements, state, latitude, longitude) {
+  state.isPickingCheckpointLocation = false;
+  elements.pickCheckpointHint.hidden = true;
+  elements.pickCheckpointButton.classList.remove("is-active");
+  elements.pickCheckpointButton.setAttribute("aria-pressed", "false");
+  state.map.getCanvas().classList.remove("is-picking-checkpoint");
+
+  state.draftCheckpointMarker?.remove();
+  const markerElement = document.createElement("div");
+  markerElement.className = "checkpoint-draft-marker";
+  markerElement.setAttribute("aria-hidden", "true");
+  state.draftCheckpointMarker = new window.mapboxgl.Marker({
+    element: markerElement,
+    anchor: "bottom",
+  })
+    .setLngLat([longitude, latitude])
+    .addTo(state.map);
+
+  openCheckpointForm(elements, state, null, { latitude, longitude });
+}
+
+function openCheckpointForm(elements, state, checkpoint = null, coordinates = null) {
+  const form = elements.checkpointForm;
+  form.reset();
+  elements.checkpointFormStatus.textContent = "";
+  form.elements.checkpointId.value = checkpoint?.checkpointId || "";
+  form.elements.checkpointName.value = checkpoint?.checkpointName || "";
+  form.elements.description.value = checkpoint?.description || "";
+  form.elements.latitude.value = checkpoint?.latitude ?? coordinates?.latitude ?? "";
+  form.elements.longitude.value = checkpoint?.longitude ?? coordinates?.longitude ?? "";
+  form.elements.riskLevel.value = checkpoint?.riskLevel || "unknown";
+  form.elements.status.value = checkpoint?.status || "pending";
+  elements.checkpointDialogTitle.textContent = checkpoint ? "Edit checkpoint" : "New checkpoint";
+  const latitude = Number(form.elements.latitude.value);
+  const longitude = Number(form.elements.longitude.value);
+  elements.checkpointDialogLocation.textContent = isCoordinate(latitude, longitude)
+    ? `Selected location: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
+    : "Enter the checkpoint coordinates.";
+  elements.checkpointDialog.hidden = false;
+  window.requestAnimationFrame(() => form.elements.checkpointName.focus());
+}
+
+function closeCheckpointForm(elements, state) {
+  elements.checkpointDialog.hidden = true;
+  elements.checkpointForm.reset();
+  elements.checkpointFormStatus.textContent = "";
+  cancelCheckpointPicking(elements, state);
+}
+
+async function deleteCheckpoint(elements, state, checkpoint) {
+  if (!window.confirm(`Delete checkpoint "${checkpoint.checkpointName}"?`)) return;
+  try {
+    await mapService.deleteCheckpoint(checkpoint.checkpointId);
+    state.checkpoints = state.checkpoints.filter(
+      (item) => item.checkpointId !== checkpoint.checkpointId,
+    );
+    renderCheckpointManagement(elements, state);
+    closeDetailPanel(elements, state);
+    renderCheckpointMarkers(elements, state, state.checkpoints);
+    elements.checkpointStatus.textContent = "Checkpoint deleted.";
+  } catch (error) {
+    elements.checkpointStatus.textContent = `Unable to delete checkpoint (HTTP ${error.status || "error"}).`;
+  }
+}
+
+function setCheckpointFormDisabled(elements, disabled) {
+  elements.checkpointForm.querySelectorAll("input, textarea, select, button").forEach((control) => {
+    control.disabled = disabled;
+  });
 }
 
 function loadMapboxSdk(version) {
@@ -201,6 +625,15 @@ function createMap(canvas, configuration) {
     worldview: MAP_WORLDVIEW,
   });
   map.addControl(new window.mapboxgl.NavigationControl(), "top-right");
+  map.addControl(
+    new window.mapboxgl.GeolocateControl({
+      positionOptions: { enableHighAccuracy: true },
+      trackUserLocation: true,
+      showUserHeading: true,
+      showAccuracyCircle: true,
+    }),
+    "top-right",
+  );
   return map;
 }
 
@@ -408,7 +841,7 @@ async function selectPlace(elements, state, place) {
       throw new Error("Mapbox returned invalid coordinates for this place.");
     }
 
-    showPlaceOnMap(state, detail, place);
+    showPlaceOnMap(elements, state, detail, place);
     elements.searchResults.hidden = true;
     elements.searchStatus.textContent = "Location selected.";
   } catch (error) {
@@ -419,45 +852,45 @@ async function selectPlace(elements, state, place) {
   }
 }
 
-function showPlaceOnMap(state, detail, suggestion) {
-  state.selectedPopup?.remove();
+function showPlaceOnMap(elements, state, detail, suggestion) {
   state.selectedMarker?.remove();
   const coordinate = [Number(detail.longitude), Number(detail.latitude)];
-  const popup = new window.mapboxgl.Popup({
-    offset: 30,
-    closeButton: true,
-    closeOnClick: false,
-    focusAfterOpen: true,
-  }).setDOMContent(createLocationPopup(detail, suggestion));
-  const marker = new window.mapboxgl.Marker({ color: "#8a2d1d" })
+  const markerElement = document.createElement("div");
+  markerElement.className = "place-marker";
+  markerElement.setAttribute("aria-hidden", "true");
+  const marker = new window.mapboxgl.Marker({ element: markerElement, anchor: "bottom" })
     .setLngLat(coordinate)
-    .setPopup(popup)
     .addTo(state.map);
   state.selectedMarker = marker;
-  state.selectedPopup = popup;
+  state.activeCheckpointElement?.classList.remove("is-active");
+  state.activeCheckpointElement = null;
+  openDetailPanel(elements, createLocationDetail(detail, suggestion));
   state.map.flyTo({
     center: coordinate,
     zoom: LOCATION_ZOOM,
     essential: true,
-    padding: { top: 120 },
+    padding: detailPanelPadding(),
   });
-  marker.togglePopup();
 }
 
-function createLocationPopup(detail, suggestion) {
+function createLocationDetail(detail, suggestion) {
   const article = document.createElement("article");
-  article.className = "map-location-popup";
+  article.className = "map-detail-card";
+
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "map-detail-card__eyebrow";
+  eyebrow.textContent = "Selected place";
 
   const title = document.createElement("h2");
-  title.className = "map-location-popup__title";
+  title.className = "map-detail-card__title";
   title.textContent = detail.name || suggestion.name || "Selected location";
 
   const address = document.createElement("p");
-  address.className = "map-location-popup__address";
+  address.className = "map-detail-card__address";
   address.textContent = detail.display || detail.address || suggestion.display || "";
 
   const details = document.createElement("dl");
-  details.className = "map-location-popup__details";
+  details.className = "map-detail-card__details";
   const rows = [
     ["Street", detail.street],
     ["Ward", detail.ward],
@@ -471,17 +904,34 @@ function createLocationPopup(detail, suggestion) {
   rows
     .filter(([, value]) => String(value ?? "").trim())
     .forEach(([labelText, valueText]) => {
-      const label = document.createElement("dt");
-      label.textContent = labelText;
-      const value = document.createElement("dd");
-      value.textContent = valueText;
-      details.append(label, value);
+      appendDetailRow(details, labelText, valueText);
     });
 
-  article.append(title);
+  article.append(eyebrow, title);
   if (address.textContent) article.append(address);
   article.append(details);
   return article;
+}
+
+function openDetailPanel(elements, content) {
+  elements.detailContent.replaceChildren(content);
+  elements.detailPanel.inert = false;
+  elements.detailPanel.classList.add("is-open");
+  elements.detailPanel.setAttribute("aria-hidden", "false");
+}
+
+function closeDetailPanel(elements, state) {
+  elements.detailPanel.classList.remove("is-open");
+  elements.detailPanel.setAttribute("aria-hidden", "true");
+  elements.detailPanel.inert = true;
+  state.activeCheckpointElement?.classList.remove("is-active");
+  state.activeCheckpointElement = null;
+}
+
+function detailPanelPadding() {
+  return window.matchMedia("(max-width: 40rem)").matches
+    ? { top: 40, right: 20, bottom: 300, left: 20 }
+    : { top: 40, right: 40, bottom: 40, left: 420 };
 }
 
 function clearSelection(elements, state) {
@@ -491,10 +941,9 @@ function clearSelection(elements, state) {
   elements.searchResults.hidden = true;
   elements.clearSearchButton.hidden = true;
   state.selectedRefId = null;
-  state.selectedPopup?.remove();
-  state.selectedPopup = null;
   state.selectedMarker?.remove();
   state.selectedMarker = null;
+  closeDetailPanel(elements, state);
   state.map.flyTo({ center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM });
   elements.searchInput.focus();
 }

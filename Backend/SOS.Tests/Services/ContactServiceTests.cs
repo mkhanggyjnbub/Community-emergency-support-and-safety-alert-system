@@ -21,6 +21,7 @@ public sealed class ContactServiceTests
             PhoneNumber = "+84901234567",
             Email = "contact@example.test",
             NotifyOnSos = true,
+            ShareLocation = true,
             CallEnabled = true,
             PriorityOrder = 2,
             UpdatedAt = DateTime.UtcNow
@@ -37,6 +38,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual("0901234567", result[0].PhoneNumber);
         Assert.AreEqual(contact.Email, result[0].Email);
         Assert.IsTrue(result[0].NotifyOnSos);
+        Assert.IsTrue(result[0].ShareLocation);
         Assert.AreEqual(2, result[0].PriorityOrder);
         Assert.AreNotEqual(otherOwnerId, repository.RequestedOwnerId);
     }

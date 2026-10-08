@@ -1,21 +1,61 @@
 class CirclePerson {
-  const CirclePerson({required this.id, required this.name, this.status = ''});
+  const CirclePerson({
+    required this.id,
+    required this.name,
+    this.status = '',
+    this.memberId,
+    this.evocativeName,
+    this.locationSharingConsent = false,
+    this.avatarUrl,
+  });
 
   final String id;
   final String name;
   final String status;
+  final String? memberId;
+  final String? evocativeName;
+  final bool locationSharingConsent;
+  final String? avatarUrl;
+  String get displayName =>
+      evocativeName?.isNotEmpty == true ? evocativeName! : name;
 
-  factory CirclePerson.fromJson(Map<String, dynamic> json) =>
-      CirclePerson(
-        id: (json['userId'] ?? '').toString(),
-        name: (json['fullName'] ?? '').toString(),
-        status: (json['status'] ?? '').toString(),
+  factory CirclePerson.fromJson(Map<String, dynamic> json) => CirclePerson(
+    id: (json['userId'] ?? json['memberUserId'] ?? '').toString(),
+    name: (json['fullName'] ?? '').toString(),
+    status: (json['status'] ?? '').toString(),
+    memberId: json['circleMemberId']?.toString(),
+    evocativeName: json['evocativeName']?.toString(),
+    locationSharingConsent: json['locationSharingConsent'] == true,
+    avatarUrl: json['avatarUrl']?.toString(),
+  );
+}
+
+class SafetyCircleMemberPreview {
+  const SafetyCircleMemberPreview({
+    required this.code,
+    required this.fullName,
+    this.avatarUrl,
+  });
+  final String code;
+  final String fullName;
+  final String? avatarUrl;
+
+  factory SafetyCircleMemberPreview.fromJson(Map<String, dynamic> json) =>
+      SafetyCircleMemberPreview(
+        code: json['connectionCode'].toString(),
+        fullName: json['fullName'].toString(),
+        avatarUrl: json['avatarUrl']?.toString(),
       );
 }
 
 class OwnSafetyCircle {
-  const OwnSafetyCircle({required this.id, required this.name, required this.owner,
-    required this.connectionCode, required this.members});
+  const OwnSafetyCircle({
+    required this.id,
+    required this.name,
+    required this.owner,
+    required this.connectionCode,
+    required this.members,
+  });
 
   final String id;
   final String name;
@@ -30,26 +70,43 @@ class OwnSafetyCircle {
       name: json['circleName'].toString(),
       owner: CirclePerson.fromJson(owner),
       connectionCode: (owner['connectionCode'] ?? '').toString(),
-      members: (json['members'] as List).map((item) =>
-          CirclePerson.fromJson(Map<String, dynamic>.from(item as Map))).toList(),
+      members: (json['members'] as List)
+          .map(
+            (item) =>
+                CirclePerson.fromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList(),
     );
   }
 }
 
 class SafetyCircleMembership {
-  const SafetyCircleMembership({required this.id, required this.name, required this.ownerName,
-    required this.status, required this.consent, required this.members});
+  const SafetyCircleMembership({
+    required this.id,
+    required this.name,
+    required this.ownerName,
+    this.ownerAvatarUrl,
+    required this.status,
+    required this.consent,
+    required this.members,
+  });
 
   final String id;
   final String name;
   final String ownerName;
+  final String? ownerAvatarUrl;
   final String status;
   final bool consent;
   final List<CirclePerson> members;
 
   SafetyCircleMembership withConsent(bool value) => SafetyCircleMembership(
-    id: id, name: name, ownerName: ownerName, status: status,
-    consent: value, members: members,
+    id: id,
+    name: name,
+    ownerName: ownerName,
+    ownerAvatarUrl: ownerAvatarUrl,
+    status: status,
+    consent: value,
+    members: members,
   );
 
   factory SafetyCircleMembership.fromJson(Map<String, dynamic> json) =>
@@ -57,34 +114,52 @@ class SafetyCircleMembership {
         id: json['circleId'].toString(),
         name: json['circleName'].toString(),
         ownerName: json['ownerName'].toString(),
+        ownerAvatarUrl: json['ownerAvatarUrl']?.toString(),
         status: json['status'].toString(),
         consent: json['locationSharingConsent'] == true,
-        members: (json['members'] as List).map((item) =>
-            CirclePerson.fromJson(Map<String, dynamic>.from(item as Map))).toList(),
+        members: (json['members'] as List)
+            .map(
+              (item) =>
+                  CirclePerson.fromJson(Map<String, dynamic>.from(item as Map)),
+            )
+            .toList(),
       );
 }
 
 class LiveLocationStatus {
-  const LiveLocationStatus({required this.active, this.startedAt, this.expiresAt,
-    this.lastCapturedAt});
+  const LiveLocationStatus({
+    required this.active,
+    this.startedAt,
+    this.expiresAt,
+    this.lastCapturedAt,
+  });
 
   final bool active;
   final DateTime? startedAt;
   final DateTime? expiresAt;
   final DateTime? lastCapturedAt;
 
-  factory LiveLocationStatus.fromJson(Map<String, dynamic> json) => LiveLocationStatus(
-    active: json['active'] == true,
-    startedAt: DateTime.tryParse((json['startedAt'] ?? '').toString()),
-    expiresAt: DateTime.tryParse((json['expiresAt'] ?? '').toString()),
-    lastCapturedAt: DateTime.tryParse((json['lastCapturedAt'] ?? '').toString()),
-  );
+  factory LiveLocationStatus.fromJson(Map<String, dynamic> json) =>
+      LiveLocationStatus(
+        active: json['active'] == true,
+        startedAt: DateTime.tryParse((json['startedAt'] ?? '').toString()),
+        expiresAt: DateTime.tryParse((json['expiresAt'] ?? '').toString()),
+        lastCapturedAt: DateTime.tryParse(
+          (json['lastCapturedAt'] ?? '').toString(),
+        ),
+      );
 }
 
 class CircleLiveLocation {
-  const CircleLiveLocation({required this.circleId, required this.userId,
-    required this.name, required this.latitude, required this.longitude,
-    required this.capturedAt, required this.freshUntil});
+  const CircleLiveLocation({
+    required this.circleId,
+    required this.userId,
+    required this.name,
+    required this.latitude,
+    required this.longitude,
+    required this.capturedAt,
+    required this.freshUntil,
+  });
 
   final String circleId;
   final String userId;
@@ -96,13 +171,14 @@ class CircleLiveLocation {
 
   String get key => '$circleId:$userId';
 
-  factory CircleLiveLocation.fromJson(Map<String, dynamic> json) => CircleLiveLocation(
-    circleId: json['circleId'].toString(),
-    userId: json['userId'].toString(),
-    name: (json['displayName'] ?? '').toString(),
-    latitude: (json['latitude'] as num).toDouble(),
-    longitude: (json['longitude'] as num).toDouble(),
-    capturedAt: DateTime.parse(json['capturedAt'].toString()),
-    freshUntil: DateTime.parse(json['freshUntil'].toString()),
-  );
+  factory CircleLiveLocation.fromJson(Map<String, dynamic> json) =>
+      CircleLiveLocation(
+        circleId: json['circleId'].toString(),
+        userId: json['userId'].toString(),
+        name: (json['displayName'] ?? '').toString(),
+        latitude: (json['latitude'] as num).toDouble(),
+        longitude: (json['longitude'] as num).toDouble(),
+        capturedAt: DateTime.parse(json['capturedAt'].toString()),
+        freshUntil: DateTime.parse(json['freshUntil'].toString()),
+      );
 }

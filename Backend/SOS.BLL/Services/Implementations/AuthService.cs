@@ -1,11 +1,12 @@
 using System.Security.Cryptography;
 using System.Text;
+using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Auth;
+using SOS.BLL.DTOs.Auth;
 using SOS.Shared.Exceptions;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -264,7 +265,8 @@ public sealed class AuthService : IAuthService
             ContentTemplate = "Tôi đang gặp nguy hiểm, xin hãy giúp đỡ!",
             CountdownSeconds = 5,
             AutoRecordEvidence = false,
-            NotifyContacts = true,
+            NotifyContacts = false,
+            UseContactSettings = true,
             ShareLiveLocation = true,
             SosSettingsUpdatedAt = now,
             EmailVerifiedAt = now
@@ -490,28 +492,14 @@ public sealed class AuthService : IAuthService
         await _authTokenRepository.AddAsync(authRefreshToken, cancellationToken);
         await _authTokenRepository.SaveChangesAsync(cancellationToken);
 
-        return new LoginResponse
-        {
-            Token = issuedToken.Value,
-            UserId = subjectId,
-            FullName = fullName,
-            Email = email,
-            Role = role,
-            LoginType = loginType,
-            ExpiresAt = issuedToken.ExpiresAt,
-            RefreshToken = refreshTokenString,
-            PhoneNumber = appUser?.PhoneNumber,
-            AvatarUrl = appUser?.AvatarUrl,
-            CredibilityScore = appUser?.CredibilityScore ?? 0,
-            SupporterStatus = appUser?.SupporterStatus,
-            ContentTemplate = appUser?.ContentTemplate ?? string.Empty,
-            CountdownSeconds = appUser?.CountdownSeconds ?? 5,
-            AutoRecordEvidence = appUser?.AutoRecordEvidence ?? false,
-            NotifyContacts = appUser?.NotifyContacts ?? true,
-            ShareLiveLocation = appUser?.ShareLiveLocation ?? true,
-            SosSettingsUpdatedAt = appUser?.SosSettingsUpdatedAt,
-            UpdatedAt = appUser?.UpdatedAt
-        };
+        return issuedToken.ToLoginResponse(
+            subjectId,
+            fullName,
+            email,
+            role,
+            loginType,
+            refreshTokenString,
+            appUser);
     }
 
     private static string NormalizeLoginType(string loginType)

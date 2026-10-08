@@ -18,6 +18,12 @@ public partial class Checkpoint
 
     public string Status { get; set; } = null!;
 
+    public Guid? ClientRequestId { get; set; }
+
+    public string? ImageFileName { get; set; }
+
+    public Guid? ImageOwnerId { get; set; }
+
     public Guid? CreatedByAppUserId { get; set; }
 
     public Guid? CreatedByStaffId { get; set; }

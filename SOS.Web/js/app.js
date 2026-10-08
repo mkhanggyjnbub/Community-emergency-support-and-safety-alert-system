@@ -1,5 +1,5 @@
-import { mountNavbar } from "./components/navbar.js";
-import { mountSidebar } from "./components/sidebar.js";
+import { mountNavbar } from "./components/navbar.js?v=20261006.4";
+import { mountSidebar } from "./components/sidebar.js?v=20261006.4";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
 import { notificationService } from "./services/notificationService.js";
 import { createSignalRClient } from "./realtime/signalrClient.js";
@@ -211,7 +211,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261006.6");
     await mountMap(mapPage, session);
   }
   const settingsHome = document.querySelector('[data-feature="settings-home"]');
