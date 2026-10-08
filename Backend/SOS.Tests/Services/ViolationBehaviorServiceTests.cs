@@ -63,12 +63,14 @@ public sealed class ViolationBehaviorServiceTests
         var repository = new RepositoryStub { Current = behavior, TotalCount = 1 };
         var service = new ViolationBehaviorService(repository);
 
-        var result = await service.GetAsync(new ViolationBehaviorQueryDto(
-            Search: " report ",
-            Severity: " HIGH ",
-            IsActive: true,
-            PageNumber: 0,
-            PageSize: 500));
+        var result = await service.GetAsync(
+            new ViolationBehaviorQueryDto(
+                Search: " report ",
+                Severity: " HIGH ",
+                IsActive: true,
+                PageNumber: 0,
+                PageSize: 500),
+            includeInactive: true);
 
         Assert.AreEqual(1, repository.RequestedPageNumber);
         Assert.AreEqual(100, repository.RequestedPageSize);
@@ -76,6 +78,31 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual("high", repository.RequestedSeverity);
         Assert.HasCount(1, result.Items);
         Assert.AreEqual(1, result.TotalPages);
+    }
+
+    [TestMethod]
+    public async Task GetAsync_ForCustomerOrSupporter_ForcesActiveFilter()
+    {
+        var repository = new RepositoryStub();
+        var service = new ViolationBehaviorService(repository);
+
+        await service.GetAsync(
+            new ViolationBehaviorQueryDto(IsActive: false),
+            includeInactive: false);
+
+        Assert.AreEqual(true, repository.RequestedIsActive);
+    }
+
+    [TestMethod]
+    public async Task GetByIdAsync_ForCustomerOrSupporter_HidesInactiveDefinition()
+    {
+        var behavior = Behavior();
+        behavior.IsActive = false;
+        var service = new ViolationBehaviorService(
+            new RepositoryStub { Current = behavior });
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.GetByIdAsync(behavior.BehaviorId, includeInactive: false));
     }
 
     [TestMethod]
@@ -154,6 +181,7 @@ public sealed class ViolationBehaviorServiceTests
         public string? RequestedSeverity { get; private set; }
         public int RequestedPageNumber { get; private set; }
         public int RequestedPageSize { get; private set; }
+        public bool? RequestedIsActive { get; private set; }
 
         public Task<(IReadOnlyList<ViolationBehavior> Items, int TotalCount)> GetPagedAsync(
             string? search,
@@ -167,6 +195,7 @@ public sealed class ViolationBehaviorServiceTests
             RequestedSeverity = severity;
             RequestedPageNumber = pageNumber;
             RequestedPageSize = pageSize;
+            RequestedIsActive = isActive;
             IReadOnlyList<ViolationBehavior> items = Current is null ? [] : [Current];
             return Task.FromResult((items, TotalCount));
         }

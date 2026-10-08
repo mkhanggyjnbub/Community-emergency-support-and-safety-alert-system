@@ -23,6 +23,7 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
 
     public async Task<ViolationBehaviorListDto> GetAsync(
         ViolationBehaviorQueryDto query,
+        bool includeInactive,
         CancellationToken cancellationToken = default)
     {
         var pageNumber = Math.Max(1, query.PageNumber);
@@ -33,7 +34,7 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
         var (items, totalCount) = await _repository.GetPagedAsync(
             search,
             severity,
-            query.IsActive,
+            includeInactive ? query.IsActive : true,
             pageNumber,
             pageSize,
             cancellationToken);
@@ -48,13 +49,14 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
 
     public async Task<ViolationBehaviorDto> GetByIdAsync(
         Guid behaviorId,
+        bool includeInactive,
         CancellationToken cancellationToken = default)
     {
         EnsureValidId(behaviorId);
         var behavior = await _repository.GetByIdAsync(
             behaviorId,
             cancellationToken: cancellationToken);
-        return behavior is null
+        return behavior is null || (!includeInactive && !behavior.IsActive)
             ? throw new KeyNotFoundException($"Violation behavior with ID '{behaviorId}' was not found.")
             : Map(behavior);
     }

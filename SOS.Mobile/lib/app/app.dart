@@ -19,6 +19,7 @@ import '../data/remote/map_api.dart';
 import '../data/remote/profile_api.dart';
 import '../data/remote/sos_api.dart';
 import '../data/remote/safety_circle_api.dart';
+import '../data/remote/violation_behavior_api.dart';
 import '../data/repositories/cached_contact_repository.dart';
 import '../data/repositories/connectivity_repository.dart';
 import '../data/repositories/credibility_repository.dart';
@@ -29,6 +30,7 @@ import '../data/repositories/safety_circle_repository.dart';
 import '../data/repositories/remote_auth_repository.dart';
 import '../data/repositories/session_repository.dart';
 import '../data/repositories/profile_repository.dart';
+import '../data/repositories/violation_behavior_repository.dart';
 import '../providers/auth_provider.dart';
 import '../providers/credibility_provider.dart';
 import '../providers/evidence_provider.dart';
@@ -40,6 +42,7 @@ import '../providers/session_provider.dart';
 import '../providers/sos_provider.dart';
 import '../providers/safety_circle_provider.dart';
 import '../providers/user_provider.dart';
+import '../providers/violation_behavior_provider.dart';
 import '../presentation/screens/auth/auth_gate.dart';
 import '../services/location_service.dart';
 import '../services/live_location_sharing_service.dart';
@@ -200,6 +203,11 @@ class _SosAppState extends State<SosApp> {
           ),
         ),
         ChangeNotifierProvider(create: (_) => UserProvider()),
+        ChangeNotifierProvider(
+          create: (_) => ViolationBehaviorProvider(
+            RemoteViolationBehaviorRepository(ViolationBehaviorApi(_apiClient)),
+          ),
+        ),
         ChangeNotifierProvider(
           create: (context) => ContactProvider(
             _contactRepository,

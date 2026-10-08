@@ -7,7 +7,7 @@ const severityLabels = Object.freeze({
   critical: "Critical",
 });
 
-export function mountViolationBehaviorPage(root) {
+export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
   const documentRef = root.ownerDocument;
   const filterForm = root.querySelector("[data-filter-form]");
   const editor = root.querySelector("[data-editor]");
@@ -25,6 +25,23 @@ export function mountViolationBehaviorPage(root) {
   let editingId = null;
   let deletingBehavior = null;
   let loadSequence = 0;
+
+  root.querySelector("[data-role-label]").textContent = canManage
+    ? "Administrator · Rule enforcement"
+    : "Customer / Supporter · Community rules";
+  root.querySelector("[data-page-title]").textContent = canManage
+    ? "Violation Behavior Management"
+    : "Violation Behaviors";
+  root.querySelector("[data-page-description]").textContent = canManage
+    ? "Define the behaviors the system recognizes as user violations."
+    : "Review active behavior definitions used by the community safety system.";
+  if (!canManage) {
+    root.querySelector("[data-create]").hidden = true;
+    const statusSelect = filterForm.elements.isActive;
+    statusSelect.value = "true";
+    statusSelect.disabled = true;
+    statusSelect.closest("label").hidden = true;
+  }
 
   function showFeedback(message, kind = "info") {
     feedback.textContent = message;
@@ -91,10 +108,14 @@ export function mountViolationBehaviorPage(root) {
 
       const actions = documentRef.createElement("td");
       actions.className = "behavior-table__actions";
-      actions.append(
-        actionButton("Edit", "btn behavior-action", () => openEditor(behavior)),
-        actionButton("Delete", "btn behavior-action behavior-action--danger", () => openDelete(behavior)),
-      );
+      if (canManage) {
+        actions.append(
+          actionButton("Edit", "btn behavior-action", () => openEditor(behavior)),
+          actionButton("Delete", "btn behavior-action behavior-action--danger", () => openDelete(behavior)),
+        );
+      } else {
+        actions.textContent = "View only";
+      }
       row.append(actions);
       return row;
     });

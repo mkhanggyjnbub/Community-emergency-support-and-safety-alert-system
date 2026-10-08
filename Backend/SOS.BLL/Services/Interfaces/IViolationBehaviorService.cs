@@ -6,10 +6,12 @@ public interface IViolationBehaviorService
 {
     Task<ViolationBehaviorListDto> GetAsync(
         ViolationBehaviorQueryDto query,
+        bool includeInactive,
         CancellationToken cancellationToken = default);
 
     Task<ViolationBehaviorDto> GetByIdAsync(
         Guid behaviorId,
+        bool includeInactive,
         CancellationToken cancellationToken = default);
 
     Task<ViolationBehaviorDto> CreateAsync(

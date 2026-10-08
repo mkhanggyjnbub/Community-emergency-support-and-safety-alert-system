@@ -284,6 +284,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: () =>
                       Navigator.pushNamed(context, AppRoutes.credibility),
                 ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.gavel_outlined,
+                  title: 'Quy định hành vi vi phạm',
+                  subtitle:
+                      'Xem các hành vi bị xem là vi phạm và mức độ tương ứng.',
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    AppRoutes.violationBehaviors,
+                  ),
+                ),
               ],
             ),
           );

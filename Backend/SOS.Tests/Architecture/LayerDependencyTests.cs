@@ -46,13 +46,16 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void ViolationBehaviorController_RequiresAdministratorRole()
+    public void ViolationBehaviorController_SeparatesViewerAndAdministratorRoles()
     {
-        var authorize = typeof(ViolationBehaviorsController)
-            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
-            .Cast<AuthorizeAttribute>()
-            .Single();
+        var get = typeof(ViolationBehaviorsController).GetMethod("Get")!;
+        var create = typeof(ViolationBehaviorsController).GetMethod("Create")!;
+        var getAuthorize = get.GetCustomAttributes(typeof(AuthorizeAttribute), true)
+            .Cast<AuthorizeAttribute>().Single();
+        var createAuthorize = create.GetCustomAttributes(typeof(AuthorizeAttribute), true)
+            .Cast<AuthorizeAttribute>().Single();
 
-        Assert.AreEqual("Administrator", authorize.Roles);
+        Assert.AreEqual("Administrator,Customer,Supporter", getAuthorize.Roles);
+        Assert.AreEqual("Administrator", createAuthorize.Roles);
     }
 }

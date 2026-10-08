@@ -123,7 +123,7 @@ async function bootstrap() {
   let session = null;
   if (document.querySelector(".app-shell")) {
     const shell = document.querySelector(".app-shell");
-    const staffPage = [routes.dashboard, routes.sos, routes.map, routes.violationBehaviors].includes(window.location.href);
+    const staffPage = [routes.dashboard, routes.sos, routes.map].includes(window.location.href);
     activeLoginType = staffPage ? "STAFF" : "USER";
     shell.hidden = true;
     try {
@@ -234,12 +234,14 @@ async function bootstrap() {
   }
   const violationBehaviorPage = document.querySelector('[data-feature="violation-behaviors"]');
   if (violationBehaviorPage) {
-    if (session?.role !== "Administrator") {
+    if (!["Administrator", "Customer", "Supporter"].includes(session?.role)) {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
     const { mountViolationBehaviorPage } = await import("./pages/violationBehaviorPage.js");
-    mountViolationBehaviorPage(violationBehaviorPage);
+    mountViolationBehaviorPage(violationBehaviorPage, {
+      canManage: session.role === "Administrator",
+    });
   }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }

@@ -7,7 +7,7 @@ using SOS.Shared.Responses;
 namespace SOS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = "Administrator")]
+[Authorize]
 [Route("api/violation-behaviors")]
 public sealed class ViolationBehaviorsController : ControllerBase
 {
@@ -19,6 +19,7 @@ public sealed class ViolationBehaviorsController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Roles = "Administrator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<ViolationBehaviorListDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Get(
@@ -27,7 +28,10 @@ public sealed class ViolationBehaviorsController : ControllerBase
     {
         try
         {
-            var result = await _service.GetAsync(query, cancellationToken);
+            var result = await _service.GetAsync(
+                query,
+                User.IsInRole("Administrator"),
+                cancellationToken);
             return Ok(ApiResponse<ViolationBehaviorListDto>.Ok(result));
         }
         catch (ArgumentException exception)
@@ -37,6 +41,7 @@ public sealed class ViolationBehaviorsController : ControllerBase
     }
 
     [HttpGet("{behaviorId:guid}")]
+    [Authorize(Roles = "Administrator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<ViolationBehaviorDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(
@@ -45,7 +50,10 @@ public sealed class ViolationBehaviorsController : ControllerBase
     {
         try
         {
-            var result = await _service.GetByIdAsync(behaviorId, cancellationToken);
+            var result = await _service.GetByIdAsync(
+                behaviorId,
+                User.IsInRole("Administrator"),
+                cancellationToken);
             return Ok(ApiResponse<ViolationBehaviorDto>.Ok(result));
         }
         catch (ArgumentException exception)
@@ -59,6 +67,7 @@ public sealed class ViolationBehaviorsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "Administrator")]
     [ProducesResponseType(typeof(ApiResponse<ViolationBehaviorDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
@@ -85,6 +94,7 @@ public sealed class ViolationBehaviorsController : ControllerBase
     }
 
     [HttpPut("{behaviorId:guid}")]
+    [Authorize(Roles = "Administrator")]
     [ProducesResponseType(typeof(ApiResponse<ViolationBehaviorDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
@@ -114,6 +124,7 @@ public sealed class ViolationBehaviorsController : ControllerBase
     }
 
     [HttpDelete("{behaviorId:guid}")]
+    [Authorize(Roles = "Administrator")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]

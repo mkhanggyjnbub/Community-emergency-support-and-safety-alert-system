@@ -10,8 +10,8 @@ export async function mountSidebar(element, session = null) {
   if (!["Customer", "Supporter"].includes(session?.role)) {
     element.querySelectorAll("[data-user-only]").forEach((link) => link.remove());
   }
-  if (session?.role !== "Administrator") {
-    element.querySelectorAll("[data-admin-only]").forEach((link) => link.remove());
+  if (!["Administrator", "Customer", "Supporter"].includes(session?.role)) {
+    element.querySelectorAll("[data-violation-viewer]").forEach((link) => link.remove());
   }
 
   const currentPath = window.location.pathname.toLowerCase();
