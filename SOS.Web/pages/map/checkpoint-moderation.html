@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checkpoint requests | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout.css">
+  <link rel="stylesheet" href="../../css/components.css">
+  <link rel="stylesheet" href="../../css/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/map.css?v=20261008.2">
+</head>
+<body>
+  <div class="app-shell">
+    <header data-component="navbar"></header>
+    <aside data-component="sidebar"></aside>
+    <main class="page-content">
+      <section class="page-card checkpoint-review" data-feature="checkpoint-moderation">
+        <header class="checkpoint-review__header">
+          <div>
+            <p class="map-page__eyebrow">Map moderation</p>
+            <h1>Checkpoint requests</h1>
+            <p>Review checkpoints submitted by community members before they appear on the public map.</p>
+          </div>
+          <a class="map-button map-button--secondary" href="./map.html">Open emergency map</a>
+        </header>
+
+        <div class="checkpoint-review__summary" aria-live="polite">
+          <span data-checkpoint-review-count>0 pending requests</span>
+          <button class="map-button map-button--secondary" type="button" data-checkpoint-review-refresh>
+            Refresh
+          </button>
+        </div>
+        <p class="checkpoint-review__status" data-checkpoint-review-status role="status"></p>
+        <div class="checkpoint-review__list" data-checkpoint-review-list></div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="../../js/app.js?v=20261008.2"></script>
+</body>
+</html>

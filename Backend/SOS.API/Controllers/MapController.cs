@@ -13,7 +13,7 @@ namespace SOS.API.Controllers;
 [Route("api/[controller]")]
 public sealed class MapController : ControllerBase
 {
-    private const string CheckpointManagerRoles = "MapModerator,Administrator";
+    private const string CheckpointManagerRole = "MapModerator";
     private readonly IMapService _mapService;
 
     public MapController(IMapService mapService)
@@ -156,25 +156,38 @@ public sealed class MapController : ControllerBase
         }
     }
 
-    [Authorize(Roles = CheckpointManagerRoles)]
+    [Authorize(Roles = CheckpointManagerRole)]
     [HttpGet("checkpoints/moderation")]
     public async Task<ActionResult<IReadOnlyList<CheckpointResponse>>> GetManagedCheckpoints(
         CancellationToken cancellationToken) =>
         Ok(await _mapService.GetCheckpointsAsync(true, cancellationToken));
 
-    [Authorize(Roles = CheckpointManagerRoles)]
+    [Authorize(Roles = CheckpointManagerRole)]
     [HttpPost("checkpoints/moderation")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
     public async Task<ActionResult<CheckpointResponse>> CreateManagedCheckpoint(
-        [FromBody] CreateManagedCheckpointRequest request,
+        [FromForm] CreateManagedCheckpointForm form,
         CancellationToken cancellationToken)
     {
         var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
         if (staffId is null) return Unauthorized();
         try
         {
+            await using var image = form.Image?.OpenReadStream();
+            var request = new CreateManagedCheckpointRequest(
+                form.CheckpointName,
+                form.Description,
+                form.Latitude,
+                form.Longitude,
+                form.RiskLevel,
+                form.Status);
             var checkpoint = await _mapService.CreateManagedCheckpointAsync(
                 staffId.Value,
                 request,
+                image,
+                form.Image?.FileName,
+                form.Image?.ContentType,
+                form.Image?.Length ?? 0,
                 cancellationToken);
             return StatusCode(StatusCodes.Status201Created, checkpoint);
         }
@@ -184,21 +197,34 @@ public sealed class MapController : ControllerBase
         }
     }
 
-    [Authorize(Roles = CheckpointManagerRoles)]
+    [Authorize(Roles = CheckpointManagerRole)]
     [HttpPut("checkpoints/{checkpointId:guid}")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
     public async Task<ActionResult<CheckpointResponse>> UpdateCheckpoint(
         Guid checkpointId,
-        [FromBody] UpdateCheckpointRequest request,
+        [FromForm] UpdateCheckpointForm form,
         CancellationToken cancellationToken)
     {
         var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
         if (staffId is null) return Unauthorized();
         try
         {
+            await using var image = form.Image?.OpenReadStream();
+            var request = new UpdateCheckpointRequest(
+                form.CheckpointName,
+                form.Description,
+                form.Latitude,
+                form.Longitude,
+                form.RiskLevel,
+                form.Status);
             return Ok(await _mapService.UpdateCheckpointAsync(
                 checkpointId,
                 staffId.Value,
                 request,
+                image,
+                form.Image?.FileName,
+                form.Image?.ContentType,
+                form.Image?.Length ?? 0,
                 cancellationToken));
         }
         catch (ArgumentException exception)
@@ -211,7 +237,7 @@ public sealed class MapController : ControllerBase
         }
     }
 
-    [Authorize(Roles = CheckpointManagerRoles)]
+    [Authorize(Roles = CheckpointManagerRole)]
     [HttpDelete("checkpoints/{checkpointId:guid}")]
     public async Task<IActionResult> DeleteCheckpoint(
         Guid checkpointId,
@@ -231,7 +257,7 @@ public sealed class MapController : ControllerBase
     }
 
     private bool CanManageCheckpoints() =>
-        User.IsInRole("MapModerator") || User.IsInRole("Administrator");
+        User.IsInRole(CheckpointManagerRole);
 }
 
 public sealed class CreateCheckpointForm
@@ -244,5 +270,27 @@ public sealed class CreateCheckpointForm
     public double CurrentLatitude { get; init; }
     public double CurrentLongitude { get; init; }
     public string RiskLevel { get; init; } = "unknown";
+    public IFormFile? Image { get; init; }
+}
+
+public sealed class CreateManagedCheckpointForm
+{
+    public string CheckpointName { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public double Latitude { get; init; }
+    public double Longitude { get; init; }
+    public string RiskLevel { get; init; } = "unknown";
+    public string Status { get; init; } = "pending";
+    public IFormFile? Image { get; init; }
+}
+
+public sealed class UpdateCheckpointForm
+{
+    public string CheckpointName { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public double Latitude { get; init; }
+    public double Longitude { get; init; }
+    public string RiskLevel { get; init; } = "unknown";
+    public string Status { get; init; } = "pending";
     public IFormFile? Image { get; init; }
 }

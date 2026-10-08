@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../../css/layout.css">
   <link rel="stylesheet" href="../../css/components.css">
   <link rel="stylesheet" href="../../css/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/map.css?v=20261006.6">
+  <link rel="stylesheet" href="../../css/pages/map.css?v=20261008.1">
 </head>
 <body>
   <div class="app-shell">
@@ -121,6 +121,23 @@
                   <input type="hidden" name="checkpointId">
                   <label>Name <input name="checkpointName" maxlength="150" required></label>
                   <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
+                  <label class="checkpoint-image-field">
+                    <span>Checkpoint photo</span>
+                    <input
+                      name="image"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+                      data-checkpoint-image
+                    >
+                    <small>Optional. JPG, PNG, WebP, HEIC or HEIF, maximum 10 MB.</small>
+                  </label>
+                  <div class="checkpoint-image-preview" data-checkpoint-image-preview hidden>
+                    <img data-checkpoint-image-preview-img alt="Checkpoint photo preview">
+                    <div>
+                      <strong data-checkpoint-image-name></strong>
+                      <span data-checkpoint-image-note></span>
+                    </div>
+                  </div>
                   <div class="checkpoint-form__row">
                     <label>Latitude <input name="latitude" type="number" min="-90" max="90" step="any" required></label>
                     <label>Longitude <input name="longitude" type="number" min="-180" max="180" step="any" required></label>
@@ -148,21 +165,10 @@
           </div>
         </div>
 
-        <section class="checkpoint-management" data-checkpoint-management hidden>
-          <div class="checkpoint-management__header">
-            <div>
-              <h2>Checkpoint management</h2>
-              <p>Review community submissions and maintain checkpoint information.</p>
-            </div>
-            <button class="map-button" type="button" data-checkpoint-new>Add on map</button>
-          </div>
-          <p data-checkpoint-status aria-live="polite"></p>
-          <div class="checkpoint-list" data-checkpoint-list></div>
-        </section>
       </section>
     </main>
   </div>
 
-  <script type="module" src="../../js/app.js?v=20261006.6"></script>
+  <script type="module" src="../../js/app.js?v=20261008.3"></script>
 </body>
 </html>

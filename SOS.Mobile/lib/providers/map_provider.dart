@@ -8,6 +8,7 @@ import '../data/repositories/map_repository.dart';
 import '../data/repositories/safety_circle_repository.dart';
 import '../models/app_failure.dart';
 import '../models/checkpoint_model.dart';
+import '../models/device_location.dart';
 import '../models/location_model.dart';
 import '../models/safety_circle_model.dart';
 import '../services/checkpoint_photo_service.dart';
@@ -192,6 +193,9 @@ class MapProvider extends ChangeNotifier {
   List<CheckpointModel> _checkpoints = const [];
   CheckpointModel? _selectedCheckpoint;
   bool _isCreatingCheckpoint = false;
+  bool _isLocating = false;
+  DeviceLocation? _currentMapLocation;
+  String? _locationError;
   String? _viewError;
   String? _searchError;
   int _searchRequestId = 0;
@@ -206,9 +210,53 @@ class MapProvider extends ChangeNotifier {
   List<CheckpointModel> get checkpoints => _checkpoints;
   CheckpointModel? get selectedCheckpoint => _selectedCheckpoint;
   bool get isCreatingCheckpoint => _isCreatingCheckpoint;
+  bool get isLocating => _isLocating;
+  DeviceLocation? get currentMapLocation => _currentMapLocation;
+  String? get locationError => _locationError;
   String? get viewError => _viewError;
   String? get searchError => _searchError;
   bool get isSearching => _searchStatus == MapSearchStatus.loading;
+
+  Future<DeviceLocation?> locateCurrentPosition() async {
+    if (_isLocating) return null;
+    _isLocating = true;
+    _locationError = null;
+    _notify();
+    try {
+      final location = await _locationRepository.getCurrentPositionOrNull(
+        timeout: const Duration(seconds: 10),
+      );
+      if (_disposed) return null;
+      if (location == null) {
+        _locationError =
+            'Turn on location and grant location permission to find your position.';
+        return null;
+      }
+      _currentMapLocation = location;
+      return location;
+    } catch (_) {
+      if (!_disposed) {
+        _locationError = 'Unable to determine your current location.';
+      }
+      return null;
+    } finally {
+      if (!_disposed) {
+        _isLocating = false;
+        _notify();
+      }
+    }
+  }
+
+  double? distanceFromCurrent(double latitude, double longitude) {
+    final current = _currentMapLocation;
+    if (current == null) return null;
+    return _distanceMeters(
+      current.latitude,
+      current.longitude,
+      latitude,
+      longitude,
+    );
+  }
 
   Future<void> initialize() async {
     if (_viewStatus == MapViewStatus.loading ||
@@ -250,8 +298,6 @@ class MapProvider extends ChangeNotifier {
   }
 
   Future<void> search(String query) async {
-    if (_searchStatus == MapSearchStatus.loading) return;
-
     final normalizedQuery = query.trim();
     if (normalizedQuery.length < 2) {
       _searchStatus = MapSearchStatus.error;
@@ -265,6 +311,7 @@ class MapProvider extends ChangeNotifier {
     _detailRequestId++;
     _selectedLocation = null;
     _selectedCheckpoint = null;
+    _suggestions = const [];
     _searchStatus = MapSearchStatus.loading;
     _searchError = null;
     _notify();
@@ -364,6 +411,8 @@ class MapProvider extends ChangeNotifier {
           'Turn on location and grant location permission to create a checkpoint.',
         );
       }
+      _currentMapLocation = current;
+      _locationError = null;
       final targetLatitude = latitude ?? current.latitude;
       final targetLongitude = longitude ?? current.longitude;
       if (_distanceMeters(
