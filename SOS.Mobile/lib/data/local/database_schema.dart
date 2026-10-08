@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 12;
+  static const version = 13;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -83,6 +83,11 @@ abstract final class LocalDatabaseSchema {
     }
     if (oldVersion < 12 && newVersion >= 12) {
       await _disableSupporterNotificationsToVersion12(database);
+    }
+    if (oldVersion < 13 && newVersion >= 13) {
+      // Some version 11/12 databases predate the toggle columns. Reuse the
+      // guarded additions without resetting user settings or pending data.
+      await _migrateContactSettingToggleToVersion11(database);
     }
   }
 

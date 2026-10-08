@@ -1,10 +1,5 @@
-import 'dart:async';
-import 'dart:io';
-
 import 'package:community_emergency_sos/data/local/dao/contact_dao.dart';
 import 'package:community_emergency_sos/data/local/database.dart';
-import 'package:community_emergency_sos/data/remote/api_client.dart';
-import 'package:community_emergency_sos/data/remote/contact_api.dart';
 import 'package:community_emergency_sos/data/repositories/cached_contact_repository.dart';
 import 'package:community_emergency_sos/data/repositories/contact_repository.dart';
 import 'package:community_emergency_sos/data/repositories/session_repository.dart';
@@ -85,13 +80,10 @@ void main() {
     expect(await dao.hasSnapshot(alice.id), isTrue);
   });
 
-  test('offline fallback preserves a previously loaded empty list', () async {
+  test('SQLite preserves a previously loaded empty list', () async {
     final dao = ContactDao(LocalDatabase.shared);
     await dao.replaceForOwner(alice, []);
-    final repository = CachedContactRepository(
-      dao,
-      _ContactApiFake()..failure = const SocketException('offline'),
-    );
+    final repository = CachedContactRepository(dao);
 
     expect(
       await repository.getContacts(alice, isCurrentSession: () => true),
@@ -99,35 +91,27 @@ void main() {
     );
   });
 
-  test(
-    'offline fallback returns cached contacts only for their owner',
-    () async {
-      final dao = ContactDao(LocalDatabase.shared);
-      await dao.replaceForOwner(alice, [aliceContact]);
-      final repository = CachedContactRepository(
-        dao,
-        _ContactApiFake()..failure = const SocketException('offline'),
-      );
+  test('SQLite returns contacts only for their owner', () async {
+    final dao = ContactDao(LocalDatabase.shared);
+    await dao.replaceForOwner(alice, [aliceContact]);
+    final repository = CachedContactRepository(dao);
 
-      expect(
-        (await repository.getContacts(
-          alice,
-          isCurrentSession: () => true,
-        )).single.contactName,
-        'Alice emergency',
-      );
-      expect(
-        await repository.getContacts(bob, isCurrentSession: () => true),
-        isEmpty,
-      );
-    },
-  );
+    expect(
+      (await repository.getContacts(
+        alice,
+        isCurrentSession: () => true,
+      )).single.contactName,
+      'Alice emergency',
+    );
+    expect(
+      await repository.getContacts(bob, isCurrentSession: () => true),
+      isEmpty,
+    );
+  });
 
   test('session switch rejects an in-flight local read', () async {
     final dao = ContactDao(LocalDatabase.shared);
-    final response = Completer<List<ContactModel>>();
-    final api = _ContactApiFake()..pending = response;
-    final repository = CachedContactRepository(dao, api);
+    final repository = CachedContactRepository(dao);
     var current = true;
 
     final request = repository.getContacts(
@@ -135,7 +119,6 @@ void main() {
       isCurrentSession: () => current,
     );
     current = false;
-    response.complete([aliceContact]);
 
     await expectLater(request, throwsA(isA<Exception>()));
     expect(await dao.getByOwner(alice.id), isEmpty);
@@ -153,6 +136,127 @@ void main() {
     expect(provider.state, ContactLoadState.idle);
     provider.dispose();
     session.dispose();
+  });
+
+  test(
+    'first local save supports CRUD, restart and account isolation',
+    () async {
+      final dao = ContactDao(LocalDatabase.shared);
+      final repository = CachedContactRepository(dao);
+      final session = _SessionFake()..setUser(alice);
+      final provider = ContactProvider(repository, session);
+      addTearDown(provider.dispose);
+      addTearDown(session.dispose);
+
+      await provider.load(alice);
+      expect(provider.state, ContactLoadState.loaded);
+      expect(provider.settingsUpdatedAt, isNull);
+      await provider.save([
+        {
+          'contactName': 'Family',
+          'phoneNumber': '0901234567',
+          'smsEnabled': true,
+          'callEnabled': true,
+          'shareLocation': true,
+          'priorityOrder': 1,
+        },
+      ], 'Please help');
+      final id = provider.contacts.single.contactId;
+      expect(provider.settingsUpdatedAt, isNotNull);
+      expect(session.currentUser!.contentTemplate, 'Please help');
+
+      await provider.save([
+        {
+          'contactId': id,
+          'contactName': 'Family edited',
+          'phoneNumber': '0912345678',
+        },
+      ], 'Updated SMS');
+      await LocalDatabase.shared.close();
+      await provider.load(alice);
+      final saved = provider.contacts.single;
+      expect(saved.contactId, id);
+      expect(saved.contactName, 'Family edited');
+      expect(saved.phoneNumber, '0912345678');
+      expect(saved.smsEnabled, isTrue);
+      expect(saved.callEnabled, isTrue);
+      expect(saved.shareLocation, isTrue);
+      expect(provider.smsContent, 'Updated SMS');
+
+      session.setUser(bob);
+      await provider.load(bob);
+      expect(provider.contacts, isEmpty);
+      await provider.save([], 'Bob SMS');
+      expect((await dao.getSettings(alice)).smsContent, 'Updated SMS');
+
+      session.setUser(alice);
+      await provider.load(alice);
+      await provider.save([], provider.smsContent);
+      await LocalDatabase.shared.close();
+      expect(await dao.getByOwner(alice.id), isEmpty);
+      expect((await dao.getSettings(bob)).smsContent, 'Bob SMS');
+      final db = await LocalDatabase.shared.instance;
+      final states = await db.query('contact_cache_state');
+      expect(states.every((row) => row['pending_sync'] == 0), isTrue);
+    },
+  );
+
+  test('stale local revision cannot overwrite a newer contact edit', () async {
+    final repository = CachedContactRepository(
+      ContactDao(LocalDatabase.shared),
+    );
+    final created = await repository.createContact(
+      alice,
+      'Family',
+      '0901234567',
+      isCurrentSession: () => true,
+    );
+    final stale = await repository.getSettings(
+      alice,
+      isCurrentSession: () => true,
+    );
+    await repository.updateContact(
+      alice,
+      created.contactId,
+      'Updated',
+      '0912345678',
+      isCurrentSession: () => true,
+    );
+    await expectLater(
+      repository.saveSettings(alice, {
+        'settingsUpdatedAt': stale.settingsUpdatedAt!.toIso8601String(),
+        'contacts': [],
+      }, isCurrentSession: () => true),
+      throwsA(
+        isA<AppFailure>().having((e) => e.kind, 'kind', FailureKind.conflict),
+      ),
+    );
+    expect(
+      (await repository.getContacts(
+        alice,
+        isCurrentSession: () => true,
+      )).single.contactName,
+      'Updated',
+    );
+    await expectLater(
+      repository.deleteContact(
+        bob,
+        created.contactId,
+        isCurrentSession: () => true,
+      ),
+      throwsA(
+        isA<AppFailure>().having((e) => e.kind, 'kind', FailureKind.notFound),
+      ),
+    );
+    await repository.deleteContact(
+      alice,
+      created.contactId,
+      isCurrentSession: () => true,
+    );
+    expect(
+      await repository.getContacts(alice, isCurrentSession: () => true),
+      isEmpty,
+    );
   });
 
   test('provider retries a conflict only when keeping local changes', () async {
@@ -226,19 +330,6 @@ void main() {
     provider.dispose();
     session.dispose();
   });
-}
-
-class _ContactApiFake extends ContactApi {
-  _ContactApiFake() : super(ApiClient());
-
-  Object? failure;
-  Completer<List<ContactModel>>? pending;
-
-  @override
-  Future<List<ContactModel>> getContacts() async {
-    if (failure != null) throw failure!;
-    return pending?.future ?? [];
-  }
 }
 
 class _SessionFake extends SessionProvider {

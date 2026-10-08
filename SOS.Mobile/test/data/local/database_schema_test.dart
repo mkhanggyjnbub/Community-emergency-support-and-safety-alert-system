@@ -126,17 +126,13 @@ void main() {
   test('version 11 migration adds the Contact Setting toggle', () async {
     await database.close();
     database = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
-    await database.execute('''
-      CREATE TABLE ${AppUserCacheTable.name} (
-        user_id TEXT PRIMARY KEY,
-        full_name TEXT NOT NULL
-      )
-    ''');
-    await database.execute('''
-      CREATE TABLE ${SosShortcutCacheTable.name} (
-        shortcut_id TEXT PRIMARY KEY
-      )
-    ''');
+    await LocalDatabaseSchema.create(database);
+    await database.execute(
+      'ALTER TABLE ${AppUserCacheTable.name} DROP COLUMN ${AppUserCacheTable.useContactSettings}',
+    );
+    await database.execute(
+      'ALTER TABLE ${SosShortcutCacheTable.name} DROP COLUMN ${SosShortcutCacheTable.useContactSettings}',
+    );
 
     await LocalDatabaseSchema.migrate(database, 10, 11);
 
