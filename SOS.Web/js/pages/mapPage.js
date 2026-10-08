@@ -5,7 +5,8 @@ const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
 const LOCATION_ZOOM = 16;
 const DEFAULT_SDK_VERSION = "3.30.0";
-const CHECKPOINT_MANAGER_ROLES = new Set(["MapModerator", "Administrator"]);
+const CHECKPOINT_MANAGER_ROLES = new Set(["MapModerator"]);
+const MAX_CHECKPOINT_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAP_LANGUAGE = "vi";
 const MAP_WORLDVIEW = "VN";
 const VIETNAM_MARITIME_LABELS_SOURCE = "vietnam-maritime-labels";
@@ -13,6 +14,10 @@ const VIETNAM_ARCHIPELAGO_LABELS_LAYER = "vietnam-archipelago-labels";
 const VIETNAM_ISLAND_POINTS_LAYER = "vietnam-island-points";
 const VIETNAM_ISLAND_LABELS_LAYER = "vietnam-island-labels";
 const EAST_SEA_LABEL_LAYER = "east-sea-label";
+const WEBGL_UNAVAILABLE_MESSAGE =
+  "This browser cannot start WebGL 2, which is required to display the interactive map. "
+  + "Enable hardware acceleration in your browser, restart it, and reload this page. "
+  + "If the problem continues, update the browser and graphics driver or open the page in the latest Chrome or Edge.";
 const VIETNAM_MARITIME_LABELS = Object.freeze({
   type: "FeatureCollection",
   features: [
@@ -105,6 +110,7 @@ export async function mountMap(root, session) {
     }
 
     await loadMapboxSdk(configuration.sdkVersion);
+    ensureMapboxSupport();
     const map = createMap(elements.canvas, configuration);
     await waitForMapLoad(map);
     applyVietnamLocalization(map);
@@ -120,6 +126,8 @@ export async function mountMap(root, session) {
       activeCheckpointElement: null,
       draftCheckpointMarker: null,
       isPickingCheckpointLocation: false,
+      checkpointPreviewUrl: null,
+      checkpointFormSequence: 0,
     };
     bindDetailPanel(elements, state);
     bindSearch(elements, state);
@@ -128,8 +136,9 @@ export async function mountMap(root, session) {
       mountSafetyCircleMapOverlay(root, map, session.userId);
     }
   } catch (error) {
+    const displayError = normalizeMapInitializationError(error);
     console.error("Failed to initialize Mapbox.", error);
-    showMapError(elements, error.message || "Unable to initialize Mapbox.");
+    showMapError(elements, displayError.message);
     elements.retryButton.addEventListener("click", () => window.location.reload(), { once: true });
   } finally {
     setLoading(elements, false);
@@ -163,6 +172,11 @@ function getElements(root) {
     checkpointDialogLocation: root.querySelector("[data-checkpoint-dialog-location]"),
     checkpointDialogCloseButton: root.querySelector("[data-checkpoint-dialog-close]"),
     checkpointFormStatus: root.querySelector("[data-checkpoint-form-status]"),
+    checkpointImageInput: root.querySelector("[data-checkpoint-image]"),
+    checkpointImagePreview: root.querySelector("[data-checkpoint-image-preview]"),
+    checkpointImagePreviewImage: root.querySelector("[data-checkpoint-image-preview-img]"),
+    checkpointImageName: root.querySelector("[data-checkpoint-image-name]"),
+    checkpointImageNote: root.querySelector("[data-checkpoint-image-note]"),
     detailPanel: root.querySelector("[data-map-detail-panel]"),
     detailContent: root.querySelector("[data-map-detail-content]"),
     detailCloseButton: root.querySelector("[data-map-detail-close]"),
@@ -190,21 +204,24 @@ async function initializeCheckpoints(elements, state) {
 
   if (!state.canManageCheckpoints) return;
 
-  elements.checkpointManagement.hidden = false;
-  elements.newCheckpointButton.disabled = true;
-  elements.checkpointStatus.textContent = "Loading checkpoint management data...";
+  if (elements.newCheckpointButton) elements.newCheckpointButton.disabled = true;
+  if (elements.checkpointStatus) {
+    elements.checkpointStatus.textContent = "Loading checkpoint management data...";
+  }
   try {
     state.checkpoints = await mapService.loadManagedCheckpoints();
     state.canManageCheckpoints = true;
     elements.checkpointTools.hidden = false;
-    elements.newCheckpointButton.disabled = false;
-    elements.checkpointStatus.textContent = "";
+    if (elements.newCheckpointButton) elements.newCheckpointButton.disabled = false;
+    if (elements.checkpointStatus) elements.checkpointStatus.textContent = "";
     bindCheckpointManagement(elements, state);
     renderCheckpointManagement(elements, state);
     renderCheckpointMarkers(elements, state, state.checkpoints);
   } catch (error) {
-    elements.checkpointStatus.textContent =
-      `Unable to load checkpoint management data (HTTP ${error.status || "error"}).`;
+    if (elements.checkpointStatus) {
+      elements.checkpointStatus.textContent =
+        `Unable to load checkpoint management data (HTTP ${error.status || "error"}).`;
+    }
     if (error.status !== 401 && error.status !== 403) {
       console.warn("Checkpoint moderation data could not be loaded.", error);
     }
@@ -385,7 +402,7 @@ function formatDetailDate(value) {
 
 function bindCheckpointManagement(elements, state) {
   const startPicking = () => beginCheckpointPicking(elements, state);
-  elements.newCheckpointButton.addEventListener("click", startPicking);
+  elements.newCheckpointButton?.addEventListener("click", startPicking);
   elements.pickCheckpointButton.addEventListener("click", startPicking);
   elements.cancelPickCheckpointButton.addEventListener("click", () => {
     cancelCheckpointPicking(elements, state);
@@ -395,6 +412,22 @@ function bindCheckpointManagement(elements, state) {
   });
   elements.checkpointDialogCloseButton.addEventListener("click", () => {
     closeCheckpointForm(elements, state);
+  });
+  elements.checkpointImageInput.addEventListener("change", () => {
+    const [file] = elements.checkpointImageInput.files || [];
+    if (!file) {
+      clearCheckpointImagePreview(elements, state);
+      return;
+    }
+    const validationMessage = validateCheckpointImage(file);
+    if (validationMessage) {
+      elements.checkpointFormStatus.textContent = validationMessage;
+      elements.checkpointImageInput.value = "";
+      clearCheckpointImagePreview(elements, state);
+      return;
+    }
+    elements.checkpointFormStatus.textContent = "";
+    showCheckpointImagePreview(elements, state, file, file.name, "New photo selected");
   });
   state.map.on("click", (event) => {
     if (!state.isPickingCheckpointLocation) return;
@@ -413,28 +446,36 @@ function bindCheckpointManagement(elements, state) {
   elements.checkpointForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(elements.checkpointForm);
-    const checkpointId = form.get("checkpointId");
-    const request = {
-      checkpointName: String(form.get("checkpointName") || "").trim(),
-      description: String(form.get("description") || "").trim() || null,
-      latitude: Number(form.get("latitude")),
-      longitude: Number(form.get("longitude")),
-      riskLevel: form.get("riskLevel"),
-      status: form.get("status"),
-    };
+    const checkpointId = String(form.get("checkpointId") || "");
+    const image = form.get("image");
+    if (image instanceof File && image.size > 0) {
+      const validationMessage = validateCheckpointImage(image);
+      if (validationMessage) {
+        elements.checkpointFormStatus.textContent = validationMessage;
+        return;
+      }
+    }
+    const request = new FormData();
+    request.append("checkpointName", String(form.get("checkpointName") || "").trim());
+    request.append("description", String(form.get("description") || "").trim());
+    request.append("latitude", String(form.get("latitude") || ""));
+    request.append("longitude", String(form.get("longitude") || ""));
+    request.append("riskLevel", String(form.get("riskLevel") || "unknown"));
+    request.append("status", String(form.get("status") || "pending"));
+    if (image instanceof File && image.size > 0) request.append("image", image, image.name);
     elements.checkpointFormStatus.textContent = "";
     setCheckpointFormDisabled(elements, true);
     try {
       await mapService.saveCheckpoint(checkpointId, request);
       closeCheckpointForm(elements, state);
-      elements.checkpointStatus.textContent = "Checkpoint saved.";
+      if (elements.checkpointStatus) elements.checkpointStatus.textContent = "Checkpoint saved.";
       state.checkpoints = await mapService.loadManagedCheckpoints();
       renderCheckpointManagement(elements, state);
       closeDetailPanel(elements, state);
       renderCheckpointMarkers(elements, state, state.checkpoints);
     } catch (error) {
-      elements.checkpointFormStatus.textContent =
-        `Unable to save checkpoint (HTTP ${error.status || "error"}).`;
+      elements.checkpointFormStatus.textContent = error.message
+        || `Unable to save checkpoint (HTTP ${error.status || "error"}).`;
     } finally {
       setCheckpointFormDisabled(elements, false);
     }
@@ -442,6 +483,7 @@ function bindCheckpointManagement(elements, state) {
 }
 
 function renderCheckpointManagement(elements, state) {
+  if (!elements.checkpointList) return;
   const fragment = document.createDocumentFragment();
   if (!state.checkpoints.length) {
     const empty = document.createElement("p");
@@ -519,7 +561,9 @@ function finishCheckpointPicking(elements, state, latitude, longitude) {
 
 function openCheckpointForm(elements, state, checkpoint = null, coordinates = null) {
   const form = elements.checkpointForm;
+  const sequence = ++state.checkpointFormSequence;
   form.reset();
+  clearCheckpointImagePreview(elements, state);
   elements.checkpointFormStatus.textContent = "";
   form.elements.checkpointId.value = checkpoint?.checkpointId || "";
   form.elements.checkpointName.value = checkpoint?.checkpointName || "";
@@ -535,14 +579,61 @@ function openCheckpointForm(elements, state, checkpoint = null, coordinates = nu
     ? `Selected location: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
     : "Enter the checkpoint coordinates.";
   elements.checkpointDialog.hidden = false;
+  if (checkpoint?.imageUrl) {
+    elements.checkpointImagePreview.hidden = false;
+    elements.checkpointImageName.textContent = "Current checkpoint photo";
+    elements.checkpointImageNote.textContent = "Choose a new file only if you want to replace it.";
+    mapService.loadCheckpointImage(checkpoint.checkpointId)
+      .then((blob) => {
+        if (sequence !== state.checkpointFormSequence || elements.checkpointDialog.hidden) return;
+        setCheckpointPreviewSource(elements, state, blob);
+      })
+      .catch(() => {
+        if (sequence === state.checkpointFormSequence) {
+          elements.checkpointImagePreview.hidden = true;
+        }
+      });
+  }
   window.requestAnimationFrame(() => form.elements.checkpointName.focus());
 }
 
 function closeCheckpointForm(elements, state) {
+  state.checkpointFormSequence++;
   elements.checkpointDialog.hidden = true;
   elements.checkpointForm.reset();
   elements.checkpointFormStatus.textContent = "";
+  clearCheckpointImagePreview(elements, state);
   cancelCheckpointPicking(elements, state);
+}
+
+function validateCheckpointImage(file) {
+  if (!file.type.startsWith("image/")) return "Please select a valid image file.";
+  if (file.size <= 0 || file.size > MAX_CHECKPOINT_IMAGE_BYTES) {
+    return "Checkpoint photos must be no larger than 10 MB.";
+  }
+  return "";
+}
+
+function showCheckpointImagePreview(elements, state, file, name, note) {
+  setCheckpointPreviewSource(elements, state, file);
+  elements.checkpointImageName.textContent = name;
+  elements.checkpointImageNote.textContent = note;
+  elements.checkpointImagePreview.hidden = false;
+}
+
+function setCheckpointPreviewSource(elements, state, blob) {
+  if (state.checkpointPreviewUrl) URL.revokeObjectURL(state.checkpointPreviewUrl);
+  state.checkpointPreviewUrl = URL.createObjectURL(blob);
+  elements.checkpointImagePreviewImage.src = state.checkpointPreviewUrl;
+}
+
+function clearCheckpointImagePreview(elements, state) {
+  if (state.checkpointPreviewUrl) URL.revokeObjectURL(state.checkpointPreviewUrl);
+  state.checkpointPreviewUrl = null;
+  elements.checkpointImagePreviewImage.removeAttribute("src");
+  elements.checkpointImageName.textContent = "";
+  elements.checkpointImageNote.textContent = "";
+  elements.checkpointImagePreview.hidden = true;
 }
 
 async function deleteCheckpoint(elements, state, checkpoint) {
@@ -555,9 +646,11 @@ async function deleteCheckpoint(elements, state, checkpoint) {
     renderCheckpointManagement(elements, state);
     closeDetailPanel(elements, state);
     renderCheckpointMarkers(elements, state, state.checkpoints);
-    elements.checkpointStatus.textContent = "Checkpoint deleted.";
+    if (elements.checkpointStatus) elements.checkpointStatus.textContent = "Checkpoint deleted.";
   } catch (error) {
-    elements.checkpointStatus.textContent = `Unable to delete checkpoint (HTTP ${error.status || "error"}).`;
+    if (elements.checkpointStatus) {
+      elements.checkpointStatus.textContent = `Unable to delete checkpoint (HTTP ${error.status || "error"}).`;
+    }
   }
 }
 
@@ -635,6 +728,22 @@ function createMap(canvas, configuration) {
     "top-right",
   );
   return map;
+}
+
+function ensureMapboxSupport() {
+  if (typeof window.mapboxgl?.supported === "function" && !window.mapboxgl.supported()) {
+    throw new Error(WEBGL_UNAVAILABLE_MESSAGE);
+  }
+}
+
+function normalizeMapInitializationError(error) {
+  const message = String(error?.message ?? error ?? "");
+  if (/web\s*gl|graphics context/i.test(message)) {
+    return new Error(WEBGL_UNAVAILABLE_MESSAGE);
+  }
+  return error instanceof Error && error.message
+    ? error
+    : new Error("Unable to initialize Mapbox.");
 }
 
 function applyVietnamLocalization(map) {

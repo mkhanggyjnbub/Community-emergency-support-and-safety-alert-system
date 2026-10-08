@@ -99,7 +99,8 @@ public sealed class CheckpointServiceTests
     public async Task CreateManagedCheckpointAsync_ValidRequest_CreatesApprovedCheckpoint()
     {
         var repository = new CheckpointRepositoryStub();
-        var service = CreateService(repository, new FileStorageStub());
+        var storage = new FileStorageStub();
+        var service = CreateService(repository, storage);
         var request = new CreateManagedCheckpointRequest(
             "Police assistance point",
             "Open all day",
@@ -108,12 +109,21 @@ public sealed class CheckpointServiceTests
             "low",
             "approved");
 
-        var result = await service.CreateManagedCheckpointAsync(ModeratorId, request);
+        var result = await service.CreateManagedCheckpointAsync(
+            ModeratorId,
+            request,
+            CreateImage(),
+            "moderator-checkpoint.jpg",
+            "image/jpeg",
+            32);
 
         var entity = repository.Items.Single();
         Assert.AreEqual("approved", result.Status);
         Assert.AreEqual(ModeratorId, entity.CreatedByStaffId);
         Assert.AreEqual(ModeratorId, entity.ReviewedByStaffId);
+        Assert.AreEqual(ModeratorId, entity.ImageOwnerId);
+        Assert.IsNotNull(result.ImageUrl);
+        Assert.AreEqual(1, storage.UploadCount);
         Assert.AreEqual(1, repository.SaveCount);
     }
 
@@ -121,8 +131,11 @@ public sealed class CheckpointServiceTests
     public async Task UpdateCheckpointAsync_ValidRequest_UpdatesAllManagedFields()
     {
         var checkpoint = CreateEntity(status: "pending");
+        checkpoint.ImageOwnerId = UserId;
+        checkpoint.ImageFileName = "old-image.jpg";
         var repository = new CheckpointRepositoryStub(checkpoint);
-        var service = CreateService(repository, new FileStorageStub());
+        var storage = new FileStorageStub();
+        var service = CreateService(repository, storage);
         var request = new UpdateCheckpointRequest(
             "Updated checkpoint",
             "Reviewed by moderator",
@@ -134,7 +147,11 @@ public sealed class CheckpointServiceTests
         var result = await service.UpdateCheckpointAsync(
             checkpoint.CheckpointId,
             ModeratorId,
-            request);
+            request,
+            CreateImage(),
+            "replacement.jpg",
+            "image/jpeg",
+            32);
 
         Assert.AreEqual("Updated checkpoint", result.CheckpointName);
         Assert.AreEqual("approved", result.Status);
@@ -142,6 +159,11 @@ public sealed class CheckpointServiceTests
         Assert.AreEqual(10.78, result.Latitude, 0.000001);
         Assert.AreEqual(106.71, result.Longitude, 0.000001);
         Assert.AreEqual(ModeratorId, checkpoint.ReviewedByStaffId);
+        Assert.AreEqual(ModeratorId, checkpoint.ImageOwnerId);
+        Assert.AreEqual("stored-image.jpg", checkpoint.ImageFileName);
+        Assert.AreEqual(1, storage.UploadCount);
+        Assert.AreEqual(1, storage.DeleteCount);
+        Assert.AreEqual("old-image.jpg", storage.LastDeletedFileName);
         Assert.AreEqual(1, repository.SaveCount);
     }
 
@@ -162,7 +184,42 @@ public sealed class CheckpointServiceTests
                     10.77,
                     106.70,
                     "unknown",
-                    "pending")));
+                    "pending"),
+                null,
+                null,
+                null,
+                0));
+    }
+
+    [TestMethod]
+    public async Task UpdateCheckpointAsync_WithoutNewImage_KeepsExistingImage()
+    {
+        var checkpoint = CreateEntity(status: "approved");
+        checkpoint.ImageOwnerId = UserId;
+        checkpoint.ImageFileName = "existing-image.jpg";
+        var repository = new CheckpointRepositoryStub(checkpoint);
+        var storage = new FileStorageStub();
+        var service = CreateService(repository, storage);
+
+        await service.UpdateCheckpointAsync(
+            checkpoint.CheckpointId,
+            ModeratorId,
+            new UpdateCheckpointRequest(
+                "Updated without photo",
+                null,
+                10.77,
+                106.70,
+                "low",
+                "approved"),
+            null,
+            null,
+            null,
+            0);
+
+        Assert.AreEqual(UserId, checkpoint.ImageOwnerId);
+        Assert.AreEqual("existing-image.jpg", checkpoint.ImageFileName);
+        Assert.AreEqual(0, storage.UploadCount);
+        Assert.AreEqual(0, storage.DeleteCount);
     }
 
     [TestMethod]
