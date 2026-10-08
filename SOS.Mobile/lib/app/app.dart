@@ -13,7 +13,6 @@ import '../data/local/evidence_access_cache.dart';
 import '../data/remote/api_client.dart';
 import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
-import '../data/remote/contact_api.dart';
 import '../data/remote/map_api.dart';
 import '../data/remote/notification_api.dart';
 import '../data/remote/profile_api.dart';
@@ -34,7 +33,6 @@ import '../providers/evidence_provider.dart';
 import '../providers/map_provider.dart';
 import '../providers/notification_provider.dart';
 import '../providers/contact_provider.dart';
-import '../providers/contact_management_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/profile_provider.dart';
 import '../providers/session_provider.dart';
@@ -151,7 +149,6 @@ class _SosAppState extends State<SosApp> {
     _profileRepository = RemoteProfileRepository(ProfileApi(_apiClient));
     _contactRepository = CachedContactRepository(
       ContactDao(LocalDatabase.shared),
-      ContactApi(_apiClient),
     );
     _emergencyCommunication = const AndroidEmergencyCommunicationService();
     _emergencyContactDispatcher = DeviceEmergencyContactDispatcher(
@@ -204,16 +201,9 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider.value(value: _safetyCircleProvider),
         ChangeNotifierProvider.value(value: _notificationProvider),
         ChangeNotifierProvider(
-          create: (context) => ContactManagementProvider(
-            _contactRepository,
-            context.read<SessionProvider>(),
-          ),
-        ),
-        ChangeNotifierProvider(
           create: (context) => ContactProvider(
             _contactRepository,
             context.read<SessionProvider>(),
-            _emergencyCommunication,
           ),
         ),
         ChangeNotifierProvider(

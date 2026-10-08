@@ -127,8 +127,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   }
 
   Future<void> _edit(_DraftContact contact) async {
-    final name = TextEditingController(text: contact.name);
-    final phone = TextEditingController(text: contact.phone ?? '');
+    var name = contact.name;
+    var phone = contact.phone ?? '';
     final formKey = GlobalKey<FormState>();
     final values = await showDialog<(String, String)>(
       context: context,
@@ -140,7 +140,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               TextFormField(
-                controller: name,
+                initialValue: name,
+                onChanged: (value) => name = value,
                 maxLength: 150,
                 decoration: const InputDecoration(labelText: 'Tên liên hệ'),
                 validator: (value) => value == null || value.trim().isEmpty
@@ -148,7 +149,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                     : null,
               ),
               TextFormField(
-                controller: phone,
+                initialValue: phone,
+                onChanged: (value) => phone = value,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(labelText: 'Số điện thoại'),
                 validator: (value) {
@@ -180,8 +182,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
             onPressed: () {
               if (formKey.currentState!.validate()) {
                 Navigator.pop(dialog, (
-                  name.text.trim(),
-                  DeviceContactsService.normalizePhone(phone.text)!,
+                  name.trim(),
+                  DeviceContactsService.normalizePhone(phone)!,
                 ));
               }
             },
@@ -190,8 +192,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
         ],
       ),
     );
-    name.dispose();
-    phone.dispose();
     if (values == null || !mounted) return;
     await _changeDraft((draft) {
       final item = draft[_contacts.indexOf(contact)];
@@ -244,6 +244,30 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     } catch (_) {
       if (mounted) _notice('Không thể đọc danh bạ thiết bị.');
     }
+  }
+
+  Future<void> _remove(_DraftContact contact) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Xóa liên hệ?'),
+        content: Text('Xóa ${contact.name} khỏi danh sách liên hệ?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Xóa'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _changeDraft((draft) {
+      draft.removeAt(_contacts.indexOf(contact));
+    }, normalize: true);
   }
 
   Future<void> _autoAddFamily() async {
@@ -309,7 +333,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       _restore();
       _name.clear();
       _phone.clear();
-      _notice('Đã lưu cài đặt liên hệ.');
+      _notice('Đã lưu liên hệ và cài đặt trên thiết bị.');
     } on AppFailure catch (error) {
       if (error.kind != FailureKind.conflict || !mounted) {
         if (mounted) _notice('Không thể lưu: ${error.message}');
@@ -332,8 +356,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       builder: (dialog) => AlertDialog(
         title: const Text('Cài đặt đã thay đổi'),
         content: const Text(
-          'Cài đặt liên hệ đã được thay đổi trên thiết bị khác. '
-          'Bạn muốn dùng bản trên máy chủ hay giữ thay đổi hiện tại?',
+          'Danh sách liên hệ trên thiết bị đã thay đổi. '
+          'Bạn muốn tải bản đã lưu mới nhất hay giữ thay đổi hiện tại?',
         ),
         actions: [
           TextButton(
@@ -342,8 +366,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           ),
           TextButton(
             onPressed: () =>
-                Navigator.pop(dialog, _ContactConflictChoice.useServer),
-            child: const Text('Dùng bản máy chủ'),
+                Navigator.pop(dialog, _ContactConflictChoice.useSaved),
+            child: const Text('Tải bản đã lưu'),
           ),
           FilledButton(
             onPressed: () =>
@@ -358,7 +382,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final provider = context.read<ContactProvider>();
     final user = context.read<SessionProvider>().currentUser;
     try {
-      if (choice == _ContactConflictChoice.useServer) {
+      if (choice == _ContactConflictChoice.useSaved) {
         if (user == null) {
           throw const AppFailure(
             FailureKind.unauthorized,
@@ -371,11 +395,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           throw provider.failure ??
               const AppFailure(
                 FailureKind.server,
-                'Không thể tải cài đặt từ máy chủ.',
+                'Không thể tải cài đặt trên thiết bị.',
               );
         }
         _restore();
-        _notice('Đã tải cài đặt mới nhất từ máy chủ.');
+        _notice('Đã tải cài đặt mới nhất trên thiết bị.');
         return;
       }
 
@@ -435,6 +459,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                               ),
                               Text('${_contacts.length} số'),
                             ],
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Thêm, sửa, xóa liên hệ và chọn SMS, gọi, chia sẻ vị trí tại đây. '
+                            'Dữ liệu được lưu trên thiết bị và dùng được khi ngoại tuyến.',
                           ),
                           const SizedBox(height: 12),
                           TextField(
@@ -529,12 +558,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                           icon: const Icon(
                                             Icons.delete_outline,
                                           ),
-                                          onPressed: () =>
-                                              _changeDraft((draft) {
-                                                draft.removeAt(
-                                                  _contacts.indexOf(contact),
-                                                );
-                                              }, normalize: true),
+                                          onPressed: () => _remove(contact),
                                         ),
                                       ],
                                     ),
@@ -650,4 +674,4 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   }
 }
 
-enum _ContactConflictChoice { useServer, keepLocal }
+enum _ContactConflictChoice { useSaved, keepLocal }
