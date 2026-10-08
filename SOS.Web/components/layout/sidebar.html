@@ -3,7 +3,17 @@
   <a href="/pages/dashboard/dashboard.html" data-nav-path="/pages/dashboard/dashboard.html">Dashboard</a>
   <a href="/pages/sos/sos-monitoring.html" data-nav-path="/pages/sos/sos-monitoring.html">SOS monitoring</a>
   <a href="/pages/rescue/rescue-management.html" data-nav-path="/pages/rescue/rescue-management.html">Rescue management</a>
-  <a href="/pages/map/map.html" data-nav-path="/pages/map/map.html">Map</a>
+  <details class="sidebar__group" data-nav-group="/pages/map/">
+    <summary>Map</summary>
+    <div class="sidebar__submenu">
+      <a href="/pages/map/map.html" data-nav-path="/pages/map/map.html">Emergency map</a>
+      <a
+        href="/pages/map/checkpoint-moderation.html"
+        data-nav-path="/pages/map/checkpoint-moderation.html"
+        data-map-moderator-only
+      >Checkpoint requests</a>
+    </div>
+  </details>
   <a href="/pages/safety-circle/safety-circle.html" data-nav-path="/pages/safety-circle/safety-circle.html">Safety Circle</a>
   <a href="/pages/notification/notification.html" data-nav-path="/pages/notification/notification.html">Notifications</a>
   <a href="/pages/user/user-management.html" data-nav-path="/pages/user/user-management.html">Users</a>

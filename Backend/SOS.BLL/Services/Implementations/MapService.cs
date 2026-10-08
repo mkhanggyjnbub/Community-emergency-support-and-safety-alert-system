@@ -173,11 +173,22 @@ public sealed class MapService : IMapService
     public async Task<CheckpointResponse> CreateManagedCheckpointAsync(
         Guid staffId,
         CreateManagedCheckpointRequest request,
+        Stream? image,
+        string? imageFileName,
+        string? imageContentType,
+        long imageSizeBytes,
         CancellationToken cancellationToken = default)
     {
         if (staffId == Guid.Empty) throw new ArgumentException("A staff id is required.", nameof(staffId));
         ValidateCommon(request.CheckpointName, request.Latitude, request.Longitude, request.RiskLevel);
         var status = NormalizeStatus(request.Status);
+        var storedImage = await UploadOptionalCheckpointImageAsync(
+            staffId,
+            image,
+            imageFileName,
+            imageContentType,
+            imageSizeBytes,
+            cancellationToken);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var checkpoint = new Checkpoint
         {
@@ -189,34 +200,77 @@ public sealed class MapService : IMapService
             Status = status,
             CreatedByStaffId = staffId,
             ReviewedByStaffId = status == "pending" ? null : staffId,
+            ImageFileName = storedImage?.FileName,
+            ImageOwnerId = storedImage is null ? null : staffId,
             CreatedAt = now,
             UpdatedAt = now
         };
-        await Repository.AddAsync(checkpoint, cancellationToken);
-        await Repository.SaveChangesAsync(cancellationToken);
-        return ToResponse(checkpoint);
+        try
+        {
+            await Repository.AddAsync(checkpoint, cancellationToken);
+            await Repository.SaveChangesAsync(cancellationToken);
+            return ToResponse(checkpoint);
+        }
+        catch
+        {
+            if (storedImage is not null)
+                await FileStorage.DeleteAsync(staffId, storedImage.FileName, CancellationToken.None);
+            throw;
+        }
     }
 
     public async Task<CheckpointResponse> UpdateCheckpointAsync(
         Guid checkpointId,
         Guid reviewerStaffId,
         UpdateCheckpointRequest request,
+        Stream? image,
+        string? imageFileName,
+        string? imageContentType,
+        long imageSizeBytes,
         CancellationToken cancellationToken = default)
     {
         ValidateCommon(request.CheckpointName, request.Latitude, request.Longitude, request.RiskLevel);
+        var status = NormalizeStatus(request.Status);
         var checkpoint = await Repository.GetDetailAsync(
             checkpointId,
             true,
             true,
             cancellationToken) ?? throw new KeyNotFoundException();
-        checkpoint.CheckpointName = request.CheckpointName.Trim();
-        checkpoint.Description = NormalizeDescription(request.Description);
-        checkpoint.Location = CreatePoint(request.Latitude, request.Longitude);
-        checkpoint.RiskLevel = NormalizeRisk(request.RiskLevel);
-        checkpoint.Status = NormalizeStatus(request.Status);
-        checkpoint.ReviewedByStaffId = reviewerStaffId;
-        checkpoint.UpdatedAt = _timeProvider.GetUtcNow().UtcDateTime;
-        await Repository.SaveChangesAsync(cancellationToken);
+        var storedImage = await UploadOptionalCheckpointImageAsync(
+            reviewerStaffId,
+            image,
+            imageFileName,
+            imageContentType,
+            imageSizeBytes,
+            cancellationToken);
+        var previousImageOwnerId = checkpoint.ImageOwnerId;
+        var previousImageFileName = checkpoint.ImageFileName;
+        try
+        {
+            checkpoint.CheckpointName = request.CheckpointName.Trim();
+            checkpoint.Description = NormalizeDescription(request.Description);
+            checkpoint.Location = CreatePoint(request.Latitude, request.Longitude);
+            checkpoint.RiskLevel = NormalizeRisk(request.RiskLevel);
+            checkpoint.Status = status;
+            checkpoint.ReviewedByStaffId = reviewerStaffId;
+            if (storedImage is not null)
+            {
+                checkpoint.ImageFileName = storedImage.FileName;
+                checkpoint.ImageOwnerId = reviewerStaffId;
+            }
+            checkpoint.UpdatedAt = _timeProvider.GetUtcNow().UtcDateTime;
+            await Repository.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            if (storedImage is not null)
+                await FileStorage.DeleteAsync(reviewerStaffId, storedImage.FileName, CancellationToken.None);
+            throw;
+        }
+        if (storedImage is not null
+            && previousImageOwnerId is { } ownerId
+            && previousImageFileName is { } fileName)
+            await FileStorage.DeleteAsync(ownerId, fileName, cancellationToken);
         return ToResponse(checkpoint);
     }
 
@@ -258,6 +312,33 @@ public sealed class MapService : IMapService
 
     private IEvidenceFileStorage FileStorage => _fileStorage
         ?? throw new InvalidOperationException("Checkpoint image storage is not configured.");
+
+    private async Task<EvidenceStoredFile?> UploadOptionalCheckpointImageAsync(
+        Guid ownerId,
+        Stream? image,
+        string? imageFileName,
+        string? imageContentType,
+        long imageSizeBytes,
+        CancellationToken cancellationToken)
+    {
+        if (image is null) return null;
+        if (imageSizeBytes is <= 0 or > MaximumImageSizeBytes)
+            throw new ArgumentException("The checkpoint photo must be no larger than 10 MB.", nameof(image));
+        if (string.IsNullOrWhiteSpace(imageFileName))
+            throw new ArgumentException("The checkpoint photo file name is required.", nameof(imageFileName));
+
+        var stored = await FileStorage.UploadAsync(
+            ownerId,
+            image,
+            imageFileName,
+            imageContentType,
+            imageSizeBytes,
+            cancellationToken);
+        if (string.Equals(stored.MediaType, "image", StringComparison.Ordinal)) return stored;
+
+        await FileStorage.DeleteAsync(ownerId, stored.FileName, cancellationToken);
+        throw new ArgumentException("The checkpoint attachment must be an image.", nameof(image));
+    }
 
     private static CheckpointResponse ToResponse(Checkpoint checkpoint) => new(
         checkpoint.CheckpointId,

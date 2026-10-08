@@ -91,6 +91,50 @@
   font-weight: 600;
 }
 
+.sidebar__group summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.4rem;
+  color: #344054;
+  cursor: pointer;
+  list-style: none;
+}
+
+.sidebar__group summary::-webkit-details-marker {
+  display: none;
+}
+
+.sidebar__group summary::after {
+  content: "›";
+  font-size: 1.15rem;
+  transition: transform 160ms ease;
+}
+
+.sidebar__group[open] summary {
+  color: #7a271a;
+  background: #fff7f5;
+  font-weight: 600;
+}
+
+.sidebar__group[open] summary::after {
+  transform: rotate(90deg);
+}
+
+.sidebar__submenu {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.2rem 0 0.35rem 0.65rem;
+  padding-left: 0.55rem;
+  border-left: 2px solid #f4d7d2;
+}
+
+.sidebar__submenu a {
+  padding-block: 0.55rem;
+  font-size: 0.92rem;
+}
+
 .loading-indicator[hidden],
 .modal[hidden] {
   display: none;

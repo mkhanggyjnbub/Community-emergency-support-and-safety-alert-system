@@ -12,7 +12,7 @@ public sealed class MapControllerAuthorizationTests
     [DataRow(nameof(MapController.CreateManagedCheckpoint))]
     [DataRow(nameof(MapController.UpdateCheckpoint))]
     [DataRow(nameof(MapController.DeleteCheckpoint))]
-    public void CheckpointManagementEndpoints_AllowMapModeratorAndAdministrator(
+    public void CheckpointManagementEndpoints_AllowOnlyMapModerator(
         string methodName)
     {
         var method = typeof(MapController).GetMethod(methodName)
@@ -21,7 +21,7 @@ public sealed class MapControllerAuthorizationTests
 
         Assert.IsNotNull(authorize);
         CollectionAssert.AreEquivalent(
-            new[] { "MapModerator", "Administrator" },
+            new[] { "MapModerator" },
             authorize.Roles?.Split(',', StringSplitOptions.RemoveEmptyEntries)
                 ?? Array.Empty<string>());
     }

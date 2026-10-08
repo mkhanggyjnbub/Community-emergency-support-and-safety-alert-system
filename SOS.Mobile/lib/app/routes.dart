@@ -4,7 +4,6 @@ import '../presentation/screens/auth/change_password_screen.dart';
 import '../presentation/screens/auth/forgot_password_screen.dart';
 import '../presentation/screens/auth/login_screen.dart';
 import '../presentation/screens/auth/register_screen.dart';
-import '../presentation/screens/contact/contact_screen.dart';
 import '../presentation/screens/credibility/credibility_screen.dart';
 import '../presentation/screens/contact/contact_settings_screen.dart';
 import '../presentation/screens/map/map_screen.dart';
@@ -51,9 +50,9 @@ abstract final class AppRoutes {
     sosSettings: (_) => const SosSettingsScreen(),
     rescue: (_) => const RescueScreen(),
     safetyCircle: (_) => const SafetyCircleScreen(),
-    contacts: (_) => const ContactScreen(),
-    credibility: (_) => const CredibilityScreen(),
     contactSettings: (_) => const ContactSettingsScreen(),
+    contacts: (_) => const ContactSettingsScreen(),
+    credibility: (_) => const CredibilityScreen(),
     map: (_) => const MapScreen(),
     notifications: (_) => const NotificationScreen(),
     profile: (_) => const SettingsScreen(),
