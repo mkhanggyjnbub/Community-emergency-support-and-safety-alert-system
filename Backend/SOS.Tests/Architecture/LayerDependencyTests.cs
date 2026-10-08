@@ -1,6 +1,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.API.Controllers;
 using SOS.BLL.Services.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 
 namespace SOS.Tests.Architecture;
 
@@ -42,5 +43,16 @@ public sealed class LayerDependencyTests
         CollectionAssert.DoesNotContain(references, "BCrypt.Net");
         CollectionAssert.DoesNotContain(references, "QRCoder");
         CollectionAssert.DoesNotContain(references, "System.IdentityModel.Tokens.Jwt");
+    }
+
+    [TestMethod]
+    public void ViolationBehaviorController_RequiresAdministratorRole()
+    {
+        var authorize = typeof(ViolationBehaviorsController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .Single();
+
+        Assert.AreEqual("Administrator", authorize.Roles);
     }
 }

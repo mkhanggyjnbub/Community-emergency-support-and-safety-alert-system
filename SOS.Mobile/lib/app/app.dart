@@ -14,12 +14,14 @@ import '../data/remote/api_client.dart';
 import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
 import '../data/remote/contact_api.dart';
+import '../data/remote/credibility_api_service.dart';
 import '../data/remote/map_api.dart';
 import '../data/remote/profile_api.dart';
 import '../data/remote/sos_api.dart';
 import '../data/remote/safety_circle_api.dart';
 import '../data/repositories/cached_contact_repository.dart';
 import '../data/repositories/connectivity_repository.dart';
+import '../data/repositories/credibility_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
 import '../data/repositories/map_repository.dart';
@@ -192,7 +194,11 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider.value(value: _authProvider),
         ChangeNotifierProvider.value(value: _liveSharing),
         ChangeNotifierProvider.value(value: _safetyCircleProvider),
-        ChangeNotifierProvider(create: (_) => CredibilityProvider()),
+        ChangeNotifierProvider(
+          create: (_) => CredibilityProvider(
+            RemoteCredibilityRepository(CredibilityApiService(_apiClient)),
+          ),
+        ),
         ChangeNotifierProvider(create: (_) => UserProvider()),
         ChangeNotifierProvider(
           create: (context) => ContactProvider(

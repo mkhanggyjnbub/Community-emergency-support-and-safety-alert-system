@@ -248,7 +248,7 @@ BEGIN
         history_id, user_id, rule_id, violation_record_id, point_delta,
         balance_after, reason, idempotency_key
     ) VALUES (
-        demo_cred_history, demo_customer, demo_rule, demo_violation, 10,
+        demo_cred_history, demo_customer, demo_rule, demo_violation, -10,
         80, 'Demo credibility history entry.', 'demo-credibility-history-001'
     ) ON CONFLICT (history_id) DO NOTHING;
 
@@ -269,10 +269,12 @@ BEGIN
 
     INSERT INTO point_restore_request (
         restore_request_id, requester_user_id, credibility_history_id,
-        request_content, status
+        request_content, status, review_note, reviewed_by_staff_id, reviewed_at
     ) VALUES (
         demo_restore, demo_customer, demo_cred_history,
-        'Demo request to restore points for workflow testing.', 'pending'
+        'Demo request to restore points for workflow testing.', 'rejected',
+        'Demo request closed so the restore-request flow can be tested again.',
+        demo_admin, clock_timestamp()
     ) ON CONFLICT (restore_request_id) DO NOTHING;
 
     INSERT INTO ai_chat_log (

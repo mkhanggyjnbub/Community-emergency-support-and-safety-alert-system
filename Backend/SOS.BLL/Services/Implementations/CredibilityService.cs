@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using SOS.BLL.DTOs.Credibility;
 using SOS.BLL.Services.Interfaces;
+using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 
 namespace SOS.BLL.Services.Implementations;
@@ -196,6 +197,87 @@ public sealed class CredibilityService : ICredibilityService
         );
     }
 
+    public async Task<CredibilityRestoreRequestResponseDto> CreateRestoreRequestAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        CreateCredibilityRestoreRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var isEligibleRole = string.Equals(currentUserRole, "Customer", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(currentUserRole, "Supporter", StringComparison.OrdinalIgnoreCase);
+
+        if (!isEligibleRole)
+        {
+            throw new UnauthorizedAccessException("Only customers or supporters can request credibility restoration.");
+        }
+
+        if (currentUserId == Guid.Empty)
+        {
+            throw new UnauthorizedAccessException("The authenticated user is invalid.");
+        }
+
+        if (request.CredibilityHistoryId == Guid.Empty)
+        {
+            throw new ArgumentException("CredibilityHistoryId cannot be empty.", nameof(request));
+        }
+
+        var content = request.RequestContent?.Trim() ?? string.Empty;
+        if (content.Length is < 10 or > 2000)
+        {
+            throw new ArgumentException("RequestContent must be between 10 and 2000 characters.", nameof(request));
+        }
+
+        var history = await _credibilityRepository.GetCredibilityHistoryByIdAsync(
+            request.CredibilityHistoryId,
+            cancellationToken);
+
+        if (history is null)
+        {
+            throw new KeyNotFoundException($"Credibility history with ID '{request.CredibilityHistoryId}' was not found.");
+        }
+
+        if (history.UserId != currentUserId)
+        {
+            throw new UnauthorizedAccessException("You can only request restoration for your own credibility history.");
+        }
+
+        if (history.PointDelta >= 0)
+        {
+            throw new ArgumentException("Only a credibility deduction can be restored.", nameof(request));
+        }
+
+        if (await _credibilityRepository.HasPendingRestoreRequestAsync(
+                currentUserId,
+                history.HistoryId,
+                cancellationToken))
+        {
+            throw new InvalidOperationException("A restore request for this credibility deduction is already pending.");
+        }
+
+        var restoreRequest = new PointRestoreRequest
+        {
+            RestoreRequestId = Guid.NewGuid(),
+            RequesterUserId = currentUserId,
+            CredibilityHistoryId = history.HistoryId,
+            SupportPointHistoryId = null,
+            RequestContent = content,
+            Status = "pending",
+            CreatedAt = DateTime.UtcNow
+        };
+
+        var created = await _credibilityRepository.AddRestoreRequestAsync(
+            restoreRequest,
+            cancellationToken);
+
+        return new CredibilityRestoreRequestResponseDto(
+            created.RestoreRequestId,
+            created.RequesterUserId,
+            created.CredibilityHistoryId!.Value,
+            created.RequestContent,
+            created.Status,
+            created.CreatedAt);
+    }
+
     private static string CalculateCredibilityStatus(int score)
     {
         return score switch
@@ -208,4 +290,3 @@ public sealed class CredibilityService : ICredibilityService
         };
     }
 }
-

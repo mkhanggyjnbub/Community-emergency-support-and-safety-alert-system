@@ -205,5 +205,56 @@ public sealed class CredibilityController : ControllerBase
                 ApiResponse<object>.Fail("An unexpected database or system error occurred.", exception.Message));
         }
     }
-}
 
+    [HttpPost("restore-requests")]
+    [Authorize(Roles = "Customer,Supporter")]
+    [ProducesResponseType(typeof(ApiResponse<CredibilityRestoreRequestResponseDto>), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CreateRestoreRequest(
+        [FromBody] CreateCredibilityRestoreRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (!Guid.TryParse(userIdValue, out var currentUserId) || currentUserId == Guid.Empty)
+        {
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
+        }
+
+        var currentUserRole = User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
+
+        try
+        {
+            var result = await _credibilityService.CreateRestoreRequestAsync(
+                currentUserId,
+                currentUserRole,
+                request,
+                cancellationToken);
+
+            return StatusCode(
+                StatusCodes.Status201Created,
+                ApiResponse<CredibilityRestoreRequestResponseDto>.Ok(
+                    result,
+                    "Credibility restore request created successfully."));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+}

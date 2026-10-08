@@ -86,6 +86,56 @@ public sealed class CredibilityRepository : ICredibilityRepository
         return (items, totalCount);
     }
 
+    public Task<CredibilityHistory?> GetCredibilityHistoryByIdAsync(
+        Guid historyId,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.CredibilityHistories
+            .AsNoTracking()
+            .FirstOrDefaultAsync(history => history.HistoryId == historyId, cancellationToken);
+    }
+
+    public Task<bool> HasPendingRestoreRequestAsync(
+        Guid requesterUserId,
+        Guid credibilityHistoryId,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.PointRestoreRequests
+            .AsNoTracking()
+            .AnyAsync(
+                request => request.RequesterUserId == requesterUserId &&
+                           request.CredibilityHistoryId == credibilityHistoryId &&
+                           request.Status == "pending",
+                cancellationToken);
+    }
+
+    public async Task<PointRestoreRequest> AddRestoreRequestAsync(
+        PointRestoreRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await _dbContext.PointRestoreRequests.AddAsync(request, cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return request;
+        }
+        catch (DbUpdateException)
+        {
+            _dbContext.Entry(request).State = EntityState.Detached;
+            if (request.CredibilityHistoryId.HasValue &&
+                await HasPendingRestoreRequestAsync(
+                    request.RequesterUserId,
+                    request.CredibilityHistoryId.Value,
+                    cancellationToken))
+            {
+                throw new InvalidOperationException(
+                    "A restore request for this credibility deduction is already pending.");
+            }
+
+            throw;
+        }
+    }
+
     public async Task<AppUser> UpdateUserCredibilityPointAsync(
         Guid targetUserId,
         int pointDelta,
@@ -147,5 +197,3 @@ public sealed class CredibilityRepository : ICredibilityRepository
         }
     }
 }
-
-

@@ -18,6 +18,7 @@ const routes = Object.freeze({
   safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
   settings: new URL("pages/settings/settings.html", webRoot).href,
   contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
+  violationBehaviors: new URL("pages/admin/violation-behaviors.html", webRoot).href,
 });
 
 let signalRLibraryPromise;
@@ -122,7 +123,7 @@ async function bootstrap() {
   let session = null;
   if (document.querySelector(".app-shell")) {
     const shell = document.querySelector(".app-shell");
-    const staffPage = [routes.dashboard, routes.sos, routes.map].includes(window.location.href);
+    const staffPage = [routes.dashboard, routes.sos, routes.map, routes.violationBehaviors].includes(window.location.href);
     activeLoginType = staffPage ? "STAFF" : "USER";
     shell.hidden = true;
     try {
@@ -230,6 +231,15 @@ async function bootstrap() {
     }
     const { mountContactSettingsPage } = await import("./pages/contactSettingsPage.js");
     mountContactSettingsPage(contactSettingsPage);
+  }
+  const violationBehaviorPage = document.querySelector('[data-feature="violation-behaviors"]');
+  if (violationBehaviorPage) {
+    if (session?.role !== "Administrator") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountViolationBehaviorPage } = await import("./pages/violationBehaviorPage.js");
+    mountViolationBehaviorPage(violationBehaviorPage);
   }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }

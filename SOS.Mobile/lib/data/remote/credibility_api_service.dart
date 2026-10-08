@@ -1,85 +1,73 @@
-import 'dart:convert';
-import 'package:http/http.dart' as http;
-import '../../config/api_config.dart';
+import '../../constants/api_constants.dart';
 import '../../models/credibility_model.dart';
+import 'api_client.dart';
 
 class CredibilityApiService {
-  final http.Client client;
+  const CredibilityApiService(this._client);
 
-  CredibilityApiService({http.Client? client})
-      : client = client ?? http.Client();
+  final ApiClient _client;
 
-  Future<CredibilityModel> fetchCurrentCredibility(String token, {String? targetUserId}) async {
-    Uri uri = Uri.parse('${ApiConfig.baseUrl}/credibility/current');
-    if (targetUserId != null && targetUserId.isNotEmpty) {
-      uri = uri.replace(queryParameters: {'targetUserId': targetUserId});
-    }
-
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-    };
-    if (token.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $token';
-    }
-
-    final response = await client
-        .get(uri, headers: headers)
-        .timeout(ApiConfig.timeout);
-
-    if (response.statusCode == 200) {
-      final body = json.decode(response.body);
-      final data = body['data'] ?? body['Data'];
-      return CredibilityModel.fromJson(data);
-    } else {
-      final body = json.decode(response.body);
-      final message = body['message'] ?? body['Message'] ?? 'Failed to load credibility score.';
-      throw Exception(message);
-    }
+  Future<CredibilityModel> fetchCurrentCredibility({
+    String? targetUserId,
+  }) async {
+    final query = targetUserId == null || targetUserId.isEmpty
+        ? ''
+        : '?targetUserId=${Uri.encodeQueryComponent(targetUserId)}';
+    final response = await _client.get(
+      '${ApiConstants.credibility}/current$query',
+    );
+    return CredibilityModel.fromJson(_dataMap(response));
   }
 
-  Future<List<CredibilityHistoryModel>> fetchCredibilityHistory(
-    String token, {
+  Future<List<CredibilityHistoryModel>> fetchCredibilityHistory({
     String? targetUserId,
     int pageNumber = 1,
     int pageSize = 10,
     String? searchReason,
   }) async {
-    final queryParams = <String, String>{
-      'pageNumber': pageNumber.toString(),
-      'pageSize': pageSize.toString(),
+    final parameters = <String, String>{
+      'pageNumber': '$pageNumber',
+      'pageSize': '$pageSize',
+      if (targetUserId != null && targetUserId.isNotEmpty)
+        'targetUserId': targetUserId,
+      if (searchReason != null && searchReason.isNotEmpty)
+        'searchReason': searchReason,
     };
-    if (targetUserId != null && targetUserId.isNotEmpty) {
-      queryParams['targetUserId'] = targetUserId;
-    }
-    if (searchReason != null && searchReason.isNotEmpty) {
-      queryParams['searchReason'] = searchReason;
-    }
+    final query = Uri(queryParameters: parameters).query;
+    final response = await _client.get(
+      '${ApiConstants.credibility}/history?$query',
+    );
+    final data = _dataMap(response);
+    final items = data['items'] ?? data['Items'];
+    if (items is! List) return const [];
+    return items
+        .whereType<Map<String, dynamic>>()
+        .map(CredibilityHistoryModel.fromJson)
+        .toList(growable: false);
+  }
 
-    final uri = Uri.parse('${ApiConfig.baseUrl}/credibility/history').replace(queryParameters: queryParams);
+  Future<CredibilityRestoreRequestModel> createRestoreRequest({
+    required String credibilityHistoryId,
+    required String requestContent,
+  }) async {
+    final response = await _client.post(
+      '${ApiConstants.credibility}/restore-requests',
+      body: {
+        'credibilityHistoryId': credibilityHistoryId,
+        'requestContent': requestContent,
+      },
+    );
+    return CredibilityRestoreRequestModel.fromJson(_dataMap(response));
+  }
 
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-    };
-    if (token.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $token';
+  Map<String, dynamic> _dataMap(Object? response) {
+    if (response is! Map<String, dynamic>) {
+      throw const FormatException('Invalid credibility response.');
     }
-
-    final response = await client
-        .get(uri, headers: headers)
-        .timeout(ApiConfig.timeout);
-
-    if (response.statusCode == 200) {
-      final body = json.decode(response.body);
-      final data = body['data'] ?? body['Data'];
-      final rawItems = data['items'] ?? data['Items'] ?? [];
-      if (rawItems is List) {
-        return rawItems.map((h) => CredibilityHistoryModel.fromJson(h)).toList();
-      }
-      return [];
-    } else {
-      final body = json.decode(response.body);
-      final message = body['message'] ?? body['Message'] ?? 'Failed to load credibility history.';
-      throw Exception(message);
+    final data = response['data'] ?? response['Data'];
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Missing credibility response data.');
     }
+    return data;
   }
 }

@@ -21,7 +21,9 @@ class CredibilityHistoryModel {
       reason: json['reason'] ?? json['Reason'] ?? '',
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'])
-          : (json['CreatedAt'] != null ? DateTime.parse(json['CreatedAt']) : DateTime.now()),
+          : (json['CreatedAt'] != null
+                ? DateTime.parse(json['CreatedAt'])
+                : DateTime.now()),
     );
   }
 }
@@ -49,7 +51,9 @@ class CredibilityModel {
     var rawHistories = json['recentHistories'] ?? json['RecentHistories'] ?? [];
     List<CredibilityHistoryModel> historiesList = [];
     if (rawHistories is List) {
-      historiesList = rawHistories.map((h) => CredibilityHistoryModel.fromJson(h)).toList();
+      historiesList = rawHistories
+          .map((h) => CredibilityHistoryModel.fromJson(h))
+          .toList();
     }
 
     return CredibilityModel(
@@ -57,9 +61,46 @@ class CredibilityModel {
       fullName: json['fullName'] ?? json['FullName'] ?? '',
       email: json['email'] ?? json['Email'] ?? '',
       userType: json['userType'] ?? json['UserType'] ?? '',
-      credibilityScore: json['credibilityScore'] ?? json['CredibilityScore'] ?? 0,
-      credibilityStatus: json['credibilityStatus'] ?? json['CredibilityStatus'] ?? 'Standard',
+      credibilityScore:
+          json['credibilityScore'] ?? json['CredibilityScore'] ?? 0,
+      credibilityStatus:
+          json['credibilityStatus'] ?? json['CredibilityStatus'] ?? 'Standard',
       recentHistories: historiesList,
+    );
+  }
+}
+
+class CredibilityRestoreRequestModel {
+  const CredibilityRestoreRequestModel({
+    required this.restoreRequestId,
+    required this.requesterUserId,
+    required this.credibilityHistoryId,
+    required this.requestContent,
+    required this.status,
+    required this.createdAt,
+  });
+
+  final String restoreRequestId;
+  final String requesterUserId;
+  final String credibilityHistoryId;
+  final String requestContent;
+  final String status;
+  final DateTime createdAt;
+
+  factory CredibilityRestoreRequestModel.fromJson(Map<String, dynamic> json) {
+    return CredibilityRestoreRequestModel(
+      restoreRequestId:
+          json['restoreRequestId'] ?? json['RestoreRequestId'] ?? '',
+      requesterUserId: json['requesterUserId'] ?? json['RequesterUserId'] ?? '',
+      credibilityHistoryId:
+          json['credibilityHistoryId'] ?? json['CredibilityHistoryId'] ?? '',
+      requestContent: json['requestContent'] ?? json['RequestContent'] ?? '',
+      status: json['status'] ?? json['Status'] ?? 'pending',
+      createdAt: DateTime.parse(
+        json['createdAt'] ??
+            json['CreatedAt'] ??
+            DateTime.now().toIso8601String(),
+      ),
     );
   }
 }

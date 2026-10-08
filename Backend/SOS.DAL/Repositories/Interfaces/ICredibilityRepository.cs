@@ -20,6 +20,19 @@ public interface ICredibilityRepository
         string? searchReason,
         CancellationToken cancellationToken = default);
 
+    Task<CredibilityHistory?> GetCredibilityHistoryByIdAsync(
+        Guid historyId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> HasPendingRestoreRequestAsync(
+        Guid requesterUserId,
+        Guid credibilityHistoryId,
+        CancellationToken cancellationToken = default);
+
+    Task<PointRestoreRequest> AddRestoreRequestAsync(
+        PointRestoreRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<AppUser> UpdateUserCredibilityPointAsync(
         Guid targetUserId,
         int pointDelta,
@@ -28,4 +41,3 @@ public interface ICredibilityRepository
         string? idempotencyKey = null,
         CancellationToken cancellationToken = default);
 }
-

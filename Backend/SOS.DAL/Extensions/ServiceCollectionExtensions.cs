@@ -136,6 +136,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDatabaseHealthRepository, DatabaseHealthRepository>();
         services.AddScoped<IStaffRepository, StaffRepository>();
         services.AddScoped<IAuthTokenRepository, AuthTokenRepository>();
+        services.AddScoped<IViolationBehaviorRepository, ViolationBehaviorRepository>();
 
         return services;
     }

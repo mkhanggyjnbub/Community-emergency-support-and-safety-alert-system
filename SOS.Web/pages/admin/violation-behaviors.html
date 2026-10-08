@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Violation Behaviors | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout.css">
+  <link rel="stylesheet" href="../../css/components.css">
+  <link rel="stylesheet" href="../../css/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/violation-behaviors.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header data-component="navbar"></header>
+    <aside data-component="sidebar"></aside>
+    <main class="page-content" data-feature="violation-behaviors">
+      <div class="behavior-heading">
+        <div>
+          <p class="behavior-heading__eyebrow">Administrator · Rule enforcement</p>
+          <h1>Violation Behavior Management</h1>
+          <p>Define the behaviors the system recognizes as user violations.</p>
+        </div>
+        <button type="button" class="btn behavior-primary" data-create>Create behavior</button>
+      </div>
+
+      <p class="behavior-feedback" data-feedback role="alert" tabindex="-1" hidden></p>
+
+      <section class="page-card behavior-filters" aria-labelledby="filter-title">
+        <h2 id="filter-title">Filters</h2>
+        <form data-filter-form>
+          <label>
+            Search
+            <input name="search" type="search" placeholder="Code, name, or description">
+          </label>
+          <label>
+            Severity
+            <select name="severity">
+              <option value="">All severities</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </label>
+          <label>
+            Status
+            <select name="isActive">
+              <option value="">All statuses</option>
+              <option value="true">Active</option>
+              <option value="false">Inactive</option>
+            </select>
+          </label>
+          <div class="behavior-filters__actions">
+            <button type="submit" class="btn behavior-primary">Apply</button>
+            <button type="button" class="btn" data-filter-reset>Reset</button>
+            <button type="button" class="btn" data-retry>Retry</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="page-card behavior-table-card" aria-labelledby="list-title">
+        <h2 id="list-title">Configured behaviors</h2>
+        <div class="behavior-table-wrap">
+          <table class="behavior-table">
+            <thead>
+              <tr>
+                <th scope="col">Code</th>
+                <th scope="col">Name</th>
+                <th scope="col">Severity</th>
+                <th scope="col">Description</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody data-behavior-rows></tbody>
+          </table>
+        </div>
+        <div class="behavior-pagination">
+          <button type="button" class="btn" data-page-previous>Previous</button>
+          <span data-page-label>Page 1 of 1</span>
+          <button type="button" class="btn" data-page-next>Next</button>
+        </div>
+      </section>
+
+      <dialog class="behavior-dialog" data-editor>
+        <form data-editor-form>
+          <h2 data-editor-title>Create violation behavior</h2>
+          <label>
+            Behavior code
+            <input name="behaviorCode" required minlength="2" maxlength="100"
+                   pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="FALSE_SOS_REPORT">
+          </label>
+          <label>
+            Behavior name
+            <input name="behaviorName" required minlength="2" maxlength="150">
+          </label>
+          <label>
+            Description
+            <textarea name="description" required maxlength="2000" rows="5"></textarea>
+          </label>
+          <label>
+            Severity
+            <select name="severity" required>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </label>
+          <label class="behavior-checkbox">
+            <input name="isActive" type="checkbox" checked>
+            Active and available for enforcement
+          </label>
+          <p class="behavior-dialog__error" data-editor-error role="alert" tabindex="-1"></p>
+          <div class="behavior-dialog__actions">
+            <button type="button" class="btn" data-editor-cancel>Cancel</button>
+            <button type="submit" class="btn behavior-primary">Save behavior</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="behavior-dialog" data-delete-dialog>
+        <h2>Delete violation behavior?</h2>
+        <p data-delete-name></p>
+        <p>This is only allowed when no penalty or violation record uses this behavior. Otherwise, edit it and set it inactive.</p>
+        <p class="behavior-dialog__error" data-delete-error role="alert" tabindex="-1"></p>
+        <div class="behavior-dialog__actions">
+          <button type="button" class="btn" data-delete-cancel>Cancel</button>
+          <button type="button" class="btn behavior-danger" data-confirm-delete>Delete behavior</button>
+        </div>
+      </dialog>
+    </main>
+  </div>
+  <script type="module" src="../../js/app.js"></script>
+</body>
+</html>
