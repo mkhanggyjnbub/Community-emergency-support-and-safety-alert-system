@@ -3,7 +3,7 @@ import { apiClient } from "./apiClient.js";
 export const credibilityApi = {
   getCurrentCredibility(targetUserId = null, headers = {}) {
     const query = targetUserId ? `?targetUserId=${encodeURIComponent(targetUserId)}` : "";
-    return apiClient.get(`/api/credibility/current${query}`, { headers });
+    return apiClient.get(`/credibility/current${query}`, { headers });
   },
 
   getCredibilityHistory(params = {}, headers = {}) {
@@ -16,10 +16,28 @@ export const credibilityApi = {
     if (params.searchReason) queryParts.push(`searchReason=${encodeURIComponent(params.searchReason)}`);
 
     const queryString = queryParts.length > 0 ? `?${queryParts.join("&")}` : "";
-    return apiClient.get(`/api/credibility/history${queryString}`, { headers });
+    return apiClient.get(`/credibility/history${queryString}`, { headers });
   },
 
   updateCredibilityPoint(payload, headers = {}) {
-    return apiClient.post("/api/credibility/update", payload, { headers });
+    return apiClient.post("/credibility/update", payload, { headers });
+  },
+
+  getRestoreRequests(params = {}, headers = {}) {
+    const query = new URLSearchParams();
+    if (params.targetUserId) query.set("targetUserId", params.targetUserId);
+    if (params.status) query.set("status", params.status);
+    if (params.pageNumber) query.set("pageNumber", params.pageNumber);
+    if (params.pageSize) query.set("pageSize", params.pageSize);
+    const queryString = query.size > 0 ? `?${query}` : "";
+    return apiClient.get(`/credibility/restore-requests${queryString}`, { headers });
+  },
+
+  reviewRestoreRequest(restoreRequestId, payload, headers = {}) {
+    return apiClient.post(
+      `/credibility/restore-requests/${encodeURIComponent(restoreRequestId)}/review`,
+      payload,
+      { headers },
+    );
   },
 };

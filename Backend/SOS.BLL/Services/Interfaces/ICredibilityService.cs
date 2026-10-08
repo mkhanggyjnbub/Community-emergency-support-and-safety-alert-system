@@ -30,4 +30,16 @@ public interface ICredibilityService
         string currentUserRole,
         CreateCredibilityRestoreRequestDto request,
         CancellationToken cancellationToken = default);
+
+    Task<CredibilityRestoreRequestListResponseDto> GetRestoreRequestsAsync(
+        string currentUserRole,
+        CredibilityRestoreRequestListRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<CredibilityRestoreRequestListItemDto> ReviewRestoreRequestAsync(
+        Guid reviewerStaffId,
+        string currentUserRole,
+        Guid restoreRequestId,
+        ReviewCredibilityRestoreRequestDto request,
+        CancellationToken cancellationToken = default);
 }

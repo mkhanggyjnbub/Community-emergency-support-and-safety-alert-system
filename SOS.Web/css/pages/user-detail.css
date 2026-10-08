@@ -282,3 +282,168 @@
     gap: 0.5rem;
     margin-top: 1.5rem;
 }
+
+.credibility-section {
+    margin-top: 1.5rem;
+    padding: 1.5rem;
+    background: #ffffff;
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.credibility-section-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.credibility-section-header h2 {
+    margin: 0;
+    color: #0f172a;
+    font-size: 1.125rem;
+}
+
+.credibility-section-header p,
+.credibility-feedback {
+    margin: 0.25rem 0 0;
+    color: #64748b;
+    font-size: 0.875rem;
+}
+
+.credibility-table-wrap {
+    overflow-x: auto;
+}
+
+.credibility-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.credibility-table th,
+.credibility-table td {
+    padding: 0.75rem;
+    border-bottom: 1px solid #e2e8f0;
+    text-align: left;
+    vertical-align: top;
+}
+
+.credibility-table th {
+    background: #f8fafc;
+    color: #334155;
+    font-size: 0.8125rem;
+}
+
+.credibility-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+.restore-status-filter {
+    min-width: 150px;
+    color: #334155;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.point-positive {
+    color: #15803d;
+    font-weight: 700;
+}
+
+.point-negative,
+.restore-status-rejected {
+    color: #dc2626;
+    font-weight: 700;
+}
+
+.restore-status-pending {
+    color: #b45309;
+    font-weight: 700;
+}
+
+.restore-status-approved {
+    color: #15803d;
+    font-weight: 700;
+}
+
+.badge-excellent,
+.badge-good {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.badge-warning {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.badge-restricted,
+.badge-banned {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+#editScoreReason {
+    resize: vertical;
+    font: inherit;
+}
+
+#currentScoreHint {
+    display: block;
+    margin-top: 0.35rem;
+    color: #64748b;
+}
+
+.restore-review-summary {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0 0 1.25rem;
+    padding: 1rem;
+    background: #f8fafc;
+    border-radius: 0.5rem;
+}
+
+.restore-review-summary div {
+    display: grid;
+    grid-template-columns: 130px 1fr;
+    gap: 0.75rem;
+}
+
+.restore-review-summary dt {
+    color: #64748b;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.restore-review-summary dd {
+    margin: 0;
+    color: #0f172a;
+    overflow-wrap: anywhere;
+}
+
+#reviewNote {
+    resize: vertical;
+    font: inherit;
+}
+
+#reviewPointsHint {
+    display: block;
+    margin-top: 0.35rem;
+    color: #64748b;
+}
+
+@media (max-width: 700px) {
+    .credibility-section-header {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .credibility-pagination {
+        justify-content: center;
+    }
+}

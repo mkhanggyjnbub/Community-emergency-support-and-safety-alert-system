@@ -33,6 +33,27 @@ public interface ICredibilityRepository
         PointRestoreRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<(List<PointRestoreRequest> Items, int TotalCount)> GetPagedRestoreRequestsAsync(
+        Guid? requesterUserId,
+        string? status,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(
+        Guid restoreRequestId,
+        CancellationToken cancellationToken = default);
+
+    Task<PointRestoreRequest> ReviewRestoreRequestAsync(
+        Guid restoreRequestId,
+        Guid reviewerStaffId,
+        string decision,
+        int? restoredPoints,
+        string reviewNote,
+        string historyReason,
+        DateTime reviewedAt,
+        CancellationToken cancellationToken = default);
+
     Task<AppUser> UpdateUserCredibilityPointAsync(
         Guid targetUserId,
         int pointDelta,

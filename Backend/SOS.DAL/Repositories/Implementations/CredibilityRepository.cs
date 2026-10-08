@@ -136,6 +136,132 @@ public sealed class CredibilityRepository : ICredibilityRepository
         }
     }
 
+    public async Task<(System.Collections.Generic.List<PointRestoreRequest> Items, int TotalCount)> GetPagedRestoreRequestsAsync(
+        Guid? requesterUserId,
+        string? status,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _dbContext.PointRestoreRequests
+            .AsNoTracking()
+            .Where(request => request.CredibilityHistoryId != null)
+            .Include(request => request.RequesterUser)
+            .Include(request => request.CredibilityHistory)
+            .AsQueryable();
+
+        if (requesterUserId.HasValue)
+        {
+            query = query.Where(request => request.RequesterUserId == requesterUserId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            query = query.Where(request => request.Status == status);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderByDescending(request => request.CreatedAt)
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, totalCount);
+    }
+
+    public Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(
+        Guid restoreRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.PointRestoreRequests
+            .AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.CredibilityHistory)
+            .FirstOrDefaultAsync(
+                request => request.RestoreRequestId == restoreRequestId &&
+                           request.CredibilityHistoryId != null,
+                cancellationToken);
+    }
+
+    public async Task<PointRestoreRequest> ReviewRestoreRequestAsync(
+        Guid restoreRequestId,
+        Guid reviewerStaffId,
+        string decision,
+        int? restoredPoints,
+        string reviewNote,
+        string historyReason,
+        DateTime reviewedAt,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            var request = await _dbContext.PointRestoreRequests
+                .AsNoTracking()
+                .Include(item => item.RequesterUser)
+                .Include(item => item.CredibilityHistory)
+                .FirstOrDefaultAsync(
+                    item => item.RestoreRequestId == restoreRequestId &&
+                            item.CredibilityHistoryId != null,
+                    cancellationToken)
+                ?? throw new KeyNotFoundException($"Restore request with ID '{restoreRequestId}' was not found.");
+
+            var affectedRows = await _dbContext.PointRestoreRequests
+                .Where(item => item.RestoreRequestId == restoreRequestId && item.Status == "pending")
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(item => item.Status, decision)
+                        .SetProperty(item => item.RestoredPoints, restoredPoints)
+                        .SetProperty(item => item.ReviewNote, reviewNote)
+                        .SetProperty(item => item.ReviewedByStaffId, reviewerStaffId)
+                        .SetProperty(item => item.ReviewedAt, reviewedAt),
+                    cancellationToken);
+
+            if (affectedRows != 1)
+            {
+                throw new InvalidOperationException("This restore request has already been reviewed.");
+            }
+
+            if (decision == "approved")
+            {
+                var user = await _dbContext.AppUsers.FirstOrDefaultAsync(
+                    item => item.AppUserId == request.RequesterUserId,
+                    cancellationToken)
+                    ?? throw new KeyNotFoundException("The requester account was not found.");
+
+                var pointDelta = restoredPoints!.Value;
+                user.CredibilityScore += pointDelta;
+                user.UpdatedAt = reviewedAt;
+                await _dbContext.CredibilityHistories.AddAsync(new CredibilityHistory
+                {
+                    HistoryId = Guid.NewGuid(),
+                    UserId = user.AppUserId,
+                    PointDelta = pointDelta,
+                    BalanceAfter = user.CredibilityScore,
+                    Reason = historyReason,
+                    IdempotencyKey = $"credibility-restore:{restoreRequestId:N}",
+                    CreatedAt = reviewedAt
+                }, cancellationToken);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+
+            request.Status = decision;
+            request.RestoredPoints = restoredPoints;
+            request.ReviewNote = reviewNote;
+            request.ReviewedByStaffId = reviewerStaffId;
+            request.ReviewedAt = reviewedAt;
+            return request;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
     public async Task<AppUser> UpdateUserCredibilityPointAsync(
         Guid targetUserId,
         int pointDelta,

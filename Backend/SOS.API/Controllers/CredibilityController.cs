@@ -16,7 +16,6 @@ namespace SOS.API.Controllers;
 public sealed class CredibilityController : ControllerBase
 {
     private readonly ICredibilityService _credibilityService;
-    private static readonly Guid DefaultDemoUserId = Guid.Parse("0199a001-0000-7000-8000-000000000001");
 
     public CredibilityController(ICredibilityService credibilityService)
     {
@@ -24,7 +23,7 @@ public sealed class CredibilityController : ControllerBase
     }
 
     [HttpGet("current")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Customer,Supporter,Administrator")]
     [ProducesResponseType(typeof(ApiResponse<CredibilityResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -34,20 +33,9 @@ public sealed class CredibilityController : ControllerBase
         [FromQuery] Guid? targetUserId,
         CancellationToken cancellationToken)
     {
-        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
-        Guid currentUserId;
-        string currentUserRole;
-
-        if (Guid.TryParse(userIdValue, out var parsedId) && parsedId != Guid.Empty)
+        if (!TryGetCurrentActor(out var currentUserId, out var currentUserRole))
         {
-            currentUserId = parsedId;
-            currentUserRole = User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
-        }
-        else
-        {
-            // Standalone Demo Fallback: When no JWT login token is present, act as Admin querying requested or default user
-            currentUserId = targetUserId ?? DefaultDemoUserId;
-            currentUserRole = "Admin";
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
         }
 
         var request = new CredibilityRequestDto(targetUserId ?? currentUserId);
@@ -81,7 +69,7 @@ public sealed class CredibilityController : ControllerBase
     }
 
     [HttpGet("history")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Customer,Supporter,Dispatcher,Administrator")]
     [ProducesResponseType(typeof(ApiResponse<CredibilityHistoryListResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -96,19 +84,9 @@ public sealed class CredibilityController : ControllerBase
         [FromQuery] string? searchReason = null,
         CancellationToken cancellationToken = default)
     {
-        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
-        Guid currentUserId;
-        string currentUserRole;
-
-        if (Guid.TryParse(userIdValue, out var parsedId) && parsedId != Guid.Empty)
+        if (!TryGetCurrentActor(out var currentUserId, out var currentUserRole))
         {
-            currentUserId = parsedId;
-            currentUserRole = User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
-        }
-        else
-        {
-            currentUserId = targetUserId ?? DefaultDemoUserId;
-            currentUserRole = "Admin";
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
         }
 
         var request = new CredibilityHistoryRequestDto(
@@ -149,7 +127,7 @@ public sealed class CredibilityController : ControllerBase
     }
 
     [HttpPost("update")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Administrator")]
     [ProducesResponseType(typeof(ApiResponse<CredibilityResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -159,19 +137,9 @@ public sealed class CredibilityController : ControllerBase
         [FromBody] UpdateCredibilityRequestDto request,
         CancellationToken cancellationToken)
     {
-        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
-        Guid currentUserId;
-        string currentUserRole;
-
-        if (Guid.TryParse(userIdValue, out var parsedId) && parsedId != Guid.Empty)
+        if (!TryGetCurrentActor(out var currentUserId, out var currentUserRole))
         {
-            currentUserId = parsedId;
-            currentUserRole = User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
-        }
-        else
-        {
-            currentUserId = DefaultDemoUserId;
-            currentUserRole = "Admin";
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
         }
 
         try
@@ -256,5 +224,100 @@ public sealed class CredibilityController : ControllerBase
         {
             return Conflict(ApiResponse<object>.Fail(exception.Message));
         }
+    }
+
+    [HttpGet("restore-requests")]
+    [Authorize(Roles = "Administrator")]
+    [ProducesResponseType(typeof(ApiResponse<CredibilityRestoreRequestListResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetRestoreRequests(
+        [FromQuery] Guid? targetUserId,
+        [FromQuery] string? status = null,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryGetCurrentActor(out _, out var currentUserRole))
+        {
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
+        }
+
+        try
+        {
+            var result = await _credibilityService.GetRestoreRequestsAsync(
+                currentUserRole,
+                new CredibilityRestoreRequestListRequestDto(targetUserId, status, pageNumber, pageSize),
+                cancellationToken);
+            return Ok(ApiResponse<CredibilityRestoreRequestListResponseDto>.Ok(
+                result,
+                "Credibility restore requests retrieved successfully."));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [HttpPost("restore-requests/{restoreRequestId:guid}/review")]
+    [Authorize(Roles = "Administrator")]
+    [ProducesResponseType(typeof(ApiResponse<CredibilityRestoreRequestListItemDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ReviewRestoreRequest(
+        [FromRoute] Guid restoreRequestId,
+        [FromBody] ReviewCredibilityRestoreRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentActor(out var reviewerStaffId, out var currentUserRole))
+        {
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated administrator is required."));
+        }
+
+        try
+        {
+            var result = await _credibilityService.ReviewRestoreRequestAsync(
+                reviewerStaffId,
+                currentUserRole,
+                restoreRequestId,
+                request,
+                cancellationToken);
+            return Ok(ApiResponse<CredibilityRestoreRequestListItemDto>.Ok(
+                result,
+                "Credibility restore request reviewed successfully."));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    private bool TryGetCurrentActor(out Guid actorId, out string actorRole)
+    {
+        var actorIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        actorRole = User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
+        return Guid.TryParse(actorIdValue, out actorId) &&
+               actorId != Guid.Empty &&
+               !string.IsNullOrWhiteSpace(actorRole);
     }
 }
