@@ -95,15 +95,15 @@ class SessionProvider extends ChangeNotifier {
     required String message,
     required bool autoRecordEvidence,
     required bool notifyContacts,
+    required bool notifySafetyCircle,
     required bool useContactSettings,
-    required bool shareLiveLocation,
   }) async {
     final updatedUser = await _repository.updateSosSettings(
       message: message,
       autoRecordEvidence: autoRecordEvidence,
       notifyContacts: notifyContacts,
+      notifySafetyCircle: notifySafetyCircle,
       useContactSettings: useContactSettings,
-      shareLiveLocation: shareLiveLocation,
     );
     if (_disposed) return;
     currentUser = updatedUser;

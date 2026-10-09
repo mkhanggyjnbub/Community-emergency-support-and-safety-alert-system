@@ -17,8 +17,8 @@ class StorageService {
       message: message,
       autoRecordEvidence: currentUser?.autoRecordEvidence ?? false,
       notifyContacts: currentUser?.notifyContacts ?? false,
+      notifySafetyCircle: currentUser?.notifySafetyCircle ?? false,
       useContactSettings: currentUser?.useContactSettings ?? true,
-      shareLiveLocation: currentUser?.shareLiveLocation ?? true,
     );
   }
 
@@ -26,8 +26,8 @@ class StorageService {
     required String message,
     required bool autoRecordEvidence,
     required bool notifyContacts,
+    required bool notifySafetyCircle,
     required bool useContactSettings,
-    required bool shareLiveLocation,
   }) async {
     final normalizedMessage = message.trim();
     if (normalizedMessage.isEmpty) {
@@ -47,8 +47,8 @@ class StorageService {
         contentTemplate: normalizedMessage,
         autoRecordEvidence: autoRecordEvidence,
         notifyContacts: notifyContacts,
+        notifySafetyCircle: notifySafetyCircle,
         useContactSettings: useContactSettings,
-        shareLiveLocation: shareLiveLocation,
         sosSettingsUpdatedAt: DateTime.now().toUtc(),
       ),
     );

@@ -36,8 +36,7 @@ class RemoteMapRepository implements MapRepository {
       _guard(() => _api.getPlaceDetail(refId));
 
   @override
-  Future<List<CheckpointModel>> getCheckpoints() =>
-      _guard(_api.getCheckpoints);
+  Future<List<CheckpointModel>> getCheckpoints() => _guard(_api.getCheckpoints);
 
   @override
   Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input) =>

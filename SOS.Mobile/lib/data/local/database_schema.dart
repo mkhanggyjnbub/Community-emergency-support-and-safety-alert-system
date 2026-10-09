@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 13;
+  static const version = 15;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -85,9 +85,87 @@ abstract final class LocalDatabaseSchema {
       await _disableSupporterNotificationsToVersion12(database);
     }
     if (oldVersion < 13 && newVersion >= 13) {
-      // Some version 11/12 databases predate the toggle columns. Reuse the
-      // guarded additions without resetting user settings or pending data.
+      // Version 13 repairs databases created before either toggle was added.
+      // Both migrations are guarded, so existing values and pending SOS data
+      // are preserved.
       await _migrateContactSettingToggleToVersion11(database);
+      await _migrateSafetyCircleNotificationToggleToVersion13(database);
+    }
+    if (oldVersion < 14 && newVersion >= 14) {
+      await _migrateSosShortcutLayoutToVersion14(database);
+    }
+    if (oldVersion < 15 && newVersion >= 15) {
+      // Re-run the idempotent shortcut migration for development databases
+      // that opened an early version 14 before the legacy column was removed.
+      await _migrateSosShortcutLayoutToVersion14(database);
+    }
+  }
+
+  static Future<void> _migrateSosShortcutLayoutToVersion14(
+    Database database,
+  ) async {
+    if (!await _tableExists(database, SosShortcutCacheTable.name)) return;
+    if (await _columnExists(
+      database,
+      SosShortcutCacheTable.name,
+      'share_live_location',
+    )) {
+      await database.execute(
+        'ALTER TABLE ${SosShortcutCacheTable.name} '
+        'DROP COLUMN share_live_location',
+      );
+    }
+    if (!await _columnExists(
+      database,
+      SosShortcutCacheTable.name,
+      SosShortcutCacheTable.shortcutType,
+    )) {
+      await database.execute(
+        'ALTER TABLE ${SosShortcutCacheTable.name} '
+        'ADD COLUMN ${SosShortcutCacheTable.shortcutType} TEXT NOT NULL '
+        "DEFAULT 'other' CHECK(${SosShortcutCacheTable.shortcutType} IN "
+        "('family', 'medical', 'fire', 'police', 'other'))",
+      );
+    }
+    if (!await _columnExists(
+      database,
+      SosShortcutCacheTable.name,
+      SosShortcutCacheTable.slotIndex,
+    )) {
+      await database.execute(
+        'ALTER TABLE ${SosShortcutCacheTable.name} '
+        'ADD COLUMN ${SosShortcutCacheTable.slotIndex} INTEGER NOT NULL '
+        'DEFAULT 0 CHECK(${SosShortcutCacheTable.slotIndex} BETWEEN 0 AND 3)',
+      );
+    }
+  }
+
+  static Future<void> _migrateSafetyCircleNotificationToggleToVersion13(
+    Database database,
+  ) async {
+    if (await _tableExists(database, AppUserCacheTable.name) &&
+        !await _columnExists(
+          database,
+          AppUserCacheTable.name,
+          AppUserCacheTable.notifySafetyCircle,
+        )) {
+      await database.execute(
+        'ALTER TABLE ${AppUserCacheTable.name} '
+        'ADD COLUMN ${AppUserCacheTable.notifySafetyCircle} INTEGER NOT NULL '
+        'DEFAULT 0 CHECK(${AppUserCacheTable.notifySafetyCircle} IN (0, 1))',
+      );
+    }
+    if (await _tableExists(database, SosShortcutCacheTable.name) &&
+        !await _columnExists(
+          database,
+          SosShortcutCacheTable.name,
+          SosShortcutCacheTable.notifySafetyCircle,
+        )) {
+      await database.execute(
+        'ALTER TABLE ${SosShortcutCacheTable.name} '
+        'ADD COLUMN ${SosShortcutCacheTable.notifySafetyCircle} INTEGER NOT NULL '
+        'DEFAULT 0 CHECK(${SosShortcutCacheTable.notifySafetyCircle} IN (0, 1))',
+      );
     }
   }
 
@@ -346,7 +424,6 @@ abstract final class LocalDatabaseSchema {
         'countdown_seconds': row['countdown_seconds'] ?? 5,
         'auto_record_evidence': row['auto_record_evidence'] ?? 0,
         'notify_contacts': 0,
-        'share_live_location': row['share_live_location'] ?? 1,
         'sos_settings_updated_at': _epoch(row['sos_settings_updated_at'], now),
         'updated_at': _epoch(
           row['updated_at'] ?? row['server_updated_at'],
@@ -553,10 +630,10 @@ abstract final class LocalDatabaseSchema {
           CHECK(auto_record_evidence IN (0, 1)),
         notify_contacts INTEGER NOT NULL DEFAULT 0
           CHECK(notify_contacts IN (0, 1)),
+        notify_safety_circle INTEGER NOT NULL DEFAULT 0
+          CHECK(notify_safety_circle IN (0, 1)),
         use_contact_settings INTEGER NOT NULL DEFAULT 1
           CHECK(use_contact_settings IN (0, 1)),
-        share_live_location INTEGER NOT NULL DEFAULT 1
-          CHECK(share_live_location IN (0, 1)),
         sos_settings_updated_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
         cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds
@@ -596,17 +673,22 @@ abstract final class LocalDatabaseSchema {
         shortcut_id TEXT NOT NULL PRIMARY KEY CHECK(length(shortcut_id) = 36),
         owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
         shortcut_name TEXT NOT NULL CHECK(length(trim(shortcut_name)) BETWEEN 1 AND 150),
+        shortcut_type TEXT NOT NULL DEFAULT 'other'
+          CHECK(shortcut_type IN ('family', 'medical', 'fire', 'police', 'other')),
+        slot_index INTEGER NOT NULL CHECK(slot_index BETWEEN 0 AND 3),
         sos_message_template TEXT
           CHECK(sos_message_template IS NULL OR length(sos_message_template) <= 2000),
         countdown_seconds INTEGER CHECK(countdown_seconds IS NULL OR countdown_seconds >= 0),
         auto_record_evidence INTEGER NOT NULL CHECK(auto_record_evidence IN (0, 1)),
         notify_contacts INTEGER NOT NULL CHECK(notify_contacts IN (0, 1)),
+        notify_safety_circle INTEGER NOT NULL DEFAULT 0
+          CHECK(notify_safety_circle IN (0, 1)),
         use_contact_settings INTEGER
           CHECK(use_contact_settings IS NULL OR use_contact_settings IN (0, 1)),
-        share_live_location INTEGER NOT NULL CHECK(share_live_location IN (0, 1)),
         is_enabled INTEGER NOT NULL DEFAULT 1 CHECK(is_enabled IN (0, 1)),
         updated_at INTEGER NOT NULL,
         cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        UNIQUE(owner_user_id, slot_index),
         FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
       )
     ''',

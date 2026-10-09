@@ -13,8 +13,8 @@ abstract interface class SessionRepository {
     required String message,
     required bool autoRecordEvidence,
     required bool notifyContacts,
+    required bool notifySafetyCircle,
     required bool useContactSettings,
-    required bool shareLiveLocation,
   });
 
   Future<void> clearSession();
@@ -73,15 +73,15 @@ class LocalSessionRepository
     required String message,
     required bool autoRecordEvidence,
     required bool notifyContacts,
+    required bool notifySafetyCircle,
     required bool useContactSettings,
-    required bool shareLiveLocation,
   }) async {
     await _storageService.updateCurrentUserSosSettings(
       message: message,
       autoRecordEvidence: autoRecordEvidence,
       notifyContacts: notifyContacts,
+      notifySafetyCircle: notifySafetyCircle,
       useContactSettings: useContactSettings,
-      shareLiveLocation: shareLiveLocation,
     );
     return _storageService.readCurrentUser();
   }

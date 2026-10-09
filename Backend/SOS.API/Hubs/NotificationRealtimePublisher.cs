@@ -22,4 +22,13 @@ public sealed class NotificationRealtimePublisher : INotificationRealtimePublish
             .Group(SafetyAlertHub.UserGroup(recipientUserId))
             .SendAsync(NotificationConstants.ReceivedEvent, notification, cancellationToken);
     }
+
+    public Task PublishToStaffAsync(
+        Guid recipientStaffId, NotificationResponse notification,
+        CancellationToken cancellationToken = default)
+    {
+        return _hubContext.Clients
+            .Group(SafetyAlertHub.StaffGroup(recipientStaffId))
+            .SendAsync(NotificationConstants.ReceivedEvent, notification, cancellationToken);
+    }
 }

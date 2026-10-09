@@ -33,9 +33,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${detail.type} · ${detail.createdAt.toLocal()}'),
-                if (detail.isExpired) const Text('Expired'),
-                const SizedBox(height: 12),
+                if (detail.type != 'sos_alert') ...[
+                  Text('${detail.type} · ${detail.createdAt.toLocal()}'),
+                  if (detail.isExpired) const Text('Expired'),
+                  const SizedBox(height: 12),
+                ],
                 Text(detail.content),
               ],
             ),
@@ -104,7 +106,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
                     ),
                   ),
                   subtitle: Text(
-                    '${item.summary}\n${item.createdAt.toLocal()}',
+                    item.type == 'sos_alert'
+                        ? item.summary
+                        : '${item.summary}\n${item.createdAt.toLocal()}',
                   ),
                   isThreeLine: true,
                   onTap: provider.busy ? null : () => _open(item.id),

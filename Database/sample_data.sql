@@ -45,14 +45,14 @@ BEGIN
         app_user_id, connection_code, user_type, credibility_score, supporter_status,
         email, full_name, status, email_verified_at, google_sub,
         content_template, countdown_seconds, auto_record_evidence,
-        notify_contacts, use_contact_settings, share_live_location
+        notify_contacts, use_contact_settings
     ) VALUES
         (demo_customer, 'DEMO-CUSTOMER-001', 'Customer', 80, NULL,
          'demo.customer@example.test', 'Demo Customer', 'active', clock_timestamp(), 'demo-google-customer-001',
-         'I need emergency assistance. Please help me.', 5, true, false, true, true),
+         'I need emergency assistance. Please help me.', 5, true, false, true),
         (demo_supporter, 'DEMO-SUPPORTER-001', 'Supporter', 95, 'active',
          'demo.supporter@example.test', 'Demo Supporter', 'active', clock_timestamp(), 'demo-google-supporter-001',
-         'Emergency assistance requested.', 3, true, false, true, true)
+         'Emergency assistance requested.', 3, true, false, true)
     ON CONFLICT (app_user_id) DO NOTHING;
 
     INSERT INTO staff (
@@ -104,11 +104,10 @@ BEGIN
 
     INSERT INTO sos_shortcut (
         shortcut_id, user_id, shortcut_name, content_template, countdown_seconds,
-        auto_record_evidence, notify_contacts, use_contact_settings,
-        share_live_location, is_enabled
+        auto_record_evidence, notify_contacts, use_contact_settings, is_enabled
     ) VALUES (
         demo_shortcut, demo_customer, 'Demo SOS Shortcut', 'Demo SOS: I need immediate help.',
-        3, true, false, true, true, true
+        3, true, false, true, true
     ) ON CONFLICT (shortcut_id) DO NOTHING;
 
     INSERT INTO sos_extension_device (
@@ -124,7 +123,7 @@ BEGIN
     ) VALUES (
         demo_sos, demo_customer, demo_shortcut, demo_device,
         'Demo SOS request near the community center.',
-        '{"countdown_seconds":3,"auto_record_evidence":true,"notify_contacts":false,"use_contact_settings":true,"share_live_location":true}'::jsonb,
+        '{"countdown_seconds":3,"auto_record_evidence":true,"notify_contacts":false,"use_contact_settings":true}'::jsonb,
         ST_SetSRID(ST_MakePoint(106.70098, 10.77689), 4326), clock_timestamp(),
         8.50, 'high', 'active'
     ) ON CONFLICT (sos_request_id) DO NOTHING;

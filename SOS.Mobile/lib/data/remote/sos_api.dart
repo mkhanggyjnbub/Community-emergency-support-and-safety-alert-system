@@ -7,8 +7,19 @@ class SosApi {
 
   final ApiClient _client;
 
-  Future<Object?> getActive() =>
-      _client.get('${ApiConstants.sosRequests}/active');
+  Future<List<ActiveSosMapItem>> getActive() async {
+    final response = await _client.get('${ApiConstants.sosRequests}/active');
+    if (response is! List) {
+      throw const FormatException('Active SOS API response must be a list.');
+    }
+    return response
+        .map(
+          (item) => ActiveSosMapItem.fromApiJson(
+            Map<String, Object?>.from(item as Map),
+          ),
+        )
+        .toList(growable: false);
+  }
 
   Future<String> create(SosModel request) async {
     final response = await _client.post(

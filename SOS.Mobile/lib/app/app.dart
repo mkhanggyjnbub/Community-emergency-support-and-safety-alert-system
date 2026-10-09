@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/local/dao/sos_dao.dart';
+import '../data/local/dao/sos_shortcut_dao.dart';
 import '../data/local/dao/evidence_dao.dart';
 import '../data/local/dao/contact_dao.dart';
 import '../data/local/database.dart';
@@ -21,6 +22,7 @@ import '../data/remote/safety_circle_api.dart';
 import '../data/repositories/cached_contact_repository.dart';
 import '../data/repositories/connectivity_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
+import '../data/repositories/sos_shortcut_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
 import '../data/repositories/map_repository.dart';
 import '../data/repositories/notification_repository.dart';
@@ -83,6 +85,7 @@ class _SosAppState extends State<SosApp> {
   late final LiveLocationSharingService _liveSharing;
   late final SafetyCircleProvider _safetyCircleProvider;
   late final NotificationProvider _notificationProvider;
+  late final SignalRService _notificationRealtime;
   String? _liveSharingUserId;
   late final EmergencyCommunicationGateway _emergencyCommunication;
   late final EmergencyContactDispatcher _emergencyContactDispatcher;
@@ -120,8 +123,12 @@ class _SosAppState extends State<SosApp> {
       _safetyCircleRepository,
       _liveSharing,
     );
+    _notificationRealtime = SignalRService(
+      accessTokenProvider: _secureStorageService.readAccessToken,
+    );
     _notificationProvider = NotificationProvider(
       RemoteNotificationRepository(NotificationApi(_apiClient)),
+      realtime: _notificationRealtime,
     );
     _authProvider = AuthProvider(
       repository: RemoteAuthRepository(AuthApi(_apiClient)),
@@ -142,6 +149,7 @@ class _SosAppState extends State<SosApp> {
     _mapProvider = MapProvider(
       _mapRepository,
       safetyCircles: _safetyCircleRepository,
+      sosRepository: _sosRepository,
       realtime: SignalRService(
         accessTokenProvider: _secureStorageService.readAccessToken,
       ),
@@ -166,13 +174,16 @@ class _SosAppState extends State<SosApp> {
     _liveSharingUserId = userId;
     _mapProvider.clearViewport();
     unawaited(_mapProvider.setCircleLocationsEnabled(false));
+    _mapProvider.clearActiveSos();
     _notificationProvider.clearSession();
     _safetyCircleProvider.clearSession();
     if (userId == null) {
       unawaited(_liveSharing.clearSession());
     } else {
+      unawaited(_mapProvider.refreshActiveSos());
       unawaited(_liveSharing.restore(userId));
       unawaited(_notificationProvider.load());
+      unawaited(_notificationProvider.startRealtime());
     }
   }
 
@@ -218,6 +229,11 @@ class _SosAppState extends State<SosApp> {
             widget.enableConnectivitySync ? _connectivity : null,
             LocalSosEvidenceRecorder(_evidenceRepository),
             _emergencyContactDispatcher,
+            widget.requireAuthentication
+                ? LocalSosShortcutRepository(
+                    SosShortcutDao(LocalDatabase.shared),
+                  )
+                : null,
           ),
         ),
         ChangeNotifierProxyProvider<SessionProvider, ProfileProvider>(

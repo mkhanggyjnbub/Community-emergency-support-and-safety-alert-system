@@ -2,6 +2,55 @@ import 'dart:convert';
 
 enum SosStatus { open, cancelled, completed }
 
+class ActiveSosMapItem {
+  const ActiveSosMapItem({
+    required this.id,
+    required this.requesterUserId,
+    required this.requesterName,
+    required this.latitude,
+    required this.longitude,
+    required this.locationCapturedAt,
+    required this.dangerLevel,
+    required this.status,
+    required this.triggeredAt,
+    this.locationAccuracyM,
+  });
+
+  final String id;
+  final String requesterUserId;
+  final String requesterName;
+  final double latitude;
+  final double longitude;
+  final double? locationAccuracyM;
+  final DateTime locationCapturedAt;
+  final String dangerLevel;
+  final String status;
+  final DateTime triggeredAt;
+
+  factory ActiveSosMapItem.fromApiJson(Map<String, Object?> json) {
+    DateTime readDate(String key) {
+      final value = json[key];
+      if (value is! String) {
+        throw FormatException('SOS map field $key must be a timestamp.');
+      }
+      return DateTime.parse(value).toUtc();
+    }
+
+    return ActiveSosMapItem(
+      id: json['sosRequestId']! as String,
+      requesterUserId: json['requesterUserId']! as String,
+      requesterName: json['requesterName']! as String,
+      latitude: (json['latitude']! as num).toDouble(),
+      longitude: (json['longitude']! as num).toDouble(),
+      locationAccuracyM: (json['locationAccuracyM'] as num?)?.toDouble(),
+      locationCapturedAt: readDate('locationCapturedAt'),
+      dangerLevel: json['dangerLevel']! as String,
+      status: json['status']! as String,
+      triggeredAt: readDate('triggeredAt'),
+    );
+  }
+}
+
 class SosModel {
   const SosModel({
     required this.id,

@@ -1,5 +1,7 @@
 import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
+import 'package:community_emergency_sos/data/repositories/sos_shortcut_repository.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
+import 'package:community_emergency_sos/models/sos_shortcut_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
@@ -9,6 +11,59 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 
 void main() {
+  test('initialize restores shortcuts saved for the current user', () async {
+    final shortcuts = _FakeShortcutRepository(
+      saved: const [
+        SosShortcutItem(name: 'Y tế', type: SosShortcutType.medical),
+        null,
+        null,
+        null,
+      ],
+    );
+    final provider = SosProvider(
+      _FakeSosRepository(),
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
+
+    await provider.initialize();
+
+    expect(provider.shortcuts.first?.name, 'Y tế');
+    expect(provider.shortcuts.first?.type, SosShortcutType.medical);
+    expect(shortcuts.loadedOwnerId, 'user-1');
+    provider.dispose();
+  });
+
+  test('saveShortcuts persists all four slots before updating state', () async {
+    final shortcuts = _FakeShortcutRepository();
+    final provider = SosProvider(
+      _FakeSosRepository(),
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
+    await provider.initialize();
+    const next = [
+      null,
+      SosShortcutItem(name: 'Gia đình', type: SosShortcutType.family),
+      null,
+      null,
+    ];
+
+    await provider.saveShortcuts(next);
+
+    expect(shortcuts.savedOwner?.id, 'user-1');
+    expect(shortcuts.saved, hasLength(4));
+    expect(shortcuts.saved?[1]?.name, 'Gia đình');
+    expect(provider.shortcuts[1]?.name, 'Gia đình');
+    provider.dispose();
+  });
+
   testWidgets('does not create SOS before countdown finishes', (tester) async {
     final repository = _FakeSosRepository(sosMessage: 'Please help me now');
     final provider = SosProvider(repository, _FakeLocationService());
@@ -95,13 +150,10 @@ void main() {
     provider.dispose();
   });
 
-  testWidgets('shortcut overrides recording and live-location settings', (
+  testWidgets('shortcut overrides recording and Safety Circle settings', (
     tester,
   ) async {
-    final repository = _FakeSosRepository(
-      autoRecordEvidence: false,
-      shareLiveLocation: false,
-    );
+    final repository = _FakeSosRepository(autoRecordEvidence: false);
     final recorder = _FakeSosEvidenceRecorder();
     final provider = SosProvider(
       repository,
@@ -113,13 +165,12 @@ void main() {
     final trigger = provider.startTrigger(
       shortcut: 'Custom',
       autoRecordEvidence: true,
-      shareLiveLocation: true,
+      notifySafetyCircle: true,
     );
     await tester.pump(const Duration(seconds: 5));
     await trigger;
 
     expect(provider.isRecordingEvidence, isTrue);
-    expect(provider.isSharingLiveLocation, isTrue);
     expect(provider.activeLatitude, 10.7769);
     expect(provider.activeLongitude, 106.7009);
     expect(
@@ -127,13 +178,16 @@ void main() {
       isTrue,
     );
     expect(
-      repository.requests.single.settingsSnapshot['shareLiveLocation'],
+      repository.requests.single.settingsSnapshot['notifySafetyCircle'],
       isTrue,
+    );
+    expect(
+      repository.requests.single.settingsSnapshot,
+      isNot(contains('shareLiveLocation')),
     );
 
     await provider.stopActiveSos();
     expect(recorder.savedSosRequestId, repository.requests.single.id);
-    expect(provider.isSharingLiveLocation, isFalse);
     expect(provider.activeLatitude, isNull);
     provider.dispose();
   });
@@ -233,12 +287,10 @@ class _FakeSosRepository implements SosRepository {
   _FakeSosRepository({
     this.sosMessage = 'I am in danger',
     this.autoRecordEvidence = false,
-    this.shareLiveLocation = false,
   });
 
   final String sosMessage;
   final bool autoRecordEvidence;
-  final bool shareLiveLocation;
   final List<SosModel> requests = [];
   String? closedSosId;
   int synchronizeCalls = 0;
@@ -264,7 +316,6 @@ class _FakeSosRepository implements SosRepository {
     phoneNumber: '0900000000',
     contentTemplate: sosMessage,
     autoRecordEvidence: autoRecordEvidence,
-    shareLiveLocation: shareLiveLocation,
   );
 
   @override
@@ -278,6 +329,9 @@ class _FakeSosRepository implements SosRepository {
 
   @override
   Future<List<SosModel>> getActiveRequests() async => requests;
+
+  @override
+  Future<List<ActiveSosMapItem>> getVisibleActiveRequests() async => const [];
 
   @override
   Future<String?> getLastSyncError(String sosId) async => null;
@@ -299,6 +353,29 @@ class _FakeSosRepository implements SosRepository {
 
   @override
   Future<bool> trySyncClose(String sosId) async => true;
+}
+
+class _FakeShortcutRepository implements SosShortcutRepository {
+  _FakeShortcutRepository({this.saved});
+
+  List<SosShortcutItem?>? saved;
+  String? loadedOwnerId;
+  UserModel? savedOwner;
+
+  @override
+  Future<List<SosShortcutItem?>?> getByOwner(String ownerUserId) async {
+    loadedOwnerId = ownerUserId;
+    return saved;
+  }
+
+  @override
+  Future<void> saveForOwner(
+    UserModel owner,
+    List<SosShortcutItem?> shortcuts,
+  ) async {
+    savedOwner = owner;
+    saved = List.unmodifiable(shortcuts);
+  }
 }
 
 class _FakeSosEvidenceRecorder implements SosEvidenceRecorder {

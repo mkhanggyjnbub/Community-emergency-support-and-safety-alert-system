@@ -1,6 +1,7 @@
 import 'package:community_emergency_sos/data/repositories/notification_repository.dart';
 import 'package:community_emergency_sos/data/repositories/session_repository.dart';
 import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
+import 'package:community_emergency_sos/models/notification_model.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/presentation/screens/sos/sos_settings_screen.dart';
@@ -13,14 +14,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('saves the live-location preference from SOS settings', (
+  testWidgets('saves notification preferences from SOS settings', (
     tester,
   ) async {
     final sessionRepository = _FakeSessionRepository();
     final sessionProvider = SessionProvider(sessionRepository);
     final sosProvider = SosProvider(_UnusedSosRepository(), LocationService());
     final notificationProvider = NotificationProvider(
-      _NotificationRepositoryFake(),
+      _FakeNotificationRepository(),
     );
     addTearDown(sessionProvider.dispose);
     addTearDown(sosProvider.dispose);
@@ -50,6 +51,17 @@ void main() {
     await tester.tap(supporterSwitch);
     await tester.pumpAndSettle();
 
+    final safetyCircleSwitch = find.byKey(
+      const Key('sos-notify-safety-circle-switch'),
+    );
+    await tester.scrollUntilVisible(
+      safetyCircleSwitch,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(safetyCircleSwitch);
+    await tester.pumpAndSettle();
+
     final contactSettingSwitch = find.byKey(
       const Key('sos-use-contact-settings-switch'),
     );
@@ -61,31 +73,27 @@ void main() {
     await tester.tap(contactSettingSwitch);
     await tester.pumpAndSettle();
 
-    await tester.drag(find.byType(ListView), const Offset(0, -500));
-    await tester.pumpAndSettle();
-    final locationSwitch = find.byKey(
-      const Key('sos-share-live-location-switch'),
-    );
-    await tester.tap(locationSwitch);
-    await tester.pumpAndSettle();
-    expect(tester.widget<SwitchListTile>(locationSwitch).value, isFalse);
-
-    await tester.drag(find.byType(ListView), const Offset(0, -300));
-    await tester.pumpAndSettle();
     final saveButton = find.text('Lưu cài đặt SOS');
+    await tester.scrollUntilVisible(
+      saveButton,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(saveButton);
     await tester.pumpAndSettle();
 
-    expect(sessionRepository.shareLiveLocation, isFalse);
     expect(sessionRepository.notifyContacts, isFalse);
+    expect(sessionRepository.notifySafetyCircle, isTrue);
     expect(sessionRepository.useContactSettings, isFalse);
-    expect(sessionProvider.currentUser?.shareLiveLocation, isFalse);
   });
 }
 
-class _NotificationRepositoryFake implements NotificationRepository {
+class _FakeNotificationRepository implements NotificationRepository {
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  Future<NotificationDetail> getDetail(String id) => throw UnimplementedError();
+
+  @override
+  Future<List<NotificationModel>> getNotifications() async => const [];
 }
 
 class _FakeSessionRepository implements SessionRepository {
@@ -95,10 +103,9 @@ class _FakeSessionRepository implements SessionRepository {
     email: 'test@example.com',
     contentTemplate: 'Please help me',
     notifyContacts: true,
-    shareLiveLocation: true,
   );
-  bool? shareLiveLocation;
   bool? notifyContacts;
+  bool? notifySafetyCircle;
   bool? useContactSettings;
 
   @override
@@ -120,18 +127,18 @@ class _FakeSessionRepository implements SessionRepository {
     required String message,
     required bool autoRecordEvidence,
     required bool notifyContacts,
+    required bool notifySafetyCircle,
     required bool useContactSettings,
-    required bool shareLiveLocation,
   }) async {
-    this.shareLiveLocation = shareLiveLocation;
     this.notifyContacts = notifyContacts;
+    this.notifySafetyCircle = notifySafetyCircle;
     this.useContactSettings = useContactSettings;
     user = user?.copyWith(
       contentTemplate: message,
       autoRecordEvidence: autoRecordEvidence,
       notifyContacts: notifyContacts,
+      notifySafetyCircle: notifySafetyCircle,
       useContactSettings: useContactSettings,
-      shareLiveLocation: shareLiveLocation,
     );
     return user;
   }
@@ -146,6 +153,9 @@ class _UnusedSosRepository implements SosRepository {
 
   @override
   Future<List<SosModel>> getActiveRequests() async => const [];
+
+  @override
+  Future<List<ActiveSosMapItem>> getVisibleActiveRequests() async => const [];
 
   @override
   Future<UserModel?> getCurrentUser() async => null;

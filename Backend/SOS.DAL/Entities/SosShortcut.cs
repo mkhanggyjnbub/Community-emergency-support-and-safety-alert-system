@@ -19,9 +19,9 @@ public partial class SosShortcut
 
     public bool? NotifyContacts { get; set; }
 
-    public bool? UseContactSettings { get; set; }
+    public bool? NotifySafetyCircle { get; set; }
 
-    public bool? ShareLiveLocation { get; set; }
+    public bool? UseContactSettings { get; set; }
 
     public bool IsEnabled { get; set; }
 

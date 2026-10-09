@@ -6,8 +6,8 @@ import '../../../models/safety_circle_model.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../services/live_location_sharing_service.dart';
 import '../../components/main_bottom_navigation.dart';
+import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
-import '../../components/notification_bell.dart';
 import 'safety_circle_detail_screen.dart';
 import 'safety_circle_join_screen.dart';
 
@@ -72,17 +72,18 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF6F9F8),
-      appBar: AppBar(
-        title: const Text('Safety Circle'),
-        leading: BackButton(onPressed: () {
-          final tabs = MainTabScope.maybeOf(context);
-          if (tabs != null) {
-            tabs.select(0);
-          } else {
-            Navigator.maybePop(context);
-          }
-        }),
-        actions: const [NotificationBell()],
+      appBar: MainPageHeader(
+        title: 'Vòng an toàn',
+        leading: BackButton(
+          onPressed: () {
+            final tabs = MainTabScope.maybeOf(context);
+            if (tabs != null) {
+              tabs.select(0);
+            } else {
+              Navigator.maybePop(context);
+            }
+          },
+        ),
       ),
       body: Consumer2<SafetyCircleProvider, LiveLocationSharingService>(
         builder: (context, circles, sharing, _) => RefreshIndicator(
@@ -122,7 +123,9 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(circles.error ?? 'Your Safety Circle is unavailable.'),
+                        Text(
+                          circles.error ?? 'Your Safety Circle is unavailable.',
+                        ),
                         if (circles.error != null)
                           TextButton(
                             onPressed: circles.load,
@@ -139,7 +142,8 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
               ),
               const SizedBox(height: 8),
               if (circles.memberships.isEmpty &&
-                  !circles.loading && circles.error == null)
+                  !circles.loading &&
+                  circles.error == null)
                 const Card(
                   child: Padding(
                     padding: EdgeInsets.all(16),

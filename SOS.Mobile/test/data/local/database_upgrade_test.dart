@@ -55,9 +55,10 @@ void main() {
             'shortcut_id': shortcutId,
             'owner_user_id': userId,
             'shortcut_name': 'Medical',
+            'shortcut_type': 'medical',
+            'slot_index': 0,
             'auto_record_evidence': 0,
             'notify_contacts': 1,
-            'share_live_location': 1,
             'updated_at': 123,
             if (!missingColumns) 'use_contact_settings': 0,
           });

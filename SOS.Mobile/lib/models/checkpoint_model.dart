@@ -23,7 +23,8 @@ class CheckpointModel {
       status: json['status'] as String? ?? '',
       imageUrl: json['imageUrl'] as String?,
       createdBy: json['createdBy'] as String?,
-      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
     );
   }

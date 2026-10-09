@@ -1,4 +1,5 @@
 import { mapService } from "../services/mapService.js";
+import { sosService } from "../services/sosService.js";
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
@@ -121,6 +122,7 @@ export async function mountMap(root, session) {
       selectedMarker: null,
       selectedRefId: null,
       checkpointMarkers: [],
+      sosMarkers: [],
       checkpoints: [],
       canManageCheckpoints: CHECKPOINT_MANAGER_ROLES.has(session?.role),
       activeCheckpointElement: null,
@@ -132,6 +134,9 @@ export async function mountMap(root, session) {
     bindDetailPanel(elements, state);
     bindSearch(elements, state);
     await initializeCheckpoints(elements, state);
+    if (["Customer", "Supporter", "Dispatcher"].includes(session?.role)) {
+      await initializeActiveSos(state);
+    }
     if (["Customer", "Supporter"].includes(session?.role)) {
       mountSafetyCircleMapOverlay(root, map, session.userId);
     }
@@ -143,6 +148,53 @@ export async function mountMap(root, session) {
   } finally {
     setLoading(elements, false);
   }
+}
+
+async function initializeActiveSos(state) {
+  const refresh = async () => {
+    try {
+      const requests = await sosService.listActiveRequests();
+      renderActiveSosMarkers(state, Array.isArray(requests) ? requests : []);
+    } catch (error) {
+      if (error.status !== 401 && error.status !== 403) {
+        console.warn("Active SOS locations could not be refreshed.", error);
+      }
+    }
+  };
+
+  await refresh();
+  window.setInterval(refresh, 15000);
+  document.addEventListener("sos:notification-received", refresh);
+  document.addEventListener("sos:notification-sync", refresh);
+}
+
+function renderActiveSosMarkers(state, requests) {
+  state.sosMarkers.forEach((marker) => marker.remove());
+  state.sosMarkers = requests
+    .filter((request) => isCoordinate(request.latitude, request.longitude))
+    .map((request) => {
+      const element = document.createElement("button");
+      element.type = "button";
+      element.className = "sos-map-marker";
+      element.textContent = "SOS";
+      element.title = `SOS - ${request.requesterName || "Người dùng"}`;
+      element.setAttribute("aria-label", element.title);
+      const popup = new window.mapboxgl.Popup({ offset: 28 }).setHTML(
+        `<strong>${escapeHtml(request.requesterName || "Người dùng")}</strong>` +
+          `<br>SOS ${escapeHtml(request.status || "active")}` +
+          `<br>${Number(request.latitude).toFixed(6)}, ${Number(request.longitude).toFixed(6)}`,
+      );
+      return new window.mapboxgl.Marker({ element, anchor: "center" })
+        .setLngLat([Number(request.longitude), Number(request.latitude)])
+        .setPopup(popup)
+        .addTo(state.map);
+    });
+}
+
+function escapeHtml(value) {
+  const span = document.createElement("span");
+  span.textContent = String(value);
+  return span.innerHTML;
 }
 
 function getElements(root) {

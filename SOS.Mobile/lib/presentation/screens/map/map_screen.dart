@@ -13,12 +13,13 @@ import '../../../models/checkpoint_model.dart';
 import '../../../models/device_location.dart';
 import '../../../models/location_model.dart';
 import '../../../models/safety_circle_model.dart';
+import '../../../models/sos_model.dart';
 import '../../../providers/map_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../providers/sos_provider.dart';
 import '../../components/main_bottom_navigation.dart';
+import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
-import '../../components/notification_bell.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -166,7 +167,7 @@ class _MapScreenState extends State<MapScreen> {
   CircleAnnotationManager? _currentLocationMarkerManager;
   CircleAnnotationManager? _sosPulseManager;
   PointAnnotationManager? _sosIconManager;
-  CircleAnnotation? _sosPulseAnnotation;
+  List<CircleAnnotation> _sosPulseAnnotations = const [];
   Timer? _sosPulseTimer;
   Uint8List? _sosMarkerImage;
   DateTime? _sosPulseStartedAt;
@@ -183,6 +184,7 @@ class _MapScreenState extends State<MapScreen> {
   LocationDetail? _renderedLocation;
   DeviceLocation? _renderedCurrentLocation;
   List<CheckpointModel>? _renderedCheckpoints;
+  List<ActiveSosMapItem>? _renderedActiveSosRequests;
   String? _configuredToken;
 
   @override
@@ -244,8 +246,8 @@ class _MapScreenState extends State<MapScreen> {
       }
       if (location == null) {
         unawaited(_searchMarkerManager?.deleteAll());
-        if (_activeSosLocation case final active?) {
-          unawaited(_showActiveSosLocation(active, focus: false));
+        if (_allActiveSosLocations case final active when active.isNotEmpty) {
+          unawaited(_showActiveSosLocations(active));
         }
       } else {
         _stopSosPulse();
@@ -265,17 +267,25 @@ class _MapScreenState extends State<MapScreen> {
       _renderedCheckpoints = checkpoints;
       unawaited(_renderCheckpoints(checkpoints));
     }
+    final activeSosRequests = _provider?.activeSosRequests;
+    if (!identical(activeSosRequests, _renderedActiveSosRequests) &&
+        activeSosRequests != null) {
+      _renderedActiveSosRequests = activeSosRequests;
+      if (_provider?.selectedLocation == null) {
+        unawaited(_showActiveSosLocations(_allActiveSosLocations));
+      }
+    }
   }
 
   void _onSosProviderChanged() {
     if (mounted) setState(() {});
     if (_provider?.selectedLocation != null) return;
-    final active = _activeSosLocation;
-    if (active == null) {
+    final active = _allActiveSosLocations;
+    if (active.isEmpty) {
       _stopSosPulse();
       unawaited(_clearSosMarkers());
     } else {
-      unawaited(_showActiveSosLocation(active));
+      unawaited(_showActiveSosLocations(active, focus: true));
     }
   }
 
@@ -285,14 +295,13 @@ class _MapScreenState extends State<MapScreen> {
     final longitude = provider?.activeLongitude;
     if (provider == null ||
         !provider.isSosActive ||
-        !provider.isSharingLiveLocation ||
         latitude == null ||
         longitude == null) {
       return null;
     }
     return LocationDetail(
-      display: 'Vị trí đang được chia sẻ từ SOS',
-      name: 'Vị trí SOS trực tiếp',
+      display: 'Vị trí khi kích hoạt SOS',
+      name: 'Vị trí SOS',
       address: '',
       street: '',
       ward: '',
@@ -301,6 +310,27 @@ class _MapScreenState extends State<MapScreen> {
       latitude: latitude,
       longitude: longitude,
     );
+  }
+
+  List<ActiveSosMapItem> get _allActiveSosLocations {
+    final remote = _provider?.activeSosRequests ?? const <ActiveSosMapItem>[];
+    final local = _activeSosLocation;
+    final localId = _sosProvider?.lastSosId;
+    if (local == null || localId == null) return remote;
+    return [
+      ActiveSosMapItem(
+        id: localId,
+        requesterUserId: '',
+        requesterName: 'Bạn',
+        latitude: local.latitude,
+        longitude: local.longitude,
+        locationCapturedAt: DateTime.now().toUtc(),
+        dangerLevel: 'high',
+        status: 'active',
+        triggeredAt: DateTime.now().toUtc(),
+      ),
+      ...remote.where((request) => request.id != localId),
+    ];
   }
 
   void _onMapCreated(MapboxMap map) {
@@ -668,8 +698,9 @@ class _MapScreenState extends State<MapScreen> {
     final selected = _provider?.selectedLocation;
     if (selected != null) {
       await _showLocation(selected, focus: false);
-    } else if (_activeSosLocation case final active?) {
-      await _showActiveSosLocation(active, focus: false);
+    } else if (_allActiveSosLocations case final active
+        when active.isNotEmpty) {
+      await _showActiveSosLocations(active);
     }
     final current = _provider?.currentMapLocation;
     if (current != null) await _showCurrentLocation(current, focus: false);
@@ -756,9 +787,9 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  Future<void> _showActiveSosLocation(
-    LocationDetail location, {
-    bool focus = true,
+  Future<void> _showActiveSosLocations(
+    List<ActiveSosMapItem> locations, {
+    bool focus = false,
   }) async {
     final map = _map;
     final pulseManager = _sosPulseManager;
@@ -767,30 +798,39 @@ class _MapScreenState extends State<MapScreen> {
 
     _stopSosPulse();
     await _clearSosMarkers();
-    final point = Point(
-      coordinates: Position(location.longitude, location.latitude),
-    );
-    _sosPulseAnnotation = await pulseManager.create(
-      CircleAnnotationOptions(
-        geometry: point,
-        circleColor: 0xFFEF4444,
-        circleOpacity: .38,
-        circleRadius: 28,
-        circleStrokeColor: 0xFFDC2626,
-        circleStrokeOpacity: .48,
-        circleStrokeWidth: 2,
-      ),
-    );
-    await iconManager.create(
-      PointAnnotationOptions(
-        geometry: point,
-        image: await _createSosMarkerImage(),
-        iconAnchor: IconAnchor.CENTER,
-        iconSize: .6,
-      ),
-    );
+    final markerImage = await _createSosMarkerImage();
+    final pulses = <CircleAnnotation>[];
+    for (final location in locations) {
+      final point = Point(
+        coordinates: Position(location.longitude, location.latitude),
+      );
+      pulses.add(
+        await pulseManager.create(
+          CircleAnnotationOptions(
+            geometry: point,
+            circleColor: 0xFFEF4444,
+            circleOpacity: .38,
+            circleRadius: 28,
+            circleStrokeColor: 0xFFDC2626,
+            circleStrokeOpacity: .48,
+            circleStrokeWidth: 2,
+          ),
+        ),
+      );
+      await iconManager.create(
+        PointAnnotationOptions(
+          geometry: point,
+          image: markerImage,
+          iconAnchor: IconAnchor.BOTTOM,
+          iconSize: .68,
+        ),
+      );
+    }
+    _sosPulseAnnotations = pulses;
     _startSosPulse();
-    if (!focus) return;
+    if (!focus || locations.isEmpty) return;
+    final first = locations.first;
+    final point = Point(coordinates: Position(first.longitude, first.latitude));
     await map.flyTo(
       CameraOptions(
         center: point,
@@ -806,7 +846,7 @@ class _MapScreenState extends State<MapScreen> {
       if (_sosPulseManager case final manager?) manager.deleteAll(),
       if (_sosIconManager case final manager?) manager.deleteAll(),
     ]);
-    _sosPulseAnnotation = null;
+    _sosPulseAnnotations = const [];
   }
 
   void _startSosPulse() {
@@ -824,11 +864,11 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _updateSosPulse() async {
-    final annotation = _sosPulseAnnotation;
+    final annotations = _sosPulseAnnotations;
     final manager = _sosPulseManager;
     final startedAt = _sosPulseStartedAt;
     if (!mounted ||
-        annotation == null ||
+        annotations.isEmpty ||
         manager == null ||
         startedAt == null ||
         _pulseUpdatePending) {
@@ -837,14 +877,16 @@ class _MapScreenState extends State<MapScreen> {
     _pulseUpdatePending = true;
     final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
     final progress = (elapsed % 1500) / 1500;
-    annotation
-      ..circleRadius = 28 + (progress * 22)
-      ..circleOpacity = .38 * (1 - progress)
-      ..circleStrokeOpacity = .48 * (1 - progress);
     try {
-      await manager.update(annotation);
+      for (final annotation in annotations) {
+        annotation
+          ..circleRadius = 28 + (progress * 22)
+          ..circleOpacity = .38 * (1 - progress)
+          ..circleStrokeOpacity = .48 * (1 - progress);
+        await manager.update(annotation);
+      }
     } catch (_) {
-      if (identical(annotation, _sosPulseAnnotation)) _stopSosPulse();
+      if (identical(annotations, _sosPulseAnnotations)) _stopSosPulse();
     } finally {
       _pulseUpdatePending = false;
     }
@@ -854,35 +896,56 @@ class _MapScreenState extends State<MapScreen> {
     final cached = _sosMarkerImage;
     if (cached != null) return cached;
 
-    const size = 96.0;
-    const center = Offset(size / 2, size / 2);
+    // Checkpoints are circular risk dots, so SOS uses a pin-shaped label to
+    // remain recognizable even when both markers are close together.
+    const width = 120.0;
+    const height = 96.0;
+    const markerColor = Color(0xFFB42318);
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    canvas.drawCircle(
-      center.translate(0, 3),
-      38,
+
+    final outerTail = Path()
+      ..moveTo(43, 65)
+      ..lineTo(width / 2, 94)
+      ..lineTo(77, 65)
+      ..close();
+    canvas.drawShadow(outerTail, const Color(0x66000000), 5, true);
+    canvas.drawPath(outerTail, Paint()..color = Colors.white);
+
+    final innerTail = Path()
+      ..moveTo(49, 64)
+      ..lineTo(width / 2, 86)
+      ..lineTo(71, 64)
+      ..close();
+    canvas.drawPath(innerTail, Paint()..color = markerColor);
+
+    final outerBadge = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(7, 7, 106, 66),
+      const Radius.circular(20),
+    );
+    canvas.drawRRect(
+      outerBadge.shift(const Offset(0, 4)),
       Paint()
         ..color = const Color(0x55000000)
         ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 5),
     );
-    canvas.drawCircle(center, 37, Paint()..color = Colors.white);
-    canvas.drawCircle(center, 32, Paint()..color = const Color(0xFFDC2626));
-    canvas.drawCircle(
-      center,
-      29,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..color = const Color(0xFFFFA3A3),
+    canvas.drawRRect(outerBadge, Paint()..color = Colors.white);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(12, 12, 96, 56),
+        const Radius.circular(16),
+      ),
+      Paint()..color = markerColor,
     );
+
     final textPainter = TextPainter(
       text: const TextSpan(
-        text: 'CỨU',
+        text: 'SOS',
         style: TextStyle(
           color: Colors.white,
-          fontSize: 19,
+          fontSize: 29,
           fontWeight: FontWeight.w900,
-          letterSpacing: .4,
+          letterSpacing: 2.2,
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -890,10 +953,10 @@ class _MapScreenState extends State<MapScreen> {
     )..layout();
     textPainter.paint(
       canvas,
-      center - Offset(textPainter.width / 2, textPainter.height / 2),
+      Offset((width - textPainter.width) / 2, 40 - (textPainter.height / 2)),
     );
     final picture = recorder.endRecording();
-    final image = await picture.toImage(size.toInt(), size.toInt());
+    final image = await picture.toImage(width.toInt(), height.toInt());
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     picture.dispose();
@@ -951,8 +1014,8 @@ class _MapScreenState extends State<MapScreen> {
     _searchController.clear();
     _provider?.clearSelection();
     await _searchMarkerManager?.deleteAll();
-    if (_activeSosLocation case final active?) {
-      await _showActiveSosLocation(active);
+    if (_allActiveSosLocations case final active when active.isNotEmpty) {
+      await _showActiveSosLocations(active, focus: true);
       return;
     }
     await _map?.flyTo(
@@ -986,8 +1049,8 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Map'),
+      appBar: MainPageHeader(
+        title: 'Bản đồ',
         leading: BackButton(
           onPressed: () {
             final tabs = MainTabScope.maybeOf(context);
@@ -998,7 +1061,6 @@ class _MapScreenState extends State<MapScreen> {
             }
           },
         ),
-        actions: const [NotificationBell()],
       ),
       body: Consumer2<MapProvider, SafetyCircleProvider>(
         builder: (context, provider, circles, _) {
@@ -1175,13 +1237,6 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                         ),
                       ),
-                    )
-                  else if (_activeSosLocation case final active?)
-                    Positioned(
-                      left: 12,
-                      right: 12,
-                      bottom: 12,
-                      child: _SosLocationCard(location: active),
                     ),
                 ],
               );
@@ -1925,87 +1980,6 @@ class _LocationPopup extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SosLocationCard extends StatelessWidget {
-  const _SosLocationCard({required this.location});
-
-  final LocationDetail location;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      key: const ValueKey('active-sos-location-card'),
-      elevation: 7,
-      margin: EdgeInsets.zero,
-      color: const Color(0xFFFFF1F2),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: const BoxDecoration(
-                color: Color(0xFFFEE2E2),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.emergency_share_rounded,
-                color: Color(0xFFDC2626),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Đang chia sẻ vị trí SOS',
-                    style: TextStyle(
-                      color: Color(0xFF991B1B),
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${location.latitude.toStringAsFixed(6)}, '
-                    '${location.longitude.toStringAsFixed(6)}',
-                    style: const TextStyle(color: Color(0xFF7F1D1D)),
-                  ),
-                ],
-              ),
-            ),
-            const _LiveIndicator(),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LiveIndicator extends StatelessWidget {
-  const _LiveIndicator();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFDC2626),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: const Text(
-        'LIVE',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: 10,
-          fontWeight: FontWeight.w900,
-          letterSpacing: .7,
         ),
       ),
     );

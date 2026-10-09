@@ -116,13 +116,130 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    public async Task SosAlert_NotifiesAcceptedSafetyCircleMembersOnce()
+    {
+        var requesterId = Guid.NewGuid();
+        var acceptedMemberId = Guid.NewGuid();
+        var invitedMemberId = Guid.NewGuid();
+        var sosRequestId = Guid.NewGuid();
+        var circle = new SafetyCircle
+        {
+            CircleId = Guid.NewGuid(),
+            OwnerUserId = requesterId,
+            CircleName = "Family"
+        };
+        circle.SafetyCircleMembers.Add(new SafetyCircleMember
+        {
+            CircleId = circle.CircleId,
+            MemberUserId = acceptedMemberId,
+            Status = "accepted"
+        });
+        circle.SafetyCircleMembers.Add(new SafetyCircleMember
+        {
+            CircleId = circle.CircleId,
+            MemberUserId = invitedMemberId,
+            Status = "invited"
+        });
+        var circleRepository = new SafetyCircleRepositoryStub { Overview = circle };
+        var notificationRepository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            notificationRepository, circleRepository,
+            new UserRepositoryStub(), new StaffRepositoryStub(), publisher,
+            NullLogger<NotificationService>.Instance);
+
+        await service.NotifySosAsync(
+            requesterId, "Test User", "0901234567", "Cần giúp đỡ",
+            sosRequestId, false, true);
+        await service.NotifySosAsync(
+            requesterId, "Test User", "0901234567", "Cần giúp đỡ",
+            sosRequestId, false, true);
+
+        Assert.IsNotNull(notificationRepository.Added);
+        Assert.AreEqual(sosRequestId, notificationRepository.Added.NotificationId);
+        Assert.AreEqual(NotificationConstants.SosAlertType,
+            notificationRepository.Added.NotificationType);
+        Assert.AreEqual("Tên: Test User", notificationRepository.Added.Title);
+        Assert.AreEqual("SĐT: 0901234567\nNội dung: Cần giúp đỡ",
+            notificationRepository.Added.Content);
+        Assert.HasCount(1, notificationRepository.Added.NotificationRecipients);
+        Assert.AreEqual(acceptedMemberId,
+            notificationRepository.Added.NotificationRecipients.Single().AppUserId);
+        Assert.AreEqual(1, notificationRepository.SaveCount);
+        CollectionAssert.AreEquivalent(
+            new[] { acceptedMemberId }, publisher.PublishedRecipientIds.ToArray());
+    }
+
+    [TestMethod]
+    public async Task SosAlert_NotifiesActiveSupportersAndDispatchers()
+    {
+        var requesterId = Guid.NewGuid();
+        var supporterId = Guid.NewGuid();
+        var dispatcherId = Guid.NewGuid();
+        var sosRequestId = Guid.NewGuid();
+        var notificationRepository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            notificationRepository,
+            new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub
+            {
+                Users =
+                [
+                    new AppUser
+                    {
+                        AppUserId = supporterId,
+                        UserType = "Supporter",
+                        Status = "active",
+                        SupporterStatus = "active"
+                    }
+                ]
+            },
+            new StaffRepositoryStub
+            {
+                Staff =
+                [
+                    new Staff
+                    {
+                        StaffId = dispatcherId,
+                        Position = "Dispatcher",
+                        Status = "active"
+                    }
+                ]
+            },
+            publisher,
+            NullLogger<NotificationService>.Instance);
+
+        await service.NotifySosAsync(
+            requesterId, "Test User", "0901234567", "Cần giúp đỡ",
+            sosRequestId, true, false);
+
+        Assert.IsNotNull(notificationRepository.Added);
+        Assert.AreEqual(NotificationConstants.SosAlertType,
+            notificationRepository.Added.NotificationType);
+        Assert.HasCount(2, notificationRepository.Added.NotificationRecipients);
+        Assert.AreEqual(supporterId,
+            notificationRepository.Added.NotificationRecipients.Single(
+                recipient => recipient.AppUserId is not null).AppUserId);
+        Assert.AreEqual(dispatcherId,
+            notificationRepository.Added.NotificationRecipients.Single(
+                recipient => recipient.StaffId is not null).StaffId);
+        CollectionAssert.AreEquivalent(
+            new[] { supporterId }, publisher.PublishedRecipientIds.ToArray());
+        CollectionAssert.AreEquivalent(
+            new[] { dispatcherId }, publisher.PublishedStaffRecipientIds.ToArray());
+    }
+
+    [TestMethod]
     public async Task SafetyCircleRequest_PublishesOnlyAfterSave()
     {
         var circleRepository = new SafetyCircleRepositoryStub();
         var notificationRepository = new NotificationRepositoryStub();
         var publisher = new RealtimePublisherStub(() => Assert.IsTrue(circleRepository.Saved));
         var notificationService = new NotificationService(
-            notificationRepository, publisher, NullLogger<NotificationService>.Instance);
+            notificationRepository, circleRepository,
+            new UserRepositoryStub(), new StaffRepositoryStub(), publisher,
+            NullLogger<NotificationService>.Instance);
         var service = new SafetyCircleService(
             circleRepository, notificationService);
 
@@ -140,7 +257,9 @@ public sealed class NotificationServiceTests
         var notificationRepository = new NotificationRepositoryStub();
         var publisher = new RealtimePublisherStub();
         var notificationService = new NotificationService(
-            notificationRepository, publisher, NullLogger<NotificationService>.Instance);
+            notificationRepository, circleRepository,
+            new UserRepositoryStub(), new StaffRepositoryStub(), publisher,
+            NullLogger<NotificationService>.Instance);
         var service = new SafetyCircleService(
             circleRepository, notificationService);
 
@@ -262,7 +381,9 @@ public sealed class NotificationServiceTests
     }
 
     private static NotificationService CreateService(NotificationRepositoryStub repository) =>
-        new(repository, new RealtimePublisherStub(), NullLogger<NotificationService>.Instance);
+        new(repository, new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(), new StaffRepositoryStub(),
+            new RealtimePublisherStub(), NullLogger<NotificationService>.Instance);
 
     private static Notification MakeNotification() => new()
     {
@@ -276,6 +397,8 @@ public sealed class NotificationServiceTests
     private sealed class RealtimePublisherStub(Action? onPublish = null) : INotificationRealtimePublisher
     {
         public bool Published { get; private set; }
+        public List<Guid> PublishedRecipientIds { get; } = [];
+        public List<Guid> PublishedStaffRecipientIds { get; } = [];
 
         public Task PublishToUserAsync(
             Guid recipientUserId, NotificationResponse notification,
@@ -283,6 +406,17 @@ public sealed class NotificationServiceTests
         {
             onPublish?.Invoke();
             Published = true;
+            PublishedRecipientIds.Add(recipientUserId);
+            return Task.CompletedTask;
+        }
+
+        public Task PublishToStaffAsync(
+            Guid recipientStaffId, NotificationResponse notification,
+            CancellationToken cancellationToken = default)
+        {
+            onPublish?.Invoke();
+            Published = true;
+            PublishedStaffRecipientIds.Add(recipientStaffId);
             return Task.CompletedTask;
         }
     }
@@ -324,7 +458,11 @@ public sealed class NotificationServiceTests
             return Task.FromResult(1);
         }
 
-        public Task<SafetyCircle?> GetOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
+        public Task<SafetyCircle?> GetOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default)
+        {
+            LastOverviewOwnerId = ownerUserId;
+            return Task.FromResult(Overview);
+        }
         public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
             Guid circleId,
             CancellationToken cancellationToken = default) =>
@@ -344,6 +482,8 @@ public sealed class NotificationServiceTests
             return Task.FromResult(Memberships);
         }
         public Task<IReadOnlyList<SafetyCircleMember>> GetMembersByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SafetyCircleMember>>([]);
+        public Task<IReadOnlySet<Guid>> GetAcceptedParticipantUserIdsAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
         public Task<SafetyCircleMember?> GetMemberAsync(Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
         public Task<SafetyCircleMember?> GetPendingRequestAsync(Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
         public Task<SafetyCircleMember?> GetByIdAsync(object[] keyValues, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
@@ -361,6 +501,78 @@ public sealed class NotificationServiceTests
     {
         public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class UserRepositoryStub
+        : GenericRepositoryStub<AppUser>, IUserRepository
+    {
+        public IReadOnlyList<AppUser> Users { get; init; } = [];
+
+        public Task<IReadOnlyList<AppUser>> GetUsersAsync(
+            string? role, string? status, string? search, bool? ekyc,
+            CancellationToken cancellationToken = default) => Task.FromResult(Users);
+
+        public IQueryable<AppUser> GetUsersQuery() => Users.AsQueryable();
+
+        public Task<AppUser?> GetDetailByCodeAsync(
+            string code, CancellationToken cancellationToken = default) =>
+            Task.FromResult<AppUser?>(null);
+    }
+
+    private sealed class StaffRepositoryStub
+        : GenericRepositoryStub<Staff>, IStaffRepository
+    {
+        public IReadOnlyList<Staff> Staff { get; init; } = [];
+
+        public Task<IReadOnlyList<Staff>> GetStaffsAsync(
+            string? role, string? status, string? search,
+            CancellationToken cancellationToken = default) => Task.FromResult(Staff);
+
+        public IQueryable<Staff> GetStaffsQuery() => Staff.AsQueryable();
+
+        public Task<Staff?> GetDetailByCodeAsync(
+            string code, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Staff?>(null);
+    }
+
+    private abstract class GenericRepositoryStub<TEntity>
+        : IGenericRepository<TEntity> where TEntity : class
+    {
+        public Task<TEntity?> GetByIdAsync(
+            object[] keyValues, CancellationToken cancellationToken = default) =>
+            Task.FromResult<TEntity?>(null);
+
+        public Task<IReadOnlyList<TEntity>> GetAllAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<TEntity>>([]);
+
+        public Task<TEntity?> FirstOrDefaultAsync(
+            Expression<Func<TEntity, bool>> predicate,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<TEntity?>(null);
+
+        public Task<bool> ExistsAsync(
+            Expression<Func<TEntity, bool>> predicate,
+            CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+        public Task<int> CountAsync(
+            Expression<Func<TEntity, bool>>? predicate = null,
+            CancellationToken cancellationToken = default) => Task.FromResult(0);
+
+        public Task AddAsync(
+            TEntity entity, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task AddRangeAsync(
+            IEnumerable<TEntity> entities,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<int> SaveChangesAsync(
+            CancellationToken cancellationToken = default) => Task.FromResult(0);
+
+        public void Update(TEntity entity) { }
+        public void Delete(TEntity entity) { }
+        public void DeleteRange(IEnumerable<TEntity> entities) { }
     }
 
     private sealed class NotificationRepositoryStub : INotificationRepository
@@ -404,7 +616,8 @@ public sealed class NotificationServiceTests
         public Task<Notification?> GetByIdAsync(object[] keyValues, CancellationToken cancellationToken = default) => Task.FromResult<Notification?>(null);
         public Task<IReadOnlyList<Notification>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Notification>>([]);
         public Task<Notification?> FirstOrDefaultAsync(Expression<Func<Notification, bool>> predicate, CancellationToken cancellationToken = default) => Task.FromResult<Notification?>(null);
-        public Task<bool> ExistsAsync(Expression<Func<Notification, bool>> predicate, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> ExistsAsync(Expression<Func<Notification, bool>> predicate, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Added is not null && predicate.Compile()(Added));
         public Task<int> CountAsync(Expression<Func<Notification, bool>>? predicate = null, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public Task AddRangeAsync(IEnumerable<Notification> entities, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public void Update(Notification entity) { }

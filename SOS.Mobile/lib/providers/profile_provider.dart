@@ -60,7 +60,10 @@ class ProfileProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final updatedProfile = await _repository.updateProfile(data, avatarPath: avatarPath);
+      final updatedProfile = await _repository.updateProfile(
+        data,
+        avatarPath: avatarPath,
+      );
 
       final updatedUser = _sessionProvider.currentUser!.copyWith(
         fullName: updatedProfile.fullName,
