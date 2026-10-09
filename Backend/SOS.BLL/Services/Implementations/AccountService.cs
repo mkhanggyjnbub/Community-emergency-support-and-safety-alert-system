@@ -265,7 +265,7 @@ public sealed class AccountService : IAccountService
                 CountdownSeconds = 5,
                 AutoRecordEvidence = false,
                 NotifyContacts = true,
-                ShareLiveLocation = true,
+                NotifySafetyCircle = false,
                 SosSettingsUpdatedAt = now,
                 EmailVerifiedAt = now
             };

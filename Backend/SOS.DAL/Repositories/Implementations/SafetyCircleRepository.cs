@@ -95,6 +95,31 @@ public sealed class SafetyCircleRepository : GenericRepository<SafetyCircleMembe
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlySet<Guid>> GetAcceptedParticipantUserIdsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var circleIds = DbContext.SafetyCircles
+            .Where(circle => circle.OwnerUserId == userId ||
+                circle.SafetyCircleMembers.Any(member =>
+                    member.MemberUserId == userId && member.Status == "accepted"))
+            .Select(circle => circle.CircleId);
+
+        var ownerIds = DbContext.SafetyCircles
+            .Where(circle => circleIds.Contains(circle.CircleId))
+            .Select(circle => circle.OwnerUserId);
+        var memberIds = Entities
+            .Where(member => circleIds.Contains(member.CircleId) &&
+                member.Status == "accepted")
+            .Select(member => member.MemberUserId);
+
+        return (await ownerIds
+                .Concat(memberIds)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+    }
+
     public Task<SafetyCircleMember?> GetMemberAsync(
         Guid ownerUserId,
         Guid memberId,

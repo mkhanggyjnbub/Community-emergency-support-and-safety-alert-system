@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.DTOs.SosRequests;
+using SOS.Shared.Constants;
 
 namespace SOS.API.Controllers;
 
@@ -16,6 +17,28 @@ public sealed class SosRequestController : ControllerBase
     public SosRequestController(ISosRequestService sosRequestService)
     {
         _sosRequestService = sosRequestService;
+    }
+
+    [HttpGet("active")]
+    [ProducesResponseType<IReadOnlyList<ActiveSosMapResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IReadOnlyList<ActiveSosMapResponse>>> GetActive(
+        CancellationToken cancellationToken)
+    {
+        var actorId = ResolveRequesterUserId();
+        var loginType = User.FindFirstValue(AuthConstants.LoginTypeClaim);
+        var role = User.FindFirstValue(ClaimTypes.Role);
+        if (actorId is null || string.IsNullOrWhiteSpace(loginType) ||
+            string.IsNullOrWhiteSpace(role))
+        {
+            return Unauthorized();
+        }
+
+        return Ok(await _sosRequestService.GetActiveForMapAsync(
+            actorId.Value,
+            loginType,
+            role,
+            cancellationToken));
     }
 
     [HttpPost]

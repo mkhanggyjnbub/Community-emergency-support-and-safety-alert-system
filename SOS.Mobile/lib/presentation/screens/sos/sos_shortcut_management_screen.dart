@@ -1,51 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../models/sos_shortcut_model.dart';
 import '../../../providers/sos_provider.dart';
-
-enum SosShortcutType { family, medical, fire, police, other }
-
-@immutable
-class SosShortcutItem {
-  const SosShortcutItem({
-    required this.name,
-    required this.type,
-    this.notifyContacts = false,
-    this.useContactSettings = true,
-    this.autoRecordEvidence = false,
-    this.shareLiveLocation = true,
-  });
-
-  final String name;
-  final SosShortcutType type;
-  final bool notifyContacts;
-  final bool useContactSettings;
-  final bool autoRecordEvidence;
-  final bool shareLiveLocation;
-
-  static List<SosShortcutItem?> defaults() => const [
-    SosShortcutItem(name: 'Family', type: SosShortcutType.family),
-    SosShortcutItem(name: 'Medical', type: SosShortcutType.medical),
-    SosShortcutItem(name: 'Fire', type: SosShortcutType.fire),
-    SosShortcutItem(name: 'Police', type: SosShortcutType.police),
-  ];
-
-  IconData get icon => switch (type) {
-    SosShortcutType.family => Icons.family_restroom_rounded,
-    SosShortcutType.medical => Icons.medical_services_outlined,
-    SosShortcutType.fire => Icons.local_fire_department_outlined,
-    SosShortcutType.police => Icons.shield_outlined,
-    SosShortcutType.other => Icons.bolt_outlined,
-  };
-
-  Color get color => switch (type) {
-    SosShortcutType.family => const Color(0xFF4F46E5),
-    SosShortcutType.medical => const Color(0xFF10B981),
-    SosShortcutType.fire => const Color(0xFFEF4444),
-    SosShortcutType.police => const Color(0xFF0EA5A4),
-    SosShortcutType.other => const Color(0xFF64748B),
-  };
-}
 
 class SosShortcutManagementScreen extends StatefulWidget {
   const SosShortcutManagementScreen({
@@ -92,9 +49,20 @@ class _SosShortcutManagementScreenState
     });
   }
 
-  void _finish() => Navigator.of(
-    context,
-  ).pop(List<SosShortcutItem?>.unmodifiable(_shortcuts));
+  Future<void> _finish() async {
+    try {
+      await context.read<SosProvider>().saveShortcuts(_shortcuts);
+      if (!mounted) return;
+      Navigator.of(
+        context,
+      ).pop(List<SosShortcutItem?>.unmodifiable(_shortcuts));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Không thể lưu shortcut trên thiết bị.')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -378,6 +346,11 @@ class _ShortcutSlotCard extends StatelessWidget {
                   icon: Icons.campaign_rounded,
                   label: 'Supporter',
                 ),
+              if (item.notifySafetyCircle)
+                const _FeatureBadge(
+                  icon: Icons.groups_rounded,
+                  label: 'Safety Circle',
+                ),
               if (item.useContactSettings)
                 const _FeatureBadge(
                   icon: Icons.contacts_rounded,
@@ -385,11 +358,6 @@ class _ShortcutSlotCard extends StatelessWidget {
                 ),
               if (item.autoRecordEvidence)
                 const _FeatureBadge(icon: Icons.mic_rounded, label: 'Ghi âm'),
-              if (item.shareLiveLocation)
-                const _FeatureBadge(
-                  icon: Icons.location_on_rounded,
-                  label: 'Vị trí',
-                ),
             ],
           ),
           const SizedBox(height: 8),
@@ -462,9 +430,9 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
   late final TextEditingController _nameController;
   late SosShortcutType _type;
   late bool _notifyContacts;
+  late bool _notifySafetyCircle;
   late bool _useContactSettings;
   late bool _autoRecordEvidence;
-  late bool _shareLiveLocation;
 
   @override
   void initState() {
@@ -472,9 +440,9 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
     _nameController = TextEditingController(text: widget.initialValue?.name);
     _type = widget.initialValue?.type ?? SosShortcutType.other;
     _notifyContacts = widget.initialValue?.notifyContacts ?? false;
+    _notifySafetyCircle = widget.initialValue?.notifySafetyCircle ?? false;
     _useContactSettings = widget.initialValue?.useContactSettings ?? true;
     _autoRecordEvidence = widget.initialValue?.autoRecordEvidence ?? false;
-    _shareLiveLocation = widget.initialValue?.shareLiveLocation ?? true;
   }
 
   @override
@@ -490,9 +458,9 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
         name: _nameController.text.trim(),
         type: _type,
         notifyContacts: _notifyContacts,
+        notifySafetyCircle: _notifySafetyCircle,
         useContactSettings: _useContactSettings,
         autoRecordEvidence: _autoRecordEvidence,
-        shareLiveLocation: _shareLiveLocation,
       ),
     );
   }
@@ -624,9 +592,25 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             value: _notifyContacts,
             onChanged: (value) => setState(() => _notifyContacts = value),
             secondary: const Icon(Icons.campaign_outlined),
-            title: const Text('Thông báo cho Supporter'),
+            title: const Text('Thông báo cho Supporter và Dispatcher'),
             subtitle: const Text(
-              'Gửi yêu cầu SOS tới Supporter để họ có thể tiếp nhận và hỗ trợ.',
+              'Gửi yêu cầu SOS tới Supporter và Dispatcher để họ có thể tiếp nhận và hỗ trợ.',
+            ),
+            tileColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: Color(0xFFDCE7E3)),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile.adaptive(
+            key: const ValueKey('shortcut-notify-safety-circle'),
+            value: _notifySafetyCircle,
+            onChanged: (value) => setState(() => _notifySafetyCircle = value),
+            secondary: const Icon(Icons.groups_outlined),
+            title: const Text('Thông báo cho Safety Circle'),
+            subtitle: const Text(
+              'Gửi thông báo SOS tới các thành viên đã tham gia Safety Circle.',
             ),
             tileColor: Colors.white,
             shape: RoundedRectangleBorder(
@@ -666,22 +650,6 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
               side: const BorderSide(color: Color(0xFFDCE7E3)),
             ),
           ),
-          const SizedBox(height: 8),
-          SwitchListTile.adaptive(
-            key: const ValueKey('shortcut-share-location'),
-            value: _shareLiveLocation,
-            onChanged: (value) => setState(() => _shareLiveLocation = value),
-            secondary: const Icon(Icons.location_on_outlined),
-            title: const Text('Chia sẻ vị trí trực tiếp'),
-            subtitle: const Text(
-              'Khi SOS hoạt động, vị trí sẽ được cập nhật và hiển thị trên Map.',
-            ),
-            tileColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: const BorderSide(color: Color(0xFFDCE7E3)),
-            ),
-          ),
           const SizedBox(height: 14),
           FilledButton.icon(
             key: const ValueKey('submit-shortcut-editor'),
@@ -701,7 +669,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
   }
 }
 
-extension on SosShortcutType {
+extension SosShortcutTypeStyle on SosShortcutType {
   String get label => switch (this) {
     SosShortcutType.family => 'Gia đình',
     SosShortcutType.medical => 'Y tế',
@@ -710,7 +678,25 @@ extension on SosShortcutType {
     SosShortcutType.other => 'Khác',
   };
 
-  IconData get icon => SosShortcutItem(name: '', type: this).icon;
+  IconData get icon => switch (this) {
+    SosShortcutType.family => Icons.family_restroom_rounded,
+    SosShortcutType.medical => Icons.medical_services_outlined,
+    SosShortcutType.fire => Icons.local_fire_department_outlined,
+    SosShortcutType.police => Icons.shield_outlined,
+    SosShortcutType.other => Icons.bolt_outlined,
+  };
 
-  Color get color => SosShortcutItem(name: '', type: this).color;
+  Color get color => switch (this) {
+    SosShortcutType.family => const Color(0xFF4F46E5),
+    SosShortcutType.medical => const Color(0xFF10B981),
+    SosShortcutType.fire => const Color(0xFFEF4444),
+    SosShortcutType.police => const Color(0xFF0EA5A4),
+    SosShortcutType.other => const Color(0xFF64748B),
+  };
+}
+
+extension SosShortcutItemStyle on SosShortcutItem {
+  IconData get icon => type.icon;
+
+  Color get color => type.color;
 }

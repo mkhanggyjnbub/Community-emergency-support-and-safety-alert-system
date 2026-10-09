@@ -33,8 +33,8 @@ public sealed class AuthServiceTests
             CountdownSeconds = 3,
             AutoRecordEvidence = true,
             NotifyContacts = false,
-            UseContactSettings = false,
-            ShareLiveLocation = true
+            NotifySafetyCircle = true,
+            UseContactSettings = false
         };
         var tokenRepository = new AuthTokenRepositoryStub();
         var service = CreateService(
@@ -59,8 +59,8 @@ public sealed class AuthServiceTests
         Assert.AreEqual(user.CountdownSeconds, response.CountdownSeconds);
         Assert.AreEqual(user.AutoRecordEvidence, response.AutoRecordEvidence);
         Assert.AreEqual(user.NotifyContacts, response.NotifyContacts);
+        Assert.AreEqual(user.NotifySafetyCircle, response.NotifySafetyCircle);
         Assert.AreEqual(user.UseContactSettings, response.UseContactSettings);
-        Assert.AreEqual(user.ShareLiveLocation, response.ShareLiveLocation);
         Assert.AreEqual(AuthConstants.UserLoginType, response.LoginType);
         Assert.IsNotNull(tokenRepository.Added);
         Assert.AreEqual(user.AppUserId, tokenRepository.Added.AppUserId);

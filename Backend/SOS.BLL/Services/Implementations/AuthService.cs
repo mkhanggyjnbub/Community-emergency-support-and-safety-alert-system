@@ -266,8 +266,8 @@ public sealed class AuthService : IAuthService
             CountdownSeconds = 5,
             AutoRecordEvidence = false,
             NotifyContacts = false,
+            NotifySafetyCircle = false,
             UseContactSettings = true,
-            ShareLiveLocation = true,
             SosSettingsUpdatedAt = now,
             EmailVerifiedAt = now
         };

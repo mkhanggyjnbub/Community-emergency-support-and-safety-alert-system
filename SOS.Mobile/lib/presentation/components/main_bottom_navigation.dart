@@ -41,7 +41,7 @@ class MainBottomNavigation extends StatelessWidget {
         NavigationDestination(
           icon: Icon(Icons.person_outline_rounded),
           selectedIcon: Icon(Icons.person_rounded),
-          label: 'Cài đặt',
+          label: 'Profile',
         ),
       ],
     );

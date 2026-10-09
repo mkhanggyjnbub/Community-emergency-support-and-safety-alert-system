@@ -47,7 +47,7 @@ void main() {
     expect(provider.currentUser, isNull);
   });
 
-  test('updates and exposes the SOS live-location setting', () async {
+  test('updates and exposes the Safety Circle notification setting', () async {
     final repository = _FakeSessionRepository(user: user, token: 'token');
     final provider = SessionProvider(repository);
     addTearDown(provider.dispose);
@@ -57,11 +57,11 @@ void main() {
       message: 'Emergency',
       autoRecordEvidence: false,
       notifyContacts: true,
+      notifySafetyCircle: true,
       useContactSettings: true,
-      shareLiveLocation: false,
     );
 
-    expect(provider.currentUser?.shareLiveLocation, isFalse);
+    expect(provider.currentUser?.notifySafetyCircle, isTrue);
   });
 }
 
@@ -103,15 +103,15 @@ class _FakeSessionRepository implements SessionRepository {
     required String message,
     required bool autoRecordEvidence,
     required bool notifyContacts,
+    required bool notifySafetyCircle,
     required bool useContactSettings,
-    required bool shareLiveLocation,
   }) async {
     user = user?.copyWith(
       contentTemplate: message,
       autoRecordEvidence: autoRecordEvidence,
       notifyContacts: notifyContacts,
+      notifySafetyCircle: notifySafetyCircle,
       useContactSettings: useContactSettings,
-      shareLiveLocation: shareLiveLocation,
     );
     return user;
   }

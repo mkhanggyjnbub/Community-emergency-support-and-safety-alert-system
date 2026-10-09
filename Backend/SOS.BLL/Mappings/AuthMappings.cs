@@ -32,8 +32,8 @@ internal static class AuthMappings
         CountdownSeconds = appUser?.CountdownSeconds ?? 5,
         AutoRecordEvidence = appUser?.AutoRecordEvidence ?? false,
         NotifyContacts = appUser?.NotifyContacts ?? false,
+        NotifySafetyCircle = appUser?.NotifySafetyCircle ?? false,
         UseContactSettings = appUser?.UseContactSettings ?? true,
-        ShareLiveLocation = appUser?.ShareLiveLocation ?? true,
         SosSettingsUpdatedAt = appUser?.SosSettingsUpdatedAt,
         UpdatedAt = appUser?.UpdatedAt
     };

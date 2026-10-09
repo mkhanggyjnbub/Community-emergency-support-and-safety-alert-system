@@ -1,17 +1,47 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/notification_repository.dart';
 import '../models/notification_model.dart';
+import '../services/signalr_service.dart';
 
 class NotificationProvider extends ChangeNotifier {
-  NotificationProvider(this.repository);
+  NotificationProvider(this.repository, {SignalRService? realtime})
+    : _realtime = realtime;
 
   final NotificationRepository repository;
+  final SignalRService? _realtime;
   List<NotificationModel> notifications = const [];
   bool loading = false;
   bool busy = false;
   String? error;
   int _revision = 0;
+  bool _realtimeHandlerAdded = false;
+
+  Future<void> startRealtime() async {
+    final realtime = _realtime;
+    if (realtime == null) return;
+    if (!_realtimeHandlerAdded) {
+      realtime.onNotification(_receiveRealtimeNotification);
+      _realtimeHandlerAdded = true;
+    }
+    await realtime.connect();
+  }
+
+  void _receiveRealtimeNotification(List<Object?>? arguments) {
+    if (arguments == null || arguments.isEmpty || arguments.first is! Map) {
+      return;
+    }
+    final notification = NotificationModel.fromJson(
+      Map<String, dynamic>.from(arguments.first! as Map),
+    );
+    notifications = [
+      notification,
+      ...notifications.where((item) => item.id != notification.id),
+    ];
+    notifyListeners();
+  }
 
   Future<void> load() async {
     if (loading) return;
@@ -58,6 +88,13 @@ class NotificationProvider extends ChangeNotifier {
     loading = false;
     busy = false;
     error = null;
+    unawaited(_realtime?.disconnect());
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_realtime?.disconnect());
+    super.dispose();
   }
 }

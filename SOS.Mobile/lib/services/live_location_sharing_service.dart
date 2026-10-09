@@ -56,7 +56,8 @@ class LiveLocationSharingService extends ChangeNotifier {
 
   Future<void> start(String duration) async {
     final userId = _userId;
-    if (userId == null || busy || status.active || _subscription != null) return;
+    if (userId == null || busy || status.active || _subscription != null)
+      return;
     busy = true;
     error = null;
     notifyListeners();
@@ -79,8 +80,11 @@ class LiveLocationSharingService extends ChangeNotifier {
     } catch (failure) {
       error = failure.toString();
       if (startedOnServer) {
-        try { await _repository.stop(); }
-        catch (stopFailure) { error = '$error Could not confirm stop: $stopFailure'; }
+        try {
+          await _repository.stop();
+        } catch (stopFailure) {
+          error = '$error Could not confirm stop: $stopFailure';
+        }
       }
       status = const LiveLocationStatus(active: false);
     } finally {
@@ -92,32 +96,35 @@ class LiveLocationSharingService extends ChangeNotifier {
   void _startStream() {
     if (_subscription != null) return;
     final generation = _generation;
-    _subscription = _location.watchSharingPosition().listen((position) async {
-      if (_sending || !status.active || generation != _generation) return;
-      _sending = true;
-      try {
-        final updated = await _repository.update(position);
-        if (generation != _generation) return;
-        status = updated;
-        error = null;
-        _scheduleExpiry();
-        notifyListeners();
-      } catch (failure) {
-        if (generation != _generation) return;
-        error = failure.toString();
-        if (failure is ApiException &&
-            [401, 403, 404, 409].contains(failure.statusCode)) {
-          await clearLocal();
-          status = const LiveLocationStatus(active: false);
+    _subscription = _location.watchSharingPosition().listen(
+      (position) async {
+        if (_sending || !status.active || generation != _generation) return;
+        _sending = true;
+        try {
+          final updated = await _repository.update(position);
+          if (generation != _generation) return;
+          status = updated;
+          error = null;
+          _scheduleExpiry();
+          notifyListeners();
+        } catch (failure) {
+          if (generation != _generation) return;
+          error = failure.toString();
+          if (failure is ApiException &&
+              [401, 403, 404, 409].contains(failure.statusCode)) {
+            await clearLocal();
+            status = const LiveLocationStatus(active: false);
+          }
+          notifyListeners();
+        } finally {
+          _sending = false;
         }
-        notifyListeners();
-      } finally {
-        _sending = false;
-      }
-    }, onError: (Object failure) async {
-      error = failure.toString();
-      await stop();
-    });
+      },
+      onError: (Object failure) async {
+        error = failure.toString();
+        await stop();
+      },
+    );
   }
 
   void _scheduleExpiry() {

@@ -31,8 +31,8 @@ void main() {
             'countdownSeconds': 3,
             'autoRecordEvidence': true,
             'notifyContacts': false,
+            'notifySafetyCircle': true,
             'useContactSettings': false,
-            'shareLiveLocation': true,
             'sosSettingsUpdatedAt': '2026-10-01T10:00:00Z',
           },
         }),
@@ -58,6 +58,7 @@ void main() {
     expect(result.user.countdownSeconds, 3);
     expect(result.user.autoRecordEvidence, isTrue);
     expect(result.user.notifyContacts, isFalse);
+    expect(result.user.notifySafetyCircle, isTrue);
     expect(result.user.useContactSettings, isFalse);
     apiClient.close();
   });

@@ -6,6 +6,8 @@ import 'package:geolocator/geolocator.dart';
 
 import '../constants/storage_constants.dart';
 import '../data/repositories/sos_repository.dart';
+import '../data/repositories/sos_shortcut_repository.dart';
+import '../models/sos_shortcut_model.dart';
 import '../models/sos_model.dart';
 import '../services/location_service.dart';
 import '../services/emergency_contact_dispatcher.dart';
@@ -30,8 +32,10 @@ class SosProvider extends ChangeNotifier {
     Connectivity? connectivity,
     SosEvidenceRecorder? evidenceRecorder,
     EmergencyContactDispatcher? emergencyContactDispatcher,
+    SosShortcutRepository? shortcutRepository,
   ]) : _evidenceRecorder = evidenceRecorder,
-       _emergencyContactDispatcher = emergencyContactDispatcher {
+       _emergencyContactDispatcher = emergencyContactDispatcher,
+       _shortcutRepository = shortcutRepository {
     _connectivitySubscription = connectivity?.onConnectivityChanged.listen(
       _handleConnectivityChanged,
     );
@@ -43,6 +47,7 @@ class SosProvider extends ChangeNotifier {
   final LocationService _locationService;
   final SosEvidenceRecorder? _evidenceRecorder;
   final EmergencyContactDispatcher? _emergencyContactDispatcher;
+  final SosShortcutRepository? _shortcutRepository;
 
   SosTriggerState triggerState = SosTriggerState.idle;
   SosSyncState syncState = SosSyncState.idle;
@@ -52,20 +57,22 @@ class SosProvider extends ChangeNotifier {
   String? syncErrorMessage;
   String? recordingErrorMessage;
   String? emergencyContactMessage;
+  List<SosShortcutItem?> shortcuts = SosShortcutItem.defaults();
+  bool shortcutsLoading = false;
+  String? shortcutErrorMessage;
   bool isSosActive = false;
   bool isRecordingEvidence = false;
-  bool isSharingLiveLocation = false;
   bool isStoppingSos = false;
   double? activeLatitude;
   double? activeLongitude;
   String? _activeOwnerUserId;
   int _attemptSerial = 0;
+  int _shortcutRevision = 0;
   bool _disposed = false;
   bool _syncInProgress = false;
   String? _initializedOwnerUserId;
   Timer? _retryTimer;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
-  StreamSubscription<Position>? _liveLocationSubscription;
 
   bool get canCancel => triggerState == SosTriggerState.countingDown;
 
@@ -81,6 +88,8 @@ class SosProvider extends ChangeNotifier {
       final ownerUserId = currentUser.id;
       if (_initializedOwnerUserId == ownerUserId) return;
       _resetSessionState(ownerUserId);
+      await _loadShortcuts(ownerUserId);
+      if (_disposed || _initializedOwnerUserId != ownerUserId) return;
       final active = await _repository.getActiveRequests();
       if (_disposed || _initializedOwnerUserId != ownerUserId) return;
       if (active.isNotEmpty) {
@@ -89,12 +98,8 @@ class SosProvider extends ChangeNotifier {
         _activeOwnerUserId = latest.ownerUserId;
         isSosActive = true;
         triggerState = SosTriggerState.saved;
-        if (latest.settingsSnapshot['shareLiveLocation'] == true) {
-          _startLiveLocationSharing(
-            latitude: latest.latitude,
-            longitude: latest.longitude,
-          );
-        }
+        activeLatitude = latest.latitude;
+        activeLongitude = latest.longitude;
       }
       _notify();
       await synchronizePendingRequests();
@@ -116,6 +121,7 @@ class SosProvider extends ChangeNotifier {
   void _resetSessionState(String? ownerUserId) {
     _initializedOwnerUserId = ownerUserId;
     _attemptSerial++;
+    _shortcutRevision++;
     _retryTimer?.cancel();
     triggerState = SosTriggerState.idle;
     syncState = SosSyncState.idle;
@@ -125,15 +131,88 @@ class SosProvider extends ChangeNotifier {
     syncErrorMessage = null;
     recordingErrorMessage = null;
     emergencyContactMessage = null;
+    shortcuts = SosShortcutItem.defaults();
+    shortcutsLoading = false;
+    shortcutErrorMessage = null;
     isSosActive = false;
     isRecordingEvidence = false;
-    isSharingLiveLocation = false;
     isStoppingSos = false;
     activeLatitude = null;
     activeLongitude = null;
     _activeOwnerUserId = null;
-    unawaited(_liveLocationSubscription?.cancel());
-    _liveLocationSubscription = null;
+  }
+
+  Future<void> _loadShortcuts(String ownerUserId) async {
+    final repository = _shortcutRepository;
+    if (repository == null) return;
+    final revision = _shortcutRevision;
+    shortcutsLoading = true;
+    shortcutErrorMessage = null;
+    _notify();
+    try {
+      final saved = await repository.getByOwner(ownerUserId);
+      if (_disposed ||
+          _initializedOwnerUserId != ownerUserId ||
+          revision != _shortcutRevision) {
+        return;
+      }
+      shortcuts = List<SosShortcutItem?>.unmodifiable(
+        saved ?? SosShortcutItem.defaults(),
+      );
+    } catch (error) {
+      if (_disposed ||
+          _initializedOwnerUserId != ownerUserId ||
+          revision != _shortcutRevision) {
+        return;
+      }
+      shortcutErrorMessage = _message(error);
+    } finally {
+      if (!_disposed &&
+          _initializedOwnerUserId == ownerUserId &&
+          revision == _shortcutRevision) {
+        shortcutsLoading = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<void> saveShortcuts(List<SosShortcutItem?> nextShortcuts) async {
+    _shortcutRevision++;
+    shortcutsLoading = false;
+    final normalized = List<SosShortcutItem?>.generate(
+      4,
+      (index) => index < nextShortcuts.length ? nextShortcuts[index] : null,
+    );
+    final repository = _shortcutRepository;
+    if (repository == null) {
+      shortcuts = List.unmodifiable(normalized);
+      _notify();
+      return;
+    }
+
+    final currentUser = await _repository.getCurrentUser();
+    if (currentUser == null) {
+      // Unauthenticated preview/test shells have no owner to persist against.
+      shortcuts = List.unmodifiable(normalized);
+      _notify();
+      return;
+    }
+    if (_initializedOwnerUserId == null) {
+      _initializedOwnerUserId = currentUser.id;
+    } else if (_initializedOwnerUserId != currentUser.id) {
+      throw StateError('Phiên đăng nhập đã thay đổi.');
+    }
+    shortcutErrorMessage = null;
+    try {
+      await repository.saveForOwner(currentUser, normalized);
+    } catch (error) {
+      shortcutErrorMessage = _message(error);
+      _notify();
+      rethrow;
+    }
+    if (_disposed || _initializedOwnerUserId != currentUser.id) return;
+    shortcuts = List.unmodifiable(normalized);
+    _notify();
   }
 
   Future<bool> requestRecordingPermission() async {
@@ -144,9 +223,9 @@ class SosProvider extends ChangeNotifier {
   Future<void> startTrigger({
     String? shortcut,
     bool? notifyContacts,
+    bool? notifySafetyCircle,
     bool? useContactSettings,
     bool? autoRecordEvidence,
-    bool? shareLiveLocation,
   }) async {
     if (triggerState == SosTriggerState.countingDown ||
         triggerState == SosTriggerState.saving ||
@@ -181,10 +260,10 @@ class SosProvider extends ChangeNotifier {
       final shouldRecordEvidence =
           autoRecordEvidence ?? profile.autoRecordEvidence;
       final shouldNotifyContacts = notifyContacts ?? profile.notifyContacts;
+      final shouldNotifySafetyCircle =
+          notifySafetyCircle ?? profile.notifySafetyCircle;
       final shouldUseContactSettings =
           useContactSettings ?? profile.useContactSettings;
-      final shouldShareLiveLocation =
-          shareLiveLocation ?? profile.shareLiveLocation;
       countdown = configuredCountdown;
       _notify();
       final freshLocationFuture = _locationService.getCurrentPositionOrNull(
@@ -237,8 +316,8 @@ class SosProvider extends ChangeNotifier {
         'countdownSeconds': configuredCountdown,
         'autoRecordEvidence': shouldRecordEvidence,
         'notifyContacts': shouldNotifyContacts,
+        'notifySafetyCircle': shouldNotifySafetyCircle,
         'useContactSettings': shouldUseContactSettings,
-        'shareLiveLocation': shouldShareLiveLocation,
       };
       if (shortcut != null) {
         settingsSnapshot['shortcut'] = shortcut;
@@ -265,14 +344,10 @@ class SosProvider extends ChangeNotifier {
       lastSosId = sos.id;
       _activeOwnerUserId = profile.id;
       isSosActive = true;
+      activeLatitude = position.latitude;
+      activeLongitude = position.longitude;
       triggerState = SosTriggerState.saved;
       syncState = SosSyncState.pending;
-      if (shouldShareLiveLocation) {
-        _startLiveLocationSharing(
-          latitude: position.latitude,
-          longitude: position.longitude,
-        );
-      }
       _notify();
       unawaited(_syncSavedRequest(sos.id));
       if (shouldUseContactSettings) {
@@ -328,39 +403,6 @@ class SosProvider extends ChangeNotifier {
     _notify();
   }
 
-  void _startLiveLocationSharing({
-    required double latitude,
-    required double longitude,
-  }) {
-    unawaited(_liveLocationSubscription?.cancel());
-    isSharingLiveLocation = true;
-    activeLatitude = latitude;
-    activeLongitude = longitude;
-    try {
-      _liveLocationSubscription = _locationService.watchPosition().listen(
-        (position) {
-          if (_disposed || !isSosActive || !isSharingLiveLocation) return;
-          activeLatitude = position.latitude;
-          activeLongitude = position.longitude;
-          _notify();
-        },
-        onError: (_) {
-          // Keep the last valid location visible when a live update fails.
-        },
-      );
-    } catch (_) {
-      _liveLocationSubscription = null;
-    }
-  }
-
-  void _stopLiveLocationSharing() {
-    unawaited(_liveLocationSubscription?.cancel());
-    _liveLocationSubscription = null;
-    isSharingLiveLocation = false;
-    activeLatitude = null;
-    activeLongitude = null;
-  }
-
   Future<void> stopActiveSos() async {
     if (!isSosActive || isStoppingSos) return;
     final sosId = lastSosId;
@@ -391,7 +433,8 @@ class SosProvider extends ChangeNotifier {
       }
       isRecordingEvidence = false;
       isSosActive = false;
-      _stopLiveLocationSharing();
+      activeLatitude = null;
+      activeLongitude = null;
       isStoppingSos = false;
       _activeOwnerUserId = null;
       _notify();
@@ -513,7 +556,6 @@ class SosProvider extends ChangeNotifier {
     _attemptSerial++;
     _retryTimer?.cancel();
     unawaited(_connectivitySubscription?.cancel());
-    unawaited(_liveLocationSubscription?.cancel());
     if (_evidenceRecorder != null) {
       unawaited(_evidenceRecorder.dispose());
     }

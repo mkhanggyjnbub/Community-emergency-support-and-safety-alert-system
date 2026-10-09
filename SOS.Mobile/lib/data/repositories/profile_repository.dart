@@ -3,7 +3,10 @@ import '../remote/profile_api.dart';
 
 abstract interface class ProfileRepository {
   Future<UserModel> getProfile();
-  Future<UserModel> updateProfile(Map<String, String> data, {String? avatarPath});
+  Future<UserModel> updateProfile(
+    Map<String, String> data, {
+    String? avatarPath,
+  });
 }
 
 class RemoteProfileRepository implements ProfileRepository {
@@ -43,7 +46,10 @@ class RemoteProfileRepository implements ProfileRepository {
   }
 
   @override
-  Future<UserModel> updateProfile(Map<String, String> data, {String? avatarPath}) async {
+  Future<UserModel> updateProfile(
+    Map<String, String> data, {
+    String? avatarPath,
+  }) async {
     final response = await _api.updateProfile(data, avatarPath: avatarPath);
     if (response is Map<String, dynamic> && response['success'] == true) {
       final resData = response['data'] as Map<String, dynamic>;

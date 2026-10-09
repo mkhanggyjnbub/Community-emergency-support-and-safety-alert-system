@@ -6,10 +6,12 @@ import 'package:flutter/foundation.dart';
 import '../data/repositories/location_repository.dart';
 import '../data/repositories/map_repository.dart';
 import '../data/repositories/safety_circle_repository.dart';
+import '../data/repositories/sos_repository.dart';
 import '../models/app_failure.dart';
 import '../models/checkpoint_model.dart';
 import '../models/location_model.dart';
 import '../models/safety_circle_model.dart';
+import '../models/sos_model.dart';
 import '../services/checkpoint_photo_service.dart';
 import '../services/signalr_service.dart';
 import '../utils/uuid_v7.dart';
@@ -48,18 +50,26 @@ class MapProvider extends ChangeNotifier {
     LocationRepository? locationRepository,
     CheckpointPhotoService? photoService,
     SafetyCircleRepository? safetyCircles,
+    SosRepository? sosRepository,
     SignalRService? realtime,
   }) : _locationRepository = locationRepository ?? DeviceLocationRepository(),
        _photoService = photoService ?? CheckpointPhotoService(),
        _safetyCircles = safetyCircles,
+       _sosRepository = sosRepository,
        _realtime = realtime;
 
   final MapRepository _repository;
   final LocationRepository _locationRepository;
   final CheckpointPhotoService _photoService;
   final SafetyCircleRepository? _safetyCircles;
+  final SosRepository? _sosRepository;
   final SignalRService? _realtime;
   MapViewport? lastViewport;
+
+  Timer? _sosRefresh;
+  bool _sosRefreshInFlight = false;
+  List<ActiveSosMapItem> activeSosRequests = const [];
+  String? activeSosError;
 
   void rememberViewport(MapViewport viewport) => lastViewport = viewport;
 
@@ -237,6 +247,12 @@ class MapProvider extends ChangeNotifier {
       _configuration = configuration;
       _checkpoints = results[1] as List<CheckpointModel>;
       _viewStatus = MapViewStatus.ready;
+      unawaited(refreshActiveSos());
+      _sosRefresh?.cancel();
+      _sosRefresh = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) => unawaited(refreshActiveSos()),
+      );
     } on AppFailure catch (failure) {
       if (_disposed) return;
       _viewError = failure.message;
@@ -246,6 +262,31 @@ class MapProvider extends ChangeNotifier {
       _viewError = 'Unable to initialize the map.';
       _viewStatus = MapViewStatus.error;
     }
+    _notify();
+  }
+
+  Future<void> refreshActiveSos() async {
+    final repository = _sosRepository;
+    if (repository == null || _sosRefreshInFlight) return;
+    _sosRefreshInFlight = true;
+    try {
+      final requests = await repository.getVisibleActiveRequests();
+      if (_disposed) return;
+      activeSosRequests = requests;
+      activeSosError = null;
+      _notify();
+    } catch (_) {
+      if (_disposed) return;
+      activeSosError = 'Không thể cập nhật vị trí SOS lúc này.';
+      _notify();
+    } finally {
+      _sosRefreshInFlight = false;
+    }
+  }
+
+  void clearActiveSos() {
+    activeSosRequests = const [];
+    activeSosError = null;
     _notify();
   }
 
@@ -447,6 +488,7 @@ class MapProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _circleRefresh?.cancel();
+    _sosRefresh?.cancel();
     unawaited(_realtime?.disconnect() ?? Future<void>.value());
     super.dispose();
   }

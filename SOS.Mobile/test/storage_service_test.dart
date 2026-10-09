@@ -67,14 +67,14 @@ void main() {
         message: 'Emergency message',
         autoRecordEvidence: true,
         notifyContacts: false,
+        notifySafetyCircle: true,
         useContactSettings: false,
-        shareLiveLocation: false,
       );
 
       expect((await service.readCurrentUser())?.autoRecordEvidence, isTrue);
       expect((await service.readCurrentUser())?.notifyContacts, isFalse);
+      expect((await service.readCurrentUser())?.notifySafetyCircle, isTrue);
       expect((await service.readCurrentUser())?.useContactSettings, isFalse);
-      expect((await service.readCurrentUser())?.shareLiveLocation, isFalse);
     },
   );
 }

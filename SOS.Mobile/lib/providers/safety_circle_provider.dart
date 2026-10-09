@@ -57,8 +57,8 @@ class SafetyCircleProvider extends ChangeNotifier {
         error = overviewFailed
             ? 'Unable to update your Safety Circle. Please try again.'
             : membershipsFailed
-                ? 'Unable to update other Safety Circles. Please try again.'
-                : null;
+            ? 'Unable to update other Safety Circles. Please try again.'
+            : null;
       }
     } catch (_) {
       if (revision == _revision) {

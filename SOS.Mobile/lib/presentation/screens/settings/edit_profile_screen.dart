@@ -119,8 +119,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final user = context.watch<SessionProvider>().currentUser;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Edit Profile'),
-        actions: const [NotificationBell()]),
+      appBar: AppBar(
+        title: const Text('Edit Profile'),
+        actions: const [NotificationBell()],
+      ),
       body: user == null
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(

@@ -190,8 +190,10 @@ class _ContactScreenState extends State<ContactScreen> {
   Widget build(BuildContext context) {
     final provider = context.watch<ContactManagementProvider>();
     return Scaffold(
-      appBar: AppBar(title: const Text('Contacts'),
-        actions: const [NotificationBell()]),
+      appBar: AppBar(
+        title: const Text('Contacts'),
+        actions: const [NotificationBell()],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed:
             provider.busy || provider.state != ContactManagementState.loaded

@@ -1,9 +1,8 @@
-// abstract final class ApiConfig {
-//   static const baseUrl = 'http://10.180.162.113:5000/api';
-//   static const signalRHubUrl = 'http://10.180.162.113:5000/hubs/safety-alerts';
-
-//   static const timeout = Duration(seconds: 15);
-// }
+abstract final class ApiConfig {
+  static const baseUrl = 'http://192.168.1.116:5000/api';
+  static const signalRHubUrl = 'http://192.168.1.116:5000/hubs/safety-alerts';
+  static const timeout = Duration(seconds: 15);
+}
 
 // abstract final class ApiConfig {
 //   static const baseUrl = String.fromEnvironment(
@@ -16,30 +15,31 @@
 //   );
 //   static const timeout = Duration(seconds: 15);
 // }
-import 'dart:io';
 
-abstract final class ApiConfig {
-  static const _baseUrlOverride = String.fromEnvironment('API_BASE_URL');
+// import 'dart:io';
 
-  static const _hubUrlOverride = String.fromEnvironment('SIGNALR_HUB_URL');
+// abstract final class ApiConfig {
+//   static const _baseUrlOverride = String.fromEnvironment('API_BASE_URL');
 
-  // Giữ nguyên logic cũ
-  static final _localHost = Platform.isAndroid ? '10.0.2.2' : 'localhost';
+//   static const _hubUrlOverride = String.fromEnvironment('SIGNALR_HUB_URL');
 
-  // Thêm mới: dùng cho điện thoại thật
-  static const _lanHost = String.fromEnvironment('LAN_HOST');
+//   // Giữ nguyên logic cũ
+//   static final _localHost = Platform.isAndroid ? '10.0.2.2' : 'localhost';
 
-  // Nếu có LAN_HOST thì dùng LAN_HOST,
-  // nếu không thì dùng logic cũ
-  static final _host = _lanHost.isNotEmpty ? _lanHost : _localHost;
+//   // Thêm mới: dùng cho điện thoại thật
+//   static const _lanHost = String.fromEnvironment('LAN_HOST');
 
-  static final baseUrl = _baseUrlOverride.isNotEmpty
-      ? _baseUrlOverride
-      : 'http://$_host:5080/api';
+//   // Nếu có LAN_HOST thì dùng LAN_HOST,
+//   // nếu không thì dùng logic cũ
+//   static final _host = _lanHost.isNotEmpty ? _lanHost : _localHost;
 
-  static final signalRHubUrl = _hubUrlOverride.isNotEmpty
-      ? _hubUrlOverride
-      : 'http://$_host:5080/hubs/safety-alerts';
+//   static final baseUrl = _baseUrlOverride.isNotEmpty
+//       ? _baseUrlOverride
+//       : 'http://$_host:5080/api';
 
-  static const timeout = Duration(seconds: 15);
-}
+//   static final signalRHubUrl = _hubUrlOverride.isNotEmpty
+//       ? _hubUrlOverride
+//       : 'http://$_host:5080/hubs/safety-alerts';
+
+//   static const timeout = Duration(seconds: 15);
+// }

@@ -63,6 +63,11 @@ public sealed class SosRequestControllerTests
     {
         public Guid? CreateRequesterUserId { get; private set; }
 
+        public Task<IReadOnlyList<ActiveSosMapResponse>> GetActiveForMapAsync(
+            Guid actorId, string loginType, string role,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ActiveSosMapResponse>>([]);
+
         public Task<CreateSosResponse> CreateAsync(
             Guid requesterUserId,
             CreateSosRequest request,
