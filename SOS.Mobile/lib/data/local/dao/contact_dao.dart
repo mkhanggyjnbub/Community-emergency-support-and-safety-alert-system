@@ -202,14 +202,13 @@ class ContactDao {
           }
         }
       }
-      // Pending represents the complete desired list, including removals.
-      // It must only be cleared by a future sync after server acknowledgement.
+      // Contact changes are complete when committed locally; no API sync runs.
       await txn.insert(ContactCacheStateTable.name, {
         ContactCacheStateTable.ownerUserId: user.id,
         ContactCacheStateTable.fetchedAt: now,
         ContactCacheStateTable.smsContent: next.smsContent,
         ContactCacheStateTable.settingsUpdatedAt: now,
-        ContactCacheStateTable.pendingSync: 1,
+        ContactCacheStateTable.pendingSync: 0,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       await txn.update(
         AppUserCacheTable.name,

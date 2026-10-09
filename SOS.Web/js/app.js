@@ -1,5 +1,5 @@
 import { mountNavbar } from "./components/navbar.js?v=20261006.4";
-import { mountSidebar } from "./components/sidebar.js?v=20261006.4";
+import { mountSidebar } from "./components/sidebar.js?v=20261008.2";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
 import { notificationService } from "./services/notificationService.js";
 import { createSignalRClient } from "./realtime/signalrClient.js";
@@ -12,6 +12,7 @@ const routes = Object.freeze({
   sos: new URL("pages/sos/sos-monitoring.html", webRoot).href,
   rescue: new URL("pages/rescue/rescue-management.html", webRoot).href,
   map: new URL("pages/map/map.html", webRoot).href,
+  mapModeration: new URL("pages/map/checkpoint-moderation.html", webRoot).href,
   notifications: new URL("pages/notification/notification.html", webRoot).href,
   users: new URL("pages/user/user-management.html", webRoot).href,
   profile: new URL("pages/profile/profile.html", webRoot).href,
@@ -122,7 +123,7 @@ async function bootstrap() {
   let session = null;
   if (document.querySelector(".app-shell")) {
     const shell = document.querySelector(".app-shell");
-    const staffPage = [routes.dashboard, routes.sos, routes.map].includes(window.location.href);
+    const staffPage = [routes.dashboard, routes.sos, routes.map, routes.mapModeration].includes(window.location.href);
     activeLoginType = staffPage ? "STAFF" : "USER";
     shell.hidden = true;
     try {
@@ -210,8 +211,17 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261006.6");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261008.3");
     await mountMap(mapPage, session);
+  }
+  const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
+  if (checkpointModerationPage) {
+    if (session?.role !== "MapModerator") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261008.2");
+    await mountCheckpointModeration(checkpointModerationPage);
   }
   const settingsHome = document.querySelector('[data-feature="settings-home"]');
   const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');

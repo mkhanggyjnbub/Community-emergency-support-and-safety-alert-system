@@ -1,13 +1,13 @@
+import 'package:community_emergency_sos/data/repositories/notification_repository.dart';
 import 'package:community_emergency_sos/data/repositories/session_repository.dart';
 import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
-import 'package:community_emergency_sos/data/repositories/notification_repository.dart';
 import 'package:community_emergency_sos/models/notification_model.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/presentation/screens/sos/sos_settings_screen.dart';
+import 'package:community_emergency_sos/providers/notification_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
-import 'package:community_emergency_sos/providers/notification_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

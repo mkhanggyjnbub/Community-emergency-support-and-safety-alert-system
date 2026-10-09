@@ -35,12 +35,20 @@ public interface IMapService
     Task<CheckpointResponse> CreateManagedCheckpointAsync(
         Guid staffId,
         CreateManagedCheckpointRequest request,
+        Stream? image,
+        string? imageFileName,
+        string? imageContentType,
+        long imageSizeBytes,
         CancellationToken cancellationToken = default);
 
     Task<CheckpointResponse> UpdateCheckpointAsync(
         Guid checkpointId,
         Guid reviewerStaffId,
         UpdateCheckpointRequest request,
+        Stream? image,
+        string? imageFileName,
+        string? imageContentType,
+        long imageSizeBytes,
         CancellationToken cancellationToken = default);
 
     Task<bool> DeleteCheckpointAsync(

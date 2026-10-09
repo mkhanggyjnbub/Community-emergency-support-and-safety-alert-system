@@ -5,21 +5,17 @@ import '../../models/user_model.dart';
 import '../../services/device_contacts_service.dart';
 import '../../utils/uuid_v7.dart';
 import '../local/dao/contact_dao.dart';
-import '../remote/contact_api.dart';
 import 'contact_repository.dart';
 
-/// SQLite is authoritative until the contact sync contract is ready.
+/// Contacts and their SOS settings are stored only in this device's SQLite.
 class CachedContactRepository
     implements
         ContactManagementRepository,
         ContactSettingsRepository,
         EmergencyContactRepository {
-  const CachedContactRepository(this._dao, this.remote);
+  const CachedContactRepository(this._dao);
 
   final ContactDao _dao;
-  // Retain the existing transport for a future explicit sync workflow.
-  // Local reads and writes must never invoke it or import remote defaults.
-  final ContactApi remote;
 
   void _checkSession(bool Function() current) {
     if (!current()) {

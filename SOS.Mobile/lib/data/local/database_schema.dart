@@ -85,6 +85,10 @@ abstract final class LocalDatabaseSchema {
       await _disableSupporterNotificationsToVersion12(database);
     }
     if (oldVersion < 13 && newVersion >= 13) {
+      // Version 13 repairs databases created before either toggle was added.
+      // Both migrations are guarded, so existing values and pending SOS data
+      // are preserved.
+      await _migrateContactSettingToggleToVersion11(database);
       await _migrateSafetyCircleNotificationToggleToVersion13(database);
     }
     if (oldVersion < 14 && newVersion >= 14) {
