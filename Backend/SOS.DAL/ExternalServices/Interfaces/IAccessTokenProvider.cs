@@ -6,7 +6,8 @@ public interface IAccessTokenProvider
         Guid subjectId,
         string role,
         string loginType,
-        string email);
+        string email,
+        Guid sessionId);
 }
 
 public sealed record IssuedAccessToken(string Value, DateTime ExpiresAt);

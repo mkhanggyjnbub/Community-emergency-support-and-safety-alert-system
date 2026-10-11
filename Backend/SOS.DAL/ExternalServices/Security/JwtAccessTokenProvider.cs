@@ -26,10 +26,11 @@ public sealed class JwtAccessTokenProvider : IAccessTokenProvider
         Guid subjectId,
         string role,
         string loginType,
-        string email)
+        string email,
+        Guid sessionId)
     {
         var issuedAt = _timeProvider.GetUtcNow().UtcDateTime;
-        var expiresAt = issuedAt.AddDays(_options.ExpireDays);
+        var expiresAt = issuedAt.AddMinutes(_options.ExpireMinutes);
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.Key));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
         var claims = new[]
@@ -39,7 +40,8 @@ public sealed class JwtAccessTokenProvider : IAccessTokenProvider
             new Claim(JwtRegisteredClaimNames.Email, email),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new Claim(ClaimTypes.Role, role),
-            new Claim(AuthConstants.LoginTypeClaim, loginType)
+            new Claim(AuthConstants.LoginTypeClaim, loginType),
+            new Claim(AuthConstants.SessionIdClaim, sessionId.ToString())
         };
 
         var token = new JwtSecurityToken(

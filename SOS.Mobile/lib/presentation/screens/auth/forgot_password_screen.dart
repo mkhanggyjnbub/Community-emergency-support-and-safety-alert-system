@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../providers/auth_provider.dart';
@@ -16,6 +18,48 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   _ForgotPasswordStep _currentStep = _ForgotPasswordStep.email;
   String _email = '';
   String _resetToken = '';
+  Timer? _resendTimer;
+  int _secondsLeft = 0;
+
+  void _startCooldown([int seconds = 60]) {
+    _resendTimer?.cancel();
+    final deadline = DateTime.now().add(Duration(seconds: seconds));
+    _secondsLeft = seconds;
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(
+        () => _secondsLeft =
+            (deadline.difference(DateTime.now()).inMilliseconds / 1000)
+                .ceil()
+                .clamp(0, seconds),
+      );
+      if (_secondsLeft == 0) timer.cancel();
+    });
+  }
+
+  Future<void> _resendOtp() async {
+    final provider = context.read<AuthProvider>();
+    final success = await provider.requestPasswordReset(_email);
+    if (!mounted) return;
+    if (success) {
+      _otpController.clear();
+      setState(() => _startCooldown());
+    } else if (provider.retryAfterSeconds != null) {
+      setState(() => _startCooldown(provider.retryAfterSeconds!));
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'If the email is registered, a new OTP has been sent.'
+              : provider.error ?? 'Could not resend OTP',
+        ),
+      ),
+    );
+  }
 
   final _emailController = TextEditingController();
   final _otpController = TextEditingController();
@@ -27,6 +71,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _emailController.dispose();
     _otpController.dispose();
     _newPasswordController.dispose();
@@ -46,10 +91,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     if (success) {
       setState(() {
         _email = email;
+        _startCooldown();
         _currentStep = _ForgotPasswordStep.otp;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('An OTP has been sent to your email')),
+        const SnackBar(
+          content: Text('If the email is registered, an OTP has been sent.'),
+        ),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -60,7 +108,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   Future<void> _verifyOtp() async {
     final otp = _otpController.text.trim();
-    if (otp.isEmpty) return;
+    if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter exactly 6 digits')),
+      );
+      return;
+    }
 
     final provider = context.read<AuthProvider>();
     final token = await provider.verifyForgotPasswordOtp(_email, otp);
@@ -106,6 +159,15 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       );
       Navigator.pop(context);
     } else {
+      if (provider.resetSessionExpired) {
+        setState(() {
+          _resetToken = '';
+          _otpController.clear();
+          _newPasswordController.clear();
+          _confirmPasswordController.clear();
+          _currentStep = _ForgotPasswordStep.email;
+        });
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(provider.error ?? 'Failed to reset password')),
       );
@@ -190,6 +252,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 ),
               ),
               keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              maxLength: 6,
             ),
             const SizedBox(height: 32),
             FilledButton(
@@ -212,6 +276,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       'VERIFY OTP',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
+            ),
+            TextButton(
+              onPressed: isLoading || _secondsLeft > 0 ? null : _resendOtp,
+              child: Text(
+                _secondsLeft > 0
+                    ? 'Resend OTP in ${_secondsLeft}s'
+                    : 'Resend OTP',
+              ),
             ),
           ],
         );

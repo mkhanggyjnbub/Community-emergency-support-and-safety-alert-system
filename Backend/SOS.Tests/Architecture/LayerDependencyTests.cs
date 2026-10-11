@@ -21,6 +21,39 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
+    public void Shared_DoesNotReferenceOtherProjects()
+    {
+        var references = typeof(SOS.Shared.Responses.ApiResponse<>).Assembly
+            .GetReferencedAssemblies()
+            .Select(assembly => assembly.Name ?? string.Empty)
+            .ToArray();
+
+        CollectionAssert.DoesNotContain(references, "SOS.API");
+        CollectionAssert.DoesNotContain(references, "SOS.BLL");
+        CollectionAssert.DoesNotContain(references, "SOS.DAL");
+    }
+
+    [TestMethod]
+    public void FeatureDtosAndValidators_LiveInBusinessLogic()
+    {
+        var bll = typeof(IEvidenceService).Assembly;
+        var shared = typeof(SOS.Shared.Responses.ApiResponse<>).Assembly;
+
+        Assert.AreEqual(bll, typeof(SOS.BLL.DTOs.Auth.LoginRequest).Assembly);
+        Assert.AreEqual(bll, typeof(SOS.BLL.Validators.LoginRequestValidator).Assembly);
+        Assert.IsFalse(shared.GetTypes().Any(type => type.Namespace == "SOS.Shared.Contracts.Auth"));
+    }
+
+    [TestMethod]
+    public void BusinessExceptions_AreNotInShared()
+    {
+        var shared = typeof(SOS.Shared.Responses.ApiResponse<>).Assembly;
+
+        Assert.IsNull(shared.GetType("SOS.Shared.Exceptions.AuthenticationFailedException"));
+        Assert.IsNull(shared.GetType("SOS.Shared.Exceptions.AccountDisabledException"));
+    }
+
+    [TestMethod]
     public void BusinessLogic_DoesNotReferenceAspNetCore()
     {
         var references = typeof(IEvidenceService).Assembly

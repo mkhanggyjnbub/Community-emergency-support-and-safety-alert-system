@@ -19,6 +19,7 @@ if (builder.Environment.IsDevelopment())
         policy => policy
             .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
+            .WithExposedHeaders("Retry-After")
             .AllowAnyMethod()
             .AllowCredentials()));
 }
@@ -41,6 +42,8 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
+
+app.UseApiExceptionHandling();
 
 if (app.Environment.IsDevelopment())
 {
@@ -83,6 +86,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
 
