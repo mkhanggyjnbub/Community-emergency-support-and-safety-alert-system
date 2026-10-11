@@ -35,6 +35,8 @@ public sealed class ExceptionHandlingMiddleware(
 
             context.Response.Clear();
             context.Response.StatusCode = statusCode;
+            if (exception is AuthRateLimitException rateLimit)
+                context.Response.Headers.RetryAfter = rateLimit.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync(JsonSerializer.Serialize(response, JsonOptions));
         }
@@ -43,6 +45,12 @@ public sealed class ExceptionHandlingMiddleware(
     internal static (int StatusCode, ApiResponse<object> Response) Map(Exception exception) =>
         exception switch
         {
+            AuthRateLimitException => (
+                StatusCodes.Status429TooManyRequests,
+                ApiResponse<object>.Fail(exception.Message)),
+            ExpiredPasswordResetException => (
+                StatusCodes.Status410Gone,
+                ApiResponse<object>.Fail(exception.Message)),
             RequestValidationException validation => (
                 StatusCodes.Status400BadRequest,
                 ApiResponse<object>.Fail(validation.Message, [.. validation.Errors])),

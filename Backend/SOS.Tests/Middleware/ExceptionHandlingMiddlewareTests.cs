@@ -45,12 +45,28 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
+    public async Task ExpiredPasswordReset_Returns410() =>
+        Assert.AreEqual(410, (await RunAsync(new ExpiredPasswordResetException())).Status);
+
+    [TestMethod]
     public async Task AccountDisabled_Returns403() =>
         Assert.AreEqual(403, (await RunAsync(new AccountDisabledException())).Status);
 
     [TestMethod]
     public async Task Conflict_Returns409() =>
         Assert.AreEqual(409, (await RunAsync(new ConflictException("Email is already registered."))).Status);
+
+    [TestMethod]
+    public async Task RateLimit_Returns429WithRetryAfter()
+    {
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        var middleware = new ExceptionHandlingMiddleware(_ => throw new AuthRateLimitException(42),
+            NullLogger<ExceptionHandlingMiddleware>.Instance);
+        await middleware.InvokeAsync(context);
+        Assert.AreEqual(429, context.Response.StatusCode);
+        Assert.AreEqual("42", context.Response.Headers.RetryAfter.ToString());
+    }
 
     [TestMethod]
     public async Task UnexpectedException_Returns500WithGenericMessage()

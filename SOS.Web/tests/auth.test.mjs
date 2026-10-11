@@ -1,3 +1,5 @@
+const registrationValues = new Map();
+globalThis.sessionStorage = { getItem: key => registrationValues.get(key) ?? null, setItem: (key, value) => registrationValues.set(key, value), removeItem: key => registrationValues.delete(key) };
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -36,7 +38,7 @@ for (const [loginType, role, destination] of roles) {
       calls.push({ url, options });
       if (url.endsWith("/auth/login")) {
         return json({ success: true, data: {
-          token: "test-token", userId: "user-id", loginType,
+          token: "test-token", refreshToken: "refresh-token", userId: "user-id", loginType,
           expiresAt: new Date(Date.now() + 60_000).toISOString(),
         } });
       }
@@ -47,11 +49,13 @@ for (const [loginType, role, destination] of roles) {
     assert.equal(roleDestination(session).endsWith(destination), true);
     assert.deepEqual(JSON.parse(calls[0].options.body), {
       username: "a@example.test", password: "secret", loginType,
+      deviceIdentifier: values.get("loginDeviceIdentifier"), deviceName: "Web browser", platform: "web",
     });
     assert.equal(calls[0].url, "http://localhost:5080/api/auth/login");
     assert.equal(calls[1].url, "http://localhost:5080/api/auth/session");
     assert.equal(calls[1].options.headers.Authorization, "Bearer test-token");
     assert.equal(values.get("accessToken"), "test-token");
+    assert.equal(values.get("refreshToken"), "refresh-token");
   });
 }
 
@@ -76,7 +80,7 @@ test("failed login keeps the user on the form without a session", async () => {
 test("invalid role never leaves a session", async () => {
   values.clear();
   globalThis.fetch = async (url) => url.endsWith("/auth/login")
-    ? json({ success: true, data: { token: "token", userId: "id", loginType: "USER",
+    ? json({ success: true, data: { token: "token", refreshToken: "refresh-token", userId: "id", loginType: "USER",
       expiresAt: new Date(Date.now() + 60_000).toISOString() } })
     : json({ success: true, data: { userId: "id", loginType: "USER", role: "Administrator" } });
   await assert.rejects(authService.login({ username: "a", password: "b", loginType: "USER" }));
@@ -86,7 +90,7 @@ test("invalid role never leaves a session", async () => {
 test("expired login response never leaves a session", async () => {
   values.clear();
   globalThis.fetch = async () => json({ success: true, data: {
-    token: "token", userId: "id", loginType: "USER",
+    token: "token", refreshToken: "refresh-token", userId: "id", loginType: "USER",
     expiresAt: new Date(Date.now() - 60_000).toISOString(),
   } });
   await assert.rejects(authService.login({ username: "a", password: "b", loginType: "USER" }));
@@ -131,7 +135,7 @@ test("register validates locally and posts camelCase payload through apiClient",
   const calls = [];
   globalThis.fetch = async (url, options) => {
     calls.push({ url, options });
-    return json({ success: true, message: "OTP sent successfully." });
+    return json({ success: true, data: { challengeId: "registration-id" }, message: "OTP sent successfully." });
   };
 
   const message = await authService.register({
@@ -161,4 +165,64 @@ test("verifyEmail surfaces the backend error message on conflict", async () => {
   globalThis.fetch = async () => json({ success: false, message: "Email is already registered." }, 409);
   await assert.rejects(authService.verifyEmail({ email: "an@example.test", otp: "123456" }),
     (error) => error.status === 409 && error.message === "Email is already registered.");
+});
+
+
+test("registration challenge follows resend and is consumed after verification", async () => {
+  const sent = [];
+  globalThis.fetch = async (url, options) => {
+    sent.push({ url, body: JSON.parse(options.body) });
+    return json({ success: true, data: { challengeId: url.endsWith('/register') ? 'first-id' : 'renewed-id' } });
+  };
+  await authService.register({ fullName: 'User', phone: '0918765432', email: 'user@example.test', password: 'Str0ng!Pass', confirmPassword: 'Str0ng!Pass' });
+  assert.equal(sessionStorage.getItem('registration_challenge_id'), 'first-id');
+  await authService.resendRegistrationOtp({ email: 'user@example.test' });
+  assert.equal(sent[1].body.challengeId, 'first-id');
+  await authService.verifyEmail({ email: 'user@example.test', otp: '123456' });
+  assert.equal(sent[2].body.challengeId, 'renewed-id');
+  assert.equal(sessionStorage.getItem('registration_challenge_id'), null);
+});
+
+
+test("password spaces remain unchanged in registration and reset requests", async () => {
+  const password = " Aa1! xyz ";
+  const sent = [];
+  globalThis.fetch = async (url, options) => {
+    sent.push(JSON.parse(options.body));
+    return json({ success: true, data: { challengeId: "challenge" } });
+  };
+  await authService.register({ fullName: "User", phone: "0912345678", email: "u@example.com", password, confirmPassword: password });
+  await authService.resetPassword({ email: "u@example.com", resetToken: "reset", loginType: "USER", newPassword: password, confirmPassword: password });
+  assert.equal(sent[0].password, password);
+  assert.equal(sent[1].newPassword, password);
+});
+
+
+test("reset page restarts OTP only for an expired reset session", async () => {
+  const originalDocument = globalThis.document;
+  const originalAlert = globalThis.alert;
+  const originalLocation = window.location;
+  try {
+    for (const status of [400, 410, 503]) {
+      registrationValues.set("temp_register_email", "u@example.com");
+      registrationValues.set("reset_token", "reset");
+      let submit;
+      let destination;
+      const button = { disabled: false };
+      const form = { dataset: { loginType: "USER" }, querySelector: () => button, addEventListener: (_, callback) => { submit = callback; } };
+      globalThis.document = { getElementById: id => id === "resetPasswordForm" ? form : { value: "Str0ng! Pass" } };
+      globalThis.alert = () => {};
+      window.location = { assign: value => { destination = value; } };
+      globalThis.fetch = async () => json({ success: false, message: "Request failed" }, status);
+      await import(`../js/pages/auth/reset_password.js?status=${status}`);
+      await submit({ preventDefault() {} });
+      assert.equal(destination, status === 410 ? "./user_forgot_password.html" : undefined);
+      assert.equal(registrationValues.has("reset_token"), status !== 410);
+      assert.equal(button.disabled, false);
+    }
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.alert = originalAlert;
+    window.location = originalLocation;
+  }
 });

@@ -11,6 +11,7 @@ abstract interface class AuthRepository {
     String password,
   );
   Future<void> verifyOtp(String email, String otp);
+  Future<void> resendRegistrationOtp(String email);
   Future<void> requestPasswordReset(String email);
   Future<String> verifyForgotPasswordOtp(String email, String otp);
   Future<void> resetPassword(

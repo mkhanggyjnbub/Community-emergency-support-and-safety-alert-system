@@ -6,11 +6,13 @@ using SOS.Shared.Constants;
 using SOS.BLL.DTOs.Auth;
 using SOS.BLL.Exceptions;
 using SOS.Shared.Responses;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace SOS.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[EnableRateLimiting("auth")]
 public sealed class AuthController : ControllerBase
 {
     private readonly IAuthService _authService;
@@ -43,15 +45,8 @@ public sealed class AuthController : ControllerBase
         [FromBody] RefreshTokenRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var response = await _authService.RefreshTokenAsync(request, cancellationToken);
-            return Ok(ApiResponse<LoginResponse>.Ok(response));
-        }
-        catch (InvalidAuthTokenException)
-        {
-            return Unauthorized(ApiResponse<object>.Fail("Invalid or expired refresh token."));
-        }
+        var response = await _authService.RefreshTokenAsync(request, cancellationToken);
+        return Ok(ApiResponse<LoginResponse>.Ok(response));
     }
 
     [Authorize]
@@ -99,31 +94,31 @@ public sealed class AuthController : ControllerBase
     [ProducesResponseType<ApiResponse<LogoutResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<ApiResponse<LogoutResponse>>> Logout(
-        [FromBody] LogoutRequest request,
         CancellationToken cancellationToken)
     {
-        if (!TryGetCurrentIdentity(out var userId, out var loginType))
+        if (!TryGetCurrentIdentity(out var userId, out var loginType)
+            || !Guid.TryParse(User.FindFirstValue(AuthConstants.SessionIdClaim), out var sessionId))
             return Unauthorized(ApiResponse<object>.Fail("Invalid token claims."));
 
         var response = await _authService.LogoutAsync(
             userId,
             loginType,
-            request,
+            sessionId,
             cancellationToken);
         return Ok(ApiResponse<LogoutResponse>.Ok(response, response.Message));
     }
 
     [AllowAnonymous]
     [HttpPost("register")]
-    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<RegistrationChallengeResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<ApiResponse<object>>> Register(
+    public async Task<ActionResult<ApiResponse<RegistrationChallengeResponse>>> Register(
         [FromBody] RegisterRequest request,
         CancellationToken cancellationToken)
     {
-        var message = await _authService.InitiateRegistrationAsync(request, cancellationToken);
-        return Ok(ApiResponse<object>.Ok(new { }, message));
+        var challenge = await _authService.InitiateRegistrationAsync(request, cancellationToken);
+        return Ok(ApiResponse<RegistrationChallengeResponse>.Ok(challenge, "OTP sent successfully."));
     }
 
     [AllowAnonymous]
@@ -152,6 +147,15 @@ public sealed class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
+    [HttpPost("resend-registration-otp")]
+    public async Task<ActionResult<ApiResponse<RegistrationChallengeResponse>>> ResendRegistrationOtp(
+        [FromBody] ResendRegistrationOtpRequest request, CancellationToken cancellationToken)
+    {
+        var challenge = await _authService.ResendRegistrationOtpAsync(request, cancellationToken);
+        return Ok(ApiResponse<RegistrationChallengeResponse>.Ok(challenge, "OTP sent successfully."));
+    }
+
+    [AllowAnonymous]
     [HttpPost("forgot-password")]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ApiResponse<object>>> ForgotPassword(
@@ -171,15 +175,8 @@ public sealed class AuthController : ControllerBase
         [FromBody] VerifyForgotPasswordOtpRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var token = await _authService.VerifyForgotPasswordOtpAsync(request, cancellationToken);
-            return Ok(ApiResponse<object>.Ok(new { ResetToken = token }, "OTP verified successfully."));
-        }
-        catch (ArgumentException exception)
-        {
-            return BadRequest(ApiResponse<object>.Fail(exception.Message));
-        }
+        var token = await _authService.VerifyForgotPasswordOtpAsync(request, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { ResetToken = token }, "OTP verified successfully."));
     }
 
     [AllowAnonymous]
@@ -191,18 +188,7 @@ public sealed class AuthController : ControllerBase
         [FromBody] ResetPasswordRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            await _authService.ResetPasswordAsync(request, cancellationToken);
-            return Ok(ApiResponse<object>.Ok(new { }, "Password has been reset successfully."));
-        }
-        catch (ArgumentException exception)
-        {
-            return BadRequest(ApiResponse<object>.Fail(exception.Message));
-        }
-        catch (KeyNotFoundException exception)
-        {
-            return NotFound(ApiResponse<object>.Fail(exception.Message));
-        }
+        await _authService.ResetPasswordAsync(request, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }, "Password has been reset successfully."));
     }
 }

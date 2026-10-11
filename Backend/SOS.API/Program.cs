@@ -19,6 +19,7 @@ if (builder.Environment.IsDevelopment())
         policy => policy
             .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
+            .WithExposedHeaders("Retry-After")
             .AllowAnyMethod()
             .AllowCredentials()));
 }
@@ -79,6 +80,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
 

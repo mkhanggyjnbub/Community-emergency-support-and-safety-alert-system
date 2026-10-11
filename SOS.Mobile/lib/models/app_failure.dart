@@ -8,11 +8,17 @@ enum FailureKind {
 }
 
 class AppFailure implements Exception {
-  const AppFailure(this.kind, this.message, {this.statusCode});
+  const AppFailure(
+    this.kind,
+    this.message, {
+    this.statusCode,
+    this.retryAfterSeconds,
+  });
 
   final FailureKind kind;
   final String message;
   final int? statusCode;
+  final int? retryAfterSeconds;
 
   @override
   String toString() => message;

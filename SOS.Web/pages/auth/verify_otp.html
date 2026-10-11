@@ -38,7 +38,8 @@
         
         <div class="resend-container">
           <span>Didn't receive the code?</span>
-          <span class="resend-timer" id="resendTimer">Resend OTP in 00:48</span>
+          <span class="resend-timer" id="resendTimer" aria-live="polite"></span>
+          <button type="button" id="resendOtp" disabled>Resend OTP</button>
         </div>
         <p class="form-error" data-form-error role="alert" tabindex="-1" hidden></p>
 

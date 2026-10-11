@@ -12,19 +12,27 @@ import '../remote/auth_api.dart';
 import 'auth_repository.dart';
 
 class RemoteAuthRepository implements AuthRepository {
-  const RemoteAuthRepository(this._api);
+  RemoteAuthRepository(this._api, {this.deviceInfoProvider});
+
+  final Map<String, String> _registrationChallenges = {};
+
+  final Future<Map<String, Object?>> Function()? deviceInfoProvider;
 
   final AuthApi _api;
 
   @override
-  Future<LoginResult> login(String email, String password) => _authenticate(
-    () => _api.login({
-      'username': email.trim(),
-      'password': password,
-      'loginType': 'USER',
-    }),
-    fallbackEmail: email.trim(),
-  );
+  Future<LoginResult> login(String email, String password) async {
+    final deviceInfo = await deviceInfoProvider?.call() ?? <String, Object?>{};
+    return _authenticate(
+      () => _api.login({
+        ...deviceInfo,
+        'username': email.trim(),
+        'password': password,
+        'loginType': 'USER',
+      }),
+      fallbackEmail: email.trim(),
+    );
+  }
 
   @override
   Future<void> logout(String token) async {
@@ -74,14 +82,14 @@ class RemoteAuthRepository implements AuthRepository {
     String password,
   ) async {
     await _guardApi(
-      () async => _ensureSuccess(
+      () async => _rememberRegistrationChallenge(
         await _api.register({
           'fullName': fullName.trim(),
           'phone': phone.trim(),
           'email': email.trim(),
           'password': password,
         }),
-        'Registration failed',
+        email,
       ),
     );
   }
@@ -90,14 +98,41 @@ class RemoteAuthRepository implements AuthRepository {
   Future<void> verifyOtp(String email, String otp) async {
     await _guardApi(
       () async => _ensureSuccess(
-        await _api.verifyOtp({'email': email.trim(), 'otp': otp}),
+        await _api.verifyOtp({
+          'email': email.trim(),
+          'otp': otp,
+          'challengeId': _registrationChallenges[email.trim().toLowerCase()],
+        }),
         'OTP verification failed',
       ),
     );
   }
 
+  @override
+  Future<void> resendRegistrationOtp(String email) => _guardApi(
+    () async => _rememberRegistrationChallenge(
+      await _api.resendRegistrationOtp({
+        'email': email.trim(),
+        'challengeId': _registrationChallenges[email.trim().toLowerCase()],
+      }),
+      email,
+    ),
+  );
+
   /// Converts backend error envelopes (`message` / `errors`) into [AppFailure]
   /// so the UI shows the server's reason, not the raw transport text.
+  void _rememberRegistrationChallenge(Object? response, String email) {
+    final data = _requireData(response, 'Registration failed');
+    final challenge = data['challengeId'];
+    if (challenge is! String || challenge.isEmpty) {
+      throw const AppFailure(
+        FailureKind.server,
+        'Registration challenge is missing.',
+      );
+    }
+    _registrationChallenges[email.trim().toLowerCase()] = challenge;
+  }
+
   Future<void> _guardApi(Future<void> Function() request) async {
     try {
       await request();
@@ -105,11 +140,28 @@ class RemoteAuthRepository implements AuthRepository {
       throw AppFailure(
         switch (error.statusCode) {
           400 => FailureKind.validation,
+          401 || 403 => FailureKind.unauthorized,
           409 => FailureKind.conflict,
           _ => FailureKind.server,
         },
         _errorMessage(error.message),
         statusCode: error.statusCode,
+        retryAfterSeconds: error.retryAfterSeconds,
+      );
+    } on TimeoutException {
+      throw const AppFailure(
+        FailureKind.network,
+        'Kết nối đã hết thời gian. Vui lòng thử lại.',
+      );
+    } on SocketException {
+      throw const AppFailure(
+        FailureKind.network,
+        'Không thể kết nối đến máy chủ.',
+      );
+    } on http.ClientException {
+      throw const AppFailure(
+        FailureKind.network,
+        'Không thể kết nối đến máy chủ.',
       );
     }
   }
@@ -133,27 +185,33 @@ class RemoteAuthRepository implements AuthRepository {
 
   @override
   Future<void> requestPasswordReset(String email) async {
-    _ensureSuccess(
-      await _api.forgotPassword({'email': email, 'loginType': 'USER'}),
-      'Forgot password request failed',
+    await _guardApi(
+      () async => _ensureSuccess(
+        await _api.forgotPassword({'email': email, 'loginType': 'USER'}),
+        'Forgot password request failed',
+      ),
     );
   }
 
   @override
   Future<String> verifyForgotPasswordOtp(String email, String otp) async {
-    final data = _requireData(
-      await _api.verifyForgotPasswordOtp({
-        'email': email,
-        'otp': otp,
-        'loginType': 'USER',
-      }),
-      'OTP verification failed',
-    );
-    final resetToken = data['resetToken'];
-    if (resetToken is! String || resetToken.isEmpty) {
-      throw const FormatException('Reset token is missing.');
-    }
-    return resetToken;
+    String? result;
+    await _guardApi(() async {
+      final data = _requireData(
+        await _api.verifyForgotPasswordOtp({
+          'email': email,
+          'otp': otp,
+          'loginType': 'USER',
+        }),
+        'OTP verification failed',
+      );
+      final resetToken = data['resetToken'];
+      if (resetToken is! String || resetToken.isEmpty) {
+        throw const FormatException('Reset token is missing.');
+      }
+      result = resetToken;
+    });
+    return result!;
   }
 
   @override
@@ -163,15 +221,17 @@ class RemoteAuthRepository implements AuthRepository {
     String newPassword,
     String confirmPassword,
   ) async {
-    _ensureSuccess(
-      await _api.resetPassword({
-        'email': email,
-        'resetToken': resetToken,
-        'newPassword': newPassword,
-        'confirmPassword': confirmPassword,
-        'loginType': 'USER',
-      }),
-      'Reset password failed',
+    await _guardApi(
+      () async => _ensureSuccess(
+        await _api.resetPassword({
+          'email': email,
+          'resetToken': resetToken,
+          'newPassword': newPassword,
+          'confirmPassword': confirmPassword,
+          'loginType': 'USER',
+        }),
+        'Reset password failed',
+      ),
     );
   }
 
@@ -181,13 +241,15 @@ class RemoteAuthRepository implements AuthRepository {
     String newPassword,
     String confirmPassword,
   ) async {
-    _ensureSuccess(
-      await _api.changePassword({
-        'oldPassword': currentPassword,
-        'newPassword': newPassword,
-        'confirmPassword': confirmPassword,
-      }),
-      'Change password failed',
+    await _guardApi(
+      () async => _ensureSuccess(
+        await _api.changePassword({
+          'oldPassword': currentPassword,
+          'newPassword': newPassword,
+          'confirmPassword': confirmPassword,
+        }),
+        'Change password failed',
+      ),
     );
   }
 
@@ -268,6 +330,12 @@ class RemoteAuthRepository implements AuthRepository {
         FailureKind.unauthorized,
         'Tài khoản đã bị vô hiệu hóa.',
         statusCode: 403,
+      ),
+      429 => AppFailure(
+        FailureKind.server,
+        'Quá nhiều lần thử. Vui lòng chờ trước khi thử lại.',
+        statusCode: 429,
+        retryAfterSeconds: error.retryAfterSeconds,
       ),
       >= 500 => AppFailure(
         FailureKind.server,

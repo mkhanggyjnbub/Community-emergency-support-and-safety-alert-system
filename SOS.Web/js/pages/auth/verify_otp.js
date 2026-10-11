@@ -69,17 +69,42 @@ export function mountVerifyOtp(form) {
 const otpForm = document.getElementById("otpForm");
 if (otpForm) mountVerifyOtp(otpForm);
 
-// Simulate countdown
-let timeLeft = 48;
 const timerElem = document.getElementById("resendTimer");
-if (timerElem) {
-  const timerId = setInterval(() => {
-    if (timeLeft <= 0) {
-      clearInterval(timerId);
-      timerElem.innerHTML = '<a href="#" style="color:#2563eb;text-decoration:none;">Resend OTP Now</a>';
-    } else {
-      timerElem.innerText = `Resend OTP in 00:${timeLeft < 10 ? "0" + timeLeft : timeLeft}`;
+const resendButton = document.getElementById("resendOtp");
+let timerId;
+function startCooldown(seconds = 60) {
+  clearInterval(timerId);
+  const deadline = Date.now() + seconds * 1000;
+  const render = () => {
+    const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    resendButton.disabled = remaining > 0;
+    timerElem.textContent = remaining ? `Resend OTP in ${remaining}s` : "";
+    if (!remaining) clearInterval(timerId);
+  };
+  render();
+  timerId = setInterval(render, 1000);
+}
+if (timerElem && resendButton) {
+  startCooldown();
+  resendButton.addEventListener("click", async () => {
+    if (resendButton.disabled) return;
+    const feedback = document.querySelector("[data-form-error]");
+    resendButton.disabled = true;
+    feedback.hidden = true;
+    try {
+      if (!email) throw new Error("Session expired. Please start again.");
+      const flow = forgotPasswordFlows[sessionStorage.getItem("otp_flow")];
+      if (flow) await authService.requestPasswordReset({ email, loginType: flow.loginType });
+      else await authService.resendRegistrationOtp({ email });
+      inputs.forEach(input => { input.value = ""; });
+      timerElem.textContent = "OTP sent.";
+      startCooldown();
+    } catch (error) {
+      feedback.textContent = error.message || "Could not resend OTP.";
+      feedback.hidden = false;
+      if (error.retryAfter) startCooldown(error.retryAfter);
+      else resendButton.disabled = false;
     }
-    timeLeft--;
-  }, 1000);
+  });
+  window.addEventListener("pagehide", () => clearInterval(timerId), { once: true });
 }

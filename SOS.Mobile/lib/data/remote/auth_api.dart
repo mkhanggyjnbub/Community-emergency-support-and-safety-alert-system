@@ -18,6 +18,9 @@ class AuthApi {
   Future<Object?> verifyOtp(Map<String, Object?> request) =>
       _client.post('${ApiConstants.auth}/verify-email', body: request);
 
+  Future<Object?> resendRegistrationOtp(Map<String, Object?> request) => _client
+      .post('${ApiConstants.auth}/resend-registration-otp', body: request);
+
   Future<Object?> logout(Map<String, Object?> request) =>
       _client.post('${ApiConstants.auth}/logout', body: request);
 

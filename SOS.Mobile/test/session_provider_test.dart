@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:community_emergency_sos/data/repositories/auth_repository.dart';
 import 'package:community_emergency_sos/data/repositories/session_repository.dart';
+import 'package:community_emergency_sos/models/login_result.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,13 +50,102 @@ void main() {
     expect(provider.state, SessionState.unauthenticated);
     expect(provider.currentUser, isNull);
   });
+
+  test('refresh completing after logout cannot restore credentials', () async {
+    final repository = _FakeSessionRepository(
+      user: user,
+      token: 'expired',
+      refreshToken: 'refresh',
+    );
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+    await provider.initialize();
+    final auth = _PendingRefreshRepository();
+    final pending = provider.attemptRefresh(auth);
+    await auth.started.future;
+    await provider.signOut();
+    auth.result.complete(
+      LoginResult(
+        user: user,
+        accessToken: _jwt(user.id),
+        refreshToken: 'rotated',
+      ),
+    );
+    expect(await pending, isFalse);
+    expect(repository.token, isNull);
+    expect(repository.refreshToken, isNull);
+    expect(provider.state, SessionState.unauthenticated);
+  });
+
+  test(
+    'concurrent refreshes share one rotation and keep the session version',
+    () async {
+      final repository = _FakeSessionRepository(
+        user: user,
+        token: 'expired',
+        refreshToken: 'refresh',
+      );
+      final provider = SessionProvider(repository);
+      addTearDown(provider.dispose);
+      await provider.initialize();
+      final version = provider.sessionVersion;
+      final auth = _PendingRefreshRepository();
+      final first = provider.attemptRefresh(auth);
+      final second = provider.attemptRefresh(auth);
+      await auth.started.future;
+      auth.result.complete(
+        LoginResult(
+          user: user,
+          accessToken: _jwt(user.id),
+          refreshToken: 'rotated',
+        ),
+      );
+      expect(await first, isTrue);
+      expect(await second, isTrue);
+      expect(auth.calls, 1);
+      expect(repository.refreshToken, 'rotated');
+      expect(provider.sessionVersion, version);
+    },
+  );
 }
 
-class _FakeSessionRepository implements SessionRepository {
-  _FakeSessionRepository({this.user, this.token, this.shouldFail = false});
+String _jwt(String subject) =>
+    'header.${base64Url.encode(utf8.encode(jsonEncode({'sub': subject, 'exp': DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000})))}.signature';
+
+class _PendingRefreshRepository implements AuthRepository {
+  final started = Completer<void>();
+  final result = Completer<LoginResult>();
+  int calls = 0;
+  @override
+  Future<LoginResult> refreshToken(String token) {
+    calls++;
+    if (!started.isCompleted) started.complete();
+    return result.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeSessionRepository
+    implements SessionRepository, RefreshTokenSessionRepository {
+  _FakeSessionRepository({
+    this.user,
+    this.token,
+    this.refreshToken,
+    this.shouldFail = false,
+  });
 
   UserModel? user;
   String? token;
+  String? refreshToken;
+  @override
+  Future<String?> readRefreshToken() async => refreshToken;
+  @override
+  Future<void> writeRefreshToken(String value) async {
+    refreshToken = value;
+  }
+
   final bool shouldFail;
   bool didClear = false;
 
@@ -61,6 +154,7 @@ class _FakeSessionRepository implements SessionRepository {
     didClear = true;
     user = null;
     token = null;
+    refreshToken = null;
   }
 
   @override

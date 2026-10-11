@@ -61,35 +61,29 @@ public static class ServiceCollectionExtensions
                         }
                         return Task.CompletedTask;
                     },
-                    OnTokenValidated = ValidateStoredTokenAsync
+                    OnTokenValidated = ValidateLoginSessionAsync
                 };
             });
 
         services.AddAuthorization();
+        services.AddRateLimiter(AuthRateLimitConfiguration.Configure);
         services.AddBusinessLogic(configuration);
 
         return services;
     }
 
-    private static async Task ValidateStoredTokenAsync(TokenValidatedContext context)
+    private static async Task ValidateLoginSessionAsync(TokenValidatedContext context)
     {
         var userIdValue = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? context.Principal?.FindFirstValue("sub");
         var loginType = context.Principal?.FindFirstValue(AuthConstants.LoginTypeClaim);
-        var authorization = context.Request.Headers.Authorization.ToString();
-        var token = authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-            ? authorization["Bearer ".Length..].Trim()
-            : string.Empty;
-        if (string.IsNullOrEmpty(token) &&
-            context.Request.Path.StartsWithSegments("/hubs/safety-alerts"))
-        {
-            token = context.Request.Query["access_token"].ToString();
-        }
+        var sessionIdValue = context.Principal?.FindFirstValue(AuthConstants.SessionIdClaim);
 
         if (!Guid.TryParse(userIdValue, out var userId)
             || userId == Guid.Empty
             || string.IsNullOrWhiteSpace(loginType)
-            || string.IsNullOrWhiteSpace(token))
+            || !Guid.TryParse(sessionIdValue, out var sessionId)
+            || sessionId == Guid.Empty)
         {
             context.Fail("The access token claims are invalid.");
             return;
@@ -100,7 +94,7 @@ public static class ServiceCollectionExtensions
         if (!await authService.IsAccessTokenActiveAsync(
                 userId,
                 loginType,
-                token,
+                sessionId,
                 context.HttpContext.RequestAborted))
         {
             context.Fail("The access token is no longer active.");
@@ -113,7 +107,7 @@ public static class ServiceCollectionExtensions
         var key = section[nameof(JwtOptions.Key)] ?? string.Empty;
         var issuer = section[nameof(JwtOptions.Issuer)] ?? string.Empty;
         var audience = section[nameof(JwtOptions.Audience)] ?? string.Empty;
-        var expireDaysValue = section[nameof(JwtOptions.ExpireDays)];
+        var expireMinutesValue = section[nameof(JwtOptions.ExpireMinutes)] ?? "15";
 
         if (Encoding.UTF8.GetByteCount(key) < JwtOptions.MinimumKeyLengthBytes)
             throw new InvalidOperationException(
@@ -124,16 +118,16 @@ public static class ServiceCollectionExtensions
         if (string.IsNullOrWhiteSpace(audience))
             throw new InvalidOperationException(
                 $"{JwtOptions.SectionName}:{nameof(JwtOptions.Audience)} is required.");
-        if (!int.TryParse(expireDaysValue, out var expireDays) || expireDays is < 1 or > 30)
+        if (!int.TryParse(expireMinutesValue, out var expireMinutes) || expireMinutes is < 1 or > 120)
             throw new InvalidOperationException(
-                $"{JwtOptions.SectionName}:{nameof(JwtOptions.ExpireDays)} must be between 1 and 30.");
+                $"{JwtOptions.SectionName}:{nameof(JwtOptions.ExpireMinutes)} must be between 1 and 120.");
 
         return new JwtOptions
         {
             Key = key,
             Issuer = issuer,
             Audience = audience,
-            ExpireDays = expireDays
+            ExpireMinutes = expireMinutes
         };
     }
 }
