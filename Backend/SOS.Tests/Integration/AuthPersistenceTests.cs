@@ -45,8 +45,11 @@ public sealed class AuthPersistenceTests
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "Database", "production_migration.sql"))) root = root.Parent;
         Assert.IsNotNull(root);
         var sql = await File.ReadAllTextAsync(Path.Combine(root.FullName, "Database", "production_migration.sql"));
+        var accountTables = string.Join("\n", new[] { "ekyc_verification", "supporter_performance" }
+            .Select(name => System.Text.RegularExpressions.Regex.Match(sql, $@"CREATE TABLE {name} \(.*?\n\);", System.Text.RegularExpressions.RegexOptions.Singleline).Value));
         sql = sql[sql.IndexOf("CREATE TABLE app_user (", StringComparison.Ordinal)..sql.IndexOf("CREATE TABLE ekyc_verification (", StringComparison.Ordinal)]
             .Replace("uuidv7()", "gen_random_uuid()", StringComparison.Ordinal);
+        sql += accountTables.Replace("uuidv7()", "gen_random_uuid()", StringComparison.Ordinal);
         sql += """
             ALTER TABLE auth_token ADD FOREIGN KEY (app_user_id) REFERENCES app_user(app_user_id);
             ALTER TABLE auth_token ADD FOREIGN KEY (staff_id) REFERENCES staff(staff_id);
@@ -152,6 +155,63 @@ public sealed class AuthPersistenceTests
         await Service().ResetPasswordAsync(request);
         Assert.IsNotNull((await Context().LoginDevices.AsNoTracking().SingleAsync()).RevokedAt);
         await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() => Service().RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = login.RefreshToken }));
+    }
+
+    [TestMethod]
+    public async Task AccountPaging_ExecutesFiltersAndIncludesInPostgres()
+    {
+        await Activate();
+        var context = Context();
+        var user = await context.AppUsers.SingleAsync();
+        user.FullName = "O'Connor";
+        await context.SaveChangesAsync();
+        var result = await Accounts().GetAccountsAsync(new() { Search = " O'CONNOR ", PageSize = 1 });
+        Assert.AreEqual(1, result.TotalCount);
+        Assert.AreEqual("O'Connor", result.Items.Single().FullName);
+        Assert.IsFalse(result.Items.Single().HasEkyc);
+        result = await Accounts().GetAccountsAsync(new() { Ekyc = true });
+        Assert.AreEqual(0, result.TotalCount);
+        result = await Accounts().GetAccountsAsync(new() { Page = 2, PageSize = 1 });
+        Assert.AreEqual(1, result.TotalCount);
+        Assert.AreEqual(0, result.Items.Count);
+    }
+
+    [TestMethod]
+    public async Task AccountSuspension_RevokesRefreshAcrossContextsAndRestoreDoesNotReviveIt()
+    {
+        await Activate();
+        var login = await Service().LoginAsync(Login());
+        var user = await Context().AppUsers.AsNoTracking().SingleAsync();
+        await Accounts().UpdateAccountStatusAsync(user.ConnectionCode, "user", new() { Status = "suspended" });
+        Assert.IsNotNull((await Context().LoginDevices.AsNoTracking().SingleAsync()).RevokedAt);
+        await Accounts().UpdateAccountStatusAsync(user.ConnectionCode, "user", new() { Status = "active" });
+        await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() => Service().RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = login.RefreshToken }));
+    }
+
+    [TestMethod]
+    public async Task ConcurrentAccountCreation_DuplicatePhoneReturnsConflictAndNoPartialAccount()
+    {
+        async Task<bool> Create(string email)
+        {
+            try
+            {
+                await Accounts().CreateAccountAsync(new SOS.BLL.DTOs.Account.CreateAccountRequest
+                { AccountType = "staff", Role = "Dispatcher", Email = email, FullName = "Test Staff", PhoneNumber = "0912345678", Password = "123456" });
+                return true;
+            }
+            catch (ConflictException) { return false; }
+        }
+        Assert.AreEqual(1, (await Task.WhenAll(Create("one@example.test"), Create("two@example.test"))).Count(success => success));
+        Assert.AreEqual(1, await Context().Staff.CountAsync());
+    }
+
+    private AccountService Accounts()
+    {
+        var context = Context();
+        return new(new UserRepository(context), new StaffRepository(context), new BcryptPasswordHasher(),
+            new LoginDeviceRepository(context), new AuthTokenRepository(context), new AuthUnitOfWork(context), TimeProvider.System,
+            new AccountListRequestValidator(), new CreateAccountRequestValidator(), new UpdateAccountBasicInfoRequestValidator(),
+            new UpdateAccountStatusRequestValidator(), new UpdateCredibilityScoreRequestValidator());
     }
 
     private async Task Activate()

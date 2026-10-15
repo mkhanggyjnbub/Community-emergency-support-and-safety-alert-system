@@ -301,6 +301,11 @@ public sealed class SosRequestServiceTests
     private abstract class GenericRepositoryStub<TEntity>
         : IGenericRepository<TEntity> where TEntity : class
     {
+        public Task<(IReadOnlyList<TEntity> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<TEntity, bool>> predicate, Expression<Func<TEntity, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<TEntity, object>>[] includes) => throw new NotSupportedException();
+
         public virtual Task<TEntity?> GetByIdAsync(
             object[] keyValues,
             CancellationToken cancellationToken = default) =>

@@ -11,7 +11,6 @@ public interface IStaffRepository : IGenericRepository<Staff>
         string? search,
         CancellationToken cancellationToken = default);
 
-    IQueryable<Staff> GetStaffsQuery();
 
     Task<Staff?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default);
 }

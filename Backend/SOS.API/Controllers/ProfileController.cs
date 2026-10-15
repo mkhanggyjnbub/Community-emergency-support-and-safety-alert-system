@@ -1,8 +1,10 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using SOS.BLL.Services.Interfaces;
+using SOS.API.Contracts.Profile;
 using SOS.BLL.DTOs.Profile;
+using SOS.BLL.Services.Interfaces;
+using SOS.Shared.Constants;
 using SOS.Shared.Responses;
 
 namespace SOS.API.Controllers;
@@ -10,92 +12,35 @@ namespace SOS.API.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public sealed class ProfileController : ControllerBase
+public sealed class ProfileController(IProfileService profileService) : ControllerBase
 {
-    private readonly IProfileService _profileService;
-
-    public ProfileController(IProfileService profileService)
-    {
-        _profileService = profileService;
-    }
-
     [HttpGet]
-    [ProducesResponseType<ApiResponse<ProfileResponse>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ApiResponse<ProfileResponse>>> GetProfile(CancellationToken cancellationToken)
     {
-        var userIdString = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(userIdString, out var userId))
-        {
-            return Unauthorized(ApiResponse<object>.Fail("Invalid user identifier."));
-        }
-
-        var loginType = User.FindFirstValue("login_type") ?? SOS.Shared.Constants.AuthConstants.UserLoginType;
-
-        try
-        {
-            var profile = await _profileService.GetProfileAsync(userId, loginType, cancellationToken);
-            return Ok(ApiResponse<ProfileResponse>.Ok(profile));
-        }
-        catch (KeyNotFoundException)
-        {
-            return NotFound(ApiResponse<object>.Fail("Profile not found."));
-        }
+        if (!TryIdentity(out var userId, out var type)) return Unauthorized(ApiResponse<object>.Fail("Invalid token claims."));
+        return Ok(ApiResponse<ProfileResponse>.Ok(await profileService.GetProfileAsync(userId, type, cancellationToken)));
     }
-
     [HttpPut]
     [Consumes("multipart/form-data")]
-    [ProducesResponseType<ApiResponse<ProfileResponse>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ApiResponse<ProfileResponse>>> UpdateProfile(
-        [FromForm] UpdateProfileForm form,
-        CancellationToken cancellationToken)
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 6 * 1024 * 1024)]
+    public async Task<ActionResult<ApiResponse<ProfileResponse>>> UpdateProfile([FromForm] UpdateProfileForm form, CancellationToken cancellationToken)
     {
-        var userIdString = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(userIdString, out var userId))
+        if (!TryIdentity(out var userId, out var type)) return Unauthorized(ApiResponse<object>.Fail("Invalid token claims."));
+        await using var stream = form.Avatar?.OpenReadStream();
+        var result = await profileService.UpdateProfileAsync(userId, type, new UpdateProfileRequest
         {
-            return Unauthorized(ApiResponse<object>.Fail("Invalid user identifier."));
-        }
-
-        var loginType = User.FindFirstValue("login_type") ?? SOS.Shared.Constants.AuthConstants.UserLoginType;
-
-        try
-        {
-            Stream? avatarStream = null;
-            string? avatarFileName = null;
-            long avatarSizeBytes = 0;
-
-            if (form.Avatar != null && form.Avatar.Length > 0)
-            {
-                avatarStream = form.Avatar.OpenReadStream();
-                avatarFileName = form.Avatar.FileName;
-                avatarSizeBytes = form.Avatar.Length;
-            }
-
-            var profile = await _profileService.UpdateProfileAsync(
-                userId, loginType, form.FullName, form.PhoneNumber, form.Gender, form.DateOfBirth, form.Address, avatarStream, avatarFileName, avatarSizeBytes, cancellationToken);
-
-            return Ok(ApiResponse<ProfileResponse>.Ok(profile));
-        }
-        catch (KeyNotFoundException)
-        {
-            return NotFound(ApiResponse<object>.Fail("Profile not found."));
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(ApiResponse<object>.Fail(ex.Message));
-        }
+            FullName = form.FullName, PhoneNumber = form.PhoneNumber, Gender = form.Gender,
+            DateOfBirth = form.DateOfBirth, Address = form.Address, Avatar = stream,
+            AvatarFileName = form.Avatar?.FileName, AvatarSizeBytes = form.Avatar?.Length ?? 0,
+            AvatarContentType = form.Avatar?.ContentType
+        }, cancellationToken);
+        return Ok(ApiResponse<ProfileResponse>.Ok(result));
     }
-}
-
-public sealed class UpdateProfileForm
-{
-    public string? FullName { get; init; }
-    public string? PhoneNumber { get; init; }
-    public string? Gender { get; init; }
-    public DateOnly? DateOfBirth { get; init; }
-    public string? Address { get; init; }
-    public IFormFile? Avatar { get; init; }
+    private bool TryIdentity(out Guid id, out string type)
+    {
+        type = User.FindFirstValue(AuthConstants.LoginTypeClaim) ?? "";
+        return Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out id)
+            && id != Guid.Empty && type is "USER" or "STAFF";
+    }
 }

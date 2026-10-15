@@ -749,6 +749,11 @@ public sealed class AuthServiceTests
     private abstract class GenericRepositoryStub<TEntity>(TEntity? entity)
         : IGenericRepository<TEntity> where TEntity : class
     {
+        public Task<(IReadOnlyList<TEntity> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<TEntity, bool>> predicate, Expression<Func<TEntity, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<TEntity, object>>[] includes) => throw new NotSupportedException();
+
         public int SaveChangesCallCount { get; private set; }
 
         public Task<TEntity?> GetByIdAsync(

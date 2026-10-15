@@ -14,6 +14,9 @@ export async function mountSidebar(element, session = null) {
     element.querySelectorAll("[data-map-moderator-only]").forEach((link) => link.remove());
   }
 
+  if (session?.loginType !== "STAFF" || !["Administrator", "Dispatcher", "MapModerator"].includes(session?.role)) {
+    element.querySelectorAll("[data-account-management]").forEach(link => link.remove());
+  }
   const currentPath = window.location.pathname.toLowerCase();
   element.querySelectorAll("[data-nav-group]").forEach((group) => {
     if (currentPath.includes(group.dataset.navGroup.toLowerCase())) group.open = true;

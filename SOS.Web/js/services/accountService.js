@@ -1,15 +1,22 @@
 import { accountApi } from '../api/accountApi.js';
+import { authService } from './authService.js';
 
 export const accountService = {
-  async fetchAccounts(type, filters = {}) {
-    try {
-      const { role, status, search, ekyc } = filters;
-      const response = await accountApi.getAccounts(type, role, status, search, ekyc);
-      return response; // Assumes apiClient handles the extraction of data/errors or returns the full response object depending on the implementation
-    } catch (error) {
-      console.error(`Failed to fetch ${type} accounts:`, error);
+  async requireAccess({ create = false } = {}) {
+    const session = await authService.getSession();
+    if (!session || session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role)
+        || (create && session.role !== 'Administrator')) {
+      const error = new Error('You do not have permission to manage these accounts.');
+      error.status = session ? 403 : 401;
       throw error;
     }
+    return session;
+  },
+  async fetchAccounts(type, filters = {}, options = {}) {
+    const response = await accountApi.getAccounts(type, filters, options);
+    const result = response?.data;
+    if (!response?.success || !Array.isArray(result?.items) || !Number.isInteger(result.totalCount)) throw new Error('Invalid account list response.');
+    return result;
   },
   async getAccountDetail(id, type) {
     try {

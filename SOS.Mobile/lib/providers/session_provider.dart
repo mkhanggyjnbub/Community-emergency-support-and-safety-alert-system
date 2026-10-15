@@ -173,14 +173,27 @@ class SessionProvider extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> updateUserLocally(UserModel updatedUser) async {
-    final repository = _repository;
-    if (repository is MutableSessionRepository) {
-      await (repository as MutableSessionRepository).writeCurrentUser(
-        updatedUser,
-      );
-    }
-    if (_disposed) return;
+  Future<void> updateUserLocally(
+    UserModel updatedUser, {
+    int? expectedSessionVersion,
+  }) async {
+    final version = expectedSessionVersion ?? _sessionVersion;
+    bool current() =>
+        !_disposed &&
+        !_signingOut &&
+        version == _sessionVersion &&
+        currentUser?.id == updatedUser.id;
+    if (!current()) return;
+    await _mutateSession(() async {
+      if (!current()) return;
+      final repository = _repository;
+      if (repository is MutableSessionRepository) {
+        await (repository as MutableSessionRepository).writeCurrentUser(
+          updatedUser,
+        );
+      }
+    });
+    if (!current()) return;
     currentUser = updatedUser;
     _notify();
   }

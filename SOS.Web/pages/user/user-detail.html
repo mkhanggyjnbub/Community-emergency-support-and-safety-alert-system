@@ -7,22 +7,24 @@
   <link rel="stylesheet" href="../../css/style.css">
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
   <link rel="stylesheet" href="../../css/pages/user-detail.css">
+  <link rel="stylesheet" href="../../css/pages/account-management.css">
 </head>
-<body>
+<body class="account-page">
   <div class="app-shell">
     <header data-component="navbar"></header>
     <aside data-component="sidebar"></aside>
 
-    <main class="page-content">
+    <main class="page-content"><div class="account-workspace">
       <div class="breadcrumb">
         <a href="user-management.html">Accounts</a> &gt; <span>Account Details</span>
       </div>
 
-      <div class="page-header" style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.5rem;">
+      <div class="account-heading">
         <div>
           <h1 style="margin: 0;">Account Details</h1>
-          <p style="color: #64748b; margin: 0.25rem 0 0 0; font-size: 0.875rem;">View and manage account information, operational credentials, and activity logs.</p>
+          <p style="color: #64748b; margin: 0.25rem 0 0 0; font-size: 0.875rem;">View account details, verification and access settings.</p>
         </div>
         <a href="user-management.html" class="btn-outline">
           <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 16px; height: 16px; margin-right: 4px;">
@@ -33,7 +35,7 @@
       </div>
 
       <div id="loadingIndicator" style="text-align: center; padding: 2rem;">
-        <div class="spinner" style="width: 2rem; height: 2rem; border: 3px solid #e2e8f0; border-top-color: #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto;"></div>
+        <div class="spinner" style="width: 2rem; height: 2rem; border: 3px solid #e2e8f0; border-top-color: #3b82f6; border-radius: 50%; animation: account-spin .8s linear infinite; margin: 0 auto;"></div>
         <p style="margin-top: 1rem; color: #64748b;">Loading account details...</p>
       </div>
 
@@ -208,15 +210,15 @@
 
         </div>
       </div>
-    </main>
+    </div></main>
   </div>
 
   <!-- Edit Profile Modal -->
-  <div class="modal" id="editProfileModal">
+  <div class="modal" id="editProfileModal" role="dialog" aria-modal="true" aria-labelledby="editProfileTitle">
     <div class="modal-content">
       <div class="modal-header">
-        <h2>Edit Profile</h2>
-        <button class="modal-close" id="closeEditProfileModal">&times;</button>
+        <h2 id="editProfileTitle">Edit Profile</h2><p class="account-hint">Keep account information accurate and up to date.</p>
+        <button class="modal-close" id="closeEditProfileModal" aria-label="Close edit profile">&times;</button>
       </div>
       <div class="modal-body">
         <form id="editProfileForm">
@@ -260,11 +262,11 @@
   </div>
 
   <!-- Edit Score Modal -->
-  <div class="modal" id="editScoreModal">
+  <div class="modal" id="editScoreModal" role="dialog" aria-modal="true" aria-labelledby="editScoreTitle">
     <div class="modal-content" style="max-width: 400px;">
       <div class="modal-header">
-        <h2>Edit Credibility Score</h2>
-        <button class="modal-close" id="closeEditScoreModal">&times;</button>
+        <h2 id="editScoreTitle">Edit Credibility Score</h2>
+        <button class="modal-close" id="closeEditScoreModal" aria-label="Close edit score">&times;</button>
       </div>
       <div class="modal-body">
         <form id="editScoreForm">
@@ -282,6 +284,6 @@
   </div>
 
   <script type="module" src="../../js/app.js"></script>
-  <script type="module" src="../../js/pages/user-detail.js?v=5"></script>
+  <script type="module" src="../../js/pages/user-detail.js"></script>
 </body>
 </html>

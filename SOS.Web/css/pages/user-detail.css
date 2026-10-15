@@ -282,3 +282,39 @@
     gap: 0.5rem;
     margin-top: 1.5rem;
 }
+
+/* Account detail uses the same identity / information split as My Profile. */
+.account-page .detail-container { grid-template-columns:320px minmax(0,1fr); gap:1.5rem; align-items:start; }
+.account-page .profile-header-card { display:flex; flex-direction:column; gap:1.5rem; position:sticky; top:1.5rem; padding:2rem; border:1px solid #e2e8f0; border-radius:12px; box-shadow:0 1px 3px #0f172a0d; margin:0; min-width:0; }
+.account-page .header-main-info { flex-direction:column; text-align:center; width:100%; min-width:0; }
+.account-page .avatar-wrapper { width:96px; height:96px; }
+.account-page .name-role { min-width:0; width:100%; }
+.account-page .name-role h2 { font-size:1.25rem; overflow-wrap:anywhere; }
+.account-page .badges { justify-content:center; }
+.account-page .header-contact-info { width:100%; min-width:0; display:flex; flex-direction:column; gap:0; }
+.account-page .contact-item { width:100%; min-width:0; padding:1rem 0; border-bottom:1px solid #f1f5f9; }
+.account-page .contact-item > div { min-width:0; }
+.account-page .contact-item .value { overflow-wrap:anywhere; }
+.account-page .contact-item svg { width:16px; height:16px; flex:none; color:#94a3b8; }
+.account-page .header-actions { width:100%; }
+.account-page .action-grid { grid-template-columns:minmax(0,1fr); gap:.75rem; }
+.account-page .content-grid { display:flex; flex-direction:column; gap:1.5rem; min-width:0; }
+.account-page .info-card { border:1px solid #e2e8f0; border-radius:12px; box-shadow:0 1px 3px #0f172a0d; overflow:hidden; }
+.account-page .card-header { background:#fff; padding:1.5rem 2rem; border-bottom:1px solid #f1f5f9; }
+.account-page .card-body { padding:1.5rem 2rem; }
+.account-page .info-row .value { padding:.7rem .8rem; border:1px solid #e2e8f0; border-radius:6px; background:#f8fafc; overflow-wrap:anywhere; }
+.account-page .stats-grid { gap:.75rem; }
+.account-page .stat-box { border:1px solid #e2e8f0; border-radius:8px; padding:1rem .5rem; }
+.account-page #scoreBar { transition:width .4s ease; }
+.account-page .breadcrumb { max-width:1200px; margin:0 auto 1rem; }
+.account-page .modal { padding:1rem; background:#0f172a66; backdrop-filter:blur(3px); overflow-y:auto; }
+.account-page .modal.active { animation:account-enter .18s ease; }
+.account-page .modal-content { width:100%; max-width:620px; padding:1.75rem; border-radius:12px; border:1px solid #e2e8f0; box-shadow:0 20px 60px #0f172a26; max-height:calc(100dvh - 2rem); overflow-y:auto; animation:account-enter .22s ease; }
+.account-page .modal-header { position:relative; display:block; padding:0 2rem 1.25rem 0; margin-bottom:1.25rem; }
+.account-page .modal-close { position:absolute; right:0; top:0; width:32px; height:32px; border-radius:6px; }
+.account-page .modal-close:hover { background:#f1f5f9; color:#0f172a; }
+.account-page .modal .form-group { margin-bottom:1.1rem; }
+.account-page .modal-footer { border-top:1px solid #e2e8f0; padding-top:1.25rem; }
+@media(max-width:1000px) { .account-page .detail-container { grid-template-columns:260px minmax(0,1fr); } .account-page .profile-header-card,.account-page .card-body,.account-page .card-header { padding:1.25rem; } }
+@media(max-width:800px) { .account-page .detail-container { grid-template-columns:minmax(0,1fr); } .account-page .profile-header-card { position:static; } }
+@media(max-width:480px) { .account-page .stats-grid { grid-template-columns:1fr; } .account-page .modal-footer > button { flex:1; } }

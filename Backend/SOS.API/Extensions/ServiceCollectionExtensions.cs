@@ -51,7 +51,8 @@ public static class ServiceCollectionExtensions
                 };
             });
 
-        services.AddAuthorization();
+        services.AddAuthorization(options => options.AddPolicy("StaffAccountManagement", policy =>
+            policy.RequireAuthenticatedUser().RequireClaim(AuthConstants.LoginTypeClaim, AuthConstants.StaffLoginType)));
         services.AddRateLimiter(AuthRateLimitConfiguration.Configure);
         services.AddBusinessLogic(configuration);
 
