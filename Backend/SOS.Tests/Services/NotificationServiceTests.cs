@@ -423,6 +423,11 @@ public sealed class NotificationServiceTests
 
     private sealed class SafetyCircleRepositoryStub : ISafetyCircleRepository
     {
+        public Task<(IReadOnlyList<SafetyCircleMember> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<SafetyCircleMember, bool>> predicate, Expression<Func<SafetyCircleMember, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<SafetyCircleMember, object>>[] includes) => throw new NotSupportedException();
+
         public bool FailSave { get; init; }
         public bool Saved { get; private set; }
         public SafetyCircle? Overview { get; init; }
@@ -538,6 +543,11 @@ public sealed class NotificationServiceTests
     private abstract class GenericRepositoryStub<TEntity>
         : IGenericRepository<TEntity> where TEntity : class
     {
+        public Task<(IReadOnlyList<TEntity> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<TEntity, bool>> predicate, Expression<Func<TEntity, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<TEntity, object>>[] includes) => throw new NotSupportedException();
+
         public Task<TEntity?> GetByIdAsync(
             object[] keyValues, CancellationToken cancellationToken = default) =>
             Task.FromResult<TEntity?>(null);
@@ -577,6 +587,11 @@ public sealed class NotificationServiceTests
 
     private sealed class NotificationRepositoryStub : INotificationRepository
     {
+        public Task<(IReadOnlyList<Notification> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<Notification, bool>> predicate, Expression<Func<Notification, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<Notification, object>>[] includes) => throw new NotSupportedException();
+
         public NotificationRecipient? Recipient { get; init; }
         public Notification? Added { get; private set; }
         public Guid LastActorId { get; private set; }

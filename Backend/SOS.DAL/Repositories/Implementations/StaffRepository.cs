@@ -48,8 +48,4 @@ public sealed class StaffRepository : GenericRepository<Staff>, IStaffRepository
             .FirstOrDefaultAsync(s => s.StaffCode == code, cancellationToken);
     }
 
-    public IQueryable<Staff> GetStaffsQuery()
-    {
-        return Entities.AsNoTracking().AsQueryable();
-    }
 }

@@ -121,15 +121,21 @@ async function startNotificationRealtime() {
 async function bootstrap() {
   let activeLoginType = "USER";
   let session = null;
+  const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
   if (document.querySelector(".app-shell")) {
     const shell = document.querySelector(".app-shell");
-    const staffPage = [routes.dashboard, routes.sos, routes.map, routes.mapModeration].includes(window.location.href);
+    const staffPage = accountPage || [routes.dashboard, routes.sos, routes.map, routes.mapModeration].includes(window.location.href);
     activeLoginType = staffPage ? "STAFF" : "USER";
     shell.hidden = true;
     try {
       session = await authService.getSession();
       if (!session) {
         window.location.replace(loginPage(activeLoginType));
+        return;
+      }
+      if (accountPage && (session.loginType !== "STAFF" || !["Administrator", "Dispatcher", "MapModerator"].includes(session.role)
+          || (/\/user-create(?:\.html)?$/.test(window.location.pathname) && session.role !== "Administrator"))) {
+        window.location.replace(roleDestination(session) ?? loginPage("STAFF"));
         return;
       }
       activeLoginType = session.loginType;

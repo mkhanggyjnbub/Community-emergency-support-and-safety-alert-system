@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SOS.BLL.DTOs.Auth;
+using SOS.BLL.DTOs.Account;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Validators;
@@ -22,6 +23,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRequestValidator<ResetPasswordRequest>, ResetPasswordRequestValidator>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
+        services.AddSingleton<IRequestValidator<AccountListRequest>, AccountListRequestValidator>();
+        services.AddSingleton<IRequestValidator<CreateAccountRequest>, CreateAccountRequestValidator>();
+        services.AddSingleton<IRequestValidator<UpdateAccountBasicInfoRequest>, UpdateAccountBasicInfoRequestValidator>();
+        services.AddSingleton<IRequestValidator<UpdateAccountStatusRequest>, UpdateAccountStatusRequestValidator>();
+        services.AddSingleton<IRequestValidator<UpdateCredibilityScoreRequest>, UpdateCredibilityScoreRequestValidator>();
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
         services.AddScoped<ISafetyCircleService, SafetyCircleService>();
@@ -35,6 +41,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddScoped<ISystemHealthService, SystemHealthService>();
+        services.AddSingleton<IRequestValidator<SOS.BLL.DTOs.Profile.UpdateProfileRequest>, UpdateProfileRequestValidator>();
         services.AddScoped<IProfileService, ProfileService>();
 
         return services;

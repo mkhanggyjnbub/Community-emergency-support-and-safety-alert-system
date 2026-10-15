@@ -51,6 +51,9 @@ public sealed class ExceptionHandlingMiddleware(
             ExpiredPasswordResetException => (
                 StatusCodes.Status410Gone,
                 ApiResponse<object>.Fail(exception.Message)),
+            ProfileStorageUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
             RequestValidationException validation => (
                 StatusCodes.Status400BadRequest,
                 ApiResponse<object>.Fail(validation.Message, [.. validation.Errors])),

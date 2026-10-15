@@ -299,6 +299,11 @@ public sealed class CheckpointServiceTests
     private sealed class CheckpointRepositoryStub(params Checkpoint[] checkpoints)
         : ICheckpointRepository
     {
+        public Task<(IReadOnlyList<Checkpoint> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<Checkpoint, bool>> predicate, Expression<Func<Checkpoint, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<Checkpoint, object>>[] includes) => throw new NotSupportedException();
+
         public List<Checkpoint> Items { get; } = [.. checkpoints];
         public int SaveCount { get; private set; }
 

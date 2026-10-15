@@ -4,15 +4,7 @@ namespace SOS.BLL.Services.Interfaces;
 
 public interface IAccountService
 {
-    Task<IReadOnlyList<AccountResponse>> GetAccountsAsync(
-        string accountType,
-        string? role,
-        string? status,
-        string? search,
-        bool? ekyc,
-        CancellationToken cancellationToken = default);
-
-    IQueryable<AccountResponse> GetAccountsQuery(string accountType);
+    Task<AccountListResponse> GetAccountsAsync(AccountListRequest request, CancellationToken cancellationToken = default);
 
     Task<AccountDetailResponse?> GetAccountDetailAsync(
         string code,

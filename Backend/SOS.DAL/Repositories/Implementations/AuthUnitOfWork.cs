@@ -23,6 +23,10 @@ public sealed class AuthUnitOfWork(SosDbContext context) : IAuthUnitOfWork
             await transaction.CommitAsync(cancellationToken);
             return result;
         }
+        catch (DbUpdateException exception) when (exception.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+        {
+            throw new PersistenceConflictException(exception);
+        }
         catch (DbUpdateConcurrencyException exception)
         {
             throw new AuthTokenConcurrencyException(exception);

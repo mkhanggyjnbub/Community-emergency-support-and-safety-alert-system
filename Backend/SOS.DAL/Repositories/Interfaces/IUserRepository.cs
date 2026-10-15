@@ -11,7 +11,6 @@ public interface IUserRepository : IGenericRepository<AppUser>
         bool? ekyc,
         CancellationToken cancellationToken = default);
 
-    IQueryable<AppUser> GetUsersQuery();
 
     Task<AppUser?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default);
 }

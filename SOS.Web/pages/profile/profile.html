@@ -60,12 +60,6 @@
                 </div>
                 <div class="info-value-verified">
                   <span id="profilePhone">...</span>
-                  <span class="verified-tag">
-                    <svg xmlns="http://www.3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="width: 12px; height: 12px;">
-                      <path fill-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12Zm13.36-1.814a.75.75 0 1 0-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 0 0-1.06 1.06l2.25 2.25a.75.75 0 0 0 1.14-.094l3.75-5.25Z" clip-rule="evenodd" />
-                    </svg>
-                    Verified
-                  </span>
                 </div>
               </li>
               <li class="profile-info-item" id="itemJurisdiction" style="display: none;">
@@ -189,14 +183,6 @@
                       <option value="vi" selected>Vietnamese - Secondary</option>
                     </select>
                   </div>
-
-                  <div class="form-group form-group-full">
-                    <label for="dispatchId">
-                      Emergency Operations Dispatch ID (Assigned Node)
-                      <span class="label-badge" style="font-weight: 400;">Read-Only System Value</span>
-                    </label>
-                    <input type="text" id="dispatchId" value="EOD-NODE-4029" readonly disabled>
-                  </div>
                 </div>
               </div>
 
@@ -289,7 +275,7 @@
                <div style="position: absolute; bottom: -4px; right: -4px; width: 14px; height: 14px; background: #3b82f6; border: 2px solid white; border-radius: 50%;"></div>
             </div>
             <div>
-              <input type="file" id="avatarInput" accept="image/*" style="display: none;">
+              <input type="file" id="avatarInput" accept=".jpg,.jpeg,.png,image/jpeg,image/png" style="display: none;">
               <div style="display: flex; gap: 1rem; margin-bottom: 0.25rem;">
                 <button type="button" class="btn-outline" id="btnUploadPhoto" style="padding: 0.25rem 0.75rem; font-size: 0.875rem; display: flex; align-items: center; gap: 0.25rem;">
                   <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 14px; height: 14px;">
@@ -298,7 +284,7 @@
                   Upload New Photo
                 </button>
               </div>
-              <p style="font-size: 0.75rem; color: #64748b; margin: 0;">Recommended: JPG or PNG, min 400x400px.</p>
+              <p style="font-size: 0.75rem; color: #64748b; margin: 0;">JPG, JPEG or PNG · Maximum 5 MB.</p>
             </div>
           </div>
         </div>
@@ -400,6 +386,7 @@
   <script type="module">
     import { profileService } from '../../js/services/profileService.js';
     import { qrcode } from '../../js/vendor/qrcode.mjs';
+    import { validateProfileAvatar as validateAvatar } from '../../js/utils/profileValidation.js';
 
     // Top-level await is supported in modern browsers for ES modules.
     // If not, we can wrap it in an IIFE. Let's use an IIFE for maximum compatibility.
@@ -534,17 +521,19 @@
         avatarInput.click();
       });
 
-      avatarInput.addEventListener('change', (e) => {
-        if (e.target.files && e.target.files[0]) {
-          const reader = new FileReader();
-          reader.onload = (e) => {
-            editAvatarPreview.src = e.target.result;
-          };
-          reader.readAsDataURL(e.target.files[0]);
-        }
+      avatarInput.addEventListener('change', () => {
+        const file = avatarInput.files?.[0];
+        if (!file) return;
+        try { validateAvatar(file); }
+        catch (error) { avatarInput.value = ''; alert(error.message); return; }
+        const reader = new FileReader();
+        reader.onload = () => { if (avatarInput.files?.[0] === file) editAvatarPreview.src = reader.result; };
+        reader.readAsDataURL(file);
       });
 
       btnModalSave.addEventListener('click', async () => {
+        if (btnModalSave.disabled) return;
+        try { validateAvatar(avatarInput.files?.[0]); } catch (error) { alert(error.message); return; }
         const originalContent = btnModalSave.innerHTML;
         btnModalSave.innerHTML = 'Saving...';
         btnModalSave.disabled = true;

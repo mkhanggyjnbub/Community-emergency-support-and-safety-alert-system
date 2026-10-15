@@ -27,28 +27,23 @@ public sealed class CloudinaryAvatarStorage : IAvatarStorage
         long fileSizeBytes,
         CancellationToken cancellationToken = default)
     {
-        var extension = Path.GetExtension(fileName).ToLowerInvariant();
-
-        await using var bufferedContent = new MemoryStream(
-            fileSizeBytes is > 0 and <= int.MaxValue ? (int)fileSizeBytes : 0);
-        await content.CopyToAsync(bufferedContent, cancellationToken);
-        bufferedContent.Position = 0;
-
-        var description = new FileDescription(fileName, bufferedContent);
-
-        var result = await _cloudinary.UploadAsync(
-            new ImageUploadParams
+        try
+        {
+            var result = await _cloudinary.UploadAsync(new ImageUploadParams
             {
-                File = description,
-                PublicId = publicId,
-                Overwrite = true, // We can overwrite the old avatar
-                Transformation = new Transformation().Width(400).Height(400).Crop("fill").Gravity("face") // Optimize for avatars
-            },
-            cancellationToken);
-
-        if (result.Error is not null)
-            throw new System.InvalidOperationException(result.Error.Message);
-
-        return result.SecureUrl.ToString();
+                File = new FileDescription(fileName, content), PublicId = publicId, Overwrite = false,
+                Transformation = new Transformation().Width(400).Height(400).Crop("fill").Gravity("face")
+            }, cancellationToken);
+            if (result.Error is not null || result.SecureUrl is null) throw new SOS.DAL.Exceptions.AvatarStorageException();
+            return result.SecureUrl.ToString();
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (SOS.DAL.Exceptions.AvatarStorageException) { throw; }
+        catch (Exception exception) { throw new SOS.DAL.Exceptions.AvatarStorageException(exception); }
+    }
+    public async Task DeleteAsync(string publicId, CancellationToken cancellationToken = default)
+    {
+        var result = await _cloudinary.DestroyAsync(new DeletionParams(publicId)).WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+        if (result.Error is not null) throw new SOS.DAL.Exceptions.AvatarStorageException();
     }
 }

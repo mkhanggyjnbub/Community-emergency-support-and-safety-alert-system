@@ -26,6 +26,10 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
+    public async Task AvatarStorageFailure_Returns503WithSafeMessage() =>
+        Assert.AreEqual(503, (await RunAsync(new ProfileStorageUnavailableException())).Status);
+
+    [TestMethod]
     public async Task ValidationException_Returns400WithAllErrors()
     {
         var (status, body) = await RunAsync(new RequestValidationException(["a", "b"]));
