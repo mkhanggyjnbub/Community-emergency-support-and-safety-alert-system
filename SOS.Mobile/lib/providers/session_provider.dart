@@ -13,6 +13,11 @@ class SessionProvider extends ChangeNotifier {
 
   final SessionRepository _repository;
   bool _disposed = false;
+  int _sessionVersion = 0;
+  bool _signingOut = false;
+  Future<bool>? _refreshFuture;
+  Future<void> _sessionMutation = Future.value();
+  int get sessionVersion => _sessionVersion;
 
   SessionState state = SessionState.initializing;
   UserModel? currentUser;
@@ -44,7 +49,26 @@ class SessionProvider extends ChangeNotifier {
     _notify();
   }
 
-  Future<bool> attemptRefresh(AuthRepository authRepository) async {
+  Future<bool> attemptRefresh(
+    AuthRepository authRepository, {
+    bool throwOnTransientError = false,
+  }) async {
+    if (_signingOut || _disposed) return false;
+    if (_refreshFuture != null) return _refreshFuture!;
+    final pending = _attemptRefresh(authRepository, throwOnTransientError);
+    _refreshFuture = pending;
+    try {
+      return await pending;
+    } finally {
+      if (identical(_refreshFuture, pending)) _refreshFuture = null;
+    }
+  }
+
+  Future<bool> _attemptRefresh(
+    AuthRepository authRepository,
+    bool throwOnTransientError,
+  ) async {
+    final version = _sessionVersion;
     final repository = _repository;
     if (repository is! RefreshTokenSessionRepository) return false;
     final refreshRepository = repository as RefreshTokenSessionRepository;
@@ -53,19 +77,28 @@ class SessionProvider extends ChangeNotifier {
 
     try {
       final result = await authRepository.refreshToken(refreshToken);
-      await establishSession(
+      if (_disposed || _signingOut || version != _sessionVersion) return false;
+      if (currentUser != null && currentUser!.id != result.user.id) {
+        await signOut();
+        return false;
+      }
+      await _persistSession(
         result.user,
         result.accessToken,
+        version,
         refreshToken: result.refreshToken,
       );
-      return true;
+      return !_disposed && version == _sessionVersion;
     } on AppFailure catch (error) {
       if (error.kind == FailureKind.unauthorized ||
           error.kind == FailureKind.validation) {
-        await signOut();
+        if (version == _sessionVersion) await signOut();
+      } else if (throwOnTransientError) {
+        rethrow;
       }
       return false;
     } catch (_) {
+      if (throwOnTransientError) rethrow;
       return false;
     }
   }
@@ -75,16 +108,36 @@ class SessionProvider extends ChangeNotifier {
     String accessToken, {
     String? refreshToken,
   }) async {
+    _signingOut = false;
+    final version = ++_sessionVersion;
+    await _persistSession(
+      user,
+      accessToken,
+      version,
+      refreshToken: refreshToken,
+    );
+  }
+
+  Future<void> _persistSession(
+    UserModel user,
+    String accessToken,
+    int version, {
+    String? refreshToken,
+  }) async {
     if (JwtAccessToken.activeSubject(accessToken) != user.id) {
       throw StateError('Access token does not belong to the signed-in user.');
     }
-    await _repository.establishSession(user, accessToken);
-    if (refreshToken != null && _repository is RefreshTokenSessionRepository) {
-      await (_repository as RefreshTokenSessionRepository).writeRefreshToken(
-        refreshToken,
-      );
-    }
-    if (_disposed) return;
+    await _mutateSession(() async {
+      if (_disposed || version != _sessionVersion) return;
+      await _repository.establishSession(user, accessToken);
+      if (refreshToken != null &&
+          _repository is RefreshTokenSessionRepository) {
+        await (_repository as RefreshTokenSessionRepository).writeRefreshToken(
+          refreshToken,
+        );
+      }
+    });
+    if (_disposed || version != _sessionVersion) return;
     currentUser = user;
     state = SessionState.authenticated;
     errorMessage = null;
@@ -120,14 +173,27 @@ class SessionProvider extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> updateUserLocally(UserModel updatedUser) async {
-    final repository = _repository;
-    if (repository is MutableSessionRepository) {
-      await (repository as MutableSessionRepository).writeCurrentUser(
-        updatedUser,
-      );
-    }
-    if (_disposed) return;
+  Future<void> updateUserLocally(
+    UserModel updatedUser, {
+    int? expectedSessionVersion,
+  }) async {
+    final version = expectedSessionVersion ?? _sessionVersion;
+    bool current() =>
+        !_disposed &&
+        !_signingOut &&
+        version == _sessionVersion &&
+        currentUser?.id == updatedUser.id;
+    if (!current()) return;
+    await _mutateSession(() async {
+      if (!current()) return;
+      final repository = _repository;
+      if (repository is MutableSessionRepository) {
+        await (repository as MutableSessionRepository).writeCurrentUser(
+          updatedUser,
+        );
+      }
+    });
+    if (!current()) return;
     currentUser = updatedUser;
     _notify();
   }
@@ -146,13 +212,42 @@ class SessionProvider extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> signOut() async {
-    await _repository.clearSession();
-    if (_disposed) return;
+  Future<void> signOut([AuthRepository? auth]) async {
+    // Renew an expired access token before revoking its session when online.
+    if (auth != null && !_signingOut) {
+      final accessToken = await _repository.readAccessToken();
+      if (accessToken != null &&
+          JwtAccessToken.activeSubject(accessToken) == null) {
+        await attemptRefresh(auth);
+      }
+    }
+    _signingOut = true;
+    final version = ++_sessionVersion;
+    if (auth != null) {
+      final token = await _repository.readAccessToken();
+      if (token != null) {
+        try {
+          await auth.logout(token);
+        } catch (_) {
+          // ignore network errors on logout to ensure local session is cleared
+        }
+      }
+    }
+    await _mutateSession(() async {
+      if (version == _sessionVersion) await _repository.clearSession();
+    });
+    if (_disposed || version != _sessionVersion) return;
     currentUser = null;
     state = SessionState.unauthenticated;
     errorMessage = null;
     _notify();
+  }
+
+  Future<void> _mutateSession(Future<void> Function() mutation) {
+    final pending = _sessionMutation.then((_) => mutation());
+    // Retain serialization even if one write fails; return the failure to its caller.
+    _sessionMutation = pending.then((_) {}, onError: (Object error) {});
+    return pending;
   }
 
   void _notify() {

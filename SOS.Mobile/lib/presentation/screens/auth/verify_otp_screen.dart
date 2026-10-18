@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../providers/auth_provider.dart';
@@ -14,9 +16,58 @@ class VerifyOtpScreen extends StatefulWidget {
 
 class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
   final _otpController = TextEditingController();
+  Timer? _resendTimer;
+  int _secondsLeft = 60;
+
+  @override
+  void initState() {
+    super.initState();
+    _startCooldown();
+  }
+
+  void _startCooldown([int seconds = 60]) {
+    _resendTimer?.cancel();
+    final deadline = DateTime.now().add(Duration(seconds: seconds));
+    _secondsLeft = seconds;
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(
+        () => _secondsLeft =
+            (deadline.difference(DateTime.now()).inMilliseconds / 1000)
+                .ceil()
+                .clamp(0, seconds),
+      );
+      if (_secondsLeft == 0) timer.cancel();
+    });
+  }
+
+  Future<void> _resendOtp() async {
+    final provider = context.read<AuthProvider>();
+    final success = await provider.resendRegistrationOtp(widget.email);
+    if (!mounted) return;
+    if (success) {
+      _otpController.clear();
+      setState(() => _startCooldown());
+    } else if (provider.retryAfterSeconds != null) {
+      setState(() => _startCooldown(provider.retryAfterSeconds!));
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'A new OTP has been sent.'
+              : provider.error ?? 'Could not resend OTP',
+        ),
+      ),
+    );
+  }
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _otpController.dispose();
     super.dispose();
   }
@@ -24,10 +75,10 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
   void _handleVerify() async {
     final otp = _otpController.text.trim();
 
-    if (otp.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Please enter the OTP')));
+    if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter exactly 6 digits')),
+      );
       return;
     }
 
@@ -138,6 +189,9 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
                       const SizedBox(height: 8),
                       TextField(
                         controller: _otpController,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
                         enabled: !isLoading,
                         keyboardType: TextInputType.number,
                         textAlign: TextAlign.center,
@@ -180,6 +234,17 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
                         maxLength: 6,
                       ),
                       const SizedBox(height: 24),
+
+                      TextButton(
+                        onPressed: isLoading || _secondsLeft > 0
+                            ? null
+                            : _resendOtp,
+                        child: Text(
+                          _secondsLeft > 0
+                              ? 'Resend OTP in ${_secondsLeft}s'
+                              : 'Resend OTP',
+                        ),
+                      ),
 
                       // Verify Button
                       ElevatedButton(

@@ -18,9 +18,11 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddControllers().AddOData(options =>
-            options.Select().Filter().OrderBy().SetMaxTop(100).Count().Expand()
-        );
+        services.AddControllers()
+            .ConfigureApiBehaviorOptions(ApiBehaviorConfiguration.Configure)
+            .AddOData(options =>
+                options.Select().Filter().OrderBy().SetMaxTop(100).Count().Expand()
+            );
         services.AddSignalR();
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
         services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
@@ -46,35 +48,30 @@ public static class ServiceCollectionExtensions
                         }
                         return Task.CompletedTask;
                     },
-                    OnTokenValidated = ValidateStoredTokenAsync
+                    OnTokenValidated = ValidateLoginSessionAsync
                 };
             });
 
-        services.AddAuthorization();
+        services.AddAuthorization(options => options.AddPolicy("StaffAccountManagement", policy =>
+            policy.RequireAuthenticatedUser().RequireClaim(AuthConstants.LoginTypeClaim, AuthConstants.StaffLoginType)));
+        services.AddRateLimiter(AuthRateLimitConfiguration.Configure);
         services.AddBusinessLogic(configuration);
 
         return services;
     }
 
-    private static async Task ValidateStoredTokenAsync(TokenValidatedContext context)
+    private static async Task ValidateLoginSessionAsync(TokenValidatedContext context)
     {
         var userIdValue = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? context.Principal?.FindFirstValue("sub");
         var loginType = context.Principal?.FindFirstValue(AuthConstants.LoginTypeClaim);
-        var authorization = context.Request.Headers.Authorization.ToString();
-        var token = authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-            ? authorization["Bearer ".Length..].Trim()
-            : string.Empty;
-        if (string.IsNullOrEmpty(token) &&
-            context.Request.Path.StartsWithSegments("/hubs/safety-alerts"))
-        {
-            token = context.Request.Query["access_token"].ToString();
-        }
+        var sessionIdValue = context.Principal?.FindFirstValue(AuthConstants.SessionIdClaim);
 
         if (!Guid.TryParse(userIdValue, out var userId)
             || userId == Guid.Empty
             || string.IsNullOrWhiteSpace(loginType)
-            || string.IsNullOrWhiteSpace(token))
+            || !Guid.TryParse(sessionIdValue, out var sessionId)
+            || sessionId == Guid.Empty)
         {
             context.Fail("The access token claims are invalid.");
             return;
@@ -85,7 +82,7 @@ public static class ServiceCollectionExtensions
         if (!await authService.IsAccessTokenActiveAsync(
                 userId,
                 loginType,
-                token,
+                sessionId,
                 context.HttpContext.RequestAborted))
         {
             context.Fail("The access token is no longer active.");

@@ -4,4 +4,8 @@ namespace SOS.DAL.Repositories.Interfaces;
 
 public interface IAuthTokenRepository : IGenericRepository<AuthToken>
 {
+    Task<AuthToken?> FindLatestAsync(Guid ownerId, bool isStaff, string purpose,
+        CancellationToken cancellationToken = default);
+    Task InvalidateAsync(Guid ownerId, bool isStaff, string purpose, DateTime now,
+        CancellationToken cancellationToken = default);
 }

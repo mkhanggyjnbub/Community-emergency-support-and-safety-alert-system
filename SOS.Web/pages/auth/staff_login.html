@@ -1,80 +1,49 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Staff Login - Community SOS</title>
-  <link rel="stylesheet" href="../../css/style.css">
-  <link rel="stylesheet" href="../../css/layout/layout.css">
-  <link rel="stylesheet" href="../../css/components/components.css">
-  <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <style>
-    body {
-      margin: 0;
-      height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background-color: var(--color-background-alt, #f4f6f8);
-    }
-    .login-wrapper {
-      width: 100%;
-      max-width: 400px;
-      padding: 20px;
-    }
-    .form-group {
-      margin-bottom: 1rem;
-    }
-    .form-group label {
-      display: block;
-      margin-bottom: 0.5rem;
-      font-weight: bold;
-    }
-    .form-group input {
-      width: 100%;
-      padding: 0.5rem;
-      border: 1px solid var(--color-border, #ccc);
-      border-radius: 4px;
-      box-sizing: border-box;
-    }
-    .btn-login {
-      width: 100%;
-      padding: 0.75rem;
-      background-color: var(--color-primary, #0056b3);
-      color: white;
-      border: none;
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 1rem;
-    }
-    .btn-login:hover {
-      background-color: var(--color-primary-dark, #004494);
-    }
-  </style>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>Staff Login | Community SOS</title>
+ <link rel="stylesheet" href="../../css/style.css">
+ <link rel="stylesheet" href="../../css/layout/layout.css">
+ <link rel="stylesheet" href="../../css/pages/login.css">
 </head>
-<body>
-  <div class="login-wrapper">
-    <div class="page-card">
-      <h2 style="text-align: center; margin-bottom: 1.5rem;">Staff Login</h2>
-      <form id="staffLoginForm" data-login-type="STAFF">
-        <div class="form-group">
-          <label for="email">Staff Email</label>
-          <input type="email" id="email" name="username" autocomplete="username" placeholder="Enter your staff email" required>
-        </div>
-        <div class="form-group">
-          <label for="password">Password</label>
-          <input type="password" id="password" name="password" autocomplete="current-password" placeholder="Enter your password" required>
-        </div>
-        <button type="submit" class="btn-login">Login as Staff</button>
-        <p data-login-error role="alert" tabindex="-1" hidden></p>
-      </form>
-      <p style="text-align: center; margin-top: 1rem;"><a href="./staff_forgot_password.html">Forgot password?</a></p>
-    </div>
-  </div>
-  
-  <script type="module">
-    import { mountLogin } from "../../js/pages/auth/login.js";
-    mountLogin(document.getElementById("staffLoginForm"));
-  </script>
+<body class="login-page">
+ <main class="auth-layout login-layout">
+ <div class="login-shell">
+ <section class="page-card auth-card login-card" aria-labelledby="login-title">
+ <header class="login-heading">
+ <a class="login-brand" href="../../index.html" aria-label="Community SOS home"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3 8 3v6c0 4.5-4.4 7.8-8 9-3.6-1.2-8-4.5-8-9V6l8-3Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+ <h1 id="login-title">SOS SAFETY</h1><p>Staff Portal</p>
+ </header>
+ <form class="auth-form login-form" id="staffLoginForm" data-feature="login" data-login-type="STAFF">
+ <div class="login-field">
+ <label for="email">Staff email address</label>
+ <input id="email" type="email" name="username" autocomplete="username" placeholder="staff@sossafety.org" required>
+ </div>
+ <div class="login-field">
+ <div class="login-label-row"><label for="password">Password</label><a href="./staff_forgot_password.html">Forgot password?</a></div>
+ <div class="login-password">
+ <input id="password" type="password" name="password" autocomplete="current-password" placeholder="Enter your password" required>
+ <button class="login-eye" type="button" data-password-toggle aria-label="Show password" aria-controls="password" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+ </div>
+ </div>
+ <p class="login-error" data-login-error role="alert" tabindex="-1" hidden></p>
+ <button class="login-submit" type="submit"><span>Login as Staff</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+ </form>
+
+ </section>
+ <footer class="login-footer">
+ <p>Authorized staff access only</p>
+ <p>Community Emergency Support &amp; Safety Alert System</p>
+ <a href="../../index.html">← Back to home</a>
+ </footer>
+ </div>
+ </main>
+ <script type="module">
+ import { mountLogin, mountPasswordToggle } from "../../js/pages/auth/login.js";
+ mountLogin(document.querySelector('[data-feature="login"]'));
+ mountPasswordToggle(document.querySelector('[data-password-toggle]'), document.getElementById('password'));
+ </script>
 </body>
 </html>

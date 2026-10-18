@@ -6,6 +6,8 @@ namespace SOS.DAL.ExternalServices.Interfaces;
 
 public interface IAvatarStorage
 {
+    Task DeleteAsync(string publicId, CancellationToken cancellationToken = default);
+
     Task<string> UploadAsync(
         string publicId,
         Stream content,

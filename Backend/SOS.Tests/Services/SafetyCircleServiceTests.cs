@@ -247,6 +247,11 @@ public sealed class SafetyCircleServiceTests
 
     private sealed class CircleRepositoryStub : ISafetyCircleRepository
     {
+        public Task<(IReadOnlyList<SafetyCircleMember> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<SafetyCircleMember, bool>> predicate, Expression<Func<SafetyCircleMember, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<SafetyCircleMember, object>>[] includes) => throw new NotSupportedException();
+
         private readonly SemaphoreSlim _joinLock = new(1, 1);
         public Guid CircleId { get; } = Guid.NewGuid();
         public Guid OwnerId { get; } = Guid.NewGuid();

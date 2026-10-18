@@ -1,0 +1,35 @@
+using Microsoft.EntityFrameworkCore;
+using SOS.DAL.Database;
+using SOS.DAL.Exceptions;
+using SOS.DAL.Repositories.Interfaces;
+
+namespace SOS.DAL.Repositories.Implementations;
+
+public sealed class AuthUnitOfWork(SosDbContext context) : IAuthUnitOfWork
+{
+    public async Task<T> ExecuteAsync<T>(string lockKey, Func<CancellationToken, Task<T>> operation,
+        CancellationToken cancellationToken = default)
+    {
+        // Discard discovery snapshots before the authoritative locked read.
+        context.ChangeTracker.Clear();
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        // Serialize OTP use and session changes across API instances. A hash collision only adds contention.
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
+        try
+        {
+            var result = await operation(cancellationToken);
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+        {
+            throw new PersistenceConflictException(exception);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new AuthTokenConcurrencyException(exception);
+        }
+    }
+}
