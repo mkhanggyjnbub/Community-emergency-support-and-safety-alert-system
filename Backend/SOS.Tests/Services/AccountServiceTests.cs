@@ -138,7 +138,12 @@ public sealed class AccountServiceTests
     public async Task Authorization_EnforcesRealCombinedPoliciesForStaffAndCreate()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        { ["Jwt:Key"] = new string('k', 32), ["Jwt:Issuer"] = "tests", ["Jwt:Audience"] = "tests" }).Build();
+        {
+            ["Jwt:Key"] = new string('k', 32),
+            ["Jwt:Issuer"] = "tests",
+            ["Jwt:Audience"] = "tests",
+            ["ConnectionStrings:Redis"] = "localhost:6379"
+        }).Build();
         var services = new ServiceCollection();
         services.AddLogging(); services.AddPresentation(configuration);
         using var provider = services.BuildServiceProvider();

@@ -3,8 +3,8 @@ using SOS.BLL.Mappings;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.BLL.DTOs.Map;
 using SOS.DAL.ExternalServices.Models;
-using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -15,6 +15,7 @@ public sealed class MapService : IMapService
     private readonly ICheckpointRepository? _checkpointRepository;
     private readonly IEvidenceFileStorage? _fileStorage;
     private readonly TimeProvider _timeProvider;
+    private readonly ICheckpointRealtimePublisher? _realtimePublisher;
 
     private static readonly HashSet<string> RiskLevels =
         new(StringComparer.OrdinalIgnoreCase) { "unknown", "low", "medium", "high", "critical" };
@@ -28,13 +29,15 @@ public sealed class MapService : IMapService
         IMapPlacesClient mapPlacesClient,
         ICheckpointRepository? checkpointRepository = null,
         IEvidenceFileStorage? fileStorage = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ICheckpointRealtimePublisher? realtimePublisher = null)
     {
         _providerConfiguration = providerConfiguration;
         _mapPlacesClient = mapPlacesClient;
         _checkpointRepository = checkpointRepository;
         _fileStorage = fileStorage;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _realtimePublisher = realtimePublisher;
     }
 
     public MapProviderConfigurationResponse GetProviderConfiguration()
@@ -90,7 +93,6 @@ public sealed class MapService : IMapService
         var checkpoint = await Repository.GetDetailAsync(
             checkpointId,
             includeUnapproved,
-            false,
             cancellationToken);
         return checkpoint is null ? null : ToResponse(checkpoint);
     }
@@ -118,8 +120,8 @@ public sealed class MapService : IMapService
         if (imageSizeBytes is <= 0 or > MaximumImageSizeBytes)
             throw new ArgumentException("A checkpoint photo up to 10 MB is required.", nameof(image));
 
-        var existing = await Repository.FirstOrDefaultAsync(
-            item => item.ClientRequestId == request.ClientRequestId,
+        var existing = await Repository.GetByClientRequestIdAsync(
+            request.ClientRequestId,
             cancellationToken);
         if (existing is not null)
         {
@@ -142,32 +144,35 @@ public sealed class MapService : IMapService
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var checkpoint = new Checkpoint
-        {
-            CheckpointId = Guid.CreateVersion7(),
-            ClientRequestId = request.ClientRequestId,
-            CheckpointName = request.CheckpointName.Trim(),
-            Description = NormalizeDescription(request.Description),
-            Location = CreatePoint(request.Latitude, request.Longitude),
-            RiskLevel = NormalizeRisk(request.RiskLevel),
-            Status = "pending",
-            CreatedByAppUserId = userId,
-            ImageFileName = stored.FileName,
-            ImageOwnerId = userId,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
+        var checkpointData = new CreateCheckpointData(
+            Guid.CreateVersion7(),
+            request.ClientRequestId,
+            request.CheckpointName.Trim(),
+            NormalizeDescription(request.Description),
+            request.Latitude,
+            request.Longitude,
+            NormalizeRisk(request.RiskLevel),
+            "pending",
+            stored.FileName,
+            userId,
+            userId,
+            null,
+            null,
+            now,
+            now);
+        CheckpointData checkpoint;
         try
         {
-            await Repository.AddAsync(checkpoint, cancellationToken);
-            await Repository.SaveChangesAsync(cancellationToken);
-            return ToResponse(checkpoint);
+            checkpoint = await Repository.CreateAsync(checkpointData, cancellationToken);
         }
         catch
         {
             await FileStorage.DeleteAsync(userId, stored.FileName, CancellationToken.None);
             throw;
         }
+        var response = ToResponse(checkpoint);
+        await PublishChangedAsync(response, false, cancellationToken);
+        return response;
     }
 
     public async Task<CheckpointResponse> CreateManagedCheckpointAsync(
@@ -190,26 +195,26 @@ public sealed class MapService : IMapService
             imageSizeBytes,
             cancellationToken);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var checkpoint = new Checkpoint
-        {
-            CheckpointId = Guid.CreateVersion7(),
-            CheckpointName = request.CheckpointName.Trim(),
-            Description = NormalizeDescription(request.Description),
-            Location = CreatePoint(request.Latitude, request.Longitude),
-            RiskLevel = NormalizeRisk(request.RiskLevel),
-            Status = status,
-            CreatedByStaffId = staffId,
-            ReviewedByStaffId = status == "pending" ? null : staffId,
-            ImageFileName = storedImage?.FileName,
-            ImageOwnerId = storedImage is null ? null : staffId,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
+        var checkpointData = new CreateCheckpointData(
+            Guid.CreateVersion7(),
+            null,
+            request.CheckpointName.Trim(),
+            NormalizeDescription(request.Description),
+            request.Latitude,
+            request.Longitude,
+            NormalizeRisk(request.RiskLevel),
+            status,
+            storedImage?.FileName,
+            storedImage is null ? null : staffId,
+            null,
+            staffId,
+            status == "pending" ? null : staffId,
+            now,
+            now);
+        CheckpointData checkpoint;
         try
         {
-            await Repository.AddAsync(checkpoint, cancellationToken);
-            await Repository.SaveChangesAsync(cancellationToken);
-            return ToResponse(checkpoint);
+            checkpoint = await Repository.CreateAsync(checkpointData, cancellationToken);
         }
         catch
         {
@@ -217,6 +222,9 @@ public sealed class MapService : IMapService
                 await FileStorage.DeleteAsync(staffId, storedImage.FileName, CancellationToken.None);
             throw;
         }
+        var response = ToResponse(checkpoint);
+        await PublishChangedAsync(response, false, cancellationToken);
+        return response;
     }
 
     public async Task<CheckpointResponse> UpdateCheckpointAsync(
@@ -231,11 +239,6 @@ public sealed class MapService : IMapService
     {
         ValidateCommon(request.CheckpointName, request.Latitude, request.Longitude, request.RiskLevel);
         var status = NormalizeStatus(request.Status);
-        var checkpoint = await Repository.GetDetailAsync(
-            checkpointId,
-            true,
-            true,
-            cancellationToken) ?? throw new KeyNotFoundException();
         var storedImage = await UploadOptionalCheckpointImageAsync(
             reviewerStaffId,
             image,
@@ -243,23 +246,23 @@ public sealed class MapService : IMapService
             imageContentType,
             imageSizeBytes,
             cancellationToken);
-        var previousImageOwnerId = checkpoint.ImageOwnerId;
-        var previousImageFileName = checkpoint.ImageFileName;
+        CheckpointUpdateResult result;
         try
         {
-            checkpoint.CheckpointName = request.CheckpointName.Trim();
-            checkpoint.Description = NormalizeDescription(request.Description);
-            checkpoint.Location = CreatePoint(request.Latitude, request.Longitude);
-            checkpoint.RiskLevel = NormalizeRisk(request.RiskLevel);
-            checkpoint.Status = status;
-            checkpoint.ReviewedByStaffId = reviewerStaffId;
-            if (storedImage is not null)
-            {
-                checkpoint.ImageFileName = storedImage.FileName;
-                checkpoint.ImageOwnerId = reviewerStaffId;
-            }
-            checkpoint.UpdatedAt = _timeProvider.GetUtcNow().UtcDateTime;
-            await Repository.SaveChangesAsync(cancellationToken);
+            result = await Repository.UpdateAsync(
+                new UpdateCheckpointData(
+                    checkpointId,
+                    request.CheckpointName.Trim(),
+                    NormalizeDescription(request.Description),
+                    request.Latitude,
+                    request.Longitude,
+                    NormalizeRisk(request.RiskLevel),
+                    status,
+                    reviewerStaffId,
+                    storedImage?.FileName,
+                    storedImage is null ? null : reviewerStaffId,
+                    _timeProvider.GetUtcNow().UtcDateTime),
+                cancellationToken) ?? throw new KeyNotFoundException();
         }
         catch
         {
@@ -268,26 +271,29 @@ public sealed class MapService : IMapService
             throw;
         }
         if (storedImage is not null
-            && previousImageOwnerId is { } ownerId
-            && previousImageFileName is { } fileName)
+            && result.PreviousImageOwnerId is { } ownerId
+            && result.PreviousImageFileName is { } fileName)
             await FileStorage.DeleteAsync(ownerId, fileName, cancellationToken);
-        return ToResponse(checkpoint);
+        var response = ToResponse(result.Checkpoint);
+        await PublishChangedAsync(response, result.WasPublic, cancellationToken);
+        return response;
     }
 
     public async Task<bool> DeleteCheckpointAsync(
         Guid checkpointId,
         CancellationToken cancellationToken = default)
     {
-        var checkpoint = await Repository.GetDetailAsync(
-            checkpointId,
-            true,
-            true,
-            cancellationToken);
-        if (checkpoint is null) return false;
-        Repository.Delete(checkpoint);
-        await Repository.SaveChangesAsync(cancellationToken);
-        if (checkpoint.ImageOwnerId is { } ownerId && checkpoint.ImageFileName is { } fileName)
+        var result = await Repository.DeleteAsync(checkpointId, cancellationToken);
+        if (result is null) return false;
+        if (result.ImageOwnerId is { } ownerId && result.ImageFileName is { } fileName)
             await FileStorage.DeleteAsync(ownerId, fileName, cancellationToken);
+        if (_realtimePublisher is not null)
+        {
+            await _realtimePublisher.PublishDeletedAsync(
+                checkpointId,
+                result.WasPublic,
+                cancellationToken);
+        }
         return true;
     }
 
@@ -299,7 +305,6 @@ public sealed class MapService : IMapService
         var checkpoint = await Repository.GetDetailAsync(
             checkpointId,
             includeUnapproved,
-            false,
             cancellationToken);
         if (checkpoint?.ImageOwnerId is not { } ownerId || checkpoint.ImageFileName is not { } fileName)
             return null;
@@ -340,16 +345,16 @@ public sealed class MapService : IMapService
         throw new ArgumentException("The checkpoint attachment must be an image.", nameof(image));
     }
 
-    private static CheckpointResponse ToResponse(Checkpoint checkpoint) => new(
+    private static CheckpointResponse ToResponse(CheckpointData checkpoint) => new(
         checkpoint.CheckpointId,
         checkpoint.CheckpointName,
         checkpoint.Description,
-        checkpoint.Location.Y,
-        checkpoint.Location.X,
+        checkpoint.Latitude,
+        checkpoint.Longitude,
         checkpoint.RiskLevel,
         checkpoint.Status,
         checkpoint.ImageFileName is null ? null : $"/map/checkpoints/{checkpoint.CheckpointId}/image",
-        checkpoint.CreatedByAppUser?.FullName ?? checkpoint.CreatedByStaff?.FullName,
+        checkpoint.CreatedBy,
         checkpoint.CreatedAt,
         checkpoint.UpdatedAt);
 
@@ -371,6 +376,13 @@ public sealed class MapService : IMapService
 
     private static string NormalizeRisk(string value) => value.Trim().ToLowerInvariant();
 
+    private Task PublishChangedAsync(
+        CheckpointResponse checkpoint,
+        bool wasPublic,
+        CancellationToken cancellationToken) =>
+        _realtimePublisher?.PublishChangedAsync(checkpoint, wasPublic, cancellationToken)
+        ?? Task.CompletedTask;
+
     private static string NormalizeStatus(string value)
     {
         var status = value.Trim().ToLowerInvariant();
@@ -386,9 +398,6 @@ public sealed class MapService : IMapService
             throw new ArgumentException("Description cannot exceed 2000 characters.", nameof(value));
         return string.IsNullOrEmpty(description) ? null : description;
     }
-
-    private static NetTopologySuite.Geometries.Point CreatePoint(double latitude, double longitude) =>
-        new(longitude, latitude) { SRID = 4326 };
 
     internal static double DistanceMeters(
         double firstLatitude,

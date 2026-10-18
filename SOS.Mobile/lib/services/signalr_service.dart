@@ -46,6 +46,9 @@ class SignalRService {
   void onLocationAccessRevoked(RealtimeHandler handler) =>
       connection.on('LocationAccessRevoked', handler);
 
+  void onCheckpointChanged(RealtimeHandler handler) =>
+      connection.on('CheckpointChanged', handler);
+
   Future<void> connect() async {
     await connection.start();
   }

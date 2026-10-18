@@ -249,6 +249,7 @@ class _MapLocationService extends LocationService {
   @override
   Future<Position?> getCurrentPositionOrNull({
     Duration timeout = const Duration(seconds: 3),
+    bool requestIfDenied = true,
   }) async => position;
 
   @override

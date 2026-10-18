@@ -1,0 +1,101 @@
+@startuml View_Location_Detail_Class_Diagram
+title View Location Detail Class Diagram
+
+top to bottom direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+
+class MapController {
+  - mapService: IMapService
+  + GetPlaceDetail(refId)
+}
+
+interface IMapService {
+  + GetPlaceDetailAsync(refId)
+}
+
+class MapService {
+  - mapPlacesClient: IMapPlacesClient
+  + GetPlaceDetailAsync(refId)
+}
+
+interface IMapPlacesClient {
+  + GetDetailAsync(placeId)
+}
+
+class HybridMapPlacesClient {
+  - providers: IMapPlacesProvider[]
+  + GetDetailAsync(placeId)
+}
+
+interface IMapPlacesProvider {
+  + CanHandleReference(placeId): bool
+  + GetDetailAsync(placeId)
+}
+
+class MapboxPlacesClient {
+  + CanHandleReference(placeId): bool
+  + GetDetailAsync(placeId)
+}
+
+class NominatimPlacesClient {
+  - cache: IPlaceSearchCache
+  + CanHandleReference(placeId): bool
+  + GetDetailAsync(placeId)
+}
+
+interface IPlaceSearchCache {
+  + GetAsync(key)
+  + SetAsync(key, value, lifetime)
+}
+
+class RedisPlaceSearchCache {
+  + GetAsync(key)
+  + SetAsync(key, value, lifetime)
+}
+
+class MapPlaceDetailData {
+  + Name: string
+  + Address: string
+  + Street: string
+  + Ward: string
+  + District: string
+  + City: string
+  + Latitude: double
+  + Longitude: double
+}
+
+class MapMappings {
+  + ToResponse(detail)
+}
+
+class MapPlaceDetailResponse {
+  + Name: string
+  + Address: string
+  + Street: string
+  + Ward: string
+  + District: string
+  + City: string
+  + Latitude: double
+  + Longitude: double
+}
+
+MapController ..> IMapService
+IMapService <|.. MapService
+MapService --> IMapPlacesClient
+IMapPlacesClient <|.. HybridMapPlacesClient
+HybridMapPlacesClient o-- "1..*" IMapPlacesProvider
+IMapPlacesProvider <|.. MapboxPlacesClient
+IMapPlacesProvider <|.. NominatimPlacesClient
+NominatimPlacesClient --> IPlaceSearchCache
+IPlaceSearchCache <|.. RedisPlaceSearchCache
+MapboxPlacesClient ..> MapPlaceDetailData
+NominatimPlacesClient ..> MapPlaceDetailData
+MapService ..> MapMappings
+MapMappings ..> MapPlaceDetailData
+MapMappings ..> MapPlaceDetailResponse
+
+@enduml

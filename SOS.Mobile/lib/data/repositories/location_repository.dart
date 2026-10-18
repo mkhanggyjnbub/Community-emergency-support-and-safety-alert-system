@@ -12,6 +12,10 @@ abstract interface class LocationRepository {
     Duration timeout = const Duration(seconds: 3),
   });
 
+  Future<DeviceLocation?> getCurrentPositionIfAuthorized({
+    Duration timeout = const Duration(seconds: 3),
+  });
+
   Stream<DeviceLocation> watchPosition();
 }
 
@@ -36,6 +40,17 @@ class DeviceLocationRepository implements LocationRepository {
     Duration timeout = const Duration(seconds: 3),
   }) async {
     final position = await _service.getCurrentPositionOrNull(timeout: timeout);
+    return position == null ? null : _fromPosition(position);
+  }
+
+  @override
+  Future<DeviceLocation?> getCurrentPositionIfAuthorized({
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    final position = await _service.getCurrentPositionOrNull(
+      timeout: timeout,
+      requestIfDenied: false,
+    );
     return position == null ? null : _fromPosition(position);
   }
 

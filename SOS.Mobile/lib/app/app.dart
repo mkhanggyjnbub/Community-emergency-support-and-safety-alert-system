@@ -187,8 +187,10 @@ class _SosAppState extends State<SosApp> {
     _notificationProvider.clearSession();
     _safetyCircleProvider.clearSession();
     if (userId == null) {
+      unawaited(_mapProvider.stopRealtime());
       unawaited(_liveSharing.clearSession());
     } else {
+      unawaited(_mapProvider.startRealtime().catchError((_) {}));
       unawaited(_mapProvider.refreshActiveSos());
       unawaited(_liveSharing.restore(userId));
       unawaited(_notificationProvider.load());

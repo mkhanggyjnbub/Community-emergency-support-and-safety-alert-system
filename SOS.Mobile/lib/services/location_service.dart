@@ -17,9 +17,12 @@ class LocationService {
 
   Future<Position?> getCurrentPositionOrNull({
     Duration timeout = const Duration(seconds: 3),
+    bool requestIfDenied = true,
   }) async {
     try {
-      if (!await _canReadLocation(requestIfDenied: true)) return null;
+      if (!await _canReadLocation(requestIfDenied: requestIfDenied)) {
+        return null;
+      }
       return await Geolocator.getCurrentPosition().timeout(timeout);
     } catch (_) {
       return null;

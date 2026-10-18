@@ -16,6 +16,7 @@ public static class ServiceCollectionExtensions
         IConfiguration configuration)
     {
         services.AddDataAccess(configuration);
+        services.AddMemoryCache();
         services.AddSingleton<IRequestValidator<LoginRequest>, LoginRequestValidator>();
         services.AddSingleton<IRequestValidator<RegisterRequest>, RegisterRequestValidator>();
         services.AddSingleton<IRequestValidator<VerifyOtpRequest>, VerifyOtpRequestValidator>();

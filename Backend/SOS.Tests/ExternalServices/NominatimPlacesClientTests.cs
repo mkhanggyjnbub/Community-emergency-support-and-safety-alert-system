@@ -1,5 +1,5 @@
 using System.Net;
-using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.DAL.ExternalServices.Caching;
@@ -38,12 +38,11 @@ public sealed class NominatimPlacesClientTests
         {
             BaseAddress = new Uri("https://nominatim.example/")
         };
-        using var cache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 20 });
         var client = new NominatimPlacesClient(
             httpClient,
             Options.Create(new NominatimOptions { CacheMinutes = 60 }),
             TimeProvider.System,
-            new MemoryPlaceSearchCache(cache));
+            CreateCache());
 
         var suggestions = await client.SearchAsync("FPT");
         var detail = await client.GetDetailAsync(suggestions[0].RefId);
@@ -79,12 +78,11 @@ public sealed class NominatimPlacesClientTests
         {
             BaseAddress = new Uri("https://nominatim.example/")
         };
-        using var cache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 20 });
         var client = new NominatimPlacesClient(
             httpClient,
             Options.Create(new NominatimOptions { CacheMinutes = 60 }),
             TimeProvider.System,
-            new MemoryPlaceSearchCache(cache));
+            CreateCache());
 
         var first = await client.SearchAsync("FPT");
         var second = await client.SearchAsync(" fpt ");
@@ -92,6 +90,11 @@ public sealed class NominatimPlacesClientTests
         Assert.AreEqual(1, handler.RequestCount);
         Assert.AreEqual(first[0].RefId, second[0].RefId);
     }
+
+    private static RedisPlaceSearchCache CreateCache() =>
+        new(
+            new TestDistributedCache(),
+            NullLogger<RedisPlaceSearchCache>.Instance);
 
     private sealed class JsonHandler : HttpMessageHandler
     {
