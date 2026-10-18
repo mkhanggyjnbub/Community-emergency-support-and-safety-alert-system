@@ -10,16 +10,13 @@ public sealed class RedisPlaceSearchCache : IPlaceSearchCache
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
     private readonly IDistributedCache _distributedCache;
-    private readonly MemoryPlaceSearchCache _memoryFallback;
     private readonly ILogger<RedisPlaceSearchCache> _logger;
 
     public RedisPlaceSearchCache(
         IDistributedCache distributedCache,
-        MemoryPlaceSearchCache memoryFallback,
         ILogger<RedisPlaceSearchCache> logger)
     {
         _distributedCache = distributedCache;
-        _memoryFallback = memoryFallback;
         _logger = logger;
     }
 
@@ -29,14 +26,9 @@ public sealed class RedisPlaceSearchCache : IPlaceSearchCache
         try
         {
             var payload = await _distributedCache.GetAsync(key, cancellationToken);
-            if (payload is not null)
-            {
-                var value = JsonSerializer.Deserialize<T>(payload, SerializerOptions);
-                if (value is not null)
-                {
-                    return value;
-                }
-            }
+            return payload is null
+                ? null
+                : JsonSerializer.Deserialize<T>(payload, SerializerOptions);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -44,10 +36,11 @@ public sealed class RedisPlaceSearchCache : IPlaceSearchCache
         }
         catch (Exception exception)
         {
-            _logger.LogWarning(exception, "Redis place-search cache read failed; using the local fallback cache.");
+            _logger.LogWarning(
+                exception,
+                "Redis place-search cache read failed; treating the request as a cache miss.");
+            return null;
         }
-
-        return await _memoryFallback.GetAsync<T>(key, cancellationToken);
     }
 
     public async Task SetAsync<T>(
@@ -57,8 +50,6 @@ public sealed class RedisPlaceSearchCache : IPlaceSearchCache
         CancellationToken cancellationToken = default)
         where T : class
     {
-        await _memoryFallback.SetAsync(key, value, lifetime, cancellationToken);
-
         try
         {
             var payload = JsonSerializer.SerializeToUtf8Bytes(value, SerializerOptions);
@@ -77,7 +68,9 @@ public sealed class RedisPlaceSearchCache : IPlaceSearchCache
         }
         catch (Exception exception)
         {
-            _logger.LogWarning(exception, "Redis place-search cache write failed; the local fallback cache remains available.");
+            _logger.LogWarning(
+                exception,
+                "Redis place-search cache write failed; continuing without caching the result.");
         }
     }
 }

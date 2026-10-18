@@ -39,6 +39,14 @@ class CheckpointModel {
   final String? imageUrl;
   final String? createdBy;
   final DateTime createdAt;
+
+  bool get hasValidCoordinates =>
+      latitude.isFinite &&
+      latitude >= -90 &&
+      latitude <= 90 &&
+      longitude.isFinite &&
+      longitude >= -180 &&
+      longitude <= 180;
 }
 
 class CreateCheckpointInput {

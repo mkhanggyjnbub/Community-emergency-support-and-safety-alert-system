@@ -420,6 +420,7 @@ class _FakeLocationService extends LocationService {
   @override
   Future<Position?> getCurrentPositionOrNull({
     Duration timeout = const Duration(seconds: 3),
+    bool requestIfDenied = true,
   }) async => _position;
 
   @override

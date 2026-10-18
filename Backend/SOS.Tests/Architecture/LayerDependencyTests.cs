@@ -2,6 +2,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.API.Controllers;
 using SOS.BLL.DTOs.Auth;
 using SOS.BLL.Services.Interfaces;
+using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Responses;
 
 namespace SOS.Tests.Architecture;
@@ -73,5 +74,23 @@ public sealed class LayerDependencyTests
             .ToArray();
 
         Assert.HasCount(0, sharedFeatureContracts);
+    }
+
+    [TestMethod]
+    public void CheckpointRepository_DoesNotExposeEfEntities()
+    {
+        var exposedEntityTypes = typeof(ICheckpointRepository)
+            .GetMethods()
+            .SelectMany(method => method.GetParameters()
+                .Select(parameter => parameter.ParameterType)
+                .Append(method.ReturnType))
+            .Select(type => type.ToString())
+            .Where(typeName => typeName.Contains("SOS.DAL.Entities", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.HasCount(0, exposedEntityTypes);
+        Assert.IsFalse(typeof(ICheckpointRepository).GetInterfaces().Any(interfaceType =>
+            interfaceType.IsGenericType
+            && interfaceType.GetGenericTypeDefinition() == typeof(IGenericRepository<>)));
     }
 }

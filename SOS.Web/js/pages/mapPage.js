@@ -130,10 +130,14 @@ export async function mountMap(root, session) {
       isPickingCheckpointLocation: false,
       checkpointPreviewUrl: null,
       checkpointFormSequence: 0,
+      checkpointLoadSequence: 0,
     };
     bindDetailPanel(elements, state);
     bindSearch(elements, state);
     await initializeCheckpoints(elements, state);
+    const refreshCheckpoints = () => { void loadLatestCheckpoints(elements, state); };
+    document.addEventListener("sos:checkpoint-changed", refreshCheckpoints);
+    document.addEventListener("sos:checkpoint-sync", refreshCheckpoints);
     if (["Customer", "Supporter", "Dispatcher"].includes(session?.role)) {
       await initializeActiveSos(state);
     }
@@ -276,6 +280,26 @@ async function initializeCheckpoints(elements, state) {
     }
     if (error.status !== 401 && error.status !== 403) {
       console.warn("Checkpoint moderation data could not be loaded.", error);
+    }
+  }
+}
+
+async function loadLatestCheckpoints(elements, state) {
+  const sequence = ++state.checkpointLoadSequence;
+  try {
+    const checkpoints = state.canManageCheckpoints
+      ? await mapService.loadManagedCheckpoints()
+      : await mapService.loadCheckpoints();
+    if (sequence !== state.checkpointLoadSequence) return;
+    state.checkpoints = checkpoints;
+    renderCheckpointMarkers(elements, state, checkpoints);
+    if (state.canManageCheckpoints) renderCheckpointManagement(elements, state);
+    if (elements.checkpointStatus) elements.checkpointStatus.textContent = "";
+  } catch (error) {
+    if (sequence !== state.checkpointLoadSequence) return;
+    if (elements.checkpointStatus) {
+      elements.checkpointStatus.textContent =
+        `Unable to refresh checkpoints (HTTP ${error.status || "error"}).`;
     }
   }
 }

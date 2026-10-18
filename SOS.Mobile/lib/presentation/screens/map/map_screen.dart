@@ -163,13 +163,16 @@ class _MapScreenState extends State<MapScreen> {
   SosProvider? _sosProvider;
   MapboxMap? _map;
   CircleAnnotationManager? _searchMarkerManager;
-  CircleAnnotationManager? _checkpointMarkerManager;
+  PointAnnotationManager? _checkpointMarkerManager;
+  PolygonAnnotationManager? _checkpointRadiusManager;
+  CircleAnnotationManager? _checkpointDraftMarkerManager;
   CircleAnnotationManager? _currentLocationMarkerManager;
   CircleAnnotationManager? _sosPulseManager;
   PointAnnotationManager? _sosIconManager;
   List<CircleAnnotation> _sosPulseAnnotations = const [];
   Timer? _sosPulseTimer;
   Uint8List? _sosMarkerImage;
+  final Map<int, Uint8List> _checkpointMarkerImages = {};
   DateTime? _sosPulseStartedAt;
   bool _pulseUpdatePending = false;
   Cancelable? _checkpointTapListener;
@@ -186,6 +189,9 @@ class _MapScreenState extends State<MapScreen> {
   List<CheckpointModel>? _renderedCheckpoints;
   List<ActiveSosMapItem>? _renderedActiveSosRequests;
   String? _configuredToken;
+  bool _hasAutoFocusedCurrentLocation = false;
+  bool _isSelectingCheckpointLocation = false;
+  bool _isOpeningCheckpointSheet = false;
 
   @override
   void didChangeDependencies() {
@@ -218,6 +224,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void dispose() {
     _provider?.removeListener(_onProviderChanged);
+    unawaited(_provider?.stopCurrentLocationTracking() ?? Future<void>.value());
     _sosProvider?.removeListener(_onSosProviderChanged);
     _checkpointTapListener?.cancel();
     _searchDebounce?.cancel();
@@ -259,13 +266,19 @@ class _MapScreenState extends State<MapScreen> {
     if (!identical(currentLocation, _renderedCurrentLocation)) {
       _renderedCurrentLocation = currentLocation;
       if (currentLocation != null) {
-        unawaited(_showCurrentLocation(currentLocation, focus: false));
+        unawaited(
+          _showCurrentLocation(
+            currentLocation,
+            focus: _provider?.isFollowingCurrentLocation == true,
+            followAnimation: true,
+          ),
+        );
       }
     }
     final checkpoints = _provider?.checkpoints;
     if (!identical(checkpoints, _renderedCheckpoints) && checkpoints != null) {
       _renderedCheckpoints = checkpoints;
-      unawaited(_renderCheckpoints(checkpoints));
+      unawaited(_renderCheckpointsSafely(checkpoints));
     }
     final activeSosRequests = _provider?.activeSosRequests;
     if (!identical(activeSosRequests, _renderedActiveSosRequests) &&
@@ -336,8 +349,27 @@ class _MapScreenState extends State<MapScreen> {
   void _onMapCreated(MapboxMap map) {
     _map = map;
     _cameraReady = false;
-    unawaited(_restoreCamera(map));
-    unawaited(_prepareMarkerManager());
+    _hasAutoFocusedCurrentLocation = false;
+    unawaited(_initializeMap(map));
+  }
+
+  Future<void> _initializeMap(MapboxMap map) async {
+    await _restoreCamera(map);
+    await _prepareMarkerManager();
+    if (!mounted || !identical(map, _map)) return;
+    await _focusCurrentLocationOnOpen();
+  }
+
+  Future<void> _focusCurrentLocationOnOpen() async {
+    if (_hasAutoFocusedCurrentLocation) return;
+    _hasAutoFocusedCurrentLocation = true;
+    final provider = _provider;
+    if (provider == null) return;
+    final location = await provider.startCurrentLocationTracking(
+      requestPermissionIfDenied: true,
+    );
+    if (!mounted || location == null) return;
+    await _showCurrentLocation(location);
   }
 
   Future<void> _addVietnamMaritimeLayers() async {
@@ -667,10 +699,14 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _prepareMarkerManager() async {
     final map = _map;
     if (map == null) return;
+    final checkpointRadiusManager = await map.annotations
+        .createPolygonAnnotationManager();
+    final currentLocationManager = await map.annotations
+        .createCircleAnnotationManager();
     final searchManager = await map.annotations.createCircleAnnotationManager();
     final checkpointManager = await map.annotations
-        .createCircleAnnotationManager();
-    final currentLocationManager = await map.annotations
+        .createPointAnnotationManager();
+    final checkpointDraftMarkerManager = await map.annotations
         .createCircleAnnotationManager();
     final sosPulseManager = await map.annotations
         .createCircleAnnotationManager();
@@ -678,9 +714,13 @@ class _MapScreenState extends State<MapScreen> {
     if (!mounted || !identical(map, _map)) return;
     _searchMarkerManager = searchManager;
     _checkpointMarkerManager = checkpointManager;
+    _checkpointRadiusManager = checkpointRadiusManager;
+    _checkpointDraftMarkerManager = checkpointDraftMarkerManager;
     _currentLocationMarkerManager = currentLocationManager;
     _sosPulseManager = sosPulseManager;
     _sosIconManager = sosIconManager;
+    await checkpointManager.setIconAllowOverlap(true);
+    await checkpointManager.setIconIgnorePlacement(true);
     await sosIconManager.setIconAllowOverlap(true);
     await sosIconManager.setIconIgnorePlacement(true);
     _checkpointTapListener = checkpointManager.tapEvents(
@@ -709,6 +749,7 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _showCurrentLocation(
     DeviceLocation location, {
     bool focus = true,
+    bool followAnimation = false,
   }) async {
     final map = _map;
     final manager = _currentLocationMarkerManager;
@@ -726,20 +767,24 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
     if (!focus) return;
-    await map.flyTo(
-      CameraOptions(
-        center: Point(
-          coordinates: Position(location.longitude, location.latitude),
-        ),
-        zoom: 16,
-        padding: MbxEdgeInsets(top: 130, left: 24, bottom: 170, right: 24),
+    final camera = CameraOptions(
+      center: Point(
+        coordinates: Position(location.longitude, location.latitude),
       ),
-      MapAnimationOptions(duration: 750),
+      zoom: 16,
+      padding: MbxEdgeInsets(top: 130, left: 24, bottom: 170, right: 24),
     );
+    if (followAnimation) {
+      await map.easeTo(camera, MapAnimationOptions(duration: 350));
+      return;
+    }
+    await map.flyTo(camera, MapAnimationOptions(duration: 750));
   }
 
   Future<void> _locateCurrentUser(MapProvider provider) async {
-    final location = await provider.locateCurrentPosition();
+    final location = await provider.startCurrentLocationTracking(
+      requestPermissionIfDenied: true,
+    );
     if (!mounted) return;
     if (location == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -752,6 +797,147 @@ class _MapScreenState extends State<MapScreen> {
       return;
     }
     await _showCurrentLocation(location);
+  }
+
+  void _stopFollowingCurrentLocation(MapContentGestureContext gesture) {
+    if (gesture.gestureState != GestureState.started) return;
+    _provider?.setFollowingCurrentLocation(false);
+  }
+
+  Future<void> _startCheckpointLocationSelection(MapProvider provider) async {
+    final current = await provider.locateCurrentPosition();
+    if (!mounted) return;
+    if (current == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            provider.locationError ??
+                'Current location is required to add a checkpoint.',
+          ),
+        ),
+      );
+      return;
+    }
+    provider.setFollowingCurrentLocation(false);
+    setState(() => _isSelectingCheckpointLocation = true);
+    await Future.wait([
+      _showCurrentLocation(current),
+      _renderCheckpointSelectionRadius(current),
+    ]);
+  }
+
+  Future<void> _renderCheckpointSelectionRadius(DeviceLocation origin) async {
+    final manager = _checkpointRadiusManager;
+    if (manager == null) return;
+    await manager.deleteAll();
+    await manager.create(
+      PolygonAnnotationOptions(
+        geometry: Polygon(
+          coordinates: [
+            _circleCoordinates(origin.latitude, origin.longitude, 200),
+          ],
+        ),
+        fillColor: 0xFF2563EB,
+        fillOpacity: .14,
+        fillOutlineColor: 0xFF2563EB,
+      ),
+    );
+  }
+
+  static List<Position> _circleCoordinates(
+    double latitude,
+    double longitude,
+    double radiusMeters,
+  ) {
+    const earthRadiusMeters = 6371000.0;
+    const pointCount = 72;
+    final angularDistance = radiusMeters / earthRadiusMeters;
+    final latitudeRadians = latitude * math.pi / 180;
+    final longitudeRadians = longitude * math.pi / 180;
+    return [
+      for (var index = 0; index <= pointCount; index++)
+        (() {
+          final bearing = 2 * math.pi * index / pointCount;
+          final targetLatitude = math.asin(
+            math.sin(latitudeRadians) * math.cos(angularDistance) +
+                math.cos(latitudeRadians) *
+                    math.sin(angularDistance) *
+                    math.cos(bearing),
+          );
+          final targetLongitude =
+              longitudeRadians +
+              math.atan2(
+                math.sin(bearing) *
+                    math.sin(angularDistance) *
+                    math.cos(latitudeRadians),
+                math.cos(angularDistance) -
+                    math.sin(latitudeRadians) * math.sin(targetLatitude),
+              );
+          return Position(
+            targetLongitude * 180 / math.pi,
+            targetLatitude * 180 / math.pi,
+          );
+        })(),
+    ];
+  }
+
+  Future<void> _selectCheckpointLocation(
+    MapProvider provider,
+    double latitude,
+    double longitude,
+  ) async {
+    if (!_isSelectingCheckpointLocation || _isOpeningCheckpointSheet) return;
+    final distance = provider.distanceFromCurrent(latitude, longitude);
+    if (distance == null || distance > 200) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Choose a checkpoint location inside the 200 m area.'),
+        ),
+      );
+      return;
+    }
+
+    _isOpeningCheckpointSheet = true;
+    setState(() => _isSelectingCheckpointLocation = false);
+    await _showCheckpointDraftMarker(latitude, longitude);
+    if (!mounted) return;
+    await _showCreateCheckpointSheet(
+      provider,
+      latitude: latitude,
+      longitude: longitude,
+      distanceMeters: distance,
+    );
+    _isOpeningCheckpointSheet = false;
+    await _clearCheckpointSelection();
+  }
+
+  Future<void> _showCheckpointDraftMarker(
+    double latitude,
+    double longitude,
+  ) async {
+    final manager = _checkpointDraftMarkerManager;
+    if (manager == null) return;
+    await manager.deleteAll();
+    await manager.create(
+      CircleAnnotationOptions(
+        geometry: Point(coordinates: Position(longitude, latitude)),
+        circleColor: 0xFF2563EB,
+        circleRadius: 16,
+        circleStrokeColor: 0xFFFFFFFF,
+        circleStrokeWidth: 5,
+      ),
+    );
+  }
+
+  Future<void> _clearCheckpointSelection() async {
+    if (mounted && _isSelectingCheckpointLocation) {
+      setState(() => _isSelectingCheckpointLocation = false);
+    }
+    await Future.wait([
+      if (_checkpointRadiusManager case final manager?) manager.deleteAll(),
+      if (_checkpointDraftMarkerManager case final manager?)
+        manager.deleteAll(),
+    ]);
   }
 
   Future<void> _showLocation(
@@ -896,8 +1082,7 @@ class _MapScreenState extends State<MapScreen> {
     final cached = _sosMarkerImage;
     if (cached != null) return cached;
 
-    // Checkpoints are circular risk dots, so SOS uses a pin-shaped label to
-    // remain recognizable even when both markers are close together.
+    // SOS uses a labelled marker so it remains recognizable near checkpoint pins.
     const width = 120.0;
     const height = 96.0;
     const markerColor = Color(0xFFB42318);
@@ -972,27 +1157,96 @@ class _MapScreenState extends State<MapScreen> {
     await manager.deleteAll();
     _checkpointByAnnotationId.clear();
     for (final checkpoint in checkpoints) {
+      if (!checkpoint.hasValidCoordinates) continue;
+      final markerImage = await _createCheckpointMarkerImage(checkpoint);
       final annotation = await manager.create(
-        CircleAnnotationOptions(
+        PointAnnotationOptions(
           geometry: Point(
             coordinates: Position(checkpoint.longitude, checkpoint.latitude),
           ),
-          circleColor: _riskColor(checkpoint.riskLevel),
-          circleRadius: 9,
-          circleStrokeColor: 0xFFFFFFFF,
-          circleStrokeWidth: 3,
+          image: markerImage,
+          iconAnchor: IconAnchor.BOTTOM,
+          iconSize: 1,
         ),
       );
       _checkpointByAnnotationId[annotation.id] = checkpoint;
     }
   }
 
+  Future<void> _renderCheckpointsSafely(
+    List<CheckpointModel> checkpoints,
+  ) async {
+    try {
+      await _renderCheckpoints(checkpoints);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to display checkpoint markers.')),
+      );
+    }
+  }
+
+  Future<Uint8List> _createCheckpointMarkerImage(
+    CheckpointModel checkpoint,
+  ) async {
+    final markerColor = _checkpointColor(checkpoint);
+    final cached = _checkpointMarkerImages[markerColor];
+    if (cached != null) return cached;
+
+    const width = 48.0;
+    const height = 56.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final pin = Path()
+      ..moveTo(24, 2)
+      ..cubicTo(12, 2, 4, 11, 4, 23)
+      ..cubicTo(4, 36, 17, 49, 22.6, 54)
+      ..cubicTo(23.4, 54.8, 24.6, 54.8, 25.4, 54)
+      ..cubicTo(31, 49, 44, 36, 44, 23)
+      ..cubicTo(44, 11, 36, 2, 24, 2)
+      ..close();
+    canvas.drawShadow(pin, const Color(0x66000000), 4, true);
+    canvas.drawPath(
+      pin,
+      Paint()
+        ..color = Color(markerColor)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawPath(
+      pin,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+    canvas.drawCircle(const Offset(24, 22), 5, Paint()..color = Colors.white);
+
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(width.toInt(), height.toInt());
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    picture.dispose();
+    if (bytes == null) {
+      throw StateError('Unable to create the checkpoint marker icon.');
+    }
+    final marker = bytes.buffer.asUint8List();
+    _checkpointMarkerImages[markerColor] = marker;
+    return marker;
+  }
+
+  static int _checkpointColor(CheckpointModel checkpoint) =>
+      switch (checkpoint.status) {
+        'pending' => 0xFF667085,
+        'rejected' || 'archived' => 0xFF98A2B3,
+        _ => _riskColor(checkpoint.riskLevel),
+      };
+
   static int _riskColor(String riskLevel) => switch (riskLevel) {
-    'critical' => 0xFFB42318,
+    'critical' => 0xFF912018,
     'high' => 0xFFD92D20,
-    'medium' => 0xFFF79009,
-    'low' => 0xFF039855,
-    _ => 0xFF667085,
+    'medium' => 0xFFDC6803,
+    'low' => 0xFF157F4B,
+    _ => 0xFF475467,
   };
 
   Future<void> _openCheckpoint(CheckpointModel checkpoint) async {
@@ -1140,7 +1394,15 @@ class _MapScreenState extends State<MapScreen> {
                         isError: true,
                       ),
                     ),
-                  if (provider.selectedCheckpoint == null)
+                  if (provider.checkpointError case final error?)
+                    Positioned(
+                      top: provider.circleLocationsError == null ? 140 : 206,
+                      left: 12,
+                      right: 12,
+                      child: _MessageCard(message: error, isError: true),
+                    ),
+                  if (provider.selectedCheckpoint == null &&
+                      !_isSelectingCheckpointLocation)
                     Positioned(
                       right: 12,
                       bottom: 86,
@@ -1207,6 +1469,35 @@ class _MapScreenState extends State<MapScreen> {
                         onRecenter: () => _openCheckpoint(checkpoint),
                       ),
                     )
+                  else if (_isSelectingCheckpointLocation)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: Card(
+                        elevation: 7,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.touch_app_outlined),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Text(
+                                  'Tap a position inside the blue 200 m area to place the checkpoint.',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    unawaited(_clearCheckpointSelection()),
+                                child: const Text('Cancel'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
                   else if (selectedCircle != null)
                     Positioned(
                       left: 12,
@@ -1245,14 +1536,17 @@ class _MapScreenState extends State<MapScreen> {
         },
       ),
       floatingActionButton: Consumer<MapProvider>(
-        builder: (context, provider, _) => provider.selectedCheckpoint != null
+        builder: (context, provider, _) =>
+            provider.selectedCheckpoint != null ||
+                _isSelectingCheckpointLocation
             ? const SizedBox.shrink()
             : FloatingActionButton.extended(
                 onPressed:
                     provider.viewStatus == MapViewStatus.ready &&
                         !provider.isCreatingCheckpoint &&
                         !provider.isLocating
-                    ? () => _showCreateCheckpointDialog(provider)
+                    ? () =>
+                          unawaited(_startCheckpointLocationSelection(provider))
                     : null,
                 icon: provider.isCreatingCheckpoint
                     ? const SizedBox.square(
@@ -1290,19 +1584,22 @@ class _MapScreenState extends State<MapScreen> {
       viewport: _initialViewport,
       onMapCreated: _onMapCreated,
       onStyleLoadedListener: (_) => unawaited(_addVietnamMaritimeLayers()),
-      onLongTapListener: (gesture) {
+      onTapListener: (gesture) {
         if (gesture.gestureState != GestureState.ended) return;
+        if (!_isSelectingCheckpointLocation) return;
         final coordinate = gesture.point.coordinates;
         unawaited(
-          _showCreateCheckpointDialog(
+          _selectCheckpointLocation(
             provider,
-            latitude: coordinate.lat.toDouble(),
-            longitude: coordinate.lng.toDouble(),
+            coordinate.lat.toDouble(),
+            coordinate.lng.toDouble(),
           ),
         );
       },
       onCameraChangeListener: _onCameraChanged,
       onMapIdleListener: (_) => _queueLocationProjection(),
+      onScrollListener: _stopFollowingCurrentLocation,
+      onZoomListener: _stopFollowingCurrentLocation,
     );
   }
 
@@ -1352,63 +1649,62 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  Future<void> _showCreateCheckpointDialog(
+  Future<void> _showCreateCheckpointSheet(
     MapProvider provider, {
-    double? latitude,
-    double? longitude,
+    required double latitude,
+    required double longitude,
+    required double distanceMeters,
   }) async {
-    final current = await provider.locateCurrentPosition();
-    if (!mounted) return;
-    if (current == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            provider.locationError ??
-                'Current location is required to add a checkpoint.',
-          ),
-        ),
-      );
-      return;
-    }
-    await _showCurrentLocation(
-      current,
-      focus: latitude == null || longitude == null,
-    );
-    if (!mounted) return;
-    final targetLatitude = latitude ?? current.latitude;
-    final targetLongitude = longitude ?? current.longitude;
-    final distance = provider.distanceFromCurrent(
-      targetLatitude,
-      targetLongitude,
-    );
-    final isWithinRange = distance != null && distance <= 200;
     final nameController = TextEditingController();
     final descriptionController = TextEditingController();
     var riskLevel = 'unknown';
-    final submitted = await showDialog<bool>(
+    final submitted = await showModalBottomSheet<bool>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Create checkpoint'),
-          content: SingleChildScrollView(
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            top: 12,
+            right: 20,
+            bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
+          ),
+          child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Center(
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
                 Text(
-                  isWithinRange
-                      ? 'Your current position is ${distance.round()} m from this checkpoint. You will take a live photo after continuing.'
-                      : 'This point is ${distance?.round() ?? 'more than 200'} m from your current position. Move within 200 m or select a closer point.',
+                  'Create checkpoint',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Selected point is ${distanceMeters.round()} m from your current location. Add details, then take a live photo.',
                   style: TextStyle(
-                    color: isWithinRange
-                        ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.error,
+                    color: Theme.of(context).colorScheme.primary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 TextField(
                   controller: nameController,
                   maxLength: 150,
+                  autofocus: true,
                   decoration: const InputDecoration(labelText: 'Name'),
                 ),
                 TextField(
@@ -1431,27 +1727,30 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ],
                   onChanged: (value) =>
-                      setDialogState(() => riskLevel = value ?? 'unknown'),
+                      setSheetState(() => riskLevel = value ?? 'unknown'),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(sheetContext, false),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: () {
+                        if (nameController.text.trim().isEmpty) return;
+                        Navigator.pop(sheetContext, true);
+                      },
+                      icon: const Icon(Icons.camera_alt_outlined),
+                      label: const Text('Take photo & submit'),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton.icon(
-              onPressed: isWithinRange
-                  ? () {
-                      if (nameController.text.trim().isEmpty) return;
-                      Navigator.pop(dialogContext, true);
-                    }
-                  : null,
-              icon: const Icon(Icons.camera_alt_outlined),
-              label: const Text('Use GPS & take photo'),
-            ),
-          ],
         ),
       ),
     );
@@ -1460,6 +1759,8 @@ class _MapScreenState extends State<MapScreen> {
     nameController.dispose();
     descriptionController.dispose();
     if (submitted != true || !mounted) return;
+    await _clearCheckpointSelection();
+    if (!mounted) return;
     final created = await provider.createCheckpoint(
       name: checkpointName,
       description: checkpointDescription,

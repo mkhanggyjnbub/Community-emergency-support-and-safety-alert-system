@@ -1,10 +1,10 @@
-using System.Linq.Expressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.BLL.Services.Implementations;
-using SOS.DAL.Entities;
+using SOS.BLL.Services.Interfaces;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Models;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 using SOS.BLL.DTOs.Map;
 
 namespace SOS.Tests.Services;
@@ -20,7 +20,8 @@ public sealed class CheckpointServiceTests
     {
         var repository = new CheckpointRepositoryStub();
         var storage = new FileStorageStub();
-        var service = CreateService(repository, storage);
+        var realtime = new CheckpointRealtimePublisherStub();
+        var service = CreateService(repository, storage, realtime);
         var request = CreateUserRequest(Guid.NewGuid());
 
         var result = await service.CreateCheckpointAsync(
@@ -38,14 +39,18 @@ public sealed class CheckpointServiceTests
         Assert.AreEqual(1, storage.UploadCount);
         Assert.AreEqual(1, repository.SaveCount);
         Assert.IsNotNull(result.ImageUrl);
+        Assert.AreEqual(result.CheckpointId, realtime.LastChanged?.CheckpointId);
+        Assert.IsFalse(realtime.LastWasPublic);
     }
 
     [TestMethod]
     public async Task CreateCheckpointAsync_RepeatedClientRequest_ReturnsExistingWithoutUploadingAgain()
     {
         var requestId = Guid.NewGuid();
-        var existing = CreateEntity(status: "pending", clientRequestId: requestId);
-        existing.CreatedByAppUserId = UserId;
+        var existing = CreateEntity(status: "pending", clientRequestId: requestId) with
+        {
+            CreatedByAppUserId = UserId
+        };
         var repository = new CheckpointRepositoryStub(existing);
         var storage = new FileStorageStub();
         var service = CreateService(repository, storage);
@@ -131,8 +136,11 @@ public sealed class CheckpointServiceTests
     public async Task UpdateCheckpointAsync_ValidRequest_UpdatesAllManagedFields()
     {
         var checkpoint = CreateEntity(status: "pending");
-        checkpoint.ImageOwnerId = UserId;
-        checkpoint.ImageFileName = "old-image.jpg";
+        checkpoint = checkpoint with
+        {
+            ImageOwnerId = UserId,
+            ImageFileName = "old-image.jpg"
+        };
         var repository = new CheckpointRepositoryStub(checkpoint);
         var storage = new FileStorageStub();
         var service = CreateService(repository, storage);
@@ -158,13 +166,43 @@ public sealed class CheckpointServiceTests
         Assert.AreEqual("high", result.RiskLevel);
         Assert.AreEqual(10.78, result.Latitude, 0.000001);
         Assert.AreEqual(106.71, result.Longitude, 0.000001);
-        Assert.AreEqual(ModeratorId, checkpoint.ReviewedByStaffId);
-        Assert.AreEqual(ModeratorId, checkpoint.ImageOwnerId);
-        Assert.AreEqual("stored-image.jpg", checkpoint.ImageFileName);
+        var updated = repository.Items.Single();
+        Assert.AreEqual(ModeratorId, updated.ReviewedByStaffId);
+        Assert.AreEqual(ModeratorId, updated.ImageOwnerId);
+        Assert.AreEqual("stored-image.jpg", updated.ImageFileName);
         Assert.AreEqual(1, storage.UploadCount);
         Assert.AreEqual(1, storage.DeleteCount);
         Assert.AreEqual("old-image.jpg", storage.LastDeletedFileName);
         Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task UpdateCheckpointAsync_ApprovedCheckpoint_PublishesPreviousVisibility()
+    {
+        var checkpoint = CreateEntity(status: "approved");
+        var realtime = new CheckpointRealtimePublisherStub();
+        var service = CreateService(
+            new CheckpointRepositoryStub(checkpoint),
+            new FileStorageStub(),
+            realtime);
+
+        await service.UpdateCheckpointAsync(
+            checkpoint.CheckpointId,
+            ModeratorId,
+            new UpdateCheckpointRequest(
+                "Archived checkpoint",
+                null,
+                10.77,
+                106.70,
+                "low",
+                "archived"),
+            null,
+            null,
+            null,
+            0);
+
+        Assert.AreEqual(checkpoint.CheckpointId, realtime.LastChanged?.CheckpointId);
+        Assert.IsTrue(realtime.LastWasPublic);
     }
 
     [TestMethod]
@@ -195,8 +233,11 @@ public sealed class CheckpointServiceTests
     public async Task UpdateCheckpointAsync_WithoutNewImage_KeepsExistingImage()
     {
         var checkpoint = CreateEntity(status: "approved");
-        checkpoint.ImageOwnerId = UserId;
-        checkpoint.ImageFileName = "existing-image.jpg";
+        checkpoint = checkpoint with
+        {
+            ImageOwnerId = UserId,
+            ImageFileName = "existing-image.jpg"
+        };
         var repository = new CheckpointRepositoryStub(checkpoint);
         var storage = new FileStorageStub();
         var service = CreateService(repository, storage);
@@ -216,8 +257,9 @@ public sealed class CheckpointServiceTests
             null,
             0);
 
-        Assert.AreEqual(UserId, checkpoint.ImageOwnerId);
-        Assert.AreEqual("existing-image.jpg", checkpoint.ImageFileName);
+        var updated = repository.Items.Single();
+        Assert.AreEqual(UserId, updated.ImageOwnerId);
+        Assert.AreEqual("existing-image.jpg", updated.ImageFileName);
         Assert.AreEqual(0, storage.UploadCount);
         Assert.AreEqual(0, storage.DeleteCount);
     }
@@ -226,8 +268,11 @@ public sealed class CheckpointServiceTests
     public async Task DeleteCheckpointAsync_ExistingCheckpoint_DeletesRecordAndImage()
     {
         var checkpoint = CreateEntity(status: "approved");
-        checkpoint.ImageOwnerId = UserId;
-        checkpoint.ImageFileName = "stored-image.jpg";
+        checkpoint = checkpoint with
+        {
+            ImageOwnerId = UserId,
+            ImageFileName = "stored-image.jpg"
+        };
         var repository = new CheckpointRepositoryStub(checkpoint);
         var storage = new FileStorageStub();
         var service = CreateService(repository, storage);
@@ -257,12 +302,14 @@ public sealed class CheckpointServiceTests
 
     private static MapService CreateService(
         ICheckpointRepository repository,
-        IEvidenceFileStorage storage) =>
+        IEvidenceFileStorage storage,
+        ICheckpointRealtimePublisher? realtime = null) =>
         new(
             new MapProviderConfigurationStub(),
             new MapPlacesClientStub(),
             repository,
-            storage);
+            storage,
+            realtimePublisher: realtime);
 
     private static CreateCheckpointRequest CreateUserRequest(Guid clientRequestId) =>
         new(
@@ -277,107 +324,122 @@ public sealed class CheckpointServiceTests
 
     private static MemoryStream CreateImage() => new(new byte[32]);
 
-    private static Checkpoint CreateEntity(
+    private static CheckpointData CreateEntity(
         string status,
         Guid? clientRequestId = null) =>
-        new()
-        {
-            CheckpointId = Guid.NewGuid(),
-            ClientRequestId = clientRequestId,
-            CheckpointName = "Existing checkpoint",
-            Description = "Existing description",
-            Location = new NetTopologySuite.Geometries.Point(106.7015, 10.7772)
-            {
-                SRID = 4326
-            },
-            RiskLevel = "low",
-            Status = status,
-            CreatedAt = DateTime.UtcNow.AddDays(-1),
-            UpdatedAt = DateTime.UtcNow.AddDays(-1)
-        };
+        new(
+            Guid.NewGuid(),
+            clientRequestId,
+            "Existing checkpoint",
+            "Existing description",
+            10.7772,
+            106.7015,
+            "low",
+            status,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            DateTime.UtcNow.AddDays(-1),
+            DateTime.UtcNow.AddDays(-1));
 
-    private sealed class CheckpointRepositoryStub(params Checkpoint[] checkpoints)
+    private sealed class CheckpointRepositoryStub(params CheckpointData[] checkpoints)
         : ICheckpointRepository
     {
-        public List<Checkpoint> Items { get; } = [.. checkpoints];
+        public List<CheckpointData> Items { get; } = [.. checkpoints];
         public int SaveCount { get; private set; }
 
-        public Task<IReadOnlyList<Checkpoint>> GetVisibleAsync(
+        public Task<IReadOnlyList<CheckpointData>> GetVisibleAsync(
             bool includeUnapproved,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<Checkpoint>>(
+            Task.FromResult<IReadOnlyList<CheckpointData>>(
                 Items
                     .Where(item => includeUnapproved || item.Status == "approved")
                     .OrderByDescending(item => item.CreatedAt)
                     .ToArray());
 
-        public Task<Checkpoint?> GetDetailAsync(
+        public Task<CheckpointData?> GetDetailAsync(
             Guid checkpointId,
             bool includeUnapproved,
-            bool trackChanges,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(Items.FirstOrDefault(item =>
                 item.CheckpointId == checkpointId
                 && (includeUnapproved || item.Status == "approved")));
 
-        public Task<Checkpoint?> GetByIdAsync(
-            object[] keyValues,
+        public Task<CheckpointData?> GetByClientRequestIdAsync(
+            Guid clientRequestId,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(Items.FirstOrDefault(item =>
-                keyValues.Length > 0 && item.CheckpointId.Equals(keyValues[0])));
+            Task.FromResult(Items.FirstOrDefault(item => item.ClientRequestId == clientRequestId));
 
-        public Task<IReadOnlyList<Checkpoint>> GetAllAsync(
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<Checkpoint>>(Items.ToArray());
-
-        public Task<Checkpoint?> FirstOrDefaultAsync(
-            Expression<Func<Checkpoint, bool>> predicate,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(Items.AsQueryable().FirstOrDefault(predicate));
-
-        public Task<bool> ExistsAsync(
-            Expression<Func<Checkpoint, bool>> predicate,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(Items.AsQueryable().Any(predicate));
-
-        public Task<int> CountAsync(
-            Expression<Func<Checkpoint, bool>>? predicate = null,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(predicate is null
-                ? Items.Count
-                : Items.AsQueryable().Count(predicate));
-
-        public Task AddAsync(
-            Checkpoint entity,
+        public Task<CheckpointData> CreateAsync(
+            CreateCheckpointData checkpoint,
             CancellationToken cancellationToken = default)
         {
-            Items.Add(entity);
-            return Task.CompletedTask;
-        }
-
-        public Task AddRangeAsync(
-            IEnumerable<Checkpoint> entities,
-            CancellationToken cancellationToken = default)
-        {
-            Items.AddRange(entities);
-            return Task.CompletedTask;
-        }
-
-        public void Update(Checkpoint entity)
-        {
-        }
-
-        public void Delete(Checkpoint entity) => Items.Remove(entity);
-
-        public void DeleteRange(IEnumerable<Checkpoint> entities)
-        {
-            foreach (var entity in entities.ToArray()) Items.Remove(entity);
-        }
-
-        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
-        {
+            var data = new CheckpointData(
+                checkpoint.CheckpointId,
+                checkpoint.ClientRequestId,
+                checkpoint.CheckpointName,
+                checkpoint.Description,
+                checkpoint.Latitude,
+                checkpoint.Longitude,
+                checkpoint.RiskLevel,
+                checkpoint.Status,
+                checkpoint.ImageFileName,
+                checkpoint.ImageOwnerId,
+                checkpoint.CreatedByAppUserId,
+                checkpoint.CreatedByStaffId,
+                checkpoint.ReviewedByStaffId,
+                null,
+                checkpoint.CreatedAt,
+                checkpoint.UpdatedAt);
+            Items.Add(data);
             SaveCount++;
-            return Task.FromResult(1);
+            return Task.FromResult(data);
+        }
+
+        public Task<CheckpointUpdateResult?> UpdateAsync(
+            UpdateCheckpointData checkpoint,
+            CancellationToken cancellationToken = default)
+        {
+            var index = Items.FindIndex(item => item.CheckpointId == checkpoint.CheckpointId);
+            if (index < 0) return Task.FromResult<CheckpointUpdateResult?>(null);
+            var current = Items[index];
+            var updated = current with
+            {
+                CheckpointName = checkpoint.CheckpointName,
+                Description = checkpoint.Description,
+                Latitude = checkpoint.Latitude,
+                Longitude = checkpoint.Longitude,
+                RiskLevel = checkpoint.RiskLevel,
+                Status = checkpoint.Status,
+                ReviewedByStaffId = checkpoint.ReviewedByStaffId,
+                ImageFileName = checkpoint.ReplacementImageFileName ?? current.ImageFileName,
+                ImageOwnerId = checkpoint.ReplacementImageOwnerId ?? current.ImageOwnerId,
+                UpdatedAt = checkpoint.UpdatedAt
+            };
+            Items[index] = updated;
+            SaveCount++;
+            return Task.FromResult<CheckpointUpdateResult?>(new CheckpointUpdateResult(
+                updated,
+                current.Status == "approved",
+                current.ImageFileName,
+                current.ImageOwnerId));
+        }
+
+        public Task<CheckpointDeleteResult?> DeleteAsync(
+            Guid checkpointId,
+            CancellationToken cancellationToken = default)
+        {
+            var checkpoint = Items.FirstOrDefault(item => item.CheckpointId == checkpointId);
+            if (checkpoint is null) return Task.FromResult<CheckpointDeleteResult?>(null);
+            Items.Remove(checkpoint);
+            SaveCount++;
+            return Task.FromResult<CheckpointDeleteResult?>(new CheckpointDeleteResult(
+                checkpoint.Status == "approved",
+                checkpoint.ImageFileName,
+                checkpoint.ImageOwnerId));
         }
     }
 
@@ -417,6 +479,33 @@ public sealed class CheckpointServiceTests
         {
             DeleteCount++;
             LastDeletedFileName = fileName;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class CheckpointRealtimePublisherStub : ICheckpointRealtimePublisher
+    {
+        public CheckpointResponse? LastChanged { get; private set; }
+        public Guid? LastDeletedId { get; private set; }
+        public bool LastWasPublic { get; private set; }
+
+        public Task PublishChangedAsync(
+            CheckpointResponse checkpoint,
+            bool wasPublic,
+            CancellationToken cancellationToken = default)
+        {
+            LastChanged = checkpoint;
+            LastWasPublic = wasPublic;
+            return Task.CompletedTask;
+        }
+
+        public Task PublishDeletedAsync(
+            Guid checkpointId,
+            bool wasPublic,
+            CancellationToken cancellationToken = default)
+        {
+            LastDeletedId = checkpointId;
+            LastWasPublic = wasPublic;
             return Task.CompletedTask;
         }
     }

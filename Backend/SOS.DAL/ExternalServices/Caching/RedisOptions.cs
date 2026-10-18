@@ -5,4 +5,8 @@ public sealed class RedisOptions
     public const string SectionName = "Redis";
 
     public string InstanceName { get; init; } = "sos:viewmap:";
+
+    public int ConnectTimeoutMilliseconds { get; init; } = 1000;
+
+    public int OperationTimeoutMilliseconds { get; init; } = 1000;
 }

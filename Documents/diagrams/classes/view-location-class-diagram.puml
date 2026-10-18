@@ -1,0 +1,112 @@
+@startuml View_Location_Class_Diagram
+title View Location Class Diagram
+
+top to bottom direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+
+class MapView <<boundary>> {
+  - selectedRefId: string
+  - selectedMarker: MapboxMarker
+  + SelectLocation(suggestion)
+  + ShowPlaceOnMap(detail)
+  + FocusCamera(latitude, longitude)
+}
+
+class MapPlaceSuggestionResponse {
+  + RefId: string
+  + Name: string
+  + Address: string
+  + Display: string
+}
+
+class MapController {
+  - mapService: IMapService
+  + GetPlaceDetail(refId)
+}
+
+interface IMapService {
+  + GetPlaceDetailAsync(refId)
+}
+
+class MapService {
+  - mapPlacesClient: IMapPlacesClient
+  + GetPlaceDetailAsync(refId)
+}
+
+interface IMapPlacesClient {
+  + GetDetailAsync(placeId)
+}
+
+class HybridMapPlacesClient {
+  - providers: IMapPlacesProvider[]
+  + GetDetailAsync(placeId)
+}
+
+interface IMapPlacesProvider {
+  + CanHandleReference(placeId): bool
+  + GetDetailAsync(placeId)
+}
+
+class MapboxPlacesClient {
+  + CanHandleReference(placeId): bool
+  + GetDetailAsync(placeId)
+}
+
+class NominatimPlacesClient {
+  + CanHandleReference(placeId): bool
+  + GetDetailAsync(placeId)
+}
+
+class MapPlaceDetailData {
+  + Name: string
+  + Latitude: double
+  + Longitude: double
+}
+
+class MapMappings {
+  + ToResponse(detail)
+}
+
+class MapPlaceDetailResponse {
+  + Name: string
+  + Address: string
+  + Latitude: double
+  + Longitude: double
+}
+
+class MapboxSDK <<External SDK>> {
+  + CreateMarker(latitude, longitude)
+  + RemoveMarker(marker)
+  + FlyTo(latitude, longitude, zoom)
+}
+
+class MapboxMarker {
+  + Latitude: double
+  + Longitude: double
+  + Remove()
+}
+
+MapView --> "0..*" MapPlaceSuggestionResponse : displays
+MapView ..> MapController : requests detail
+MapController ..> IMapService
+IMapService <|.. MapService
+MapService --> IMapPlacesClient
+IMapPlacesClient <|.. HybridMapPlacesClient
+HybridMapPlacesClient o-- "1..*" IMapPlacesProvider
+IMapPlacesProvider <|.. MapboxPlacesClient
+IMapPlacesProvider <|.. NominatimPlacesClient
+MapboxPlacesClient ..> MapPlaceDetailData
+NominatimPlacesClient ..> MapPlaceDetailData
+MapService ..> MapMappings
+MapMappings ..> MapPlaceDetailData
+MapMappings ..> MapPlaceDetailResponse
+MapController ..> MapPlaceDetailResponse
+MapView --> MapboxSDK
+MapboxSDK ..> MapboxMarker : creates
+MapView --> "0..1" MapboxMarker : selected marker
+
+@enduml
