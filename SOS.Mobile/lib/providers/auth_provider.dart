@@ -159,6 +159,18 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> logout() async {
+    if (_isLoading) return;
+    _begin();
+    try {
+      await _sessionProvider.signOut(repository);
+      _succeed();
+    } catch (error) {
+      _fail(error);
+      rethrow;
+    }
+  }
+
   void _begin() {
     _isLoading = true;
     _error = null;

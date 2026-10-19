@@ -23,7 +23,7 @@ function json(body, status = 200) {
 }
 
 const roles = [
-  ["USER", "Customer", "pages/safety-circle/safety-circle.html"],
+  ["USER", "Customer", "index.html"],
   ["USER", "Supporter", "pages/rescue/rescue-management.html"],
   ["STAFF", "Administrator", "pages/dashboard/dashboard.html"],
   ["STAFF", "MapModerator", "pages/map/map.html"],

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -12,6 +11,7 @@ import '../models/sos_model.dart';
 import '../services/location_service.dart';
 import '../services/emergency_contact_dispatcher.dart';
 import '../services/sos_evidence_recorder.dart';
+import '../services/sync_service.dart';
 import '../utils/uuid_v7.dart';
 
 enum SosTriggerState { idle, countingDown, saving, saved, error }
@@ -29,15 +29,17 @@ class SosProvider extends ChangeNotifier {
   SosProvider(
     this._repository,
     this._locationService, [
-    Connectivity? connectivity,
+    SyncService? syncService,
     SosEvidenceRecorder? evidenceRecorder,
     EmergencyContactDispatcher? emergencyContactDispatcher,
     SosShortcutRepository? shortcutRepository,
-  ]) : _evidenceRecorder = evidenceRecorder,
+  ]) : _syncService = syncService ?? SyncService(),
+       _evidenceRecorder = evidenceRecorder,
        _emergencyContactDispatcher = emergencyContactDispatcher,
        _shortcutRepository = shortcutRepository {
-    _connectivitySubscription = connectivity?.onConnectivityChanged.listen(
-      _handleConnectivityChanged,
+    _syncService.start(
+      operation: _synchronizePendingRequests,
+      shouldSynchronize: () => !_disposed && _initializedOwnerUserId != null,
     );
   }
 
@@ -45,6 +47,7 @@ class SosProvider extends ChangeNotifier {
 
   final SosRepository _repository;
   final LocationService _locationService;
+  final SyncService _syncService;
   final SosEvidenceRecorder? _evidenceRecorder;
   final EmergencyContactDispatcher? _emergencyContactDispatcher;
   final SosShortcutRepository? _shortcutRepository;
@@ -69,10 +72,7 @@ class SosProvider extends ChangeNotifier {
   int _attemptSerial = 0;
   int _shortcutRevision = 0;
   bool _disposed = false;
-  bool _syncInProgress = false;
   String? _initializedOwnerUserId;
-  Timer? _retryTimer;
-  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
   bool get canCancel => triggerState == SosTriggerState.countingDown;
 
@@ -122,7 +122,7 @@ class SosProvider extends ChangeNotifier {
     _initializedOwnerUserId = ownerUserId;
     _attemptSerial++;
     _shortcutRevision++;
-    _retryTimer?.cancel();
+    _syncService.invalidate();
     triggerState = SosTriggerState.idle;
     syncState = SosSyncState.idle;
     countdown = defaultCountdownSeconds;
@@ -349,7 +349,7 @@ class SosProvider extends ChangeNotifier {
       triggerState = SosTriggerState.saved;
       syncState = SosSyncState.pending;
       _notify();
-      unawaited(_syncSavedRequest(sos.id));
+      unawaited(synchronizePendingRequests());
       if (shouldUseContactSettings) {
         unawaited(
           _dispatchEmergencyContacts(
@@ -452,23 +452,29 @@ class SosProvider extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> synchronizePendingRequests() async {
-    if (_syncInProgress) return;
-    _syncInProgress = true;
+  Future<void> synchronizePendingRequests() => _syncService.synchronize();
+
+  Future<void> _synchronizePendingRequests() async {
+    final ownerUserId = _initializedOwnerUserId;
+    if (ownerUserId == null) return;
     syncState = SosSyncState.syncing;
     _notify();
     try {
       final count = await _repository.synchronizePendingRequests();
+      if (!_isCurrentOwner(ownerUserId)) return;
       final lastError = lastSosId == null
           ? null
           : await _repository.getLastSyncError(lastSosId!);
+      if (!_isCurrentOwner(ownerUserId)) return;
       if (count > 0) {
         syncState = SosSyncState.success;
         syncErrorMessage = null;
       } else if (lastError != null) {
-        syncState =
+        final permanentlyFailed =
             lastSosId != null &&
-                await _repository.hasPermanentFailure(lastSosId!)
+            await _repository.hasPermanentFailure(lastSosId!);
+        if (!_isCurrentOwner(ownerUserId)) return;
+        syncState = permanentlyFailed
             ? SosSyncState.permanentFailure
             : SosSyncState.retryPending;
         syncErrorMessage = lastError;
@@ -478,72 +484,38 @@ class SosProvider extends ChangeNotifier {
       }
       _notify();
     } catch (error) {
+      if (!_isCurrentOwner(ownerUserId)) return;
       syncState = SosSyncState.retryPending;
       syncErrorMessage = _message(error);
       _notify();
     } finally {
-      _syncInProgress = false;
-      unawaited(_scheduleRetryIfNeeded());
-    }
-  }
-
-  Future<void> _syncSavedRequest(String sosId) async {
-    syncState = SosSyncState.syncing;
-    _notify();
-    bool success;
-    try {
-      success = await _repository.trySyncRequest(sosId);
-    } catch (error) {
-      if (_disposed || lastSosId != sosId) return;
-      syncState = SosSyncState.retryPending;
-      syncErrorMessage = _message(error);
-      _notify();
-      unawaited(_scheduleRetryIfNeeded());
-      return;
-    }
-    if (_disposed || lastSosId != sosId) return;
-    syncErrorMessage = success
-        ? null
-        : await _repository.getLastSyncError(sosId);
-    if (_disposed || lastSosId != sosId) return;
-    syncState = success
-        ? SosSyncState.success
-        : await _repository.hasPermanentFailure(sosId)
-        ? SosSyncState.permanentFailure
-        : SosSyncState.retryPending;
-    _notify();
-    if (success) {
-      unawaited(synchronizePendingRequests());
-    } else {
-      unawaited(_scheduleRetryIfNeeded());
+      if (_isCurrentOwner(ownerUserId)) {
+        unawaited(_scheduleRetryIfNeeded(ownerUserId));
+      }
     }
   }
 
   String _message(Object error) =>
       error.toString().replaceFirst('Bad state: ', '');
 
-  Future<void> _scheduleRetryIfNeeded() async {
-    _retryTimer?.cancel();
-    if (_disposed || syncState != SosSyncState.retryPending) return;
-    if (!await _repository.hasRetryablePendingRequests() || _disposed) return;
-    _retryTimer = Timer(
-      const Duration(seconds: 6),
-      () => unawaited(synchronizePendingRequests()),
-    );
+  Future<void> _scheduleRetryIfNeeded(String ownerUserId) async {
+    _syncService.cancelRetry();
+    if (!_isCurrentOwner(ownerUserId) ||
+        syncState != SosSyncState.retryPending) {
+      return;
+    }
+    if (!await _repository.hasRetryablePendingRequests() ||
+        !_isCurrentOwner(ownerUserId)) {
+      return;
+    }
+    _syncService.scheduleRetry();
   }
+
+  bool _isCurrentOwner(String ownerUserId) =>
+      !_disposed && _initializedOwnerUserId == ownerUserId;
 
   Position? _preferPosition(Position? fresh, Position? lastKnown) {
     return fresh ?? lastKnown;
-  }
-
-  void _handleConnectivityChanged(List<ConnectivityResult> results) {
-    final online = results.any((result) => result != ConnectivityResult.none);
-    final waitingToSync =
-        syncState == SosSyncState.pending ||
-        syncState == SosSyncState.retryPending;
-    if (online && waitingToSync) {
-      unawaited(synchronizePendingRequests());
-    }
   }
 
   void _notify() {
@@ -554,8 +526,7 @@ class SosProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _attemptSerial++;
-    _retryTimer?.cancel();
-    unawaited(_connectivitySubscription?.cancel());
+    _syncService.dispose();
     if (_evidenceRecorder != null) {
       unawaited(_evidenceRecorder.dispose());
     }

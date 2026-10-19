@@ -2,6 +2,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../../models/safety_circle_model.dart';
 import '../remote/safety_circle_api.dart';
+import 'remote_failure.dart';
 
 abstract interface class SafetyCircleRepository {
   Future<OwnSafetyCircle> getOwnCircle();
@@ -24,77 +25,95 @@ class RemoteSafetyCircleRepository implements SafetyCircleRepository {
   final SafetyCircleApi _api;
 
   @override
-  Future<OwnSafetyCircle> getOwnCircle() async =>
-      OwnSafetyCircle.fromJson(_object(await _api.getOverview()));
+  Future<OwnSafetyCircle> getOwnCircle() async => guardRemoteRequest(
+    () async => OwnSafetyCircle.fromJson(_object(await _api.getOverview())),
+  );
 
   @override
   Future<List<SafetyCircleMembership>> getMemberships() async =>
-      (await _api.getMemberships() as List)
-          .map((item) => SafetyCircleMembership.fromJson(_object(item)))
-          .toList();
+      guardRemoteRequest(
+        () async => (await _api.getMemberships() as List)
+            .map((item) => SafetyCircleMembership.fromJson(_object(item)))
+            .toList(),
+      );
 
   @override
   Future<SafetyCircleMemberPreview> previewCode(String code) async =>
-      SafetyCircleMemberPreview.fromJson(_object(await _api.previewCode(code)));
+      guardRemoteRequest(
+        () async => SafetyCircleMemberPreview.fromJson(
+          _object(await _api.previewCode(code)),
+        ),
+      );
 
   @override
   Future<void> addMemberByCode(String code) async {
-    await _api.addMemberByCode(code);
+    await guardRemoteRequest(() => _api.addMemberByCode(code));
   }
 
   @override
   Future<void> updateName(String memberId, String name) async {
-    await _api.updateName(memberId, name);
+    await guardRemoteRequest(() => _api.updateName(memberId, name));
   }
 
   @override
-  Future<void> deleteMember(String memberId) => _api.deleteMember(memberId);
+  Future<void> deleteMember(String memberId) =>
+      guardRemoteRequest(() => _api.deleteMember(memberId));
 
   @override
   Future<void> reviewRequest(String memberId, bool approve) =>
-      _api.reviewRequest(memberId, approve);
+      guardRemoteRequest(() => _api.reviewRequest(memberId, approve));
 
   @override
-  Future<LiveLocationStatus> getStatus() async =>
-      LiveLocationStatus.fromJson(_object(await _api.getStatus()));
+  Future<LiveLocationStatus> getStatus() async => guardRemoteRequest(
+    () async => LiveLocationStatus.fromJson(_object(await _api.getStatus())),
+  );
 
   @override
   Future<List<CircleLiveLocation>> getLiveLocations() async =>
-      (await _api.getLiveLocations() as List)
-          .map((item) => CircleLiveLocation.fromJson(_object(item)))
-          .toList();
+      guardRemoteRequest(
+        () async => (await _api.getLiveLocations() as List)
+            .map((item) => CircleLiveLocation.fromJson(_object(item)))
+            .toList(),
+      );
 
   @override
   Future<LiveLocationStatus> start(Position position, String duration) async {
-    final response = _object(
-      await _api.start({..._sample(position), 'duration': duration}),
-    );
-    return LiveLocationStatus(
-      active: true,
-      expiresAt: DateTime.tryParse((response['expiresAt'] ?? '').toString()),
-      lastCapturedAt: DateTime.parse(response['capturedAt'].toString()),
-    );
+    return guardRemoteRequest(() async {
+      final response = _object(
+        await _api.start({..._sample(position), 'duration': duration}),
+      );
+      return LiveLocationStatus(
+        active: true,
+        expiresAt: DateTime.tryParse((response['expiresAt'] ?? '').toString()),
+        lastCapturedAt: DateTime.parse(response['capturedAt'].toString()),
+      );
+    });
   }
 
   @override
   Future<LiveLocationStatus> update(Position position) async {
-    final response = _object(await _api.update(_sample(position)));
-    return LiveLocationStatus(
-      active: true,
-      expiresAt: DateTime.tryParse((response['expiresAt'] ?? '').toString()),
-      lastCapturedAt: DateTime.parse(response['capturedAt'].toString()),
-    );
+    return guardRemoteRequest(() async {
+      final response = _object(await _api.update(_sample(position)));
+      return LiveLocationStatus(
+        active: true,
+        expiresAt: DateTime.tryParse((response['expiresAt'] ?? '').toString()),
+        lastCapturedAt: DateTime.parse(response['capturedAt'].toString()),
+      );
+    });
   }
 
   @override
-  Future<void> stop() => _api.stop();
+  Future<void> stop() => guardRemoteRequest(_api.stop);
 
   @override
   Future<bool> updateConsent(String circleId, bool consent) async =>
-      _object(
-        await _api.updateConsent(circleId, consent),
-      )['locationSharingConsent'] ==
-      true;
+      guardRemoteRequest(
+        () async =>
+            _object(
+              await _api.updateConsent(circleId, consent),
+            )['locationSharingConsent'] ==
+            true,
+      );
 
   static Map<String, Object?> _sample(Position position) => {
     'latitude': position.latitude,

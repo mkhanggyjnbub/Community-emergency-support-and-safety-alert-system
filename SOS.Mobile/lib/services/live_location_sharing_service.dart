@@ -5,7 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/repositories/safety_circle_repository.dart';
-import '../data/remote/api_client.dart';
+import '../models/app_failure.dart';
 import '../models/safety_circle_model.dart';
 import 'location_service.dart';
 
@@ -56,8 +56,9 @@ class LiveLocationSharingService extends ChangeNotifier {
 
   Future<void> start(String duration) async {
     final userId = _userId;
-    if (userId == null || busy || status.active || _subscription != null)
+    if (userId == null || busy || status.active || _subscription != null) {
       return;
+    }
     busy = true;
     error = null;
     notifyListeners();
@@ -110,7 +111,7 @@ class LiveLocationSharingService extends ChangeNotifier {
         } catch (failure) {
           if (generation != _generation) return;
           error = failure.toString();
-          if (failure is ApiException &&
+          if (failure is AppFailure &&
               [401, 403, 404, 409].contains(failure.statusCode)) {
             await clearLocal();
             status = const LiveLocationStatus(active: false);

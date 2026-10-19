@@ -1,5 +1,4 @@
-import { mountNavbar } from "./components/navbar.js?v=20261006.4";
-import { mountSidebar } from "./components/sidebar.js?v=20261008.2";
+import { mountLayout } from "./components/layout.js";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
 import { notificationService } from "./services/notificationService.js";
 import { createSignalRClient } from "./realtime/signalrClient.js";
@@ -164,17 +163,10 @@ async function bootstrap() {
     });
   }
 
-  const tasks = [];
-  document.querySelectorAll('[data-component="navbar"]').forEach((element) => {
-    tasks.push(mountNavbar(element, session));
-  });
-  document.querySelectorAll('[data-component="sidebar"]').forEach((element) => {
-    tasks.push(mountSidebar(element, session));
-  });
-  await Promise.all(tasks);
+  await mountLayout(document.querySelector(".app-shell") ?? document, session);
 
   document.querySelectorAll("[data-auth-link]").forEach((link) => {
-    link.textContent = "Logout";
+    link.textContent = "Đăng xuất";
     link.href = loginPage(activeLoginType);
     link.dataset.logout = "";
   });

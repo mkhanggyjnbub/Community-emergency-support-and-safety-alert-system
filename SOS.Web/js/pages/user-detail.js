@@ -1,4 +1,5 @@
 import { accountService } from '../services/accountService.js';
+import { avatarDataUrl } from '../utils/avatar.js';
 import { accountPageParameters } from '../utils/accountNavigation.js';
 
 export async function init() {
@@ -44,7 +45,7 @@ function renderDetail(profile) {
     if(profile.avatarUrl) {
         document.getElementById('avatarImage').src = profile.avatarUrl;
     } else {
-        document.getElementById('avatarImage').src = `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.fullName || 'User')}&background=0D8ABC&color=fff`;
+        document.getElementById('avatarImage').src = avatarDataUrl(profile.fullName);
     }
 
     const normalizedStatus = (profile.status || 'active').toLowerCase();

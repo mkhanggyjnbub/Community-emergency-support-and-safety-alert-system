@@ -49,6 +49,7 @@ import '../services/emergency_contact_dispatcher.dart';
 import '../services/secure_storage_service.dart';
 import '../services/sos_evidence_recorder.dart';
 import '../services/storage_service.dart';
+import '../services/sync_service.dart';
 import 'routes.dart';
 import 'theme.dart';
 
@@ -77,6 +78,7 @@ class _SosAppState extends State<SosApp> {
   late final AuthProvider _authProvider;
   late final LocalFirstSosRepository _sosRepository;
   late final LocalFirstEvidenceRepository _evidenceRepository;
+  late final EvidenceProvider _evidenceProvider;
   late final RemoteMapRepository _mapRepository;
   late final MapProvider _mapProvider;
   late final RemoteProfileRepository _profileRepository;
@@ -154,6 +156,15 @@ class _SosAppState extends State<SosApp> {
       const EvidenceFileOutbox(),
       const EvidenceAccessCache(),
     );
+    _evidenceProvider = EvidenceProvider(
+      _evidenceRepository,
+      _connectivityProvider,
+      syncService: SyncService(
+        connectivityChanges: widget.enableConnectivitySync
+            ? _connectivityProvider.statusChanges
+            : null,
+      ),
+    );
     _mapRepository = RemoteMapRepository(MapApi(_apiClient));
     _mapProvider = MapProvider(
       _mapRepository,
@@ -186,6 +197,7 @@ class _SosAppState extends State<SosApp> {
     _mapProvider.clearActiveSos();
     _notificationProvider.clearSession();
     _safetyCircleProvider.clearSession();
+    _evidenceProvider.bindSession(userId);
     if (userId == null) {
       unawaited(_mapProvider.stopRealtime());
       unawaited(_liveSharing.clearSession());
@@ -203,6 +215,7 @@ class _SosAppState extends State<SosApp> {
     _sessionProvider.removeListener(_syncLiveSharingSession);
     _safetyCircleProvider.dispose();
     _notificationProvider.dispose();
+    _evidenceProvider.dispose();
     _mapProvider.dispose();
     _liveSharing.dispose();
     _apiClient.close();
@@ -228,16 +241,17 @@ class _SosAppState extends State<SosApp> {
             context.read<SessionProvider>(),
           ),
         ),
-        ChangeNotifierProvider(
-          create: (_) =>
-              EvidenceProvider(_evidenceRepository, _connectivityProvider),
-        ),
+        ChangeNotifierProvider.value(value: _evidenceProvider),
         ChangeNotifierProvider.value(value: _mapProvider),
         ChangeNotifierProvider(
           create: (_) => SosProvider(
             _sosRepository,
             _locationService,
-            widget.enableConnectivitySync ? _connectivity : null,
+            SyncService(
+              connectivityChanges: widget.enableConnectivitySync
+                  ? _connectivityProvider.statusChanges
+                  : null,
+            ),
             LocalSosEvidenceRecorder(_evidenceRepository),
             _emergencyContactDispatcher,
             widget.requireAuthentication

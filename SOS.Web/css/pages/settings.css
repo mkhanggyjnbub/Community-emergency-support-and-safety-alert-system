@@ -1,11 +1,11 @@
 .settings-home { max-width: 70rem; margin: 0 auto; }
 .settings-home h1 { margin: 0 0 1.5rem; }
 .settings-home h2 { margin: 0 0 .25rem; }
-.settings-home > p { margin: 0 0 1.5rem; color: #667085; }
-.settings-home__card { display: flex; align-items: center; gap: 1rem; max-width: 44rem; padding: 1.2rem; border: 1px solid #dde2e7; border-radius: .9rem; color: inherit; text-decoration: none; background: white; }
-.settings-home__card:hover, .settings-home__card:focus-visible { border-color: #b42318; box-shadow: 0 3px 14px #10182812; }
-.settings-home__icon { display: grid; place-items: center; flex: none; width: 3rem; height: 3rem; border-radius: .75rem; background: #fef3f2; color: #b42318; font-size: 1.6rem; }
+.settings-home > p { margin: 0 0 1.5rem; color: var(--muted); }
+.settings-home__card { display: flex; align-items: center; gap: 1rem; max-width: 44rem; padding: 1.2rem; border: 1px solid var(--border); border-radius: .9rem; color: inherit; text-decoration: none; background: white; }
+.settings-home__card:hover, .settings-home__card:focus-visible { border-color: #7c9745; background: #f5fae9; }
+.settings-home__icon { display: grid; place-items: center; flex: none; width: 3rem; height: 3rem; border-radius: .75rem; background: var(--accent); color: var(--primary); font-size: 1.6rem; }
 .settings-home__copy { display: grid; gap: .25rem; flex: 1; min-width: 0; }
-.settings-home__copy small { color: #667085; font-size: .9rem; }
-.settings-home__arrow { color: #667085; font-size: 1.8rem; }
+.settings-home__copy small { color: var(--muted); font-size: .9rem; }
+.settings-home__arrow { color: var(--muted); font-size: 1.8rem; }
 @media (max-width: 600px) { .settings-home__card { padding: 1rem; } }

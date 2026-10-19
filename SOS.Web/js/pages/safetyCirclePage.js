@@ -110,7 +110,7 @@ export function mountSafetyCircle(root, session) {
       if (state.active && state.lastCapturedAt) {
         const freshForMs = Date.parse(state.lastCapturedAt) + 30000 - Date.now();
         status.textContent = freshForMs > 0
-          ? `🟢 Sharing live · Last update ${new Date(state.lastCapturedAt).toLocaleTimeString()}`
+          ? `Sharing live · Last update ${new Date(state.lastCapturedAt).toLocaleTimeString()}`
           : `Waiting for fresh location · Last update ${new Date(state.lastCapturedAt).toLocaleTimeString()}`;
         if (freshForMs > 0) {
           freshnessTimer = window.setTimeout(refreshShareControls, freshForMs + 20);
@@ -204,7 +204,7 @@ export function mountSafetyCircle(root, session) {
     const ownerButton = makeElement("button", "safety-circle__person safety-circle__person--owner");
     ownerButton.type = "button";
     ownerButton.append(memberAvatar(owner));
-    const crown = makeElement("span", "safety-circle__owner-crown", "👑");
+    const crown = makeElement("span", "safety-circle__owner-crown", "✓");
     crown.setAttribute("aria-hidden", "true");
     ownerButton.append(crown);
     ownerButton.append(makeElement("strong", "safety-circle__name", owner.fullName || "Circle owner"));

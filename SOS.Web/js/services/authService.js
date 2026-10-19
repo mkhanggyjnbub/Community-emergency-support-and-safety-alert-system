@@ -5,7 +5,7 @@ import { clearAuthSession } from "../api/apiClient.js";
 
 const webRoot = new URL("../../", import.meta.url);
 const destinations = Object.freeze({
-  Customer: "pages/safety-circle/safety-circle.html",
+  Customer: "index.html",
   Supporter: "pages/rescue/rescue-management.html",
   Administrator: "pages/dashboard/dashboard.html",
   MapModerator: "pages/map/map.html",

@@ -20,16 +20,16 @@
 
 .map-page__eyebrow {
   margin: 0 0 0.35rem;
-  color: #7a271a;
+  color: var(--primary);
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .map-page__description {
   margin: 0;
-  color: #667085;
+  color: var(--muted);
 }
 
 .map-search {
@@ -52,28 +52,28 @@
   min-width: 0;
   flex: 1;
   padding: 0.72rem 0.85rem;
-  border: 1px solid #cfd6dd;
+  border: 1px solid var(--control-border);
   border-radius: 0.5rem;
   background: #fff;
 }
 
 .map-search__input:focus {
-  border-color: #7a271a;
+  border-color: var(--primary);
   outline: 3px solid #fef3f2;
 }
 
 .map-button {
   padding: 0.7rem 1rem;
-  border: 1px solid #7a271a;
+  border: 1px solid var(--primary);
   border-radius: 0.5rem;
-  background: #7a271a;
+  background: var(--primary);
   color: #fff;
   cursor: pointer;
   font-weight: 600;
 }
 
 .map-button:hover:not(:disabled) {
-  background: #5f1f15;
+  background: var(--primary-hover);
 }
 
 .map-button:disabled {
@@ -83,7 +83,7 @@
 
 .map-button--secondary {
   background: #fff;
-  color: #7a271a;
+  color: var(--primary);
 }
 
 .map-button--secondary:hover:not(:disabled) {
@@ -93,13 +93,13 @@
 .map-search__status {
   min-height: 1.25rem;
   margin: 0.45rem 0 0;
-  color: #667085;
+  color: var(--muted);
   font-size: 0.9rem;
 }
 
 .map-search__attribution {
   margin: 0.2rem 0 0;
-  color: #98a2b3;
+  color: var(--muted);
   font-size: 0.72rem;
 }
 
@@ -115,7 +115,7 @@
   max-height: 18rem;
   overflow-y: auto;
   padding: 0.35rem;
-  border: 1px solid #dde2e7;
+  border: 1px solid var(--border);
   border-radius: 0.6rem;
   background: #fff;
   box-shadow: 0 0.75rem 2rem rgb(16 24 40 / 12%);
@@ -129,19 +129,19 @@
   border: 0;
   border-radius: 0.4rem;
   background: transparent;
-  color: #17202a;
+  color: var(--text);
   cursor: pointer;
   text-align: left;
 }
 
 .map-search-result:hover,
 .map-search-result:focus-visible {
-  background: #f5f7fa;
+  background: var(--surface-soft);
   outline: none;
 }
 
 .map-search-result span {
-  color: #667085;
+  color: var(--muted);
   font-size: 0.85rem;
 }
 
@@ -153,9 +153,9 @@
   position: relative;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid #d8dee6;
+  border: 1px solid var(--control-border);
   border-radius: 1rem;
-  background: #eaf0f5;
+  background: var(--surface-soft);
   box-shadow: 0 0.75rem 2rem rgb(16 24 40 / 8%);
 }
 
@@ -164,7 +164,7 @@
   min-height: 34rem;
   border: 0;
   border-radius: 0;
-  background: #eaf0f5;
+  background: var(--surface-soft);
   overflow: hidden;
 }
 
@@ -175,7 +175,7 @@
   left: 50%;
   transform: translateX(-50%);
   padding: 0.55rem 0.8rem;
-  border: 1px solid #d0d5dd;
+  border: 1px solid var(--control-border);
   border-radius: 999px;
   background: rgb(255 255 255 / 94%);
   box-shadow: 0 0.25rem 1rem rgb(16 24 40 / 10%);
@@ -236,7 +236,7 @@
 }
 
 .checkpoint-marker:focus-visible {
-  outline: 3px solid rgb(37 99 235 / 35%);
+  outline: 3px solid rgb(47 58 29 / 30%);
   outline-offset: 3px;
   border-radius: 50%;
 }
@@ -244,10 +244,10 @@
 .checkpoint-marker[data-risk="medium"] { color: #dc6803; }
 .checkpoint-marker[data-risk="high"] { color: #d92d20; }
 .checkpoint-marker[data-risk="critical"] { color: #912018; }
-.checkpoint-marker[data-risk="unknown"] { color: #475467; }
-.checkpoint-marker[data-status="pending"] { color: #667085; opacity: 0.82; }
+.checkpoint-marker[data-risk="unknown"] { color: var(--muted); }
+.checkpoint-marker[data-status="pending"] { color: var(--muted); opacity: 0.82; }
 .checkpoint-marker[data-status="rejected"],
-.checkpoint-marker[data-status="archived"] { color: #98a2b3; opacity: 0.72; }
+.checkpoint-marker[data-status="archived"] { color: var(--muted); opacity: 0.72; }
 
 .place-marker {
   position: relative;
@@ -264,7 +264,7 @@
   height: 1.8rem;
   border: 3px solid #fff;
   border-radius: 50% 50% 50% 0;
-  background: #2563eb;
+  background: var(--primary);
   content: "";
   transform: rotate(-45deg);
 }
@@ -293,7 +293,7 @@
   pointer-events: none;
   transform: translateX(-104%);
   transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 180ms ease;
-  backdrop-filter: blur(0.75rem);
+  backdrop-filter: none;
 }
 
 .map-detail-panel.is-open {
@@ -310,10 +310,10 @@
   width: 2.4rem;
   height: 2.4rem;
   margin: 0.9rem 0.9rem 0 0;
-  border: 1px solid #e4e7ec;
+  border: 1px solid var(--border);
   border-radius: 50%;
   background: rgb(255 255 255 / 92%);
-  color: #344054;
+  color: var(--text);
   cursor: pointer;
   font-size: 1.65rem;
   line-height: 1;
@@ -322,9 +322,9 @@
 
 .map-detail-panel__close:hover,
 .map-detail-panel__close:focus-visible {
-  border-color: #b9c1cc;
-  background: #f9fafb;
-  color: #7a271a;
+  border-color: var(--control-border);
+  background: var(--surface-soft);
+  color: var(--primary);
 }
 
 .map-detail-panel__content {
@@ -337,23 +337,23 @@
 
 .map-detail-card__eyebrow {
   margin: 0 0 0.45rem;
-  color: #7a271a;
+  color: var(--primary);
   font-size: 0.74rem;
   font-weight: 800;
   letter-spacing: 0.09em;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .map-detail-card__title {
   margin: 0;
-  color: #101828;
+  color: var(--text);
   font-size: clamp(1.45rem, 3vw, 1.85rem);
   line-height: 1.2;
 }
 
 .map-detail-card__address,
 .map-detail-card__description {
-  color: #475467;
+  color: var(--muted);
   line-height: 1.6;
 }
 
@@ -367,30 +367,30 @@
 .map-detail-badge {
   padding: 0.3rem 0.6rem;
   border-radius: 999px;
-  background: #f2f4f7;
-  color: #344054;
+  background: var(--surface-soft);
+  color: var(--text);
   font-size: 0.76rem;
   font-weight: 700;
   text-transform: capitalize;
 }
 
 .map-detail-badge.status-approved,
-.map-detail-badge.risk-low { background: #ecfdf3; color: #027a48; }
+.map-detail-badge.risk-low { background: var(--positive-soft); color: var(--positive); }
 .map-detail-badge.status-pending,
 .map-detail-badge.risk-medium { background: #fffaeb; color: #b54708; }
 .map-detail-badge.status-rejected,
 .map-detail-badge.risk-high,
 .map-detail-badge.risk-critical { background: #fef3f2; color: #b42318; }
 .map-detail-badge.status-archived,
-.map-detail-badge.risk-unknown { background: #f2f4f7; color: #475467; }
+.map-detail-badge.risk-unknown { background: var(--surface-soft); color: var(--muted); }
 
 .map-detail-card__media {
   display: grid;
   min-height: 11rem;
   margin: 1.15rem -1.4rem 0;
   place-items: center;
-  background: linear-gradient(135deg, #f2f4f7, #e4e7ec);
-  color: #667085;
+  background: var(--surface-soft);
+  color: var(--muted);
   font-size: 0.86rem;
 }
 
@@ -401,9 +401,9 @@
 }
 
 .map-detail-card__media.is-loading {
-  background: linear-gradient(100deg, #f2f4f7 20%, #fff 40%, #f2f4f7 60%);
+  background: var(--surface-soft);
   background-size: 200% 100%;
-  animation: map-detail-loading 1.5s linear infinite;
+  animation: ui-loading 1.5s ease-in-out infinite alternate;
 }
 
 .map-checkpoint-tools {
@@ -439,9 +439,9 @@
 }
 
 .map-checkpoint-tools__add.is-active {
-  border-color: #7a271a;
+  border-color: var(--primary);
   background: #fff;
-  color: #7a271a;
+  color: var(--primary);
 }
 
 .map-pick-hint {
@@ -459,7 +459,7 @@
   border-radius: 999px;
   background: rgb(255 255 255 / 96%);
   box-shadow: 0 0.65rem 1.8rem rgb(16 24 40 / 22%);
-  color: #344054;
+  color: var(--text);
   font-size: 0.88rem;
   font-weight: 600;
   transform: translateX(-50%);
@@ -486,7 +486,7 @@
   height: 2.5rem;
   border: 4px solid #fff;
   border-radius: 50% 50% 50% 0;
-  background: #7a271a;
+  background: var(--primary);
   box-shadow: 0 0.45rem 1rem rgb(16 24 40 / 30%);
   transform: rotate(-45deg);
 }
@@ -507,7 +507,7 @@
   padding: 1rem;
   place-items: center;
   background: rgb(16 24 40 / 42%);
-  backdrop-filter: blur(0.2rem);
+  backdrop-filter: none;
 }
 
 .checkpoint-dialog__card {
@@ -530,7 +530,7 @@
 
 .checkpoint-dialog__header h2 {
   margin: 0;
-  color: #101828;
+  color: var(--text);
 }
 
 .checkpoint-dialog__close {
@@ -540,10 +540,10 @@
   height: 2.25rem;
   padding: 0;
   place-items: center;
-  border: 1px solid #e4e7ec;
+  border: 1px solid var(--border);
   border-radius: 50%;
   background: #fff;
-  color: #475467;
+  color: var(--muted);
   cursor: pointer;
   font-size: 1.45rem;
   line-height: 1;
@@ -553,8 +553,8 @@
   margin: 0.75rem 0 0;
   padding: 0.65rem 0.75rem;
   border-radius: 0.55rem;
-  background: #f2f4f7;
-  color: #475467;
+  background: var(--surface-soft);
+  color: var(--muted);
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
 }
@@ -576,7 +576,7 @@
   display: grid;
   gap: 0;
   margin: 1.2rem 0 0;
-  border: 1px solid #eaecf0;
+  border: 1px solid var(--border);
   border-radius: 0.75rem;
   background: #fff;
   overflow: hidden;
@@ -587,12 +587,12 @@
   grid-template-columns: 6.5rem minmax(0, 1fr);
   gap: 0.7rem;
   padding: 0.8rem 0.9rem;
-  border-bottom: 1px solid #f2f4f7;
+  border-bottom: 1px solid var(--surface-soft);
 }
 
 .map-detail-card__details > div:last-child { border-bottom: 0; }
-.map-detail-card__details dt { color: #667085; font-size: 0.82rem; font-weight: 700; }
-.map-detail-card__details dd { margin: 0; color: #101828; font-size: 0.88rem; overflow-wrap: anywhere; }
+.map-detail-card__details dt { color: var(--muted); font-size: 0.82rem; font-weight: 700; }
+.map-detail-card__details dd { margin: 0; color: var(--text); font-size: 0.88rem; overflow-wrap: anywhere; }
 
 .map-detail-card__actions {
   position: sticky;
@@ -602,9 +602,9 @@
   gap: 0.65rem;
   margin: 1rem -1.4rem -1.5rem;
   padding: 1rem 1.4rem 1.25rem;
-  border-top: 1px solid #eaecf0;
+  border-top: 1px solid var(--border);
   background: rgb(255 255 255 / 96%);
-  backdrop-filter: blur(0.5rem);
+  backdrop-filter: none;
 }
 
 .map-canvas .mapboxgl-ctrl-group {
@@ -620,7 +620,7 @@
 
 .checkpoint-management {
   padding-top: 1rem;
-  border-top: 1px solid #eaecf0;
+  border-top: 1px solid var(--border);
 }
 
 .checkpoint-management__header,
@@ -645,7 +645,7 @@
 
 .checkpoint-list__item {
   padding: 0.75rem;
-  border: 1px solid #eaecf0;
+  border: 1px solid var(--border);
   border-radius: 0.6rem;
 }
 
@@ -660,7 +660,7 @@
 }
 
 .checkpoint-list__item span {
-  color: #667085;
+  color: var(--muted);
   font-size: 0.85rem;
   text-transform: capitalize;
 }
@@ -669,9 +669,9 @@
   display: grid;
   gap: 0.75rem;
   padding: 1rem;
-  border: 1px solid #d0d5dd;
+  border: 1px solid var(--control-border);
   border-radius: 0.75rem;
-  background: #f9fafb;
+  background: var(--surface-soft);
 }
 
 .checkpoint-dialog .checkpoint-form {
@@ -698,14 +698,14 @@
 .checkpoint-form textarea,
 .checkpoint-form select {
   padding: 0.65rem;
-  border: 1px solid #d0d5dd;
+  border: 1px solid var(--control-border);
   border-radius: 0.45rem;
   background: #fff;
   font: inherit;
 }
 
 .checkpoint-image-field small {
-  color: #667085;
+  color: var(--muted);
   font-size: 0.78rem;
   font-weight: 400;
 }
@@ -721,7 +721,7 @@
   border: 0;
   border-radius: 0.4rem;
   background: #fef3f2;
-  color: #7a271a;
+  color: var(--primary);
   cursor: pointer;
   font-weight: 700;
 }
@@ -732,9 +732,9 @@
   align-items: center;
   gap: 0.8rem;
   padding: 0.65rem;
-  border: 1px solid #e4e7ec;
+  border: 1px solid var(--border);
   border-radius: 0.65rem;
-  background: #f9fafb;
+  background: var(--surface-soft);
 }
 
 .checkpoint-image-preview[hidden] {
@@ -745,7 +745,7 @@
   width: 5.5rem;
   height: 4.25rem;
   border-radius: 0.45rem;
-  background: #eaecf0;
+  background: var(--border);
   object-fit: cover;
 }
 
@@ -761,7 +761,7 @@
 }
 
 .checkpoint-image-preview span {
-  color: #667085;
+  color: var(--muted);
   font-size: 0.8rem;
 }
 
@@ -821,7 +821,7 @@
     inset: auto 0 0;
     width: 100%;
     max-height: 72%;
-    border-top: 1px solid #d0d5dd;
+    border-top: 1px solid var(--control-border);
     border-right: 0;
     border-radius: 1.1rem 1.1rem 0 0;
     opacity: 0;
@@ -871,21 +871,21 @@
 
 .checkpoint-review__header p:not(.map-page__eyebrow) {
   margin-top: 0.4rem;
-  color: #667085;
+  color: var(--muted);
 }
 
 .checkpoint-review__summary {
   padding: 0.9rem 1rem;
   border-radius: 0.75rem;
-  background: #f9fafb;
-  border: 1px solid #eaecf0;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
   font-weight: 700;
 }
 
 .checkpoint-review__status {
   min-height: 1.25rem;
   margin: -0.5rem 0 0;
-  color: #667085;
+  color: var(--muted);
 }
 
 .checkpoint-review__list {
@@ -897,7 +897,7 @@
   display: grid;
   grid-template-columns: minmax(13rem, 18rem) minmax(0, 1fr);
   overflow: hidden;
-  border: 1px solid #e4e7ec;
+  border: 1px solid var(--border);
   border-radius: 1rem;
   background: #fff;
   box-shadow: 0 0.35rem 1.1rem rgb(16 24 40 / 7%);
@@ -907,8 +907,8 @@
   min-height: 13rem;
   display: grid;
   place-items: center;
-  background: #f2f4f7;
-  color: #667085;
+  background: var(--surface-soft);
+  color: var(--muted);
 }
 
 .checkpoint-request-card__media img {
@@ -940,7 +940,7 @@
 }
 
 .checkpoint-request-card dt {
-  color: #667085;
+  color: var(--muted);
   font-size: 0.86rem;
 }
 
@@ -958,14 +958,14 @@
   place-items: center;
   gap: 0.35rem;
   min-height: 15rem;
-  border: 1px dashed #d0d5dd;
+  border: 1px dashed var(--control-border);
   border-radius: 1rem;
-  color: #667085;
+  color: var(--muted);
   text-align: center;
 }
 
 .checkpoint-review__empty strong {
-  color: #344054;
+  color: var(--text);
   font-size: 1.15rem;
 }
 
@@ -995,7 +995,7 @@
   align-items: center;
   gap: 0.4rem;
   padding: 0.55rem 0.7rem;
-  border: 1px solid #d0d5dd;
+  border: 1px solid var(--control-border);
   border-radius: 0.5rem;
   background: #fff;
   box-shadow: 0 0.25rem 1rem rgb(16 24 40 / 10%);
@@ -1003,7 +1003,7 @@
 }
 
 .map-circle-overlay[hidden] { display: none; }
-.map-circle-overlay input { accent-color: #7a271a; }
+.map-circle-overlay input { accent-color: var(--primary); }
 .map-circle-overlay__status {
   position: absolute;
   z-index: 650;
@@ -1013,7 +1013,7 @@
   padding: 0.45rem 0.65rem;
   border-radius: 0.4rem;
   background: #fff;
-  color: #475467;
+  color: var(--muted);
   font-size: 0.85rem;
 }
 
@@ -1041,7 +1041,7 @@
 }
 
 .map-circle-marker--stale,
-.map-circle-indicator--stale { background: #667085; }
+.map-circle-indicator--stale { background: var(--muted); }
 .map-circle-indicator {
   position: absolute;
   pointer-events: auto;
@@ -1049,4 +1049,4 @@
 }
 .map-circle-indicator[hidden] { display: none; }
 .map-circle-popup { display: grid; gap: 0.25rem; }
-.map-circle-popup span { color: #475467; font-size: 0.85rem; }
+.map-circle-popup span { color: var(--muted); font-size: 0.85rem; }

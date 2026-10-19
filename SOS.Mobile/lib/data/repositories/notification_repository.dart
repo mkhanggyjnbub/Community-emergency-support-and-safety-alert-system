@@ -1,5 +1,6 @@
 import '../../models/notification_model.dart';
 import '../remote/notification_api.dart';
+import 'remote_failure.dart';
 
 abstract interface class NotificationRepository {
   Future<List<NotificationModel>> getNotifications();
@@ -12,17 +13,20 @@ class RemoteNotificationRepository implements NotificationRepository {
 
   @override
   Future<List<NotificationModel>> getNotifications() async =>
-      (await _api.getAll() as List)
-          .map(
-            (item) => NotificationModel.fromJson(
-              Map<String, dynamic>.from(item as Map),
-            ),
-          )
-          .toList();
+      guardRemoteRequest(
+        () async => (await _api.getAll() as List)
+            .map(
+              (item) => NotificationModel.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ),
+            )
+            .toList(),
+      );
 
   @override
-  Future<NotificationDetail> getDetail(String id) async =>
-      NotificationDetail.fromJson(
-        Map<String, dynamic>.from(await _api.getDetail(id) as Map),
-      );
+  Future<NotificationDetail> getDetail(String id) async => guardRemoteRequest(
+    () async => NotificationDetail.fromJson(
+      Map<String, dynamic>.from(await _api.getDetail(id) as Map),
+    ),
+  );
 }

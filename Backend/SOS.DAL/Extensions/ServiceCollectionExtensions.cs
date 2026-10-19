@@ -152,6 +152,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILoginDeviceRepository, LoginDeviceRepository>();
         services.AddScoped<IAuthUnitOfWork, AuthUnitOfWork>();
         services.AddSingleton<IVerificationTokenHasher, VerificationTokenHasher>();
+        services.AddSingleton<ILiveLocationStore, InMemoryLiveLocationStore>();
 
         return services;
     }

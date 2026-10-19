@@ -8,52 +8,55 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/pages/login.css">
   <link rel="stylesheet" href="../../css/pages/register.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
-<body>
+<body class="auth-surface">
+  <header data-component="navbar"></header>
   <main class="auth-layout">
     <section class="page-card auth-card">
       <div class="auth-header">
-        <!-- Placeholder logo -->
-        <div style="width: 60px; height: 60px; background: #064e3b; border-radius: 12px; margin: 0 auto 10px; display: flex; justify-content: center; align-items: center; color: white; font-size: 24px; font-weight: bold;">S</div>
-        <h2>SOLLINK</h2>
-        <p>Emergency SOS Incident Operations Network</p>
+        <a href="../../index.html" aria-label="Community SOS home"><img src="../../assets/images/community-mark.svg" width="60" height="60" alt=""></a>
+        <h2>Community SOS</h2>
+        <p>Your trusted safety circle.</p>
       </div>
 
-      <h3 style="margin-top: 0; margin-bottom: 1.5rem;">Register</h3>
+      <h1 class="register-title">Create account</h1>
 
       <form id="registerForm">
         <div class="form-row">
           <div class="form-group">
-            <label>Full Name <span>*</span></label>
-            <input type="text" class="form-control" name="fullName" placeholder="Nguyen Van An" required>
+            <label for="fullName">Full Name <span>*</span></label>
+            <input type="text" class="form-control" id="fullName" name="fullName" placeholder="Nguyen Van An" required>
           </div>
           <div class="form-group">
-            <label>Phone Number <span>*</span></label>
+            <label for="phone">Phone Number <span>*</span></label>
             <div class="phone-input">
-              <div class="phone-prefix">🇻🇳 +84</div>
-              <input type="tel" class="form-control" name="phone" placeholder="091 876 5432" required>
+              <div class="phone-prefix">VN +84</div>
+              <input type="tel" class="form-control" id="phone" name="phone" placeholder="091 876 5432" required>
             </div>
           </div>
         </div>
 
         <div class="form-group" style="margin-bottom: 1rem;">
-          <label>Email Address <span>*</span></label>
-          <input type="email" class="form-control" name="email" placeholder="nguyenvanan.cantho@gmail.com" required>
+          <label for="email">Email Address <span>*</span></label>
+          <input type="email" class="form-control" id="email" name="email" placeholder="nguyenvanan.cantho@gmail.com" required>
         </div>
 
         <div class="form-row">
           <div class="form-group">
-            <label>Password <span>*</span></label>
+            <label for="password">Password <span>*</span></label>
             <div class="password-wrapper">
               <input type="password" class="form-control" id="password" name="password" required>
-              <span class="toggle-password">👁️</span>
+              <button class="toggle-password" type="button" data-register-password-toggle aria-label="Show password" aria-controls="password" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#eye"></use></svg></button>
             </div>
           </div>
           <div class="form-group">
-            <label>Confirm Password <span>*</span></label>
+            <label for="confirmPassword">Confirm Password <span>*</span></label>
             <div class="password-wrapper">
               <input type="password" class="form-control" id="confirmPassword" name="confirmPassword" required>
-              <span class="toggle-password">👁️</span>
+              <button class="toggle-password" type="button" data-register-password-toggle aria-label="Show password" aria-controls="confirmPassword" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#eye"></use></svg></button>
             </div>
           </div>
         </div>
@@ -84,13 +87,15 @@
 
       <div style="text-align: center;">
         <div class="security-badge">
-          🛡️ TLS 1.3 • FIPS 140-3 Enforced • Next step: OTP & eKYC Verification
+          Next: verify your email to complete registration.
         </div>
-        <p style="font-size: 0.7rem; color: #9ca3af; margin-top: 1rem;">© 2026 Emergency SOS Incident Operations Network • Can Tho Command Center</p>
+        <p class="register-copyright">© 2026 Community SOS</p>
       </div>
     </section>
   </main>
 
   <script type="module" src="../../js/pages/auth/register.js"></script>
+  <footer data-component="footer"></footer>
+  <script type="module" src="../../js/components/authLayout.js"></script>
 </body>
 </html>

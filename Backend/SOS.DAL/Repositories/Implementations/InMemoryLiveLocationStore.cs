@@ -1,15 +1,15 @@
 using System.Collections.Concurrent;
-using SOS.BLL.Services.Interfaces;
-using SOS.BLL.DTOs.SafetyCircles;
+using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 
-namespace SOS.BLL.Services.Implementations;
+namespace SOS.DAL.Repositories.Implementations;
 
 public sealed class InMemoryLiveLocationStore : ILiveLocationStore
 {
-    private readonly ConcurrentDictionary<Guid, LiveLocationState> _locations = new();
+    private readonly ConcurrentDictionary<Guid, LiveLocationStateData> _locations = new();
     private readonly object _gate = new();
 
-    public LiveLocationState? Get(Guid userId, DateTimeOffset now)
+    public LiveLocationStateData? Get(Guid userId, DateTimeOffset now)
     {
         lock (_gate)
         {
@@ -20,24 +20,35 @@ public sealed class InMemoryLiveLocationStore : ILiveLocationStore
         }
     }
 
-    public IReadOnlyList<LiveLocationState> GetAll(DateTimeOffset now)
+    public IReadOnlyList<LiveLocationStateData> GetAll(DateTimeOffset now)
     {
         lock (_gate)
         {
             foreach (var entry in _locations)
+            {
                 if (entry.Value.ExpiresAt is { } expiresAt && expiresAt <= now)
+                {
                     _locations.TryRemove(entry.Key, out _);
+                }
+            }
+
             return _locations.Values.ToList();
         }
     }
 
-    public void Set(LiveLocationState state)
+    public void Set(LiveLocationStateData state)
     {
-        lock (_gate) _locations[state.UserId] = state;
+        lock (_gate)
+        {
+            _locations[state.UserId] = state;
+        }
     }
 
-    public bool TryUpdate(Guid userId, LiveLocationSample sample,
-        DateTimeOffset now, out LiveLocationState? updated)
+    public bool TryUpdate(
+        Guid userId,
+        LiveLocationSampleData sample,
+        DateTimeOffset now,
+        out LiveLocationStateData? updated)
     {
         lock (_gate)
         {
@@ -47,6 +58,7 @@ public sealed class InMemoryLiveLocationStore : ILiveLocationStore
                 updated = null;
                 return false;
             }
+
             updated = state with { Sample = sample };
             _locations[userId] = updated;
             return true;
@@ -55,6 +67,9 @@ public sealed class InMemoryLiveLocationStore : ILiveLocationStore
 
     public bool Remove(Guid userId)
     {
-        lock (_gate) return _locations.TryRemove(userId, out _);
+        lock (_gate)
+        {
+            return _locations.TryRemove(userId, out _);
+        }
     }
 }

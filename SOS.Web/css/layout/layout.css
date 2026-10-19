@@ -1,11 +1,20 @@
 .app-shell {
   display: grid;
   min-height: 100vh;
-  grid-template-columns: 15rem 1fr;
-  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas:
+    "navbar"
+    "content"
+    "footer";
+}
+
+.app-shell[data-layout="profile"] {
+  grid-template-columns: 15rem minmax(0, 1fr);
   grid-template-areas:
     "navbar navbar"
-    "sidebar content";
+    "sidebar content"
+    "footer footer";
 }
 
 .app-shell[hidden] {
@@ -20,9 +29,14 @@
   grid-area: sidebar;
 }
 
+[data-component="footer"] {
+  grid-area: footer;
+}
+
 .page-content {
   grid-area: content;
-  padding: 1.5rem;
+  min-width: 0;
+  padding: 2rem;
 }
 
 .auth-layout {
