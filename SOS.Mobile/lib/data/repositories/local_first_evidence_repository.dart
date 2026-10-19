@@ -1,8 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:http/http.dart' as http;
 
 import '../../models/app_failure.dart';
 import '../../models/evidence_draft.dart';
@@ -11,9 +7,9 @@ import '../../utils/uuid_v7.dart';
 import '../local/dao/evidence_dao.dart';
 import '../local/evidence_file_outbox.dart';
 import '../local/evidence_access_cache.dart';
-import '../remote/api_client.dart';
 import '../remote/evidence_api.dart';
 import 'evidence_repository.dart';
+import 'remote_failure.dart';
 
 class LocalFirstEvidenceRepository implements EvidenceRepository {
   static const _maximumFileSizeBytes = 20 * 1024 * 1024;
@@ -289,9 +285,10 @@ class LocalFirstEvidenceRepository implements EvidenceRepository {
   bool _isRetryable(Object error) {
     if (error is! AppFailure) return false;
     if (error.kind == FailureKind.network) return true;
-    return error.kind == FailureKind.server &&
-        error.statusCode != null &&
-        error.statusCode! >= 500;
+    final statusCode = error.statusCode;
+    return statusCode == 408 ||
+        statusCode == 429 ||
+        (statusCode != null && statusCode >= 500);
   }
 
   @override
@@ -312,50 +309,6 @@ class LocalFirstEvidenceRepository implements EvidenceRepository {
   Future<List<int>> downloadFile(String fileUrl, String pin) =>
       _guard(() => _api.downloadFile(fileUrl, pin));
 
-  Future<T> _guard<T>(Future<T> Function() operation) async {
-    try {
-      return await operation();
-    } on ApiException catch (error) {
-      throw _mapApiFailure(error);
-    } on FormatException catch (error) {
-      throw AppFailure(FailureKind.server, error.message);
-    } on AppFailure {
-      rethrow;
-    } on TimeoutException catch (_) {
-      throw const AppFailure(
-        FailureKind.network,
-        'The server did not respond in time. Check your network connection.',
-      );
-    } on SocketException catch (_) {
-      throw const AppFailure(
-        FailureKind.network,
-        'Cannot connect to the server. Check your network connection.',
-      );
-    } on http.ClientException catch (_) {
-      throw const AppFailure(
-        FailureKind.network,
-        'Cannot connect to the server. Check your network connection.',
-      );
-    }
-  }
-
-  AppFailure _mapApiFailure(ApiException error) {
-    var message = 'Request failed.';
-    try {
-      final body = jsonDecode(error.message);
-      if (body is Map && body['message'] is String) {
-        message = body['message'] as String;
-      }
-    } catch (_) {
-      if (error.message.trim().isNotEmpty) message = error.message;
-    }
-    final kind = switch (error.statusCode) {
-      400 => FailureKind.validation,
-      401 || 403 => FailureKind.unauthorized,
-      404 => FailureKind.notFound,
-      409 => FailureKind.conflict,
-      _ => FailureKind.server,
-    };
-    return AppFailure(kind, message, statusCode: error.statusCode);
-  }
+  Future<T> _guard<T>(Future<T> Function() operation) =>
+      guardRemoteRequest(operation);
 }

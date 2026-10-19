@@ -9,10 +9,13 @@ class ConnectivityProvider extends ChangeNotifier {
     : _repository = repository ?? DeviceConnectivityRepository();
 
   final ConnectivityRepository _repository;
+  final StreamController<bool> _statusController =
+      StreamController<bool>.broadcast(sync: true);
   StreamSubscription<bool>? _subscription;
   bool _disposed = false;
 
   bool isOnline = true;
+  Stream<bool> get statusChanges => _statusController.stream;
 
   Future<void> initialize() async {
     _setOnline(await _repository.checkIsOnline());
@@ -23,6 +26,7 @@ class ConnectivityProvider extends ChangeNotifier {
   void _setOnline(bool value) {
     if (_disposed || value == isOnline) return;
     isOnline = value;
+    _statusController.add(value);
     notifyListeners();
   }
 
@@ -30,6 +34,7 @@ class ConnectivityProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     unawaited(_subscription?.cancel());
+    unawaited(_statusController.close());
     super.dispose();
   }
 }

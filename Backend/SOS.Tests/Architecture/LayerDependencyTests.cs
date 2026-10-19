@@ -126,4 +126,15 @@ public sealed class LayerDependencyTests
             interfaceType.IsGenericType
             && interfaceType.GetGenericTypeDefinition() == typeof(IGenericRepository<>)));
     }
+
+    [TestMethod]
+    public void LiveLocationStoreImplementation_LivesInDataAccess()
+    {
+        Assert.AreEqual(
+            "SOS.DAL",
+            typeof(SOS.DAL.Repositories.Implementations.InMemoryLiveLocationStore)
+                .Assembly
+                .GetName()
+                .Name);
+    }
 }

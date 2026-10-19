@@ -74,7 +74,7 @@ export function mountNotificationPage(root, loginUrl) {
     const dialog = createModal({ title: "Notification details", content: "Loading notification…" });
     dialog.classList.add("notification-detail");
     const content = dialog.querySelector(".modal__content");
-    const close = makeElement("button", "", "Close");
+    const close = makeElement("button", "btn-outline", "Close");
     close.type = "button";
     close.addEventListener("click", () => dialog.close());
     dialog.append(close);

@@ -7,14 +7,18 @@
  <link rel="stylesheet" href="../../css/style.css">
  <link rel="stylesheet" href="../../css/layout/layout.css">
  <link rel="stylesheet" href="../../css/pages/login.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
-<body class="login-page">
+<body class="login-page auth-surface">
+  <header data-component="navbar"></header>
  <main class="auth-layout login-layout">
  <div class="login-shell">
  <section class="page-card auth-card login-card" aria-labelledby="login-title">
  <header class="login-heading">
- <a class="login-brand" href="../../index.html" aria-label="Community SOS home"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3 8 3v6c0 4.5-4.4 7.8-8 9-3.6-1.2-8-4.5-8-9V6l8-3Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
- <h1 id="login-title">SOS SAFETY</h1><p>Community Access</p>
+ <a class="login-brand" href="../../index.html" aria-label="Community SOS home"><img src="../../assets/images/community-mark.svg" width="56" height="56" alt=""></a>
+ <h1 id="login-title">Community SOS</h1><p>Community Access</p>
  </header>
  <form class="auth-form login-form" id="userLoginForm" data-feature="login" data-login-type="USER">
  <div class="login-field">
@@ -36,11 +40,7 @@
  <p id="google-note" class="login-google-note">Google sign-in is not available yet.</p>
  <p class="login-register">New to Community SOS? <a href="./register.html">Create an account</a></p>
  </section>
- <footer class="login-footer">
- <p>Stay connected. Stay safe. Help your community.</p>
- <p>Community Emergency Support &amp; Safety Alert System</p>
- <a href="../../index.html">← Back to home</a>
- </footer>
+ 
  </div>
  </main>
  <script type="module">
@@ -48,5 +48,7 @@
  mountLogin(document.querySelector('[data-feature="login"]'));
  mountPasswordToggle(document.querySelector('[data-password-toggle]'), document.getElementById('password'));
  </script>
+  <footer data-component="footer"></footer>
+  <script type="module" src="../../js/components/authLayout.js"></script>
 </body>
 </html>

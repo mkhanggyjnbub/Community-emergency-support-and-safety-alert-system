@@ -1,6 +1,7 @@
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 using SOS.BLL.DTOs.SafetyCircles;
 
 namespace SOS.BLL.Services.Implementations;
@@ -40,7 +41,7 @@ public sealed class LiveLocationService : ILiveLocationService
         var now = _clock.GetUtcNow();
         var sample = ValidateSample(request.Latitude, request.Longitude, request.Accuracy,
             request.CapturedAt, now);
-        var state = new LiveLocationState(userId, ownCircle.OwnerUser.FullName, sample,
+        var state = new LiveLocationStateData(userId, ownCircle.OwnerUser.FullName, sample,
             now, duration is { } value ? now.Add(value) : null);
         _store.Set(state);
         await PublishToEligibleCirclesAsync("LocationSharingStarted", state, now, cancellationToken);
@@ -156,7 +157,7 @@ public sealed class LiveLocationService : ILiveLocationService
         return result;
     }
 
-    private async Task PublishToEligibleCirclesAsync(string eventName, LiveLocationState state,
+    private async Task PublishToEligibleCirclesAsync(string eventName, LiveLocationStateData state,
         DateTimeOffset now, CancellationToken cancellationToken)
     {
         foreach (var circle in await EligibleCirclesAsync(state.UserId, cancellationToken))
@@ -172,7 +173,7 @@ public sealed class LiveLocationService : ILiveLocationService
         circle.SafetyCircleMembers.Select(member => member.MemberUserId)
             .Append(circle.OwnerUserId).Distinct().ToArray();
 
-    private static LiveLocationSample ValidateSample(double latitude, double longitude,
+    private static LiveLocationSampleData ValidateSample(double latitude, double longitude,
         double? accuracy, DateTimeOffset capturedAt, DateTimeOffset now)
     {
         if (!double.IsFinite(latitude) || latitude is < -90 or > 90 ||
@@ -181,10 +182,10 @@ public sealed class LiveLocationService : ILiveLocationService
             capturedAt == default || capturedAt > now.AddSeconds(5) ||
             capturedAt < now.Subtract(MaximumSampleAge))
             throw new ArgumentException("Enter a valid, recent location sample.");
-        return new LiveLocationSample(latitude, longitude, accuracy, capturedAt);
+        return new LiveLocationSampleData(latitude, longitude, accuracy, capturedAt);
     }
 
-    private static LiveLocationResponse ToResponse(Guid circleId, LiveLocationState state, DateTimeOffset now) =>
+    private static LiveLocationResponse ToResponse(Guid circleId, LiveLocationStateData state, DateTimeOffset now) =>
         new(circleId, state.UserId, state.DisplayName,
             state.Sample.Latitude, state.Sample.Longitude, state.Sample.Accuracy,
             state.Sample.CapturedAt, state.ExpiresAt, state.Sample.CapturedAt.Add(Freshness),

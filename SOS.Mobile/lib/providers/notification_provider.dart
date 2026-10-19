@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/notification_repository.dart';
+import '../models/app_failure.dart';
 import '../models/notification_model.dart';
 import '../services/signalr_service.dart';
 
@@ -53,7 +54,11 @@ class NotificationProvider extends ChangeNotifier {
       final loaded = await repository.getNotifications();
       if (revision == _revision) notifications = loaded;
     } catch (failure) {
-      if (revision == _revision) error = failure.toString();
+      if (revision == _revision) {
+        error = failure is AppFailure
+            ? failure.message
+            : 'Unable to load notifications. Please try again.';
+      }
     } finally {
       if (revision == _revision) {
         loading = false;

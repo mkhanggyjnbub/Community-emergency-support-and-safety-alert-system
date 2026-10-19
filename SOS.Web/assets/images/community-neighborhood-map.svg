@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 620" fill="none">
+  <rect width="900" height="620" fill="#F0F1E9"/>
+  <path d="M737-40c-104 96-108 177-47 243s99 110 69 199-39 148 20 247h148V-40Z" fill="#D1DFD7"/>
+  <path d="M717-40c-104 96-108 177-47 243s99 110 69 199-39 148 20 247" stroke="#E0E9D8" stroke-width="26"/>
+  <g fill="#E3E6D9" stroke="#D5DACB" stroke-width="1.5">
+    <rect x="-20" y="-10" width="139" height="99" rx="10"/><rect x="145" y="-10" width="116" height="99" rx="10"/>
+    <rect x="286" y="-10" width="150" height="99" rx="10"/><rect x="463" y="-10" width="140" height="99" rx="10"/>
+    <rect x="-20" y="119" width="139" height="108" rx="10"/><rect x="145" y="119" width="116" height="108" rx="10"/>
+    <rect x="286" y="119" width="150" height="108" rx="10"/><path d="M473 119h133l-3 108H473a10 10 0 0 1-10-10v-88a10 10 0 0 1 10-10Z"/>
+    <rect x="-20" y="260" width="139" height="138" rx="10"/><rect x="145" y="260" width="116" height="138" rx="10"/>
+    <rect x="-20" y="428" width="139" height="163" rx="10"/><rect x="145" y="428" width="116" height="163" rx="10"/>
+    <rect x="286" y="428" width="150" height="163" rx="10"/><rect x="463" y="428" width="140" height="163" rx="10"/>
+    <path d="M634 428h74l-11 163h-63a10 10 0 0 1-10-10V438a10 10 0 0 1 10-10Z"/>
+  </g>
+  <g fill="#D1D7C6">
+    <path d="M14 19h38v45H14zm58 0h25v45H72zm93 0h28v45h-28zm44 0h33v45h-33zm98 0h47v45h-47zm67 0h40v45h-40zm108 0h47v45h-47zm65 0h37v45h-37Z"/>
+    <path d="M14 138h38v69H14zm58 0h25v69H72zm93 0h76v25h-76zm0 45h76v24h-76zm142-45h28v69h-28zm48 0h60v25h-60zm0 45h60v24h-60zm130-45h95v69h-25v-44h-45v44h-25Z"/>
+    <path d="M14 280h83v26H14zm0 46h30v52H14zm50 0h33v52H64zm101-46h75v28h-75zm0 48h75v50h-75Z"/>
+    <path d="M14 450h28v119H14zm48 0h35v48H62zm0 68h35v51H62zm103-68h76v30h-76zm0 50h27v69h-27zm47 0h29v69h-29zm95-50h105v32H307zm0 52h42v67h-42zm62 0h43v67h-43zm114-52h101v32H483zm0 52h32v67h-32zm52 0h49v67h-49Z"/>
+  </g>
+  <rect x="286" y="260" width="317" height="138" rx="18" fill="#DDE9C8"/>
+  <path d="M313 329h262M439 280v98" stroke="#EDF3E3" stroke-width="12"/>
+  <path d="M340 278c70 0 66 100 137 100s91-98 91-98" stroke="#EDF3E3" stroke-width="8"/>
+  <g fill="#AEC495"><circle cx="313" cy="284" r="10"/><circle cx="337" cy="287" r="8"/><circle cx="378" cy="369" r="11"/><circle cx="399" cy="376" r="8"/><circle cx="482" cy="286" r="12"/><circle cx="508" cy="283" r="8"/><circle cx="575" cy="362" r="10"/><circle cx="550" cy="374" r="8"/></g>
+  <g stroke="#FFFFFF" stroke-width="16"><path d="M132-20v660M274-20v660M449-20v280m0 118v242M614-20v660M-20 104h645M-20 243h654M-20 413h741M-20 606h745"/></g>
+  <path d="M-40 384 929 180" stroke="#D7DDCF" stroke-width="38"/>
+  <path d="M-40 384 929 180" stroke="#FFF" stroke-width="30"/>
+  <path d="M-40 384 929 180" stroke="#E0E5D7" stroke-width="2" stroke-dasharray="12 9"/>
+  <g fill="#6E7A64" font-family="sans-serif" font-size="12" letter-spacing="1">
+    <text x="340" y="252" transform="rotate(-12 340 252)">ĐƯỜNG KẾT NỐI</text>
+    <text x="334" y="352">CÔNG VIÊN</text><text x="50" y="408">ĐƯỜNG AN BÌNH</text>
+    <text x="808" y="370" transform="rotate(80 808 370)">BỜ SÔNG</text>
+  </g>
+</svg>

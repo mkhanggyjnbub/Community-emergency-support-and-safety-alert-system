@@ -15,7 +15,7 @@
   display: block;
   width: 100%;
   padding: 1rem;
-  border: 1px solid #dde2e7;
+  border: 1px solid var(--border);
   border-radius: 0.5rem;
   background: #fff;
   color: inherit;
@@ -24,8 +24,8 @@
 }
 
 .notification-item--unread {
-  border-color: #b42318;
-  background: #fef3f2;
+  border-color: var(--control-border);
+  background: var(--surface-soft);
 }
 
 .notification-item__title {
@@ -40,7 +40,7 @@
 }
 
 .notification-item__meta {
-  color: #667085;
+  color: var(--muted);
   font-size: 0.875rem;
 }
 
@@ -49,9 +49,9 @@
   max-height: calc(100vh - 2rem);
   overflow-y: auto;
   padding: 1.5rem;
-  border: 1px solid #dde2e7;
+  border: 1px solid var(--border);
   border-radius: 0.75rem;
-  color: #17202a;
+  color: var(--text);
 }
 
 .notification-detail::backdrop {

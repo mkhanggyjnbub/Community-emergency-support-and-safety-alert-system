@@ -1,5 +1,6 @@
 import { authService } from "../../services/authService.js";
 import { validator } from "../../utils/validator.js";
+import { mountPasswordToggle } from "./login.js";
 
 const ruleElements = {
   length: "rule-length",
@@ -51,3 +52,6 @@ export function mountRegister(form) {
 
 const registerForm = document.getElementById("registerForm");
 if (registerForm) mountRegister(registerForm);
+document.querySelectorAll("[data-register-password-toggle]").forEach((button) => {
+  mountPasswordToggle(button, document.getElementById(button.getAttribute("aria-controls")));
+});
