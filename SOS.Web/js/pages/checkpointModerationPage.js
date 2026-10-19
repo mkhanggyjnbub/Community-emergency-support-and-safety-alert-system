@@ -62,6 +62,8 @@ export async function mountCheckpointModeration(root) {
   }
 
   elements.refresh.addEventListener("click", load);
+  document.addEventListener("sos:checkpoint-changed", load);
+  document.addEventListener("sos:checkpoint-sync", load);
   await load();
 }
 

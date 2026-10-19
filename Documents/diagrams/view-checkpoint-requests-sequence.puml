@@ -1,0 +1,109 @@
+@startuml View_Checkpoint_Requests_Sequence_Diagram
+title View Checkpoint Requests Sequence Diagram
+
+skinparam monochrome true
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam sequence {
+    ArrowThickness 1
+    LifeLineBorderColor black
+    LifeLineBackgroundColor white
+    ParticipantBorderColor black
+    ParticipantBackgroundColor white
+    ParticipantFontColor black
+    ActorBorderColor black
+    ActorBackgroundColor white
+    GroupBorderColor black
+    GroupBackgroundColor white
+    GroupHeaderBackgroundColor white
+    GroupHeaderFontColor black
+    GroupFontColor black
+    GroupFontStyle bold
+}
+
+actor User
+boundary ":MapView" as MapView <<UI>>
+participant ":MapController" as MapController <<Controllers>>
+participant ":MapService" as MapService <<Services>>
+participant ":CheckpointRepository" as CheckpointRepository <<Repositories>>
+entity ":Checkpoint" as CheckpointEntity <<Entities>>
+participant ":CheckpointData" as CheckpointData <<Repositories>>
+entity ":CheckpointResponse" as CheckpointResponse <<DTOs>>
+participant ":SosDbContext" as SosDbContext <<Database>>
+database ":PostgreSQL" as PostgreSQL <<Database>>
+
+User -> MapView: 1. Open Checkpoint Requests
+activate MapView
+MapView -> MapController: 2. GET /api/Map/checkpoints/moderation
+
+alt <color:black>&#91;Unauthorized or Forbidden&#93;</color>
+    MapController --> MapView: 2.1.1 HTTP 401 or 403
+    MapView --> User: 2.1.2 Show Permission Error
+else <color:black>&#91;Authorized Map Moderator&#93;</color>
+    activate MapController
+    MapController -> MapService: 2.2.1 GetCheckpointsAsync(true)
+    activate MapService
+    MapService -> CheckpointRepository: 2.2.2 GetVisibleAsync(true)
+    activate CheckpointRepository
+    CheckpointRepository -> SosDbContext: 2.2.3 Build All Checkpoints Query
+    activate SosDbContext
+    SosDbContext -> PostgreSQL: 2.2.4 SELECT Checkpoints\nORDER BY created_at DESC
+    activate PostgreSQL
+
+    alt <color:black>&#91;Database Query Failed&#93;</color>
+        PostgreSQL --> SosDbContext: 2.2.4.1.1 Return Database Error
+        deactivate PostgreSQL
+        SosDbContext --> CheckpointRepository: 2.2.4.1.2 Throw Database Exception
+        deactivate SosDbContext
+        CheckpointRepository --> MapService: 2.2.4.1.3 Propagate Failure
+        deactivate CheckpointRepository
+        MapService --> MapController: 2.2.4.1.4 Propagate Failure
+        deactivate MapService
+        MapController --> MapView: 2.2.4.1.5 HTTP 500 Internal Server Error
+        deactivate MapController
+        MapView --> User: 2.2.4.1.6 Show Loading Error and Retry
+    else <color:black>&#91;Database Query Success&#93;</color>
+        PostgreSQL --> SosDbContext: 2.2.4.2.1 Return Checkpoint Rows
+        deactivate PostgreSQL
+        SosDbContext -> CheckpointEntity: 2.2.4.2.2 Materialize Checkpoint Entities
+        activate CheckpointEntity
+        CheckpointEntity --> SosDbContext: 2.2.4.2.3 Return Entity List
+        deactivate CheckpointEntity
+        SosDbContext --> CheckpointRepository: 2.2.4.2.4 Return Checkpoint Entities
+        deactivate SosDbContext
+        CheckpointRepository -> CheckpointData: 2.2.4.2.5 Map Entities to CheckpointData
+        activate CheckpointData
+        CheckpointData --> CheckpointRepository: 2.2.4.2.6 Return CheckpointData List
+        deactivate CheckpointData
+        CheckpointRepository --> MapService: 2.2.4.2.7 Return Ordered CheckpointData List
+        deactivate CheckpointRepository
+
+        loop <color:black>&#91;For Each CheckpointData&#93;</color>
+            MapService -> MapService: 2.2.4.2.8 ToResponse(checkpointData)
+            MapService -> CheckpointResponse: 2.2.4.2.9 Create CheckpointResponse
+            activate CheckpointResponse
+            CheckpointResponse --> MapService: 2.2.4.2.10 Return Response
+            deactivate CheckpointResponse
+        end
+
+        MapService --> MapController: 2.2.4.2.11 Return CheckpointResponse List
+        deactivate MapService
+        MapController --> MapView: 2.2.4.2.12 HTTP 200 + Checkpoint List
+        deactivate MapController
+        MapView -> MapView: 2.2.4.2.13 Filter status = pending
+
+        alt <color:black>&#91;Pending Request List Empty&#93;</color>
+            MapView --> User: 2.2.4.2.13.1.1 Show No Pending Requests
+        else <color:black>&#91;Pending Requests Available&#93;</color>
+            MapView -> MapView: 2.2.4.2.13.2.1 Render Request Cards
+            MapView --> User: 2.2.4.2.13.2.2 Display Approve and Reject Actions
+        end
+    end
+end
+
+deactivate MapView
+@enduml

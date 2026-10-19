@@ -1,0 +1,138 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:community_emergency_sos/models/user_model.dart';
+import 'package:community_emergency_sos/data/repositories/profile_repository.dart';
+import 'package:community_emergency_sos/data/repositories/session_repository.dart';
+import 'package:community_emergency_sos/providers/profile_provider.dart';
+import 'package:community_emergency_sos/providers/session_provider.dart';
+
+const a = UserModel(id: 'A', fullName: 'Account A', email: 'a@example.test');
+const b = UserModel(id: 'B', fullName: 'Account B', email: 'b@example.test');
+String jwt(String id) =>
+    'e30.${base64Url.encode(utf8.encode(jsonEncode({'sub': id, 'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600})))}.test';
+void main() {
+  test('late profile response cannot overwrite new account', () async {
+    final storage = Sessions();
+    final session = SessionProvider(storage);
+    await session.establishSession(a, jwt('A'));
+    final remote = Profiles();
+    final profile = ProfileProvider(remote, session);
+    final pending = profile.fetchProfile();
+    await session.signOut();
+    await session.establishSession(b, jwt('B'));
+    remote.result.complete(a.copyWith(fullName: 'Late A'));
+    await pending;
+    expect(session.currentUser?.id, 'B');
+    expect(storage.user?.id, 'B');
+    expect(profile.isLoading, false);
+    profile.dispose();
+    session.dispose();
+  });
+  test('dispose prevents late notification and mutation', () async {
+    final storage = Sessions();
+    final session = SessionProvider(storage);
+    await session.establishSession(a, jwt('A'));
+    final remote = Profiles();
+    final profile = ProfileProvider(remote, session);
+    var calls = 0;
+    profile.addListener(() => calls++);
+    final pending = profile.fetchProfile();
+    final before = calls;
+    profile.dispose();
+    remote.result.complete(a.copyWith(fullName: 'Late'));
+    await pending;
+    expect(calls, before);
+    expect(session.currentUser?.fullName, 'Account A');
+    session.dispose();
+  });
+  test('late save reports changed session instead of false success', () async {
+    final storage = Sessions();
+    final session = SessionProvider(storage);
+    await session.establishSession(a, jwt('A'));
+    final remote = Profiles();
+    final profile = ProfileProvider(remote, session);
+    final pending = profile.updateProfile(data: {'fullName': 'Changed'});
+    final assertion = expectLater(pending, throwsStateError);
+    await session.signOut();
+    await session.establishSession(b, jwt('B'));
+    remote.result.complete(a.copyWith(fullName: 'Late'));
+    await assertion;
+    expect(session.currentUser?.id, 'B');
+    expect(storage.user?.id, 'B');
+    profile.dispose();
+    session.dispose();
+  });
+  test(
+    'pending profile persistence is serialized with logout and login',
+    () async {
+      final storage = Sessions();
+      final session = SessionProvider(storage);
+      await session.establishSession(a, jwt('A'));
+      storage.block = Completer<void>();
+      final old = session.updateUserLocally(
+        a.copyWith(fullName: 'Changed A'),
+        expectedSessionVersion: session.sessionVersion,
+      );
+      await storage.started.future;
+      final logout = session.signOut();
+      final login = session.establishSession(b, jwt('B'));
+      storage.block!.complete();
+      await Future.wait([old, logout, login]);
+      expect(session.currentUser?.id, 'B');
+      expect(storage.user?.id, 'B');
+      session.dispose();
+    },
+  );
+}
+
+class Profiles implements ProfileRepository {
+  final result = Completer<UserModel>();
+  @override
+  Future<UserModel> getProfile() => result.future;
+  @override
+  Future<UserModel> updateProfile(
+    Map<String, String> data, {
+    String? avatarPath,
+  }) => result.future;
+}
+
+class Sessions implements SessionRepository, MutableSessionRepository {
+  UserModel? user;
+  String? token;
+  Completer<void>? block;
+  final started = Completer<void>();
+  @override
+  Future<void> writeCurrentUser(UserModel value) async {
+    if (block != null) {
+      started.complete();
+      await block!.future;
+    }
+    user = value;
+  }
+
+  @override
+  Future<void> establishSession(UserModel value, String accessToken) async {
+    user = value;
+    token = accessToken;
+  }
+
+  @override
+  Future<void> clearSession() async {
+    user = null;
+    token = null;
+  }
+
+  @override
+  Future<String?> readAccessToken() async => token;
+  @override
+  Future<UserModel?> readCurrentUser() async => user;
+  @override
+  Future<UserModel?> updateSosSettings({
+    required String message,
+    required bool autoRecordEvidence,
+    required bool notifyContacts,
+    required bool notifySafetyCircle,
+    required bool useContactSettings,
+  }) async => user;
+}

@@ -1,0 +1,69 @@
+@startuml View_Map_Class_Diagram
+title View Map Class Diagram
+
+top to bottom direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+
+class MapController {
+  - mapService: IMapService
+  + GetConfiguration()
+}
+
+interface IMapService {
+  + GetProviderConfiguration()
+}
+
+class MapService {
+  - providerConfiguration: IMapProviderConfiguration
+  + GetProviderConfiguration()
+}
+
+interface IMapProviderConfiguration {
+  + GetConfiguration()
+}
+
+class MapboxProviderConfiguration {
+  - options: MapboxOptions
+  + GetConfiguration()
+}
+
+class MapboxOptions {
+  + AccessToken: string
+  + SdkVersion: string
+  + StyleUrl: string
+}
+
+class MapProviderConfigurationData {
+  + Provider: string
+  + ApiKey: string
+  + SdkVersion: string
+  + StyleUrl: string
+}
+
+class MapMappings {
+  + ToResponse(configuration)
+}
+
+class MapProviderConfigurationResponse {
+  + Provider: string
+  + ApiKey: string
+  + SdkVersion: string
+  + StyleUrl: string
+  + IsConfigured: bool
+}
+
+MapController ..> IMapService
+IMapService <|.. MapService
+MapService --> IMapProviderConfiguration
+IMapProviderConfiguration <|.. MapboxProviderConfiguration
+MapboxProviderConfiguration --> MapboxOptions
+MapboxProviderConfiguration ..> MapProviderConfigurationData
+MapService ..> MapMappings
+MapMappings ..> MapProviderConfigurationData
+MapMappings ..> MapProviderConfigurationResponse
+
+@enduml

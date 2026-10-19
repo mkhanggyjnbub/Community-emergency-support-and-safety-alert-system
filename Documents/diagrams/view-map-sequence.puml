@@ -1,0 +1,89 @@
+@startuml View_Map_Sequence_Diagram
+title View Map Sequence Diagram
+
+skinparam monochrome true
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+
+skinparam sequence {
+    ArrowThickness 1
+    LifeLineBorderColor black
+    LifeLineBackgroundColor white
+    ParticipantBorderColor black
+    ParticipantBackgroundColor white
+    ParticipantFontColor black
+    ActorBorderColor black
+    ActorBackgroundColor white
+    GroupBorderColor black
+    GroupBackgroundColor white
+    GroupHeaderBackgroundColor white
+    GroupHeaderFontColor black
+    GroupFontColor black
+    GroupFontStyle bold
+}
+
+actor User
+boundary ":MapView" as MapView <<UI>>
+participant ":MapController" as MapController <<Controllers>>
+participant ":MapService" as MapService <<Services>>
+participant ":MapboxProviderConfiguration" as Configuration <<ExternalServices>>
+participant ":MapMappings" as MapMappings <<Mappings>>
+participant ":MapboxSDK" as MapboxSDK <<External SDK>>
+participant ":MapboxAPI" as MapboxAPI <<External API>>
+
+User -> MapView: 1. Open View Map
+activate MapView
+MapView -> MapController: 2. GET /api/Map/configuration
+
+alt <color:black>&#91;Network Error or Request Timeout&#93;</color>
+    MapView -> MapView: 2.1.1 Catch Request Error
+    MapView --> User: 2.1.2 Show Connection Error and Retry
+else <color:black>&#91;Request Reaches Backend&#93;</color>
+    activate MapController
+    MapController -> MapService: 2.2.1 GetProviderConfiguration()
+    activate MapService
+    MapService -> Configuration: 2.2.2 GetConfiguration()
+    activate Configuration
+    Configuration -> Configuration: 2.2.3 Read AccessToken,\nSdkVersion and StyleUrl
+    Configuration --> MapService: 2.2.4 Return MapProviderConfigurationData
+    deactivate Configuration
+    MapService -> MapMappings: 2.2.5 ToResponse(configuration)
+    activate MapMappings
+    MapMappings --> MapService: 2.2.6 Return MapProviderConfigurationResponse
+    deactivate MapMappings
+    MapService --> MapController: 2.2.7 Return Configuration Response
+    deactivate MapService
+    MapController --> MapView: 2.2.8 HTTP 200 + Configuration
+    deactivate MapController
+
+    alt <color:black>&#91;Configuration Invalid&#93;</color>
+        MapView -> MapView: 2.2.8.1.1 Reject Invalid Configuration
+        MapView --> User: 2.2.8.1.2 Show Map Configuration Error
+    else <color:black>&#91;Configuration Valid&#93;</color>
+        MapView -> MapboxSDK: 2.2.8.2.1 Initialize Mapbox Map
+        activate MapboxSDK
+        MapboxSDK -> MapboxAPI: 2.2.8.2.2 Request Map Style and Tiles
+        activate MapboxAPI
+
+        alt <color:black>&#91;Map Load Failed&#93;</color>
+            MapboxAPI --> MapboxSDK: 2.2.8.2.2.1.1 Resource Error or Timeout
+            deactivate MapboxAPI
+            MapboxSDK --> MapView: 2.2.8.2.2.1.2 Map Initialization Failed
+            deactivate MapboxSDK
+            MapView --> User: 2.2.8.2.2.1.3 Show Map Loading Error and Retry
+        else <color:black>&#91;Map Load Success&#93;</color>
+            MapboxAPI --> MapboxSDK: 2.2.8.2.2.2.1 Return Map Resources
+            deactivate MapboxAPI
+            MapboxSDK --> MapView: 2.2.8.2.2.2.2 Map Loaded
+            deactivate MapboxSDK
+            MapView --> User: 2.2.8.2.2.2.3 Render Map
+        end
+    end
+end
+
+deactivate MapView
+@enduml

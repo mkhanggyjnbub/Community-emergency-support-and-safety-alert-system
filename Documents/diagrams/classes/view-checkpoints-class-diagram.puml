@@ -1,0 +1,92 @@
+@startuml View_Checkpoints_Class_Diagram
+title View Checkpoints Class Diagram
+
+top to bottom direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+
+class MapController {
+  - mapService: IMapService
+  + GetCheckpoints()
+  + GetManagedCheckpoints()
+}
+
+interface IMapService {
+  + GetCheckpointsAsync(includeUnapproved)
+}
+
+class MapService {
+  - checkpointRepository: ICheckpointRepository
+  + GetCheckpointsAsync(includeUnapproved)
+  - ToResponse(checkpoint)
+}
+
+interface ICheckpointRepository {
+  + GetVisibleAsync(includeUnapproved)
+}
+
+class CheckpointRepository {
+  - dbContext: SosDbContext
+  + GetVisibleAsync(includeUnapproved)
+  - ToData(checkpoint)
+}
+
+class SosDbContext {
+  + Checkpoints: DbSet
+}
+
+class Checkpoint {
+  + CheckpointId: Guid
+  + CheckpointName: string
+  + Location: Point
+  + RiskLevel: string
+  + Status: string
+  + CreatedAt: DateTime
+}
+
+class AppUser {
+  + AppUserId: Guid
+  + FullName: string
+}
+
+class Staff {
+  + StaffId: Guid
+  + FullName: string
+}
+
+class CheckpointData {
+  + CheckpointId: Guid
+  + CheckpointName: string
+  + Latitude: double
+  + Longitude: double
+  + RiskLevel: string
+  + Status: string
+  + CreatedBy: string
+}
+
+class CheckpointResponse {
+  + CheckpointId: Guid
+  + CheckpointName: string
+  + Latitude: double
+  + Longitude: double
+  + RiskLevel: string
+  + Status: string
+  + ImageUrl: string
+}
+
+MapController ..> IMapService
+IMapService <|.. MapService
+MapService --> ICheckpointRepository
+ICheckpointRepository <|.. CheckpointRepository
+CheckpointRepository --> SosDbContext
+SosDbContext o-- "0..*" Checkpoint
+Checkpoint "0..*" --> "0..1" AppUser : created by
+Checkpoint "0..*" --> "0..1" Staff : created by
+CheckpointRepository ..> CheckpointData
+MapService ..> CheckpointResponse
+CheckpointData ..> CheckpointResponse
+
+@enduml

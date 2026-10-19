@@ -36,7 +36,7 @@ class MapApi {
     final response = await _client.get('${ApiConstants.map}/checkpoints');
     return _asJsonList(response)
         .map((item) => CheckpointModel.fromJson(_asJsonObject(item)))
-        .where((item) => item.id.isNotEmpty)
+        .where((item) => item.id.isNotEmpty && item.hasValidCoordinates)
         .toList(growable: false);
   }
 

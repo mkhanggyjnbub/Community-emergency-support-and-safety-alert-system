@@ -105,6 +105,7 @@ class _SosAppState extends State<SosApp> {
     }
     _apiClient = ApiClient(
       accessTokenProvider: _secureStorageService.readAccessToken,
+      sessionVersionProvider: () => _sessionProvider.sessionVersion,
     );
     _sessionProvider = SessionProvider(
       LocalSessionRepository(
@@ -131,9 +132,17 @@ class _SosAppState extends State<SosApp> {
       realtime: _notificationRealtime,
     );
     _authProvider = AuthProvider(
-      repository: RemoteAuthRepository(AuthApi(_apiClient)),
+      repository: RemoteAuthRepository(
+        AuthApi(_apiClient),
+        deviceInfoProvider: _secureStorageService.loginDeviceInfo,
+      ),
       sessionProvider: _sessionProvider,
     );
+    _apiClient.refreshSession = () => _sessionProvider.attemptRefresh(
+      _authProvider.repository,
+      throwOnTransientError: true,
+    );
+    _apiClient.onUnauthorized = () => _sessionProvider.signOut();
     _sosRepository = LocalFirstSosRepository(
       SosDao(LocalDatabase.shared),
       SosApi(_apiClient),
@@ -178,8 +187,10 @@ class _SosAppState extends State<SosApp> {
     _notificationProvider.clearSession();
     _safetyCircleProvider.clearSession();
     if (userId == null) {
+      unawaited(_mapProvider.stopRealtime());
       unawaited(_liveSharing.clearSession());
     } else {
+      unawaited(_mapProvider.startRealtime().catchError((_) {}));
       unawaited(_mapProvider.refreshActiveSos());
       unawaited(_liveSharing.restore(userId));
       unawaited(_notificationProvider.load());

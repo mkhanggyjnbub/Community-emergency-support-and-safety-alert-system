@@ -1,160 +1,112 @@
 import { accountService } from '../services/accountService.js';
+import { loginPage } from '../services/authService.js';
+import { accountPageLink, accountPageParameters } from '../utils/accountNavigation.js';
 
-const userTabs = document.getElementById('userTabs');
-const accountTableBody = document.getElementById('accountTableBody');
-const searchInput = document.getElementById('searchAccount');
-const roleFilter = document.getElementById('roleFilter');
-const statusFilter = document.getElementById('statusFilter');
-const ekycFilter = document.getElementById('ekycFilter');
-const btnFilterSearch = document.getElementById('btnFilterSearch');
+function renderAccountMessage(body, message, type) {
+  const row = document.createElement('tr');
+  const cell = document.createElement('td');
+  cell.colSpan = type === 'user' ? 7 : 6;
+  cell.textContent = message;
+  row.append(cell); body.replaceChildren(row);
+}
 
-let currentTab = 'user'; // 'user' or 'staff'
-
-  // Load Accounts
-  async function loadAccounts() {
-    console.log("Loading accounts for tab:", currentTab);
-    try {
-      accountTableBody.innerHTML = '<tr><td colspan="6" style="text-align: center;">Loading...</td></tr>';
-
-      const filters = {
-        role: roleFilter.value,
-        status: statusFilter.value,
-        search: searchInput.value
-      };
-
-      if (currentTab === 'user' && ekycFilter.value !== '') {
-        filters.ekyc = ekycFilter.value;
-      }
-
-      const response = await accountService.fetchAccounts(currentTab, filters);
-      // OData might return the array directly, or inside 'value', or 'data' if wrapped
-      const accounts = Array.isArray(response) ? response : (response.value || response.data || []);
-      renderTable(accounts);
-    } catch (error) {
-      console.error(error);
-      accountTableBody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: red;">Failed to load data.</td></tr>';
+export function renderAccountRows(body, accounts, type, onAction) {
+  body.replaceChildren();
+  if (!accounts.length) { renderAccountMessage(body, 'No accounts found.', type); return; }
+  for (const account of accounts) {
+    const row = document.createElement('tr');
+    for (const value of [account.code, account.fullName, account.email, account.role, account.status,
+      ...(type === 'user' ? [account.hasEkyc ? 'Confirmed' : 'Unconfirmed'] : [])]) {
+      const cell = document.createElement('td'); cell.textContent = value ?? ''; row.append(cell);
     }
-  }
-
-  function renderTable(accounts) {
-    if (accounts.length === 0) {
-      accountTableBody.innerHTML = '<tr><td colspan="6" style="text-align: center;">No accounts found.</td></tr>';
-      return;
+    const statusCell = row.children[4];
+    const statusBadge = document.createElement('span');
+    statusBadge.className = `status-badge status-${['active', 'suspended', 'deleted', 'pending'].includes(account.status) ? account.status : 'pending'}`;
+    statusBadge.textContent = account.status; statusCell.replaceChildren(statusBadge);
+    if (type === 'user') {
+      const ekycBadge = document.createElement('span');
+      ekycBadge.className = `status-badge status-${account.hasEkyc ? 'active' : 'pending'}`;
+      ekycBadge.textContent = account.hasEkyc ? 'Confirmed' : 'Unconfirmed'; row.children[5].replaceChildren(ekycBadge);
     }
-
-    accountTableBody.innerHTML = accounts.map(acc => `
-      <tr>
-        <td>${acc.code || acc.id}</td>
-        <td>${acc.fullName}</td>
-        <td>${acc.email}</td>
-        <td>${acc.role}</td>
-        <td><span class="status-badge status-${acc.status.toLowerCase()}">${acc.status}</span></td>
-        ${currentTab === 'user' ? `<td><span class="status-badge status-${acc.hasEkyc ? 'active' : 'pending'}">${acc.hasEkyc ? 'Confirmed' : 'Unconfirmed'}</span></td>` : ''}
-        <td class="table-actions">
-          <button class="btn-icon" title="View Details" onclick="sessionStorage.setItem('viewAccountId', '${acc.code}'); sessionStorage.setItem('viewAccountType', '${currentTab}'); window.location.href='user-detail.html?id=${acc.code}&type=${currentTab}';">👁️</button>
-          ${acc.status.toLowerCase() === 'deleted'
-            ? `<button class="btn-icon" title="Restore" onclick="window.restoreAccount('${acc.code}', '${currentTab}')">🔙</button>`
-            : `<button class="btn-icon" title="Delete" onclick="window.deleteAccount('${acc.code}', '${currentTab}')">🗑️</button>`
-          }
-        </td>
-      </tr>
-    `).join('');
-  }
-
-  // Update Filters based on tab
-  function updateFiltersForTab() {
-    if (currentTab === 'user') {
-      roleFilter.innerHTML = `
-        <option value="">All Roles</option>
-        <option value="Customer">Customer</option>
-        <option value="Supporter">Supporter</option>
-      `;
-      ekycFilter.style.display = 'inline-block';
-      const thEkyc = document.getElementById('thEkyc');
-      if (thEkyc) thEkyc.style.display = 'table-cell';
-    } else {
-      roleFilter.innerHTML = `
-        <option value="">All Roles</option>
-        <option value="Administrator">Administrator</option>
-        <option value="MapModerator">Map Moderator</option>
-        <option value="Dispatcher">Dispatcher</option>
-      `;
-      ekycFilter.style.display = 'none';
-      ekycFilter.value = '';
-      const thEkyc = document.getElementById('thEkyc');
-      if (thEkyc) thEkyc.style.display = 'none';
-    }
-  }
-
-  // Tab Switching
-  userTabs.addEventListener('click', (e) => {
-    const btn = e.target.closest('.user-management-tab');
-    if (btn) {
-      document.querySelectorAll('.user-management-tab').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentTab = btn.dataset.tab;
-
-      // Reset filters
-      searchInput.value = '';
-      statusFilter.value = '';
-      updateFiltersForTab();
-
-      loadAccounts();
-    }
-  });
-
-  // Remove auto-search bindings
-  // Filter Listeners
-  btnFilterSearch.addEventListener('click', loadAccounts);
-  searchInput.addEventListener('keypress', (e) => {
-    if (e.key === 'Enter') {
-      loadAccounts();
-    }
-  });
-
-  const btnCreateAccount = document.getElementById('btnCreateAccount');
-  if (btnCreateAccount) {
-    btnCreateAccount.addEventListener('click', () => {
-      window.location.href = `user-create.html?type=${currentTab}`;
+    const actions = document.createElement('td'); actions.className = 'table-actions';
+    const view = document.createElement('a'); view.className = 'btn-icon'; view.textContent = 'View'; view.title = 'View Details';
+    view.href = accountPageLink('user-detail', { id: account.code, type });
+    const button = document.createElement('button'); button.className = 'btn-icon';
+    const deleted = account.status === 'deleted'; button.textContent = deleted ? 'Restore' : 'Delete'; button.setAttribute('data-action', deleted ? 'restore' : 'delete');
+    button.title = deleted ? 'Restore' : 'Delete'; button.setAttribute('aria-label', button.title);
+    button.addEventListener('click', async () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      try { await onAction(account.code, type, deleted ? 'active' : 'deleted'); }
+      finally { button.disabled = false; }
     });
+    actions.append(view, button); row.append(actions); body.append(row);
   }
+}
 
-// Delete Account Function
-window.deleteAccount = async (code, type) => {
-  if (!confirm(`Are you sure you want to delete this ${type}?`)) return;
-
-  try {
-    const response = await accountService.updateAccountStatus(code, type, 'deleted');
-    if (response) {
-      alert('Account deleted successfully.');
-      loadAccounts();
-    } else {
-      alert('Failed to delete account.');
+export async function mountAccountManagement(root = document) {
+  const body = root.getElementById('accountTableBody');
+  const search = root.getElementById('searchAccount');
+  const role = root.getElementById('roleFilter');
+  const status = root.getElementById('statusFilter');
+  const ekyc = root.getElementById('ekycFilter');
+  const create = root.getElementById('btnCreateAccount');
+  const previous = root.getElementById('previousPage');
+  const next = root.getElementById('nextPage');
+  const info = root.getElementById('pageInfo');
+  create.hidden = true;
+  let session;
+  try { session = await accountService.requireAccess(); }
+  catch (error) { renderAccountMessage(body, error.message, 'user'); if (error.status === 401) window.location.assign(loginPage('STAFF')); return; }
+  create.hidden = session.role !== 'Administrator';
+  let type = accountPageParameters(window.location).get('tab') === 'staff' ? 'staff' : 'user';
+  let page = 1, sequence = 0, controller, total = 0;
+  const pageSize = 20;
+  function filters() {
+    role.replaceChildren();
+    for (const [value, label] of [['', 'All Roles'], ...(type === 'user' ? ['Customer', 'Supporter'] : ['Administrator', 'Dispatcher', 'MapModerator']).map(value => [value, value])]) {
+      const option = document.createElement('option'); option.value = value; option.textContent = label; role.append(option);
     }
-  } catch (error) {
-    console.error(error);
-    alert('An error occurred while deleting the account.');
+    ekyc.hidden = type !== 'user'; ekyc.value = '';
+    root.getElementById('thEkyc').hidden = type !== 'user';
+    root.querySelectorAll('.user-management-tab').forEach(button => button.classList.toggle('active', button.dataset.tab === type));
   }
-};
-
-// Restore Account Function
-window.restoreAccount = async (code, type) => {
-  if (!confirm(`Are you sure you want to restore this ${type}?`)) return;
-
-  try {
-    const response = await accountService.updateAccountStatus(code, type, 'active');
-    if (response) {
-      alert('Account restored successfully.');
-      loadAccounts();
-    } else {
-      alert('Failed to restore account.');
+  function pagination() {
+    previous.disabled = page <= 1; next.disabled = page * pageSize >= total;
+    info.textContent = `Page ${page} / ${Math.max(1, Math.ceil(total / pageSize))} · ${total} accounts`;
+  }
+  async function load() {
+    const current = ++sequence, requestedType = type;
+    controller?.abort(); controller = new AbortController();
+    renderAccountMessage(body, 'Loading...', requestedType); previous.disabled = true; next.disabled = true;
+    try {
+      const result = await accountService.fetchAccounts(requestedType, { role: role.value, status: status.value, search: search.value.trim(),
+        ...(requestedType === 'user' && ekyc.value !== '' ? { ekyc: ekyc.value } : {}), page, pageSize }, { signal: controller.signal });
+      if (current !== sequence) return;
+      total = result.totalCount;
+      if (page > 1 && !result.items.length) { page = Math.max(1, Math.ceil(total / pageSize)); return load(); }
+      renderAccountRows(body, result.items, requestedType, changeStatus); pagination();
+    } catch (error) {
+      if (current !== sequence || error.name === 'AbortError') return;
+      renderAccountMessage(body, error.message || 'Could not load accounts. Press Search to retry.', requestedType);
     }
-  } catch (error) {
-    console.error(error);
-    alert('An error occurred while restoring the account.');
   }
-};
-
-// Initial Load
-updateFiltersForTab();
-loadAccounts();
+  async function changeStatus(code, accountType, value) {
+    if (!confirm(`Are you sure you want to ${value === 'deleted' ? 'delete' : 'restore'} this account?`)) return;
+    try { await accountService.updateAccountStatus(code, accountType, value); await load(); }
+    catch (error) { alert(error.message || 'Could not update account.'); }
+  }
+  root.getElementById('userTabs').addEventListener('click', event => {
+    const button = event.target.closest('.user-management-tab');
+    if (!button || !['user', 'staff'].includes(button.dataset.tab)) return;
+    type = button.dataset.tab; page = 1; search.value = ''; status.value = ''; filters(); void load();
+  });
+  root.getElementById('btnFilterSearch').addEventListener('click', () => { page = 1; void load(); });
+  search.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); page = 1; void load(); } });
+  previous.addEventListener('click', () => { if (page > 1) { page--; void load(); } });
+  next.addEventListener('click', () => { if (page * pageSize < total) { page++; void load(); } });
+  create.addEventListener('click', () => window.location.assign(accountPageLink('user-create', { type })));
+  window.addEventListener('pagehide', () => { sequence++; controller?.abort(); }, { once: true });
+  filters(); await load();
+}
+if (document.getElementById('accountTableBody')) void mountAccountManagement();

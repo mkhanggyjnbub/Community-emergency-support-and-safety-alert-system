@@ -15,6 +15,11 @@ class AuthProvider extends ChangeNotifier {
 
   bool _isLoading = false;
   String? _error;
+  int? _retryAfterSeconds;
+  bool _disposed = false;
+  bool _resetSessionExpired = false;
+  bool get resetSessionExpired => _resetSessionExpired;
+  int? get retryAfterSeconds => _retryAfterSeconds;
 
   bool get isLoading => _isLoading;
   bool get isSubmitting => _isLoading;
@@ -45,6 +50,7 @@ class AuthProvider extends ChangeNotifier {
     String email,
     String password,
   ) async {
+    if (_isLoading) return false;
     _begin();
     try {
       await repository.register(fullName, phone, email, password);
@@ -57,6 +63,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<bool> verifyOtp(String email, String otp) async {
+    if (_isLoading) return false;
     _begin();
     try {
       await repository.verifyOtp(email, otp);
@@ -68,7 +75,21 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  Future<bool> resendRegistrationOtp(String email) async {
+    if (_isLoading) return false;
+    _begin();
+    try {
+      await repository.resendRegistrationOtp(email);
+      _succeed();
+      return true;
+    } catch (error) {
+      _fail(error);
+      return false;
+    }
+  }
+
   Future<bool> requestPasswordReset(String email) async {
+    if (_isLoading) return false;
     _begin();
     try {
       await repository.requestPasswordReset(email);
@@ -81,6 +102,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<String?> verifyForgotPasswordOtp(String email, String otp) async {
+    if (_isLoading) return null;
     _begin();
     try {
       final token = await repository.verifyForgotPasswordOtp(email, otp);
@@ -98,6 +120,7 @@ class AuthProvider extends ChangeNotifier {
     String newPassword,
     String confirmPassword,
   ) async {
+    if (_isLoading) return false;
     _begin();
     try {
       await repository.resetPassword(
@@ -119,6 +142,7 @@ class AuthProvider extends ChangeNotifier {
     String newPassword,
     String confirmPassword,
   ) async {
+    if (_isLoading) return false;
     _begin();
     try {
       await repository.changePassword(
@@ -126,6 +150,7 @@ class AuthProvider extends ChangeNotifier {
         newPassword,
         confirmPassword,
       );
+      await _sessionProvider.signOut();
       _succeed();
       return true;
     } catch (error) {
@@ -137,13 +162,15 @@ class AuthProvider extends ChangeNotifier {
   void _begin() {
     _isLoading = true;
     _error = null;
-    notifyListeners();
+    _retryAfterSeconds = null;
+    _resetSessionExpired = false;
+    if (!_disposed) notifyListeners();
   }
 
   void _succeed() {
     _isLoading = false;
     _error = null;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   void _fail(Object error) {
@@ -151,6 +178,14 @@ class AuthProvider extends ChangeNotifier {
     _error = error is AppFailure
         ? error.message
         : error.toString().replaceFirst('Exception: ', '');
-    notifyListeners();
+    _retryAfterSeconds = error is AppFailure ? error.retryAfterSeconds : null;
+    _resetSessionExpired = error is AppFailure && error.statusCode == 410;
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

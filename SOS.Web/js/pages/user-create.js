@@ -1,4 +1,6 @@
-import { accountService } from '../../js/services/accountService.js';
+import { accountService } from '../services/accountService.js';
+import { validator } from '../utils/validator.js';
+import { accountPageLink, accountPageParameters } from '../utils/accountNavigation.js';
 
 const tabButtons = document.querySelectorAll('.user-management-tab');
 const accountTypeInput = document.getElementById('accountType');
@@ -7,8 +9,13 @@ const accountTypeInput = document.getElementById('accountType');
   const btnSubmit = document.getElementById('btnSubmit');
   const createError = document.getElementById('createError');
 
+  form.hidden = true;
+  let canCreate = false;
+  try { await accountService.requireAccess({ create: true }); canCreate = true; form.hidden = false; }
+  catch (error) { createError.textContent = error.message; createError.style.display = 'block'; }
+
   // Pre-fill type from URL if specified (e.g. from user-management tab)
-  const urlParams = new URLSearchParams(window.location.search);
+  const urlParams = accountPageParameters(window.location);
   const typeParam = urlParams.get('type');
   if (typeParam && (typeParam === 'user' || typeParam === 'staff')) {
     accountTypeInput.value = typeParam;
@@ -24,7 +31,11 @@ const accountTypeInput = document.getElementById('accountType');
   // Handle Role dropdown population based on selected type
   function updateRoleOptions() {
     const selectedType = accountTypeInput.value;
-    roleSelect.innerHTML = ''; // clear
+    const passwordInput = document.getElementById('password');
+    passwordInput.minLength = selectedType === 'staff' ? 6 : 8;
+    passwordInput.placeholder = 'Enter initial password';
+    document.getElementById('passwordHint').textContent = selectedType === 'staff' ? 'At least 6 characters for staff accounts. Spaces are allowed.' : 'At least 8 characters with uppercase, lowercase, a number and a special character. Spaces are allowed.';
+    roleSelect.replaceChildren();
 
     if (selectedType === 'user') {
       const roles = ['Customer', 'Supporter'];
@@ -43,17 +54,38 @@ const accountTypeInput = document.getElementById('accountType');
         roleSelect.appendChild(option);
       });
     }
+    updatePreview();
   }
 
   // Bind click event to tabs
   tabButtons.forEach(btn => {
     btn.addEventListener('click', (e) => {
       tabButtons.forEach(b => b.classList.remove('active'));
-      const clickedBtn = e.target;
+      const clickedBtn = e.currentTarget;
       clickedBtn.classList.add('active');
       accountTypeInput.value = clickedBtn.dataset.tab;
+      tabButtons.forEach(tab => tab.setAttribute('aria-pressed', String(tab === clickedBtn)));
       updateRoleOptions();
     });
+  });
+
+  function updatePreview() {
+    const name = document.getElementById('fullName').value.trim();
+    document.getElementById('previewName').textContent = name || 'New account';
+    document.getElementById('previewInitials').textContent = name ? name.split(/\s+/u).slice(0, 2).map(word => [...word][0]).join('').toUpperCase() : 'NA';
+    document.getElementById('previewEmail').textContent = document.getElementById('email').value.trim() || 'Not provided';
+    document.getElementById('previewPhone').textContent = document.getElementById('phoneNumber').value.trim() || 'Not provided';
+    document.getElementById('previewRole').textContent = roleSelect.value;
+    document.getElementById('previewType').textContent = accountTypeInput.value === 'staff' ? 'Staff' : 'User';
+    tabButtons.forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.tab === accountTypeInput.value)));
+  }
+  form.addEventListener('input', updatePreview);
+  roleSelect.addEventListener('change', updatePreview);
+  document.getElementById('toggleAccountPassword').addEventListener('click', event => {
+    const input = document.getElementById('password');
+    const showing = input.type === 'password'; input.type = showing ? 'text' : 'password';
+    event.currentTarget.textContent = showing ? 'Hide' : 'Show';
+    event.currentTarget.setAttribute('aria-pressed', String(showing));
   });
 
   // Initial population
@@ -62,6 +94,7 @@ const accountTypeInput = document.getElementById('accountType');
   // Handle form submission
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!canCreate || btnSubmit.disabled) return;
     createError.style.display = 'none';
     btnSubmit.disabled = true;
     btnSubmit.textContent = 'Creating...';
@@ -83,14 +116,16 @@ const accountTypeInput = document.getElementById('accountType');
     };
 
     try {
+      if (accountType === 'user' && !validator.isStrongPassword(password)) throw new Error('User password needs at least 8 characters, uppercase, lowercase, a number and a special character.');
       const newAccount = await accountService.createAccount(data);
       if (newAccount) {
         alert('Account created successfully!');
-        window.location.href = `user-management.html?tab=${accountType}`;
+        window.location.href = accountPageLink('user-management', { tab: accountType });
       }
     } catch (error) {
       createError.textContent = error.message || 'Failed to create account.';
       createError.style.display = 'block';
+      createError.focus();
     } finally {
       btnSubmit.disabled = false;
       btnSubmit.textContent = 'Create Account';

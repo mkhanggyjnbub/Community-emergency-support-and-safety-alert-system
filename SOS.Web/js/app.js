@@ -102,15 +102,20 @@ async function startNotificationRealtime() {
       realtimeClient.onLocationAccessRevoked((state) => {
         document.dispatchEvent(new CustomEvent("sos:location-access-revoked", { detail: state }));
       });
+      realtimeClient.onCheckpointChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:checkpoint-changed", { detail: change }));
+      });
       realtimeClient.onReconnected(() => {
         document.dispatchEvent(new Event("sos:notification-sync"));
         document.dispatchEvent(new Event("sos:location-sync"));
+        document.dispatchEvent(new Event("sos:checkpoint-sync"));
       });
       realtimeClient.onClosed(retryNotificationRealtime);
     }
     await realtimeClient.start();
     document.dispatchEvent(new Event("sos:notification-sync"));
     document.dispatchEvent(new Event("sos:location-sync"));
+    document.dispatchEvent(new Event("sos:checkpoint-sync"));
   })().catch(() => {
     // REST remains authoritative while realtime is unavailable.
     retryNotificationRealtime();
@@ -121,15 +126,21 @@ async function startNotificationRealtime() {
 async function bootstrap() {
   let activeLoginType = "USER";
   let session = null;
+  const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
   if (document.querySelector(".app-shell")) {
     const shell = document.querySelector(".app-shell");
-    const staffPage = [routes.dashboard, routes.sos, routes.map, routes.mapModeration].includes(window.location.href);
+    const staffPage = accountPage || [routes.dashboard, routes.sos, routes.map, routes.mapModeration].includes(window.location.href);
     activeLoginType = staffPage ? "STAFF" : "USER";
     shell.hidden = true;
     try {
       session = await authService.getSession();
       if (!session) {
         window.location.replace(loginPage(activeLoginType));
+        return;
+      }
+      if (accountPage && (session.loginType !== "STAFF" || !["Administrator", "Dispatcher", "MapModerator"].includes(session.role)
+          || (/\/user-create(?:\.html)?$/.test(window.location.pathname) && session.role !== "Administrator"))) {
+        window.location.replace(roleDestination(session) ?? loginPage("STAFF"));
         return;
       }
       activeLoginType = session.loginType;
@@ -211,7 +222,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261008.3");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261009.1");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
@@ -220,7 +231,7 @@ async function bootstrap() {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261008.2");
+    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261009.1");
     await mountCheckpointModeration(checkpointModerationPage);
   }
   const settingsHome = document.querySelector('[data-feature="settings-home"]');

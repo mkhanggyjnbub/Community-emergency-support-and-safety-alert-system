@@ -12,5 +12,5 @@ public sealed class NominatimOptions
 
     public int CacheMinutes { get; init; } = 60;
 
-    public int MaxCacheEntries { get; init; } = 500;
+    public int RequestTimeoutSeconds { get; init; } = 3;
 }
