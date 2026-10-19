@@ -1,6 +1,6 @@
 abstract final class ApiConfig {
-  static const baseUrl = 'http://192.168.1.116:5000/api';
-  static const signalRHubUrl = 'http://192.168.1.116:5000/hubs/safety-alerts';
+  static const baseUrl = 'http://10.10.10.254:5000/api';
+  static const signalRHubUrl = 'http://10.10.10.254:5000/hubs/safety-alerts';
   static const timeout = Duration(seconds: 15);
 }
 
