@@ -6,15 +6,19 @@ typedef RealtimeHandler = void Function(List<Object?>? arguments);
 
 class SignalRService {
   SignalRService({Future<String?> Function()? accessTokenProvider})
-      : _accessTokenProvider = accessTokenProvider;
+    : _accessTokenProvider = accessTokenProvider;
 
   final Future<String?> Function()? _accessTokenProvider;
   HubConnection? _connection;
 
   HubConnection get connection => _connection ??= HubConnectionBuilder()
-      .withUrl(ApiConfig.signalRHubUrl,
-        options: HttpConnectionOptions(accessTokenFactory: () async =>
-          await _accessTokenProvider?.call() ?? ''))
+      .withUrl(
+        ApiConfig.signalRHubUrl,
+        options: HttpConnectionOptions(
+          accessTokenFactory: () async =>
+              await _accessTokenProvider?.call() ?? '',
+        ),
+      )
       .withAutomaticReconnect()
       .build();
 
@@ -27,6 +31,9 @@ class SignalRService {
   void onChatMessage(RealtimeHandler handler) =>
       connection.on('ChatMessageReceived', handler);
 
+  void onNotification(RealtimeHandler handler) =>
+      connection.on('NotificationReceived', handler);
+
   void onLiveLocation(RealtimeHandler handler) =>
       connection.on('LocationUpdated', handler);
 
@@ -38,6 +45,9 @@ class SignalRService {
 
   void onLocationAccessRevoked(RealtimeHandler handler) =>
       connection.on('LocationAccessRevoked', handler);
+
+  void onCheckpointChanged(RealtimeHandler handler) =>
+      connection.on('CheckpointChanged', handler);
 
   Future<void> connect() async {
     await connection.start();

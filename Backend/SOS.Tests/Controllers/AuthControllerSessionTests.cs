@@ -58,8 +58,11 @@ public sealed class AuthControllerSessionTests
             Issuer = "test-issuer",
             Audience = "test-audience"
         }), TimeProvider.System);
-        var token = provider.Create(Guid.NewGuid(), "MapModerator", "STAFF", "staff@example.test");
+        var sessionId = Guid.NewGuid();
+        var token = provider.Create(Guid.NewGuid(), "MapModerator", "STAFF", "staff@example.test", sessionId);
         var claims = new JwtSecurityTokenHandler().ReadJwtToken(token.Value).Claims.ToArray();
+        Assert.AreEqual(sessionId.ToString(), claims.Single(c => c.Type == "sid").Value);
+        Assert.IsTrue(token.ExpiresAt <= DateTime.UtcNow.AddMinutes(16));
         var controller = CreateController(claims);
 
         var result = controller.Session().Result as OkObjectResult;

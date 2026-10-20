@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.OData.Query;
 using SOS.BLL.DTOs.Account;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Responses;
@@ -9,7 +8,8 @@ namespace SOS.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-// [Authorize(Roles = "Administrator")] // Let's keep it open for testing first or apply according to rules. The AGENTS.md doesn't strict this yet, but we will add basic Authorize later.
+[Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+[Authorize(Policy = "StaffAccountManagement")]
 public sealed class AccountController : ControllerBase
 {
     private readonly IAccountService _accountService;
@@ -20,10 +20,11 @@ public sealed class AccountController : ControllerBase
     }
 
     [HttpGet]
-    [EnableQuery]
-    public IQueryable<AccountResponse> GetAccounts([FromQuery] string type = "user")
+    public async Task<ActionResult<ApiResponse<AccountListResponse>>> GetAccounts(
+        [FromQuery] AccountListRequest request, CancellationToken cancellationToken = default)
     {
-        return _accountService.GetAccountsQuery(type);
+        var result = await _accountService.GetAccountsAsync(request, cancellationToken);
+        return Ok(ApiResponse<AccountListResponse>.Ok(result));
     }
 
     [HttpGet("{code}")]
@@ -86,18 +87,13 @@ public sealed class AccountController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "Administrator")]
     public async Task<ActionResult<ApiResponse<AccountDetailResponse>>> CreateAccount(
         [FromBody] CreateAccountRequest request,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var response = await _accountService.CreateAccountAsync(request, cancellationToken);
-            return Ok(ApiResponse<AccountDetailResponse>.Ok(response));
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ApiResponse<AccountDetailResponse>.Fail(ex.Message));
-        }
+        var response = await _accountService.CreateAccountAsync(request, cancellationToken);
+        return CreatedAtAction(nameof(GetAccountDetail), new { code = response.Code, type = response.AccountType.ToLowerInvariant() },
+            ApiResponse<AccountDetailResponse>.Ok(response));
     }
 }

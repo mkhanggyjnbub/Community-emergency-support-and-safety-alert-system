@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,29 +9,27 @@
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
   <link rel="stylesheet" href="../../css/pages/dashboard.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
 <body>
   <div class="app-shell">
-    <header data-component="navbar"></header>
-    <aside data-component="sidebar"></aside>
     <main class="page-content">
-      <h1>Dashboard</h1>
-      <div class="dashboard-grid" data-feature="dashboard-summary">
-        <section class="page-card">Active SOS requests</section>
-        <section class="page-card">Rescue operations</section>
-        <section class="page-card">Recent notifications</section>
-        <section class="page-card">
-          <h2>Rule enforcement</h2>
-          <p>Configure behavior definitions used by violation and penalty workflows.</p>
-          <a class="btn" href="../admin/violation-behaviors.html">Manage violation behaviors</a>
+      <div class="dashboard-intro"><h1>Không gian làm việc</h1><p>Theo dõi cộng đồng và truy cập các công cụ dành cho nhân viên.</p></div>
+      <div class="dashboard-grid">
+        <section class="page-card dashboard-tools" aria-labelledby="tools-title">
+          <h2 id="tools-title">Công cụ cộng đồng</h2>
+          <a href="../map/map.html" class="dashboard-link"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#map"></use></svg><span><strong>Bản đồ an toàn</strong><small>Tra cứu địa điểm và thông tin trong khu vực.</small></span><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#arrow"></use></svg></a>
+          <a href="../user/user-management.html" class="dashboard-link"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#user"></use></svg><span><strong>Quản lý tài khoản</strong><small>Tra cứu hồ sơ, xác minh và trạng thái tài khoản.</small></span><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#arrow"></use></svg></a>
+          <a href="../notification/notification.html" class="dashboard-link"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#bell"></use></svg><span><strong>Thông báo của bạn</strong><small>Cập nhật các thông tin dành cho tài khoản.</small></span><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#arrow"></use></svg></a>
+          <a href="../admin/violation-behaviors.html" class="dashboard-link" data-violation-viewer><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#shield"></use></svg><span><strong>Hành vi vi phạm</strong><small>Xem các định nghĩa dùng cho quy trình vi phạm và xử phạt.</small></span><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#arrow"></use></svg></a>
         </section>
-      </div>
-
-      <!-- Staff Settings Area for testing -->
-      <div style="margin-top: 40px; padding: 20px; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-        <p style="margin-bottom: 15px; margin-top: 0;"><strong>Staff Account Options:</strong></p>
-        <a href="../auth/change_password.html" class="btn" style="padding: 8px 15px; background-color: #ffc107; color: black; text-decoration: none; border-radius: 4px; margin-right: 10px; font-size: 0.9em;">Change Password</a>
-        <a href="../auth/staff_login.html" data-logout class="btn" style="padding: 8px 15px; background-color: #dc3545; color: white; text-decoration: none; border-radius: 4px; font-size: 0.9em;">Logout</a>
+        <section class="page-card dashboard-account" aria-labelledby="workspace-account-title">
+          <h2 id="workspace-account-title">Tài khoản làm việc</h2>
+          <p>Kiểm tra thông tin cá nhân và quản lý mật khẩu của bạn.</p>
+          <a class="btn btn-primary" href="../profile/profile.html">Mở hồ sơ <svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#arrow"></use></svg></a>
+          <a class="dashboard-password" href="../auth/change_password.html">Đổi mật khẩu</a>
+          <div class="dashboard-note"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#shield"></use></svg><p>Công cụ và quyền truy cập được hiển thị theo vai trò của bạn.</p></div>
+        </section>
       </div>
     </main>
   </div>

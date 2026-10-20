@@ -1,7 +1,10 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using SOS.BLL.DTOs.Auth;
+using SOS.BLL.DTOs.Account;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Validators;
 using SOS.DAL.Extensions;
 
 namespace SOS.BLL.Extensions;
@@ -13,12 +16,22 @@ public static class ServiceCollectionExtensions
         IConfiguration configuration)
     {
         services.AddDataAccess(configuration);
+        services.AddMemoryCache();
+        services.AddSingleton<IRequestValidator<LoginRequest>, LoginRequestValidator>();
+        services.AddSingleton<IRequestValidator<RegisterRequest>, RegisterRequestValidator>();
+        services.AddSingleton<IRequestValidator<VerifyOtpRequest>, VerifyOtpRequestValidator>();
+        services.AddSingleton<IRequestValidator<ChangePasswordRequest>, ChangePasswordRequestValidator>();
+        services.AddSingleton<IRequestValidator<ResetPasswordRequest>, ResetPasswordRequestValidator>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
+        services.AddSingleton<IRequestValidator<AccountListRequest>, AccountListRequestValidator>();
+        services.AddSingleton<IRequestValidator<CreateAccountRequest>, CreateAccountRequestValidator>();
+        services.AddSingleton<IRequestValidator<UpdateAccountBasicInfoRequest>, UpdateAccountBasicInfoRequestValidator>();
+        services.AddSingleton<IRequestValidator<UpdateAccountStatusRequest>, UpdateAccountStatusRequestValidator>();
+        services.AddSingleton<IRequestValidator<UpdateCredibilityScoreRequest>, UpdateCredibilityScoreRequestValidator>();
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
         services.AddScoped<ISafetyCircleService, SafetyCircleService>();
-        services.AddSingleton<ILiveLocationStore, InMemoryLiveLocationStore>();
         services.AddScoped<ILiveLocationService, LiveLocationService>();
         services.AddScoped<IContactService, ContactService>();
         services.AddScoped<IRescueService, RescueService>();
@@ -28,6 +41,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddScoped<ISystemHealthService, SystemHealthService>();
+        services.AddSingleton<IRequestValidator<SOS.BLL.DTOs.Profile.UpdateProfileRequest>, UpdateProfileRequestValidator>();
         services.AddScoped<IProfileService, ProfileService>();
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
 

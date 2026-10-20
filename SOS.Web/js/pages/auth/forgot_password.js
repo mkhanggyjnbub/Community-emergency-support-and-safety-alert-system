@@ -1,0 +1,20 @@
+import { authService } from "../../services/authService.js";
+
+const form = document.getElementById("forgotPasswordForm");
+const button = form.querySelector('button[type="submit"]');
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    const email = document.getElementById("email").value.trim();
+    const loginType = form.dataset.loginType;
+    await authService.requestPasswordReset({ email, loginType });
+    sessionStorage.setItem("temp_register_email", email);
+    sessionStorage.setItem("otp_flow", `forgot_password_${loginType.toLowerCase()}`);
+    sessionStorage.removeItem("reset_token");
+    window.location.assign("./verify_otp.html");
+  } catch (error) {
+    alert(error.message || "Could not send OTP. Please try again.");
+  } finally { button.disabled = false; }
+});

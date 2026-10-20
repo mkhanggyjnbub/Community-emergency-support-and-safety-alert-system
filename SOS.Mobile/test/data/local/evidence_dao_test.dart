@@ -1,6 +1,7 @@
 import 'package:community_emergency_sos/data/local/dao/evidence_dao.dart';
 import 'package:community_emergency_sos/data/local/database.dart';
 import 'package:community_emergency_sos/data/local/tables/local_tables.dart';
+import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/evidence_draft.dart';
 import 'package:community_emergency_sos/models/evidence_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -211,6 +212,52 @@ void main() {
     expect(visible.single.syncStatus, 'FAILED');
     expect(queue[SyncQueueTable.status], 'FAILED');
     expect(queue[SyncQueueTable.lastErrorCode], 'PERMANENT_ERROR');
+  });
+
+  test('rate limit retry honors the server Retry-After delay', () async {
+    final dao = EvidenceDao(LocalDatabase.shared);
+    await dao.enqueue(
+      localEvidenceId: localId,
+      ownerUserId: userId,
+      draft: const EvidenceDraft(title: 'Rate limited evidence'),
+      attachments: [attachment()],
+    );
+    final beforeRetry = DateTime.now().toUtc();
+
+    await dao.markRetry(
+      localId,
+      const AppFailure(
+        FailureKind.network,
+        'Try again later.',
+        statusCode: 429,
+        retryAfterSeconds: 37,
+      ),
+    );
+
+    final afterRetry = DateTime.now().toUtc();
+    final database = await LocalDatabase.shared.instance;
+    final queue = (await database.query(
+      SyncQueueTable.name,
+      where: '${SyncQueueTable.entityId} = ?',
+      whereArgs: [localId],
+    )).single;
+    final nextAttemptAt = DateTime.fromMillisecondsSinceEpoch(
+      queue[SyncQueueTable.nextAttemptAt]! as int,
+      isUtc: true,
+    );
+    expect(
+      nextAttemptAt.millisecondsSinceEpoch,
+      greaterThanOrEqualTo(
+        beforeRetry.add(const Duration(seconds: 37)).millisecondsSinceEpoch,
+      ),
+    );
+    expect(
+      nextAttemptAt.millisecondsSinceEpoch,
+      lessThanOrEqualTo(
+        afterRetry.add(const Duration(seconds: 37)).millisecondsSinceEpoch,
+      ),
+    );
+    expect(queue[SyncQueueTable.status], 'RETRY_WAIT');
   });
 
   test('discardLocalEvidence removes its row and sync operation', () async {

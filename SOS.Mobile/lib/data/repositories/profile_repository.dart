@@ -1,9 +1,14 @@
+import 'dart:io';
+import '../../models/app_failure.dart';
 import '../../models/user_model.dart';
 import '../remote/profile_api.dart';
 
 abstract interface class ProfileRepository {
   Future<UserModel> getProfile();
-  Future<UserModel> updateProfile(Map<String, String> data, {String? avatarPath});
+  Future<UserModel> updateProfile(
+    Map<String, String> data, {
+    String? avatarPath,
+  });
 }
 
 class RemoteProfileRepository implements ProfileRepository {
@@ -43,7 +48,28 @@ class RemoteProfileRepository implements ProfileRepository {
   }
 
   @override
-  Future<UserModel> updateProfile(Map<String, String> data, {String? avatarPath}) async {
+  Future<UserModel> updateProfile(
+    Map<String, String> data, {
+    String? avatarPath,
+  }) async {
+    if (avatarPath != null) {
+      if (!RegExp(
+        r'\.(jpe?g|png)$',
+        caseSensitive: false,
+      ).hasMatch(avatarPath)) {
+        throw const AppFailure(
+          FailureKind.validation,
+          'Avatar must be JPG, JPEG or PNG.',
+        );
+      }
+      final size = await File(avatarPath).length();
+      if (size == 0 || size > 5 * 1024 * 1024) {
+        throw const AppFailure(
+          FailureKind.validation,
+          'Avatar must be no larger than 5 MB and cannot be empty.',
+        );
+      }
+    }
     final response = await _api.updateProfile(data, avatarPath: avatarPath);
     if (response is Map<String, dynamic> && response['success'] == true) {
       final resData = response['data'] as Map<String, dynamic>;

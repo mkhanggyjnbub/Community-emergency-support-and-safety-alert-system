@@ -71,9 +71,7 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            '${preview.fullName} was added to your Safety Circle.',
-          ),
+          content: Text('${preview.fullName} was added to your Safety Circle.'),
         ),
       );
       Navigator.pop(context);
@@ -98,8 +96,10 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Add Safety Circle member'),
-      actions: const [NotificationBell()]),
+    appBar: AppBar(
+      title: const Text('Add Safety Circle member'),
+      actions: const [NotificationBell()],
+    ),
     body: ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -159,7 +159,9 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
                     preview.fullName,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  const Text('Active account · location sharing off until consent is enabled'),
+                  const Text(
+                    'Active account · location sharing off until consent is enabled',
+                  ),
                   const SizedBox(height: 12),
                   FilledButton(
                     onPressed: _busy ? null : _addMember,
@@ -199,7 +201,9 @@ class _ProfileQrScannerState extends State<_ProfileQrScanner> {
     final value = capture.barcodes.firstOrNull?.rawValue?.trim();
     if (value == null || !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(value)) {
       if (_error == null) {
-        setState(() => _error = 'Unsupported QR. Scan a Profile connection QR.');
+        setState(
+          () => _error = 'Unsupported QR. Scan a Profile connection QR.',
+        );
       }
       return;
     }
@@ -209,8 +213,10 @@ class _ProfileQrScannerState extends State<_ProfileQrScanner> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Scan Profile QR'),
-      actions: const [NotificationBell()]),
+    appBar: AppBar(
+      title: const Text('Scan Profile QR'),
+      actions: const [NotificationBell()],
+    ),
     body: Column(
       children: [
         Expanded(

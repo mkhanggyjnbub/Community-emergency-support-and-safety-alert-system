@@ -1,0 +1,146 @@
+/* Shared UI primitives, loaded after feature layouts. Keep feature geometry in css/pages/. */
+.ui-icon { display:inline-block; width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; vertical-align:middle; }
+.app-shell .page-content { width:100%; max-width:1360px; margin-inline:auto; padding:36px 40px 56px; }
+.app-shell .page-content h1 { font-size:28px; font-weight:800; letter-spacing:-.045em; line-height:1.35; }
+.app-shell .page-content h2 { font-size:18px; font-weight:600; line-height:1.45; letter-spacing:-.025em; }
+.app-shell :is(.page-card,.account-card,.profile-card,.info-card,.profile-header-card) { border:1px solid var(--border); border-radius:var(--radius-card); background:var(--surface); box-shadow:none; }
+.app-shell :is(.account-card,.info-card,.profile-header-card) { animation:none; }
+.app-shell .page-card > h1:first-child { margin-top:0; }
+.app-shell :is(.btn,.btn-primary,.btn-secondary,.btn-outline,.btn-danger-outline,.back-btn,.map-button,.safety-circle__button,[data-retry],[data-contact-retry]),
+.contacts button,
+.auth-surface :is(.btn-primary,.btn-secondary,.btn-submit,.login-submit,.login-google) {
+  display:inline-flex; align-items:center; justify-content:center; gap:9px; min-height:44px;
+  padding:10px 18px; border-radius:99px; font-size:14px; font-weight:600; line-height:1.45;
+  text-decoration:none; cursor:pointer; box-shadow:none;
+  transition:background-color var(--t-hover),border-color var(--t-hover),color var(--t-hover),transform var(--t-hover) var(--ease-out);
+}
+.app-shell :is(.btn-secondary,.btn-outline,.back-btn,[data-retry],[data-contact-retry]), .contacts button,
+.auth-surface :is(.btn-secondary,.login-google) { border:1px solid var(--control-border); background:var(--surface); color:var(--text); }
+.app-shell :is(.btn-primary,.safety-circle__button--primary), .contacts__add button, .contacts__actions [data-save],
+.auth-surface :is(.btn-primary,.btn-submit,.login-submit) { border:1px solid var(--primary); background:var(--primary); color:var(--surface); }
+.app-shell :is(.btn-primary,.safety-circle__button--primary):hover:not(:disabled), .contacts__add button:hover:not(:disabled), .contacts__actions [data-save]:hover:not(:disabled),
+.auth-surface :is(.btn-primary,.btn-submit,.login-submit):hover:not(:disabled) { background:var(--primary-hover); border-color:var(--primary-hover); box-shadow:none; }
+.app-shell :is(.btn-secondary,.btn-outline,.back-btn,[data-retry],[data-contact-retry]):hover:not(:disabled),
+.auth-surface .btn-secondary:hover { background:var(--surface-soft); border-color:var(--primary); }
+.app-shell .btn-danger-outline { border:1px solid #e9beb8; color:var(--danger); background:var(--surface); }
+.app-shell :is(.btn,.btn-primary,.btn-secondary,.btn-outline,.map-button,.safety-circle__button):active:not(:disabled),
+.auth-surface :is(.btn-primary,.btn-secondary,.btn-submit,.login-submit):active:not(:disabled) { transform:scale(.98); }
+.app-shell :is(.btn,.btn-primary,.btn-outline,.map-button,.safety-circle__button):disabled,
+.auth-surface :is(.btn-primary,.btn-secondary,.btn-submit,.login-submit,.login-google):disabled { opacity:.7; cursor:not-allowed; transform:none; }
+.app-shell :is(.btn,.btn-primary,.btn-outline,.map-button) svg { width:18px; height:18px; flex:none; }
+.app-shell :is(.form-control,.search-input,.filter-select,.map-search__input),
+.app-shell :is(.form-group,.checkpoint-form,.safety-circle__form,.contacts) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]),select,textarea),
+.auth-surface :is(.form-control,.login-field input,.form-group input) {
+  min-height:46px; min-width:0; padding:11px 14px; border:1px solid var(--control-border); border-radius:var(--radius-control);
+  background:var(--surface); color:var(--text); font-size:14px; line-height:1.5;
+  transition:border-color var(--t-hover),background-color var(--t-hover);
+}
+.app-shell :is(input,textarea)::placeholder, .auth-surface input::placeholder { color:var(--muted); opacity:1; }
+.app-shell :is(input,select,textarea):disabled, .app-shell input[readonly] { background:var(--surface-soft); color:var(--muted); }
+.app-shell :is(input,select,textarea,button,a,summary):focus-visible,
+.auth-surface :is(input,select,textarea,button,a):focus-visible { outline:3px solid #78934e; outline-offset:3px; box-shadow:none; }
+.app-shell :is(.form-group label,.checkpoint-form label,.contacts label),
+.auth-surface :is(.form-group label,.login-field label,.otp-label-container label) { font-size:13px; line-height:1.6; font-weight:600; letter-spacing:0; text-transform:none; }
+.app-shell :is(.badge,.map-detail-badge) { border-radius:99px; white-space:nowrap; font-size:12px; font-weight:600; }
+.app-shell :is(.section-header,.preview-eyebrow,.map-page__eyebrow,.map-detail-card__eyebrow,.safety-circle__eyebrow) { font-size:12px; letter-spacing:0; text-transform:none; color:var(--muted); }
+.app-shell :is(.table-container,.table-wrapper) { border-radius:16px; border:1px solid var(--border); box-shadow:none; overflow-x:auto; }
+.app-shell table { border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums; }
+.app-shell table th { background:var(--surface); color:var(--muted); font-size:12px; font-weight:600; letter-spacing:0; text-transform:none; }
+.app-shell table :is(th,td) { padding-block:16px; border-color:var(--border); }
+.app-shell tbody tr:hover { background:var(--surface-soft); }
+.app-shell .btn-icon { display:inline-grid; place-items:center; min-width:40px; min-height:40px; border-radius:10px; }
+.app-shell :is(.modal,.notification-detail,.checkpoint-dialog__card,.modal-content) { border-radius:20px; }
+.app-shell :is(.modal-close,.profile-modal__close,.checkpoint-dialog__close,.map-detail-panel__close) { min-width:44px; min-height:44px; }
+.app-shell :is(.modal.active,.modal[open],.notification-detail[open]) { animation:ui-dialog-in var(--t-ui) var(--ease-out); }
+.profile-main, .profile-sidebar, .profile-info-item { min-width:0; }
+.profile-page .form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.profile-page .form-group { min-width:0; }
+.profile-page .form-group :is(input,select) { width:100%; }
+.profile-info-item { gap:16px; border-bottom:1px solid var(--border); }
+.profile-info-item .info-value { overflow-wrap:anywhere; min-width:0; }
+.profile-info-item .info-label { flex:none; }
+.profile-page .profile-container { gap:24px; }
+.profile-page .profile-sidebar { flex-basis:290px; }
+.profile-page .profile-main .profile-card { padding:28px; }
+.profile-page .section-header { margin-top:28px; }
+.profile-page .security-icon { padding:0; background:transparent; }
+.profile-page .verified-tag { color:var(--positive); font-size:12px; }
+.settings-home__card { max-width:none; padding:24px; border-color:var(--border); border-radius:20px; }
+.settings-home__icon { background:transparent; width:28px; height:28px; }
+.settings-home__icon svg { width:24px; height:24px; }
+.settings-home__arrow { display:flex; }
+.settings-home__copy small { font-size:14px; line-height:1.7; }
+.settings-home__error { color:var(--danger); }
+.notification-list { gap:0; border:1px solid var(--border); border-radius:16px; overflow:hidden; }
+.notification-item { padding:20px 24px; border:0; border-bottom:1px solid var(--border); border-radius:0; transition:background-color var(--t-hover); }
+.notification-list > li:last-child .notification-item { border-bottom:0; }
+.notification-item:hover { background:var(--surface-selected); }
+.notification-item--unread .notification-item__title::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:9px; background:var(--primary); vertical-align:middle; }
+.notification-item__meta { font-size:12px; }
+.notification-item__summary { color:var(--muted); font-size:14px; line-height:1.65; }
+.notification-detail .btn-outline { min-height:44px; padding:10px 18px; border:1px solid var(--control-border); border-radius:99px; color:var(--text); background:var(--surface); font-weight:600; }
+.notification-detail { border-radius:20px; border-color:var(--border); }
+.user-management-actions, .user-table-container { box-shadow:none; border-radius:20px; }
+.user-management-tabs { border:0; border-radius:99px; padding:5px; }
+.user-management-tab { min-height:40px; border-radius:99px; }
+.user-management-tab.active { box-shadow:none; }
+.map-canvas-wrap, .checkpoint-request-card { box-shadow:none; border-color:var(--border); border-radius:20px; }
+.map-detail-panel { background:var(--surface); }
+.map-detail-card__actions { background:var(--surface); }
+.safety-circle__panel, .safety-circle__joined-card { border-radius:20px; }
+.safety-circle__center { border-color:var(--border); background:var(--surface); }
+.safety-circle__center-icon { display:flex; }
+.safety-circle__center-icon img { width:36px; height:36px; }
+.safety-circle__avatar { outline:1px solid var(--control-border); background:var(--surface-selected); }
+.safety-circle__person--owner .safety-circle__avatar { outline:2px solid var(--primary); background:var(--accent); }
+.safety-circle__owner-crown { background:var(--surface-selected); color:var(--text); font-size:12px; }
+.safety-circle__activity-empty .ui-icon { color:var(--muted); }
+
+/* Authentication shares the same type, mark, controls and olive footer. */
+.auth-surface { display:flex; flex-direction:column; font-family:"Be Vietnam Pro",system-ui,sans-serif; background:var(--brand-ground); color:var(--text); min-height:100svh; }
+.auth-surface .auth-layout { flex:1; min-height:0; padding:48px 20px; }
+.auth-surface .auth-card { background:var(--surface); border:1px solid var(--border); border-radius:24px; padding:36px; box-shadow:none; }
+.auth-surface .login-card { animation:none; }
+.auth-surface :is(.login-brand,.shield-icon) { background:transparent; box-shadow:none; width:56px; height:56px; border-radius:0; }
+.auth-surface :is(.login-brand,.shield-icon) img { display:block; width:56px; height:56px; background:transparent; border-radius:0; margin:0; }
+.auth-surface :is(.login-heading h1,.auth-header h2) { color:var(--text); font-size:24px; font-weight:800; letter-spacing:-.8px; }
+.auth-surface :is(.auth-header p,.verify-desc,.login-heading p,.login-register,.login-google-note,.auth-footer,.login-footer,.login-soon,.register-copyright) { color:var(--muted); }
+.auth-surface :is(.login-register,.auth-footer,.login-footer) { font-size:13px; line-height:1.75; }
+.auth-surface :is(.login-google-note,.login-soon,.login-divider) { font-size:12px; }
+.auth-surface .login-password input, .auth-surface .password-wrapper input { padding-right:48px; }
+.auth-surface :is(.login-eye,.toggle-password) { display:grid; place-items:center; width:40px; height:40px; padding:0; border:0; border-radius:10px; background:transparent; color:var(--muted); cursor:pointer; }
+.auth-surface .toggle-password { position:absolute; right:3px; top:50%; transform:translateY(-50%); }
+.auth-surface :is(.login-eye,.toggle-password):hover { color:var(--text); background:var(--surface-soft); }
+.auth-surface .phone-prefix { font-size:13px; background:var(--surface-soft); color:var(--text); border-color:var(--control-border); }
+.auth-surface .page-footer { background:var(--brand-ink); color:#dbe4ce; border:0; padding:24px; font-size:12px; }
+.auth-surface .otp-inputs input { color:var(--text); background:var(--surface-soft); border:1px solid var(--control-border); border-radius:12px; }
+.auth-surface .verify-title { font-size:24px; letter-spacing:-.6px; line-height:1.4; }
+.auth-surface .change-pwd-wrapper { width:min(100%,480px); padding:24px; margin:auto; }
+.auth-surface:has(.change-pwd-wrapper) { display:flex; align-items:stretch; }
+.change-pwd-wrapper .page-card { padding:28px; border-radius:24px; }
+.change-pwd-wrapper h1 { font-size:24px; text-align:center; margin:0 0 28px; }
+.change-pwd-wrapper .form-group { display:grid; gap:8px; margin-bottom:20px; }
+.change-pwd-wrapper .btn-submit { width:100%; }
+.change-pwd-wrapper .back-link { display:block; padding:14px 0 0; text-align:center; color:var(--text); font-size:14px; }
+@keyframes ui-dialog-in { from { opacity:0; translate:0 10px; } to { opacity:1; translate:0 0; } }
+@keyframes ui-loading { from { opacity:.6; } to { opacity:1; } }
+@media (max-width:1000px) {
+  .app-shell .page-content { padding:28px 24px 40px; }
+  .profile-page .profile-sidebar { flex-basis:auto; }
+}
+@media (max-width:640px) {
+  .profile-page .form-grid { grid-template-columns:minmax(0,1fr); }
+  .app-shell .page-content { padding:24px 16px 36px; }
+  .app-shell .page-content h1 { font-size:24px; }
+  .app-shell :is(.page-card,.account-card,.profile-card) { padding:20px; }
+  .profile-page .profile-main .profile-card { padding:20px; }
+  .notification-item { padding:18px 16px; }
+  .settings-home__card { padding:18px; }
+  .auth-surface .auth-layout { padding:28px 16px; }
+  .auth-surface .auth-card { padding:28px 22px; }
+  .auth-surface .change-pwd-wrapper { padding:16px; }
+  .change-pwd-wrapper .page-card { padding:24px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *, *::before, *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
+}

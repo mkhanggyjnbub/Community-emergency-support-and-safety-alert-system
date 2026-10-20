@@ -29,8 +29,10 @@ class SafetyCircleDetailScreen extends StatelessWidget {
           );
         }
         return Scaffold(
-          appBar: AppBar(title: Text(ownCircle?.name ?? membership!.name),
-            actions: const [NotificationBell()]),
+          appBar: AppBar(
+            title: Text(ownCircle?.name ?? membership!.name),
+            actions: const [NotificationBell()],
+          ),
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -59,8 +61,12 @@ class SafetyCircleDetailScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 8),
                         FilledButton.icon(
-                          onPressed: () => Navigator.push(context,
-                            MaterialPageRoute<void>(builder: (_) => const SafetyCircleJoinScreen())),
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => const SafetyCircleJoinScreen(),
+                            ),
+                          ),
                           icon: const Icon(Icons.person_add_alt),
                           label: const Text('Add member'),
                         ),
@@ -79,18 +85,22 @@ class SafetyCircleDetailScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-          Text('Members', style: Theme.of(context).textTheme.titleMedium),
-          TextButton.icon(
-            onPressed: () async {
-              await context.read<MapProvider>().setCircleLocationsEnabled(true);
-              if (context.mounted) Navigator.pop(context, true);
-            },
-            icon: const Icon(Icons.map_outlined),
-            label: const Text('View shared member locations'),
-          ),
-          if ((ownCircle?.members ?? membership!.members).isEmpty)
-            const Padding(padding: EdgeInsets.all(12),
-              child: Text('No members in this Circle yet.')),
+              Text('Members', style: Theme.of(context).textTheme.titleMedium),
+              TextButton.icon(
+                onPressed: () async {
+                  await context.read<MapProvider>().setCircleLocationsEnabled(
+                    true,
+                  );
+                  if (context.mounted) Navigator.pop(context, true);
+                },
+                icon: const Icon(Icons.map_outlined),
+                label: const Text('View shared member locations'),
+              ),
+              if ((ownCircle?.members ?? membership!.members).isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('No members in this Circle yet.'),
+                ),
               for (final person in ownCircle?.members ?? membership!.members)
                 ListTile(
                   leading: CircleAvatar(
@@ -219,12 +229,16 @@ class SafetyCircleDetailScreen extends StatelessWidget {
     } catch (failure) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(failure is ArgumentError
-              ? 'Enter a display name.'
-              : circles.error ?? 'Unable to update Safety Circle. Please try again.')),
+          SnackBar(
+            content: Text(
+              failure is ArgumentError
+                  ? 'Enter a display name.'
+                  : circles.error ??
+                        'Unable to update Safety Circle. Please try again.',
+            ),
+          ),
         );
       }
     }
   }
-
 }

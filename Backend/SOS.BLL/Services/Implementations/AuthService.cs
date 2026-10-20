@@ -1,522 +1,468 @@
+using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
-using System.Text;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
+using SOS.BLL.DTOs.Auth;
+using SOS.BLL.Exceptions;
 using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Validators;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
-using SOS.BLL.DTOs.Auth;
-using SOS.Shared.Exceptions;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace SOS.BLL.Services.Implementations;
 
-public sealed class AuthService : IAuthService
+public sealed class AuthService(
+    IUserRepository users, IStaffRepository staffs, IAuthTokenRepository tokens,
+    IPasswordHasher passwords, IAccessTokenProvider accessTokens, TimeProvider time,
+    IMemoryCache cache, IEmailSender emails,
+    IRequestValidator<LoginRequest> loginValidator,
+    IRequestValidator<RegisterRequest> registerValidator,
+    IRequestValidator<VerifyOtpRequest> otpValidator,
+    IRequestValidator<ChangePasswordRequest> changeValidator,
+    IRequestValidator<ResetPasswordRequest> resetValidator,
+    ILoginDeviceRepository devices, IAuthUnitOfWork unitOfWork, IVerificationTokenHasher hashes,
+    ILogger<AuthService>? logger = null) : IAuthService
 {
-    private readonly IUserRepository _userRepository;
-    private readonly IStaffRepository _staffRepository;
-    private readonly IAuthTokenRepository _authTokenRepository;
-    private readonly IPasswordHasher _passwordHasher;
-    private readonly IAccessTokenProvider _accessTokenProvider;
-    private readonly TimeProvider _timeProvider;
-    private readonly IMemoryCache _memoryCache;
-    private readonly IEmailSender _emailSender;
+    private DateTime Now => time.GetUtcNow().UtcDateTime;
+    private static string OwnerKey(Guid id) => $"auth:owner:{id:N}";
+    private static string RegistrationKey(string email) => $"auth:registration:{email}";
+    private static string GenerateOtp() => RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
-    public AuthService(
-        IUserRepository userRepository,
-        IStaffRepository staffRepository,
-        IAuthTokenRepository authTokenRepository,
-        IPasswordHasher passwordHasher,
-        IAccessTokenProvider accessTokenProvider,
-        TimeProvider timeProvider,
-        IMemoryCache memoryCache,
-        IEmailSender emailSender)
+    public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
-        _userRepository = userRepository;
-        _staffRepository = staffRepository;
-        _authTokenRepository = authTokenRepository;
-        _passwordHasher = passwordHasher;
-        _accessTokenProvider = accessTokenProvider;
-        _timeProvider = timeProvider;
-        _memoryCache = memoryCache;
-        _emailSender = emailSender;
-    }
-
-    public async Task<LoginResponse> LoginAsync(
-        LoginRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        var loginType = NormalizeLoginType(request.LoginType);
-
-        if (loginType == AuthConstants.UserLoginType)
+        loginValidator.ValidateAndThrow(request);
+        var type = NormalizeLoginType(request.LoginType);
+        var email = NormalizeEmail(request.Username);
+        LimitAttempts($"LOGIN_{type}_{email}", 10, TimeSpan.FromMinutes(1));
+        var owner = await FindOwnerAsync(email, type, cancellationToken) ?? throw new AuthenticationFailedException();
+        return await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
         {
-            var user = await _userRepository.FirstOrDefaultAsync(
-                candidate => candidate.Email == request.Username,
-                cancellationToken);
-            if (user is null || !_passwordHasher.Verify(request.Password, user.PasswordHash))
-                throw new AuthenticationFailedException();
-            EnsureAccountEnabled(user.Status);
-
-            return await IssueTokenAsync(
-                user.AppUserId,
-                user.UserType,
-                loginType,
-                user.Email,
-                user.FullName,
-                user,
-                cancellationToken);
-        }
-
-        var staff = await _staffRepository.FirstOrDefaultAsync(
-            candidate => candidate.Email == request.Username,
-            cancellationToken);
-        if (staff is null || !_passwordHasher.Verify(request.Password, staff.PasswordHash))
-            throw new AuthenticationFailedException();
-        EnsureAccountEnabled(staff.Status);
-
-        return await IssueTokenAsync(
-            staff.StaffId,
-            staff.Position,
-            loginType,
-            staff.Email,
-            staff.FullName,
-            null,
-            cancellationToken);
+            var current = await FindOwnerAsync(email, type, ct) ?? throw new AuthenticationFailedException();
+            if (!passwords.Verify(request.Password, current.PasswordHash)) throw new AuthenticationFailedException();
+            EnsureEnabled(current.Status);
+            var now = Now;
+            var device = new LoginDevice
+            {
+                LoginDeviceId = Guid.NewGuid(), AppUserId = type == AuthConstants.UserLoginType ? current.Id : null,
+                StaffId = type == AuthConstants.StaffLoginType ? current.Id : null,
+                DeviceIdentifier = string.IsNullOrWhiteSpace(request.DeviceIdentifier) ? Guid.NewGuid().ToString("N") : request.DeviceIdentifier.Trim(),
+                DeviceName = request.DeviceName?.Trim(), Platform = request.Platform.Trim().ToLowerInvariant(),
+                CreatedAt = now, LastSeenAt = now, ExpiresAt = now.AddDays(90)
+            };
+            await devices.AddAsync(device, ct);
+            return IssueToken(current, type, device);
+        }, cancellationToken);
     }
 
-    public async Task ChangePasswordAsync(
-        Guid userId,
-        string loginType,
-        ChangePasswordRequest request,
+    public async Task ChangePasswordAsync(Guid userId, string loginType, ChangePasswordRequest request,
         CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
-        if (string.Equals(request.OldPassword, request.NewPassword, StringComparison.Ordinal))
-            throw new ArgumentException("The new password must be different from the current password.", nameof(request));
-
-        var normalizedLoginType = NormalizeLoginType(loginType);
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-
-        if (normalizedLoginType == AuthConstants.UserLoginType)
+        changeValidator.ValidateAndThrow(request);
+        var type = NormalizeLoginType(loginType);
+        var attemptKey = $"CHANGE_{type}_{userId}";
+        CheckPasswordLock(attemptKey);
+        await unitOfWork.ExecuteAsync(OwnerKey(userId), async ct =>
         {
-            var user = await _userRepository.FirstOrDefaultAsync(
-                candidate => candidate.AppUserId == userId,
-                cancellationToken) ?? throw new KeyNotFoundException();
-            if (!_passwordHasher.Verify(request.OldPassword, user.PasswordHash))
-                throw new AuthenticationFailedException();
-
-            user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
-            user.UpdatedAt = now;
-            _userRepository.Update(user);
-            await _userRepository.SaveChangesAsync(cancellationToken);
-            return;
-        }
-
-        var staff = await _staffRepository.FirstOrDefaultAsync(
-            candidate => candidate.StaffId == userId,
-            cancellationToken) ?? throw new KeyNotFoundException();
-        if (!_passwordHasher.Verify(request.OldPassword, staff.PasswordHash))
-            throw new AuthenticationFailedException();
-
-        staff.PasswordHash = _passwordHasher.Hash(request.NewPassword);
-        staff.MustChangePassword = false;
-        staff.UpdatedAt = now;
-        _staffRepository.Update(staff);
-        await _staffRepository.SaveChangesAsync(cancellationToken);
+            CheckPasswordLock(attemptKey);
+            var owner = await FindOwnerByIdAsync(userId, type, ct) ?? throw new KeyNotFoundException("Account not found.");
+            EnsureEnabled(owner.Status);
+            if (!passwords.Verify(request.OldPassword, owner.PasswordHash))
+            {
+                RecordPasswordFailure(attemptKey);
+                throw new RequestValidationException("The current password is invalid.");
+            }
+            await SetPasswordAsync(owner, type, request.NewPassword, ct);
+            return true;
+        }, cancellationToken);
+        cache.Remove(attemptKey);
     }
 
-    public async Task<LogoutResponse> LogoutAsync(
-        Guid userId,
-        string loginType,
-        LogoutRequest request,
+    public async Task<LogoutResponse> LogoutAsync(Guid userId, string loginType, Guid sessionId,
         CancellationToken cancellationToken = default)
     {
-        if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
-        var normalizedLoginType = NormalizeLoginType(loginType);
-        var authToken = await _authTokenRepository.FirstOrDefaultAsync(
-            token => token.TokenHash == HashToken(request.Token),
-            cancellationToken);
-
-        var belongsToCaller = normalizedLoginType == AuthConstants.UserLoginType
-            ? authToken?.AppUserId == userId
-            : authToken?.StaffId == userId;
-        if (authToken is null || !belongsToCaller)
-            throw new InvalidAuthTokenException();
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        if (authToken.UsedAt is null && authToken.ExpiresAt >= now)
+        var type = NormalizeLoginType(loginType);
+        await unitOfWork.ExecuteAsync(OwnerKey(userId), async ct =>
         {
-            authToken.UsedAt = now;
-            _authTokenRepository.Update(authToken);
-            await _authTokenRepository.SaveChangesAsync(cancellationToken);
-        }
-
-        return new LogoutResponse
-        {
-            Success = true,
-            Message = "Logout successful."
-        };
+            var device = await devices.FirstOrDefaultAsync(d => d.LoginDeviceId == sessionId, ct);
+            if (device is null || !BelongsTo(device, userId, type)) throw new InvalidAuthTokenException();
+            device.RevokedAt ??= Now;
+            return true;
+        }, cancellationToken);
+        return new LogoutResponse { Success = true, Message = "Logout successful." };
     }
 
-    public async Task<bool> IsAccessTokenActiveAsync(
-        Guid userId,
-        string loginType,
-        string token,
+    // Only called with a session claim from an already validated JWT.
+    public async Task<bool> IsAccessTokenActiveAsync(Guid userId, string loginType, Guid sessionId,
         CancellationToken cancellationToken = default)
     {
-        if (userId == Guid.Empty || string.IsNullOrWhiteSpace(token)) return false;
+        if (userId == Guid.Empty || sessionId == Guid.Empty) return false;
+        string type;
+        try { type = NormalizeLoginType(loginType); }
+        catch (RequestValidationException) { return false; }
+        var device = await devices.FirstOrDefaultAsync(d => d.LoginDeviceId == sessionId, cancellationToken);
+        if (device is null || !BelongsTo(device, userId, type) || device.RevokedAt != null || device.ExpiresAt <= Now) return false;
+        var owner = await FindOwnerByIdAsync(userId, type, cancellationToken);
+        return owner is not null && string.Equals(owner.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase);
+    }
 
-        string normalizedLoginType;
-        try
+    public async Task<RegistrationChallengeResponse> InitiateRegistrationAsync(RegisterRequest request, CancellationToken cancellationToken = default)
+    {
+        registerValidator.ValidateAndThrow(request);
+        var email = NormalizeEmail(request.Email);
+        var phone = request.Phone.Replace(" ", string.Empty).Trim();
+        LimitAttempts($"SEND_REG_{email}", 1, TimeSpan.FromSeconds(60));
+        var otp = GenerateOtp();
+        var challengeId = await unitOfWork.ExecuteAsync(RegistrationKey(email), async ct =>
         {
-            normalizedLoginType = NormalizeLoginType(loginType);
+            var user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
+            if (user is not null)
+            {
+                if (user.Status != AuthConstants.PendingStatus || user.EmailVerifiedAt != null)
+                    throw new ConflictException("Email is already registered.");
+                // Bind the new submitted profile/password to a fresh challenge; old challenge IDs cannot activate it.
+                await CheckCooldownAsync(user.AppUserId, false, AuthConstants.EmailVerificationPurpose, ct);
+                if (await users.ExistsAsync(u => u.PhoneNumber == phone && u.AppUserId != user.AppUserId, ct))
+                    throw new ConflictException("Phone number is already registered.");
+                user.FullName = request.FullName.Trim();
+                user.PhoneNumber = phone;
+                user.PasswordHash = passwords.Hash(request.Password);
+                user.UpdatedAt = Now;
+            }
+            else
+            {
+                if (await users.ExistsAsync(u => u.PhoneNumber == phone, ct))
+                    throw new ConflictException("Phone number is already registered.");
+                user = AuthMappings.ToNewCustomer(request.FullName.Trim(), email, phone, passwords.Hash(request.Password), Now);
+                user.Status = AuthConstants.PendingStatus;
+                user.EmailVerifiedAt = null;
+                await users.AddAsync(user, ct);
+            }
+            return await StoreOtpAsync(user.AppUserId, false, AuthConstants.EmailVerificationPurpose, otp, ct);
+        }, cancellationToken);
+        await SendOtpAsync(email, otp, false, cancellationToken);
+        return new RegistrationChallengeResponse(challengeId);
+    }
+
+    public async Task<RegistrationChallengeResponse> ResendRegistrationOtpAsync(ResendRegistrationOtpRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request.ChallengeId == Guid.Empty) throw new RequestValidationException("Please register again to obtain a verification challenge.");
+        var email = NormalizeEmail(request.Email);
+        LimitAttempts($"SEND_REG_{email}", 1, TimeSpan.FromSeconds(60));
+        var otp = GenerateOtp();
+        var challengeId = await unitOfWork.ExecuteAsync(RegistrationKey(email), async ct =>
+        {
+            var user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
+            if (user is null || user.Status != AuthConstants.PendingStatus || user.EmailVerifiedAt != null)
+                throw new RequestValidationException("No pending registration found. Please register again.");
+            var previous = await tokens.FindLatestAsync(user.AppUserId, false, AuthConstants.EmailVerificationPurpose, ct);
+            if (previous?.TokenId != request.ChallengeId)
+                throw new RequestValidationException("Registration changed. Please register again.");
+            await CheckCooldownAsync(user.AppUserId, false, AuthConstants.EmailVerificationPurpose, ct);
+            // Keep the challenge bound to this submitted profile across resends, including lost responses.
+            // Re-registering still creates a fresh ID, so an older profile cannot be activated.
+            previous!.TokenHash = hashes.HashOtp(previous.TokenId, previous.Purpose, otp);
+            previous.CreatedAt = Now;
+            previous.ExpiresAt = Now.AddMinutes(5);
+            previous.UsedAt = null;
+            previous.AttemptCount = 0;
+            return previous.TokenId;
+        }, cancellationToken);
+        await SendOtpAsync(email, otp, false, cancellationToken);
+        return new RegistrationChallengeResponse(challengeId);
+    }
+
+    public async Task VerifyRegistrationOtpAsync(VerifyOtpRequest request, CancellationToken cancellationToken = default)
+    {
+        otpValidator.ValidateAndThrow(request);
+        if (request.ChallengeId == Guid.Empty) throw new RequestValidationException("Please register again to obtain a verification challenge.");
+        var email = NormalizeEmail(request.Email);
+        var valid = await unitOfWork.ExecuteAsync(RegistrationKey(email), async ct =>
+        {
+            var user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
+            if (user is null || user.Status != AuthConstants.PendingStatus || user.EmailVerifiedAt != null)
+                throw new RequestValidationException("OTP expired or invalid email.");
+            if (!await ConsumeOtpAsync(user.AppUserId, false, AuthConstants.EmailVerificationPurpose, request.Otp, ct, request.ChallengeId)) return false;
+            user.EmailVerifiedAt = Now;
+            user.Status = AuthConstants.ActiveStatus;
+            user.UpdatedAt = Now;
+            return true;
+        }, cancellationToken);
+        // Commit failed guesses before returning validation errors.
+        if (!valid) throw new RequestValidationException("Invalid OTP or too many invalid attempts.");
+    }
+
+    public async Task InitiateForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        var type = NormalizeLoginType(request.LoginType);
+        var email = NormalizeEmail(request.Email);
+        ReserveResetSend($"RESET_SEND_{type}_{email}");
+        var owner = await FindOwnerAsync(email, type, cancellationToken);
+        if (owner is null || !string.Equals(owner.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase)) return;
+        var otp = GenerateOtp();
+        var shouldSend = await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
+        {
+            var current = await FindOwnerAsync(email, type, ct);
+            if (current is null || !string.Equals(current.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase)) return false;
+            // Persistent cooldown must not expose account existence after an API restart.
+            var latest = await tokens.FindLatestAsync(current.Id, type == AuthConstants.StaffLoginType, AuthConstants.OtpPurpose, ct);
+            if (latest is not null && latest.CreatedAt.AddSeconds(60) > Now) return false;
+            await tokens.InvalidateAsync(current.Id, type == AuthConstants.StaffLoginType, AuthConstants.PasswordResetPurpose, Now, ct);
+            await StoreOtpAsync(current.Id, type == AuthConstants.StaffLoginType, AuthConstants.OtpPurpose, otp, ct);
+            return true;
+        }, cancellationToken);
+        if (!shouldSend) return;
+        try { await SendOtpAsync(email, otp, true, cancellationToken); }
+        catch (InvalidOperationException)
+        {
+            // Preserve the public response for existing and unknown emails, including SMTP failures.
+            logger?.LogWarning("Password reset email delivery failed; the caller can retry after cooldown.");
         }
-        catch (ArgumentException)
+    }
+
+    public async Task<string> VerifyForgotPasswordOtpAsync(VerifyForgotPasswordOtpRequest request, CancellationToken cancellationToken = default)
+    {
+        var type = NormalizeLoginType(request.LoginType);
+        var email = NormalizeEmail(request.Email);
+        otpValidator.ValidateAndThrow(new VerifyOtpRequest { Email = email, Otp = request.Otp });
+        var owner = await FindOwnerAsync(email, type, cancellationToken) ?? throw new RequestValidationException("OTP expired or invalid email.");
+        var resetToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        var valid = await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
         {
+            var current = await FindOwnerAsync(email, type, ct) ?? throw new InvalidAuthTokenException();
+            EnsureEnabled(current.Status);
+            var isStaff = type == AuthConstants.StaffLoginType;
+            if (!await ConsumeOtpAsync(current.Id, isStaff, AuthConstants.OtpPurpose, request.Otp, ct)) return false;
+            await tokens.InvalidateAsync(current.Id, isStaff, AuthConstants.PasswordResetPurpose, Now, ct);
+            await tokens.AddAsync(NewToken(current.Id, isStaff, AuthConstants.PasswordResetPurpose,
+                hashes.HashRandomToken(resetToken), TimeSpan.FromMinutes(15)), ct);
+            return true;
+        }, cancellationToken);
+        if (!valid) throw new RequestValidationException("Invalid OTP or too many invalid attempts.");
+        return resetToken;
+    }
+
+    public async Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        resetValidator.ValidateAndThrow(request);
+        var type = NormalizeLoginType(request.LoginType);
+        var email = NormalizeEmail(request.Email);
+        var owner = await FindOwnerAsync(email, type, cancellationToken) ?? throw new ExpiredPasswordResetException();
+        var hash = hashes.HashRandomToken(request.ResetToken);
+        await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
+        {
+            var current = await FindOwnerAsync(email, type, ct) ?? throw new InvalidAuthTokenException();
+            EnsureEnabled(current.Status);
+            var token = await tokens.FirstOrDefaultAsync(t => t.TokenHash == hash && t.Purpose == AuthConstants.PasswordResetPurpose, ct);
+            if (token is null || token.UsedAt != null || token.ExpiresAt <= Now
+                || (type == AuthConstants.UserLoginType ? token.AppUserId != current.Id : token.StaffId != current.Id))
+                throw new ExpiredPasswordResetException();
+            token.UsedAt = Now;
+            await SetPasswordAsync(current, type, request.NewPassword, ct);
+            return true;
+        }, cancellationToken);
+        cache.Remove($"RESET_SEND_{type}_{email}");
+        cache.Remove($"CHANGE_{type}_{owner.Id}");
+    }
+
+    public async Task<LoginResponse> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.RefreshToken)) throw new InvalidAuthTokenException();
+        var hash = hashes.HashRandomToken(request.RefreshToken);
+        var candidate = await devices.FindByRefreshHashAsync(hash, cancellationToken) ?? throw new InvalidAuthTokenException();
+        var ownerId = candidate.AppUserId ?? candidate.StaffId ?? throw new InvalidAuthTokenException();
+        return await unitOfWork.ExecuteAsync(OwnerKey(ownerId), async ct =>
+        {
+            var device = await devices.FirstOrDefaultAsync(d => d.RefreshTokenHash == hash, ct);
+            if (device is null || device.RevokedAt != null || device.ExpiresAt <= Now) throw new InvalidAuthTokenException();
+            var type = device.AppUserId != null ? AuthConstants.UserLoginType : AuthConstants.StaffLoginType;
+            var owner = await FindOwnerByIdAsync(ownerId, type, ct) ?? throw new InvalidAuthTokenException();
+            EnsureEnabled(owner.Status);
+            return IssueToken(owner, type, device);
+        }, cancellationToken);
+    }
+
+    private LoginResponse IssueToken(AccountOwner owner, string type, LoginDevice device)
+    {
+        var refreshToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+        device.RefreshTokenHash = hashes.HashRandomToken(refreshToken);
+        device.LastSeenAt = Now;
+        // Rotation preserves the absolute 90-day session expiry.
+        var access = accessTokens.Create(owner.Id, owner.Role, type, owner.Email, device.LoginDeviceId);
+        return AuthMappings.ToLoginResponse(owner.Id, owner.Role, type, owner.Email, owner.FullName,
+            access.Value, access.ExpiresAt, refreshToken, owner.User);
+    }
+
+    private async Task SetPasswordAsync(AccountOwner owner, string type, string password, CancellationToken ct)
+    {
+        var hash = passwords.Hash(password);
+        if (owner.User is not null) { owner.User.PasswordHash = hash; owner.User.UpdatedAt = Now; }
+        else
+        {
+            var staff = await staffs.FirstOrDefaultAsync(s => s.StaffId == owner.Id, ct) ?? throw new InvalidAuthTokenException();
+            staff.PasswordHash = hash; staff.MustChangePassword = false; staff.UpdatedAt = Now;
+        }
+        await devices.RevokeAllAsync(owner.Id, type == AuthConstants.StaffLoginType, Now, ct);
+        await tokens.InvalidateAsync(owner.Id, type == AuthConstants.StaffLoginType, AuthConstants.OtpPurpose, Now, ct);
+        await tokens.InvalidateAsync(owner.Id, type == AuthConstants.StaffLoginType, AuthConstants.PasswordResetPurpose, Now, ct);
+    }
+
+    private async Task<Guid> StoreOtpAsync(Guid ownerId, bool isStaff, string purpose, string otp, CancellationToken ct)
+    {
+        await tokens.InvalidateAsync(ownerId, isStaff, purpose, Now, ct);
+        var token = NewToken(ownerId, isStaff, purpose, string.Empty, TimeSpan.FromMinutes(5));
+        token.TokenHash = hashes.HashOtp(token.TokenId, purpose, otp);
+        await tokens.AddAsync(token, ct);
+        return token.TokenId;
+    }
+
+    private AuthToken NewToken(Guid ownerId, bool isStaff, string purpose, string hash, TimeSpan lifetime) => new()
+    {
+        TokenId = Guid.NewGuid(), AppUserId = isStaff ? null : ownerId, StaffId = isStaff ? ownerId : null,
+        Purpose = purpose, TokenHash = hash, CreatedAt = Now, ExpiresAt = Now.Add(lifetime)
+    };
+
+    private async Task<bool> ConsumeOtpAsync(Guid ownerId, bool isStaff, string purpose, string otp, CancellationToken ct, Guid? challengeId = null)
+    {
+        var token = await tokens.FindLatestAsync(ownerId, isStaff, purpose, ct);
+        if (token is null || (challengeId != null && token.TokenId != challengeId)
+            || token.UsedAt != null || token.ExpiresAt <= Now || token.AttemptCount >= 5)
+            throw new RequestValidationException("OTP expired or invalid email.");
+        token.AttemptCount++;
+        if (!hashes.VerifyOtp(token.TokenId, purpose, otp, token.TokenHash))
+        {
+            if (token.AttemptCount >= 5) token.UsedAt = Now;
             return false;
         }
-
-        var authToken = await _authTokenRepository.FirstOrDefaultAsync(
-            candidate => candidate.TokenHash == HashToken(token),
-            cancellationToken);
-        if (authToken is null
-            || authToken.UsedAt is not null
-            || authToken.ExpiresAt < _timeProvider.GetUtcNow().UtcDateTime)
-        {
-            return false;
-        }
-
-        return normalizedLoginType == AuthConstants.UserLoginType
-            ? authToken.AppUserId == userId
-            : authToken.StaffId == userId;
+        token.UsedAt = Now;
+        return true;
     }
 
-    public async Task<string> InitiateRegistrationAsync(
-        RegisterRequest request,
-        CancellationToken cancellationToken = default)
+    private async Task CheckCooldownAsync(Guid ownerId, bool isStaff, string purpose, CancellationToken ct)
     {
-        // 1. Validate if email already exists
-        var existingUser = await _userRepository.FirstOrDefaultAsync(
-            u => u.Email == request.Email, cancellationToken);
-
-        if (existingUser != null)
-        {
-            throw new ArgumentException("Email is already registered.");
-        }
-
-        // 2. Generate OTP
-        var otp = RandomNumberGenerator.GetInt32(100000, 999999).ToString();
-
-        // 3. Store in cache (expires in 5 minutes)
-        var cacheKey = $"REG_OTP_{request.Email.ToLowerInvariant()}";
-        var registrationData = new RegistrationCacheData
-        {
-            Request = request,
-            Otp = otp
-        };
-
-        _memoryCache.Set(
-            cacheKey,
-            registrationData,
-            TimeSpan.FromMinutes(5));
-
-        // 4. Send Email
-        var subject = "SOS SAFETY - Verification Code";
-        var body = $"Your verification code is: {otp}. It will expire in 5 minutes.";
-        await _emailSender.SendEmailAsync(request.Email, subject, body, cancellationToken);
-
-        return "OTP sent successfully.";
+        var latest = await tokens.FindLatestAsync(ownerId, isStaff, purpose, ct);
+        if (latest is not null && latest.CreatedAt.AddSeconds(60) > Now)
+            throw new AuthRateLimitException(Math.Max(1, (int)Math.Ceiling((latest.CreatedAt.AddSeconds(60) - Now).TotalSeconds)));
     }
 
-    public async Task VerifyRegistrationOtpAsync(
-        VerifyOtpRequest request,
-        CancellationToken cancellationToken = default)
+    private Task SendOtpAsync(string email, string otp, bool reset, CancellationToken ct) => emails.SendEmailAsync(email,
+        reset ? "SOS SAFETY - Password Reset Verification Code" : "SOS SAFETY - Verification Code",
+        $"Your verification code is: {otp}. It will expire in 5 minutes.", ct);
+
+    private sealed record AccountOwner(Guid Id, string Email, string FullName, string Role, string Status, string? PasswordHash, AppUser? User);
+
+    private async Task<AccountOwner?> FindOwnerAsync(string email, string type, CancellationToken ct)
     {
-        var cacheKey = $"REG_OTP_{request.Email.ToLowerInvariant()}";
-
-        if (!_memoryCache.TryGetValue(cacheKey, out RegistrationCacheData? cachedData) || cachedData == null)
+        if (type == AuthConstants.UserLoginType)
         {
-            throw new ArgumentException("OTP expired or invalid email.");
+            var user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
+            return user is null ? null : FromUser(user);
         }
-
-        if (cachedData.Otp != request.Otp)
-        {
-            throw new ArgumentException("Invalid OTP.");
-        }
-
-        var registerRequest = cachedData.Request;
-
-        // OTP is valid. Proceed to create user.
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-
-        var newUser = new AppUser
-        {
-            AppUserId = Guid.NewGuid(),
-            Email = registerRequest.Email,
-            PhoneNumber = registerRequest.Phone,
-            FullName = registerRequest.FullName,
-            PasswordHash = _passwordHasher.Hash(registerRequest.Password),
-            UserType = "Customer", // Default user type must match constraint ('Customer', 'Supporter')
-            Status = "active", // Status must be lowercase to match constraint ('pending', 'active', 'suspended', 'deleted')
-            ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
-            CreatedAt = now,
-            UpdatedAt = now,
-            ContentTemplate = "Tôi đang gặp nguy hiểm, xin hãy giúp đỡ!",
-            CountdownSeconds = 5,
-            AutoRecordEvidence = false,
-            NotifyContacts = false,
-            UseContactSettings = true,
-            ShareLiveLocation = true,
-            SosSettingsUpdatedAt = now,
-            EmailVerifiedAt = now
-        };
-
-        await _userRepository.AddAsync(newUser, cancellationToken);
-        await _userRepository.SaveChangesAsync(cancellationToken);
-
-        // Remove from cache once successfully registered
-        _memoryCache.Remove(cacheKey);
+        var staff = await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, ct);
+        return staff is null ? null : FromStaff(staff);
     }
 
-    public async Task InitiateForgotPasswordAsync(
-        ForgotPasswordRequest request,
-        CancellationToken cancellationToken = default)
+    private async Task<AccountOwner?> FindOwnerByIdAsync(Guid id, string type, CancellationToken ct)
     {
-        var normalizedLoginType = NormalizeLoginType(request.LoginType);
-        bool userExists = false;
-
-        if (normalizedLoginType == AuthConstants.UserLoginType)
+        if (type == AuthConstants.UserLoginType)
         {
-            var user = await _userRepository.FirstOrDefaultAsync(u => u.Email == request.Email, cancellationToken);
-            userExists = user != null;
+            var user = await users.FirstOrDefaultAsync(u => u.AppUserId == id, ct);
+            return user is null ? null : FromUser(user);
         }
-        else
-        {
-            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.Email == request.Email, cancellationToken);
-            userExists = staff != null;
-        }
-
-        if (!userExists)
-        {
-            // Do not throw an error to prevent email enumeration, just return.
-            // Or if you prefer to throw, we can throw here. But returning silently is more secure.
-            return;
-        }
-
-        var otp = RandomNumberGenerator.GetInt32(100000, 999999).ToString();
-        var cacheKey = $"FORGOT_PWD_OTP_{request.Email.ToLowerInvariant()}_{normalizedLoginType}";
-
-        _memoryCache.Set(cacheKey, otp, TimeSpan.FromMinutes(5));
-
-        var subject = "SOS SAFETY - Password Reset Verification Code";
-        var body = $"Your password reset verification code is: {otp}. It will expire in 5 minutes.";
-        await _emailSender.SendEmailAsync(request.Email, subject, body, cancellationToken);
+        var staff = await staffs.FirstOrDefaultAsync(s => s.StaffId == id, ct);
+        return staff is null ? null : FromStaff(staff);
     }
 
-    public Task<string> VerifyForgotPasswordOtpAsync(
-        VerifyForgotPasswordOtpRequest request,
-        CancellationToken cancellationToken = default)
+    private static AccountOwner FromUser(AppUser user) => new(user.AppUserId, user.Email, user.FullName,
+        user.UserType, user.Status, user.PasswordHash, user);
+    private static AccountOwner FromStaff(Staff staff) => new(staff.StaffId, staff.Email, staff.FullName,
+        staff.Position, staff.Status, staff.PasswordHash, null);
+    private static bool BelongsTo(LoginDevice device, Guid ownerId, string type) =>
+        type == AuthConstants.UserLoginType ? device.AppUserId == ownerId : device.StaffId == ownerId;
+    private static string NormalizeEmail(string email)
     {
-        var normalizedLoginType = NormalizeLoginType(request.LoginType);
-        var cacheKey = $"FORGOT_PWD_OTP_{request.Email.ToLowerInvariant()}_{normalizedLoginType}";
-
-        if (!_memoryCache.TryGetValue(cacheKey, out string? cachedOtp) || string.IsNullOrEmpty(cachedOtp))
-        {
-            throw new ArgumentException("OTP expired or invalid email.");
-        }
-
-        if (cachedOtp != request.Otp)
-        {
-            throw new ArgumentException("Invalid OTP.");
-        }
-
-        // OTP valid, remove it
-        _memoryCache.Remove(cacheKey);
-
-        // Generate a temporary reset token and cache it for 15 minutes
-        var resetToken = Guid.NewGuid().ToString("N");
-        var resetTokenCacheKey = $"FORGOT_PWD_TOKEN_{request.Email.ToLowerInvariant()}_{normalizedLoginType}";
-
-        _memoryCache.Set(resetTokenCacheKey, resetToken, TimeSpan.FromMinutes(15));
-
-        return Task.FromResult(resetToken);
+        var value = email?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (value.Length > 254 || !new EmailAddressAttribute().IsValid(value)) throw new RequestValidationException("Email is not valid.");
+        return value;
     }
-
-    public async Task ResetPasswordAsync(
-        ResetPasswordRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        var normalizedLoginType = NormalizeLoginType(request.LoginType);
-        var resetTokenCacheKey = $"FORGOT_PWD_TOKEN_{request.Email.ToLowerInvariant()}_{normalizedLoginType}";
-
-        if (!_memoryCache.TryGetValue(resetTokenCacheKey, out string? cachedToken) || cachedToken != request.ResetToken)
-        {
-            throw new ArgumentException("Invalid or expired reset token. Please verify OTP again.");
-        }
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-
-        if (normalizedLoginType == AuthConstants.UserLoginType)
-        {
-            var user = await _userRepository.FirstOrDefaultAsync(u => u.Email == request.Email, cancellationToken);
-            if (user == null) throw new KeyNotFoundException("User not found.");
-
-            user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
-            user.UpdatedAt = now;
-            _userRepository.Update(user);
-            await _userRepository.SaveChangesAsync(cancellationToken);
-        }
-        else
-        {
-            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.Email == request.Email, cancellationToken);
-            if (staff == null) throw new KeyNotFoundException("Staff not found.");
-
-            staff.PasswordHash = _passwordHasher.Hash(request.NewPassword);
-            staff.UpdatedAt = now;
-            _staffRepository.Update(staff);
-            await _staffRepository.SaveChangesAsync(cancellationToken);
-        }
-
-        // Remove token after successful reset
-        _memoryCache.Remove(resetTokenCacheKey);
-    }
-
-    private sealed class RegistrationCacheData
-    {
-        public RegisterRequest Request { get; init; } = null!;
-        public string Otp { get; init; } = string.Empty;
-    }
-
-    public async Task<LoginResponse> RefreshTokenAsync(
-        RefreshTokenRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        var tokenHash = HashToken(request.RefreshToken);
-        var authToken = await _authTokenRepository.FirstOrDefaultAsync(
-            t => t.TokenHash == tokenHash && t.Purpose == AuthConstants.RefreshTokenPurpose,
-            cancellationToken);
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-
-        if (authToken == null || authToken.UsedAt != null || authToken.ExpiresAt < now)
-        {
-            throw new InvalidAuthTokenException();
-        }
-
-        authToken.UsedAt = now;
-        _authTokenRepository.Update(authToken);
-
-        string role;
-        string loginType;
-        string email;
-        string fullName;
-        Guid subjectId;
-        AppUser? appUser;
-
-        if (authToken.AppUserId != null)
-        {
-            var user = await _userRepository.FirstOrDefaultAsync(u => u.AppUserId == authToken.AppUserId, cancellationToken)
-                ?? throw new InvalidAuthTokenException();
-            EnsureAccountEnabled(user.Status);
-            role = user.UserType;
-            loginType = AuthConstants.UserLoginType;
-            email = user.Email;
-            fullName = user.FullName;
-            subjectId = user.AppUserId;
-            appUser = user;
-        }
-        else if (authToken.StaffId != null)
-        {
-            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffId == authToken.StaffId, cancellationToken)
-                ?? throw new InvalidAuthTokenException();
-            EnsureAccountEnabled(staff.Status);
-            role = staff.Position;
-            loginType = AuthConstants.StaffLoginType;
-            email = staff.Email;
-            fullName = staff.FullName;
-            subjectId = staff.StaffId;
-            appUser = null;
-        }
-        else
-        {
-            throw new InvalidAuthTokenException();
-        }
-
-        return await IssueTokenAsync(
-            subjectId,
-            role,
-            loginType,
-            email,
-            fullName,
-            appUser,
-            cancellationToken);
-    }
-
-    private async Task<LoginResponse> IssueTokenAsync(
-        Guid subjectId,
-        string role,
-        string loginType,
-        string email,
-        string fullName,
-        AppUser? appUser,
-        CancellationToken cancellationToken)
-    {
-        var issuedToken = _accessTokenProvider.Create(subjectId, role, loginType, email);
-        var refreshTokenString = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-
-        var authAccessToken = new AuthToken
-        {
-            TokenId = Guid.NewGuid(),
-            AppUserId = loginType == AuthConstants.UserLoginType ? subjectId : null,
-            StaffId = loginType == AuthConstants.StaffLoginType ? subjectId : null,
-            Purpose = AuthConstants.AccessTokenPurpose,
-            TokenHash = HashToken(issuedToken.Value),
-            ExpiresAt = issuedToken.ExpiresAt,
-            CreatedAt = now
-        };
-
-        var authRefreshToken = new AuthToken
-        {
-            TokenId = Guid.NewGuid(),
-            AppUserId = loginType == AuthConstants.UserLoginType ? subjectId : null,
-            StaffId = loginType == AuthConstants.StaffLoginType ? subjectId : null,
-            Purpose = AuthConstants.RefreshTokenPurpose,
-            TokenHash = HashToken(refreshTokenString),
-            ExpiresAt = now.AddDays(90),
-            CreatedAt = now
-        };
-
-        await _authTokenRepository.AddAsync(authAccessToken, cancellationToken);
-        await _authTokenRepository.AddAsync(authRefreshToken, cancellationToken);
-        await _authTokenRepository.SaveChangesAsync(cancellationToken);
-
-        return issuedToken.ToLoginResponse(
-            subjectId,
-            fullName,
-            email,
-            role,
-            loginType,
-            refreshTokenString,
-            appUser);
-    }
-
     private static string NormalizeLoginType(string loginType)
     {
-        if (string.Equals(loginType, AuthConstants.UserLoginType, StringComparison.OrdinalIgnoreCase))
-            return AuthConstants.UserLoginType;
-        if (string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase))
-            return AuthConstants.StaffLoginType;
-        throw new ArgumentException("Unsupported login type.", nameof(loginType));
+        if (string.Equals(loginType, "USER", StringComparison.OrdinalIgnoreCase)) return "USER";
+        if (string.Equals(loginType, "STAFF", StringComparison.OrdinalIgnoreCase)) return "STAFF";
+        throw new RequestValidationException("Unsupported login type.");
     }
-
-    private static void EnsureAccountEnabled(string status)
+    private static void EnsureEnabled(string status)
     {
-        if (string.Equals(status, "Banned", StringComparison.OrdinalIgnoreCase))
-            throw new AccountDisabledException();
+        if (!string.Equals(status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase)) throw new AccountDisabledException();
     }
 
-    private static string HashToken(string token) =>
-        Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    // Shared across Web/Mobile within this API instance. Use distributed storage before scaling out.
+    private sealed class PasswordAttemptState
+    {
+        public int Count { get; set; }
+        public DateTimeOffset? LockedUntil { get; set; }
+        public DateTimeOffset? LastSend { get; set; }
+    }
+    private void CheckPasswordLock(string key)
+    {
+        lock (cache)
+        {
+            if (!cache.TryGetValue(key, out PasswordAttemptState? state) || state is null) return;
+            if (state.LockedUntil is { } deadline)
+            {
+                if (deadline > time.GetUtcNow()) throw new AuthRateLimitException((int)Math.Ceiling((deadline - time.GetUtcNow()).TotalSeconds));
+                cache.Remove(key);
+            }
+        }
+    }
+    private void RecordPasswordFailure(string key)
+    {
+        lock (cache)
+        {
+            var state = cache.Get<PasswordAttemptState>(key) ?? new PasswordAttemptState();
+            if (++state.Count >= 5) state.LockedUntil = time.GetUtcNow().AddMinutes(5);
+            cache.Set(key, state); // Failed guesses accumulate until success or the lock expires.
+            CheckPasswordLock(key);
+        }
+    }
+    private void ReserveResetSend(string key)
+    {
+        lock (cache)
+        {
+            CheckPasswordLock(key);
+            var state = cache.Get<PasswordAttemptState>(key) ?? new PasswordAttemptState();
+            var now = time.GetUtcNow();
+            if (state.LastSend is { } last && last.AddSeconds(60) > now)
+                throw new AuthRateLimitException((int)Math.Ceiling((last.AddSeconds(60) - now).TotalSeconds));
+            state.Count++;
+            state.LastSend = now;
+            if (state.Count >= 5) state.LockedUntil = now.AddMinutes(10);
+            cache.Set(key, state);
+            // The fifth OTP remains usable: this lock applies only to sending additional codes.
+        }
+    }
+
+    private sealed class AttemptWindow
+    {
+        public DateTimeOffset ExpiresAt { get; init; }
+        public int Count { get; set; }
+    }
+    private void LimitAttempts(string key, int limit, TimeSpan duration)
+    {
+        lock (cache)
+        {
+            var now = time.GetUtcNow();
+            if (!cache.TryGetValue(key, out AttemptWindow? window) || window is null || window.ExpiresAt <= now)
+            {
+                window = new AttemptWindow { ExpiresAt = now.Add(duration) };
+                cache.Set(key, window, duration);
+            }
+            if (window.Count >= limit)
+                throw new AuthRateLimitException(Math.Max(1, (int)Math.Ceiling((window.ExpiresAt - now).TotalSeconds)));
+            window.Count++;
+        }
+    }
 }

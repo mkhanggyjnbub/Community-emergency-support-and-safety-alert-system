@@ -17,9 +17,12 @@ class LocationService {
 
   Future<Position?> getCurrentPositionOrNull({
     Duration timeout = const Duration(seconds: 3),
+    bool requestIfDenied = true,
   }) async {
     try {
-      if (!await _canReadLocation(requestIfDenied: true)) return null;
+      if (!await _canReadLocation(requestIfDenied: requestIfDenied)) {
+        return null;
+      }
       return await Geolocator.getCurrentPosition().timeout(timeout);
     } catch (_) {
       return null;
@@ -30,7 +33,9 @@ class LocationService {
 
   Future<void> ensureSharingPermission() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      throw StateError('Enable device location services to share your location.');
+      throw StateError(
+        'Enable device location services to share your location.',
+      );
     }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
@@ -40,7 +45,9 @@ class LocationService {
       permission = await Geolocator.requestPermission();
     }
     if (permission != LocationPermission.always) {
-      throw StateError('Allow location access all the time in device settings to share in the background.');
+      throw StateError(
+        'Allow location access all the time in device settings to share in the background.',
+      );
     }
   }
 
@@ -51,12 +58,14 @@ class LocationService {
         accuracy: LocationAccuracy.high,
         distanceFilter: 0,
         intervalDuration: const Duration(seconds: 5),
-        foregroundNotificationConfig: const android.ForegroundNotificationConfig(
-          notificationTitle: 'Safety Circle location sharing',
-          notificationText: 'Your live location is being shared with authorized circles.',
-          enableWakeLock: true,
-          setOngoing: true,
-        ),
+        foregroundNotificationConfig:
+            const android.ForegroundNotificationConfig(
+              notificationTitle: 'Safety Circle location sharing',
+              notificationText:
+                  'Your live location is being shared with authorized circles.',
+              enableWakeLock: true,
+              setOngoing: true,
+            ),
       );
     } else if (defaultTargetPlatform == TargetPlatform.iOS) {
       settings = apple.AppleSettings(
@@ -67,7 +76,10 @@ class LocationService {
         allowBackgroundLocationUpdates: true,
       );
     } else {
-      settings = const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 0);
+      settings = const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 0,
+      );
     }
     return Geolocator.getPositionStream(locationSettings: settings);
   }

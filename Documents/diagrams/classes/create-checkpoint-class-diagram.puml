@@ -1,0 +1,185 @@
+@startuml Create_Checkpoint_Class_Diagram
+title Create Checkpoint Class Diagram
+
+top to bottom direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+
+class MapController {
+  - mapService: IMapService
+  + CreateCheckpoint(form, idempotencyKey)
+  + CreateManagedCheckpoint(form)
+}
+
+class CreateCheckpointForm {
+  + ClientRequestId: Guid
+  + CheckpointName: string
+  + Description: string
+  + Latitude: double
+  + Longitude: double
+  + CurrentLatitude: double
+  + CurrentLongitude: double
+  + RiskLevel: string
+  + Image: IFormFile
+}
+
+class CreateManagedCheckpointForm {
+  + CheckpointName: string
+  + Description: string
+  + Latitude: double
+  + Longitude: double
+  + RiskLevel: string
+  + Status: string
+  + Image: IFormFile
+}
+
+class CreateCheckpointRequest {
+  + ClientRequestId: Guid
+  + CheckpointName: string
+  + Latitude: double
+  + Longitude: double
+  + CurrentLatitude: double
+  + CurrentLongitude: double
+  + RiskLevel: string
+}
+
+class CreateManagedCheckpointRequest {
+  + CheckpointName: string
+  + Latitude: double
+  + Longitude: double
+  + RiskLevel: string
+  + Status: string
+}
+
+interface IMapService {
+  + CreateCheckpointAsync(userId, request, image)
+  + CreateManagedCheckpointAsync(staffId, request, image)
+}
+
+class MapService {
+  - checkpointRepository: ICheckpointRepository
+  - fileStorage: IEvidenceFileStorage
+  - realtimePublisher: ICheckpointRealtimePublisher
+  + CreateCheckpointAsync(userId, request, image)
+  + CreateManagedCheckpointAsync(staffId, request, image)
+  - UploadOptionalCheckpointImageAsync(ownerId, image)
+  - DistanceMeters(firstLocation, secondLocation)
+}
+
+interface ICheckpointRepository {
+  + GetByClientRequestIdAsync(clientRequestId)
+  + CreateAsync(checkpoint)
+}
+
+class CheckpointRepository {
+  - dbContext: SosDbContext
+  + GetByClientRequestIdAsync(clientRequestId)
+  + CreateAsync(checkpoint)
+}
+
+class CreateCheckpointData {
+  + CheckpointId: Guid
+  + ClientRequestId: Guid
+  + CheckpointName: string
+  + Status: string
+  + ImageFileName: string
+  + CreatedByAppUserId: Guid
+  + CreatedByStaffId: Guid
+  + ReviewedByStaffId: Guid
+}
+
+class CheckpointData {
+  + CheckpointId: Guid
+  + CheckpointName: string
+  + Status: string
+  + ImageFileName: string
+  + CreatedBy: string
+}
+
+class Checkpoint {
+  + CheckpointId: Guid
+  + ClientRequestId: Guid
+  + CheckpointName: string
+  + Location: Point
+  + RiskLevel: string
+  + Status: string
+  + ImageFileName: string
+  + CreatedByAppUserId: Guid
+  + CreatedByStaffId: Guid
+  + ReviewedByStaffId: Guid
+}
+
+class AppUser {
+  + AppUserId: Guid
+  + FullName: string
+}
+
+class Staff {
+  + StaffId: Guid
+  + FullName: string
+}
+
+class SosDbContext {
+  + Checkpoints: DbSet
+  + SaveChangesAsync()
+}
+
+interface IEvidenceFileStorage {
+  + UploadAsync(ownerId, content, fileInfo)
+  + DeleteAsync(ownerId, fileName)
+}
+
+class CloudinaryEvidenceStorage {
+  + UploadAsync(ownerId, content, fileInfo)
+  + DeleteAsync(ownerId, fileName)
+}
+
+interface ICheckpointRealtimePublisher {
+  + PublishChangedAsync(checkpoint, wasPublic)
+}
+
+class CheckpointRealtimePublisher {
+  + PublishChangedAsync(checkpoint, wasPublic)
+}
+
+class CheckpointResponse {
+  + CheckpointId: Guid
+  + CheckpointName: string
+  + Status: string
+  + ImageUrl: string
+  + CreatedBy: string
+}
+
+MapController ..> CreateCheckpointForm
+MapController ..> CreateManagedCheckpointForm
+MapController ..> CreateCheckpointRequest
+MapController ..> CreateManagedCheckpointRequest
+MapController ..> IMapService
+
+IMapService <|.. MapService
+MapService --> ICheckpointRepository
+MapService --> IEvidenceFileStorage
+MapService --> ICheckpointRealtimePublisher
+MapService ..> CreateCheckpointRequest
+MapService ..> CreateManagedCheckpointRequest
+MapService ..> CreateCheckpointData
+MapService ..> CheckpointData
+MapService ..> CheckpointResponse
+
+ICheckpointRepository <|.. CheckpointRepository
+CheckpointRepository --> SosDbContext
+CheckpointRepository ..> CreateCheckpointData
+CheckpointRepository ..> CheckpointData
+CheckpointRepository ..> Checkpoint
+SosDbContext o-- "0..*" Checkpoint
+
+Checkpoint "0..*" --> "0..1" AppUser : created by
+Checkpoint "0..*" --> "0..1" Staff : created/reviewed by
+
+IEvidenceFileStorage <|.. CloudinaryEvidenceStorage
+ICheckpointRealtimePublisher <|.. CheckpointRealtimePublisher
+
+@enduml

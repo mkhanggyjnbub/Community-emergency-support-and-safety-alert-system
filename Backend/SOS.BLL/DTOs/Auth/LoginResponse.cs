@@ -19,8 +19,8 @@ public sealed class LoginResponse
     public int CountdownSeconds { get; init; } = 5;
     public bool AutoRecordEvidence { get; init; }
     public bool NotifyContacts { get; init; }
+    public bool NotifySafetyCircle { get; init; }
     public bool UseContactSettings { get; init; } = true;
-    public bool ShareLiveLocation { get; init; } = true;
     public DateTime? SosSettingsUpdatedAt { get; init; }
     public DateTime? UpdatedAt { get; init; }
 }

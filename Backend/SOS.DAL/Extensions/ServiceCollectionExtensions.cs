@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using System.Net.Http.Headers;
 using SOS.DAL.Database;
 using SOS.DAL.ExternalServices.Caching;
@@ -15,6 +14,7 @@ using SOS.DAL.ExternalServices.Places;
 using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Implementations;
 using SOS.DAL.Repositories.Interfaces;
+using StackExchange.Redis;
 
 namespace SOS.DAL.Extensions;
 
@@ -44,12 +44,17 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAccessTokenProvider, JwtAccessTokenProvider>();
         services
             .AddOptions<MapboxOptions>()
-            .Bind(configuration.GetSection(MapboxOptions.SectionName));
+            .Bind(configuration.GetSection(MapboxOptions.SectionName))
+            .Validate(
+                options => options.RequestTimeoutSeconds is >= 1 and <= 15,
+                "Mapbox:RequestTimeoutSeconds must be between 1 and 15.")
+            .ValidateOnStart();
         services.AddSingleton<IMapProviderConfiguration, MapboxProviderConfiguration>();
-        services.AddHttpClient<MapboxPlacesClient>(client =>
+        services.AddHttpClient<MapboxPlacesClient>((provider, client) =>
         {
+            var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<MapboxOptions>>().Value;
             client.BaseAddress = new Uri("https://api.mapbox.com/");
-            client.Timeout = TimeSpan.FromSeconds(15);
+            client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
         });
         services.AddTransient<IMapPlacesProvider>(provider =>
             provider.GetRequiredService<MapboxPlacesClient>());
@@ -66,19 +71,9 @@ public static class ServiceCollectionExtensions
                 options => options.CacheMinutes is >= 1 and <= 1440,
                 "Nominatim:CacheMinutes must be between 1 and 1440.")
             .Validate(
-                options => options.MaxCacheEntries is >= 10 and <= 10000,
-                "Nominatim:MaxCacheEntries must be between 10 and 10000.")
+                options => options.RequestTimeoutSeconds is >= 1 and <= 15,
+                "Nominatim:RequestTimeoutSeconds must be between 1 and 15.")
             .ValidateOnStart();
-        var maxNominatimCacheEntries = configuration.GetValue<int?>(
-                $"{NominatimOptions.SectionName}:MaxCacheEntries")
-            ?? 500;
-        services.AddMemoryCache();
-        services.AddSingleton(_ => new MemoryCache(new MemoryCacheOptions
-        {
-            SizeLimit = Math.Clamp(maxNominatimCacheEntries, 10, 10000)
-        }));
-        services.AddSingleton<MemoryPlaceSearchCache>(provider =>
-            new MemoryPlaceSearchCache(provider.GetRequiredService<MemoryCache>()));
 
         services
             .AddOptions<RedisOptions>()
@@ -86,33 +81,51 @@ public static class ServiceCollectionExtensions
             .Validate(
                 options => !string.IsNullOrWhiteSpace(options.InstanceName),
                 "Redis:InstanceName is required.")
+            .Validate(
+                options => options.ConnectTimeoutMilliseconds is >= 100 and <= 5000,
+                "Redis:ConnectTimeoutMilliseconds must be between 100 and 5000.")
+            .Validate(
+                options => options.OperationTimeoutMilliseconds is >= 100 and <= 5000,
+                "Redis:OperationTimeoutMilliseconds must be between 100 and 5000.")
             .ValidateOnStart();
 
         var redisConnection = configuration.GetConnectionString("Redis");
         if (string.IsNullOrWhiteSpace(redisConnection))
         {
-            services.AddSingleton<IPlaceSearchCache>(provider =>
-                provider.GetRequiredService<MemoryPlaceSearchCache>());
+            throw new InvalidOperationException("ConnectionStrings:Redis is required.");
         }
-        else
+
+        var redisInstanceName = configuration.GetValue<string>(
+                $"{RedisOptions.SectionName}:InstanceName")
+            ?? "sos:viewmap:";
+        var redisConnectTimeout = Math.Clamp(
+            configuration.GetValue<int?>(
+                $"{RedisOptions.SectionName}:ConnectTimeoutMilliseconds") ?? 1000,
+            100,
+            5000);
+        var redisOperationTimeout = Math.Clamp(
+            configuration.GetValue<int?>(
+                $"{RedisOptions.SectionName}:OperationTimeoutMilliseconds") ?? 1000,
+            100,
+            5000);
+        var redisConfiguration = ConfigurationOptions.Parse(redisConnection);
+        redisConfiguration.AbortOnConnectFail = false;
+        redisConfiguration.ConnectTimeout = redisConnectTimeout;
+        redisConfiguration.SyncTimeout = redisOperationTimeout;
+        redisConfiguration.AsyncTimeout = redisOperationTimeout;
+        services.AddStackExchangeRedisCache(options =>
         {
-            var redisInstanceName = configuration.GetValue<string>(
-                    $"{RedisOptions.SectionName}:InstanceName")
-                ?? "sos:viewmap:";
-            services.AddStackExchangeRedisCache(options =>
-            {
-                options.Configuration = redisConnection;
-                options.InstanceName = redisInstanceName;
-            });
-            services.AddSingleton<IPlaceSearchCache, RedisPlaceSearchCache>();
-        }
+            options.ConfigurationOptions = redisConfiguration;
+            options.InstanceName = redisInstanceName;
+        });
+        services.AddSingleton<IPlaceSearchCache, RedisPlaceSearchCache>();
 
         services.AddHttpClient<NominatimPlacesClient>((provider, client) =>
         {
             var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<NominatimOptions>>().Value;
             client.BaseAddress = new Uri(options.BaseUrl, UriKind.Absolute);
             client.DefaultRequestHeaders.UserAgent.ParseAdd(options.UserAgent);
-            client.Timeout = TimeSpan.FromSeconds(15);
+            client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
         });
         services.AddTransient<IMapPlacesProvider>(provider =>
             provider.GetRequiredService<NominatimPlacesClient>());
@@ -137,6 +150,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IStaffRepository, StaffRepository>();
         services.AddScoped<IAuthTokenRepository, AuthTokenRepository>();
         services.AddScoped<IViolationBehaviorRepository, ViolationBehaviorRepository>();
+        services.AddScoped<ILoginDeviceRepository, LoginDeviceRepository>();
+        services.AddScoped<IAuthUnitOfWork, AuthUnitOfWork>();
+        services.AddSingleton<IVerificationTokenHasher, VerificationTokenHasher>();
+        services.AddSingleton<ILiveLocationStore, InMemoryLiveLocationStore>();
 
         return services;
     }

@@ -18,4 +18,11 @@ public interface INotificationService
     Task PublishSafetyCircleRequestAsync(
         Guid ownerUserId, NotificationResponse notification,
         CancellationToken cancellationToken = default);
+
+    Task NotifySosAsync(
+        Guid requesterId, string requesterName, string? requesterPhoneNumber,
+        string sosContent, Guid sosRequestId,
+        bool notifySupportersAndDispatchers,
+        bool notifySafetyCircle,
+        CancellationToken cancellationToken = default);
 }

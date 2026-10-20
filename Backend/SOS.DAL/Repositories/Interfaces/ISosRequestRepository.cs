@@ -4,6 +4,9 @@ namespace SOS.DAL.Repositories.Interfaces;
 
 public interface ISosRequestRepository : IGenericRepository<SosRequest>
 {
+    Task<IReadOnlyList<SosRequest>> GetActiveAsync(
+        CancellationToken cancellationToken = default);
+
     Task<SosRequest?> GetByRequestIdAsync(
         Guid sosRequestId,
         CancellationToken cancellationToken = default);

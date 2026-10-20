@@ -8,11 +8,13 @@ class ProfileApi {
 
   Future<Object?> getProfile() => _client.get(ApiConstants.profile);
 
-  Future<Object?> updateProfile(Map<String, String> data, {String? avatarPath}) =>
-      _client.putMultipart(
-        ApiConstants.profile,
-        fields: data,
-        filePath: avatarPath,
-        fileField: 'avatar',
-      );
+  Future<Object?> updateProfile(
+    Map<String, String> data, {
+    String? avatarPath,
+  }) => _client.putMultipart(
+    ApiConstants.profile,
+    fields: data,
+    filePath: avatarPath,
+    fileField: 'avatar',
+  );
 }

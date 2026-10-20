@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../models/evidence_draft.dart';
 import '../../../models/evidence_model.dart';
+import '../../../models/app_failure.dart';
 import '../../../utils/uuid_v7.dart';
 import '../database.dart';
 import '../tables/local_tables.dart';
@@ -285,6 +286,14 @@ class EvidenceDao {
     if (rows.isEmpty) return;
     final attempts = (rows.first[SyncQueueTable.attemptCount]! as int) + 1;
     final now = DateTime.now().toUtc();
+    final exponentialDelaySeconds = 5 * (1 << math.min(attempts - 1, 6));
+    final retryAfterSeconds = error is AppFailure
+        ? error.retryAfterSeconds
+        : null;
+    final delaySeconds = math.max(
+      exponentialDelaySeconds,
+      retryAfterSeconds ?? 0,
+    );
     final message = error.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
     final truncated = message.substring(0, math.min(message.length, 500));
     await db.transaction((transaction) async {
@@ -294,7 +303,7 @@ class EvidenceDao {
           SyncQueueTable.status: 'RETRY_WAIT',
           SyncQueueTable.attemptCount: attempts,
           SyncQueueTable.nextAttemptAt: now
-              .add(Duration(seconds: 5 * (1 << math.min(attempts - 1, 6))))
+              .add(Duration(seconds: delaySeconds))
               .millisecondsSinceEpoch,
           SyncQueueTable.lastErrorCode: 'SYNC_ERROR',
           SyncQueueTable.lastErrorMessage: truncated,

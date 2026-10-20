@@ -1,0 +1,208 @@
+@startuml Save_Managed_Checkpoint_Sequence_Diagram
+title Create, Update and Review Managed Checkpoint Sequence Diagram
+
+skinparam monochrome true
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam sequence {
+    ArrowThickness 1
+    LifeLineBorderColor black
+    LifeLineBackgroundColor white
+    ParticipantBorderColor black
+    ParticipantBackgroundColor white
+    ParticipantFontColor black
+    ActorBorderColor black
+    ActorBackgroundColor white
+    GroupBorderColor black
+    GroupBackgroundColor white
+    GroupHeaderBackgroundColor white
+    GroupHeaderFontColor black
+    GroupFontColor black
+    GroupFontStyle bold
+}
+
+actor User
+boundary ":MapView" as MapView <<UI>>
+participant ":MapController" as MapController <<Controllers>>
+participant ":MapService" as MapService <<Services>>
+entity ":CreateManagedCheckpointRequest" as CreateManagedRequest <<DTOs>>
+entity ":UpdateCheckpointRequest" as UpdateRequest <<DTOs>>
+participant ":CheckpointRepository" as CheckpointRepository <<Repositories>>
+participant ":CheckpointData" as CheckpointData <<Repositories>>
+entity ":Checkpoint" as CheckpointEntity <<Entities>>
+entity ":CheckpointResponse" as CheckpointResponse <<DTOs>>
+participant ":CloudinaryEvidenceStorage" as FileStorage <<ExternalServices>>
+participant ":CheckpointRealtimePublisher" as RealtimePublisher <<Hubs>>
+participant ":SafetyAlertHub" as SafetyAlertHub <<Hubs>>
+participant ":CloudinaryAPI" as CloudinaryAPI <<External API>>
+participant ":SosDbContext" as SosDbContext <<Database>>
+database ":PostgreSQL" as PostgreSQL <<Database>>
+
+User -> MapView: 1. Create, Edit, Approve or Reject Checkpoint
+activate MapView
+MapView -> MapView: 2. Validate Form and Optional Image
+
+alt <color:black>&#91;Form or Image Invalid&#93;</color>
+    MapView --> User: 2.1.1 Show Validation Error
+else <color:black>&#91;Form Valid&#93;</color>
+
+    alt <color:black>&#91;Create Mode&#93;</color>
+        MapView -> MapController: 2.2.1 POST /api/Map/checkpoints/moderation
+    else <color:black>&#91;Update or Review Mode&#93;</color>
+        MapView -> MapController: 2.2.2 PUT /api/Map/checkpoints/{id}
+    end
+
+    alt <color:black>&#91;Unauthorized or Forbidden&#93;</color>
+        MapController --> MapView: 2.2.3.1.1 HTTP 401 or 403
+        MapView --> User: 2.2.3.1.2 Show Permission Error
+    else <color:black>&#91;Authorized Map Moderator&#93;</color>
+        activate MapController
+        MapController -> MapController: 2.2.3.2.1 Resolve Staff Subject and Build Request
+
+        alt <color:black>&#91;Staff Subject Invalid&#93;</color>
+            MapController --> MapView: 2.2.3.2.1.1.1 HTTP 401 Unauthorized
+            deactivate MapController
+            MapView --> User: 2.2.3.2.1.1.2 Show Authentication Error
+        else <color:black>&#91;Staff Subject Valid&#93;</color>
+
+            alt <color:black>&#91;Create Mode&#93;</color>
+                MapController -> CreateManagedRequest: 2.2.3.2.1.2.1 Create Managed Request DTO
+                activate CreateManagedRequest
+                CreateManagedRequest --> MapController: 2.2.3.2.1.2.2 Return CreateManagedCheckpointRequest
+                deactivate CreateManagedRequest
+                MapController -> MapService: 2.2.3.2.1.2.3 CreateManagedCheckpointAsync(...)
+            else <color:black>&#91;Update or Review Mode&#93;</color>
+                MapController -> UpdateRequest: 2.2.3.2.1.2.1 Create Update Request DTO
+                activate UpdateRequest
+                UpdateRequest --> MapController: 2.2.3.2.1.2.2 Return UpdateCheckpointRequest
+                deactivate UpdateRequest
+                MapController -> MapService: 2.2.3.2.1.2.3 UpdateCheckpointAsync(...)
+            end
+            activate MapService
+            MapService -> MapService: 2.2.3.2.1.2.3 Validate Name, Coordinates,\nRisk Level, Status and Image
+
+            alt <color:black>&#91;Business Validation Failed&#93;</color>
+                MapService --> MapController: 2.2.3.2.1.2.3.1.1 Throw ArgumentException
+                deactivate MapService
+                MapController --> MapView: 2.2.3.2.1.2.3.1.2 HTTP 400 Bad Request
+                deactivate MapController
+                MapView --> User: 2.2.3.2.1.2.3.1.3 Show Validation Error
+            else <color:black>&#91;Business Validation Success&#93;</color>
+
+                opt <color:black>&#91;New Image Selected&#93;</color>
+                    MapService -> FileStorage: 2.2.3.2.1.2.3.2.1 UploadAsync(staffId, image)
+                    activate FileStorage
+                    FileStorage -> CloudinaryAPI: 2.2.3.2.1.2.3.2.2 Upload Image
+                    activate CloudinaryAPI
+
+                    alt <color:black>&#91;Image Upload Failed&#93;</color>
+                        CloudinaryAPI --> FileStorage: 2.2.3.2.1.2.3.2.2.1.1 Return Error
+                        deactivate CloudinaryAPI
+                        FileStorage --> MapService: 2.2.3.2.1.2.3.2.2.1.2 Propagate Failure
+                        deactivate FileStorage
+                        MapService --> MapController: 2.2.3.2.1.2.3.2.2.1.3 Propagate Failure
+                        deactivate MapService
+                        MapController --> MapView: 2.2.3.2.1.2.3.2.2.1.4 HTTP 500
+                        deactivate MapController
+                        MapView --> User: 2.2.3.2.1.2.3.2.2.1.5 Show Save Error
+                    else <color:black>&#91;Image Upload Success&#93;</color>
+                        CloudinaryAPI --> FileStorage: 2.2.3.2.1.2.3.2.2.2.1 Return Stored Image
+                        deactivate CloudinaryAPI
+                        FileStorage --> MapService: 2.2.3.2.1.2.3.2.2.2.2 Return EvidenceStoredFile
+                        deactivate FileStorage
+                    end
+                end
+
+                alt <color:black>&#91;Create Mode&#93;</color>
+                    MapService -> CheckpointRepository: 2.2.3.2.1.2.3.2.3 CreateAsync(checkpointData)
+                else <color:black>&#91;Update or Review Mode&#93;</color>
+                    MapService -> CheckpointRepository: 2.2.3.2.1.2.3.2.4 UpdateAsync(updateData)
+                end
+                activate CheckpointRepository
+                CheckpointRepository -> CheckpointEntity: 2.2.3.2.1.2.3.2.5 Create or Update Checkpoint Entity
+                activate CheckpointEntity
+                CheckpointEntity --> CheckpointRepository: 2.2.3.2.1.2.3.2.6 Return Entity State
+                deactivate CheckpointEntity
+                CheckpointRepository -> SosDbContext: 2.2.3.2.1.2.3.2.7 Add or Update Checkpoint Entity
+                activate SosDbContext
+                SosDbContext -> PostgreSQL: 2.2.3.2.1.2.3.2.6 INSERT or UPDATE Checkpoint
+                activate PostgreSQL
+
+                alt <color:black>&#91;Checkpoint Not Found in Update Mode&#93;</color>
+                    PostgreSQL --> SosDbContext: 2.2.3.2.1.2.3.2.6.1.1 Return No Matching Row
+                    deactivate PostgreSQL
+                    SosDbContext --> CheckpointRepository: 2.2.3.2.1.2.3.2.6.1.2 Return null
+                    deactivate SosDbContext
+                    CheckpointRepository --> MapService: 2.2.3.2.1.2.3.2.6.1.3 Return null
+                    deactivate CheckpointRepository
+                    MapService --> MapController: 2.2.3.2.1.2.3.2.6.1.4 Throw KeyNotFoundException
+                    deactivate MapService
+                    MapController --> MapView: 2.2.3.2.1.2.3.2.6.1.5 HTTP 404 Not Found
+                    deactivate MapController
+                    MapView --> User: 2.2.3.2.1.2.3.2.6.1.6 Show Checkpoint Not Found
+                else <color:black>&#91;Database Save Failed&#93;</color>
+                    PostgreSQL --> SosDbContext: 2.2.3.2.1.2.3.2.6.2.1 Return Database Error
+                    deactivate PostgreSQL
+                    SosDbContext --> CheckpointRepository: 2.2.3.2.1.2.3.2.6.2.2 Throw Exception
+                    deactivate SosDbContext
+                    CheckpointRepository --> MapService: 2.2.3.2.1.2.3.2.6.2.3 Propagate Failure
+                    deactivate CheckpointRepository
+                    MapService -> FileStorage: 2.2.3.2.1.2.3.2.6.2.4 Delete Newly Uploaded Image
+                    MapService --> MapController: 2.2.3.2.1.2.3.2.6.2.5 Propagate Failure
+                    deactivate MapService
+                    MapController --> MapView: 2.2.3.2.1.2.3.2.6.2.6 HTTP 500
+                    deactivate MapController
+                    MapView --> User: 2.2.3.2.1.2.3.2.6.2.7 Show Save Error
+                else <color:black>&#91;Database Save Success&#93;</color>
+                    PostgreSQL --> SosDbContext: 2.2.3.2.1.2.3.2.6.3.1 Confirm Save
+                    deactivate PostgreSQL
+                    SosDbContext --> CheckpointRepository: 2.2.3.2.1.2.3.2.6.3.2 Save Completed
+                    deactivate SosDbContext
+                    CheckpointRepository -> CheckpointData: 2.2.3.2.1.2.3.2.6.3.3 Map Entity to CheckpointData
+                    activate CheckpointData
+                    CheckpointData --> CheckpointRepository: 2.2.3.2.1.2.3.2.6.3.4 Return Persistence Data
+                    deactivate CheckpointData
+                    CheckpointRepository --> MapService: 2.2.3.2.1.2.3.2.6.3.5 Return Saved CheckpointData
+                    deactivate CheckpointRepository
+                    MapService -> MapService: 2.2.3.2.1.2.3.2.6.3.6 ToResponse(checkpointData)
+                    MapService -> CheckpointResponse: 2.2.3.2.1.2.3.2.6.3.7 Create CheckpointResponse
+                    activate CheckpointResponse
+                    CheckpointResponse --> MapService: 2.2.3.2.1.2.3.2.6.3.8 Return Response Object
+                    deactivate CheckpointResponse
+
+                    opt <color:black>&#91;Update Replaced Existing Image&#93;</color>
+                        MapService -> FileStorage: 2.2.3.2.1.2.3.2.6.3.4 Delete Previous Image
+                        FileStorage --> MapService: 2.2.3.2.1.2.3.2.6.3.5 Previous Image Removed
+                    end
+
+                    MapService -> RealtimePublisher: 2.2.3.2.1.2.3.2.6.3.6 PublishChangedAsync(checkpoint, wasPublic)
+                    activate RealtimePublisher
+                    RealtimePublisher -> SafetyAlertHub: 2.2.3.2.1.2.3.2.6.3.7 Send CheckpointChanged
+                    activate SafetyAlertHub
+                    SafetyAlertHub --> RealtimePublisher: 2.2.3.2.1.2.3.2.6.3.8 Event Sent
+                    deactivate SafetyAlertHub
+                    RealtimePublisher --> MapService: 2.2.3.2.1.2.3.2.6.3.9 Publish Completed
+                    deactivate RealtimePublisher
+                    MapService --> MapController: 2.2.3.2.1.2.3.2.6.3.10 Return CheckpointResponse
+                    deactivate MapService
+
+                    alt <color:black>&#91;Create Mode&#93;</color>
+                        MapController --> MapView: 2.2.3.2.1.2.3.2.6.3.11 HTTP 201 + Checkpoint
+                    else <color:black>&#91;Update or Review Mode&#93;</color>
+                        MapController --> MapView: 2.2.3.2.1.2.3.2.6.3.12 HTTP 200 + Checkpoint
+                    end
+                    deactivate MapController
+                    MapView -> MapView: 2.2.3.2.1.2.3.2.6.3.13 Refresh Managed Checkpoint List
+                    MapView --> User: 2.2.3.2.1.2.3.2.6.3.14 Show Checkpoint Saved
+                end
+            end
+        end
+    end
+end
+
+deactivate MapView
+@enduml

@@ -3,6 +3,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.API.Controllers;
 using SOS.BLL.DTOs.Auth;
 using SOS.BLL.Services.Interfaces;
+using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Responses;
 
 namespace SOS.Tests.Architecture;
@@ -19,6 +20,39 @@ public sealed class LayerDependencyTests
             .ToArray();
 
         CollectionAssert.DoesNotContain(references, "SOS.DAL");
+    }
+
+    [TestMethod]
+    public void Shared_DoesNotReferenceOtherProjects()
+    {
+        var references = typeof(SOS.Shared.Responses.ApiResponse<>).Assembly
+            .GetReferencedAssemblies()
+            .Select(assembly => assembly.Name ?? string.Empty)
+            .ToArray();
+
+        CollectionAssert.DoesNotContain(references, "SOS.API");
+        CollectionAssert.DoesNotContain(references, "SOS.BLL");
+        CollectionAssert.DoesNotContain(references, "SOS.DAL");
+    }
+
+    [TestMethod]
+    public void FeatureDtosAndValidators_LiveInBusinessLogic()
+    {
+        var bll = typeof(IEvidenceService).Assembly;
+        var shared = typeof(SOS.Shared.Responses.ApiResponse<>).Assembly;
+
+        Assert.AreEqual(bll, typeof(SOS.BLL.DTOs.Auth.LoginRequest).Assembly);
+        Assert.AreEqual(bll, typeof(SOS.BLL.Validators.LoginRequestValidator).Assembly);
+        Assert.IsFalse(shared.GetTypes().Any(type => type.Namespace == "SOS.Shared.Contracts.Auth"));
+    }
+
+    [TestMethod]
+    public void BusinessExceptions_AreNotInShared()
+    {
+        var shared = typeof(SOS.Shared.Responses.ApiResponse<>).Assembly;
+
+        Assert.IsNull(shared.GetType("SOS.Shared.Exceptions.AuthenticationFailedException"));
+        Assert.IsNull(shared.GetType("SOS.Shared.Exceptions.AccountDisabledException"));
     }
 
     [TestMethod]
@@ -88,5 +122,34 @@ public sealed class LayerDependencyTests
             .ToArray();
 
         Assert.HasCount(0, sharedFeatureContracts);
+    }
+
+    [TestMethod]
+    public void CheckpointRepository_DoesNotExposeEfEntities()
+    {
+        var exposedEntityTypes = typeof(ICheckpointRepository)
+            .GetMethods()
+            .SelectMany(method => method.GetParameters()
+                .Select(parameter => parameter.ParameterType)
+                .Append(method.ReturnType))
+            .Select(type => type.ToString())
+            .Where(typeName => typeName.Contains("SOS.DAL.Entities", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.HasCount(0, exposedEntityTypes);
+        Assert.IsFalse(typeof(ICheckpointRepository).GetInterfaces().Any(interfaceType =>
+            interfaceType.IsGenericType
+            && interfaceType.GetGenericTypeDefinition() == typeof(IGenericRepository<>)));
+    }
+
+    [TestMethod]
+    public void LiveLocationStoreImplementation_LivesInDataAccess()
+    {
+        Assert.AreEqual(
+            "SOS.DAL",
+            typeof(SOS.DAL.Repositories.Implementations.InMemoryLiveLocationStore)
+                .Assembly
+                .GetName()
+                .Name);
     }
 }

@@ -39,6 +39,9 @@ class LocalFirstSosRepository implements SosRepository {
   }
 
   @override
+  Future<List<ActiveSosMapItem>> getVisibleActiveRequests() => _api.getActive();
+
+  @override
   Future<bool> hasPermanentFailure(String sosId) =>
       _dao.hasPermanentFailure(sosId);
 

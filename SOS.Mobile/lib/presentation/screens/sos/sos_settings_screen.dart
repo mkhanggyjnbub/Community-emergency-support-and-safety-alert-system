@@ -20,8 +20,8 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
   bool _saving = false;
   bool _autoRecordEvidence = false;
   bool _notifyContacts = false;
+  bool _notifySafetyCircle = false;
   bool _useContactSettings = true;
-  bool _shareLiveLocation = true;
   bool _checkingMicrophonePermission = false;
 
   @override
@@ -39,8 +39,8 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
         : contentTemplate;
     _autoRecordEvidence = user?.autoRecordEvidence ?? false;
     _notifyContacts = user?.notifyContacts ?? false;
+    _notifySafetyCircle = user?.notifySafetyCircle ?? false;
     _useContactSettings = user?.useContactSettings ?? true;
-    _shareLiveLocation = user?.shareLiveLocation ?? true;
     setState(() => _loading = false);
   }
 
@@ -116,8 +116,8 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
         message: _messageController.text,
         autoRecordEvidence: _autoRecordEvidence,
         notifyContacts: _notifyContacts,
+        notifySafetyCircle: _notifySafetyCircle,
         useContactSettings: _useContactSettings,
-        shareLiveLocation: _shareLiveLocation,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -132,13 +132,6 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-  }
-
-  void _restoreDefault() {
-    _messageController.text = StorageConstants.defaultSosMessage;
-    _messageController.selection = TextSelection.collapsed(
-      offset: _messageController.text.length,
-    );
   }
 
   @override
@@ -170,8 +163,6 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                   children: [
-                    const _SettingsHeader(),
-                    const SizedBox(height: 24),
                     const Text(
                       'NỘI DUNG YÊU CẦU KHẨN CẤP',
                       style: TextStyle(
@@ -225,13 +216,6 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                           ? 'Vui lòng nhập nội dung SOS'
                           : null,
                     ),
-                    TextButton.icon(
-                      onPressed: _restoreDefault,
-                      icon: const Icon(Icons.restart_alt_rounded),
-                      label: const Text('Khôi phục nội dung mặc định'),
-                    ),
-                    const SizedBox(height: 12),
-                    const _MessageUsageCard(),
                     const SizedBox(height: 24),
                     _AutoRecordCard(
                       enabled: _autoRecordEvidence,
@@ -244,12 +228,26 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       enabled: _notifyContacts,
                       enabledIcon: Icons.campaign_rounded,
                       disabledIcon: Icons.notifications_off_outlined,
-                      title: 'Thông báo cho Supporter',
+                      title: 'Thông báo cho Supporter và Dispatcher',
                       subtitle:
-                          'Khi bật, yêu cầu SOS được gửi tới Supporter để họ có thể tiếp nhận và hỗ trợ.',
+                          'Khi bật, yêu cầu SOS được gửi tới Supporter và Dispatcher để họ có thể tiếp nhận và hỗ trợ.',
                       onChanged: _saving
                           ? null
                           : (value) => setState(() => _notifyContacts = value),
+                    ),
+                    const SizedBox(height: 12),
+                    _SosToggleCard(
+                      key: const Key('sos-notify-safety-circle-switch'),
+                      enabled: _notifySafetyCircle,
+                      enabledIcon: Icons.groups_rounded,
+                      disabledIcon: Icons.group_off_outlined,
+                      title: 'Thông báo cho Safety Circle',
+                      subtitle:
+                          'Khi bật, các thành viên đã tham gia Safety Circle của bạn sẽ nhận thông báo SOS.',
+                      onChanged: _saving
+                          ? null
+                          : (value) =>
+                                setState(() => _notifySafetyCircle = value),
                     ),
                     const SizedBox(height: 12),
                     _SosToggleCard(
@@ -264,14 +262,6 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                           ? null
                           : (value) =>
                                 setState(() => _useContactSettings = value),
-                    ),
-                    const SizedBox(height: 12),
-                    _ShareLiveLocationCard(
-                      enabled: _shareLiveLocation,
-                      onChanged: _saving
-                          ? null
-                          : (value) =>
-                                setState(() => _shareLiveLocation = value),
                     ),
                     const SizedBox(height: 24),
                     FilledButton.icon(
@@ -357,81 +347,6 @@ class _SosToggleCard extends StatelessWidget {
   }
 }
 
-class _SettingsHeader extends StatelessWidget {
-  const _SettingsHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: const Color(0xFFD9FAED),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const Text(
-            '●  SOS CONFIG',
-            style: TextStyle(
-              color: Color(0xFF07865F),
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1,
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'SOS Request Settings',
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-            color: const Color(0xFF172033),
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Cấu hình nội dung được lưu kèm yêu cầu SOS của bạn.',
-          style: TextStyle(color: Color(0xFF64748B), height: 1.4),
-        ),
-      ],
-    );
-  }
-}
-
-class _MessageUsageCard extends StatelessWidget {
-  const _MessageUsageCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEFFAF6),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFB9E8D8)),
-      ),
-      child: const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline_rounded, color: Color(0xFF0FAD7E)),
-          SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'Khi bạn nhấn SOS và hết 3 giây đếm ngược, nội dung này sẽ được chụp lại và gửi cùng vị trí, thời gian và hồ sơ người dùng.',
-              style: TextStyle(
-                color: Color(0xFF3D5A50),
-                fontSize: 13,
-                height: 1.45,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _AutoRecordCard extends StatelessWidget {
   const _AutoRecordCard({
     required this.enabled,
@@ -485,59 +400,6 @@ class _AutoRecordCard extends StatelessWidget {
           padding: EdgeInsets.only(top: 5),
           child: Text(
             'Mặc định tắt. Khi bật, âm thanh được ghi từ lúc SOS kích hoạt đến khi bạn dừng SOS, sau đó lưu vào Evidence.',
-            style: TextStyle(height: 1.4),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ShareLiveLocationCard extends StatelessWidget {
-  const _ShareLiveLocationCard({
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  final bool enabled;
-  final ValueChanged<bool>? onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-          color: enabled ? const Color(0xFF8BD8C0) : const Color(0xFFDCE7E3),
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: SwitchListTile.adaptive(
-        key: const Key('sos-share-live-location-switch'),
-        contentPadding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
-        value: enabled,
-        onChanged: onChanged,
-        secondary: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: enabled ? const Color(0xFFD9FAED) : const Color(0xFFF1F5F4),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(
-            enabled ? Icons.location_on_rounded : Icons.location_off_outlined,
-            color: enabled ? const Color(0xFF0FAD7E) : const Color(0xFF64748B),
-          ),
-        ),
-        title: const Text(
-          'Chia sẻ vị trí khi SOS hoạt động',
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
-        subtitle: const Padding(
-          padding: EdgeInsets.only(top: 5),
-          child: Text(
-            'Khi bật, vị trí trực tiếp của nút SOS chính sẽ được hiển thị trên bản đồ cho đến khi bạn dừng SOS.',
             style: TextStyle(height: 1.4),
           ),
         ),

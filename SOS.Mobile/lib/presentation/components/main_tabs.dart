@@ -6,11 +6,7 @@ import '../screens/safety_circle/safety_circle_screen.dart';
 import '../screens/settings/settings_screen.dart';
 
 class MainTabScope extends InheritedWidget {
-  const MainTabScope({
-    required this.select,
-    required super.child,
-    super.key,
-  });
+  const MainTabScope({required this.select, required super.child, super.key});
 
   final ValueChanged<int> select;
 

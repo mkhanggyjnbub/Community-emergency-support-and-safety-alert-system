@@ -9,4 +9,6 @@ public sealed class MapboxOptions
     public string SdkVersion { get; init; } = "3.30.0";
 
     public string StyleUrl { get; init; } = "mapbox://styles/mapbox/streets-v12";
+
+    public int RequestTimeoutSeconds { get; init; } = 5;
 }

@@ -9,11 +9,10 @@
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
   <link rel="stylesheet" href="../../css/pages/safety-circle.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
 <body>
   <div class="app-shell">
-    <header data-component="navbar"></header>
-    <aside data-component="sidebar"></aside>
     <main class="page-content">
       <section class="page-card safety-circle" data-feature="safety-circle" aria-labelledby="safety-circle-title">
         <div class="safety-circle__heading">
@@ -39,7 +38,7 @@
               <div class="safety-circle__orbit safety-circle__orbit--inner" aria-hidden="true"></div>
               <div class="safety-circle__people" data-people></div>
               <div class="safety-circle__center">
-                <span class="safety-circle__center-icon" aria-hidden="true">♡</span>
+                <span class="safety-circle__center-icon" aria-hidden="true"><img src="../../assets/images/community-mark.svg" width="36" height="36" alt=""></span>
                 <strong data-circle-name>Safety Circle</strong>
                 <span class="safety-circle__center-count" data-center-count></span>
                 <span class="safety-circle__center-sharing" data-sharing-summary></span>
@@ -63,7 +62,7 @@
             <span class="safety-circle__eyebrow">Recent circle activity</span>
             <h2 id="circle-activity-title">Activity</h2>
             <div class="safety-circle__activity-empty">
-              <span aria-hidden="true">◌</span>
+              <svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#history"></use></svg>
               <p>Activity history is not available yet.</p>
             </div>
           </aside>

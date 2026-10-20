@@ -1,14 +1,16 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../../models/sos_shortcut_model.dart';
 import '../../../providers/sos_provider.dart';
 import '../../components/main_bottom_navigation.dart';
+import '../../components/main_page_header.dart';
 import 'sos_shortcut_management_screen.dart';
-import '../../components/notification_bell.dart';
 
 class SosScreen extends StatefulWidget {
   const SosScreen({super.key, this.showBackButton = true});
@@ -30,7 +32,6 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
 
   bool _shortcutsVisible = false;
   String? _hoveredShortcut;
-  List<SosShortcutItem?> _shortcuts = SosShortcutItem.defaults();
   late final AnimationController _shortcutRevealController;
   late final AnimationController _shortcutHintController;
 
@@ -47,7 +48,7 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
     super.initState();
     _shortcutRevealController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 460),
+      duration: const Duration(milliseconds: 320),
     );
     _shortcutHintController = AnimationController(
       vsync: this,
@@ -90,7 +91,8 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
       unawaited(_openShortcutManagement());
     } else if (shortcut != null) {
       final slotIndex = _slotActions.indexOf(shortcut);
-      final selectedShortcut = slotIndex < 0 ? null : _shortcuts[slotIndex];
+      final shortcuts = context.read<SosProvider>().shortcuts;
+      final selectedShortcut = slotIndex < 0 ? null : shortcuts[slotIndex];
       if (selectedShortcut == null) {
         unawaited(_openShortcutManagement(initialSlot: slotIndex));
         return;
@@ -99,25 +101,28 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
       context.read<SosProvider>().startTrigger(
         shortcut: selectedShortcut.name,
         notifyContacts: selectedShortcut.notifyContacts,
+        notifySafetyCircle: selectedShortcut.notifySafetyCircle,
         useContactSettings: selectedShortcut.useContactSettings,
         autoRecordEvidence: selectedShortcut.autoRecordEvidence,
-        shareLiveLocation: selectedShortcut.shareLiveLocation,
       );
     }
   }
 
   Future<void> _openShortcutManagement({int? initialSlot}) async {
+    final provider = context.read<SosProvider>();
     final updatedShortcuts = await Navigator.of(context)
         .push<List<SosShortcutItem?>>(
           MaterialPageRoute(
             builder: (_) => SosShortcutManagementScreen(
-              initialShortcuts: _shortcuts,
+              initialShortcuts: provider.shortcuts,
               initialSlot: initialSlot,
             ),
           ),
         );
     if (!mounted || updatedShortcuts == null) return;
-    setState(() => _shortcuts = List<SosShortcutItem?>.from(updatedShortcuts));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Đã lưu shortcut trên thiết bị.')),
+    );
   }
 
   String? _shortcutFromDrag(Offset dragOffset) {
@@ -148,13 +153,17 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FBFA),
+      appBar: MainPageHeader(
+        title: 'Trang chủ',
+        backgroundColor: const Color(0xFFF8FBFA),
+        leading: widget.showBackButton ? const BackButton() : null,
+      ),
       body: SafeArea(
         bottom: false,
         child: Consumer<SosProvider>(
           builder: (context, provider, _) {
             return Column(
               children: [
-                _Header(showBackButton: widget.showBackButton),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
@@ -169,7 +178,7 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
                             children: [
                               _EmergencyDial(
                                 provider: provider,
-                                shortcuts: _shortcuts,
+                                shortcuts: provider.shortcuts,
                                 shortcutsVisible: _shortcutsVisible,
                                 hoveredShortcut: _hoveredShortcut,
                                 shortcutRevealAnimation:
@@ -198,57 +207,6 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
         ),
       ),
       bottomNavigationBar: const MainBottomNavigation(selectedIndex: 0),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header({required this.showBackButton});
-
-  final bool showBackButton;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 64,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          if (showBackButton)
-            Positioned(
-              left: 8,
-              child: IconButton(
-                tooltip: 'Quay lại',
-                onPressed: Navigator.of(context).pop,
-                icon: const Icon(Icons.arrow_back_ios_new_rounded),
-              ),
-            ),
-          const Positioned(right: 8, child: NotificationBell()),
-          const Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'EMERGENCY ASSISTANCE',
-                style: TextStyle(
-                  color: Color(0xFF0F766E),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.5,
-                ),
-              ),
-              SizedBox(height: 2),
-              Text(
-                'Bạn đang cần ai hỗ trợ?',
-                style: TextStyle(
-                  color: Color(0xFF334155),
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }
@@ -608,6 +566,8 @@ class _MainSosButton extends StatefulWidget {
 }
 
 class _MainSosButtonState extends State<_MainSosButton> {
+  static const _shortcutHoldDuration = Duration(milliseconds: 280);
+
   Offset? _pointerOrigin;
 
   void _handlePointerDown(PointerDownEvent event) {
@@ -640,6 +600,15 @@ class _MainSosButtonState extends State<_MainSosButton> {
     final isStopping = provider.isStoppingSos;
     final isSaving = provider.triggerState == SosTriggerState.saving;
     final blocksShortcut = canCancel || isSaving || isActive;
+    final onTap = canCancel
+        ? provider.cancelCountdown
+        : isActive
+        ? isStopping
+              ? null
+              : provider.stopActiveSos
+        : isSaving
+        ? null
+        : provider.startTrigger;
     final label = switch (provider.triggerState) {
       SosTriggerState.countingDown => '${provider.countdown}',
       SosTriggerState.saving => '...',
@@ -653,20 +622,29 @@ class _MainSosButtonState extends State<_MainSosButton> {
       onPointerMove: _handlePointerMove,
       onPointerUp: _handlePointerUp,
       onPointerCancel: _handlePointerCancel,
-      child: GestureDetector(
+      child: RawGestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: canCancel
-            ? provider.cancelCountdown
-            : isActive
-            ? isStopping
-                  ? null
-                  : provider.stopActiveSos
-            : isSaving
-            ? null
-            : provider.startTrigger,
-        onLongPressStart: blocksShortcut
-            ? null
-            : (_) => widget.onShortcutMenuOpened(),
+        gestures: <Type, GestureRecognizerFactory>{
+          TapGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                () => TapGestureRecognizer(debugOwner: this),
+                (recognizer) => recognizer.onTap = onTap,
+              ),
+          if (!blocksShortcut)
+            LongPressGestureRecognizer:
+                GestureRecognizerFactoryWithHandlers<
+                  LongPressGestureRecognizer
+                >(
+                  () => LongPressGestureRecognizer(
+                    duration: _shortcutHoldDuration,
+                    debugOwner: this,
+                  ),
+                  (recognizer) {
+                    recognizer.onLongPressStart = (_) =>
+                        widget.onShortcutMenuOpened();
+                  },
+                ),
+        },
         child: Semantics(
           button: true,
           label: canCancel
@@ -682,7 +660,7 @@ class _MainSosButtonState extends State<_MainSosButton> {
               ? 'Chạm để dừng SOS ngay'
               : canCancel
               ? 'Chạm lại để hủy SOS'
-              : 'Chạm để gửi ngay hoặc giữ 0,5 giây để chọn shortcut',
+              : 'Chạm để gửi ngay hoặc giữ 0,3 giây để chọn shortcut',
           child: AnimatedScale(
             duration: const Duration(milliseconds: 160),
             scale: widget.shortcutMenuVisible ? .94 : 1,

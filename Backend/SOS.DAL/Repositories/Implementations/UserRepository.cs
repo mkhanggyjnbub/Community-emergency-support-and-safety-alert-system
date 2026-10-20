@@ -63,8 +63,4 @@ public sealed class UserRepository : GenericRepository<AppUser>, IUserRepository
             .FirstOrDefaultAsync(u => u.ConnectionCode == code, cancellationToken);
     }
 
-    public IQueryable<AppUser> GetUsersQuery()
-    {
-        return Entities.AsNoTracking().Include(u => u.EkycVerifications).AsQueryable();
-    }
 }

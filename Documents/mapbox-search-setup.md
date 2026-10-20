@@ -23,13 +23,16 @@ For deployed environments, use the equivalent environment variables:
 Mapbox__AccessToken
 Mapbox__SdkVersion
 Mapbox__StyleUrl
+Mapbox__RequestTimeoutSeconds
 Nominatim__Enabled
 Nominatim__BaseUrl
 Nominatim__UserAgent
 Nominatim__CacheMinutes
-Nominatim__MaxCacheEntries
+Nominatim__RequestTimeoutSeconds
 ConnectionStrings__Redis
 Redis__InstanceName
+Redis__ConnectTimeoutMilliseconds
+Redis__OperationTimeoutMilliseconds
 ```
 
 Use only a public token (`pk.`) in this setting. Never put a secret (`sk.`)
@@ -39,10 +42,10 @@ the local application URL.
 
 Mapbox temporary Geocoding results are not cached. Nominatim results are cached
 in Redis for `Nominatim:CacheMinutes`; cache keys are hashed so the searched
-text is not exposed in Redis keys. A bounded in-process cache is also kept as a
-fallback. If `ConnectionStrings:Redis` is missing, only the in-process cache is
-used. If Redis becomes unavailable while the API is running, location search
-continues with the fallback cache and a warning is logged.
+text is not exposed in Redis keys. `ConnectionStrings:Redis` is required when
+the API starts. If Redis becomes unavailable while the API is running, cache
+reads are treated as misses and cache writes are skipped; location search still
+continues through the configured map providers and a warning is logged.
 
 The client limits Nominatim requests to one per second and sends an identifying
 User-Agent, as required by the public service usage policy. For a high-traffic

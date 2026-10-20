@@ -229,6 +229,12 @@ public sealed class SafetyCircleServiceTests
             Guid ownerUserId, NotificationResponse notification,
             CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+        public Task NotifySosAsync(
+            Guid requesterId, string requesterName, string? requesterPhoneNumber,
+            string sosContent, Guid sosRequestId,
+            bool notifySupportersAndDispatchers, bool notifySafetyCircle,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public Task<IReadOnlyList<NotificationResponse>> GetUserNotificationsAsync(
             Guid actorId, string loginType, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<NotificationResponse>>([]);
@@ -241,6 +247,11 @@ public sealed class SafetyCircleServiceTests
 
     private sealed class CircleRepositoryStub : ISafetyCircleRepository
     {
+        public Task<(IReadOnlyList<SafetyCircleMember> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<SafetyCircleMember, bool>> predicate, Expression<Func<SafetyCircleMember, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<SafetyCircleMember, object>>[] includes) => throw new NotSupportedException();
+
         private readonly SemaphoreSlim _joinLock = new(1, 1);
         public Guid CircleId { get; } = Guid.NewGuid();
         public Guid OwnerId { get; } = Guid.NewGuid();
@@ -291,6 +302,10 @@ public sealed class SafetyCircleServiceTests
             Guid memberUserId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<SafetyCircleMember>>(Member?.MemberUserId == memberUserId &&
                 Member.Status is "accepted" or "invited" ? [Member] : []);
+
+        public Task<IReadOnlySet<Guid>> GetAcceptedParticipantUserIdsAsync(
+            Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
 
         public Task AddAsync(SafetyCircleMember entity, CancellationToken cancellationToken = default)
         {

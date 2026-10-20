@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/local/dao/sos_dao.dart';
+import '../data/local/dao/sos_shortcut_dao.dart';
 import '../data/local/dao/evidence_dao.dart';
 import '../data/local/dao/contact_dao.dart';
 import '../data/local/database.dart';
@@ -24,6 +25,7 @@ import '../data/repositories/cached_contact_repository.dart';
 import '../data/repositories/connectivity_repository.dart';
 import '../data/repositories/credibility_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
+import '../data/repositories/sos_shortcut_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
 import '../data/repositories/map_repository.dart';
 import '../data/repositories/notification_repository.dart';
@@ -54,6 +56,7 @@ import '../services/emergency_contact_dispatcher.dart';
 import '../services/secure_storage_service.dart';
 import '../services/sos_evidence_recorder.dart';
 import '../services/storage_service.dart';
+import '../services/sync_service.dart';
 import 'routes.dart';
 import 'theme.dart';
 
@@ -82,6 +85,7 @@ class _SosAppState extends State<SosApp> {
   late final AuthProvider _authProvider;
   late final LocalFirstSosRepository _sosRepository;
   late final LocalFirstEvidenceRepository _evidenceRepository;
+  late final EvidenceProvider _evidenceProvider;
   late final RemoteMapRepository _mapRepository;
   late final MapProvider _mapProvider;
   late final RemoteProfileRepository _profileRepository;
@@ -90,6 +94,7 @@ class _SosAppState extends State<SosApp> {
   late final LiveLocationSharingService _liveSharing;
   late final SafetyCircleProvider _safetyCircleProvider;
   late final NotificationProvider _notificationProvider;
+  late final SignalRService _notificationRealtime;
   String? _liveSharingUserId;
   late final EmergencyCommunicationGateway _emergencyCommunication;
   late final EmergencyContactDispatcher _emergencyContactDispatcher;
@@ -109,6 +114,7 @@ class _SosAppState extends State<SosApp> {
     }
     _apiClient = ApiClient(
       accessTokenProvider: _secureStorageService.readAccessToken,
+      sessionVersionProvider: () => _sessionProvider.sessionVersion,
     );
     _sessionProvider = SessionProvider(
       LocalSessionRepository(
@@ -127,13 +133,25 @@ class _SosAppState extends State<SosApp> {
       _safetyCircleRepository,
       _liveSharing,
     );
+    _notificationRealtime = SignalRService(
+      accessTokenProvider: _secureStorageService.readAccessToken,
+    );
     _notificationProvider = NotificationProvider(
       RemoteNotificationRepository(NotificationApi(_apiClient)),
+      realtime: _notificationRealtime,
     );
     _authProvider = AuthProvider(
-      repository: RemoteAuthRepository(AuthApi(_apiClient)),
+      repository: RemoteAuthRepository(
+        AuthApi(_apiClient),
+        deviceInfoProvider: _secureStorageService.loginDeviceInfo,
+      ),
       sessionProvider: _sessionProvider,
     );
+    _apiClient.refreshSession = () => _sessionProvider.attemptRefresh(
+      _authProvider.repository,
+      throwOnTransientError: true,
+    );
+    _apiClient.onUnauthorized = () => _sessionProvider.signOut();
     _sosRepository = LocalFirstSosRepository(
       SosDao(LocalDatabase.shared),
       SosApi(_apiClient),
@@ -145,10 +163,20 @@ class _SosAppState extends State<SosApp> {
       const EvidenceFileOutbox(),
       const EvidenceAccessCache(),
     );
+    _evidenceProvider = EvidenceProvider(
+      _evidenceRepository,
+      _connectivityProvider,
+      syncService: SyncService(
+        connectivityChanges: widget.enableConnectivitySync
+            ? _connectivityProvider.statusChanges
+            : null,
+      ),
+    );
     _mapRepository = RemoteMapRepository(MapApi(_apiClient));
     _mapProvider = MapProvider(
       _mapRepository,
       safetyCircles: _safetyCircleRepository,
+      sosRepository: _sosRepository,
       realtime: SignalRService(
         accessTokenProvider: _secureStorageService.readAccessToken,
       ),
@@ -173,13 +201,19 @@ class _SosAppState extends State<SosApp> {
     _liveSharingUserId = userId;
     _mapProvider.clearViewport();
     unawaited(_mapProvider.setCircleLocationsEnabled(false));
+    _mapProvider.clearActiveSos();
     _notificationProvider.clearSession();
     _safetyCircleProvider.clearSession();
+    _evidenceProvider.bindSession(userId);
     if (userId == null) {
+      unawaited(_mapProvider.stopRealtime());
       unawaited(_liveSharing.clearSession());
     } else {
+      unawaited(_mapProvider.startRealtime().catchError((_) {}));
+      unawaited(_mapProvider.refreshActiveSos());
       unawaited(_liveSharing.restore(userId));
       unawaited(_notificationProvider.load());
+      unawaited(_notificationProvider.startRealtime());
     }
   }
 
@@ -188,6 +222,7 @@ class _SosAppState extends State<SosApp> {
     _sessionProvider.removeListener(_syncLiveSharingSession);
     _safetyCircleProvider.dispose();
     _notificationProvider.dispose();
+    _evidenceProvider.dispose();
     _mapProvider.dispose();
     _liveSharing.dispose();
     _apiClient.close();
@@ -224,18 +259,24 @@ class _SosAppState extends State<SosApp> {
             context.read<SessionProvider>(),
           ),
         ),
-        ChangeNotifierProvider(
-          create: (_) =>
-              EvidenceProvider(_evidenceRepository, _connectivityProvider),
-        ),
+        ChangeNotifierProvider.value(value: _evidenceProvider),
         ChangeNotifierProvider.value(value: _mapProvider),
         ChangeNotifierProvider(
           create: (_) => SosProvider(
             _sosRepository,
             _locationService,
-            widget.enableConnectivitySync ? _connectivity : null,
+            SyncService(
+              connectivityChanges: widget.enableConnectivitySync
+                  ? _connectivityProvider.statusChanges
+                  : null,
+            ),
             LocalSosEvidenceRecorder(_evidenceRepository),
             _emergencyContactDispatcher,
+            widget.requireAuthentication
+                ? LocalSosShortcutRepository(
+                    SosShortcutDao(LocalDatabase.shared),
+                  )
+                : null,
           ),
         ),
         ChangeNotifierProxyProvider<SessionProvider, ProfileProvider>(

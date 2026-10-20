@@ -18,6 +18,20 @@ public class GenericRepository<TEntity> : IGenericRepository<TEntity>
 
     protected DbSet<TEntity> Entities { get; }
 
+    public async Task<(IReadOnlyList<TEntity> Items, int TotalCount)> GetPageAsync(
+        Expression<Func<TEntity, bool>> predicate, Expression<Func<TEntity, object>> orderBy,
+        int page, int pageSize, CancellationToken cancellationToken = default,
+        params Expression<Func<TEntity, object>>[] includes)
+    {
+        if (page < 1 || pageSize is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(page));
+        var query = Entities.AsNoTracking().Where(predicate);
+        var total = await query.CountAsync(cancellationToken);
+        foreach (var include in includes) query = query.Include(include);
+        var items = await query.OrderBy(orderBy).Skip(checked((page - 1) * pageSize))
+            .Take(pageSize).ToListAsync(cancellationToken);
+        return (items, total);
+    }
+
     public async Task<TEntity?> GetByIdAsync(
         object[] keyValues,
         CancellationToken cancellationToken = default)
@@ -101,9 +115,11 @@ public class GenericRepository<TEntity> : IGenericRepository<TEntity>
         Entities.RemoveRange(entities);
     }
 
-    public Task<int> SaveChangesAsync(
+    public async Task<int> SaveChangesAsync(
         CancellationToken cancellationToken = default)
     {
-        return DbContext.SaveChangesAsync(cancellationToken);
+        try { return await DbContext.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateException exception) when (exception.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+        { throw new SOS.DAL.Exceptions.PersistenceConflictException(exception); }
     }
 }

@@ -1,40 +1,70 @@
 using SOS.BLL.DTOs.Auth;
 using SOS.DAL.Entities;
-using SOS.DAL.ExternalServices.Interfaces;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Mappings;
 
-internal static class AuthMappings
+public static class AuthMappings
 {
     public static LoginResponse ToLoginResponse(
-        this IssuedAccessToken token,
         Guid subjectId,
-        string fullName,
-        string email,
         string role,
         string loginType,
+        string email,
+        string fullName,
+        string token,
+        DateTime expiresAt,
         string refreshToken,
-        AppUser? appUser) => new()
-    {
-        Token = token.Value,
-        UserId = subjectId,
-        FullName = fullName,
-        Email = email,
-        Role = role,
-        LoginType = loginType,
-        ExpiresAt = token.ExpiresAt,
-        RefreshToken = refreshToken,
-        PhoneNumber = appUser?.PhoneNumber,
-        AvatarUrl = appUser?.AvatarUrl,
-        CredibilityScore = appUser?.CredibilityScore ?? 0,
-        SupporterStatus = appUser?.SupporterStatus,
-        ContentTemplate = appUser?.ContentTemplate ?? string.Empty,
-        CountdownSeconds = appUser?.CountdownSeconds ?? 5,
-        AutoRecordEvidence = appUser?.AutoRecordEvidence ?? false,
-        NotifyContacts = appUser?.NotifyContacts ?? false,
-        UseContactSettings = appUser?.UseContactSettings ?? true,
-        ShareLiveLocation = appUser?.ShareLiveLocation ?? true,
-        SosSettingsUpdatedAt = appUser?.SosSettingsUpdatedAt,
-        UpdatedAt = appUser?.UpdatedAt
-    };
+        AppUser? appUser) =>
+        new()
+        {
+            Token = token,
+            UserId = subjectId,
+            FullName = fullName,
+            Email = email,
+            Role = role,
+            LoginType = loginType,
+            ExpiresAt = expiresAt,
+            RefreshToken = refreshToken,
+            PhoneNumber = appUser?.PhoneNumber,
+            AvatarUrl = appUser?.AvatarUrl,
+            CredibilityScore = appUser?.CredibilityScore ?? 0,
+            SupporterStatus = appUser?.SupporterStatus,
+            ContentTemplate = appUser?.ContentTemplate ?? string.Empty,
+            CountdownSeconds = appUser?.CountdownSeconds ?? 5,
+            AutoRecordEvidence = appUser?.AutoRecordEvidence ?? false,
+            NotifyContacts = appUser?.NotifyContacts ?? true,
+            NotifySafetyCircle = appUser?.NotifySafetyCircle ?? false,
+            UseContactSettings = appUser?.UseContactSettings ?? true,
+            SosSettingsUpdatedAt = appUser?.SosSettingsUpdatedAt,
+            UpdatedAt = appUser?.UpdatedAt
+        };
+
+    public static AppUser ToNewCustomer(
+        string fullName,
+        string email,
+        string phone,
+        string passwordHash,
+        DateTime now) =>
+        new()
+        {
+            AppUserId = Guid.NewGuid(),
+            Email = email,
+            PhoneNumber = phone,
+            FullName = fullName,
+            PasswordHash = passwordHash,
+            UserType = AuthConstants.CustomerUserType,
+            Status = AuthConstants.ActiveStatus,
+            ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
+            CreatedAt = now,
+            UpdatedAt = now,
+            ContentTemplate = "Tôi đang gặp nguy hiểm, xin hãy giúp đỡ!",
+            CountdownSeconds = 5,
+            AutoRecordEvidence = false,
+            NotifyContacts = true,
+            NotifySafetyCircle = false,
+            UseContactSettings = true,
+            SosSettingsUpdatedAt = now,
+            EmailVerifiedAt = now
+        };
 }

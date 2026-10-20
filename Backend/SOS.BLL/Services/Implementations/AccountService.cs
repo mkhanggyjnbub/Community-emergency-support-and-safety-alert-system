@@ -1,103 +1,48 @@
 using SOS.BLL.DTOs.Account;
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Validators;
+using SOS.BLL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.Exceptions;
 
 namespace SOS.BLL.Services.Implementations;
 
-public sealed class AccountService : IAccountService
+public sealed class AccountService(
+    IUserRepository _userRepository, IStaffRepository _staffRepository, IPasswordHasher _passwordHasher,
+    ILoginDeviceRepository devices, IAuthTokenRepository tokens, IAuthUnitOfWork unitOfWork, TimeProvider time,
+    IRequestValidator<AccountListRequest> listValidator, IRequestValidator<CreateAccountRequest> createValidator,
+    IRequestValidator<UpdateAccountBasicInfoRequest> profileValidator,
+    IRequestValidator<UpdateAccountStatusRequest> statusValidator,
+    IRequestValidator<UpdateCredibilityScoreRequest> scoreValidator) : IAccountService
 {
-    private readonly IUserRepository _userRepository;
-    private readonly IStaffRepository _staffRepository;
-    private readonly IPasswordHasher _passwordHasher;
-
-    public AccountService(IUserRepository userRepository, IStaffRepository staffRepository, IPasswordHasher passwordHasher)
+    public async Task<AccountListResponse> GetAccountsAsync(AccountListRequest request, CancellationToken cancellationToken = default)
     {
-        _userRepository = userRepository;
-        _staffRepository = staffRepository;
-        _passwordHasher = passwordHasher;
-    }
-
-    public async Task<IReadOnlyList<AccountResponse>> GetAccountsAsync(
-        string accountType,
-        string? role,
-        string? status,
-        string? search,
-        bool? ekyc,
-        CancellationToken cancellationToken = default)
-    {
-        var result = new List<AccountResponse>();
-
-        if (accountType.Equals("user", StringComparison.OrdinalIgnoreCase))
+        listValidator.ValidateAndThrow(request);
+        var type = AccountRules.Type(request.Type);
+        var search = request.Search?.Trim().ToLowerInvariant() ?? "";
+        var hasEkycFilter = request.Ekyc.HasValue;
+        var ekyc = request.Ekyc.GetValueOrDefault();
+        var role = request.Role;
+        var status = request.Status;
+        if (type == "user")
         {
-            var users = await _userRepository.GetUsersAsync(role, status, search, ekyc, cancellationToken);
-
-            result.AddRange(users.Select(u => new AccountResponse
-            {
-                Id = u.AppUserId,
-                Code = u.ConnectionCode,
-                FullName = u.FullName,
-                Email = u.Email,
-                Role = u.UserType,
-                Status = u.Status,
-                AccountType = "User",
-                HasEkyc = u.EkycVerifications.Any(e => e.Status == "approved")
-            }));
+            var (items, count) = await _userRepository.GetPageAsync(
+                u => (string.IsNullOrEmpty(role) || u.UserType == role)
+                    && (string.IsNullOrEmpty(status) ? u.Status != "deleted" : u.Status == status)
+                    && (search == "" || u.FullName.ToLower().Contains(search) || u.Email.ToLower().Contains(search) || u.ConnectionCode.ToLower().Contains(search))
+                    && (!hasEkycFilter || u.EkycVerifications.Any(e => e.Status == "approved") == ekyc),
+                u => u.ConnectionCode, request.Page, request.PageSize, cancellationToken, u => u.EkycVerifications);
+            return new(items.Select(u => new AccountResponse { Id = u.AppUserId, Code = u.ConnectionCode, FullName = u.FullName, Email = u.Email,
+                Role = u.UserType, Status = u.Status, AccountType = "User", HasEkyc = u.EkycVerifications.Any(e => e.Status == "approved") }).ToArray(), count, request.Page, request.PageSize);
         }
-        else if (accountType.Equals("staff", StringComparison.OrdinalIgnoreCase))
-        {
-            var staffs = await _staffRepository.GetStaffsAsync(role, status, search, cancellationToken);
-
-            result.AddRange(staffs.Select(s => new AccountResponse
-            {
-                Id = s.StaffId,
-                Code = s.StaffCode,
-                FullName = s.FullName,
-                Email = s.Email,
-                Role = s.Position,
-                Status = s.Status,
-                AccountType = "Staff"
-            }));
-        }
-        else
-        {
-            throw new ArgumentException("Invalid account type.");
-        }
-
-        return result;
-    }
-
-    public IQueryable<AccountResponse> GetAccountsQuery(string accountType)
-    {
-        if (accountType.Equals("user", StringComparison.OrdinalIgnoreCase))
-        {
-            return _userRepository.GetUsersQuery().Select(u => new AccountResponse
-            {
-                Id = u.AppUserId,
-                Code = u.ConnectionCode,
-                FullName = u.FullName,
-                Email = u.Email,
-                Role = u.UserType,
-                Status = u.Status,
-                AccountType = "User",
-                HasEkyc = u.EkycVerifications.Any(e => e.Status == "approved")
-            });
-        }
-        else if (accountType.Equals("staff", StringComparison.OrdinalIgnoreCase))
-        {
-            return _staffRepository.GetStaffsQuery().Select(s => new AccountResponse
-            {
-                Id = s.StaffId,
-                Code = s.StaffCode,
-                FullName = s.FullName,
-                Email = s.Email,
-                Role = s.Position,
-                Status = s.Status,
-                AccountType = "Staff"
-            });
-        }
-
-        return Enumerable.Empty<AccountResponse>().AsQueryable();
+        var (staff, total) = await _staffRepository.GetPageAsync(
+            s => (string.IsNullOrEmpty(role) || s.Position == role)
+                && (string.IsNullOrEmpty(status) ? s.Status != "deleted" : s.Status == status)
+                && (search == "" || s.FullName.ToLower().Contains(search) || s.Email.ToLower().Contains(search) || s.StaffCode.ToLower().Contains(search)),
+            s => s.StaffCode, request.Page, request.PageSize, cancellationToken);
+        return new(staff.Select(s => new AccountResponse { Id = s.StaffId, Code = s.StaffCode, FullName = s.FullName, Email = s.Email,
+            Role = s.Position, Status = s.Status, AccountType = "Staff" }).ToArray(), total, request.Page, request.PageSize);
     }
 
     public async Task<AccountDetailResponse?> GetAccountDetailAsync(
@@ -105,6 +50,7 @@ public sealed class AccountService : IAccountService
         string accountType,
         CancellationToken cancellationToken = default)
     {
+        accountType = AccountRules.Type(accountType);
         if (accountType.Equals("user", StringComparison.OrdinalIgnoreCase))
         {
             var user = await _userRepository.GetDetailByCodeAsync(code, cancellationToken);
@@ -127,7 +73,7 @@ public sealed class AccountService : IAccountService
                 DateOfBirth = user.DateOfBirth,
                 Gender = user.Gender,
                 Address = user.Address,
-                HasEkyc = ekyc != null,
+                HasEkyc = user.EkycVerifications.Any(e => e.Status == "approved"),
                 EkycStatus = ekyc?.Status,
                 EkycDocumentReference = ekyc?.DocumentReference,
                 EkycSubmittedAt = ekyc?.SubmittedAt,
@@ -159,168 +105,197 @@ public sealed class AccountService : IAccountService
             };
         }
 
-        throw new ArgumentException("Invalid account type.");
+        throw new RequestValidationException("Invalid account type.");
     }
 
     public async Task<bool> UpdateAccountBasicInfoAsync(string code, string accountType, UpdateAccountBasicInfoRequest request, CancellationToken cancellationToken = default)
     {
-        if (accountType.Equals("user", StringComparison.OrdinalIgnoreCase))
+        profileValidator.ValidateAndThrow(request);
+        var type = AccountRules.Type(accountType);
+        var detail = await GetAccountDetailAsync(code, type, cancellationToken);
+        if (detail is null) return false;
+        return await WriteAsync($"auth:owner:{detail.Id:N}", async ct =>
         {
-            var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, cancellationToken);
-            if (user == null) return false;
-
-            user.FullName = request.FullName;
-            user.Email = request.Email;
-            user.PhoneNumber = request.PhoneNumber;
-            user.DateOfBirth = request.DateOfBirth;
-            user.Gender = request.Gender;
-            user.Address = request.Address;
-            user.UpdatedAt = DateTime.UtcNow;
-
-            _userRepository.Update(user);
-            await _userRepository.SaveChangesAsync(cancellationToken);
+            var email = request.Email.Trim().ToLowerInvariant();
+            var phone = NormalizePhone(request.PhoneNumber);
+            await EnsureUniqueAsync(type, email, phone, detail.Id, ct);
+            var now = time.GetUtcNow().UtcDateTime;
+            bool emailChanged;
+            if (type == "user")
+            {
+                var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, ct);
+                if (user is null) return false;
+                emailChanged = !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase);
+                user.FullName = request.FullName.Trim(); user.Email = email; user.PhoneNumber = phone;
+                user.DateOfBirth = request.DateOfBirth; user.Gender = request.Gender; user.Address = request.Address; user.UpdatedAt = now;
+                if (emailChanged) user.EmailVerifiedAt = null;
+                _userRepository.Update(user);
+            }
+            else
+            {
+                var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffCode == code, ct);
+                if (staff is null) return false;
+                emailChanged = !string.Equals(staff.Email, email, StringComparison.OrdinalIgnoreCase);
+                staff.FullName = request.FullName.Trim(); staff.Email = email; staff.PhoneNumber = phone; staff.UpdatedAt = now;
+                if (emailChanged) staff.EmailVerifiedAt = null;
+                _staffRepository.Update(staff);
+            }
+            if (emailChanged) await RevokeAsync(detail.Id, type, now, ct);
             return true;
-        }
-        else if (accountType.Equals("staff", StringComparison.OrdinalIgnoreCase))
-        {
-            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffCode == code, cancellationToken);
-            if (staff == null) return false;
-
-            staff.FullName = request.FullName;
-            staff.Email = request.Email;
-            staff.PhoneNumber = request.PhoneNumber;
-            staff.UpdatedAt = DateTime.UtcNow;
-
-            _staffRepository.Update(staff);
-            await _staffRepository.SaveChangesAsync(cancellationToken);
-            return true;
-        }
-
-        return false;
+        }, cancellationToken);
     }
 
     public async Task<bool> UpdateAccountStatusAsync(string code, string accountType, UpdateAccountStatusRequest request, CancellationToken cancellationToken = default)
     {
-        if (accountType.Equals("user", StringComparison.OrdinalIgnoreCase))
+        statusValidator.ValidateAndThrow(request);
+        var type = AccountRules.Type(accountType);
+        var detail = await GetAccountDetailAsync(code, type, cancellationToken);
+        if (detail is null) return false;
+        return await WriteAsync($"auth:owner:{detail.Id:N}", async ct =>
         {
-            var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, cancellationToken);
-            if (user == null) return false;
-
-            user.Status = request.Status.ToLower();
-            user.UpdatedAt = DateTime.UtcNow;
-
-            _userRepository.Update(user);
-            await _userRepository.SaveChangesAsync(cancellationToken);
+            var status = request.Status.ToLowerInvariant();
+            var now = time.GetUtcNow().UtcDateTime;
+            if (type == "user")
+            {
+                var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, ct);
+                if (user is null) return false;
+                if (status == "active" && user.Status == "pending" && user.EmailVerifiedAt is null)
+                    throw new RequestValidationException("Pending registration must verify its email before activation.");
+                user.Status = status; user.UpdatedAt = now; _userRepository.Update(user);
+            }
+            else
+            {
+                var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffCode == code, ct);
+                if (staff is null) return false;
+                staff.Status = status; staff.UpdatedAt = now; _staffRepository.Update(staff);
+            }
+            if (status != "active") await RevokeAsync(detail.Id, type, now, ct);
             return true;
-        }
-        else if (accountType.Equals("staff", StringComparison.OrdinalIgnoreCase))
-        {
-            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffCode == code, cancellationToken);
-            if (staff == null) return false;
-
-            staff.Status = request.Status.ToLower();
-            staff.UpdatedAt = DateTime.UtcNow;
-
-            _staffRepository.Update(staff);
-            await _staffRepository.SaveChangesAsync(cancellationToken);
-            return true;
-        }
-
-        return false;
+        }, cancellationToken);
     }
 
     public async Task<bool> UpdateCredibilityScoreAsync(string code, UpdateCredibilityScoreRequest request, CancellationToken cancellationToken = default)
     {
-        var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, cancellationToken);
-        if (user == null) return false;
+        scoreValidator.ValidateAndThrow(request);
+        var detail = await GetAccountDetailAsync(code, "user", cancellationToken);
+        if (detail is null) return false;
+        return await WriteAsync($"auth:owner:{detail.Id:N}", async ct =>
+        {
+            var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, ct);
+            if (user is null) return false;
+            user.CredibilityScore = request.Score; user.UpdatedAt = time.GetUtcNow().UtcDateTime;
+            _userRepository.Update(user);
+            return true;
+        }, cancellationToken);
+    }
 
-        user.CredibilityScore = request.Score;
-        user.UpdatedAt = DateTime.UtcNow;
-
-        _userRepository.Update(user);
-        await _userRepository.SaveChangesAsync(cancellationToken);
-        return true;
+    private async Task EnsureUniqueAsync(string type, string email, string? phone, Guid exceptId, CancellationToken ct)
+    {
+        var duplicate = type == "user"
+            ? await _userRepository.ExistsAsync(u => u.AppUserId != exceptId && (u.Email.ToLower() == email || (phone != null && u.PhoneNumber == phone)), ct)
+            : await _staffRepository.ExistsAsync(s => s.StaffId != exceptId && (s.Email.ToLower() == email || (phone != null && s.PhoneNumber == phone)), ct);
+        if (duplicate) throw new ConflictException("Email or phone number is already registered.");
+    }
+    private static string? NormalizePhone(string? phone) => string.IsNullOrWhiteSpace(phone) ? null : phone.Replace(" ", "");
+    private async Task RevokeAsync(Guid id, string type, DateTime now, CancellationToken ct)
+    {
+        await devices.RevokeAllAsync(id, type == "staff", now, ct);
+        foreach (var purpose in new[] { "otp", "password_reset", "email_verification" })
+            await tokens.InvalidateAsync(id, type == "staff", purpose, now, ct);
+    }
+    private async Task<T> WriteAsync<T>(string key, Func<CancellationToken, Task<T>> operation, CancellationToken ct)
+    {
+        try { return await unitOfWork.ExecuteAsync(key, operation, ct); }
+        catch (PersistenceConflictException) { throw new ConflictException("Account data conflicts with an existing record. Please refresh and try again."); }
     }
 
     public async Task<AccountDetailResponse> CreateAccountAsync(CreateAccountRequest request, CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
-        var hashedPassword = _passwordHasher.Hash(request.Password);
-
-        if (request.AccountType.Equals("User", StringComparison.OrdinalIgnoreCase))
+        createValidator.ValidateAndThrow(request);
+        request.AccountType = AccountRules.Type(request.AccountType);
+        request.Email = request.Email.Trim().ToLowerInvariant();
+        request.PhoneNumber = NormalizePhone(request.PhoneNumber)!;
+        request.FullName = request.FullName.Trim();
+        return await WriteAsync($"auth:registration:{request.Email}", async ct =>
         {
-            var newUser = new SOS.DAL.Entities.AppUser
+            await EnsureUniqueAsync(request.AccountType, request.Email, request.PhoneNumber, Guid.Empty, ct);
+            var now = time.GetUtcNow().UtcDateTime;
+            var hashedPassword = _passwordHasher.Hash(request.Password);
+
+            if (request.AccountType.Equals("User", StringComparison.OrdinalIgnoreCase))
             {
-                AppUserId = Guid.NewGuid(),
-                Email = request.Email,
-                PhoneNumber = request.PhoneNumber,
-                FullName = request.FullName,
-                PasswordHash = hashedPassword,
-                UserType = request.Role,
-                Status = "active",
-                ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
-                CreatedAt = now,
-                UpdatedAt = now,
-                ContentTemplate = "Tôi đang gặp nguy hiểm, xin hãy giúp đỡ!",
-                CountdownSeconds = 5,
-                AutoRecordEvidence = false,
-                NotifyContacts = true,
-                ShareLiveLocation = true,
-                SosSettingsUpdatedAt = now,
-                EmailVerifiedAt = now
-            };
+                var newUser = new SOS.DAL.Entities.AppUser
+                {
+                    AppUserId = Guid.NewGuid(),
+                    Email = request.Email,
+                    PhoneNumber = request.PhoneNumber,
+                    FullName = request.FullName,
+                    PasswordHash = hashedPassword,
+                    UserType = request.Role,
+                    Status = "active",
+                    ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                    ContentTemplate = "Tôi đang gặp nguy hiểm, xin hãy giúp đỡ!",
+                    CountdownSeconds = 5,
+                    AutoRecordEvidence = false,
+                    NotifyContacts = true,
+                    NotifySafetyCircle = false,
+                    UseContactSettings = true,
+                    SosSettingsUpdatedAt = now,
+                    EmailVerifiedAt = now
+                };
 
-            await _userRepository.AddAsync(newUser, cancellationToken);
-            await _userRepository.SaveChangesAsync(cancellationToken);
+                await _userRepository.AddAsync(newUser, ct);
 
-            return new AccountDetailResponse
+                return new AccountDetailResponse
+                {
+                    Id = newUser.AppUserId,
+                    Code = newUser.ConnectionCode,
+                    FullName = newUser.FullName,
+                    Email = newUser.Email,
+                    PhoneNumber = newUser.PhoneNumber,
+                    Role = newUser.UserType,
+                    Status = newUser.Status,
+                    AccountType = "User",
+                    JoinedAt = newUser.CreatedAt
+                };
+            }
+            else if (request.AccountType.Equals("Staff", StringComparison.OrdinalIgnoreCase))
             {
-                Id = newUser.AppUserId,
-                Code = newUser.ConnectionCode,
-                FullName = newUser.FullName,
-                Email = newUser.Email,
-                PhoneNumber = newUser.PhoneNumber,
-                Role = newUser.UserType,
-                Status = newUser.Status,
-                AccountType = "User",
-                JoinedAt = newUser.CreatedAt
-            };
-        }
-        else if (request.AccountType.Equals("Staff", StringComparison.OrdinalIgnoreCase))
-        {
-            var newStaff = new SOS.DAL.Entities.Staff
-            {
-                StaffId = Guid.NewGuid(),
-                Email = request.Email,
-                PhoneNumber = request.PhoneNumber,
-                FullName = request.FullName,
-                PasswordHash = hashedPassword,
-                Position = request.Role,
-                Status = "active",
-                StaffCode = "STF-" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(),
-                CreatedAt = now,
-                UpdatedAt = now,
-                EmailVerifiedAt = now,
-                MustChangePassword = false
-            };
+                var newStaff = new SOS.DAL.Entities.Staff
+                {
+                    StaffId = Guid.NewGuid(),
+                    Email = request.Email,
+                    PhoneNumber = request.PhoneNumber,
+                    FullName = request.FullName,
+                    PasswordHash = hashedPassword,
+                    Position = request.Role,
+                    Status = "active",
+                    StaffCode = "STF-" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(),
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                    EmailVerifiedAt = now,
+                    MustChangePassword = false
+                };
 
-            await _staffRepository.AddAsync(newStaff, cancellationToken);
-            await _staffRepository.SaveChangesAsync(cancellationToken);
+                await _staffRepository.AddAsync(newStaff, ct);
 
-            return new AccountDetailResponse
-            {
-                Id = newStaff.StaffId,
-                Code = newStaff.StaffCode,
-                FullName = newStaff.FullName,
-                Email = newStaff.Email,
-                PhoneNumber = newStaff.PhoneNumber,
-                Role = newStaff.Position,
-                Status = newStaff.Status,
-                AccountType = "Staff",
-                JoinedAt = newStaff.CreatedAt
-            };
-        }
+                return new AccountDetailResponse
+                {
+                    Id = newStaff.StaffId,
+                    Code = newStaff.StaffCode,
+                    FullName = newStaff.FullName,
+                    Email = newStaff.Email,
+                    PhoneNumber = newStaff.PhoneNumber,
+                    Role = newStaff.Position,
+                    Status = newStaff.Status,
+                    AccountType = "Staff",
+                    JoinedAt = newStaff.CreatedAt
+                };
+            }
 
-        throw new ArgumentException("Invalid account type.");
+            throw new RequestValidationException("Invalid account type.");
+        }, cancellationToken);
     }
 }

@@ -8,57 +8,64 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/pages/login.css">
   <link rel="stylesheet" href="../../css/pages/verify_otp.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
-<body>
+<body class="auth-surface">
+  <header data-component="navbar"></header>
   <main class="auth-layout">
     <section class="page-card auth-card">
       <div class="auth-header">
-        <div class="shield-icon">🛡️</div>
-        <h2>SOS SAFETY</h2>
-        <p>Map Control</p>
+        <a class="shield-icon" href="../../index.html" aria-label="Community SOS home"><img src="../../assets/images/community-mark.svg" width="56" height="56" alt=""></a>
+        <h2>Community SOS</h2>
+        <p>Your trusted safety circle.</p>
       </div>
-      
-      <h3 class="verify-title">Verify OTP</h3>
+
+      <h1 class="verify-title">Verify OTP</h1>
       <p class="verify-desc">Enter the verification code sent to the registered email <br><strong id="displayEmail"></strong></p>
-      
+
       <form id="otpForm">
         <div class="otp-label-container">
           <label>Verification Code</label>
           <span>6-digit code</span>
         </div>
-        
+
         <div class="otp-inputs">
-          <input type="text" maxlength="1" class="otp-box" required>
-          <input type="text" maxlength="1" class="otp-box" required>
-          <input type="text" maxlength="1" class="otp-box" required>
-          <input type="text" maxlength="1" class="otp-box" required>
-          <input type="text" maxlength="1" class="otp-box" required>
-          <input type="text" maxlength="1" class="otp-box" required>
+          <input type="text" maxlength="1" class="otp-box" inputmode="numeric" aria-label="Digit 1 of 6" required>
+          <input type="text" maxlength="1" class="otp-box" inputmode="numeric" aria-label="Digit 2 of 6" required>
+          <input type="text" maxlength="1" class="otp-box" inputmode="numeric" aria-label="Digit 3 of 6" required>
+          <input type="text" maxlength="1" class="otp-box" inputmode="numeric" aria-label="Digit 4 of 6" required>
+          <input type="text" maxlength="1" class="otp-box" inputmode="numeric" aria-label="Digit 5 of 6" required>
+          <input type="text" maxlength="1" class="otp-box" inputmode="numeric" aria-label="Digit 6 of 6" required>
         </div>
-        
+
         <div class="resend-container">
           <span>Didn't receive the code?</span>
-          <span class="resend-timer" id="resendTimer">Resend OTP in 00:48</span>
+          <span class="resend-timer" id="resendTimer" aria-live="polite"></span>
+          <button type="button" id="resendOtp" disabled>Resend OTP</button>
         </div>
-        
+        <p class="form-error" data-form-error role="alert" tabindex="-1" hidden></p>
+
         <button type="submit" class="btn-primary">
           Confirm <span>&rarr;</span>
         </button>
       </form>
-      
+
       <div class="or-divider"><span>OR</span></div>
-      
+
       <a href="./user_login.html" class="btn-secondary">
         <span>&larr;</span> Back to Login
       </a>
-      
+
       <div class="auth-footer">
-        Authorized Map Moderator Access Only<br>
-        SOS Safety Emergency Operations Network • v2.4.0
+        Community Emergency Support &amp; Safety Alert System
       </div>
     </section>
   </main>
 
   <script type="module" src="../../js/pages/auth/verify_otp.js"></script>
+  <footer data-component="footer"></footer>
+  <script type="module" src="../../js/components/authLayout.js"></script>
 </body>
 </html>

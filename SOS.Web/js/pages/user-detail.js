@@ -1,57 +1,52 @@
-import { accountService } from '../../js/services/accountService.js';
-import { credibilityService } from '../../js/services/credibilityService.js';
+import { accountService } from '../services/accountService.js';
+import { credibilityService } from '../services/credibilityService.js';
+import { avatarDataUrl } from '../utils/avatar.js';
+import { accountPageParameters } from '../utils/accountNavigation.js';
 
 const historyState = { pageNumber: 1, totalPages: 1 };
 const restoreState = { pageNumber: 1, totalPages: 1 };
 let selectedRestoreRequest = null;
 
-async function init() {
-    const urlParams = new URLSearchParams(window.location.search);
-    let id = urlParams.get('id');
-    let type = urlParams.get('type');
-
-    if (!id) {
-        id = sessionStorage.getItem('viewAccountId');
-        type = sessionStorage.getItem('viewAccountType');
-    }
-
-    type = type || 'user';
-
-    if (!id) {
-        alert("No account ID specified.");
-        window.location.href = 'user-management.html';
+export async function init() {
+    const loading = document.getElementById('loadingIndicator');
+    const showError = message => {
+        loading.replaceChildren();
+        loading.setAttribute('role', 'alert');
+        const text = document.createElement('p'); text.textContent = message;
+        const back = document.createElement('a'); back.href = 'user-management.html';
+        back.className = 'btn-outline'; back.textContent = 'Back to Accounts';
+        loading.append(text, back);
+    };
+    try { await accountService.requireAccess(); }
+    catch (error) { showError(error.message); return; }
+    const parameters = accountPageParameters(window.location);
+    const id = parameters.get('id')?.trim();
+    const type = parameters.get('type') || 'user';
+    if (!id || !['user', 'staff'].includes(type)) {
+        showError('No account selected. Open an account using View in the account list.');
         return;
     }
-
     try {
         const detail = await accountService.getAccountDetail(id, type);
-
-        document.getElementById('loadingIndicator').style.display = 'none';
-
-        if (detail) {
-            renderDetail(detail);
-            setupEventHandlers(detail, type);
-            if (detail.accountType !== 'Staff') {
-                setupCredibilityPanels(detail.id);
-                await Promise.all([
-                    loadCurrentCredibility(detail.id),
-                    loadCredibilityHistory(detail.id),
-                    loadRestoreRequests(detail.id)
-                ]);
-            }
-        } else {
-            alert("Account not found.");
-            window.location.href = 'user-management.html';
+        if (!detail) { showError('Account not found. Return to the account list and select another account.'); return; }
+        loading.style.display = 'none';
+        renderDetail(detail);
+        setupEventHandlers(detail, type);
+        if (detail.accountType !== 'Staff') {
+            setupCredibilityPanels(detail.id);
+            await Promise.all([
+                loadCurrentCredibility(detail.id),
+                loadCredibilityHistory(detail.id),
+                loadRestoreRequests(detail.id)
+            ]);
         }
     } catch (error) {
-        console.error("Failed to load account details:", error);
-        alert("Error loading account details.");
-        window.location.href = 'user-management.html';
+        showError(error.message || 'Could not load account details. Please try again.');
     }
 }
 
 function renderDetail(profile) {
-    document.getElementById('detailContainer').style.display = 'block';
+    document.getElementById('detailContainer').style.display = 'grid';
 
     const isStaff = profile.accountType === 'Staff';
 
@@ -63,7 +58,7 @@ function renderDetail(profile) {
     if(profile.avatarUrl) {
         document.getElementById('avatarImage').src = profile.avatarUrl;
     } else {
-        document.getElementById('avatarImage').src = `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.fullName || 'User')}&background=0D8ABC&color=fff`;
+        document.getElementById('avatarImage').src = avatarDataUrl(profile.fullName);
     }
 
     const normalizedStatus = (profile.status || 'active').toLowerCase();
@@ -119,13 +114,15 @@ function renderDetail(profile) {
         document.getElementById('piAddress').textContent = profile.address || 'N/A';
 
         // eKYC Logic
-        if (profile.hasEkyc) {
+        if (profile.ekycStatus) {
             document.getElementById('ekycStatusValue').textContent = profile.ekycStatus || 'N/A';
             if (profile.ekycSubmittedAt) {
                 document.getElementById('ekycDate').textContent = new Date(profile.ekycSubmittedAt).toLocaleString();
             }
             if (profile.ekycDocumentReference) {
-                document.getElementById('ekycLink').href = profile.ekycDocumentReference;
+                const documentUrl = new URL(profile.ekycDocumentReference, window.location.href);
+                if (['https:', 'http:'].includes(documentUrl.protocol)) document.getElementById('ekycLink').href = documentUrl.href;
+                else document.getElementById('ekycLink').removeAttribute('href');
             } else {
                 document.getElementById('ekycLink').textContent = 'No Document';
                 document.getElementById('ekycLink').removeAttribute('href');
@@ -133,8 +130,8 @@ function renderDetail(profile) {
 
             const ebadge = document.getElementById('ekycStatusBadge');
             ebadge.textContent = profile.ekycStatus;
-            if (profile.ekycStatus === 'Verified') ebadge.className = 'badge badge-success';
-            else if (profile.ekycStatus === 'Rejected') ebadge.className = 'badge badge-danger';
+            if (profile.ekycStatus === 'approved') ebadge.className = 'badge badge-success';
+            else if (profile.ekycStatus === 'rejected') ebadge.className = 'badge badge-danger';
             else ebadge.className = 'badge badge-warning';
         } else {
             document.getElementById('ekycStatusValue').textContent = 'Not Submitted';
@@ -205,6 +202,7 @@ function setupEventHandlers(profile, type) {
     cancelEditProfile.onclick = closeProfile;
 
     saveEditProfile.onclick = async () => {
+        if (saveEditProfile.disabled) return;
         if (!editProfileForm.checkValidity()) {
             editProfileForm.reportValidity();
             return;
@@ -248,6 +246,7 @@ function setupEventHandlers(profile, type) {
     }
 
     btnToggleStatus.onclick = async () => {
+        if (btnToggleStatus.disabled) return;
         const newStatus = isSuspended ? 'active' : 'suspended';
         const confirmMsg = isSuspended ? "Are you sure you want to unban this account?" : "Are you sure you want to suspend this account?";
 
@@ -289,6 +288,7 @@ function setupEventHandlers(profile, type) {
         cancelEditScore.onclick = closeScore;
 
         saveEditScore.onclick = async () => {
+            if (saveEditScore.disabled) return;
             if (!editScoreForm.checkValidity()) {
                 editScoreForm.reportValidity();
                 return;
@@ -542,4 +542,26 @@ function updatePagination(prefix, state) {
     document.getElementById(`${prefix}Next`).disabled = state.pageNumber >= state.totalPages;
 }
 
-init();
+if (document.getElementById('loadingIndicator')) void init();
+
+// Keep modal keyboard navigation inside the visible dialog and return focus on close.
+for (const modal of document.querySelectorAll('.modal')) {
+    let trigger;
+    const observer = new MutationObserver(() => {
+        if (modal.classList.contains('active')) {
+            trigger = document.activeElement;
+            modal.querySelector('input, button')?.focus();
+        } else { trigger?.focus(); }
+    });
+    observer.observe(modal, { attributes: true, attributeFilter: ['class'] });
+    modal.addEventListener('click', event => { if (event.target === modal) modal.classList.remove('active'); });
+    modal.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); modal.classList.remove('active'); }
+        if (event.key !== 'Tab') return;
+        const controls = [...modal.querySelectorAll('button, input, select, a[href]')].filter(element => !element.disabled && element.getClientRects().length);
+        const first = controls[0], last = controls.at(-1);
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    });
+    window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
+}

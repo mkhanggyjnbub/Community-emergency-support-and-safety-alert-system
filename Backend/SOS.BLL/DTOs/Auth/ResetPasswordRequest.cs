@@ -16,5 +16,8 @@ public class ResetPasswordRequest
     public string NewPassword { get; set; } = null!;
 
     [Required]
+    public string ConfirmPassword { get; set; } = null!;
+
+    [Required]
     public string LoginType { get; set; } = null!;
 }

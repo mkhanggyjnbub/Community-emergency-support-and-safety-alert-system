@@ -13,9 +13,10 @@ import '../../../providers/connectivity_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/profile_provider.dart';
 import '../../../services/live_location_sharing_service.dart';
+import '../../../providers/auth_provider.dart';
 import '../../components/main_bottom_navigation.dart';
+import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
-import '../../components/notification_bell.dart';
 import '../evidence/evidence_management_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -210,8 +211,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final profileProvider = context.watch<ProfileProvider>();
     return Scaffold(
       backgroundColor: const Color(0xFFF6F9F8),
-      appBar: AppBar(
-        title: const Text('Cài đặt'),
+      appBar: MainPageHeader(
+        title: 'Profile',
         leading: BackButton(
           onPressed: () {
             final tabs = MainTabScope.maybeOf(context);
@@ -222,16 +223,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             }
           },
         ),
-        backgroundColor: const Color(0xFFF6F9F8),
-        surfaceTintColor: Colors.transparent,
         actions: [
-          const NotificationBell(),
           IconButton(
             icon: const Icon(Icons.logout, color: Colors.redAccent),
             tooltip: 'Logout',
             onPressed: () async {
-              await context.read<LiveLocationSharingService>().stop();
-              await session.signOut();
+              final liveLocation = context.read<LiveLocationSharingService>();
+              await liveLocation.stop();
+              if (!context.mounted) return;
+              await context.read<AuthProvider>().logout();
             },
           ),
         ],
@@ -320,7 +320,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _SettingItem(
                   icon: Icons.emergency_share_outlined,
                   title: 'Cấu hình SOS',
-                  subtitle: 'Cấu hình nội dung, ghi âm và chia sẻ vị trí SOS.',
+                  subtitle: 'Cấu hình nội dung, ghi âm và thông báo SOS.',
                   onTap: _openSosSettings,
                 ),
                 const SizedBox(height: 10),

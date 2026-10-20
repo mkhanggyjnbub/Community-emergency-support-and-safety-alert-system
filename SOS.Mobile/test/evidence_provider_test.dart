@@ -124,6 +124,28 @@ void main() {
 
     expect(repository.changedPin, isNull);
   });
+
+  test(
+    'response from a previous session cannot populate evidence state',
+    () async {
+      const secondUserId = '018f47a0-7b7c-7000-8000-000000000002';
+      final repository = _EvidenceRepositoryFake();
+      final delayedList = Completer<List<EvidenceModel>>();
+      repository.getAllCompleter = delayedList;
+      final provider = EvidenceProvider(repository, ConnectivityProvider());
+      provider.bindSession(userId);
+
+      final loading = provider.loadList(userId);
+      await Future<void>.delayed(Duration.zero);
+      provider.bindSession(secondUserId);
+      delayedList.complete([_EvidenceRepositoryFake.evidence()]);
+      await loading;
+
+      expect(provider.items, isEmpty);
+      expect(provider.isUnlocked, isFalse);
+      provider.dispose();
+    },
+  );
 }
 
 class _EvidenceRepositoryFake implements EvidenceRepository {

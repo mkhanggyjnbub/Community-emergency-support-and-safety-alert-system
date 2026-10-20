@@ -11,15 +11,24 @@ namespace SOS.BLL.Services.Implementations;
 public sealed class NotificationService : INotificationService
 {
     private readonly INotificationRepository _notificationRepository;
+    private readonly ISafetyCircleRepository _safetyCircleRepository;
+    private readonly IUserRepository _userRepository;
+    private readonly IStaffRepository _staffRepository;
     private readonly INotificationRealtimePublisher _realtimePublisher;
     private readonly ILogger<NotificationService> _logger;
 
     public NotificationService(
         INotificationRepository notificationRepository,
+        ISafetyCircleRepository safetyCircleRepository,
+        IUserRepository userRepository,
+        IStaffRepository staffRepository,
         INotificationRealtimePublisher realtimePublisher,
         ILogger<NotificationService> logger)
     {
         _notificationRepository = notificationRepository;
+        _safetyCircleRepository = safetyCircleRepository;
+        _userRepository = userRepository;
+        _staffRepository = staffRepository;
         _realtimePublisher = realtimePublisher;
         _logger = logger;
     }
@@ -102,6 +111,149 @@ public sealed class NotificationService : INotificationService
             _logger.LogWarning(exception,
                 "Realtime notification {NotificationId} could not be delivered to {RecipientId}.",
                 notification.NotificationId, ownerUserId);
+        }
+    }
+
+    public async Task NotifySosAsync(
+        Guid requesterId, string requesterName, string? requesterPhoneNumber,
+        string sosContent, Guid sosRequestId,
+        bool notifySupportersAndDispatchers,
+        bool notifySafetyCircle,
+        CancellationToken cancellationToken = default)
+    {
+        if (requesterId == Guid.Empty || sosRequestId == Guid.Empty)
+            throw new ArgumentException("SOS notification context is invalid.");
+
+        if (await _notificationRepository.ExistsAsync(
+                notification => notification.NotificationId == sosRequestId,
+                cancellationToken))
+        {
+            return;
+        }
+
+        var appUserRecipientIds = new HashSet<Guid>();
+        var staffRecipientIds = new HashSet<Guid>();
+        if (notifySupportersAndDispatchers)
+        {
+            var supporters = await _userRepository.GetUsersAsync(
+                "Supporter", "active", null, null, cancellationToken);
+            foreach (var supporter in supporters.Where(supporter =>
+                         string.Equals(supporter.SupporterStatus, "active",
+                             StringComparison.OrdinalIgnoreCase)))
+            {
+                appUserRecipientIds.Add(supporter.AppUserId);
+            }
+
+            var dispatchers = await _staffRepository.GetStaffsAsync(
+                "Dispatcher", "active", null, cancellationToken);
+            staffRecipientIds.UnionWith(dispatchers.Select(staff => staff.StaffId));
+        }
+
+        if (notifySafetyCircle)
+        {
+            var ownedCircle = await _safetyCircleRepository.GetOverviewByOwnerAsync(
+                requesterId, cancellationToken);
+            if (ownedCircle is not null)
+            {
+                foreach (var member in ownedCircle.SafetyCircleMembers.Where(
+                             member => string.Equals(member.Status, "accepted",
+                                 StringComparison.OrdinalIgnoreCase)))
+                {
+                    appUserRecipientIds.Add(member.MemberUserId);
+                }
+            }
+
+            var memberships = await _safetyCircleRepository.GetMembershipsByUserAsync(
+                requesterId, cancellationToken);
+            foreach (var membership in memberships.Where(member =>
+                         string.Equals(member.Status, "accepted",
+                             StringComparison.OrdinalIgnoreCase)))
+            {
+                appUserRecipientIds.Add(membership.Circle.OwnerUserId);
+                foreach (var member in membership.Circle.SafetyCircleMembers.Where(
+                             member => string.Equals(member.Status, "accepted",
+                                 StringComparison.OrdinalIgnoreCase)))
+                {
+                    appUserRecipientIds.Add(member.MemberUserId);
+                }
+            }
+        }
+
+        appUserRecipientIds.Remove(requesterId);
+        if (appUserRecipientIds.Count == 0 && staffRecipientIds.Count == 0) return;
+
+        var displayName = string.IsNullOrWhiteSpace(requesterName)
+            ? "Không xác định"
+            : requesterName.Trim();
+        var displayPhoneNumber = string.IsNullOrWhiteSpace(requesterPhoneNumber)
+            ? "Không có"
+            : requesterPhoneNumber.Trim();
+        var displayContent = string.IsNullOrWhiteSpace(sosContent)
+            ? "Không có nội dung"
+            : sosContent.Trim();
+        var notification = new Notification
+        {
+            // The SOS request ID makes retrying notification creation idempotent.
+            NotificationId = sosRequestId,
+            CreatedByAppUserId = requesterId,
+            NotificationType = NotificationConstants.SosAlertType,
+            Title = $"Tên: {displayName}",
+            Content = $"SĐT: {displayPhoneNumber}\nNội dung: {displayContent}",
+            TargetType = NotificationConstants.SosRequestTarget,
+            TargetId = sosRequestId,
+            CreatedAt = DateTime.UtcNow,
+            NotificationRecipients = appUserRecipientIds.Select(recipientId =>
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = sosRequestId,
+                    AppUserId = recipientId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                })
+                .Concat(staffRecipientIds.Select(recipientId =>
+                    new NotificationRecipient
+                    {
+                        RecipientId = Guid.CreateVersion7(),
+                        NotificationId = sosRequestId,
+                        StaffId = recipientId,
+                        DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                        IsHidden = false
+                    }))
+                .ToList()
+        };
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+
+        var response = notification.ToQueuedResponse();
+        foreach (var recipientId in appUserRecipientIds)
+        {
+            try
+            {
+                await _realtimePublisher.PublishToUserAsync(
+                    recipientId, response, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception,
+                    "SOS notification {NotificationId} could not be delivered to {RecipientId}.",
+                    notification.NotificationId, recipientId);
+            }
+        }
+
+        foreach (var recipientId in staffRecipientIds)
+        {
+            try
+            {
+                await _realtimePublisher.PublishToStaffAsync(
+                    recipientId, response, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception,
+                    "SOS notification {NotificationId} could not be delivered to staff {RecipientId}.",
+                    notification.NotificationId, recipientId);
+            }
         }
     }
 

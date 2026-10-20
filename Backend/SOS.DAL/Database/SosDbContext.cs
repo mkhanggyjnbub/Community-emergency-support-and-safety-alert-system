@@ -244,6 +244,9 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.NotifyContacts)
                 .HasDefaultValue(true)
                 .HasColumnName("notify_contacts");
+            entity.Property(e => e.NotifySafetyCircle)
+                .HasDefaultValue(false)
+                .HasColumnName("notify_safety_circle");
             entity.Property(e => e.UseContactSettings)
                 .HasDefaultValue(true)
                 .HasColumnName("use_contact_settings");
@@ -253,9 +256,6 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.PhoneNumber)
                 .HasMaxLength(20)
                 .HasColumnName("phone_number");
-            entity.Property(e => e.ShareLiveLocation)
-                .HasDefaultValue(true)
-                .HasColumnName("share_live_location");
             entity.Property(e => e.SosSettingsUpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("sos_settings_updated_at");
@@ -1389,8 +1389,8 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValue(true)
                 .HasColumnName("is_enabled");
             entity.Property(e => e.NotifyContacts).HasColumnName("notify_contacts");
+            entity.Property(e => e.NotifySafetyCircle).HasColumnName("notify_safety_circle");
             entity.Property(e => e.UseContactSettings).HasColumnName("use_contact_settings");
-            entity.Property(e => e.ShareLiveLocation).HasColumnName("share_live_location");
             entity.Property(e => e.ShortcutName)
                 .HasMaxLength(150)
                 .HasColumnName("shortcut_name");

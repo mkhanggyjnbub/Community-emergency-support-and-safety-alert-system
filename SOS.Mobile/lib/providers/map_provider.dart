@@ -6,11 +6,13 @@ import 'package:flutter/foundation.dart';
 import '../data/repositories/location_repository.dart';
 import '../data/repositories/map_repository.dart';
 import '../data/repositories/safety_circle_repository.dart';
+import '../data/repositories/sos_repository.dart';
 import '../models/app_failure.dart';
 import '../models/checkpoint_model.dart';
 import '../models/device_location.dart';
 import '../models/location_model.dart';
 import '../models/safety_circle_model.dart';
+import '../models/sos_model.dart';
 import '../services/checkpoint_photo_service.dart';
 import '../services/signalr_service.dart';
 import '../utils/uuid_v7.dart';
@@ -49,18 +51,26 @@ class MapProvider extends ChangeNotifier {
     LocationRepository? locationRepository,
     CheckpointPhotoService? photoService,
     SafetyCircleRepository? safetyCircles,
+    SosRepository? sosRepository,
     SignalRService? realtime,
   }) : _locationRepository = locationRepository ?? DeviceLocationRepository(),
        _photoService = photoService ?? CheckpointPhotoService(),
        _safetyCircles = safetyCircles,
+       _sosRepository = sosRepository,
        _realtime = realtime;
 
   final MapRepository _repository;
   final LocationRepository _locationRepository;
   final CheckpointPhotoService _photoService;
   final SafetyCircleRepository? _safetyCircles;
+  final SosRepository? _sosRepository;
   final SignalRService? _realtime;
   MapViewport? lastViewport;
+
+  Timer? _sosRefresh;
+  bool _sosRefreshInFlight = false;
+  List<ActiveSosMapItem> activeSosRequests = const [];
+  String? activeSosError;
 
   void rememberViewport(MapViewport viewport) => lastViewport = viewport;
 
@@ -70,6 +80,11 @@ class MapProvider extends ChangeNotifier {
   bool _circleRefreshInFlight = false;
   int _circleRefreshRevision = 0;
   bool _circleHandlersAdded = false;
+  bool _checkpointHandlerAdded = false;
+  bool _realtimeConnected = false;
+  Future<void>? _realtimeStart;
+  bool _checkpointRefreshInFlight = false;
+  bool _checkpointRefreshQueued = false;
   bool circleLocationsEnabled = false;
   String? circleLocationsError;
   List<CircleLiveLocation> circleLocations = const [];
@@ -82,7 +97,6 @@ class MapProvider extends ChangeNotifier {
       _circleRefresh?.cancel();
       circleLocations = const [];
       _notify();
-      await _realtime?.disconnect();
       return;
     }
     _notify();
@@ -98,16 +112,13 @@ class MapProvider extends ChangeNotifier {
         _circleHandlersAdded = true;
       }
       try {
-        await realtime.connect();
+        await startRealtime();
       } catch (_) {
         circleLocationsError =
             'Live updates are unavailable; refreshing locations periodically.';
         _notify();
       }
-      if (!circleLocationsEnabled || _disposed) {
-        await realtime.disconnect();
-        return;
-      }
+      if (!circleLocationsEnabled || _disposed) return;
     }
     _circleRefresh?.cancel();
     _circleRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -194,10 +205,14 @@ class MapProvider extends ChangeNotifier {
   CheckpointModel? _selectedCheckpoint;
   bool _isCreatingCheckpoint = false;
   bool _isLocating = false;
+  bool _isFollowingCurrentLocation = false;
+  StreamSubscription<DeviceLocation>? _mapLocationSubscription;
   DeviceLocation? _currentMapLocation;
   String? _locationError;
   String? _viewError;
   String? _searchError;
+  String? _checkpointRefreshError;
+  String? _checkpointRealtimeError;
   int _searchRequestId = 0;
   int _detailRequestId = 0;
   bool _disposed = false;
@@ -211,21 +226,30 @@ class MapProvider extends ChangeNotifier {
   CheckpointModel? get selectedCheckpoint => _selectedCheckpoint;
   bool get isCreatingCheckpoint => _isCreatingCheckpoint;
   bool get isLocating => _isLocating;
+  bool get isFollowingCurrentLocation => _isFollowingCurrentLocation;
   DeviceLocation? get currentMapLocation => _currentMapLocation;
   String? get locationError => _locationError;
   String? get viewError => _viewError;
   String? get searchError => _searchError;
+  String? get checkpointError =>
+      _checkpointRefreshError ?? _checkpointRealtimeError;
   bool get isSearching => _searchStatus == MapSearchStatus.loading;
 
-  Future<DeviceLocation?> locateCurrentPosition() async {
-    if (_isLocating) return null;
+  Future<DeviceLocation?> locateCurrentPosition({
+    bool requestPermissionIfDenied = false,
+  }) async {
+    if (_isLocating) return _currentMapLocation;
     _isLocating = true;
     _locationError = null;
     _notify();
     try {
-      final location = await _locationRepository.getCurrentPositionOrNull(
-        timeout: const Duration(seconds: 10),
-      );
+      final location = requestPermissionIfDenied
+          ? await _locationRepository.getCurrentPositionOrNull(
+              timeout: const Duration(seconds: 10),
+            )
+          : await _locationRepository.getCurrentPositionIfAuthorized(
+              timeout: const Duration(seconds: 10),
+            );
       if (_disposed) return null;
       if (location == null) {
         _locationError =
@@ -245,6 +269,51 @@ class MapProvider extends ChangeNotifier {
         _notify();
       }
     }
+  }
+
+  Future<DeviceLocation?> startCurrentLocationTracking({
+    bool follow = true,
+    bool requestPermissionIfDenied = false,
+  }) async {
+    setFollowingCurrentLocation(follow);
+    final location = await locateCurrentPosition(
+      requestPermissionIfDenied: requestPermissionIfDenied,
+    );
+    if (_disposed || location == null) return location;
+    if (_mapLocationSubscription == null) {
+      try {
+        _mapLocationSubscription = _locationRepository.watchPosition().listen(
+          (next) {
+            if (_disposed) return;
+            _currentMapLocation = next;
+            _locationError = null;
+            _notify();
+          },
+          onError: (_) {
+            if (_disposed) return;
+            _locationError = 'Unable to update your current location.';
+            _notify();
+          },
+        );
+      } catch (_) {
+        _locationError = 'Unable to follow your current location.';
+        _notify();
+      }
+    }
+    return location;
+  }
+
+  void setFollowingCurrentLocation(bool follow) {
+    if (_isFollowingCurrentLocation == follow || _disposed) return;
+    _isFollowingCurrentLocation = follow;
+    _notify();
+  }
+
+  Future<void> stopCurrentLocationTracking() async {
+    _isFollowingCurrentLocation = false;
+    final subscription = _mapLocationSubscription;
+    _mapLocationSubscription = null;
+    await subscription?.cancel();
   }
 
   double? distanceFromCurrent(double latitude, double longitude) {
@@ -285,6 +354,13 @@ class MapProvider extends ChangeNotifier {
       _configuration = configuration;
       _checkpoints = results[1] as List<CheckpointModel>;
       _viewStatus = MapViewStatus.ready;
+      unawaited(_startRealtimeSafely());
+      unawaited(refreshActiveSos());
+      _sosRefresh?.cancel();
+      _sosRefresh = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) => unawaited(refreshActiveSos()),
+      );
     } on AppFailure catch (failure) {
       if (_disposed) return;
       _viewError = failure.message;
@@ -294,6 +370,106 @@ class MapProvider extends ChangeNotifier {
       _viewError = 'Unable to initialize the map.';
       _viewStatus = MapViewStatus.error;
     }
+    _notify();
+  }
+
+  Future<void> startRealtime() {
+    final realtime = _realtime;
+    if (realtime == null || _disposed || _realtimeConnected) {
+      return Future<void>.value();
+    }
+    if (!_checkpointHandlerAdded) {
+      realtime.onCheckpointChanged((_) => unawaited(refreshCheckpoints()));
+      _checkpointHandlerAdded = true;
+    }
+    return _realtimeStart ??= (() async {
+      await realtime.connect();
+      if (_disposed) {
+        await realtime.disconnect();
+        return;
+      }
+      _realtimeConnected = true;
+      await refreshCheckpoints();
+    })().whenComplete(() => _realtimeStart = null);
+  }
+
+  Future<void> _startRealtimeSafely() async {
+    try {
+      await startRealtime();
+      if (_disposed) return;
+      _checkpointRealtimeError = null;
+      _notify();
+    } catch (_) {
+      if (_disposed) return;
+      _checkpointRealtimeError =
+          'Live checkpoint updates are unavailable. Reload the map to retry.';
+      _notify();
+    }
+  }
+
+  Future<void> stopRealtime() async {
+    _realtimeConnected = false;
+    await _realtime?.disconnect();
+  }
+
+  Future<void> refreshCheckpoints() async {
+    if (_checkpointRefreshInFlight) {
+      _checkpointRefreshQueued = true;
+      return;
+    }
+    _checkpointRefreshInFlight = true;
+    try {
+      final checkpoints = await _repository.getCheckpoints();
+      if (_disposed) return;
+      _checkpoints = checkpoints;
+      _checkpointRefreshError = null;
+      final selectedId = _selectedCheckpoint?.id;
+      if (selectedId != null) {
+        _selectedCheckpoint = checkpoints
+            .where((item) => item.id == selectedId)
+            .firstOrNull;
+      }
+      _notify();
+    } on AppFailure catch (failure) {
+      if (_disposed) return;
+      _checkpointRefreshError = failure.message;
+      _notify();
+    } catch (_) {
+      if (_disposed) return;
+      _checkpointRefreshError =
+          'Unable to refresh checkpoints. Showing the last loaded data.';
+      _notify();
+    } finally {
+      _checkpointRefreshInFlight = false;
+      if (_checkpointRefreshQueued && !_disposed) {
+        _checkpointRefreshQueued = false;
+        unawaited(refreshCheckpoints());
+      }
+    }
+  }
+
+  Future<void> refreshActiveSos() async {
+    final repository = _sosRepository;
+    if (repository == null || _sosRefreshInFlight) return;
+    _sosRefreshInFlight = true;
+    try {
+      final requests = await repository.getVisibleActiveRequests();
+      if (_disposed) return;
+      activeSosRequests = requests;
+      activeSosError = null;
+      _notify();
+    } catch (_) {
+      if (_disposed) return;
+      activeSosError = 'Không thể cập nhật vị trí SOS lúc này.';
+      _notify();
+    } finally {
+      _sosRefreshInFlight = false;
+    }
+  }
+
+  void clearActiveSos() {
+    activeSosRequests = const [];
+    activeSosError = null;
     _notify();
   }
 
@@ -354,6 +530,7 @@ class MapProvider extends ChangeNotifier {
       }
       _selectedLocation = detail;
       _selectedCheckpoint = null;
+      _isFollowingCurrentLocation = false;
       _suggestions = const [];
       _searchStatus = MapSearchStatus.success;
     } on AppFailure catch (failure) {
@@ -382,6 +559,7 @@ class MapProvider extends ChangeNotifier {
   void selectCheckpoint(CheckpointModel checkpoint) {
     _selectedLocation = null;
     _selectedCheckpoint = checkpoint;
+    _isFollowingCurrentLocation = false;
     _notify();
   }
 
@@ -402,7 +580,7 @@ class MapProvider extends ChangeNotifier {
     _viewError = null;
     _notify();
     try {
-      final current = await _locationRepository.getCurrentPositionOrNull(
+      final current = await _locationRepository.getCurrentPositionIfAuthorized(
         timeout: const Duration(seconds: 10),
       );
       if (current == null) {
@@ -448,7 +626,10 @@ class MapProvider extends ChangeNotifier {
         ),
       );
       if (_disposed) return false;
-      // User submissions stay pending and are intentionally not rendered until approved.
+      _checkpoints = [
+        checkpoint,
+        ..._checkpoints.where((item) => item.id != checkpoint.id),
+      ];
       _selectedCheckpoint = checkpoint;
       return true;
     } on AppFailure catch (failure) {
@@ -496,7 +677,9 @@ class MapProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _circleRefresh?.cancel();
-    unawaited(_realtime?.disconnect() ?? Future<void>.value());
+    _sosRefresh?.cancel();
+    unawaited(stopCurrentLocationTracking());
+    unawaited(stopRealtime());
     super.dispose();
   }
 }
