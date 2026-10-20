@@ -18,6 +18,7 @@ const routes = Object.freeze({
   safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
   settings: new URL("pages/settings/settings.html", webRoot).href,
   contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
+  violationBehaviors: new URL("pages/admin/violation-behaviors.html", webRoot).href,
 });
 
 let signalRLibraryPromise;
@@ -164,6 +165,9 @@ async function bootstrap() {
   }
 
   await mountLayout(document.querySelector(".app-shell") ?? document, session);
+  if (!["Administrator", "Customer", "Supporter"].includes(session?.role)) {
+    document.querySelectorAll("[data-violation-viewer]").forEach((link) => link.remove());
+  }
 
   document.querySelectorAll("[data-auth-link]").forEach((link) => {
     link.textContent = "Đăng xuất";
@@ -243,6 +247,17 @@ async function bootstrap() {
     }
     const { mountContactSettingsPage } = await import("./pages/contactSettingsPage.js");
     mountContactSettingsPage(contactSettingsPage);
+  }
+  const violationBehaviorPage = document.querySelector('[data-feature="violation-behaviors"]');
+  if (violationBehaviorPage) {
+    if (!["Administrator", "Customer", "Supporter"].includes(session?.role)) {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountViolationBehaviorPage } = await import("./pages/violationBehaviorPage.js");
+    mountViolationBehaviorPage(violationBehaviorPage, {
+      canManage: session.role === "Administrator",
+    });
   }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }

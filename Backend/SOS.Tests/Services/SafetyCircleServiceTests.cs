@@ -268,6 +268,10 @@ public sealed class SafetyCircleServiceTests
                 _ => null
             });
 
+        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
+            Guid circleId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SafetyCircle?>(null);
+
         public async Task<ISafetyCircleJoinTransaction?> BeginJoinRequestAsync(
             Guid circleId, CancellationToken cancellationToken = default)
         {
@@ -313,10 +317,6 @@ public sealed class SafetyCircleServiceTests
         public Task SaveJoinRequestAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
         public Task<SafetyCircle?> GetOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
-        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
-            Guid circleId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<SafetyCircle?>(null);
         public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) =>
             Task.FromResult<SafetyCircle?>(ownerUserId == OwnerId ? new SafetyCircle
             {

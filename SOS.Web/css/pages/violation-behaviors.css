@@ -1,0 +1,222 @@
+.behavior-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.behavior-heading h1,
+.behavior-heading p {
+  margin-top: 0;
+}
+
+.behavior-heading__eyebrow {
+  margin-bottom: 0.35rem;
+  color: #9a3412;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.behavior-primary {
+  border-color: #9a3412;
+  background: #9a3412;
+  color: #fff;
+}
+
+.behavior-danger {
+  border-color: #b42318;
+  background: #b42318;
+  color: #fff;
+}
+
+.behavior-feedback {
+  padding: 0.85rem 1rem;
+  border-radius: 0.5rem;
+  background: #eff6ff;
+  color: #1e3a8a;
+}
+
+.behavior-feedback[data-kind="error"] {
+  background: #fef3f2;
+  color: #b42318;
+}
+
+.behavior-feedback[data-kind="success"] {
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.behavior-filters,
+.behavior-table-card {
+  margin-bottom: 1.5rem;
+}
+
+.behavior-filters h2,
+.behavior-table-card h2 {
+  margin-top: 0;
+}
+
+.behavior-filters form {
+  display: grid;
+  grid-template-columns: minmax(14rem, 2fr) repeat(2, minmax(10rem, 1fr)) auto;
+  gap: 1rem;
+  align-items: end;
+}
+
+.behavior-filters label,
+.behavior-dialog label {
+  display: grid;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+
+.behavior-filters input,
+.behavior-filters select,
+.behavior-dialog input,
+.behavior-dialog select,
+.behavior-dialog textarea {
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #cfd6dd;
+  border-radius: 0.45rem;
+  background: #fff;
+}
+
+.behavior-filters__actions,
+.behavior-dialog__actions,
+.behavior-table__actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.behavior-table-wrap {
+  overflow-x: auto;
+}
+
+.behavior-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.behavior-table th,
+.behavior-table td {
+  padding: 0.8rem;
+  border-bottom: 1px solid #e5e9ed;
+  text-align: left;
+  vertical-align: top;
+}
+
+.behavior-table th {
+  color: #475467;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.behavior-table__description {
+  min-width: 16rem;
+  max-width: 28rem;
+  white-space: normal;
+}
+
+.behavior-table__message {
+  padding: 2rem !important;
+  color: #667085;
+  text-align: center !important;
+}
+
+.behavior-action {
+  padding: 0.4rem 0.65rem;
+  white-space: nowrap;
+}
+
+.behavior-action--danger {
+  color: #b42318;
+}
+
+.behavior-badge,
+.behavior-status {
+  display: inline-block;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.behavior-badge--low { background: #f2f4f7; color: #344054; }
+.behavior-badge--medium { background: #eff8ff; color: #175cd3; }
+.behavior-badge--high { background: #fffaeb; color: #b54708; }
+.behavior-badge--critical { background: #fef3f2; color: #b42318; }
+.behavior-status--active { background: #ecfdf3; color: #067647; }
+.behavior-status--inactive { background: #f2f4f7; color: #475467; }
+
+.behavior-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.behavior-dialog {
+  width: min(36rem, calc(100% - 2rem));
+  padding: 1.5rem;
+  border: 0;
+  border-radius: 0.75rem;
+  box-shadow: 0 1.5rem 4rem rgb(16 24 40 / 25%);
+}
+
+.behavior-dialog::backdrop {
+  background: rgb(16 24 40 / 65%);
+}
+
+.behavior-dialog form {
+  display: grid;
+  gap: 1rem;
+}
+
+.behavior-dialog h2 {
+  margin-top: 0;
+}
+
+.behavior-checkbox {
+  display: flex !important;
+  align-items: center;
+  font-weight: 500 !important;
+}
+
+.behavior-checkbox input {
+  width: auto;
+}
+
+.behavior-dialog__error {
+  margin: 0;
+  color: #b42318;
+}
+
+.behavior-dialog__actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 900px) {
+  .behavior-filters form {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .behavior-heading {
+    flex-direction: column;
+  }
+
+  .behavior-filters form {
+    grid-template-columns: 1fr;
+  }
+
+  .behavior-filters__actions {
+    flex-wrap: wrap;
+  }
+}

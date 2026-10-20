@@ -6,6 +6,7 @@ public sealed class ApiResponse<T>
     public string? Message { get; init; }
     public T? Data { get; init; }
     public IReadOnlyList<string> Errors { get; init; } = [];
+    public DateTime Timestamp { get; init; } = DateTime.UtcNow;
 
     public static ApiResponse<T> Ok(T data, string? message = null) =>
         new()

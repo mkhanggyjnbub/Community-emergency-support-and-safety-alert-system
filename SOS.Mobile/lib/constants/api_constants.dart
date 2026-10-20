@@ -8,4 +8,6 @@ abstract final class ApiConstants {
   static const evidence = '/evidence';
   static const profile = '/Profile';
   static const contacts = '/contacts';
+  static const credibility = '/credibility';
+  static const violationBehaviors = '/violation-behaviors';
 }

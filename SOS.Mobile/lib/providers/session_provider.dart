@@ -21,6 +21,7 @@ class SessionProvider extends ChangeNotifier {
 
   SessionState state = SessionState.initializing;
   UserModel? currentUser;
+  String? accessToken;
   String? errorMessage;
 
   Future<void> initialize() async {
@@ -29,20 +30,24 @@ class SessionProvider extends ChangeNotifier {
     _notify();
     try {
       final user = await _repository.readCurrentUser();
-      final accessToken = await _repository.readAccessToken();
+      final storedAccessToken = await _repository.readAccessToken();
       if (_disposed) return;
-      final tokenUserId = accessToken == null
+      final tokenUserId = storedAccessToken == null
           ? null
-          : JwtAccessToken.activeSubject(accessToken);
+          : JwtAccessToken.activeSubject(storedAccessToken);
       final hasDevelopmentSession =
-          kDebugMode && user != null && accessToken?.isNotEmpty == true;
+          kDebugMode && user != null && storedAccessToken?.isNotEmpty == true;
       currentUser = user;
       state = user != null && (tokenUserId == user.id || hasDevelopmentSession)
           ? SessionState.authenticated
           : SessionState.unauthenticated;
+      accessToken = state == SessionState.authenticated
+          ? storedAccessToken
+          : null;
     } catch (_) {
       if (_disposed) return;
       currentUser = null;
+      accessToken = null;
       state = SessionState.error;
       errorMessage = 'Unable to restore your session.';
     }
@@ -139,6 +144,7 @@ class SessionProvider extends ChangeNotifier {
     });
     if (_disposed || version != _sessionVersion) return;
     currentUser = user;
+    this.accessToken = accessToken;
     state = SessionState.authenticated;
     errorMessage = null;
     _notify();
@@ -238,6 +244,7 @@ class SessionProvider extends ChangeNotifier {
     });
     if (_disposed || version != _sessionVersion) return;
     currentUser = null;
+    accessToken = null;
     state = SessionState.unauthenticated;
     errorMessage = null;
     _notify();

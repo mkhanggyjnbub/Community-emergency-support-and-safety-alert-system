@@ -14,13 +14,16 @@ import '../data/local/evidence_access_cache.dart';
 import '../data/remote/api_client.dart';
 import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
+import '../data/remote/credibility_api_service.dart';
 import '../data/remote/map_api.dart';
 import '../data/remote/notification_api.dart';
 import '../data/remote/profile_api.dart';
 import '../data/remote/sos_api.dart';
 import '../data/remote/safety_circle_api.dart';
+import '../data/remote/violation_behavior_api.dart';
 import '../data/repositories/cached_contact_repository.dart';
 import '../data/repositories/connectivity_repository.dart';
+import '../data/repositories/credibility_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../data/repositories/sos_shortcut_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
@@ -30,7 +33,9 @@ import '../data/repositories/safety_circle_repository.dart';
 import '../data/repositories/remote_auth_repository.dart';
 import '../data/repositories/session_repository.dart';
 import '../data/repositories/profile_repository.dart';
+import '../data/repositories/violation_behavior_repository.dart';
 import '../providers/auth_provider.dart';
+import '../providers/credibility_provider.dart';
 import '../providers/evidence_provider.dart';
 import '../providers/map_provider.dart';
 import '../providers/notification_provider.dart';
@@ -40,6 +45,8 @@ import '../providers/profile_provider.dart';
 import '../providers/session_provider.dart';
 import '../providers/sos_provider.dart';
 import '../providers/safety_circle_provider.dart';
+import '../providers/user_provider.dart';
+import '../providers/violation_behavior_provider.dart';
 import '../presentation/screens/auth/auth_gate.dart';
 import '../services/location_service.dart';
 import '../services/live_location_sharing_service.dart';
@@ -235,6 +242,17 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider.value(value: _liveSharing),
         ChangeNotifierProvider.value(value: _safetyCircleProvider),
         ChangeNotifierProvider.value(value: _notificationProvider),
+        ChangeNotifierProvider(
+          create: (_) => CredibilityProvider(
+            RemoteCredibilityRepository(CredibilityApiService(_apiClient)),
+          ),
+        ),
+        ChangeNotifierProvider(create: (_) => UserProvider()),
+        ChangeNotifierProvider(
+          create: (_) => ViolationBehaviorProvider(
+            RemoteViolationBehaviorRepository(ViolationBehaviorApi(_apiClient)),
+          ),
+        ),
         ChangeNotifierProvider(
           create: (context) => ContactProvider(
             _contactRepository,

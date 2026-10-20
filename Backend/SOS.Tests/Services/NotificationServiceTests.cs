@@ -443,6 +443,10 @@ public sealed class NotificationServiceTests
                 ConnectionCode = connectionCode, Status = "active"
             });
 
+        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
+            Guid circleId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SafetyCircle?>(null);
+
         public Task<SafetyCircleMember?> GetMemberByCircleAndUserAsync(
             Guid circleId, Guid memberUserId, CancellationToken cancellationToken = default) =>
             Task.FromResult<SafetyCircleMember?>(null);
@@ -468,10 +472,7 @@ public sealed class NotificationServiceTests
             LastOverviewOwnerId = ownerUserId;
             return Task.FromResult(Overview);
         }
-        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
-            Guid circleId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<SafetyCircle?>(null);
+
         public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default)
         {
             LastOverviewOwnerId = ownerUserId;
