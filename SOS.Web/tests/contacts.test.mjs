@@ -12,6 +12,8 @@ globalThis.window = {
 };
 
 const { contactService } = await import("../js/services/contactService.js");
+const { contactApi } = await import("../js/api/contactApi.js");
+const { contactSettingsApi } = await import("../js/api/contactSettingsApi.js");
 
 test("contacts service sends authenticated GET and keeps the list contract", async () => {
   let request;
@@ -39,6 +41,12 @@ test("contacts service sends authenticated GET and keeps the list contract", asy
 test("empty contacts response stays an empty list", async () => {
   globalThis.fetch = async () => new Response("[]");
   assert.deepEqual(await contactService.getContacts(), []);
+});
+
+test("web contact clients expose read-only operations", () => {
+  assert.deepEqual(Object.keys(contactApi), ["getContacts"]);
+  assert.deepEqual(Object.keys(contactSettingsApi), ["getSettings"]);
+  assert.deepEqual(Object.keys(contactService), ["getContacts"]);
 });
 
 test("contacts service rejects HTTP errors and invalid payloads", async () => {
