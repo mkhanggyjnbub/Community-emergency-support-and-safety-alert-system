@@ -7,6 +7,7 @@ export const mapApi = {
   getPlaceDetail: (refId) =>
     apiClient.get(`/map/places/detail?refId=${encodeURIComponent(refId)}`),
   getCheckpoints: () => apiClient.get("/map/checkpoints"),
+  getOwnedCheckpoints: () => apiClient.get("/map/checkpoints/mine"),
   getManagedCheckpoints: () => apiClient.get("/map/checkpoints/moderation"),
   getPendingCheckpointChangeRequests: () =>
     apiClient.get("/map/checkpoint-change-requests/moderation"),

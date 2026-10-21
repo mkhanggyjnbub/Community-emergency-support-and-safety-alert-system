@@ -331,20 +331,15 @@ public sealed class MapService : IMapService
         if (requestType is not ("update" or "delete"))
             throw new ArgumentException("Checkpoint change type must be update or delete.", nameof(request));
 
-        EvidenceStoredFile? storedImage = null;
         if (requestType == "update")
         {
-            if (request.CheckpointName is null || request.Latitude is null
-                || request.Longitude is null || request.RiskLevel is null)
+            if (request.CheckpointName is null)
                 throw new ArgumentException("Updated checkpoint details are required.", nameof(request));
-            ValidateCommon(request.CheckpointName, request.Latitude.Value, request.Longitude.Value, request.RiskLevel);
-            storedImage = await UploadOptionalCheckpointImageAsync(
-                userId,
-                image,
-                imageFileName,
-                imageContentType,
-                imageSizeBytes,
-                cancellationToken);
+            if (image is not null)
+                throw new ArgumentException("Users can only change the checkpoint name and description.", nameof(image));
+            if (string.IsNullOrWhiteSpace(request.CheckpointName) || request.CheckpointName.Trim().Length > 150)
+                throw new ArgumentException("Checkpoint name must contain 1 to 150 characters.", nameof(request));
+            _ = NormalizeDescription(request.Description);
         }
         else if (image is not null)
         {
@@ -352,31 +347,24 @@ public sealed class MapService : IMapService
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        try
-        {
-            var created = await Repository.CreateChangeRequestAsync(
-                new CreateCheckpointChangeRequestData(
-                    Guid.CreateVersion7(),
-                    checkpointId,
-                    userId,
-                    requestType,
-                    requestType == "update" ? request.CheckpointName!.Trim() : null,
-                    requestType == "update" ? NormalizeDescription(request.Description) : null,
-                    requestType == "update" ? request.Latitude : null,
-                    requestType == "update" ? request.Longitude : null,
-                    requestType == "update" ? NormalizeRisk(request.RiskLevel!) : null,
-                    storedImage?.FileName,
-                    storedImage is null ? null : userId,
-                    now),
-                cancellationToken);
-            return ToChangeRequestResponse(created, userId);
-        }
-        catch
-        {
-            if (storedImage is not null)
-                await FileStorage.DeleteAsync(userId, storedImage.FileName, CancellationToken.None);
-            throw;
-        }
+        var created = await Repository.CreateChangeRequestAsync(
+            new CreateCheckpointChangeRequestData(
+                Guid.CreateVersion7(),
+                checkpointId,
+                userId,
+                requestType,
+                requestType == "update" ? request.CheckpointName!.Trim() : null,
+                requestType == "update" ? NormalizeDescription(request.Description) : null,
+                requestType == "update" ? checkpoint.Latitude : null,
+                requestType == "update" ? checkpoint.Longitude : null,
+                requestType == "update" ? checkpoint.RiskLevel : null,
+                null,
+                null,
+                now),
+            cancellationToken);
+        var response = ToChangeRequestResponse(created, userId);
+        await PublishChangedAsync(response.Checkpoint, true, cancellationToken);
+        return response;
     }
 
     public async Task<IReadOnlyList<CheckpointChangeRequestResponse>> GetPendingCheckpointChangeRequestsAsync(

@@ -662,30 +662,17 @@ class MapProvider extends ChangeNotifier {
     required CheckpointModel checkpoint,
     required String name,
     required String description,
-    required String riskLevel,
-    bool replacePhoto = false,
   }) async {
     if (_isChangingCheckpoint) return false;
     _isChangingCheckpoint = true;
     _viewError = null;
     _notify();
     try {
-      final imagePath = replacePhoto ? await _photoService.capture() : null;
-      if (replacePhoto && imagePath == null) {
-        throw const AppFailure(
-          FailureKind.validation,
-          'A replacement checkpoint photo was not captured.',
-        );
-      }
       final request = await _repository.requestCheckpointUpdate(
         checkpoint.id,
         UpdateCheckpointInput(
           name: name.trim(),
           description: description.trim().isEmpty ? null : description.trim(),
-          latitude: checkpoint.latitude,
-          longitude: checkpoint.longitude,
-          riskLevel: riskLevel,
-          imagePath: imagePath,
         ),
       );
       if (_disposed) return false;

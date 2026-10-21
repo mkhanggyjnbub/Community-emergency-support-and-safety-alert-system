@@ -24,6 +24,10 @@ export const mapService = {
     return normalizePlaces(await mapApi.getCheckpoints());
   },
 
+  async loadOwnedCheckpoints() {
+    return normalizePlaces(await mapApi.getOwnedCheckpoints());
+  },
+
   async loadManagedCheckpoints() {
     return normalizePlaces(await mapApi.getManagedCheckpoints());
   },

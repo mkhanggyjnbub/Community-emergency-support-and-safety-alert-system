@@ -1801,13 +1801,11 @@ class _MapScreenState extends State<MapScreen> {
     final descriptionController = TextEditingController(
       text: checkpoint.description ?? '',
     );
-    var riskLevel = checkpoint.riskLevel;
-    var replacePhoto = false;
     final submitted = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (context) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
+        builder: (context, _) => Padding(
           padding: EdgeInsets.fromLTRB(
             20,
             20,
@@ -1838,28 +1836,7 @@ class _MapScreenState extends State<MapScreen> {
                 maxLines: 3,
                 decoration: const InputDecoration(labelText: 'Description'),
               ),
-              DropdownButtonFormField<String>(
-                initialValue: riskLevel,
-                decoration: const InputDecoration(labelText: 'Risk level'),
-                items: const ['unknown', 'low', 'medium', 'high', 'critical']
-                    .map(
-                      (value) =>
-                          DropdownMenuItem(value: value, child: Text(value)),
-                    )
-                    .toList(),
-                onChanged: (value) =>
-                    setSheetState(() => riskLevel = value ?? riskLevel),
-              ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: replacePhoto,
-                title: const Text('Take a replacement photo'),
-                subtitle: const Text(
-                  'The current photo is kept if this is unchecked.',
-                ),
-                onChanged: (value) =>
-                    setSheetState(() => replacePhoto = value ?? false),
-              ),
+              const Text('Only the name and description can be changed.'),
               const SizedBox(height: 18),
               FilledButton(
                 onPressed: () {
@@ -1882,8 +1859,6 @@ class _MapScreenState extends State<MapScreen> {
       checkpoint: checkpoint,
       name: name,
       description: description,
-      riskLevel: riskLevel,
-      replacePhoto: replacePhoto,
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -2117,7 +2092,7 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                       child: OutlinedButton.icon(
                         onPressed: onEdit,
                         icon: const Icon(Icons.edit_outlined),
-                        label: const Text('Request edit'),
+                        label: const Text('Edit'),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -2125,7 +2100,7 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                       child: OutlinedButton.icon(
                         onPressed: onDelete,
                         icon: const Icon(Icons.delete_outline),
-                        label: const Text('Request delete'),
+                        label: const Text('Delete'),
                       ),
                     ),
                   ],

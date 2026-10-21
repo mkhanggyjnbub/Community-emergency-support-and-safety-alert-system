@@ -91,19 +91,11 @@ class CheckpointChangeRequestModel {
 class UpdateCheckpointInput {
   const UpdateCheckpointInput({
     required this.name,
-    required this.latitude,
-    required this.longitude,
-    required this.riskLevel,
     this.description,
-    this.imagePath,
   });
 
   final String name;
   final String? description;
-  final double latitude;
-  final double longitude;
-  final String riskLevel;
-  final String? imagePath;
 }
 
 class CreateCheckpointInput {

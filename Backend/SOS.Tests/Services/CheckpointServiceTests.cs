@@ -305,7 +305,8 @@ public sealed class CheckpointServiceTests
     {
         var checkpoint = CreateEntity(status: "approved") with { CreatedByAppUserId = UserId };
         var repository = new CheckpointRepositoryStub(checkpoint);
-        var service = CreateService(repository, new FileStorageStub());
+        var realtime = new CheckpointRealtimePublisherStub();
+        var service = CreateService(repository, new FileStorageStub(), realtime);
 
         var result = await service.CreateCheckpointChangeRequestAsync(
             checkpoint.CheckpointId,
@@ -320,6 +321,29 @@ public sealed class CheckpointServiceTests
         Assert.AreEqual("update", result.RequestType);
         Assert.AreEqual("Existing checkpoint", repository.Items.Single().CheckpointName);
         Assert.HasCount(1, repository.Changes);
+        Assert.AreEqual(checkpoint.Latitude, repository.Changes.Single().ProposedLatitude);
+        Assert.AreEqual(checkpoint.Longitude, repository.Changes.Single().ProposedLongitude);
+        Assert.AreEqual(checkpoint.RiskLevel, repository.Changes.Single().ProposedRiskLevel);
+        Assert.IsNull(repository.Changes.Single().ProposedImageFileName);
+        Assert.AreEqual(checkpoint.CheckpointId, realtime.LastChanged?.CheckpointId);
+        Assert.IsTrue(realtime.LastWasPublic);
+    }
+
+    [TestMethod]
+    public async Task CreateCheckpointChangeRequestAsync_OwnerUpdateWithImage_IsRejected()
+    {
+        var checkpoint = CreateEntity(status: "approved") with { CreatedByAppUserId = UserId };
+        var service = CreateService(new CheckpointRepositoryStub(checkpoint), new FileStorageStub());
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.CreateCheckpointChangeRequestAsync(
+                checkpoint.CheckpointId,
+                UserId,
+                new CreateCheckpointChangeRequest("update", "Safer checkpoint", "New details", null, null, null),
+                new MemoryStream([1]),
+                "replacement.jpg",
+                "image/jpeg",
+                1));
     }
 
     [TestMethod]

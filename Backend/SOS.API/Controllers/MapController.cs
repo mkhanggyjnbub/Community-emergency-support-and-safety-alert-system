@@ -174,54 +174,6 @@ public sealed class MapController : ControllerBase
         CancellationToken cancellationToken) =>
         Ok(await _mapService.GetCheckpointsAsync(true, cancellationToken));
 
-    [Authorize]
-    [HttpPost("checkpoints/{checkpointId:guid}/change-requests")]
-    [RequestSizeLimit(12 * 1024 * 1024)]
-    public async Task<ActionResult<CheckpointChangeRequestResponse>> CreateCheckpointChangeRequest(
-        Guid checkpointId,
-        [FromForm] CreateCheckpointChangeRequestForm form,
-        CancellationToken cancellationToken)
-    {
-        var userId = ResolveSubjectId(AuthConstants.UserLoginType);
-        if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
-        try
-        {
-            await using var image = form.Image?.OpenReadStream();
-            var response = await _mapService.CreateCheckpointChangeRequestAsync(
-                checkpointId,
-                userId.Value,
-                new CreateCheckpointChangeRequest(
-                    form.RequestType,
-                    form.CheckpointName,
-                    form.Description,
-                    form.Latitude,
-                    form.Longitude,
-                    form.RiskLevel),
-                image,
-                form.Image?.FileName,
-                form.Image?.ContentType,
-                form.Image?.Length ?? 0,
-                cancellationToken);
-            return StatusCode(StatusCodes.Status201Created, response);
-        }
-        catch (ArgumentException exception)
-        {
-            return BadRequest(ApiResponse<object>.Fail(exception.Message));
-        }
-        catch (UnauthorizedAccessException exception)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
-        }
-        catch (InvalidOperationException exception)
-        {
-            return Conflict(ApiResponse<object>.Fail(exception.Message));
-        }
-        catch (KeyNotFoundException)
-        {
-            return NotFound();
-        }
-    }
-
     [Authorize(Roles = CheckpointManagerRole)]
     [HttpGet("checkpoint-change-requests/moderation")]
     public async Task<ActionResult<IReadOnlyList<CheckpointChangeRequestResponse>>> GetPendingCheckpointChangeRequests(
@@ -306,18 +258,44 @@ public sealed class MapController : ControllerBase
         }
     }
 
-    [Authorize(Roles = CheckpointManagerRole)]
+    [Authorize]
     [HttpPut("checkpoints/{checkpointId:guid}")]
     [RequestSizeLimit(12 * 1024 * 1024)]
-    public async Task<ActionResult<CheckpointResponse>> UpdateCheckpoint(
+    public async Task<IActionResult> UpdateCheckpoint(
         Guid checkpointId,
         [FromForm] UpdateCheckpointForm form,
         CancellationToken cancellationToken)
     {
-        var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
-        if (staffId is null) return Unauthorized();
         try
         {
+            if (!CanManageCheckpoints())
+            {
+                var userId = ResolveSubjectId(AuthConstants.UserLoginType);
+                if (userId is null)
+                    return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
+                if (form.Image is not null)
+                    return BadRequest(ApiResponse<object>.Fail("Users can only change the checkpoint name and description."));
+
+                var changeRequest = await _mapService.CreateCheckpointChangeRequestAsync(
+                    checkpointId,
+                    userId.Value,
+                    new CreateCheckpointChangeRequest(
+                        "update",
+                        form.CheckpointName,
+                        form.Description,
+                        null,
+                        null,
+                        null),
+                    null,
+                    null,
+                    null,
+                    0,
+                    cancellationToken);
+                return Accepted(changeRequest);
+            }
+
+            var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
+            if (staffId is null) return Unauthorized();
             await using var image = form.Image?.OpenReadStream();
             var request = new UpdateCheckpointRequest(
                 form.CheckpointName,
@@ -344,16 +322,62 @@ public sealed class MapController : ControllerBase
         {
             return NotFound();
         }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
     }
 
-    [Authorize(Roles = CheckpointManagerRole)]
+    [Authorize]
     [HttpDelete("checkpoints/{checkpointId:guid}")]
     public async Task<IActionResult> DeleteCheckpoint(
         Guid checkpointId,
-        CancellationToken cancellationToken) =>
-        await _mapService.DeleteCheckpointAsync(checkpointId, cancellationToken)
-            ? NoContent()
-            : NotFound();
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (CanManageCheckpoints())
+            {
+                return await _mapService.DeleteCheckpointAsync(checkpointId, cancellationToken)
+                    ? NoContent()
+                    : NotFound();
+            }
+
+            var userId = ResolveSubjectId(AuthConstants.UserLoginType);
+            if (userId is null)
+                return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
+            var changeRequest = await _mapService.CreateCheckpointChangeRequestAsync(
+                checkpointId,
+                userId.Value,
+                new CreateCheckpointChangeRequest("delete", null, null, null, null, null),
+                null,
+                null,
+                null,
+                0,
+                cancellationToken);
+            return Accepted(changeRequest);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
 
     private Guid? ResolveSubjectId(string requiredLoginType)
     {
@@ -401,16 +425,5 @@ public sealed class UpdateCheckpointForm
     public double Longitude { get; init; }
     public string RiskLevel { get; init; } = "unknown";
     public string Status { get; init; } = "pending";
-    public IFormFile? Image { get; init; }
-}
-
-public sealed class CreateCheckpointChangeRequestForm
-{
-    public string RequestType { get; init; } = string.Empty;
-    public string? CheckpointName { get; init; }
-    public string? Description { get; init; }
-    public double? Latitude { get; init; }
-    public double? Longitude { get; init; }
-    public string? RiskLevel { get; init; }
     public IFormFile? Image { get; init; }
 }

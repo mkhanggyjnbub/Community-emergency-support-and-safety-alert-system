@@ -72,17 +72,11 @@ class MapApi {
     String checkpointId,
     UpdateCheckpointInput input,
   ) async {
-    final response = await _client.postMultipart(
-      '${ApiConstants.map}/checkpoints/$checkpointId/change-requests',
-      filePath: input.imagePath,
-      fileField: 'image',
+    final response = await _client.putMultipart(
+      '${ApiConstants.map}/checkpoints/$checkpointId',
       fields: {
-        'requestType': 'update',
         'checkpointName': input.name,
         'description': input.description ?? '',
-        'latitude': input.latitude.toString(),
-        'longitude': input.longitude.toString(),
-        'riskLevel': input.riskLevel,
       },
     );
     return CheckpointChangeRequestModel.fromJson(_asJsonObject(response));
@@ -91,9 +85,8 @@ class MapApi {
   Future<CheckpointChangeRequestModel> requestCheckpointDelete(
     String checkpointId,
   ) async {
-    final response = await _client.postMultipart(
-      '${ApiConstants.map}/checkpoints/$checkpointId/change-requests',
-      fields: const {'requestType': 'delete'},
+    final response = await _client.delete(
+      '${ApiConstants.map}/checkpoints/$checkpointId',
     );
     return CheckpointChangeRequestModel.fromJson(_asJsonObject(response));
   }

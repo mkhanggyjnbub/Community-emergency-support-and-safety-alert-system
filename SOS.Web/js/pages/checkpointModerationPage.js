@@ -4,7 +4,6 @@ export async function mountCheckpointModeration(root) {
   const elements = {
     count: root.querySelector("[data-checkpoint-review-count]"),
     list: root.querySelector("[data-checkpoint-review-list]"),
-    refresh: root.querySelector("[data-checkpoint-review-refresh]"),
     status: root.querySelector("[data-checkpoint-review-status]"),
   };
   let loadSequence = 0;
@@ -27,9 +26,7 @@ export async function mountCheckpointModeration(root) {
       ];
       renderRequests(elements, pending, review);
       elements.count.textContent = `${pending.length} pending request${pending.length === 1 ? "" : "s"}`;
-      elements.status.textContent = pending.length
-        ? "Review the location and evidence before making a decision."
-        : "There are no checkpoint requests waiting for review.";
+      elements.status.textContent = "";
     } catch (error) {
       if (sequence !== loadSequence) return;
       elements.list.replaceChildren();
@@ -66,15 +63,7 @@ export async function mountCheckpointModeration(root) {
       card.remove();
       const remaining = elements.list.querySelectorAll(".checkpoint-request-card").length;
       elements.count.textContent = `${remaining} pending request${remaining === 1 ? "" : "s"}`;
-      if (status !== "approved") {
-        elements.status.textContent = "Checkpoint request rejected.";
-      } else if (item.changeRequest?.requestType === "delete") {
-        elements.status.textContent = "Checkpoint deletion approved and removed from the public map.";
-      } else if (item.changeRequest?.requestType === "update") {
-        elements.status.textContent = "Checkpoint update approved and published on the map.";
-      } else {
-        elements.status.textContent = "Checkpoint approved and published on the map.";
-      }
+      elements.status.textContent = status === "approved" ? "Approved." : "Rejected.";
       if (remaining === 0) renderEmptyState(elements.list);
     } catch (error) {
       elements.status.textContent = error.message
@@ -83,7 +72,6 @@ export async function mountCheckpointModeration(root) {
     }
   }
 
-  elements.refresh.addEventListener("click", load);
   document.addEventListener("sos:checkpoint-changed", load);
   document.addEventListener("sos:checkpoint-sync", load);
   await load();
@@ -112,8 +100,8 @@ function createRequestCard(item, onReview) {
   media.className = "checkpoint-request-card__media";
   const proposedImage = changeRequest?.proposedImageUrl;
   const imageUrl = proposedImage || checkpoint.imageUrl;
-  media.textContent = imageUrl ? "Loading photo..." : "No photo available";
   if (imageUrl) {
+    media.textContent = "Loading photo...";
     const imageRequest = proposedImage
       ? mapService.loadCheckpointChangeRequestImage(changeRequest.changeRequestId)
       : mapService.loadCheckpointImage(checkpoint.checkpointId);
@@ -146,9 +134,8 @@ function createRequestCard(item, onReview) {
 
   const description = document.createElement("p");
   description.textContent = isDelete
-    ? "The checkpoint creator requested that this checkpoint be removed from the public map."
-    : (isUpdate ? changeRequest.proposedDescription : checkpoint.description)
-      || "No description was provided.";
+    ? ""
+    : (isUpdate ? changeRequest.proposedDescription : checkpoint.description) || "";
   const details = document.createElement("dl");
   appendDetail(details, "Request", isUpdate ? "Update checkpoint" : isDelete ? "Delete checkpoint" : "Create checkpoint");
   appendDetail(details, "Submitted by", changeRequest?.requestedBy || checkpoint.createdBy || "Community member");
@@ -173,8 +160,15 @@ function createRequestCard(item, onReview) {
   approve.addEventListener("click", () => onReview(item, "approved", card));
   actions.append(reject, approve);
 
-  content.append(heading, description, details, actions);
-  card.append(media, content);
+  content.append(heading);
+  if (description.textContent) content.append(description);
+  content.append(details, actions);
+  if (imageUrl) {
+    card.append(media, content);
+  } else {
+    card.classList.add("checkpoint-request-card--no-media");
+    card.append(content);
+  }
   return card;
 }
 
@@ -191,11 +185,7 @@ function appendDetail(list, labelText, valueText) {
 function renderEmptyState(container) {
   const empty = document.createElement("div");
   empty.className = "checkpoint-review__empty";
-  const title = document.createElement("strong");
-  title.textContent = "All caught up";
-  const message = document.createElement("span");
-  message.textContent = "New community checkpoint requests will appear here.";
-  empty.append(title, message);
+  empty.textContent = "No pending requests.";
   container.replaceChildren(empty);
 }
 
@@ -207,6 +197,5 @@ function formatDate(value) {
 }
 
 function setLoading(elements, loading) {
-  elements.refresh.disabled = loading;
   elements.list.setAttribute("aria-busy", String(loading));
 }

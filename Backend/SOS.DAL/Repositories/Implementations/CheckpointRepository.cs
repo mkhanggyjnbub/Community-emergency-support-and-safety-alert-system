@@ -29,7 +29,7 @@ public sealed class CheckpointRepository : ICheckpointRepository
         var checkpoints = await query
             .OrderByDescending(item => item.CreatedAt)
             .ToListAsync(cancellationToken);
-        return checkpoints.Select(ToData).ToArray();
+        return checkpoints.Select(item => ToData(item)).ToArray();
     }
 
     public async Task<CheckpointData?> GetDetailAsync(
@@ -62,7 +62,7 @@ public sealed class CheckpointRepository : ICheckpointRepository
             .Where(item => item.CreatedByAppUserId == userId)
             .OrderByDescending(item => item.CreatedAt)
             .ToListAsync(cancellationToken);
-        return checkpoints.Select(ToData).ToArray();
+        return checkpoints.Select(item => ToData(item)).ToArray();
     }
 
     public async Task<CheckpointData> CreateAsync(
@@ -306,10 +306,12 @@ public sealed class CheckpointRepository : ICheckpointRepository
                 && item.Reason.StartsWith("{\"Schema\":\"checkpoint-change-v1\""))
             .Include(item => item.ReporterUser)
             .Include(item => item.Checkpoint).ThenInclude(item => item!.CreatedByAppUser)
-            .Include(item => item.Checkpoint).ThenInclude(item => item!.CreatedByStaff)
-            .Include(item => item.Checkpoint).ThenInclude(item => item!.Reports);
+            .Include(item => item.Checkpoint).ThenInclude(item => item!.CreatedByStaff);
 
-    private static CheckpointData ToData(Checkpoint checkpoint)
+    private static CheckpointData ToData(
+        Checkpoint checkpoint,
+        string? pendingChangeTypeOverride = null,
+        string? pendingChangeStatusOverride = null)
     {
         var createdBy = checkpoint.CreatedByAppUser?.FullName
             ?? checkpoint.CreatedByStaff?.FullName;
@@ -331,8 +333,8 @@ public sealed class CheckpointRepository : ICheckpointRepository
             checkpoint.CreatedByStaffId,
             checkpoint.ReviewedByStaffId,
             createdBy,
-            pendingPayload?.RequestType,
-            pendingChange?.Status,
+            pendingChangeTypeOverride ?? pendingPayload?.RequestType,
+            pendingChangeStatusOverride ?? pendingChange?.Status,
             checkpoint.CreatedAt,
             checkpoint.UpdatedAt);
     }
@@ -358,7 +360,10 @@ public sealed class CheckpointRepository : ICheckpointRepository
             request.CreatedAt,
             request.ReviewedAt ?? request.CreatedAt,
             request.ReviewedAt,
-            ToData(request.Checkpoint ?? throw new InvalidOperationException("Checkpoint target is missing.")));
+            ToData(
+                request.Checkpoint ?? throw new InvalidOperationException("Checkpoint target is missing."),
+                request.Status == "pending" ? payload.RequestType : null,
+                request.Status == "pending" ? "pending" : null));
     }
 
     private static CheckpointChangePayload ParsePayload(string reason) =>
