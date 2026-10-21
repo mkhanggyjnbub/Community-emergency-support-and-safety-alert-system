@@ -332,6 +332,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 10),
                 _SettingItem(
+                  icon: Icons.verified_user_outlined,
+                  title: 'Credibility',
+                  subtitle: 'Xem điểm và lịch sử uy tín của tài khoản.',
+                  onTap: () =>
+                      Navigator.pushNamed(context, AppRoutes.credibility),
+                ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.gavel_outlined,
+                  title: 'Quy định hành vi vi phạm',
+                  subtitle:
+                      'Xem các hành vi bị xem là vi phạm và mức độ tương ứng.',
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    AppRoutes.violationBehaviors,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _SettingItem(
                   icon: Icons.notifications_outlined,
                   title: 'Notifications',
                   subtitle: 'View alerts and notification details.',

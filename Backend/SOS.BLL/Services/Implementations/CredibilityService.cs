@@ -37,7 +37,7 @@ public sealed class CredibilityService : ICredibilityService
         {
             if (!canViewOtherUsers)
             {
-                throw new UnauthorizedAccessException("Only Administrators or Staff can view credibility scores of other users.");
+                throw new UnauthorizedAccessException("This role cannot view another user's credibility score.");
             }
             targetUserId = request.TargetUserId.Value;
         }

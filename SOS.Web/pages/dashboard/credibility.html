@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản lý & Tra cứu Điểm Tin Cậy - SOS System Dashboard</title>
+  <link rel="stylesheet" href="../../css/pages/dashboard.css" />
+  <style>
+    :root {
+      --primary-color: #2563eb;
+      --bg-dark: #0f172a;
+      --card-bg: #1e293b;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --border-color: #334155;
+    }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      margin: 0;
+      padding: 24px;
+    }
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3);
+    }
+    .search-box {
+      display: flex;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .input-field {
+      flex: 1;
+      padding: 12px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: #0f172a;
+      color: #fff;
+      font-size: 15px;
+    }
+    .btn-search {
+      padding: 12px 24px;
+      background: var(--primary-color);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .btn-search:hover {
+      background: #1d4ed8;
+    }
+    .badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-weight: 700;
+      font-size: 13px;
+      text-transform: uppercase;
+    }
+    .badge-excellent { background: rgba(34,197,94,0.2); color: #4ade80; border: 1px solid #22c55e; }
+    .badge-good { background: rgba(59,130,246,0.2); color: #60a5fa; border: 1px solid #3b82f6; }
+    .badge-warning { background: rgba(245,158,11,0.2); color: #fbbf24; border: 1px solid #f59e0b; }
+    .badge-restricted { background: rgba(239,68,68,0.2); color: #f87171; border: 1px solid #ef4444; }
+    .badge-banned { background: rgba(153,27,27,0.4); color: #fca5a5; border: 1px solid #991b1b; }
+
+    .score-display {
+      font-size: 48px;
+      font-weight: 800;
+      margin: 16px 0 8px 0;
+      color: #38bdf8;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 16px;
+    }
+    th, td {
+      padding: 12px 16px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-color);
+    }
+    th {
+      background: #0f172a;
+      color: var(--text-muted);
+      font-size: 13px;
+      text-transform: uppercase;
+    }
+    .positive-delta { color: #4ade80; font-weight: 700; }
+    .negative-delta { color: #f87171; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>Quản lý & Tra cứu Điểm Tin Cậy (Admin Dashboard)</h2>
+
+    <div class="card">
+      <h3>Giả lập Danh sách Người dùng (Chưa cần Login / User Management)</h3>
+      <p style="color: var(--text-muted); font-size: 14px;">Bấm chọn một người dùng dưới đây để giả lập hành động nhấp nút <strong>"Xem điểm uy tín"</strong> từ trang Quản lý người dùng:</p>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px;">
+        <button class="btn-search btn-user-sim" data-id="0199a001-0000-7000-8000-000000000001" style="background: #059669;">
+          👤 Người dùng mẫu A (Neon ID: 0199a001...)
+        </button>
+        <button class="btn-search btn-user-sim" data-id="0199a001-0000-7000-8000-000000000002" style="background: #4f46e5;">
+          👤 Người dùng mẫu B (Neon ID: 0199a002...)
+        </button>
+      </div>
+
+      <h3 style="margin-top: 24px;">Hoặc Tra cứu theo User ID cụ thể (Guid)</h3>
+      <div class="search-box">
+        <input type="text" id="targetUserIdInput" class="input-field" placeholder="Nhập Target User ID (Guid)... Ví dụ: 0199a001-0000-7000-8000-000000000001" value="0199a001-0000-7000-8000-000000000001" />
+        <button id="btnSearch" class="btn-search">Tra cứu</button>
+      </div>
+    </div>
+
+    <div id="resultCard" class="card" style="display: block;">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <h3 id="userName" style="margin: 0;">-</h3>
+          <span id="userEmailRole" style="color: var(--text-muted); font-size: 14px;">-</span>
+        </div>
+        <span id="statusBadge" class="badge badge-good">-</span>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-top: 16px; flex-wrap: wrap; gap: 16px;">
+        <div>
+          <div class="score-display" id="scoreValue">0</div>
+          <div style="color: var(--text-muted); font-size: 14px;">Điểm tin cậy hiện tại</div>
+        </div>
+
+        <!-- Update Credibility Panel -->
+        <div style="background: #0f172a; padding: 16px; border-radius: 10px; border: 1px solid var(--border-color); flex: 1; min-width: 300px;">
+          <h4 style="margin: 0 0 12px 0; color: #38bdf8;">✏️ Cập nhật Điểm Tin Cậy (Admin / Staff)</h4>
+          <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+            <input type="number" id="pointDeltaInput" class="input-field" placeholder="Điểm (+10 hoặc -5)..." style="width: 140px; flex: none;" />
+            <input type="text" id="reasonInput" class="input-field" placeholder="Lý do điều chỉnh (bắt buộc)..." />
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <button id="btnSubmitUpdate" class="btn-search" style="background: #0284c7;">
+              ➕/➖ Cập nhật điểm
+            </button>
+            <span id="updateStatusMsg" style="font-size: 14px; font-weight: 500;"></span>
+          </div>
+        </div>
+      </div>
+
+      <h4 style="margin-top: 32px;">Lịch sử biến động điểm gần nhất</h4>
+      <table>
+        <thead>
+          <tr>
+            <th>Thời gian</th>
+            <th>Lý do</th>
+            <th>Cộng/Trừ</th>
+            <th>Điểm còn lại</th>
+          </tr>
+        </thead>
+        <tbody id="historyTableBody">
+          <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Đang tải...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script type="module">
+    import { credibilityService } from "../../js/services/credibilityService.js";
+
+    const btnSearch = document.getElementById("btnSearch");
+    const targetUserIdInput = document.getElementById("targetUserIdInput");
+    const resultCard = document.getElementById("resultCard");
+    const userName = document.getElementById("userName");
+    const userEmailRole = document.getElementById("userEmailRole");
+    const statusBadge = document.getElementById("statusBadge");
+    const scoreValue = document.getElementById("scoreValue");
+    const historyTableBody = document.getElementById("historyTableBody");
+
+    const pointDeltaInput = document.getElementById("pointDeltaInput");
+    const reasonInput = document.getElementById("reasonInput");
+    const btnSubmitUpdate = document.getElementById("btnSubmitUpdate");
+    const updateStatusMsg = document.getElementById("updateStatusMsg");
+
+    let currentLoadedUserId = null;
+
+    async function loadCredibility(targetUserId = null) {
+      try {
+        resultCard.style.display = "block";
+        historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Đang tải...</td></tr>`;
+
+        const token = localStorage.getItem("accessToken") || "";
+        const data = await credibilityService.fetchCurrentCredibility(targetUserId, token);
+
+        currentLoadedUserId = data.userId;
+        userName.textContent = data.fullName;
+        userEmailRole.textContent = `${data.email} • Loại: ${data.userType}`;
+        scoreValue.textContent = data.credibilityScore;
+
+        statusBadge.textContent = data.credibilityStatus.toUpperCase();
+        statusBadge.className = `badge ${credibilityService.getStatusBadgeClass(data.credibilityStatus)}`;
+
+        if (!data.recentHistories || data.recentHistories.length === 0) {
+          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Chưa có lịch sử biến động điểm nào.</td></tr>`;
+          return;
+        }
+
+        historyTableBody.innerHTML = data.recentHistories.map(h => {
+          const deltaClass = h.pointDelta >= 0 ? "positive-delta" : "negative-delta";
+          const deltaSign = h.pointDelta >= 0 ? "+" : "";
+          const dateStr = new Date(h.createdAt).toLocaleString("vi-VN");
+
+          return `
+            <tr>
+              <td>${dateStr}</td>
+              <td>${h.reason || 'Cập nhật điểm tin cậy'}</td>
+              <td class="${deltaClass}">${deltaSign}${h.pointDelta}</td>
+              <td>${h.balanceAfter}</td>
+            </tr>
+          `;
+        }).join("");
+
+      } catch (err) {
+        historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #f87171;">Lỗi tải dữ liệu: ${err.message}</td></tr>`;
+      }
+    }
+
+    btnSubmitUpdate.addEventListener("click", async () => {
+      const deltaVal = parseInt(pointDeltaInput.value.trim(), 10);
+      const reasonVal = reasonInput.value.trim();
+      const targetId = currentLoadedUserId || targetUserIdInput.value.trim();
+
+      if (isNaN(deltaVal) || deltaVal === 0) {
+        updateStatusMsg.style.color = "#f87171";
+        updateStatusMsg.textContent = "Vui lòng nhập số điểm cộng (+) hoặc trừ (-) hợp lệ!";
+        return;
+      }
+
+      if (!reasonVal) {
+        updateStatusMsg.style.color = "#f87171";
+        updateStatusMsg.textContent = "Vui lòng nhập lý do điều chỉnh!";
+        return;
+      }
+
+      try {
+        btnSubmitUpdate.disabled = true;
+        updateStatusMsg.style.color = "#fbbf24";
+        updateStatusMsg.textContent = "Đang xử lý cập nhật...";
+
+        const token = localStorage.getItem("accessToken") || "";
+        await credibilityService.updateCredibilityPoint({
+          targetUserId: targetId,
+          pointDelta: deltaVal,
+          reason: reasonVal
+        }, token);
+
+        updateStatusMsg.style.color = "#4ade80";
+        updateStatusMsg.textContent = "✅ Cập nhật điểm thành công!";
+        pointDeltaInput.value = "";
+        reasonInput.value = "";
+
+        await loadCredibility(targetId);
+      } catch (err) {
+        updateStatusMsg.style.color = "#f87171";
+        updateStatusMsg.textContent = `❌ Lỗi: ${err.message}`;
+      } finally {
+        btnSubmitUpdate.disabled = false;
+      }
+    });
+
+    btnSearch.addEventListener("click", () => {
+      const targetId = targetUserIdInput.value.trim();
+      updateStatusMsg.textContent = "";
+      loadCredibility(targetId || null);
+    });
+
+    document.querySelectorAll(".btn-user-sim").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        const id = e.target.getAttribute("data-id");
+        targetUserIdInput.value = id;
+        updateStatusMsg.textContent = "";
+        loadCredibility(id);
+      });
+    });
+
+    // Parse URL parameter e.g. ?userId=0199a001-... or fallback to initial input value
+    const urlParams = new URLSearchParams(window.location.search);
+    const initialUserId = urlParams.get("userId") || urlParams.get("targetUserId") || targetUserIdInput.value.trim() || null;
+    if (initialUserId) {
+      targetUserIdInput.value = initialUserId;
+    }
+    loadCredibility(initialUserId);
+  </script>
+</body>
+</html>

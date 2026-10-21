@@ -36,6 +36,9 @@ export async function mountNavbar(element, session = null) {
   if (!isStaff || !["Administrator", "Dispatcher", "MapModerator"].includes(session?.role)) {
     element.querySelectorAll("[data-account-management]").forEach((link) => link.remove());
   }
+  if (!["Administrator", "Customer", "Supporter"].includes(session?.role)) {
+    element.querySelectorAll("[data-violation-viewer]").forEach((link) => link.remove());
+  }
 
   const menuToggle = element.querySelector("[data-navigation-toggle]");
   const shell = element.closest(".app-shell");

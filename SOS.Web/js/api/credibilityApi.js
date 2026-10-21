@@ -2,18 +2,11 @@ import { apiClient } from "./apiClient.js";
 
 export const credibilityApi = {
   getCurrent(targetUserId) {
-    const query = new URLSearchParams();
-    if (targetUserId) query.set("targetUserId", targetUserId);
-    const suffix = query.size ? `?${query.toString()}` : "";
-    return apiClient.get(`/credibility/current${suffix}`);
+    return this.getCurrentCredibility(targetUserId);
   },
 
   getHistory({ pageNumber = 1, pageSize = 10 } = {}) {
-    const query = new URLSearchParams({
-      pageNumber: String(pageNumber),
-      pageSize: String(pageSize),
-    });
-    return apiClient.get(`/credibility/history?${query.toString()}`);
+    return this.getCredibilityHistory({ pageNumber, pageSize });
   },
 
   createRestoreRequest(credibilityHistoryId, requestContent) {
@@ -24,6 +17,46 @@ export const credibilityApi = {
   },
 
   updatePoints(request) {
-    return apiClient.post("/credibility/update", request);
+    return this.updateCredibilityPoint(request);
+  },
+
+  getCurrentCredibility(targetUserId = null, headers = {}) {
+    const query = targetUserId ? `?targetUserId=${encodeURIComponent(targetUserId)}` : "";
+    return apiClient.get(`/credibility/current${query}`, { headers });
+  },
+
+  getCredibilityHistory(params = {}, headers = {}) {
+    const queryParts = [];
+    if (params.targetUserId) queryParts.push(`targetUserId=${encodeURIComponent(params.targetUserId)}`);
+    if (params.pageNumber) queryParts.push(`pageNumber=${encodeURIComponent(params.pageNumber)}`);
+    if (params.pageSize) queryParts.push(`pageSize=${encodeURIComponent(params.pageSize)}`);
+    if (params.fromDate) queryParts.push(`fromDate=${encodeURIComponent(params.fromDate)}`);
+    if (params.toDate) queryParts.push(`toDate=${encodeURIComponent(params.toDate)}`);
+    if (params.searchReason) queryParts.push(`searchReason=${encodeURIComponent(params.searchReason)}`);
+
+    const queryString = queryParts.length > 0 ? `?${queryParts.join("&")}` : "";
+    return apiClient.get(`/credibility/history${queryString}`, { headers });
+  },
+
+  updateCredibilityPoint(payload, headers = {}) {
+    return apiClient.post("/credibility/update", payload, { headers });
+  },
+
+  getRestoreRequests(params = {}, headers = {}) {
+    const query = new URLSearchParams();
+    if (params.targetUserId) query.set("targetUserId", params.targetUserId);
+    if (params.status) query.set("status", params.status);
+    if (params.pageNumber) query.set("pageNumber", params.pageNumber);
+    if (params.pageSize) query.set("pageSize", params.pageSize);
+    const queryString = query.size > 0 ? `?${query}` : "";
+    return apiClient.get(`/credibility/restore-requests${queryString}`, { headers });
+  },
+
+  reviewRestoreRequest(restoreRequestId, payload, headers = {}) {
+    return apiClient.post(
+      `/credibility/restore-requests/${encodeURIComponent(restoreRequestId)}/review`,
+      payload,
+      { headers },
+    );
   },
 };

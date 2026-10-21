@@ -4,6 +4,7 @@ import '../presentation/screens/auth/change_password_screen.dart';
 import '../presentation/screens/auth/forgot_password_screen.dart';
 import '../presentation/screens/auth/login_screen.dart';
 import '../presentation/screens/auth/register_screen.dart';
+import '../presentation/screens/credibility/credibility_screen.dart';
 import '../presentation/screens/contact/contact_settings_screen.dart';
 import '../presentation/screens/map/map_screen.dart';
 import '../presentation/screens/notification/notification_screen.dart';
@@ -15,6 +16,7 @@ import '../presentation/screens/sos/sos_detail_screen.dart';
 import '../presentation/screens/sos/sos_history_screen.dart';
 import '../presentation/screens/sos/sos_screen.dart';
 import '../presentation/screens/sos/sos_settings_screen.dart';
+import '../presentation/screens/violation_behavior/violation_behavior_screen.dart';
 
 abstract final class AppRoutes {
   static const home = '/';
@@ -27,14 +29,16 @@ abstract final class AppRoutes {
   static const sosSettings = '/sos/settings';
   static const rescue = '/rescue';
   static const safetyCircle = '/safety-circle';
-  static const contactSettings = '/settings/contacts';
   static const contacts = '/contacts';
+  static const credibility = '/credibility';
+  static const contactSettings = '/settings/contacts';
   static const settings = '/settings';
   static const map = '/map';
   static const notifications = '/notifications';
   static const profile = '/profile';
   static const changePassword = '/change-password';
   static const editProfile = '/edit-profile';
+  static const violationBehaviors = '/violation-behaviors';
 
   static final Map<String, WidgetBuilder> routes = {
     login: (_) => const LoginScreen(),
@@ -48,11 +52,13 @@ abstract final class AppRoutes {
     safetyCircle: (_) => const SafetyCircleScreen(),
     contactSettings: (_) => const ContactSettingsScreen(),
     contacts: (_) => const ContactSettingsScreen(),
+    credibility: (_) => const CredibilityScreen(),
     map: (_) => const MapScreen(),
     notifications: (_) => const NotificationScreen(),
     profile: (_) => const SettingsScreen(),
     settings: (_) => const SettingsScreen(),
     changePassword: (_) => const ChangePasswordScreen(),
     editProfile: (_) => const EditProfileScreen(),
+    violationBehaviors: (_) => const ViolationBehaviorScreen(),
   };
 }
