@@ -5,6 +5,43 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 void main() {
+  testWidgets('shows SOS creation failure and local sync status', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+    final provider = Provider.of<SosProvider>(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    );
+
+    provider.triggerState = SosTriggerState.error;
+    provider.errorMessage = 'Không lấy được vị trí để tạo SOS.';
+    provider.notifyListeners();
+    await tester.pump();
+    expect(find.text('Không lấy được vị trí để tạo SOS.'), findsOneWidget);
+
+    provider.triggerState = SosTriggerState.saved;
+    provider.errorMessage = null;
+    provider.isSosActive = true;
+    provider.syncState = SosSyncState.pending;
+    provider.notifyListeners();
+    await tester.pump();
+    expect(
+      find.text('SOS đã lưu trên thiết bị. Đang gửi tới hệ thống.'),
+      findsOneWidget,
+    );
+    expect(find.text('DỪNG'), findsOneWidget);
+
+    provider.recordingErrorMessage = 'Không thể bắt đầu ghi âm.';
+    provider.emergencyContactMessage = 'Đã gửi SMS tới 1 liên hệ.';
+    provider.notifyListeners();
+    await tester.pump();
+    expect(find.text('Không thể bắt đầu ghi âm.'), findsOneWidget);
+    expect(find.text('Đã gửi SMS tới 1 liên hệ.'), findsOneWidget);
+  });
+
   testWidgets('renders the application shell', (tester) async {
     await tester.pumpWidget(
       const SosApp(enableConnectivitySync: false, requireAuthentication: false),

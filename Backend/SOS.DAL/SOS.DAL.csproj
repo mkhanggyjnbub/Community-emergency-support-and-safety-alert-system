@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="SOS.Tests" />
     <ProjectReference Include="..\SOS.Shared\SOS.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>

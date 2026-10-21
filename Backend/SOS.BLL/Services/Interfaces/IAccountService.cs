@@ -23,11 +23,6 @@ public interface IAccountService
         UpdateAccountStatusRequest request,
         CancellationToken cancellationToken = default);
 
-    Task<bool> UpdateCredibilityScoreAsync(
-        string code,
-        UpdateCredibilityScoreRequest request,
-        CancellationToken cancellationToken = default);
-
     Task<AccountDetailResponse> CreateAccountAsync(
         CreateAccountRequest request,
         CancellationToken cancellationToken = default);

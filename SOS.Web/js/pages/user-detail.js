@@ -1,4 +1,5 @@
 import { accountService } from '../services/accountService.js';
+import { credibilityService } from '../services/credibilityService.js';
 import { avatarDataUrl } from '../utils/avatar.js';
 import { accountPageParameters } from '../utils/accountNavigation.js';
 
@@ -12,7 +13,8 @@ export async function init() {
         back.className = 'btn-outline'; back.textContent = 'Back to Accounts';
         loading.append(text, back);
     };
-    try { await accountService.requireAccess(); }
+    let session;
+    try { session = await accountService.requireAccess(); }
     catch (error) { showError(error.message); return; }
     const parameters = accountPageParameters(window.location);
     const id = parameters.get('id')?.trim();
@@ -24,9 +26,14 @@ export async function init() {
     try {
         const detail = await accountService.getAccountDetail(id, type);
         if (!detail) { showError('Account not found. Return to the account list and select another account.'); return; }
+        if (type === 'user') {
+            const credibility = await credibilityService.getCurrent(detail.id);
+            detail.credibilityScore = credibility.credibilityScore;
+            detail.credibilityStatus = credibility.credibilityStatus;
+        }
         loading.style.display = 'none';
         renderDetail(detail);
-        setupEventHandlers(detail, type);
+        setupEventHandlers(detail, type, session);
     } catch (error) {
         showError(error.message || 'Could not load account details. Please try again.');
     }
@@ -154,7 +161,7 @@ function renderDetail(profile) {
     }
 }
 
-function setupEventHandlers(profile, type) {
+function setupEventHandlers(profile, type, session) {
     // 1. Edit Profile Modal
     const btnEditProfile = document.getElementById('btnEditProfile');
     const editProfileModal = document.getElementById('editProfileModal');
@@ -257,9 +264,11 @@ function setupEventHandlers(profile, type) {
     const saveEditScore = document.getElementById('saveEditScore');
     const editScoreForm = document.getElementById('editScoreForm');
 
-    if (btnEditScore) {
+    if (btnEditScore) btnEditScore.hidden = session.role !== 'Administrator';
+    if (btnEditScore && session.role === 'Administrator') {
         btnEditScore.onclick = () => {
             document.getElementById('editScoreValue').value = profile.credibilityScore || 0;
+            document.getElementById('editScoreReason').value = '';
             editScoreModal.classList.add('active');
         };
 
@@ -275,10 +284,16 @@ function setupEventHandlers(profile, type) {
             }
 
             const score = parseInt(document.getElementById('editScoreValue').value, 10);
+            const reason = document.getElementById('editScoreReason').value.trim();
+            const pointDelta = score - (profile.credibilityScore || 0);
+            if (pointDelta === 0) {
+                alert("The credibility score has not changed.");
+                return;
+            }
             saveEditScore.disabled = true;
 
             try {
-                await accountService.updateCredibilityScore(profile.code, score);
+                await credibilityService.updatePoints({ targetUserId: profile.id, pointDelta, reason });
                 alert("Score updated successfully!");
                 window.location.reload();
             } catch (error) {

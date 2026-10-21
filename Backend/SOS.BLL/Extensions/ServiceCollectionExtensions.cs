@@ -5,6 +5,7 @@ using SOS.BLL.DTOs.Account;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Validators;
+using SOS.BLL.BackgroundJobs;
 using SOS.DAL.Extensions;
 
 namespace SOS.BLL.Extensions;
@@ -28,7 +29,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRequestValidator<CreateAccountRequest>, CreateAccountRequestValidator>();
         services.AddSingleton<IRequestValidator<UpdateAccountBasicInfoRequest>, UpdateAccountBasicInfoRequestValidator>();
         services.AddSingleton<IRequestValidator<UpdateAccountStatusRequest>, UpdateAccountStatusRequestValidator>();
-        services.AddSingleton<IRequestValidator<UpdateCredibilityScoreRequest>, UpdateCredibilityScoreRequestValidator>();
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
         services.AddScoped<ISafetyCircleService, SafetyCircleService>();
@@ -38,8 +38,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IMapService, MapService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ICredibilityService, CredibilityService>();
+        services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
+        services.AddHostedService<EvidenceRetentionWorker>();
         services.AddScoped<ISystemHealthService, SystemHealthService>();
         services.AddSingleton<IRequestValidator<SOS.BLL.DTOs.Profile.UpdateProfileRequest>, UpdateProfileRequestValidator>();
         services.AddScoped<IProfileService, ProfileService>();

@@ -72,14 +72,16 @@
                 </div>
                 <div class="info-value" id="profileJurisdiction">...</div>
               </li>
-              <li class="profile-info-item" id="itemCredibilityScore" style="display: none;">
-                <div class="info-label">
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
-                  </svg>
-                  Credibility Score
-                </div>
-                <div class="info-value" id="profileCredibilityScore">0</div>
+              <li class="profile-info-item profile-info-item--action" id="itemCredibilityScore" style="display: none;">
+                <button type="button" class="profile-info-button" id="openCredibilityDialog" aria-haspopup="dialog" aria-controls="userCredibilityDialog">
+                  <span class="info-label">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
+                    </svg>
+                    Credibility Score
+                  </span>
+                  <span class="info-value" id="profileCredibilityScore">0</span>
+                </button>
               </li>
               <li class="profile-info-item">
                 <div class="info-label">
@@ -113,14 +115,14 @@
               <div class="card-title-group">
                 <h2>Personal Information</h2>
                 <p>Manage your account profile details.</p>
-              </div>
+            </div>
               <button class="btn-primary" id="btnUpdateProfile">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 16px; height: 16px; vertical-align: text-bottom; margin-right: 4px;">
                   <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
                 </svg>
                 Update Profile
               </button>
-            </div>
+              </div>
 
             <form id="profileForm">
 
@@ -204,6 +206,70 @@
             </form>
           </div>
 
+          <dialog class="profile-credibility-dialog" id="userCredibilityDialog" aria-labelledby="userCredibilityTitle">
+            <button type="button" class="profile-credibility-dialog__close" id="closeCredibilityDialog" aria-label="Đóng bảng uy tín">&times;</button>
+            <section class="profile-card profile-credibility" id="userCredibilityPanel" hidden aria-labelledby="userCredibilityTitle">
+              <div class="card-header">
+                <div class="card-title-group">
+                  <h2 id="userCredibilityTitle">Uy tín cộng đồng</h2>
+                  <p>Xem điểm hiện tại, lịch sử thay đổi, quy định vi phạm và gửi yêu cầu khôi phục điểm.</p>
+                </div>
+              </div>
+
+            <nav class="profile-credibility__features" aria-label="Chức năng uy tín">
+              <a href="#currentCredibility">Điểm hiện tại</a>
+              <a href="#credibilityHistory">Lịch sử điểm</a>
+              <a href="#violationBehaviors">Hành vi vi phạm</a>
+              <a href="#credibilityHistory">Yêu cầu khôi phục</a>
+            </nav>
+
+            <section class="profile-credibility__summary" id="currentCredibility" aria-labelledby="currentCredibilityTitle">
+              <div>
+                <h3 id="currentCredibilityTitle">Điểm tin cậy hiện tại</h3>
+                <p id="credibilitySummaryFeedback" class="profile-credibility__feedback" role="status"></p>
+              </div>
+              <div class="profile-credibility__score">
+                <strong id="currentCredibilityScore">—</strong>
+                <span id="currentCredibilityStatus">Đang tải</span>
+              </div>
+            </section>
+
+            <section class="profile-credibility__section" id="credibilityHistory" aria-labelledby="credibilityHistoryTitle">
+              <div class="profile-credibility__section-heading">
+                <div>
+                  <h3 id="credibilityHistoryTitle">Lịch sử thay đổi điểm</h3>
+                </div>
+                <p>Chọn một lần bị trừ điểm để gửi yêu cầu khôi phục.</p>
+              </div>
+              <p id="credibilityHistoryFeedback" class="profile-credibility__feedback" role="status"></p>
+              <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Lịch sử thay đổi điểm, có thể cuộn ngang">
+                <table class="profile-credibility__table">
+                  <thead>
+                    <tr><th>Thời gian</th><th>Lý do</th><th>Thay đổi</th><th>Điểm sau đó</th><th>Khôi phục</th></tr>
+                  </thead>
+                  <tbody id="profileCredibilityHistoryBody"></tbody>
+                </table>
+              </div>
+              <div class="profile-credibility__pagination">
+                <button type="button" class="btn-outline" id="credibilityHistoryPrevious">Trang trước</button>
+                <span id="credibilityHistoryPageLabel">Trang 1 / 1</span>
+                <button type="button" class="btn-outline" id="credibilityHistoryNext">Trang sau</button>
+              </div>
+            </section>
+
+            <section class="profile-credibility__section" id="violationBehaviors" aria-labelledby="violationBehaviorsTitle">
+              <div class="profile-credibility__section-heading">
+                <div>
+                  <h3 id="violationBehaviorsTitle">Các hành vi vi phạm</h3>
+                </div>
+                <p>Danh sách quy định đang được áp dụng cho cộng đồng.</p>
+              </div>
+              <p id="violationBehaviorFeedback" class="profile-credibility__feedback" role="status"></p>
+              <div id="profileViolationBehaviorList" class="profile-violation-list"></div>
+            </section>
+            </section>
+          </dialog>
+
           <!-- Security & Authentication Card -->
           <div class="profile-card">
             <div class="card-header card-header--compact">
@@ -241,6 +307,27 @@
       </div>
     </main>
   </div>
+
+  <dialog class="profile-restore-dialog" id="credibilityRestoreDialog" aria-labelledby="credibilityRestoreTitle">
+    <form method="dialog" id="credibilityRestoreForm">
+      <div class="profile-modal__header profile-modal__header--static">
+        <div>
+          <h2 class="profile-modal__title" id="credibilityRestoreTitle">Yêu cầu khôi phục điểm</h2>
+          <p class="profile-modal__description" id="restoreHistoryContext"></p>
+        </div>
+      </div>
+      <div class="profile-modal__body">
+        <input type="hidden" id="restoreHistoryId">
+        <label class="profile-restore-dialog__label" for="restoreRequestContent">Lý do yêu cầu</label>
+        <textarea id="restoreRequestContent" rows="6" minlength="10" maxlength="2000" required placeholder="Giải thích vì sao lần trừ điểm này cần được xem xét lại..."></textarea>
+        <p id="restoreRequestFeedback" class="profile-credibility__feedback" role="alert"></p>
+      </div>
+      <div class="profile-modal__footer">
+        <button type="button" class="btn-outline" id="cancelRestoreRequest">Hủy</button>
+        <button type="submit" class="btn-primary" id="submitRestoreRequest">Gửi yêu cầu</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Update Profile Modal -->
   <div id="updateProfileModal" class="profile-modal" style="display: none;">
@@ -388,6 +475,7 @@
     import { avatarDataUrl } from '../../js/utils/avatar.js';
     import { qrcode } from '../../js/vendor/qrcode.mjs';
     import { validateProfileAvatar as validateAvatar } from '../../js/utils/profileValidation.js';
+    import { mountProfileCredibility } from '../../js/pages/profileCredibilityPage.js';
 
     // Top-level await is supported in modern browsers for ES modules.
     // If not, we can wrap it in an IIFE. Let's use an IIFE for maximum compatibility.
@@ -443,6 +531,7 @@
 
              document.getElementById('profileCredibilityScore').textContent = profile.credibilityScore ?? 0;
              document.getElementById('itemCredibilityScore').style.display = 'flex';
+             await mountProfileCredibility(document);
 
              document.getElementById('qrCodeContainer').style.display = 'block';
 

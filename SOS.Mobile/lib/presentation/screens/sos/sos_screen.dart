@@ -188,6 +188,7 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
                                 onShortcutDrag: _updateShortcutSelection,
                                 onShortcutGestureEnded: _finishShortcutGesture,
                               ),
+                              _SosFeedback(provider: provider),
                               if (!provider.isSosActive &&
                                   provider.syncState ==
                                       SosSyncState.retryPending) ...[
@@ -725,6 +726,63 @@ class _MainSosButtonState extends State<_MainSosButton> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SosFeedback extends StatelessWidget {
+  const _SosFeedback({required this.provider});
+
+  final SosProvider provider;
+
+  @override
+  Widget build(BuildContext context) {
+    final messages = <({String text, bool isError})>[];
+    if (provider.triggerState == SosTriggerState.error &&
+        provider.errorMessage != null) {
+      messages.add((text: provider.errorMessage!, isError: true));
+    }
+    if (provider.isSosActive) {
+      final syncMessage = switch (provider.syncState) {
+        SosSyncState.pending || SosSyncState.syncing =>
+          'SOS đã lưu trên thiết bị. Đang gửi tới hệ thống.',
+        SosSyncState.success => 'Đã hoàn tất lượt đồng bộ SOS.',
+        SosSyncState.retryPending =>
+          'SOS đã lưu trên thiết bị. Chưa gửi được tới hệ thống; sẽ thử lại.',
+        SosSyncState.permanentFailure =>
+          'SOS đã lưu trên thiết bị nhưng đồng bộ thất bại. Vui lòng kiểm tra.',
+        SosSyncState.idle => 'SOS đã lưu trên thiết bị.',
+      };
+      messages.add((text: syncMessage, isError: false));
+    }
+    if (provider.recordingErrorMessage case final message?) {
+      messages.add((text: message, isError: true));
+    }
+    if (provider.emergencyContactMessage case final message?) {
+      messages.add((text: message, isError: false));
+    }
+    if (messages.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        children: [
+          for (final message in messages)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                message.text,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: message.isError
+                      ? const Color(0xFFB91C1C)
+                      : const Color(0xFF1F2937),
+                  fontSize: 14,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

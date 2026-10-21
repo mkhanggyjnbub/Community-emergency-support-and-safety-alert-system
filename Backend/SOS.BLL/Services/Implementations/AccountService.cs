@@ -13,8 +13,7 @@ public sealed class AccountService(
     ILoginDeviceRepository devices, IAuthTokenRepository tokens, IAuthUnitOfWork unitOfWork, TimeProvider time,
     IRequestValidator<AccountListRequest> listValidator, IRequestValidator<CreateAccountRequest> createValidator,
     IRequestValidator<UpdateAccountBasicInfoRequest> profileValidator,
-    IRequestValidator<UpdateAccountStatusRequest> statusValidator,
-    IRequestValidator<UpdateCredibilityScoreRequest> scoreValidator) : IAccountService
+    IRequestValidator<UpdateAccountStatusRequest> statusValidator) : IAccountService
 {
     public async Task<AccountListResponse> GetAccountsAsync(AccountListRequest request, CancellationToken cancellationToken = default)
     {
@@ -170,21 +169,6 @@ public sealed class AccountService(
                 staff.Status = status; staff.UpdatedAt = now; _staffRepository.Update(staff);
             }
             if (status != "active") await RevokeAsync(detail.Id, type, now, ct);
-            return true;
-        }, cancellationToken);
-    }
-
-    public async Task<bool> UpdateCredibilityScoreAsync(string code, UpdateCredibilityScoreRequest request, CancellationToken cancellationToken = default)
-    {
-        scoreValidator.ValidateAndThrow(request);
-        var detail = await GetAccountDetailAsync(code, "user", cancellationToken);
-        if (detail is null) return false;
-        return await WriteAsync($"auth:owner:{detail.Id:N}", async ct =>
-        {
-            var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, ct);
-            if (user is null) return false;
-            user.CredibilityScore = request.Score; user.UpdatedAt = time.GetUtcNow().UtcDateTime;
-            _userRepository.Update(user);
             return true;
         }, cancellationToken);
     }

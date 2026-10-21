@@ -44,6 +44,8 @@ public partial class SosDbContext : DbContext
 
     public virtual DbSet<EvidenceAttachment> EvidenceAttachments { get; set; }
 
+    public virtual DbSet<EvidenceFileDeletion> EvidenceFileDeletions { get; set; }
+
     public virtual DbSet<EvidencePassword> EvidencePasswords { get; set; }
 
     public virtual DbSet<LoginDevice> LoginDevices { get; set; }
@@ -778,6 +780,7 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("created_at");
             entity.Property(e => e.DeletedAt).HasColumnName("deleted_at");
+            entity.Property(e => e.HiddenAt).HasColumnName("hidden_at");
             entity.Property(e => e.Description).HasColumnName("description");
             entity.Property(e => e.EvidenceTitle)
                 .HasMaxLength(150)
@@ -848,6 +851,15 @@ public partial class SosDbContext : DbContext
                 .HasForeignKey(e => e.EvidenceId)
                 .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("fk_evidence_attachment_evidence");
+        });
+
+        modelBuilder.Entity<EvidenceFileDeletion>(entity =>
+        {
+            entity.ToTable("evidence_file_deletion");
+            entity.HasKey(e => new { e.OwnerUserId, e.FileName });
+            entity.Property(e => e.OwnerUserId).HasColumnName("owner_user_id");
+            entity.Property(e => e.FileName).HasMaxLength(128).HasColumnName("file_name");
+            entity.Property(e => e.QueuedAt).HasColumnName("queued_at");
         });
 
         modelBuilder.Entity<EvidencePassword>(entity =>
@@ -1048,6 +1060,10 @@ public partial class SosDbContext : DbContext
             entity.ToTable("point_restore_request");
 
             entity.HasIndex(e => new { e.Status, e.CreatedAt }, "ix_restore_request_status");
+
+            entity.HasIndex(e => new { e.RequesterUserId, e.CredibilityHistoryId }, "ux_restore_request_pending_cred_history")
+                .IsUnique()
+                .HasFilter("status = 'pending' AND credibility_history_id IS NOT NULL");
 
             entity.Property(e => e.RestoreRequestId)
                 .HasDefaultValueSql("uuidv7()")

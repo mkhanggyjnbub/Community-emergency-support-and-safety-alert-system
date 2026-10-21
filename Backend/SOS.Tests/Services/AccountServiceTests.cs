@@ -29,7 +29,7 @@ public sealed class AccountServiceTests
         Repo<AppUser, IUserRepository>(_users), Repo<Staff, IStaffRepository>(_staff), new Hasher(),
         Repo<LoginDevice, ILoginDeviceRepository>(_devices), Repo<AuthToken, IAuthTokenRepository>(_tokens), _work, TimeProvider.System,
         new AccountListRequestValidator(), new CreateAccountRequestValidator(), new UpdateAccountBasicInfoRequestValidator(),
-        new UpdateAccountStatusRequestValidator(), new UpdateCredibilityScoreRequestValidator());
+        new UpdateAccountStatusRequestValidator());
     private static TInterface Repo<TEntity, TInterface>(List<TEntity> items) where TEntity : class where TInterface : class
     {
         var proxy = DispatchProxy.Create<TInterface, RepositoryProxy<TEntity>>();
@@ -121,7 +121,6 @@ public sealed class AccountServiceTests
     {
         var user = AddUser();
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateAccountStatusAsync(user.ConnectionCode, "user", new() { Status = "inactive" }));
-        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateCredibilityScoreAsync(user.ConnectionCode, new() { Score = -1 }));
         Assert.AreEqual(0, _work.Commits);
         Assert.AreEqual("active", user.Status);
     }

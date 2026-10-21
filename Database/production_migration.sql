@@ -268,7 +268,15 @@ CREATE TABLE evidence (
     description text,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     deleted_at timestamptz,
+    hidden_at timestamptz,
     CONSTRAINT uq_evidence_group_version UNIQUE (evidence_group_id, version_number)
+);
+
+CREATE TABLE evidence_file_deletion (
+    owner_user_id uuid NOT NULL,
+    file_name varchar(128) NOT NULL,
+    queued_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (owner_user_id, file_name)
 );
 
 CREATE TABLE evidence_attachment (
@@ -658,6 +666,10 @@ CREATE INDEX ix_rescue_supporter_status ON rescue_request (supporter_user_id, st
 CREATE INDEX ix_evidence_owner ON evidence (owner_user_id, created_at DESC);
 CREATE INDEX ix_evidence_sos ON evidence (sos_request_id);
 CREATE UNIQUE INDEX uq_evidence_one_active_version ON evidence (evidence_group_id) WHERE version_status = 'ACTIVE';
+CREATE INDEX ix_evidence_hidden_retention ON evidence (hidden_at)
+    WHERE version_status = 'HIDDEN' AND deleted_at IS NULL;
+CREATE INDEX ix_evidence_deleted_retention ON evidence (deleted_at)
+    WHERE deleted_at IS NOT NULL;
 CREATE INDEX ix_evidence_attachment_evidence ON evidence_attachment (evidence_id, sort_order);
 CREATE UNIQUE INDEX uq_evidence_attachment_one_audio ON evidence_attachment (evidence_id) WHERE media_type = 'audio';
 CREATE INDEX ix_checkpoint_location ON checkpoint USING gist (location);
@@ -679,6 +691,9 @@ CREATE INDEX ix_violation_user_status ON violation_record (user_id, status);
 CREATE INDEX ix_cred_history_user_created ON credibility_history (user_id, created_at DESC);
 CREATE INDEX ix_support_history_user_created ON support_point_history (supporter_user_id, created_at DESC);
 CREATE INDEX ix_restore_request_status ON point_restore_request (status, created_at);
+CREATE UNIQUE INDEX ux_restore_request_pending_cred_history
+    ON point_restore_request(requester_user_id, credibility_history_id)
+    WHERE status = 'pending' AND credibility_history_id IS NOT NULL;
 CREATE INDEX ix_ai_chat_user_session ON ai_chat_log (user_id, session_key, created_at);
 CREATE INDEX ix_ai_analysis_review_status ON ai_analysis_result (review_status, created_at);
 CREATE INDEX ix_activity_entity ON system_activity_log (entity_type, entity_id, created_at DESC);
