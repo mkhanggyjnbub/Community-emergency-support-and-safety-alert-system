@@ -16,7 +16,18 @@ abstract interface class MapRepository {
 
   Future<List<CheckpointModel>> getCheckpoints();
 
+  Future<List<CheckpointModel>> getOwnedCheckpoints();
+
   Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input);
+
+  Future<CheckpointChangeRequestModel> requestCheckpointUpdate(
+    String checkpointId,
+    UpdateCheckpointInput input,
+  );
+
+  Future<CheckpointChangeRequestModel> requestCheckpointDelete(
+    String checkpointId,
+  );
 }
 
 class RemoteMapRepository implements MapRepository {
@@ -39,8 +50,23 @@ class RemoteMapRepository implements MapRepository {
   Future<List<CheckpointModel>> getCheckpoints() => _guard(_api.getCheckpoints);
 
   @override
+  Future<List<CheckpointModel>> getOwnedCheckpoints() =>
+      _guard(_api.getOwnedCheckpoints);
+
+  @override
   Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input) =>
       _guard(() => _api.createCheckpoint(input));
+
+  @override
+  Future<CheckpointChangeRequestModel> requestCheckpointUpdate(
+    String checkpointId,
+    UpdateCheckpointInput input,
+  ) => _guard(() => _api.requestCheckpointUpdate(checkpointId, input));
+
+  @override
+  Future<CheckpointChangeRequestModel> requestCheckpointDelete(
+    String checkpointId,
+  ) => _guard(() => _api.requestCheckpointDelete(checkpointId));
 
   Future<T> _guard<T>(Future<T> Function() request) async {
     try {
@@ -91,7 +117,7 @@ class RemoteMapRepository implements MapRepository {
       400 => 'The location request is not valid.',
       401 => 'Please sign in again to use location search.',
       403 => 'You do not have permission to perform this action.',
-      409 => 'This checkpoint request has already been used.',
+      409 => 'This checkpoint already has a request waiting for approval.',
       404 => 'This location is no longer available.',
       503 => 'Location providers are temporarily unavailable.',
       >= 500 => 'The map service is temporarily unavailable.',

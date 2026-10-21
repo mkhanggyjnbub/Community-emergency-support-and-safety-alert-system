@@ -1467,6 +1467,19 @@ class _MapScreenState extends State<MapScreen> {
                         checkpoint: checkpoint,
                         onClose: provider.closeCheckpointDetails,
                         onRecenter: () => _openCheckpoint(checkpoint),
+                        onEdit: provider.isChangingCheckpoint
+                            ? null
+                            : () => unawaited(
+                                _showEditCheckpointSheet(provider, checkpoint),
+                              ),
+                        onDelete: provider.isChangingCheckpoint
+                            ? null
+                            : () => unawaited(
+                                _confirmCheckpointDeletion(
+                                  provider,
+                                  checkpoint,
+                                ),
+                              ),
                       ),
                     )
                   else if (_isSelectingCheckpointLocation)
@@ -1779,6 +1792,122 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
   }
+
+  Future<void> _showEditCheckpointSheet(
+    MapProvider provider,
+    CheckpointModel checkpoint,
+  ) async {
+    final nameController = TextEditingController(text: checkpoint.name);
+    final descriptionController = TextEditingController(
+      text: checkpoint.description ?? '',
+    );
+    final submitted = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, _) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            MediaQuery.viewInsetsOf(context).bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Request checkpoint update',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'The current checkpoint stays public until a map moderator approves these changes.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: nameController,
+                maxLength: 150,
+                decoration: const InputDecoration(labelText: 'Name'),
+              ),
+              TextField(
+                controller: descriptionController,
+                maxLength: 2000,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'Description'),
+              ),
+              const Text('Only the name and description can be changed.'),
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: () {
+                  if (nameController.text.trim().isEmpty) return;
+                  Navigator.pop(context, true);
+                },
+                child: const Text('Submit for approval'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final name = nameController.text;
+    final description = descriptionController.text;
+    nameController.dispose();
+    descriptionController.dispose();
+    if (submitted != true || !mounted) return;
+    final success = await provider.requestCheckpointUpdate(
+      checkpoint: checkpoint,
+      name: name,
+      description: description,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Update request submitted for moderator approval.'
+              : provider.viewError ?? 'Unable to submit the update request.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmCheckpointDeletion(
+    MapProvider provider,
+    CheckpointModel checkpoint,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Request checkpoint deletion?'),
+        content: const Text(
+          'The checkpoint remains visible until a map moderator approves the deletion.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Submit request'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final success = await provider.requestCheckpointDelete(checkpoint);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Deletion request submitted for moderator approval.'
+              : provider.viewError ?? 'Unable to submit the deletion request.',
+        ),
+      ),
+    );
+  }
 }
 
 class _CheckpointDetailsSheet extends StatelessWidget {
@@ -1786,11 +1915,15 @@ class _CheckpointDetailsSheet extends StatelessWidget {
     required this.checkpoint,
     required this.onClose,
     required this.onRecenter,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   final CheckpointModel checkpoint;
   final VoidCallback onClose;
   final VoidCallback onRecenter;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1922,6 +2055,22 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                 value: _formatDate(checkpoint.createdAt),
               ),
               const SizedBox(height: 12),
+              if (checkpoint.pendingChangeStatus == 'pending') ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    checkpoint.pendingChangeType == 'delete'
+                        ? 'Deletion request pending moderator approval.'
+                        : 'Update request pending moderator approval.',
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -1933,6 +2082,30 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ),
                 ),
               ),
+              if (checkpoint.isOwnedByCurrentUser &&
+                  checkpoint.status == 'approved' &&
+                  checkpoint.pendingChangeStatus != 'pending') ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: onEdit,
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Edit'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: onDelete,
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Delete'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

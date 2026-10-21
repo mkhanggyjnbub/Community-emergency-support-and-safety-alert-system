@@ -8,26 +8,13 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/map.css?v=20261008.1">
+  <link rel="stylesheet" href="../../css/pages/map.css?v=20261021.6">
   <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
-<body>
+<body class="map-fullscreen-page">
   <div class="app-shell">
     <main class="page-content">
-      <section class="page-card map-page" data-feature="map">
-        <div class="map-page__header">
-          <div>
-            <p class="map-page__eyebrow">FE-09 · Checkpoint Management</p>
-            <h1>Emergency map</h1>
-            <p class="map-page__description">
-              View approved community checkpoints. Map Moderators can create, review, update, and delete them.
-            </p>
-          </div>
-          <button class="map-button map-button--secondary" type="button" data-map-retry hidden>
-            Reload map data
-          </button>
-        </div>
-
+      <section class="map-page" data-feature="map">
         <form class="map-search" data-map-search-form role="search">
           <label class="map-search__label" for="map-search-input">Search location</label>
           <div class="map-search__controls">
@@ -47,12 +34,6 @@
           </div>
           <p class="map-search__status" data-map-search-status aria-live="polite"></p>
           <div class="map-search__results" data-map-search-results hidden></div>
-          <p class="map-search__attribution">
-            Place search includes data ©
-            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-              OpenStreetMap contributors
-            </a>.
-          </p>
         </form>
 
         <div class="map-layout">
@@ -75,6 +56,7 @@
             <div class="map-circle-indicators" data-circle-indicators></div>
             <div class="map-state" data-map-loading role="status">Loading map data...</div>
             <div class="map-state map-state--error" data-map-error role="alert" hidden></div>
+            <button class="map-button map-retry-button" type="button" data-map-retry hidden>Reload</button>
             <div id="emergency-map" class="map-canvas" aria-label="Emergency safety map" tabindex="0"></div>
             <aside
               class="map-detail-panel"
@@ -120,7 +102,7 @@
                   <input type="hidden" name="checkpointId">
                   <label>Name <input name="checkpointName" maxlength="150" required></label>
                   <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
-                  <label class="checkpoint-image-field">
+                  <label class="checkpoint-image-field" data-checkpoint-manager-field>
                     <span>Checkpoint photo</span>
                     <input
                       name="image"
@@ -130,14 +112,14 @@
                     >
                     <small>Optional. JPG, PNG, WebP, HEIC or HEIF, maximum 10 MB.</small>
                   </label>
-                  <div class="checkpoint-image-preview" data-checkpoint-image-preview hidden>
+                  <div class="checkpoint-image-preview" data-checkpoint-image-preview data-checkpoint-manager-field hidden>
                     <img data-checkpoint-image-preview-img alt="Checkpoint photo preview">
                     <div>
                       <strong data-checkpoint-image-name></strong>
                       <span data-checkpoint-image-note></span>
                     </div>
                   </div>
-                  <div class="checkpoint-form__row">
+                  <div class="checkpoint-form__row" data-checkpoint-manager-field>
                     <label>Latitude <input name="latitude" type="number" min="-90" max="90" step="any" required></label>
                     <label>Longitude <input name="longitude" type="number" min="-180" max="180" step="any" required></label>
                     <label>Risk
@@ -168,6 +150,6 @@
     </main>
   </div>
 
-  <script type="module" src="../../js/app.js?v=20261008.3"></script>
+  <script type="module" src="../../js/app.js?v=20261021.6"></script>
 </body>
 </html>

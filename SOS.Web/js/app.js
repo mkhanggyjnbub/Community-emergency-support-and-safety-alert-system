@@ -219,7 +219,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261009.1");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261021.6");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
@@ -228,7 +228,7 @@ async function bootstrap() {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261009.1");
+    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261021.5");
     await mountCheckpointModeration(checkpointModerationPage);
   }
   const settingsHome = document.querySelector('[data-feature="settings-home"]');
