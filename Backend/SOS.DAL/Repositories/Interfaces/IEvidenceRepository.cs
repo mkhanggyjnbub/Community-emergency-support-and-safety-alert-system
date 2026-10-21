@@ -38,7 +38,7 @@ public interface IEvidenceRepository
         Guid evidenceId,
         CancellationToken cancellationToken = default);
 
-    Task AddEvidenceAsync(
+    Task<EvidenceCreateOutcome> TryAddEvidenceAsync(
         Evidence evidence,
         CancellationToken cancellationToken = default);
 
@@ -53,6 +53,8 @@ public interface IEvidenceRepository
         Guid evidenceGroupId,
         DateTime deletedAt,
         CancellationToken cancellationToken = default);
+
+    Task PurgeExpiredAsync(DateTime cutoff, CancellationToken cancellationToken = default);
 
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }

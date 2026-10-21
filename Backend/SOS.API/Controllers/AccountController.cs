@@ -72,20 +72,6 @@ public sealed class AccountController : ControllerBase
         return Ok(ApiResponse<bool>.Ok(true));
     }
 
-    [HttpPut("{code}/credibility-score")]
-    public async Task<ActionResult<ApiResponse<bool>>> UpdateCredibilityScore(
-        [FromRoute] string code,
-        [FromBody] UpdateCredibilityScoreRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        var success = await _accountService.UpdateCredibilityScoreAsync(code, request, cancellationToken);
-        if (!success)
-        {
-            return NotFound(ApiResponse<bool>.Fail("Account not found or update failed."));
-        }
-        return Ok(ApiResponse<bool>.Ok(true));
-    }
-
     [HttpPost]
     [Authorize(Roles = "Administrator")]
     public async Task<ActionResult<ApiResponse<AccountDetailResponse>>> CreateAccount(

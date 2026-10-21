@@ -48,15 +48,6 @@ export const accountService = {
       throw error;
     }
   },
-  async updateCredibilityScore(code, score) {
-    try {
-      const response = await accountApi.updateCredibilityScore(code, { score });
-      return response && response.success;
-    } catch (error) {
-      console.error('Error in updateCredibilityScore:', error);
-      throw error;
-    }
-  },
   async createAccount(data) {
     try {
       const response = await accountApi.createAccount(data);

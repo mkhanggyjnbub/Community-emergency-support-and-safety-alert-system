@@ -73,6 +73,21 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
+    public async Task EvidenceRateLimit_Returns429WithRetryAfter()
+    {
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        var middleware = new ExceptionHandlingMiddleware(
+            _ => throw new EvidenceRateLimitException(600),
+            NullLogger<ExceptionHandlingMiddleware>.Instance);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.AreEqual(429, context.Response.StatusCode);
+        Assert.AreEqual("600", context.Response.Headers.RetryAfter.ToString());
+    }
+
+    [TestMethod]
     public async Task UnexpectedException_Returns500WithGenericMessage()
     {
         var (status, body) = await RunAsync(new InvalidOperationException("secret db detail"));

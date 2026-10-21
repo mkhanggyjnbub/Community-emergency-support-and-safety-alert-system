@@ -1,0 +1,77 @@
+﻿---
+config:
+  theme: base
+  look: classic
+  sequence:
+    actorMargin: 55
+    messageMargin: 30
+    mirrorActors: false
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    textColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    actorBkg: "#ffffff"
+    actorBorder: "#000000"
+    actorTextColor: "#000000"
+    actorLineColor: "#000000"
+    activationBkgColor: "#ffffff"
+    activationBorderColor: "#000000"
+    signalColor: "#000000"
+    signalTextColor: "#000000"
+    labelBoxBkgColor: "#ffffff"
+    labelBoxBorderColor: "#000000"
+    labelTextColor: "#000000"
+    loopTextColor: "#000000"
+    noteBkgColor: "#ffffff"
+    noteTextColor: "#000000"
+    noteBorderColor: "#000000"
+  themeCSS: ".actor{rx:0!important;ry:0!important}.note{rx:0!important;ry:0!important}.rect{fill:#fff!important;stroke:#000!important;stroke-width:1px!important}.loopLine,path.loopLine,line.loopLine,rect.loopLine,polygon.loopLine{stroke-dasharray:none!important;stroke-dashoffset:0!important;stroke-linecap:square!important}"
+---
+%% Device-contact dispatch is independent of backend acknowledgement.
+sequenceDiagram
+    participant SP as #60;#60;#8203;provider#62;#62;<br/>:SosProvider
+    participant ED as #60;#60;#8203;service#62;#62;<br/>:DeviceEmergencyContactDispatcher
+    participant CR as #60;#60;#8203;repository#62;#62;<br/>:CachedContactRepository
+    participant Android as #60;#60;#8203;service#62;#62;<br/>:AndroidEmergencyCommunicationService
+    participant UI as #60;#60;#8203;boundary#62;#62;<br/>:SosScreen
+    actor User
+
+    SP->>+ED: 1. dispatch(ownerUserId, message, latitude, longitude)
+    ED->>+CR: 2. getCachedEmergencyContacts(ownerUserId)
+    CR-->>-ED: 3. Return contacts or error
+    break No SMS-enabled or call-enabled contact with a phone
+        ED-->>-SP: 3.1. Return empty dispatch result
+    end
+    ED->>+Android: 4. requestPermissions(sms needed, call needed)
+    Android-->>-ED: 5. Return supported and separate SMS/call grants
+    break Platform is unsupported
+        ED-->>-SP: 5.1. Return unsupported result
+    end
+    par SMS permission granted
+        opt smsGranted
+            loop Each SMS-enabled contact
+                ED->>+Android: 6. sendSms(phone, message with location)
+                Android-->>-ED: 7. Return success or error; count each outcome
+            end
+        end
+    and Call permission granted
+        opt callGranted
+            loop Call-enabled contacts in priority order until one starts
+                ED->>+Android: 8. placeCall(phone)
+                Android-->>-ED: 9. Return success or error
+            end
+        end
+    end
+    ED-->>-SP: 10. Return dispatch result with SMS/call outcomes
+    SP-)UI: 11. Publish contact result or failure message
+    UI-->>User: 12. Show device-contact outcome independently of SOS sync

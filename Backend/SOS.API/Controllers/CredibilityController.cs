@@ -23,7 +23,7 @@ public sealed class CredibilityController : ControllerBase
     }
 
     [HttpGet("current")]
-    [Authorize(Roles = "Customer,Supporter,Administrator")]
+    [Authorize(Roles = "Customer,Supporter,Administrator,Dispatcher,MapModerator")]
     [ProducesResponseType(typeof(ApiResponse<CredibilityResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]

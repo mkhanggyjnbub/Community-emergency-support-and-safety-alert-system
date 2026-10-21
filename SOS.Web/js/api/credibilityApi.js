@@ -1,6 +1,25 @@
 import { apiClient } from "./apiClient.js";
 
 export const credibilityApi = {
+  getCurrent(targetUserId) {
+    return this.getCurrentCredibility(targetUserId);
+  },
+
+  getHistory({ pageNumber = 1, pageSize = 10 } = {}) {
+    return this.getCredibilityHistory({ pageNumber, pageSize });
+  },
+
+  createRestoreRequest(credibilityHistoryId, requestContent) {
+    return apiClient.post("/credibility/restore-requests", {
+      credibilityHistoryId,
+      requestContent,
+    });
+  },
+
+  updatePoints(request) {
+    return this.updateCredibilityPoint(request);
+  },
+
   getCurrentCredibility(targetUserId = null, headers = {}) {
     const query = targetUserId ? `?targetUserId=${encodeURIComponent(targetUserId)}` : "";
     return apiClient.get(`/credibility/current${query}`, { headers });

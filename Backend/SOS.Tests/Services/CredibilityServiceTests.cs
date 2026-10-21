@@ -10,6 +10,39 @@ namespace SOS.Tests.Services;
 public sealed class CredibilityServiceTests
 {
     [TestMethod]
+    [DataRow("Administrator")]
+    [DataRow("Dispatcher")]
+    [DataRow("MapModerator")]
+    public async Task GetCurrentCredibilityAsync_ForAuthorizedStaff_CanViewAnotherUser(string role)
+    {
+        var staffId = Guid.NewGuid();
+        var user = Requester();
+        user.CredibilityScore = 74;
+        var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
+
+        var result = await service.GetCurrentCredibilityAsync(
+            staffId,
+            role,
+            new CredibilityRequestDto(user.AppUserId));
+
+        Assert.AreEqual(user.AppUserId, result.UserId);
+        Assert.AreEqual(74, result.CredibilityScore);
+    }
+
+    [TestMethod]
+    public async Task GetCurrentCredibilityAsync_ForCustomer_CannotViewAnotherUser()
+    {
+        var user = Requester();
+        var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
+
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+            service.GetCurrentCredibilityAsync(
+                Guid.NewGuid(),
+                "Customer",
+                new CredibilityRequestDto(user.AppUserId)));
+    }
+
+    [TestMethod]
     [DataRow("Customer")]
     [DataRow("Supporter")]
     public async Task CreateRestoreRequestAsync_ForEligibleOwner_CreatesPendingRequest(string role)
@@ -276,7 +309,8 @@ public sealed class CredibilityServiceTests
     private sealed class CredibilityRepositoryStub(
         CredibilityHistory? history,
         bool hasPendingRequest = false,
-        IReadOnlyList<PointRestoreRequest>? restoreRequests = null) : ICredibilityRepository
+        IReadOnlyList<PointRestoreRequest>? restoreRequests = null,
+        AppUser? user = null) : ICredibilityRepository
     {
         public PointRestoreRequest? CreatedRequest { get; private set; }
         public int? LastRestoredPoints { get; private set; }
@@ -340,12 +374,13 @@ public sealed class CredibilityServiceTests
         }
 
         public Task<AppUser?> GetUserByIdAsync(Guid userId, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult(user?.AppUserId == userId ? user : null);
 
         public Task<AppUser?> GetUserCredibilityWithHistoryAsync(
             Guid userId,
             int maxHistoryCount = 10,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(user?.AppUserId == userId ? user : null);
 
         public Task<(List<CredibilityHistory> Items, int TotalCount)> GetPagedCredibilityHistoryAsync(
             Guid userId,

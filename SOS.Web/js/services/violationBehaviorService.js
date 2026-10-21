@@ -18,6 +18,17 @@ function normalizePayload(input) {
 }
 
 export const violationBehaviorService = {
+  async listActive() {
+    const data = requireData(
+      await violationBehaviorApi.list({ pageNumber: 1, pageSize: 100, isActive: true }),
+      "loading active violation behaviors",
+    );
+    if (!Array.isArray(data.items)) {
+      throw new Error("The violation behavior response is invalid.");
+    }
+    return data.items;
+  },
+
   async list(params = {}) {
     const data = requireData(
       await violationBehaviorApi.list(params),

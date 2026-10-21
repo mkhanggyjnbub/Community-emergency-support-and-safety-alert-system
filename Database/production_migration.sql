@@ -268,7 +268,15 @@ CREATE TABLE evidence (
     description text,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     deleted_at timestamptz,
+    hidden_at timestamptz,
     CONSTRAINT uq_evidence_group_version UNIQUE (evidence_group_id, version_number)
+);
+
+CREATE TABLE evidence_file_deletion (
+    owner_user_id uuid NOT NULL,
+    file_name varchar(128) NOT NULL,
+    queued_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (owner_user_id, file_name)
 );
 
 CREATE TABLE evidence_attachment (
@@ -658,6 +666,10 @@ CREATE INDEX ix_rescue_supporter_status ON rescue_request (supporter_user_id, st
 CREATE INDEX ix_evidence_owner ON evidence (owner_user_id, created_at DESC);
 CREATE INDEX ix_evidence_sos ON evidence (sos_request_id);
 CREATE UNIQUE INDEX uq_evidence_one_active_version ON evidence (evidence_group_id) WHERE version_status = 'ACTIVE';
+CREATE INDEX ix_evidence_hidden_retention ON evidence (hidden_at)
+    WHERE version_status = 'HIDDEN' AND deleted_at IS NULL;
+CREATE INDEX ix_evidence_deleted_retention ON evidence (deleted_at)
+    WHERE deleted_at IS NOT NULL;
 CREATE INDEX ix_evidence_attachment_evidence ON evidence_attachment (evidence_id, sort_order);
 CREATE UNIQUE INDEX uq_evidence_attachment_one_audio ON evidence_attachment (evidence_id) WHERE media_type = 'audio';
 CREATE INDEX ix_checkpoint_location ON checkpoint USING gist (location);

@@ -26,8 +26,8 @@ public sealed class CredibilityRepository : ICredibilityRepository
     }
 
     public async Task<AppUser?> GetUserCredibilityWithHistoryAsync(
-        Guid userId, 
-        int maxHistoryCount = 10, 
+        Guid userId,
+        int maxHistoryCount = 10,
         CancellationToken cancellationToken = default)
     {
         var user = await _dbContext.AppUsers

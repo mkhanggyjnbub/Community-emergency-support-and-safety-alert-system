@@ -73,7 +73,7 @@
     .badge-warning { background: rgba(245,158,11,0.2); color: #fbbf24; border: 1px solid #f59e0b; }
     .badge-restricted { background: rgba(239,68,68,0.2); color: #f87171; border: 1px solid #ef4444; }
     .badge-banned { background: rgba(153,27,27,0.4); color: #fca5a5; border: 1px solid #991b1b; }
-    
+
     .score-display {
       font-size: 48px;
       font-weight: 800;
@@ -202,7 +202,7 @@
         userName.textContent = data.fullName;
         userEmailRole.textContent = `${data.email} • Loại: ${data.userType}`;
         scoreValue.textContent = data.credibilityScore;
-        
+
         statusBadge.textContent = data.credibilityStatus.toUpperCase();
         statusBadge.className = `badge ${credibilityService.getStatusBadgeClass(data.credibilityStatus)}`;
 

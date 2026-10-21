@@ -5,6 +5,7 @@ using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.BLL.DTOs.Evidence;
+using SOS.BLL.Exceptions;
 
 namespace SOS.Tests.Services;
 
@@ -166,6 +167,24 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
+    public async Task CreateAsync_WhenQuotaExceeded_ReturnsRetryDelayWithoutSaving()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true, CreateRetryAfterSeconds = 120 };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+        var request = new CreateEvidenceRequest(Guid.NewGuid(), userId, "123456", null,
+            "New evidence", null,
+            [new EvidenceAttachmentRequest("image", "https://example.test/evidence.jpg", 42, null, 1)]);
+
+        var error = await Assert.ThrowsExactlyAsync<EvidenceRateLimitException>(
+            () => service.CreateAsync(request));
+
+        Assert.AreEqual(120, error.RetryAfterSeconds);
+        Assert.AreEqual(0, repository.AddEvidenceCallCount);
+    }
+
+    [TestMethod]
     public async Task GetAllAsync_ReturnsMetadataWithoutProtectedFileUrls()
     {
         var userId = Guid.NewGuid();
@@ -215,6 +234,7 @@ public sealed class EvidenceServiceTests
         public EvidencePassword? Password { get; private set; }
         public int SaveChangesCallCount { get; private set; }
         public int AddEvidenceCallCount { get; private set; }
+        public int? CreateRetryAfterSeconds { get; init; }
         public IReadOnlyList<Evidence> ActiveEvidence { get; init; } = [];
         private readonly Dictionary<Guid, Evidence> _evidence = [];
 
@@ -249,11 +269,13 @@ public sealed class EvidenceServiceTests
                     ? evidence
                     : null);
 
-        public Task AddEvidenceAsync(Evidence evidence, CancellationToken cancellationToken = default)
+        public Task<EvidenceCreateOutcome> TryAddEvidenceAsync(Evidence evidence, CancellationToken cancellationToken = default)
         {
+            if (CreateRetryAfterSeconds is { } retryAfterSeconds)
+                return Task.FromResult(new EvidenceCreateOutcome(null, retryAfterSeconds));
             AddEvidenceCallCount++;
             _evidence[evidence.EvidenceId] = evidence;
-            return Task.CompletedTask;
+            return Task.FromResult(new EvidenceCreateOutcome(null, null));
         }
 
         public Task<Evidence> CreateVersionAsync(Guid ownerUserId, Guid evidenceGroupId, Evidence newVersion, CancellationToken cancellationToken = default) =>
@@ -261,6 +283,9 @@ public sealed class EvidenceServiceTests
 
         public Task<bool> SoftDeleteGroupAsync(Guid ownerUserId, Guid evidenceGroupId, DateTime deletedAt, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
+
+        public Task PurgeExpiredAsync(DateTime cutoff, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
 
         public Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {

@@ -17,7 +17,8 @@ export async function init() {
         back.className = 'btn-outline'; back.textContent = 'Back to Accounts';
         loading.append(text, back);
     };
-    try { await accountService.requireAccess(); }
+    let session;
+    try { session = await accountService.requireAccess(); }
     catch (error) { showError(error.message); return; }
     const parameters = accountPageParameters(window.location);
     const id = parameters.get('id')?.trim();
@@ -31,7 +32,7 @@ export async function init() {
         if (!detail) { showError('Account not found. Return to the account list and select another account.'); return; }
         loading.style.display = 'none';
         renderDetail(detail);
-        setupEventHandlers(detail, type);
+        setupEventHandlers(detail, type, session);
         if (detail.accountType !== 'Staff') {
             setupCredibilityPanels(detail.id);
             await Promise.all([
@@ -170,7 +171,7 @@ function renderDetail(profile) {
     }
 }
 
-function setupEventHandlers(profile, type) {
+function setupEventHandlers(profile, type, session) {
     // 1. Edit Profile Modal
     const btnEditProfile = document.getElementById('btnEditProfile');
     const editProfileModal = document.getElementById('editProfileModal');
@@ -273,7 +274,8 @@ function setupEventHandlers(profile, type) {
     const saveEditScore = document.getElementById('saveEditScore');
     const editScoreForm = document.getElementById('editScoreForm');
 
-    if (btnEditScore) {
+    if (btnEditScore) btnEditScore.hidden = session.role !== 'Administrator';
+    if (btnEditScore && session.role === 'Administrator') {
         btnEditScore.onclick = () => {
             document.getElementById('editScoreValue').value = '';
             document.getElementById('editScoreReason').value = '';

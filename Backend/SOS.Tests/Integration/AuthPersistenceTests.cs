@@ -211,7 +211,7 @@ public sealed class AuthPersistenceTests
         return new(new UserRepository(context), new StaffRepository(context), new BcryptPasswordHasher(),
             new LoginDeviceRepository(context), new AuthTokenRepository(context), new AuthUnitOfWork(context), TimeProvider.System,
             new AccountListRequestValidator(), new CreateAccountRequestValidator(), new UpdateAccountBasicInfoRequestValidator(),
-            new UpdateAccountStatusRequestValidator(), new UpdateCredibilityScoreRequestValidator());
+            new UpdateAccountStatusRequestValidator());
     }
 
     private async Task Activate()

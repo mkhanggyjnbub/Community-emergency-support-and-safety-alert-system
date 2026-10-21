@@ -93,8 +93,14 @@ AGENTS.md.txt
 
 SOS.Mobile/README.md
 
-# Local sequence diagrams and authoring guidelines
+# Local sequence diagrams
 /Documents/*-sequence.mmd
 /Documents/sos-trigger-[0-9]*.mmd
 /Documents/sos-evidence-[0-9]*.mmd
-/Documents/sequence-diagram-guidelines.md
+
+# SOS trigger diagrams are shared documentation.
+!/Documents/sos-trigger-sequence.mmd
+!/Documents/sos-cancel-trigger-sequence.mmd
+!/Documents/sos-trigger-02-backend.mmd
+!/Documents/sos-trigger-03-background-sync.mmd
+!/Documents/sos-trigger-04-device-contacts.mmd

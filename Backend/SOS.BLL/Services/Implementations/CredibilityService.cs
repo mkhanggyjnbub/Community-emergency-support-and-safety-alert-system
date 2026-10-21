@@ -25,17 +25,19 @@ public sealed class CredibilityService : ICredibilityService
         CredibilityRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        var isAdminOrStaff = string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(currentUserRole, "Staff", StringComparison.OrdinalIgnoreCase);
+        var canViewOtherUsers = string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(currentUserRole, "Staff", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(currentUserRole, "Dispatcher", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(currentUserRole, "MapModerator", StringComparison.OrdinalIgnoreCase);
 
         var targetUserId = currentUserId;
 
         if (request.TargetUserId.HasValue && request.TargetUserId.Value != Guid.Empty && request.TargetUserId.Value != currentUserId)
         {
-            if (!isAdminOrStaff)
+            if (!canViewOtherUsers)
             {
-                throw new UnauthorizedAccessException("Only Administrators or Staff can view credibility scores of other users.");
+                throw new UnauthorizedAccessException("This role cannot view another user's credibility score.");
             }
             targetUserId = request.TargetUserId.Value;
         }

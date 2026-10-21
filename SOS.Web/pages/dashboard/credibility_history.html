@@ -62,7 +62,7 @@
     .btn:hover { background: #1d4ed8; }
     .btn-secondary { background: #475569; }
     .btn-secondary:hover { background: #334155; }
-    
+
     table {
       width: 100%;
       border-collapse: collapse;
@@ -98,7 +98,7 @@
 
     <div class="card">
       <h3>Bộ lọc & Tra cứu Lịch sử</h3>
-      
+
       <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px;">
         <button class="btn btn-user-sim" data-id="0199a001-0000-7000-8000-000000000001" style="background: #059669;">
           👤 User A (0199a001...)
@@ -221,7 +221,7 @@
         historyTableBody.innerHTML = "";
         data.items.forEach(item => {
           const tr = document.createElement("tr");
-          
+
           const tdTime = document.createElement("td");
           tdTime.textContent = new Date(item.createdAt).toLocaleString("vi-VN");
 
