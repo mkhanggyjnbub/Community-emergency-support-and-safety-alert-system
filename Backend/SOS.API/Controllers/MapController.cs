@@ -78,6 +78,17 @@ public sealed class MapController : ControllerBase
         CancellationToken cancellationToken) =>
         Ok(await _mapService.GetCheckpointsAsync(false, cancellationToken));
 
+    [Authorize]
+    [HttpGet("checkpoints/mine")]
+    public async Task<ActionResult<IReadOnlyList<CheckpointResponse>>> GetOwnedCheckpoints(
+        CancellationToken cancellationToken)
+    {
+        var userId = ResolveSubjectId(AuthConstants.UserLoginType);
+        return userId is null
+            ? Unauthorized(ApiResponse<object>.Fail("A user account is required."))
+            : Ok(await _mapService.GetOwnedCheckpointsAsync(userId.Value, cancellationToken));
+    }
+
     [HttpGet("checkpoints/{checkpointId:guid}")]
     [ProducesResponseType<CheckpointResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -102,6 +113,7 @@ public sealed class MapController : ControllerBase
         var image = await _mapService.GetCheckpointImageAsync(
             checkpointId,
             CanManageCheckpoints(),
+            ResolveSubjectId(AuthConstants.UserLoginType),
             cancellationToken);
         return image is null ? NotFound() : File(image.Bytes, image.ContentType);
     }
@@ -161,6 +173,103 @@ public sealed class MapController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<CheckpointResponse>>> GetManagedCheckpoints(
         CancellationToken cancellationToken) =>
         Ok(await _mapService.GetCheckpointsAsync(true, cancellationToken));
+
+    [Authorize]
+    [HttpPost("checkpoints/{checkpointId:guid}/change-requests")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
+    public async Task<ActionResult<CheckpointChangeRequestResponse>> CreateCheckpointChangeRequest(
+        Guid checkpointId,
+        [FromForm] CreateCheckpointChangeRequestForm form,
+        CancellationToken cancellationToken)
+    {
+        var userId = ResolveSubjectId(AuthConstants.UserLoginType);
+        if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        try
+        {
+            await using var image = form.Image?.OpenReadStream();
+            var response = await _mapService.CreateCheckpointChangeRequestAsync(
+                checkpointId,
+                userId.Value,
+                new CreateCheckpointChangeRequest(
+                    form.RequestType,
+                    form.CheckpointName,
+                    form.Description,
+                    form.Latitude,
+                    form.Longitude,
+                    form.RiskLevel),
+                image,
+                form.Image?.FileName,
+                form.Image?.ContentType,
+                form.Image?.Length ?? 0,
+                cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, response);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpGet("checkpoint-change-requests/moderation")]
+    public async Task<ActionResult<IReadOnlyList<CheckpointChangeRequestResponse>>> GetPendingCheckpointChangeRequests(
+        CancellationToken cancellationToken) =>
+        Ok(await _mapService.GetPendingCheckpointChangeRequestsAsync(cancellationToken));
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpPut("checkpoint-change-requests/{changeRequestId:guid}/review")]
+    public async Task<ActionResult<CheckpointChangeRequestResponse>> ReviewCheckpointChangeRequest(
+        Guid changeRequestId,
+        [FromBody] ReviewCheckpointChangeRequest request,
+        CancellationToken cancellationToken)
+    {
+        var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
+        if (staffId is null) return Unauthorized();
+        try
+        {
+            return Ok(await _mapService.ReviewCheckpointChangeRequestAsync(
+                changeRequestId,
+                staffId.Value,
+                request,
+                cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpGet("checkpoint-change-requests/{changeRequestId:guid}/image")]
+    public async Task<IActionResult> GetCheckpointChangeRequestImage(
+        Guid changeRequestId,
+        CancellationToken cancellationToken)
+    {
+        var image = await _mapService.GetCheckpointChangeRequestImageAsync(
+            changeRequestId,
+            cancellationToken);
+        return image is null ? NotFound() : File(image.Bytes, image.ContentType);
+    }
 
     [Authorize(Roles = CheckpointManagerRole)]
     [HttpPost("checkpoints/moderation")]
@@ -292,5 +401,16 @@ public sealed class UpdateCheckpointForm
     public double Longitude { get; init; }
     public string RiskLevel { get; init; } = "unknown";
     public string Status { get; init; } = "pending";
+    public IFormFile? Image { get; init; }
+}
+
+public sealed class CreateCheckpointChangeRequestForm
+{
+    public string RequestType { get; init; } = string.Empty;
+    public string? CheckpointName { get; init; }
+    public string? Description { get; init; }
+    public double? Latitude { get; init; }
+    public double? Longitude { get; init; }
+    public string? RiskLevel { get; init; }
     public IFormFile? Image { get; init; }
 }

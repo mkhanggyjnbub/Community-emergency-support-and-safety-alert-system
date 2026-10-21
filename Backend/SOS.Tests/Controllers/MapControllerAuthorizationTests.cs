@@ -12,6 +12,9 @@ public sealed class MapControllerAuthorizationTests
     [DataRow(nameof(MapController.CreateManagedCheckpoint))]
     [DataRow(nameof(MapController.UpdateCheckpoint))]
     [DataRow(nameof(MapController.DeleteCheckpoint))]
+    [DataRow(nameof(MapController.GetPendingCheckpointChangeRequests))]
+    [DataRow(nameof(MapController.ReviewCheckpointChangeRequest))]
+    [DataRow(nameof(MapController.GetCheckpointChangeRequestImage))]
     public void CheckpointManagementEndpoints_AllowOnlyMapModerator(
         string methodName)
     {

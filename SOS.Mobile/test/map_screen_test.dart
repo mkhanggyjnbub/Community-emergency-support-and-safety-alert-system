@@ -183,8 +183,22 @@ class _FailingMapRepository implements MapRepository {
   Future<List<CheckpointModel>> getCheckpoints() async => const [];
 
   @override
+  Future<List<CheckpointModel>> getOwnedCheckpoints() async => const [];
+
+  @override
   Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input) =>
       throw UnimplementedError();
+
+  @override
+  Future<CheckpointChangeRequestModel> requestCheckpointUpdate(
+    String checkpointId,
+    UpdateCheckpointInput input,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<CheckpointChangeRequestModel> requestCheckpointDelete(
+    String checkpointId,
+  ) => throw UnimplementedError();
 }
 
 class _MapSosRepository implements SosRepository {

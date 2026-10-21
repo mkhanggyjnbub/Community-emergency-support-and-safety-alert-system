@@ -40,6 +40,14 @@ class MapApi {
         .toList(growable: false);
   }
 
+  Future<List<CheckpointModel>> getOwnedCheckpoints() async {
+    final response = await _client.get('${ApiConstants.map}/checkpoints/mine');
+    return _asJsonList(response)
+        .map((item) => CheckpointModel.fromJson(_asJsonObject(item)))
+        .where((item) => item.id.isNotEmpty && item.hasValidCoordinates)
+        .toList(growable: false);
+  }
+
   Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input) async {
     final response = await _client.uploadFile(
       '${ApiConstants.map}/checkpoints',
@@ -58,6 +66,36 @@ class MapApi {
       },
     );
     return CheckpointModel.fromJson(_asJsonObject(response));
+  }
+
+  Future<CheckpointChangeRequestModel> requestCheckpointUpdate(
+    String checkpointId,
+    UpdateCheckpointInput input,
+  ) async {
+    final response = await _client.postMultipart(
+      '${ApiConstants.map}/checkpoints/$checkpointId/change-requests',
+      filePath: input.imagePath,
+      fileField: 'image',
+      fields: {
+        'requestType': 'update',
+        'checkpointName': input.name,
+        'description': input.description ?? '',
+        'latitude': input.latitude.toString(),
+        'longitude': input.longitude.toString(),
+        'riskLevel': input.riskLevel,
+      },
+    );
+    return CheckpointChangeRequestModel.fromJson(_asJsonObject(response));
+  }
+
+  Future<CheckpointChangeRequestModel> requestCheckpointDelete(
+    String checkpointId,
+  ) async {
+    final response = await _client.postMultipart(
+      '${ApiConstants.map}/checkpoints/$checkpointId/change-requests',
+      fields: const {'requestType': 'delete'},
+    );
+    return CheckpointChangeRequestModel.fromJson(_asJsonObject(response));
   }
 
   static Map<String, Object?> _asJsonObject(Object? value) {

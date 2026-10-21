@@ -300,6 +300,52 @@ public sealed class CheckpointServiceTests
         Assert.AreEqual(0, storage.DeleteCount);
     }
 
+    [TestMethod]
+    public async Task CreateCheckpointChangeRequestAsync_OwnerUpdate_CreatesPendingRequestWithoutChangingPublicCheckpoint()
+    {
+        var checkpoint = CreateEntity(status: "approved") with { CreatedByAppUserId = UserId };
+        var repository = new CheckpointRepositoryStub(checkpoint);
+        var service = CreateService(repository, new FileStorageStub());
+
+        var result = await service.CreateCheckpointChangeRequestAsync(
+            checkpoint.CheckpointId,
+            UserId,
+            new CreateCheckpointChangeRequest("update", "Safer checkpoint", "New details", 10.79, 106.72, "medium"),
+            null,
+            null,
+            null,
+            0);
+
+        Assert.AreEqual("pending", result.Status);
+        Assert.AreEqual("update", result.RequestType);
+        Assert.AreEqual("Existing checkpoint", repository.Items.Single().CheckpointName);
+        Assert.HasCount(1, repository.Changes);
+    }
+
+    [TestMethod]
+    public async Task ReviewCheckpointChangeRequestAsync_ApproveDelete_ArchivesCheckpoint()
+    {
+        var checkpoint = CreateEntity(status: "approved") with { CreatedByAppUserId = UserId };
+        var repository = new CheckpointRepositoryStub(checkpoint);
+        var service = CreateService(repository, new FileStorageStub());
+        var created = await service.CreateCheckpointChangeRequestAsync(
+            checkpoint.CheckpointId,
+            UserId,
+            new CreateCheckpointChangeRequest("delete", null, null, null, null, null),
+            null,
+            null,
+            null,
+            0);
+
+        var reviewed = await service.ReviewCheckpointChangeRequestAsync(
+            created.ChangeRequestId,
+            ModeratorId,
+            new ReviewCheckpointChangeRequest(true, "Confirmed obsolete"));
+
+        Assert.AreEqual("approved", reviewed.Status);
+        Assert.AreEqual("archived", repository.Items.Single().Status);
+    }
+
     private static MapService CreateService(
         ICheckpointRepository repository,
         IEvidenceFileStorage storage,
@@ -342,6 +388,8 @@ public sealed class CheckpointServiceTests
             null,
             null,
             null,
+            null,
+            null,
             DateTime.UtcNow.AddDays(-1),
             DateTime.UtcNow.AddDays(-1));
 
@@ -349,6 +397,7 @@ public sealed class CheckpointServiceTests
         : ICheckpointRepository
     {
         public List<CheckpointData> Items { get; } = [.. checkpoints];
+        public List<CheckpointChangeRequestData> Changes { get; } = [];
         public int SaveCount { get; private set; }
 
         public Task<IReadOnlyList<CheckpointData>> GetVisibleAsync(
@@ -373,6 +422,12 @@ public sealed class CheckpointServiceTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult(Items.FirstOrDefault(item => item.ClientRequestId == clientRequestId));
 
+        public Task<IReadOnlyList<CheckpointData>> GetOwnedByUserAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CheckpointData>>(
+                Items.Where(item => item.CreatedByAppUserId == userId).ToArray());
+
         public Task<CheckpointData> CreateAsync(
             CreateCheckpointData checkpoint,
             CancellationToken cancellationToken = default)
@@ -391,6 +446,8 @@ public sealed class CheckpointServiceTests
                 checkpoint.CreatedByAppUserId,
                 checkpoint.CreatedByStaffId,
                 checkpoint.ReviewedByStaffId,
+                null,
+                null,
                 null,
                 checkpoint.CreatedAt,
                 checkpoint.UpdatedAt);
@@ -440,6 +497,108 @@ public sealed class CheckpointServiceTests
                 checkpoint.Status == "approved",
                 checkpoint.ImageFileName,
                 checkpoint.ImageOwnerId));
+        }
+
+        public Task<CheckpointChangeRequestData?> GetPendingChangeRequestAsync(
+            Guid checkpointId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Changes.FirstOrDefault(item =>
+                item.CheckpointId == checkpointId && item.Status == "pending"));
+
+        public Task<CheckpointChangeRequestData?> GetChangeRequestAsync(
+            Guid changeRequestId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Changes.FirstOrDefault(item => item.ChangeRequestId == changeRequestId));
+
+        public Task<IReadOnlyList<CheckpointChangeRequestData>> GetPendingChangeRequestsAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CheckpointChangeRequestData>>(
+                Changes.Where(item => item.Status == "pending").ToArray());
+
+        public Task<CheckpointChangeRequestData> CreateChangeRequestAsync(
+            CreateCheckpointChangeRequestData request,
+            CancellationToken cancellationToken = default)
+        {
+            var checkpoint = Items.Single(item => item.CheckpointId == request.CheckpointId);
+            var change = new CheckpointChangeRequestData(
+                request.ChangeRequestId,
+                request.CheckpointId,
+                request.RequestedByAppUserId,
+                "Test user",
+                request.RequestType,
+                "pending",
+                request.ProposedCheckpointName,
+                request.ProposedDescription,
+                request.ProposedLatitude,
+                request.ProposedLongitude,
+                request.ProposedRiskLevel,
+                request.ProposedImageFileName,
+                request.ProposedImageOwnerId,
+                null,
+                request.CreatedAt,
+                request.CreatedAt,
+                null,
+                checkpoint);
+            Changes.Add(change);
+            SaveCount++;
+            return Task.FromResult(change);
+        }
+
+        public Task<CheckpointChangeReviewResult?> ReviewChangeRequestAsync(
+            Guid changeRequestId,
+            Guid reviewerStaffId,
+            bool approved,
+            string? reviewNote,
+            DateTime reviewedAt,
+            CancellationToken cancellationToken = default)
+        {
+            var changeIndex = Changes.FindIndex(item => item.ChangeRequestId == changeRequestId);
+            if (changeIndex < 0) return Task.FromResult<CheckpointChangeReviewResult?>(null);
+            var current = Changes[changeIndex];
+            var checkpointIndex = Items.FindIndex(item => item.CheckpointId == current.CheckpointId);
+            var checkpoint = Items[checkpointIndex];
+            var wasPublic = checkpoint.Status == "approved";
+            if (approved && current.RequestType == "update")
+            {
+                checkpoint = checkpoint with
+                {
+                    CheckpointName = current.ProposedCheckpointName!,
+                    Description = current.ProposedDescription,
+                    Latitude = current.ProposedLatitude!.Value,
+                    Longitude = current.ProposedLongitude!.Value,
+                    RiskLevel = current.ProposedRiskLevel!,
+                    ReviewedByStaffId = reviewerStaffId,
+                    UpdatedAt = reviewedAt
+                };
+            }
+            else if (approved && current.RequestType == "delete")
+            {
+                checkpoint = checkpoint with
+                {
+                    Status = "archived",
+                    ReviewedByStaffId = reviewerStaffId,
+                    UpdatedAt = reviewedAt
+                };
+            }
+            Items[checkpointIndex] = checkpoint;
+            var reviewed = current with
+            {
+                Status = approved ? "approved" : "rejected",
+                ReviewNote = reviewNote,
+                UpdatedAt = reviewedAt,
+                ReviewedAt = reviewedAt,
+                Checkpoint = checkpoint
+            };
+            Changes[changeIndex] = reviewed;
+            SaveCount++;
+            return Task.FromResult<CheckpointChangeReviewResult?>(new CheckpointChangeReviewResult(
+                reviewed,
+                checkpoint,
+                wasPublic,
+                null,
+                null,
+                approved ? null : current.ProposedImageFileName,
+                approved ? null : current.ProposedImageOwnerId));
         }
     }
 

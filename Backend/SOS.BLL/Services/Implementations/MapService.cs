@@ -81,7 +81,7 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         var checkpoints = await Repository.GetVisibleAsync(includeUnapproved, cancellationToken);
-        return checkpoints.Select(ToResponse).ToArray();
+        return checkpoints.Select(item => ToResponse(item)).ToArray();
     }
 
     public async Task<CheckpointResponse?> GetCheckpointAsync(
@@ -95,6 +95,15 @@ public sealed class MapService : IMapService
             includeUnapproved,
             cancellationToken);
         return checkpoint is null ? null : ToResponse(checkpoint);
+    }
+
+    public async Task<IReadOnlyList<CheckpointResponse>> GetOwnedCheckpointsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty) throw new ArgumentException("A user id is required.", nameof(userId));
+        var checkpoints = await Repository.GetOwnedByUserAsync(userId, cancellationToken);
+        return checkpoints.Select(item => ToResponse(item, userId)).ToArray();
     }
 
     public async Task<CheckpointResponse> CreateCheckpointAsync(
@@ -297,15 +306,143 @@ public sealed class MapService : IMapService
         return true;
     }
 
+    public async Task<CheckpointChangeRequestResponse> CreateCheckpointChangeRequestAsync(
+        Guid checkpointId,
+        Guid userId,
+        CreateCheckpointChangeRequest request,
+        Stream? image,
+        string? imageFileName,
+        string? imageContentType,
+        long imageSizeBytes,
+        CancellationToken cancellationToken = default)
+    {
+        if (checkpointId == Guid.Empty) throw new ArgumentException("A checkpoint id is required.", nameof(checkpointId));
+        if (userId == Guid.Empty) throw new ArgumentException("A user id is required.", nameof(userId));
+        var checkpoint = await Repository.GetDetailAsync(checkpointId, true, cancellationToken)
+            ?? throw new KeyNotFoundException();
+        if (checkpoint.CreatedByAppUserId != userId)
+            throw new UnauthorizedAccessException("Only the checkpoint creator can request this change.");
+        if (!string.Equals(checkpoint.Status, "approved", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Only approved checkpoints can be changed or deleted.");
+        if (await Repository.GetPendingChangeRequestAsync(checkpointId, cancellationToken) is not null)
+            throw new InvalidOperationException("This checkpoint already has a pending change request.");
+
+        var requestType = request.RequestType.Trim().ToLowerInvariant();
+        if (requestType is not ("update" or "delete"))
+            throw new ArgumentException("Checkpoint change type must be update or delete.", nameof(request));
+
+        EvidenceStoredFile? storedImage = null;
+        if (requestType == "update")
+        {
+            if (request.CheckpointName is null || request.Latitude is null
+                || request.Longitude is null || request.RiskLevel is null)
+                throw new ArgumentException("Updated checkpoint details are required.", nameof(request));
+            ValidateCommon(request.CheckpointName, request.Latitude.Value, request.Longitude.Value, request.RiskLevel);
+            storedImage = await UploadOptionalCheckpointImageAsync(
+                userId,
+                image,
+                imageFileName,
+                imageContentType,
+                imageSizeBytes,
+                cancellationToken);
+        }
+        else if (image is not null)
+        {
+            throw new ArgumentException("A delete request cannot include a replacement image.", nameof(image));
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        try
+        {
+            var created = await Repository.CreateChangeRequestAsync(
+                new CreateCheckpointChangeRequestData(
+                    Guid.CreateVersion7(),
+                    checkpointId,
+                    userId,
+                    requestType,
+                    requestType == "update" ? request.CheckpointName!.Trim() : null,
+                    requestType == "update" ? NormalizeDescription(request.Description) : null,
+                    requestType == "update" ? request.Latitude : null,
+                    requestType == "update" ? request.Longitude : null,
+                    requestType == "update" ? NormalizeRisk(request.RiskLevel!) : null,
+                    storedImage?.FileName,
+                    storedImage is null ? null : userId,
+                    now),
+                cancellationToken);
+            return ToChangeRequestResponse(created, userId);
+        }
+        catch
+        {
+            if (storedImage is not null)
+                await FileStorage.DeleteAsync(userId, storedImage.FileName, CancellationToken.None);
+            throw;
+        }
+    }
+
+    public async Task<IReadOnlyList<CheckpointChangeRequestResponse>> GetPendingCheckpointChangeRequestsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var requests = await Repository.GetPendingChangeRequestsAsync(cancellationToken);
+        return requests.Select(item => ToChangeRequestResponse(item)).ToArray();
+    }
+
+    public async Task<CheckpointChangeRequestResponse> ReviewCheckpointChangeRequestAsync(
+        Guid changeRequestId,
+        Guid reviewerStaffId,
+        ReviewCheckpointChangeRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (changeRequestId == Guid.Empty)
+            throw new ArgumentException("A change request id is required.", nameof(changeRequestId));
+        if (reviewerStaffId == Guid.Empty)
+            throw new ArgumentException("A reviewer id is required.", nameof(reviewerStaffId));
+        var note = NormalizeReviewNote(request.ReviewNote);
+        var result = await Repository.ReviewChangeRequestAsync(
+            changeRequestId,
+            reviewerStaffId,
+            request.Approved,
+            note,
+            _timeProvider.GetUtcNow().UtcDateTime,
+            cancellationToken) ?? throw new KeyNotFoundException();
+
+        if (result.ReplacedImageOwnerId is { } replacedOwner
+            && result.ReplacedImageFileName is { } replacedFile)
+            await FileStorage.DeleteAsync(replacedOwner, replacedFile, cancellationToken);
+        if (result.DiscardedImageOwnerId is { } discardedOwner
+            && result.DiscardedImageFileName is { } discardedFile)
+            await FileStorage.DeleteAsync(discardedOwner, discardedFile, cancellationToken);
+        if (request.Approved)
+            await PublishChangedAsync(ToResponse(result.Checkpoint), result.WasPublic, cancellationToken);
+        return ToChangeRequestResponse(result.Request);
+    }
+
+    public async Task<CheckpointImageResponse?> GetCheckpointChangeRequestImageAsync(
+        Guid changeRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        var request = await Repository.GetChangeRequestAsync(changeRequestId, cancellationToken);
+        if (request?.ProposedImageOwnerId is not { } ownerId
+            || request.ProposedImageFileName is not { } fileName)
+            return null;
+        var content = await FileStorage.DownloadAsync(ownerId, fileName, cancellationToken);
+        return content is null ? null : new CheckpointImageResponse(content.Bytes, content.ContentType);
+    }
+
     public async Task<CheckpointImageResponse?> GetCheckpointImageAsync(
         Guid checkpointId,
         bool includeUnapproved = false,
+        Guid? requestingUserId = null,
         CancellationToken cancellationToken = default)
     {
         var checkpoint = await Repository.GetDetailAsync(
             checkpointId,
             includeUnapproved,
             cancellationToken);
+        if (checkpoint is null && requestingUserId is not null)
+        {
+            var owned = await Repository.GetDetailAsync(checkpointId, true, cancellationToken);
+            if (owned?.CreatedByAppUserId == requestingUserId) checkpoint = owned;
+        }
         if (checkpoint?.ImageOwnerId is not { } ownerId || checkpoint.ImageFileName is not { } fileName)
             return null;
         var content = await FileStorage.DownloadAsync(ownerId, fileName, cancellationToken);
@@ -345,7 +482,7 @@ public sealed class MapService : IMapService
         throw new ArgumentException("The checkpoint attachment must be an image.", nameof(image));
     }
 
-    private static CheckpointResponse ToResponse(CheckpointData checkpoint) => new(
+    private static CheckpointResponse ToResponse(CheckpointData checkpoint, Guid? currentUserId = null) => new(
         checkpoint.CheckpointId,
         checkpoint.CheckpointName,
         checkpoint.Description,
@@ -355,8 +492,32 @@ public sealed class MapService : IMapService
         checkpoint.Status,
         checkpoint.ImageFileName is null ? null : $"/map/checkpoints/{checkpoint.CheckpointId}/image",
         checkpoint.CreatedBy,
+        currentUserId is not null && checkpoint.CreatedByAppUserId == currentUserId,
+        checkpoint.PendingChangeType,
+        checkpoint.PendingChangeStatus,
         checkpoint.CreatedAt,
         checkpoint.UpdatedAt);
+
+    private static CheckpointChangeRequestResponse ToChangeRequestResponse(
+        CheckpointChangeRequestData request,
+        Guid? currentUserId = null) => new(
+            request.ChangeRequestId,
+            request.RequestType,
+            request.Status,
+            request.RequestedBy,
+            request.ProposedCheckpointName,
+            request.ProposedDescription,
+            request.ProposedLatitude,
+            request.ProposedLongitude,
+            request.ProposedRiskLevel,
+            request.ProposedImageFileName is null
+                ? null
+                : $"/map/checkpoint-change-requests/{request.ChangeRequestId}/image",
+            request.ReviewNote,
+            request.CreatedAt,
+            request.UpdatedAt,
+            request.ReviewedAt,
+            ToResponse(request.Checkpoint, currentUserId));
 
     private static void ValidateCommon(string name, double latitude, double longitude, string riskLevel)
     {
@@ -397,6 +558,14 @@ public sealed class MapService : IMapService
         if (description?.Length > 2000)
             throw new ArgumentException("Description cannot exceed 2000 characters.", nameof(value));
         return string.IsNullOrEmpty(description) ? null : description;
+    }
+
+    private static string? NormalizeReviewNote(string? value)
+    {
+        var note = value?.Trim();
+        if (note?.Length > 1000)
+            throw new ArgumentException("Review note cannot exceed 1000 characters.", nameof(value));
+        return string.IsNullOrEmpty(note) ? null : note;
     }
 
     internal static double DistanceMeters(
