@@ -116,6 +116,37 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [DataRow(true, "approved")]
+    [DataRow(false, "declined")]
+    public async Task QueueSafetyCircleRequestResult_StagesOneNotificationForRequester(
+        bool approved, string expectedDecision)
+    {
+        var ownerId = Guid.NewGuid();
+        var requesterId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var service = CreateService(repository);
+
+        var response = await service.QueueSafetyCircleRequestResultAsync(
+            ownerId, requesterId, memberId, approved);
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(ownerId, repository.Added.CreatedByAppUserId);
+        Assert.AreEqual(NotificationConstants.SafetyCircleRequestResultType,
+            repository.Added.NotificationType);
+        StringAssert.Contains(repository.Added.Title, expectedDecision);
+        StringAssert.Contains(repository.Added.Content, expectedDecision);
+        Assert.AreEqual(NotificationConstants.SafetyCircleMembershipTarget,
+            repository.Added.TargetType);
+        Assert.AreEqual(memberId, repository.Added.TargetId);
+        Assert.HasCount(1, repository.Added.NotificationRecipients);
+        Assert.AreEqual(requesterId,
+            repository.Added.NotificationRecipients.Single().AppUserId);
+        Assert.AreEqual(0, repository.SaveCount);
+        Assert.AreEqual(repository.Added.NotificationId, response.NotificationId);
+    }
+
+    [TestMethod]
     public async Task SosAlert_NotifiesAcceptedSafetyCircleMembersOnce()
     {
         var requesterId = Guid.NewGuid();
