@@ -97,20 +97,55 @@ public sealed class NotificationService : INotificationService
         return notification.ToQueuedResponse();
     }
 
+    public async Task<NotificationResponse> QueueSafetyCircleRequestResultAsync(
+        Guid ownerUserId, Guid requesterId, Guid circleMemberId, bool approved,
+        CancellationToken cancellationToken = default)
+    {
+        if (ownerUserId == Guid.Empty || requesterId == Guid.Empty || circleMemberId == Guid.Empty)
+            throw new ArgumentException("Notification context is invalid.");
+
+        var notificationId = Guid.CreateVersion7();
+        var decision = approved ? "approved" : "declined";
+        var notification = new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByAppUserId = ownerUserId,
+            NotificationType = NotificationConstants.SafetyCircleRequestResultType,
+            Title = $"Safety Circle request {decision}",
+            Content = $"Your request to join the Safety Circle was {decision}.",
+            TargetType = NotificationConstants.SafetyCircleMembershipTarget,
+            TargetId = circleMemberId,
+            CreatedAt = DateTime.UtcNow,
+            NotificationRecipients =
+            [
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    AppUserId = requesterId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                }
+            ]
+        };
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        return notification.ToQueuedResponse();
+    }
+
     public async Task PublishSafetyCircleRequestAsync(
-        Guid ownerUserId, NotificationResponse notification,
+        Guid recipientUserId, NotificationResponse notification,
         CancellationToken cancellationToken = default)
     {
         try
         {
             await _realtimePublisher.PublishToUserAsync(
-                ownerUserId, notification, cancellationToken);
+                recipientUserId, notification, cancellationToken);
         }
         catch (Exception exception)
         {
             _logger.LogWarning(exception,
                 "Realtime notification {NotificationId} could not be delivered to {RecipientId}.",
-                notification.NotificationId, ownerUserId);
+                notification.NotificationId, recipientUserId);
         }
     }
 
