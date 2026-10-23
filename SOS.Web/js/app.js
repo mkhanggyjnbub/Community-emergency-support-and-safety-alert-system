@@ -129,7 +129,13 @@ async function bootstrap() {
   const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
   if (document.querySelector(".app-shell")) {
     const shell = document.querySelector(".app-shell");
-    const staffPage = accountPage || [routes.dashboard, routes.sos, routes.map, routes.mapModeration].includes(window.location.href);
+    const staffPage = accountPage || [
+      routes.dashboard,
+      routes.sos,
+      routes.map,
+      routes.mapModeration,
+      routes.violationBehaviors,
+    ].includes(window.location.href);
     activeLoginType = staffPage ? "STAFF" : "USER";
     shell.hidden = true;
     try {
@@ -165,7 +171,7 @@ async function bootstrap() {
   }
 
   await mountLayout(document.querySelector(".app-shell") ?? document, session);
-  if (!["Administrator", "Customer", "Supporter"].includes(session?.role)) {
+  if (session?.role !== "Administrator") {
     document.querySelectorAll("[data-violation-viewer]").forEach((link) => link.remove());
   }
 
@@ -250,7 +256,7 @@ async function bootstrap() {
   }
   const violationBehaviorPage = document.querySelector('[data-feature="violation-behaviors"]');
   if (violationBehaviorPage) {
-    if (!["Administrator", "Customer", "Supporter"].includes(session?.role)) {
+    if (session?.role !== "Administrator") {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }

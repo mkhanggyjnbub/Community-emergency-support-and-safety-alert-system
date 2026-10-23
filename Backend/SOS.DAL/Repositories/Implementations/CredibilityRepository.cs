@@ -32,6 +32,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
     {
         var user = await _dbContext.AppUsers
             .AsNoTracking()
+            .Include(u => u.SupporterPerformance)
             .FirstOrDefaultAsync(u => u.AppUserId == userId, cancellationToken);
 
         if (user is null) return null;
@@ -39,6 +40,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
         var recentHistories = await _dbContext.CredibilityHistories
             .AsNoTracking()
             .Where(h => h.UserId == userId)
+            .Include(h => h.PointRestoreRequests)
             .OrderByDescending(h => h.CreatedAt)
             .Take(maxHistoryCount)
             .ToListAsync(cancellationToken);
@@ -78,6 +80,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
         var totalCount = await query.CountAsync(cancellationToken);
 
         var items = await query
+            .Include(h => h.PointRestoreRequests)
             .OrderByDescending(h => h.CreatedAt)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
@@ -92,6 +95,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
     {
         return _dbContext.CredibilityHistories
             .AsNoTracking()
+            .Include(history => history.PointRestoreRequests)
             .FirstOrDefaultAsync(history => history.HistoryId == historyId, cancellationToken);
     }
 

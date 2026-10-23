@@ -16,7 +16,6 @@ import '../presentation/screens/sos/sos_detail_screen.dart';
 import '../presentation/screens/sos/sos_history_screen.dart';
 import '../presentation/screens/sos/sos_screen.dart';
 import '../presentation/screens/sos/sos_settings_screen.dart';
-import '../presentation/screens/violation_behavior/violation_behavior_screen.dart';
 
 abstract final class AppRoutes {
   static const home = '/';
@@ -38,7 +37,6 @@ abstract final class AppRoutes {
   static const profile = '/profile';
   static const changePassword = '/change-password';
   static const editProfile = '/edit-profile';
-  static const violationBehaviors = '/violation-behaviors';
 
   static final Map<String, WidgetBuilder> routes = {
     login: (_) => const LoginScreen(),
@@ -59,6 +57,5 @@ abstract final class AppRoutes {
     settings: (_) => const SettingsScreen(),
     changePassword: (_) => const ChangePasswordScreen(),
     editProfile: (_) => const EditProfileScreen(),
-    violationBehaviors: (_) => const ViolationBehaviorScreen(),
   };
 }

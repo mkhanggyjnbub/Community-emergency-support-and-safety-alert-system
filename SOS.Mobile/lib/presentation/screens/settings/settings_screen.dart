@@ -260,6 +260,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _UserInfoSection(user: user),
                 const SizedBox(height: 24),
                 const Text(
+                  'UY TÍN CỘNG ĐỒNG',
+                  style: TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.verified_user_outlined,
+                  title: 'Uy tín cộng đồng & Hiệu suất',
+                  subtitle:
+                      user?.userType == 'Supporter' ||
+                          (user?.supportPoints != null &&
+                              user!.supportPoints! > 0)
+                      ? 'Điểm uy tín: ${user?.credibilityScore ?? 0} · Điểm cống hiến: ${user?.supportPoints ?? 0}'
+                      : 'Điểm tin cậy: ${user?.credibilityScore ?? 0} / 100 · Xem chi tiết',
+                  onTap: () =>
+                      Navigator.pushNamed(context, AppRoutes.credibility),
+                ),
+                const SizedBox(height: 24),
+                const Text(
                   'PROFILE SECURITY',
                   style: TextStyle(
                     color: Color(0xFF64748B),
@@ -337,17 +360,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: 'Xem điểm và lịch sử uy tín của tài khoản.',
                   onTap: () =>
                       Navigator.pushNamed(context, AppRoutes.credibility),
-                ),
-                const SizedBox(height: 10),
-                _SettingItem(
-                  icon: Icons.gavel_outlined,
-                  title: 'Quy định hành vi vi phạm',
-                  subtitle:
-                      'Xem các hành vi bị xem là vi phạm và mức độ tương ứng.',
-                  onTap: () => Navigator.pushNamed(
-                    context,
-                    AppRoutes.violationBehaviors,
-                  ),
                 ),
                 const SizedBox(height: 10),
                 _SettingItem(
@@ -1043,7 +1055,32 @@ class _UserInfoSection extends StatelessWidget {
               icon: Icons.star_outline,
               label: 'Credibility Score',
               value: '${user!.credibilityScore} pts',
+              trailing: IconButton(
+                icon: const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFF0FAD7E),
+                ),
+                onPressed: () =>
+                    Navigator.pushNamed(context, AppRoutes.credibility),
+              ),
             ),
+            if (user!.userType == 'Supporter' ||
+                (user!.supportPoints != null && user!.supportPoints! > 0)) ...[
+              const Divider(height: 1, indent: 56),
+              _InfoRow(
+                icon: Icons.volunteer_activism_outlined,
+                label: 'Support Points',
+                value: '${user!.supportPoints ?? 0} pts',
+                trailing: IconButton(
+                  icon: const Icon(
+                    Icons.chevron_right_rounded,
+                    color: Color(0xFF0284C7),
+                  ),
+                  onPressed: () =>
+                      Navigator.pushNamed(context, AppRoutes.credibility),
+                ),
+              ),
+            ],
             if (user!.userType == 'Customer') ...[
               const Divider(height: 1, indent: 56),
               _InfoRow(

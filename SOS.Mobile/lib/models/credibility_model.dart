@@ -35,6 +35,10 @@ class CredibilityModel {
   final String userType;
   final int credibilityScore;
   final String credibilityStatus;
+  final int? supportPoints;
+  final int? tasksDone;
+  final int? tasksResolved;
+  final double? avgResponseSeconds;
   final List<CredibilityHistoryModel> recentHistories;
 
   CredibilityModel({
@@ -44,6 +48,10 @@ class CredibilityModel {
     required this.userType,
     required this.credibilityScore,
     required this.credibilityStatus,
+    this.supportPoints,
+    this.tasksDone,
+    this.tasksResolved,
+    this.avgResponseSeconds,
     required this.recentHistories,
   });
 
@@ -56,6 +64,14 @@ class CredibilityModel {
           .toList();
     }
 
+    final rawAvg = json['avgResponseSeconds'] ?? json['AvgResponseSeconds'];
+    double? avgSec;
+    if (rawAvg is num) {
+      avgSec = rawAvg.toDouble();
+    } else if (rawAvg is String) {
+      avgSec = double.tryParse(rawAvg);
+    }
+
     return CredibilityModel(
       userId: json['userId'] ?? json['UserId'] ?? '',
       fullName: json['fullName'] ?? json['FullName'] ?? '',
@@ -65,6 +81,10 @@ class CredibilityModel {
           json['credibilityScore'] ?? json['CredibilityScore'] ?? 0,
       credibilityStatus:
           json['credibilityStatus'] ?? json['CredibilityStatus'] ?? 'Standard',
+      supportPoints: json['supportPoints'] ?? json['SupportPoints'],
+      tasksDone: json['tasksDone'] ?? json['TasksDone'],
+      tasksResolved: json['tasksResolved'] ?? json['TasksResolved'],
+      avgResponseSeconds: avgSec,
       recentHistories: historiesList,
     );
   }

@@ -31,9 +31,10 @@ public sealed class AccountService(
                     && (string.IsNullOrEmpty(status) ? u.Status != "deleted" : u.Status == status)
                     && (search == "" || u.FullName.ToLower().Contains(search) || u.Email.ToLower().Contains(search) || u.ConnectionCode.ToLower().Contains(search))
                     && (!hasEkycFilter || u.EkycVerifications.Any(e => e.Status == "approved") == ekyc),
-                u => u.ConnectionCode, request.Page, request.PageSize, cancellationToken, u => u.EkycVerifications);
+                u => u.ConnectionCode, request.Page, request.PageSize, cancellationToken, u => u.EkycVerifications, u => u.SupporterPerformance!);
             return new(items.Select(u => new AccountResponse { Id = u.AppUserId, Code = u.ConnectionCode, FullName = u.FullName, Email = u.Email,
-                Role = u.UserType, Status = u.Status, AccountType = "User", HasEkyc = u.EkycVerifications.Any(e => e.Status == "approved") }).ToArray(), count, request.Page, request.PageSize);
+                Role = u.UserType, Status = u.Status, AccountType = "User", HasEkyc = u.EkycVerifications.Any(e => e.Status == "approved"),
+                CredibilityScore = u.CredibilityScore, SupportPoints = u.SupporterPerformance?.CurrentSupportPoints }).ToArray(), count, request.Page, request.PageSize);
         }
         var (staff, total) = await _staffRepository.GetPageAsync(
             s => (string.IsNullOrEmpty(role) || s.Position == role)
@@ -77,6 +78,7 @@ public sealed class AccountService(
                 EkycDocumentReference = ekyc?.DocumentReference,
                 EkycSubmittedAt = ekyc?.SubmittedAt,
                 CredibilityScore = user.CredibilityScore,
+                SupportPoints = user.SupporterPerformance?.CurrentSupportPoints,
                 TasksDone = user.SupporterPerformance?.CompletedRescues,
                 TasksResolved = user.SupporterPerformance?.CompletedRescues, // Usually resolved = completed in this context, or maybe need specific mapping
                 AvgResponseSeconds = user.SupporterPerformance?.AverageResponseSeconds

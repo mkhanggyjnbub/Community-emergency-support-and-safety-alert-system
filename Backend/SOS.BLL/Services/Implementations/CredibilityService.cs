@@ -51,13 +51,7 @@ public sealed class CredibilityService : ICredibilityService
         var credibilityStatus = CalculateCredibilityStatus(user.CredibilityScore);
 
         var histories = user.CredibilityHistories
-            .Select(h => new CredibilityHistoryDto(
-                HistoryId: h.HistoryId,
-                PointDelta: h.PointDelta,
-                BalanceAfter: h.BalanceAfter,
-                Reason: h.Reason ?? string.Empty,
-                CreatedAt: h.CreatedAt
-            ))
+            .Select(h => MapCredibilityHistory(h, targetUserId))
             .ToList();
 
         return new CredibilityResponseDto(
@@ -67,7 +61,11 @@ public sealed class CredibilityService : ICredibilityService
             UserType: user.UserType,
             CredibilityScore: user.CredibilityScore,
             CredibilityStatus: credibilityStatus,
-            RecentHistories: histories
+            RecentHistories: histories,
+            SupportPoints: user.SupporterPerformance?.CurrentSupportPoints,
+            TasksDone: user.SupporterPerformance?.CompletedRescues,
+            TasksResolved: user.SupporterPerformance?.CompletedRescues,
+            AvgResponseSeconds: user.SupporterPerformance?.AverageResponseSeconds
         );
     }
 
@@ -114,13 +112,7 @@ public sealed class CredibilityService : ICredibilityService
         var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
 
         var mappedItems = items
-            .Select(h => new CredibilityHistoryDto(
-                HistoryId: h.HistoryId,
-                PointDelta: h.PointDelta,
-                BalanceAfter: h.BalanceAfter,
-                Reason: h.Reason ?? string.Empty,
-                CreatedAt: h.CreatedAt
-            ))
+            .Select(h => MapCredibilityHistory(h, targetUserId))
             .ToList();
 
         return new CredibilityHistoryListResponseDto(
@@ -179,13 +171,7 @@ public sealed class CredibilityService : ICredibilityService
         var credibilityStatus = CalculateCredibilityStatus(updatedUser.CredibilityScore);
 
         var histories = updatedUser.CredibilityHistories
-            .Select(h => new CredibilityHistoryDto(
-                HistoryId: h.HistoryId,
-                PointDelta: h.PointDelta,
-                BalanceAfter: h.BalanceAfter,
-                Reason: h.Reason ?? string.Empty,
-                CreatedAt: h.CreatedAt
-            ))
+            .Select(h => MapCredibilityHistory(h, request.TargetUserId))
             .ToList();
 
         return new CredibilityResponseDto(
@@ -246,6 +232,15 @@ public sealed class CredibilityService : ICredibilityService
         if (history.PointDelta >= 0)
         {
             throw new ArgumentException("Only a credibility deduction can be restored.", nameof(request));
+        }
+
+        var restoreRequests = history.PointRestoreRequests
+            .Where(item => item.RequesterUserId == currentUserId)
+            .ToList();
+        if (restoreRequests.Any(item =>
+                string.Equals(item.Status, "approved", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException("This credibility deduction has already been restored.");
         }
 
         if (await _credibilityRepository.HasPendingRestoreRequestAsync(
@@ -385,7 +380,7 @@ public sealed class CredibilityService : ICredibilityService
             decision,
             restoredPoints,
             reviewNote,
-            $"Credibility restored after request {restoreRequestId}: {reviewNote}",
+            $"Khôi phục điểm uy tín: {reviewNote}",
             DateTime.UtcNow,
             cancellationToken);
 
@@ -413,6 +408,30 @@ public sealed class CredibilityService : ICredibilityService
             item.ReviewNote,
             item.CreatedAt,
             item.ReviewedAt);
+    }
+
+    private static CredibilityHistoryDto MapCredibilityHistory(CredibilityHistory history, Guid requesterUserId)
+    {
+        var requesterRestoreRequests = history.PointRestoreRequests
+            .Where(item => item.RequesterUserId == requesterUserId)
+            .ToList();
+        var latestRestoreRequest = requesterRestoreRequests
+            .Where(item => string.Equals(item.Status, "approved", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(item => item.CreatedAt)
+            .FirstOrDefault()
+            ?? requesterRestoreRequests.OrderByDescending(item => item.CreatedAt).FirstOrDefault();
+
+        return new CredibilityHistoryDto(
+            HistoryId: history.HistoryId,
+            PointDelta: history.PointDelta,
+            BalanceAfter: history.BalanceAfter,
+            Reason: history.Reason ?? string.Empty,
+            CreatedAt: history.CreatedAt,
+            RestoreRequestStatus: latestRestoreRequest?.Status,
+            RestoredPoints: latestRestoreRequest?.RestoredPoints,
+            RestoreReviewNote: latestRestoreRequest?.ReviewNote,
+            RestoreRequestedAt: latestRestoreRequest?.CreatedAt,
+            RestoreReviewedAt: latestRestoreRequest?.ReviewedAt);
     }
 
     private static string CalculateCredibilityStatus(int score)

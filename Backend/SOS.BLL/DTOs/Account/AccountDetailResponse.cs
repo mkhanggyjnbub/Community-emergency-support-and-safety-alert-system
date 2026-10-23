@@ -31,6 +31,7 @@ public class AccountDetailResponse
 
     // Performance Info (User/Supporter)
     public int? CredibilityScore { get; set; }
+    public int? SupportPoints { get; set; }
     public int? TasksDone { get; set; }
     public int? TasksResolved { get; set; }
     public decimal? AvgResponseSeconds { get; set; }

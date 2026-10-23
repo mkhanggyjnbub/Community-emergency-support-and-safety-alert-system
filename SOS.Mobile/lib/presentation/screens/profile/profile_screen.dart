@@ -103,40 +103,186 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              Card(
-                elevation: 0,
-                color: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: const BorderSide(color: Color(0xFFDDE9E5)),
-                ),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.all(16),
-                  onTap: () =>
-                      Navigator.pushNamed(context, AppRoutes.credibility),
-                  leading: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFD9FAED),
-                      shape: BoxShape.circle,
+              if (data.user != null) ...[
+                if (data.user!.userType.toLowerCase() == 'supporter' ||
+                    (data.user!.supportPoints != null &&
+                        data.user!.supportPoints! > 0)) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Card(
+                          elevation: 0,
+                          color: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            side: const BorderSide(color: Color(0xFFDDE9E5)),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.credibility,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      const Text(
+                                        'Điểm uy tín',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.verified_user_outlined,
+                                        size: 18,
+                                        color: data.user!.credibilityScore >= 80
+                                            ? const Color(0xFF10B981)
+                                            : const Color(0xFFEAB308),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    '${data.user!.credibilityScore} / 100',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: data.user!.credibilityScore >= 80
+                                          ? const Color(0xFF10B981)
+                                          : (data.user!.credibilityScore >= 50
+                                              ? const Color(0xFFEAB308)
+                                              : const Color(0xFFEF4444)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Card(
+                          elevation: 0,
+                          color: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            side: const BorderSide(color: Color(0xFFDDE9E5)),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.credibility,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        'Điểm hỗ trợ',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.volunteer_activism_outlined,
+                                        size: 18,
+                                        color: Color(0xFF0284C7),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    '${data.user!.supportPoints ?? 0} pts',
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF0284C7),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  Card(
+                    elevation: 0,
+                    color: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: const BorderSide(color: Color(0xFFDDE9E5)),
                     ),
-                    child: const Icon(
-                      Icons.verified_user_outlined,
-                      color: Color(0xFF0FAD7E),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.all(16),
+                      onTap: () =>
+                          Navigator.pushNamed(context, AppRoutes.credibility),
+                      leading: Container(
+                        width: 48,
+                        height: 48,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFD9FAED),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.verified_user_outlined,
+                          color: Color(0xFF0FAD7E),
+                        ),
+                      ),
+                      title: Row(
+                        children: [
+                          const Text(
+                            'Điểm tin cậy',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${data.user!.credibilityScore} / 100',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: data.user!.credibilityScore >= 80
+                                  ? const Color(0xFF10B981)
+                                  : (data.user!.credibilityScore >= 50
+                                      ? const Color(0xFFEAB308)
+                                      : const Color(0xFFEF4444)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Text(
+                          data.user!.credibilityScore >= 80
+                              ? 'Ưu tiên kết nối cứu trợ nhanh nhất'
+                              : (data.user!.credibilityScore >= 50
+                                  ? 'Mức ưu tiên tiếp nhận tiêu chuẩn'
+                                  : 'Cần xác minh trước khi điều phối'),
+                        ),
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
                     ),
                   ),
-                  title: const Text(
-                    'View Current Credibility',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: const Padding(
-                    padding: EdgeInsets.only(top: 5),
-                    child: Text('Xem điểm và trạng thái uy tín hiện tại'),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                ),
-              ),
+                ],
+              ],
             ],
           );
         },

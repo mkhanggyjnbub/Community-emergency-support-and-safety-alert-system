@@ -10,5 +10,9 @@ public sealed record CredibilityResponseDto(
     string UserType,
     int CredibilityScore,
     string CredibilityStatus,
-    IReadOnlyList<CredibilityHistoryDto> RecentHistories
+    IReadOnlyList<CredibilityHistoryDto> RecentHistories,
+    int? SupportPoints = null,
+    int? TasksDone = null,
+    int? TasksResolved = null,
+    decimal? AvgResponseSeconds = null
 );
