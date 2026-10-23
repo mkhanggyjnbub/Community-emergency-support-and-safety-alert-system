@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cài đặt tính năng SMS | Community SOS</title>
+  <title>Danh sách liên hệ SOS | Community SOS</title>
   <link rel="stylesheet" href="../../css/style.css">
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
@@ -17,8 +17,8 @@
       <section class="page-card contacts" data-feature="contact-settings" aria-labelledby="contacts-title">
         <a href="settings.html" class="contacts__hint">← Cài đặt</a>
         <header class="contacts__header">
-          <div><h1 id="contacts-title">Cài đặt tính năng SMS</h1>
-            <p>Chọn người nhận SMS và thứ tự gọi khi cần hỗ trợ.</p></div>
+          <div><h1 id="contacts-title">Danh sách liên hệ SOS</h1>
+            <p>Thông tin liên hệ trên web chỉ dùng để xem. Mọi thay đổi được thực hiện trong ứng dụng di động.</p></div>
           <span data-counter>0 số</span>
         </header>
         <p class="loading-indicator" data-loading role="status">Đang tải cài đặt…</p>
@@ -28,25 +28,14 @@
         </div>
         <div data-content hidden>
           <h2>Danh sách số SOS</h2>
-          <form class="contacts__add" data-add-form>
-            <label>Tên liên hệ<input name="contactName" maxlength="150" required autocomplete="name"></label>
-            <label>Thêm số điện thoại<input name="phoneNumber" type="tel" required autocomplete="tel"></label>
-            <button type="submit">+ Thêm số</button>
-          </form>
-          <p class="contacts__hint">Danh bạ thiết bị chỉ khả dụng trên ứng dụng di động. Bạn có thể thêm số thủ công.</p>
           <p data-summary></p>
           <p class="contacts__warning" data-warning hidden>Chưa có liên hệ nhận SOS. Bạn vẫn có thể kích hoạt SOS.</p>
-          <p data-empty hidden>Chưa có liên hệ nào. Hãy thêm số điện thoại ở trên.</p>
+          <p data-empty hidden>Chưa có liên hệ nào. Hãy thêm liên hệ trong ứng dụng di động.</p>
           <ul class="contacts__list" data-list></ul>
-          <section class="contacts__message">
-            <label for="sms-content">Nội dung gửi SMS</label>
-            <textarea id="sms-content" data-sms-content maxlength="2000" rows="4"></textarea>
-            <small>Tối đa 2000 ký tự.</small>
+          <section class="contacts__message contacts__message--readonly">
+            <h2>Nội dung gửi SMS</h2>
+            <p data-sms-content>—</p>
           </section>
-          <footer class="contacts__actions">
-            <button type="button" data-cancel>Hủy</button>
-            <button type="button" data-save>Lưu</button>
-          </footer>
         </div>
       </section>
     </main>
