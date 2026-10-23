@@ -34,7 +34,7 @@ class ApiClient {
     return this.request(path, { ...options, responseType: "blob" });
   }
 
-  async request(path, { body, headers = {}, responseType, ...options } = {}, retried = false) {
+  async request(path, { body, headers = {}, responseType, preserveSessionOnUnauthorized = false, ...options } = {}, retried = false) {
     const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
     const token = storage.get("accessToken");
     const generation = authGeneration;
@@ -68,7 +68,9 @@ class ApiClient {
       if (response.status === 401 && token && !publicAuth && !retried && storage.get("refreshToken")) {
         if (storage.get("accessToken") === token) await this.refreshSession();
         ensureCurrentSession();
-        if (storage.get("accessToken")) return this.request(path, { body, headers, responseType, ...options }, true);
+        if (storage.get("accessToken")) {
+          return this.request(path, { body, headers, responseType, preserveSessionOnUnauthorized, ...options }, true);
+        }
       }
 
       if (!response.ok) {
@@ -84,7 +86,8 @@ class ApiClient {
         error.status = response.status;
         const retryAfter = Number(response.headers.get("Retry-After"));
         if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfter = retryAfter;
-        if (response.status === 401 && !publicAuth && storage.get("accessToken") === token) clearAuthSession();
+        if (response.status === 401 && !publicAuth && !preserveSessionOnUnauthorized
+            && storage.get("accessToken") === token) clearAuthSession();
         throw error;
       }
 

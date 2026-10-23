@@ -68,6 +68,13 @@ class ApiClient {
     String fileField = 'file',
   }) => _multipart('PUT', path, fields, filePath, fileField);
 
+  Future<Object?> postMultipart(
+    String path, {
+    String? filePath,
+    required Map<String, String> fields,
+    String fileField = 'file',
+  }) => _multipart('POST', path, fields, filePath, fileField);
+
   Future<Object?> _multipart(
     String method,
     String path,

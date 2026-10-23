@@ -18,6 +18,7 @@ const routes = Object.freeze({
   safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
   settings: new URL("pages/settings/settings.html", webRoot).href,
   contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
+  evidence: new URL("pages/evidence/evidence.html", webRoot).href,
   violationBehaviors: new URL("pages/admin/violation-behaviors.html", webRoot).href,
 });
 
@@ -224,7 +225,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261009.1");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261021.6");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
@@ -233,11 +234,12 @@ async function bootstrap() {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261009.1");
+    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261021.5");
     await mountCheckpointModeration(checkpointModerationPage);
   }
   const settingsHome = document.querySelector('[data-feature="settings-home"]');
   const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');
+  const evidencePage = document.querySelector('[data-feature="evidence"]');
   if (settingsHome && !["Customer", "Supporter"].includes(session?.role)) {
     window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
     return;
@@ -253,6 +255,14 @@ async function bootstrap() {
     }
     const { mountContactSettingsPage } = await import("./pages/contactSettingsPage.js");
     mountContactSettingsPage(contactSettingsPage);
+  }
+  if (evidencePage) {
+    if (!["Customer", "Supporter"].includes(session?.role)) {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountEvidencePage } = await import("./pages/evidencePage.js");
+    mountEvidencePage(evidencePage, session);
   }
   const violationBehaviorPage = document.querySelector('[data-feature="violation-behaviors"]');
   if (violationBehaviorPage) {

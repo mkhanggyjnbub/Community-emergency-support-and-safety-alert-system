@@ -24,8 +24,16 @@ export const mapService = {
     return normalizePlaces(await mapApi.getCheckpoints());
   },
 
+  async loadOwnedCheckpoints() {
+    return normalizePlaces(await mapApi.getOwnedCheckpoints());
+  },
+
   async loadManagedCheckpoints() {
     return normalizePlaces(await mapApi.getManagedCheckpoints());
+  },
+
+  async loadPendingCheckpointChangeRequests() {
+    return normalizePlaces(await mapApi.getPendingCheckpointChangeRequests());
   },
 
   saveCheckpoint(checkpointId, request) {
@@ -37,6 +45,16 @@ export const mapService = {
   deleteCheckpoint(checkpointId) {
     if (!checkpointId) throw new Error("A checkpoint id is required.");
     return mapApi.deleteCheckpoint(checkpointId);
+  },
+
+  reviewCheckpointChangeRequest(changeRequestId, approved, reviewNote = null) {
+    if (!changeRequestId) throw new Error("A checkpoint change request id is required.");
+    return mapApi.reviewCheckpointChangeRequest(changeRequestId, { approved, reviewNote });
+  },
+
+  loadCheckpointChangeRequestImage(changeRequestId) {
+    if (!changeRequestId) throw new Error("A checkpoint change request id is required.");
+    return mapApi.getCheckpointChangeRequestImage(changeRequestId);
   },
 
   loadCheckpointImage(checkpointId) {

@@ -1050,3 +1050,131 @@
 .map-circle-indicator[hidden] { display: none; }
 .map-circle-popup { display: grid; gap: 0.25rem; }
 .map-circle-popup span { color: var(--muted); font-size: 0.85rem; }
+
+/* Full-screen map workspace */
+.map-fullscreen-page {
+  overflow: hidden;
+}
+
+.map-fullscreen-page .app-shell {
+  height: 100dvh;
+  min-height: 100dvh;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "navbar"
+    "content";
+}
+
+.map-fullscreen-page [data-component="footer"] {
+  display: none;
+}
+
+.map-fullscreen-page .app-shell .page-content {
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+}
+
+.map-fullscreen-page .map-page,
+.map-fullscreen-page .map-layout,
+.map-fullscreen-page .map-canvas-wrap,
+.map-fullscreen-page .map-canvas {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.map-fullscreen-page .map-page {
+  position: relative;
+  display: block;
+}
+
+.map-fullscreen-page .map-layout {
+  position: absolute;
+  inset: 0;
+}
+
+.map-fullscreen-page .map-canvas-wrap {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.map-fullscreen-page .map-search {
+  position: absolute;
+  z-index: 700;
+  top: 1rem;
+  left: 1rem;
+  width: min(38rem, calc(100% - 14rem));
+  padding: 0.8rem;
+  border: 1px solid rgb(208 213 221 / 85%);
+  border-radius: 0.85rem;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: 0 0.55rem 1.5rem rgb(16 24 40 / 16%);
+}
+
+.map-fullscreen-page .map-page.is-detail-open .map-search {
+  left: 25rem;
+  width: min(38rem, calc(100% - 39rem));
+}
+
+.map-fullscreen-page .map-search__status:empty {
+  display: none;
+}
+
+.map-fullscreen-page .map-circle-overlay {
+  top: 7.5rem;
+}
+
+.map-fullscreen-page .map-circle-overlay__status {
+  top: 10.6rem;
+}
+
+.map-retry-button {
+  position: absolute;
+  z-index: 610;
+  top: 4.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.checkpoint-request-card--no-media {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.checkpoint-review__status:empty {
+  display: none;
+}
+
+@media (max-width: 64rem) {
+  .map-fullscreen-page .map-page.is-detail-open .map-search {
+    display: none;
+  }
+}
+
+@media (max-width: 48rem) {
+  .map-fullscreen-page .map-search {
+    right: 0.75rem;
+    left: 0.75rem;
+    width: auto;
+  }
+
+  .map-fullscreen-page .map-search__controls {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .map-fullscreen-page .map-search__input {
+    flex-basis: calc(100% - 6rem);
+  }
+
+  .map-fullscreen-page .map-checkpoint-tools,
+  .map-fullscreen-page .map-circle-overlay {
+    top: 8.5rem;
+  }
+
+  .map-fullscreen-page .map-circle-overlay__status {
+    top: 11.6rem;
+  }
+}

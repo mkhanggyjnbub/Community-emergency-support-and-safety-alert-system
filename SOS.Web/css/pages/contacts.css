@@ -25,6 +25,9 @@
 .contacts__message { margin: 1.5rem 0; }
 .contacts__message textarea { resize: vertical; }
 .contacts__message small { color: var(--muted); }
+.contacts__message--readonly { padding: 1rem; border-radius: .8rem; background: var(--surface-soft); }
+.contacts__message--readonly h2 { margin-top: 0; font-size: 1rem; }
+.contacts__message--readonly p { margin-bottom: 0; white-space: pre-wrap; }
 .contacts__actions { position: sticky; bottom: 0; display: flex; justify-content: end; gap: .75rem; padding: 1rem 0 .2rem; background: white; }
 @media (max-width: 700px) { .contacts__add { grid-template-columns: 1fr; } .contacts__header { flex-wrap: wrap; } .contacts__actions button { flex: 1; } }
 .contacts__editor { display: grid; gap: .75rem; }

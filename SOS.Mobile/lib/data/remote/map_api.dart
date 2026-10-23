@@ -40,6 +40,14 @@ class MapApi {
         .toList(growable: false);
   }
 
+  Future<List<CheckpointModel>> getOwnedCheckpoints() async {
+    final response = await _client.get('${ApiConstants.map}/checkpoints/mine');
+    return _asJsonList(response)
+        .map((item) => CheckpointModel.fromJson(_asJsonObject(item)))
+        .where((item) => item.id.isNotEmpty && item.hasValidCoordinates)
+        .toList(growable: false);
+  }
+
   Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input) async {
     final response = await _client.uploadFile(
       '${ApiConstants.map}/checkpoints',
@@ -58,6 +66,29 @@ class MapApi {
       },
     );
     return CheckpointModel.fromJson(_asJsonObject(response));
+  }
+
+  Future<CheckpointChangeRequestModel> requestCheckpointUpdate(
+    String checkpointId,
+    UpdateCheckpointInput input,
+  ) async {
+    final response = await _client.putMultipart(
+      '${ApiConstants.map}/checkpoints/$checkpointId',
+      fields: {
+        'checkpointName': input.name,
+        'description': input.description ?? '',
+      },
+    );
+    return CheckpointChangeRequestModel.fromJson(_asJsonObject(response));
+  }
+
+  Future<CheckpointChangeRequestModel> requestCheckpointDelete(
+    String checkpointId,
+  ) async {
+    final response = await _client.delete(
+      '${ApiConstants.map}/checkpoints/$checkpointId',
+    );
+    return CheckpointChangeRequestModel.fromJson(_asJsonObject(response));
   }
 
   static Map<String, Object?> _asJsonObject(Object? value) {

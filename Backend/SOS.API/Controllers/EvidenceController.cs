@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.DTOs.Evidence;
 using SOS.Shared.Responses;
@@ -7,6 +8,7 @@ using SOS.Shared.Responses;
 namespace SOS.API.Controllers;
 
 [ApiController]
+[Authorize(Roles = "Customer,Supporter")]
 [Route("api/[controller]")]
 public sealed class EvidenceController : ControllerBase
 {
