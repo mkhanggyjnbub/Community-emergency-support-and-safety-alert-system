@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Danh sách liên hệ SOS | Community SOS</title>
+  <title>SOS Contact List | Community SOS</title>
   <link rel="stylesheet" href="../../css/style.css">
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
@@ -15,25 +15,25 @@
   <div class="app-shell">
     <main class="page-content">
       <section class="page-card contacts" data-feature="contact-settings" aria-labelledby="contacts-title">
-        <a href="settings.html" class="contacts__hint">← Cài đặt</a>
+        <a href="settings.html" class="contacts__hint">← Settings</a>
         <header class="contacts__header">
-          <div><h1 id="contacts-title">Danh sách liên hệ SOS</h1>
-            <p>Thông tin liên hệ trên web chỉ dùng để xem. Mọi thay đổi được thực hiện trong ứng dụng di động.</p></div>
-          <span data-counter>0 số</span>
+          <div><h1 id="contacts-title">SOS Contact List</h1>
+            <p>Contact information is view-only on the web. Make changes in the mobile app.</p></div>
+          <span data-counter>0 contacts</span>
         </header>
-        <p class="loading-indicator" data-loading role="status">Đang tải cài đặt…</p>
+        <p class="loading-indicator" data-loading role="status">Loading settings…</p>
         <div data-error role="alert" hidden>
-          <p data-error-message>Không thể tải cài đặt liên hệ.</p>
-          <button type="button" data-retry>Thử lại</button>
+          <p data-error-message>Could not load contact settings.</p>
+          <button type="button" data-retry>Try again</button>
         </div>
         <div data-content hidden>
-          <h2>Danh sách số SOS</h2>
+          <h2>SOS Numbers</h2>
           <p data-summary></p>
-          <p class="contacts__warning" data-warning hidden>Chưa có liên hệ nhận SOS. Bạn vẫn có thể kích hoạt SOS.</p>
-          <p data-empty hidden>Chưa có liên hệ nào. Hãy thêm liên hệ trong ứng dụng di động.</p>
+          <p class="contacts__warning" data-warning hidden>No contacts are set to receive SOS alerts. You can still activate SOS.</p>
+          <p data-empty hidden>No contacts yet. Add contacts in the mobile app.</p>
           <ul class="contacts__list" data-list></ul>
           <section class="contacts__message contacts__message--readonly">
-            <h2>Nội dung gửi SMS</h2>
+            <h2>SMS Message</h2>
             <p data-sms-content>—</p>
           </section>
         </div>

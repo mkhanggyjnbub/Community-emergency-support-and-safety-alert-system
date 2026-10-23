@@ -8,8 +8,8 @@ export function formatCredibilityHistoryReason(reason) {
 
   const reviewNote = value.replace(legacyPrefix, "").trim();
   return reviewNote
-    ? `Khôi phục điểm uy tín: ${reviewNote}`
-    : "Khôi phục điểm uy tín";
+    ? `Credibility score restored: ${reviewNote}`
+    : "Credibility score restored";
 }
 
 function textCell(row, value, className = "", label = "") {
@@ -31,13 +31,13 @@ function showMessage(body, columns, message) {
 
 function restoreStatus(item) {
   const status = (item.restoreRequestStatus || "").toLowerCase();
-  if (status === "pending") return { status, label: "Đang chờ duyệt", blocksRequest: true };
+  if (status === "pending") return { status, label: "Pending review", blocksRequest: true };
   if (status === "approved") {
     const points = Number(item.restoredPoints || 0);
-    return { status, label: points > 0 ? `Đã khôi phục +${points}` : "Đã khôi phục", blocksRequest: true };
+    return { status, label: points > 0 ? `Restored +${points}` : "Restored", blocksRequest: true };
   }
-  if (status === "rejected") return { status, label: "Đã từ chối", blocksRequest: false };
-  return { status: "none", label: "Chưa yêu cầu", blocksRequest: false };
+  if (status === "rejected") return { status, label: "Rejected", blocksRequest: false };
+  return { status: "none", label: "Not requested", blocksRequest: false };
 }
 
 function appendRestoreStatus(cell, item) {
@@ -88,11 +88,11 @@ export async function mountProfileCredibility(root = document) {
   let totalPages = 1;
 
   async function loadCurrent() {
-    summaryFeedback.textContent = "Đang tải điểm tin cậy...";
+    summaryFeedback.textContent = "Loading credibility score...";
     try {
       const data = await credibilityService.getCurrent();
       score.textContent = String(data.credibilityScore);
-      status.textContent = data.credibilityStatus || "Chưa xác định";
+      status.textContent = data.credibilityStatus || "Unknown";
       status.dataset.status = (data.credibilityStatus || "unknown").toLowerCase();
 
       const isSupporter = data.userType === "Supporter" || (data.supportPoints !== undefined && data.supportPoints !== null);
@@ -131,7 +131,7 @@ export async function mountProfileCredibility(root = document) {
           else scoreBar.style.background = "#10b981";
         }
         if (badge) {
-          badge.textContent = data.credibilityStatus || "Tốt";
+          badge.textContent = data.credibilityStatus || "Good";
         }
       } else {
         if (customerView) customerView.style.display = "block";
@@ -155,11 +155,11 @@ export async function mountProfileCredibility(root = document) {
               badge.textContent = data.credibilityStatus || "Critical";
             }
             if (priorityVal) {
-              priorityVal.textContent = "Cần xác minh";
+              priorityVal.textContent = "Verification required";
               priorityVal.style.color = "#dc2626";
             }
             if (scoreHint) {
-              scoreHint.innerHTML = "⚠️ Điểm uy tín của bạn đang ở mức thấp. Vui lòng gửi yêu cầu khôi phục điểm nếu bạn có vi phạm bị trừ điểm oan.";
+              scoreHint.innerHTML = "⚠️ Your credibility score is low. Submit a restoration request if points were deducted incorrectly.";
             }
           } else if (credScore < 80) {
             scoreBar.style.background = "#eab308";
@@ -168,11 +168,11 @@ export async function mountProfileCredibility(root = document) {
               badge.textContent = data.credibilityStatus || "Warning";
             }
             if (priorityVal) {
-              priorityVal.textContent = "Tiêu chuẩn";
+              priorityVal.textContent = "Standard";
               priorityVal.style.color = "#d97706";
             }
             if (scoreHint) {
-              scoreHint.innerHTML = "💡 Duy trì điểm uy tín từ <strong>80 trở lên</strong> để các yêu cầu cứu trợ khẩn cấp của bạn được tự động ưu tiên xử lý nhanh nhất.";
+              scoreHint.innerHTML = "💡 Keep your credibility score at <strong>80 or higher</strong> so emergency rescue requests receive the fastest automatic priority.";
             }
           } else {
             scoreBar.style.background = "#10b981";
@@ -181,11 +181,11 @@ export async function mountProfileCredibility(root = document) {
               badge.textContent = data.credibilityStatus || "Good";
             }
             if (priorityVal) {
-              priorityVal.textContent = "Ưu tiên cao";
+              priorityVal.textContent = "High priority";
               priorityVal.style.color = "#16a34a";
             }
             if (scoreHint) {
-              scoreHint.innerHTML = "✨ Điểm uy tín tuyệt vời! Tài khoản của bạn luôn được hệ thống ưu tiên kết nối tình nguyện viên cứu trợ nhanh nhất khi phát tín hiệu SOS.";
+              scoreHint.innerHTML = "✨ Excellent credibility score! The system will prioritize connecting your SOS alert with rescue volunteers as quickly as possible.";
             }
           }
         }
@@ -193,13 +193,13 @@ export async function mountProfileCredibility(root = document) {
 
       summaryFeedback.textContent = "";
     } catch (error) {
-      summaryFeedback.textContent = error.message || "Không thể tải điểm tin cậy.";
+      summaryFeedback.textContent = error.message || "Could not load the credibility score.";
     }
   }
 
   function openRestore(item) {
     restoreHistoryId.value = item.historyId;
-    restoreContext.textContent = `${item.pointDelta} điểm · ${item.reason}`;
+    restoreContext.textContent = `${item.pointDelta} points · ${item.reason}`;
     restoreContent.value = "";
     restoreFeedback.textContent = "";
     restoreDialog.showModal();
@@ -207,7 +207,7 @@ export async function mountProfileCredibility(root = document) {
   }
 
   async function loadHistory() {
-    showMessage(historyBody, 5, "Đang tải lịch sử...");
+    showMessage(historyBody, 5, "Loading history...");
     historyFeedback.textContent = "";
     previous.disabled = true;
     next.disabled = true;
@@ -215,35 +215,35 @@ export async function mountProfileCredibility(root = document) {
       const data = await credibilityService.getHistory({ pageNumber, pageSize: 10 });
       pageNumber = data.pageNumber;
       totalPages = Math.max(data.totalPages, 1);
-      pageLabel.textContent = `Trang ${pageNumber} / ${totalPages}`;
+      pageLabel.textContent = `Page ${pageNumber} / ${totalPages}`;
       previous.disabled = pageNumber <= 1;
       next.disabled = pageNumber >= totalPages;
       historyBody.replaceChildren();
       if (data.items.length === 0) {
-        showMessage(historyBody, 5, "Chưa có lịch sử thay đổi điểm.");
+        showMessage(historyBody, 5, "No credibility history yet.");
         return;
       }
       for (const item of data.items) {
         const row = document.createElement("tr");
-        textCell(row, new Date(item.createdAt).toLocaleString("vi-VN"), "", "Thời gian");
-        textCell(row, formatCredibilityHistoryReason(item.reason), "", "Lý do");
-        textCell(row, item.pointDelta > 0 ? `+${item.pointDelta}` : String(item.pointDelta), item.pointDelta >= 0 ? "point-positive" : "point-negative", "Thay đổi");
-        textCell(row, String(item.balanceAfter), "", "Điểm sau đó");
-        appendRestoreStatus(textCell(row, "", "", "Khôi phục"), item);
+        textCell(row, new Date(item.createdAt).toLocaleString("en-US"), "", "Time");
+        textCell(row, formatCredibilityHistoryReason(item.reason), "", "Reason");
+        textCell(row, item.pointDelta > 0 ? `+${item.pointDelta}` : String(item.pointDelta), item.pointDelta >= 0 ? "point-positive" : "point-negative", "Change");
+        textCell(row, String(item.balanceAfter), "", "Balance");
+        appendRestoreStatus(textCell(row, "", "", "Restoration"), item);
         historyBody.append(row);
       }
     } catch (error) {
-      showMessage(historyBody, 5, "Không thể tải lịch sử điểm.");
-      historyFeedback.textContent = error.message || "Vui lòng thử lại.";
+      showMessage(historyBody, 5, "Could not load credibility history.");
+      historyFeedback.textContent = error.message || "Please try again.";
     }
   }
 
   async function loadViolations() {
-    violationFeedback.textContent = "Đang tải các hành vi vi phạm...";
+    violationFeedback.textContent = "Loading violation behaviors...";
     violationList.replaceChildren();
     try {
       const items = await violationBehaviorService.listActive();
-      violationFeedback.textContent = items.length ? "" : "Chưa có hành vi vi phạm đang áp dụng.";
+      violationFeedback.textContent = items.length ? "" : "No violation behaviors are currently active.";
       for (const item of items) {
         const article = document.createElement("article");
         article.className = "profile-violation";
@@ -262,36 +262,36 @@ export async function mountProfileCredibility(root = document) {
         violationList.append(article);
       }
     } catch (error) {
-      violationFeedback.textContent = error.message || "Không thể tải các hành vi vi phạm.";
+      violationFeedback.textContent = error.message || "Could not load violation behaviors.";
     }
   }
 
   async function loadRestoreOptions() {
-    showMessage(restoreOptionsBody, 4, "Đang tải các lần trừ điểm...");
+    showMessage(restoreOptionsBody, 4, "Loading point deductions...");
     restoreOptionsFeedback.textContent = "";
     try {
       const data = await credibilityService.getHistory({ pageNumber: 1, pageSize: 100 });
       const deductions = data.items.filter((item) => item.pointDelta < 0);
       restoreOptionsBody.replaceChildren();
       if (deductions.length === 0) {
-        showMessage(restoreOptionsBody, 4, "Không có lần trừ điểm nào để yêu cầu khôi phục.");
+        showMessage(restoreOptionsBody, 4, "There are no point deductions eligible for restoration.");
         return;
       }
       for (const item of deductions) {
         const row = document.createElement("tr");
-        textCell(row, new Date(item.createdAt).toLocaleString("vi-VN"), "", "Thời gian");
-        textCell(row, item.reason, "", "Lý do");
-        textCell(row, String(item.pointDelta), "point-negative", "Điểm đã trừ");
-        const action = textCell(row, "", "", "Thao tác");
+        textCell(row, new Date(item.createdAt).toLocaleString("en-US"), "", "Time");
+        textCell(row, item.reason, "", "Reason");
+        textCell(row, String(item.pointDelta), "point-negative", "Points deducted");
+        const action = textCell(row, "", "", "Action");
         const state = restoreStatus(item);
         const button = document.createElement("button");
         button.type = "button";
         button.className = "btn-outline profile-credibility__restore";
         button.disabled = state.blocksRequest;
         button.textContent = state.status === "rejected"
-          ? "Gửi lại yêu cầu"
-          : state.label === "Chưa yêu cầu"
-            ? "Yêu cầu khôi phục"
+          ? "Resubmit request"
+          : state.label === "Not requested"
+            ? "Request restoration"
             : state.label;
         if (item.restoreReviewNote) button.title = item.restoreReviewNote;
         button.addEventListener("click", () => openRestore(item));
@@ -299,8 +299,8 @@ export async function mountProfileCredibility(root = document) {
         restoreOptionsBody.append(row);
       }
     } catch (error) {
-      showMessage(restoreOptionsBody, 4, "Không thể tải các lần trừ điểm.");
-      restoreOptionsFeedback.textContent = error.message || "Vui lòng thử lại.";
+      showMessage(restoreOptionsBody, 4, "Could not load point deductions.");
+      restoreOptionsFeedback.textContent = error.message || "Please try again.";
     }
   }
 
@@ -370,15 +370,15 @@ export async function mountProfileCredibility(root = document) {
     event.preventDefault();
     if (restoreSubmit.disabled || !restoreForm.reportValidity()) return;
     restoreSubmit.disabled = true;
-    restoreFeedback.textContent = "Đang gửi yêu cầu...";
+    restoreFeedback.textContent = "Submitting request...";
     try {
       const historyId = restoreHistoryId.value;
       await credibilityService.requestRestore(historyId, restoreContent.value);
       restoreDialog.close();
-      restoreOptionsFeedback.textContent = "Yêu cầu khôi phục đã được gửi và đang chờ xét duyệt.";
+      restoreOptionsFeedback.textContent = "Your restoration request was submitted and is pending review.";
       await loadRestoreOptions();
     } catch (error) {
-      restoreFeedback.textContent = error.message || "Không thể gửi yêu cầu khôi phục.";
+      restoreFeedback.textContent = error.message || "Could not submit the restoration request.";
     } finally {
       restoreSubmit.disabled = false;
     }

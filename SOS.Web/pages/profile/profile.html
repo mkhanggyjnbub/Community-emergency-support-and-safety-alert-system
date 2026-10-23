@@ -218,20 +218,20 @@
           </div>
 
           <dialog class="profile-credibility-dialog" id="userCredibilityDialog" aria-labelledby="userCredibilityTitle">
-            <button type="button" class="profile-credibility-dialog__close" id="closeCredibilityDialog" aria-label="Đóng bảng uy tín">&times;</button>
+            <button type="button" class="profile-credibility-dialog__close" id="closeCredibilityDialog" aria-label="Close credibility panel">&times;</button>
             <section class="profile-card profile-credibility" id="userCredibilityPanel" hidden aria-labelledby="userCredibilityTitle">
               <div class="card-header">
                 <div class="card-title-group">
-                  <h2 id="userCredibilityTitle">Uy tín cộng đồng</h2>
-                  <p>Xem điểm hiện tại, lịch sử thay đổi, quy định vi phạm và gửi yêu cầu khôi phục điểm.</p>
+                  <h2 id="userCredibilityTitle">Community Credibility</h2>
+                  <p>View your current score, history, violation rules, and submit score restoration requests.</p>
                 </div>
               </div>
 
-            <nav class="profile-credibility__features" role="tablist" aria-label="Chức năng uy tín">
-              <button type="button" id="credibilityTabCurrent" role="tab" aria-selected="true" aria-controls="currentCredibility" data-credibility-tab="currentCredibility">Điểm hiện tại</button>
-              <button type="button" id="credibilityTabHistory" role="tab" aria-selected="false" aria-controls="credibilityHistory" data-credibility-tab="credibilityHistory">Lịch sử điểm</button>
-              <button type="button" id="credibilityTabViolations" role="tab" aria-selected="false" aria-controls="violationBehaviors" data-credibility-tab="violationBehaviors">Hành vi vi phạm</button>
-              <button type="button" id="credibilityTabRestore" role="tab" aria-selected="false" aria-controls="credibilityRestoreRequests" data-credibility-tab="credibilityRestoreRequests">Yêu cầu khôi phục</button>
+            <nav class="profile-credibility__features" role="tablist" aria-label="Credibility features">
+              <button type="button" id="credibilityTabCurrent" role="tab" aria-selected="true" aria-controls="currentCredibility" data-credibility-tab="currentCredibility">Current Score</button>
+              <button type="button" id="credibilityTabHistory" role="tab" aria-selected="false" aria-controls="credibilityHistory" data-credibility-tab="credibilityHistory">Credibility History</button>
+              <button type="button" id="credibilityTabViolations" role="tab" aria-selected="false" aria-controls="violationBehaviors" data-credibility-tab="violationBehaviors">Violation Behaviors</button>
+              <button type="button" id="credibilityTabRestore" role="tab" aria-selected="false" aria-controls="credibilityRestoreRequests" data-credibility-tab="credibilityRestoreRequests">Restoration Requests</button>
             </nav>
 
             <section class="profile-credibility__section" id="currentCredibility" role="tabpanel" aria-labelledby="credibilityTabCurrent" data-credibility-panel>
@@ -239,37 +239,37 @@
               <div class="profile-credibility__customer-view" id="customerCredibilityView">
                 <div class="profile-credibility__section-heading">
                   <div>
-                    <h3 id="currentCredibilityTitle">Điểm tin cậy cộng đồng (Customer)</h3>
-                    <p>Mức độ uy tín tài khoản dùng để ưu tiên xác thực và điều phối hỗ trợ cứu trợ khẩn cấp.</p>
+                    <h3 id="currentCredibilityTitle">Community Credibility Score (Customer)</h3>
+                    <p>Your account credibility helps prioritize verification and emergency rescue coordination.</p>
                   </div>
                   <span class="badge" id="currentCredibilityBadge">Good</span>
                 </div>
 
                 <div class="stats-grid customer-stats-grid">
                   <div class="stat-box customer-stat-box">
-                    <div class="stat-label">Điểm tin cậy</div>
+                    <div class="stat-label">Credibility Score</div>
                     <div class="stat-value" id="currentCredibilityScore">0</div>
                   </div>
                   <div class="stat-box customer-stat-box">
-                    <div class="stat-label">Cấp độ đánh giá</div>
-                    <div class="stat-value" id="currentCredibilityStatus" style="font-size: 1.25rem;">Đang tải</div>
+                    <div class="stat-label">Credibility Level</div>
+                    <div class="stat-value" id="currentCredibilityStatus" style="font-size: 1.25rem;">Loading</div>
                   </div>
                   <div class="stat-box customer-stat-box">
-                    <div class="stat-label">Mức độ ưu tiên SOS</div>
-                    <div class="stat-value" id="customerPriorityValue" style="font-size: 1.25rem; color: #16a34a;">Tiêu chuẩn</div>
+                    <div class="stat-label">SOS Priority</div>
+                    <div class="stat-value" id="customerPriorityValue" style="font-size: 1.25rem; color: #16a34a;">Standard</div>
                   </div>
                 </div>
 
                 <div class="supporter-score-container" style="margin-top: 1.25rem;">
                   <div class="supporter-score-header">
-                    <span class="supporter-score-label">Thang điểm uy tín (0 - 100)</span>
+                    <span class="supporter-score-label">Credibility Scale (0–100)</span>
                     <strong class="supporter-score-val" id="customerScoreVal">0 / 100</strong>
                   </div>
                   <div class="supporter-score-bar-bg">
                     <div id="customerScoreBar" class="supporter-score-bar-fill" style="width: 0%;"></div>
                   </div>
                   <p class="customer-score-hint" id="customerScoreHint" style="margin: 0.75rem 0 0; font-size: 0.8rem; color: var(--muted);">
-                    💡 Duy trì điểm uy tín từ <strong>80 trở lên</strong> để yêu cầu cứu trợ khẩn cấp của bạn được tự động ưu tiên tiếp nhận ngay lập tức.
+                    💡 Keep your credibility score at <strong>80 or higher</strong> so emergency rescue requests receive automatic priority.
                   </p>
                 </div>
                 <p id="credibilitySummaryFeedback" class="profile-credibility__feedback" role="status" style="margin-top: 0.5rem;"></p>
@@ -279,10 +279,10 @@
               <div class="profile-credibility__supporter-view" id="supporterCredibilityView" style="display: none;">
                 <div class="profile-credibility__section-heading">
                   <div>
-                    <h3 id="supporterPerformanceTitle">Hiệu suất hoạt động hỗ trợ (Supporter)</h3>
-                    <p>Thống kê hiệu quả tham gia cứu trợ và mức độ uy tín của tình nguyện viên.</p>
+                    <h3 id="supporterPerformanceTitle">Support Performance (Supporter)</h3>
+                    <p>Rescue participation and volunteer credibility statistics.</p>
                   </div>
-                  <span class="badge badge-success" id="supporterStatusBadge">Tốt</span>
+                  <span class="badge badge-success" id="supporterStatusBadge">Good</span>
                 </div>
 
                 <div class="stats-grid supporter-stats-grid">
@@ -319,32 +319,32 @@
             <section class="profile-credibility__section" id="credibilityHistory" role="tabpanel" aria-labelledby="credibilityTabHistory" data-credibility-panel hidden>
               <div class="profile-credibility__section-heading">
                 <div>
-                  <h3 id="credibilityHistoryTitle">Lịch sử thay đổi điểm</h3>
+                  <h3 id="credibilityHistoryTitle">Credibility History</h3>
                 </div>
-                <p>Theo dõi toàn bộ các lần cộng và trừ điểm uy tín.</p>
+                <p>Track every increase and decrease to your credibility score.</p>
               </div>
               <p id="credibilityHistoryFeedback" class="profile-credibility__feedback" role="status"></p>
-              <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Lịch sử thay đổi điểm, có thể cuộn ngang">
+              <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Credibility history, horizontally scrollable">
                 <table class="profile-credibility__table">
                   <thead>
-                    <tr><th>Thời gian</th><th>Lý do</th><th>Thay đổi</th><th>Điểm sau đó</th><th>Khôi phục</th></tr>
+                    <tr><th>Time</th><th>Reason</th><th>Change</th><th>Balance</th><th>Restoration</th></tr>
                   </thead>
                   <tbody id="profileCredibilityHistoryBody"></tbody>
                 </table>
               </div>
               <div class="profile-credibility__pagination">
-                <button type="button" class="btn-outline" id="credibilityHistoryPrevious">Trang trước</button>
-                <span id="credibilityHistoryPageLabel">Trang 1 / 1</span>
-                <button type="button" class="btn-outline" id="credibilityHistoryNext">Trang sau</button>
+                <button type="button" class="btn-outline" id="credibilityHistoryPrevious">Previous</button>
+                <span id="credibilityHistoryPageLabel">Page 1 / 1</span>
+                <button type="button" class="btn-outline" id="credibilityHistoryNext">Next</button>
               </div>
             </section>
 
             <section class="profile-credibility__section" id="violationBehaviors" role="tabpanel" aria-labelledby="credibilityTabViolations" data-credibility-panel hidden>
               <div class="profile-credibility__section-heading">
                 <div>
-                  <h3 id="violationBehaviorsTitle">Các hành vi vi phạm</h3>
+                  <h3 id="violationBehaviorsTitle">Violation Behaviors</h3>
                 </div>
-                <p>Danh sách quy định đang được áp dụng cho cộng đồng.</p>
+                <p>Rules currently applied to the community.</p>
               </div>
               <p id="violationBehaviorFeedback" class="profile-credibility__feedback" role="status"></p>
               <div id="profileViolationBehaviorList" class="profile-violation-list"></div>
@@ -353,15 +353,15 @@
             <section class="profile-credibility__section" id="credibilityRestoreRequests" role="tabpanel" aria-labelledby="credibilityTabRestore" data-credibility-panel hidden>
               <div class="profile-credibility__section-heading">
                 <div>
-                  <h3>Yêu cầu khôi phục điểm</h3>
+                  <h3>Score Restoration Request</h3>
                 </div>
-                <p>Chọn một lần bị trừ điểm để gửi lý do yêu cầu quản trị viên xem xét.</p>
+                <p>Select a point deduction and submit a reason for an administrator to review.</p>
               </div>
               <p id="credibilityRestoreOptionsFeedback" class="profile-credibility__feedback" role="status"></p>
-              <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Các lần trừ điểm có thể yêu cầu khôi phục, có thể cuộn ngang">
+              <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Point deductions eligible for restoration requests, horizontally scrollable">
                 <table class="profile-credibility__table">
                   <thead>
-                    <tr><th>Thời gian</th><th>Lý do</th><th>Điểm đã trừ</th><th>Thao tác</th></tr>
+                    <tr><th>Time</th><th>Reason</th><th>Points Deducted</th><th>Action</th></tr>
                   </thead>
                   <tbody id="profileCredibilityRestoreBody"></tbody>
                 </table>
@@ -412,19 +412,19 @@
     <form method="dialog" id="credibilityRestoreForm">
       <div class="profile-modal__header profile-modal__header--static">
         <div>
-          <h2 class="profile-modal__title" id="credibilityRestoreTitle">Yêu cầu khôi phục điểm</h2>
+          <h2 class="profile-modal__title" id="credibilityRestoreTitle">Score Restoration Request</h2>
           <p class="profile-modal__description" id="restoreHistoryContext"></p>
         </div>
       </div>
       <div class="profile-modal__body">
         <input type="hidden" id="restoreHistoryId">
-        <label class="profile-restore-dialog__label" for="restoreRequestContent">Lý do yêu cầu</label>
-        <textarea id="restoreRequestContent" rows="6" minlength="10" maxlength="2000" required placeholder="Giải thích vì sao lần trừ điểm này cần được xem xét lại..."></textarea>
+        <label class="profile-restore-dialog__label" for="restoreRequestContent">Request Reason</label>
+        <textarea id="restoreRequestContent" rows="6" minlength="10" maxlength="2000" required placeholder="Explain why this point deduction should be reviewed..."></textarea>
         <p id="restoreRequestFeedback" class="profile-credibility__feedback" role="alert"></p>
       </div>
       <div class="profile-modal__footer">
-        <button type="button" class="btn-outline" id="cancelRestoreRequest">Hủy</button>
-        <button type="submit" class="btn-primary" id="submitRestoreRequest">Gửi yêu cầu</button>
+        <button type="button" class="btn-outline" id="cancelRestoreRequest">Cancel</button>
+        <button type="submit" class="btn-primary" id="submitRestoreRequest">Submit Request</button>
       </div>
     </form>
   </dialog>

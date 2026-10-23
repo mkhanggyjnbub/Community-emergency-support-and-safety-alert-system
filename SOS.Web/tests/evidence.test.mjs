@@ -58,7 +58,7 @@ test("Evidence page contains no create, edit, delete or PIN management controls"
 test("Evidence rejects an invalid PIN before a request", async () => {
   let called = false;
   globalThis.fetch = async () => { called = true; return new Response(); };
-  await assert.rejects(evidenceService.verifyPin("user-1", "123"), /6 chữ số/);
+  await assert.rejects(evidenceService.verifyPin("user-1", "123"), /6 digits/);
   assert.equal(called, false);
 });
 

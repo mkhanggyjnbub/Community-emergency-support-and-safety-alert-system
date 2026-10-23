@@ -177,7 +177,7 @@ async function bootstrap() {
   }
 
   document.querySelectorAll("[data-auth-link]").forEach((link) => {
-    link.textContent = "Đăng xuất";
+    link.textContent = "Log out";
     link.href = loginPage(activeLoginType);
     link.dataset.logout = "";
   });

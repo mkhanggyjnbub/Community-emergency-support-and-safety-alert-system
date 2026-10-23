@@ -17,7 +17,7 @@ export async function mountFooter(element, session = null) {
   if (session && !isUser) {
     element.querySelectorAll("[data-user-only]").forEach((link) => link.remove());
     const staffEntry = element.querySelector("[data-staff-entry]");
-    staffEntry.textContent = "Khu vực nhân viên ↗";
+    staffEntry.textContent = "Staff Area ↗";
     staffEntry.href = new URL("pages/dashboard/dashboard.html", webRoot).href;
   }
   if (isUser) element.querySelector("[data-staff-entry]")?.remove();
