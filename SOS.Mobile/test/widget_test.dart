@@ -1,13 +1,12 @@
 import 'package:community_emergency_sos/app/app.dart';
+import 'package:community_emergency_sos/app/theme.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('shows SOS creation failure and local sync status', (
-    tester,
-  ) async {
+  testWidgets('keeps SOS status banners off the home screen', (tester) async {
     await tester.pumpWidget(
       const SosApp(enableConnectivitySync: false, requireAuthentication: false),
     );
@@ -20,7 +19,7 @@ void main() {
     provider.errorMessage = 'Không lấy được vị trí để tạo SOS.';
     provider.notifyListeners();
     await tester.pump();
-    expect(find.text('Không lấy được vị trí để tạo SOS.'), findsOneWidget);
+    expect(find.text('Không lấy được vị trí để tạo SOS.'), findsNothing);
 
     provider.triggerState = SosTriggerState.saved;
     provider.errorMessage = null;
@@ -30,16 +29,16 @@ void main() {
     await tester.pump();
     expect(
       find.text('SOS đã lưu trên thiết bị. Đang gửi tới hệ thống.'),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.text('DỪNG'), findsOneWidget);
+    expect(find.text('STOP'), findsOneWidget);
 
     provider.recordingErrorMessage = 'Không thể bắt đầu ghi âm.';
     provider.emergencyContactMessage = 'Đã gửi SMS tới 1 liên hệ.';
     provider.notifyListeners();
     await tester.pump();
-    expect(find.text('Không thể bắt đầu ghi âm.'), findsOneWidget);
-    expect(find.text('Đã gửi SMS tới 1 liên hệ.'), findsOneWidget);
+    expect(find.text('Không thể bắt đầu ghi âm.'), findsNothing);
+    expect(find.text('Đã gửi SMS tới 1 liên hệ.'), findsNothing);
   });
 
   testWidgets('renders the application shell', (tester) async {
@@ -47,53 +46,282 @@ void main() {
       const SosApp(enableConnectivitySync: false, requireAuthentication: false),
     );
 
+    expect(AppPalette.primary, const Color(0xFFCFFF74));
+    expect(AppPalette.primaryDark, const Color(0xFF2F3A1D));
+    expect(AppPalette.ground, const Color(0xFFF8FAF4));
+    expect(AppPalette.surface, const Color(0xFFFFFFFF));
+    expect(AppPalette.primarySoft, const Color(0xFFEFF8DF));
     expect(find.text('SOS'), findsOneWidget);
     expect(find.text('Chat'), findsNothing);
-    expect(find.text('Trang chủ'), findsNWidgets(2));
-    expect(find.text('Hẹn giờ'), findsOneWidget);
-    expect(find.text('Bản đồ'), findsOneWidget);
+    expect(find.text('Community SOS'), findsOneWidget);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Map'), findsOneWidget);
+    expect(find.text('Circle'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Emergency numbers'), findsOneWidget);
+    expect(find.text('Quick actions'), findsOneWidget);
+    expect(find.text('Evidence'), findsOneWidget);
+    expect(find.text('Rescue'), findsOneWidget);
+    expect(find.text('Danger area nearby'), findsOneWidget);
+    expect(find.text('Open the map to view nearby alerts'), findsOneWidget);
+    expect(find.text('Stay close.\nStay safer.'), findsOneWidget);
     expect(find.byKey(const ValueKey('main-page-header')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-safety-hero')), findsOneWidget);
     expect(find.byIcon(Icons.notifications_outlined), findsOneWidget);
-    expect(find.text('Family'), findsNothing);
-    expect(find.textContaining('Chạm để gửi SOS'), findsNothing);
-    expect(find.text('SOS chưa được kích hoạt'), findsNothing);
 
     final sosCenter = tester.getCenter(find.text('SOS'));
     final screenHeight =
         tester.view.physicalSize.height / tester.view.devicePixelRatio;
-    expect(sosCenter.dy, greaterThan(screenHeight * .55));
-    final gesture = await tester.startGesture(sosCenter);
-    await tester.pump(const Duration(milliseconds: 279));
-    expect(find.text('Family'), findsNothing);
-    await tester.pump(const Duration(milliseconds: 2));
-    expect(find.text('Family'), findsOneWidget);
-    expect(find.text('Medical'), findsOneWidget);
-
-    final familyShortcut = find.byKey(
-      const ValueKey('shortcut-reveal-shortcut-slot-0'),
+    expect(sosCenter.dy, greaterThan(screenHeight * .82));
+    expect(sosCenter.dy, lessThan(screenHeight * .98));
+    final inactiveFace = tester.widget<DecoratedBox>(
+      find.byKey(const ValueKey('main-sos-face')),
     );
-    final shortcutTransforms = find.descendant(
-      of: familyShortcut,
-      matching: find.byType(Transform),
-    );
-    final initialTransform = tester.widget<Transform>(shortcutTransforms.first);
-    final initialTranslation = initialTransform.transform.storage[13].abs();
+    final inactiveDecoration = inactiveFace.decoration as BoxDecoration;
+    expect(inactiveDecoration.color, isNull);
+    final inactiveGradient = inactiveDecoration.gradient! as LinearGradient;
+    expect(inactiveGradient.colors, const [
+      Color(0xFFC5E97E),
+      Color(0xFFA3CD59),
+      Color(0xFF84B03A),
+    ]);
+    expect(inactiveGradient.stops, const [0, .52, 1]);
 
-    await tester.pump(const Duration(milliseconds: 320));
-    final revealedTransform = tester.widget<Transform>(
-      shortcutTransforms.first,
+    final sosRing = tester.widget<AnimatedContainer>(
+      find.byKey(const ValueKey('main-sos-position')),
     );
-    final revealedTranslation = revealedTransform.transform.storage[13].abs();
-    expect(initialTranslation, greaterThan(100));
-    expect(revealedTranslation, lessThan(1));
+    final ringDecoration = sosRing.decoration as BoxDecoration;
+    expect(sosRing.padding, const EdgeInsets.all(4));
+    expect(
+      ringDecoration.border,
+      Border.all(color: const Color(0xFF65E444), width: 5),
+    );
 
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(find.text('Family'), findsNothing);
+    final hero = tester.widget<Container>(
+      find.byKey(const ValueKey('home-safety-hero')),
+    );
+    final heroDecoration = hero.decoration! as BoxDecoration;
+    expect(heroDecoration.color, AppPalette.primaryGradientMiddle);
+    expect(heroDecoration.gradient, isNull);
+    final heroImage = tester.widget<Image>(
+      find.byKey(const ValueKey('home-safety-hero-image')),
+    );
+    expect(
+      (heroImage.image as AssetImage).assetName,
+      'assets/images/community_safety_hero.png',
+    );
+    expect(
+      tester.widget<Icon>(find.byIcon(Icons.child_care_rounded)).color,
+      const Color(0xFF2563EB),
+    );
+    expect(
+      tester.widget<Icon>(find.byIcon(Icons.local_fire_department)).color,
+      const Color(0xFFF28C28),
+    );
+    expect(find.byIcon(Icons.crisis_alert_rounded), findsOneWidget);
+    expect(
+      tester
+          .widget<Material>(find.byKey(const ValueKey('emergency-card-111')))
+          .color,
+      const Color(0xFFEEF5FF),
+    );
+    final emergencyBadge = tester.widget<Container>(
+      find.byKey(const ValueKey('emergency-badge-111')),
+    );
+    expect(
+      (emergencyBadge.decoration as BoxDecoration).color,
+      const Color(0xFFDDEEFF),
+    );
+    final evidenceAction = tester.getRect(
+      find.byKey(const ValueKey('quick-action-evidence')),
+    );
+    final rescueAction = tester.getRect(
+      find.byKey(const ValueKey('quick-action-rescue')),
+    );
+    expect(evidenceAction.width, 82);
+    expect(rescueAction.width, 82);
+    expect(rescueAction.left - evidenceAction.right, 12);
+    expect(evidenceAction.left, lessThan(rescueAction.left));
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey('quick-action-evidence-icon')),
+          )
+          .color,
+      const Color(0xFF1F3A14),
+    );
+    expect(
+      tester
+          .widget<Icon>(find.byKey(const ValueKey('quick-action-rescue-icon')))
+          .color,
+      const Color(0xFF1F3A14),
+    );
+    expect(
+      tester
+          .widget<Icon>(find.byKey(const ValueKey('quick-action-rescue-icon')))
+          .icon,
+      Icons.volunteer_activism_rounded,
+    );
+    final dangerCard = tester.getRect(
+      find.byKey(const ValueKey('nearby-danger-card')),
+    );
+    expect(dangerCard.top, greaterThan(rescueAction.bottom));
+    expect(dangerCard.height, greaterThanOrEqualTo(66));
+    expect(
+      tester
+          .widget<Icon>(find.byKey(const ValueKey('nearby-danger-icon')))
+          .color,
+      const Color(0xFFEE040B),
+    );
+    final dangerDecoration =
+        tester
+                .widget<Container>(
+                  find.byKey(const ValueKey('nearby-danger-card')),
+                )
+                .decoration
+            as BoxDecoration;
+    expect((dangerDecoration.gradient! as LinearGradient).colors, const [
+      Color(0xFFFEF2F1),
+      Color(0xFFFEEEEE),
+    ]);
+    expect(dangerDecoration.border, Border.all(color: const Color(0xFFFCE3E2)));
+    final dangerIconBackground = tester.widget<Container>(
+      find.byKey(const ValueKey('nearby-danger-icon-background')),
+    );
+    expect(
+      (dangerIconBackground.decoration as BoxDecoration).color,
+      const Color(0xFFFEDFDF),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('nearby-danger-title')))
+          .style
+          ?.color,
+      const Color(0xFFF8272A),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('nearby-danger-description')))
+          .style
+          ?.color,
+      const Color(0xFF808294),
+    );
+    expect(
+      tester
+          .widget<Icon>(find.byKey(const ValueKey('nearby-danger-arrow')))
+          .color,
+      const Color(0xFFFB2531),
+    );
+    final sosPosition = tester.getRect(
+      find.byKey(const ValueKey('main-sos-position')),
+    );
+    expect(sosPosition.width, 92);
+    expect(sosPosition.height, 92);
   });
 
-  testWidgets('Add opens a page for managing four shortcut positions', (
+  testWidgets('keeps countdown green and uses red only for active SOS', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+    final provider = Provider.of<SosProvider>(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    );
+
+    final inactiveFace = tester.widget<DecoratedBox>(
+      find.byKey(const ValueKey('main-sos-face')),
+    );
+    final inactiveDecoration = inactiveFace.decoration as BoxDecoration;
+    expect(inactiveDecoration.color, isNull);
+    expect(inactiveDecoration.gradient, isA<LinearGradient>());
+
+    provider.triggerState = SosTriggerState.countingDown;
+    provider.countdown = 3;
+    provider.notifyListeners();
+    await tester.pump();
+
+    final countdownFace = tester.widget<DecoratedBox>(
+      find.byKey(const ValueKey('main-sos-face')),
+    );
+    final countdownDecoration = countdownFace.decoration as BoxDecoration;
+    expect(countdownDecoration.color, isNull);
+    expect(countdownDecoration.gradient, isA<LinearGradient>());
+    final countdownRing = tester.widget<AnimatedContainer>(
+      find.byKey(const ValueKey('main-sos-position')),
+    );
+    expect(
+      (countdownRing.decoration as BoxDecoration).border,
+      Border.all(color: const Color(0xFF65E444), width: 5),
+    );
+
+    provider.isSosActive = true;
+    provider.triggerState = SosTriggerState.saved;
+    provider.notifyListeners();
+    await tester.pump();
+
+    final activeFace = tester.widget<DecoratedBox>(
+      find.byKey(const ValueKey('main-sos-face')),
+    );
+    final activeFaceDecoration = activeFace.decoration as BoxDecoration;
+    expect(activeFaceDecoration.color, isNull);
+    final activeGradient = activeFaceDecoration.gradient! as LinearGradient;
+    expect(activeGradient.colors, const [Color(0xFFFF3B30), Color(0xFFD81E1E)]);
+
+    final activeOuterRing2 = tester.widget<AnimatedContainer>(
+      find.byKey(const ValueKey('main-sos-position')),
+    );
+    expect(
+      (activeOuterRing2.decoration as BoxDecoration).color,
+      const Color(0xFFFFE3E3),
+    );
+    final activeOuterRing1 = tester.widget<AnimatedContainer>(
+      find.byKey(const ValueKey('main-sos-outer-ring-1')),
+    );
+    expect(
+      (activeOuterRing1.decoration as BoxDecoration).color,
+      const Color(0xFFFFC6C6),
+    );
+    final activeInnerRing = tester.widget<AnimatedContainer>(
+      find.byKey(const ValueKey('main-sos-inner-ring')),
+    );
+    expect(
+      (activeInnerRing.decoration as BoxDecoration).color,
+      const Color(0xFFD81E1E),
+    );
+    expect(tester.widget<Text>(find.text('STOP')).style?.color, Colors.white);
+  });
+
+  testWidgets('shortcut overlay fits a phone viewport without overflow', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+
+    final sosCenter = tester.getCenter(find.text('SOS'));
+    final shortcutGesture = await tester.startGesture(sosCenter);
+    await tester.pump(const Duration(milliseconds: 320));
+    await shortcutGesture.moveBy(const Offset(0, -80));
+    await tester.pump();
+
+    expect(
+      tester.getSize(find.byKey(const ValueKey('home-shortcut-0'))),
+      const Size(76, 80),
+    );
+    expect(tester.takeException(), isNull);
+
+    await shortcutGesture.cancel();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('holding SOS reveals shortcuts and opens their management page', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -101,20 +329,21 @@ void main() {
     );
 
     final sosCenter = tester.getCenter(find.text('SOS'));
-    final gesture = await tester.startGesture(sosCenter);
-    await tester.pump(const Duration(milliseconds: 281));
-
-    expect(find.text('Add'), findsOneWidget);
+    final manageGesture = await tester.startGesture(sosCenter);
     await tester.pump(const Duration(milliseconds: 320));
-    final addTargetCenter = tester.getCenter(
-      find.byKey(const ValueKey('shortcut-reveal-manage-shortcuts')),
-    );
-    expect(addTargetCenter.dx - sosCenter.dx, greaterThan(80));
-    await gesture.moveTo(addTargetCenter);
-    await tester.pump(const Duration(milliseconds: 50));
-    await gesture.up();
-    await tester.pumpAndSettle();
 
+    expect(find.text('Kéo để chọn'), findsNothing);
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Family'), findsOneWidget);
+    expect(find.text('Medical'), findsOneWidget);
+    expect(find.text('Fire'), findsOneWidget);
+    expect(find.text('Police'), findsOneWidget);
+
+    await manageGesture.moveBy(const Offset(124, -62));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await manageGesture.up();
+    await tester.pumpAndSettle();
     expect(find.text('SOS Shortcuts'), findsOneWidget);
     for (var index = 0; index < 4; index++) {
       expect(find.byKey(ValueKey('shortcut-slot-$index')), findsOneWidget);
@@ -182,12 +411,13 @@ void main() {
     expect(provider.shortcutErrorMessage, isNull);
     expect(provider.shortcuts.first?.name, 'My Shortcut');
 
-    final updatedGesture = await tester.startGesture(
+    final savedShortcutGesture = await tester.startGesture(
       tester.getCenter(find.text('SOS')),
     );
-    await tester.pump(const Duration(milliseconds: 281));
+    await tester.pump(const Duration(milliseconds: 320));
     expect(find.text('My Shortcut'), findsOneWidget);
-    await updatedGesture.up();
+    await savedShortcutGesture.up();
     await tester.pumpAndSettle();
+    expect(find.text('My Shortcut'), findsNothing);
   });
 }

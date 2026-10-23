@@ -1,4 +1,4 @@
-﻿---
+---
 config:
   theme: base
   look: classic
@@ -37,58 +37,93 @@ config:
     noteBorderColor: "#000000"
   themeCSS: ".actor{rx:0!important;ry:0!important}.note{rx:0!important;ry:0!important}.rect{fill:#fff!important;stroke:#000!important;stroke-width:1px!important}.loopLine,path.loopLine,line.loopLine,rect.loopLine,polygon.loopLine{stroke-dasharray:none!important;stroke-dashoffset:0!important;stroke-linecap:square!important}"
 ---
+%% Sources: SosRequestController.cs:44-69,124-163; SosRequestService.cs:70-110,140-207;
+%% SosRequestRepository.cs:25-78; NotificationService.cs:117-258.
 %% Backend response to POST /api/SosRequest from the mobile background sync.
 sequenceDiagram
     participant HTTP as #60;#60;#8203;HTTP client#62;#62;<br/>:ApiClient
     participant API as #60;#60;#8203;controller#62;#62;<br/>:SosRequestController
     participant Svc as #60;#60;#8203;service#62;#62;<br/>:SosRequestService
+    participant Val as #60;#60;#8203;validator#62;#62;<br/>:SosRequestValidator
     participant Users as #60;#60;#8203;repository#62;#62;<br/>:UserRepository
     participant Repo as #60;#60;#8203;repository#62;#62;<br/>:SosRequestRepository
     participant PG as #60;#60;#8203;database#62;#62;<br/>:PostgreSQL
     participant Notify as #60;#60;#8203;service#62;#62;<br/>:NotificationService
     participant NRepo as #60;#60;#8203;repository#62;#62;<br/>:NotificationRepository
+    participant Circle as #60;#60;#8203;repository#62;#62;<br/>:SafetyCircleRepository
+    participant Staff as #60;#60;#8203;repository#62;#62;<br/>:StaffRepository
     participant Real as #60;#60;#8203;service#62;#62;<br/>:NotificationRealtimePublisher
 
     HTTP->>+API: 1. POST /api/SosRequest with CreateSosRequest and Idempotency-Key
-    break Key differs from ClientRequestId or requester is unauthorized
-        API-->>-HTTP: 1.1. Return 400 Bad Request or 401 Unauthorized
+    break Non-empty key is invalid or differs from ClientRequestId
+        API-->>HTTP: 1.1. Return 400 Bad Request
+    end
+    break Authenticated requester ID is missing or invalid
+        API-->>HTTP: 1.2. Return 401 Unauthorized
     end
     API->>+Svc: 2. CreateAsync(requesterUserId, request)
-    Svc->>+Users: 3. GetByIdAsync(requesterUserId)
-    Users-->>-Svc: 4. Return requester or null
-    break Request validation fails or requester is missing
-        Svc-->>-API: 4.1. Return error
-        API-->>-HTTP: 4.2. Return 400 Bad Request or 404 Not Found
+    Svc->>+Val: 3. ValidateCreate(requesterUserId, request)
+    Val-->>-Svc: 4. Return or throw validation error
+    break Request validation fails
+        Svc-->>API: 4.1. Throw argument error
+        API-->>HTTP: 4.2. Return 400 Bad Request
     end
-    Svc->>+Repo: 5. GetByRequestIdAsync(ClientRequestId)
-    Repo->>+PG: 6. Query SOS by request ID
-    PG-->>-Repo: 7. Return existing SOS or null
-    Repo-->>-Svc: 8. Return existing SOS or null
+    Svc->>+Users: 5. GetByIdAsync(requesterUserId)
+    Users-->>-Svc: 6. Return requester or null
+    break Requester is missing
+        Svc-->>API: 6.1. Throw not-found error
+        API-->>HTTP: 6.2. Return 404 Not Found
+    end
+    Svc->>+Repo: 7. GetByRequestIdAsync(ClientRequestId)
+    Repo->>+PG: 8. Query SOS by request ID
+    PG-->>-Repo: 9. Return existing SOS or null
+    Repo-->>-Svc: 10. Return existing SOS or null
     opt SOS does not exist yet
-        Svc->>+Repo: 9. AddIdempotentAsync(new SosRequest using ClientRequestId)
-        Repo->>+PG: 10. Insert SOS, or read existing row after unique-key race
-        PG-->>-Repo: 11. Return stored SOS and created flag
-        Repo-->>-Svc: 12. Return stored SOS and created flag
+        Svc->>+Repo: 11. AddIdempotentAsync(new SosRequest using ClientRequestId)
+        Repo->>+PG: 12. Insert SOS, or read existing row after unique-key race
+        PG-->>-Repo: 13. Return stored SOS and created flag
+        Repo-->>-Svc: 14. Return stored SOS and created flag
     end
     break Existing ID belongs to another requester
-        Svc-->>-API: 12.1. Return conflict error
-        API-->>-HTTP: 12.2. Return 409 Conflict
+        Svc-->>API: 14.1. Throw conflict error
+        API-->>HTTP: 14.2. Return 409 Conflict
     end
     opt notifyContacts or notifySafetyCircle
-        Svc->>+Notify: 13. NotifySosAsync(requester, SOS, audience flags)
-        Notify->>+NRepo: 14. ExistsAsync(notificationId = sosRequestId)
-        NRepo-->>-Notify: 15. Return true or false
-        opt Notification not already stored and eligible recipients exist
-            Notify->>+NRepo: 16. AddAsync(notification and recipients), SaveChangesAsync()
-            NRepo->>+PG: 17. Persist notification and recipients
-            PG-->>-NRepo: 18. Return result
-            NRepo-->>-Notify: 19. Return result
+        Svc->>+Notify: 15. NotifySosAsync(requester, SOS, audience flags)
+        Notify->>+NRepo: 16. ExistsAsync(notificationId = sosRequestId)
+        NRepo-->>-Notify: 17. Return true or false
+        opt Notification does not already exist
+            opt notifyContacts
+                Notify->>+Users: 18. Get active supporters
+                Users-->>-Notify: 19. Return supporters
+                Notify->>+Staff: 20. Get active dispatchers
+                Staff-->>-Notify: 21. Return dispatchers
+            end
+            opt notifySafetyCircle
+                Notify->>+Circle: 22. Get owned circle and memberships
+                Circle-->>-Notify: 23. Return accepted circle participants
+            end
+            opt At least one eligible recipient exists
+                Notify->>+NRepo: 24. AddAsync(notification and recipients)
+                NRepo-->>-Notify: 25. Return result
+                Notify->>+NRepo: 26. SaveChangesAsync()
+                NRepo->>+PG: 27. Persist notification and recipients
+                PG-->>-NRepo: 28. Return result or error
+                NRepo-->>-Notify: 29. Return result or error
+            end
             loop Each app user or staff recipient
-                Notify->>+Real: 20. PublishToUserAsync() or PublishToStaffAsync()
-                Real-->>-Notify: 21. Return result or delivery error
+                Notify->>+Real: 30. PublishToUserAsync() or PublishToStaffAsync()
+                Real-->>-Notify: 31. Return result or delivery error, with delivery errors logged
             end
         end
-        Notify-->>-Svc: 22. Return result or persistence error
+        Notify-->>-Svc: 32. Return result or persistence error
     end
-    Svc-->>-API: 23. Return CreateSosResponse with sosRequestId and Created
-    API-->>-HTTP: 24. Return 201 Created or 200 OK for an idempotent repeat
+    alt SOS creation and notification persistence succeed
+        Svc-->>API: 33. Return CreateSosResponse with sosRequestId and Created
+        API-->>HTTP: 34. Return 201 Created or 200 OK for an idempotent repeat
+    else Notification persistence or unexpected processing fails
+        Svc-->>API: 33. Propagate error
+        API-->>HTTP: 34. Return server error
+    end
+    deactivate Svc
+    deactivate API
