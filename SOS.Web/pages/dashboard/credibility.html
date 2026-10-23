@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Quản lý & Tra cứu Điểm Tin Cậy - SOS System Dashboard</title>
+  <title>Credibility Management and Lookup - SOS System Dashboard</title>
   <link rel="stylesheet" href="../../css/pages/dashboard.css" />
   <style>
     :root {
@@ -102,24 +102,24 @@
 </head>
 <body>
   <div class="container">
-    <h2>Quản lý & Tra cứu Điểm Tin Cậy (Admin Dashboard)</h2>
+    <h2>Credibility Management and Lookup (Admin Dashboard)</h2>
 
     <div class="card">
-      <h3>Giả lập Danh sách Người dùng (Chưa cần Login / User Management)</h3>
-      <p style="color: var(--text-muted); font-size: 14px;">Bấm chọn một người dùng dưới đây để giả lập hành động nhấp nút <strong>"Xem điểm uy tín"</strong> từ trang Quản lý người dùng:</p>
+      <h3>Simulated User List (No Login / User Management Required)</h3>
+      <p style="color: var(--text-muted); font-size: 14px;">Select a user below to simulate clicking <strong>"View Credibility Score"</strong> from Account Management:</p>
       <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px;">
         <button class="btn-search btn-user-sim" data-id="0199a001-0000-7000-8000-000000000001" style="background: #059669;">
-          👤 Người dùng mẫu A (Neon ID: 0199a001...)
+          👤 Demo User A (Neon ID: 0199a001...)
         </button>
         <button class="btn-search btn-user-sim" data-id="0199a001-0000-7000-8000-000000000002" style="background: #4f46e5;">
-          👤 Người dùng mẫu B (Neon ID: 0199a002...)
+          👤 Demo User B (Neon ID: 0199a002...)
         </button>
       </div>
 
-      <h3 style="margin-top: 24px;">Hoặc Tra cứu theo User ID cụ thể (Guid)</h3>
+      <h3 style="margin-top: 24px;">Or Look Up a Specific User ID (GUID)</h3>
       <div class="search-box">
-        <input type="text" id="targetUserIdInput" class="input-field" placeholder="Nhập Target User ID (Guid)... Ví dụ: 0199a001-0000-7000-8000-000000000001" value="0199a001-0000-7000-8000-000000000001" />
-        <button id="btnSearch" class="btn-search">Tra cứu</button>
+        <input type="text" id="targetUserIdInput" class="input-field" placeholder="Enter target user ID (GUID), for example: 0199a001-0000-7000-8000-000000000001" value="0199a001-0000-7000-8000-000000000001" />
+        <button id="btnSearch" class="btn-search">Search</button>
       </div>
     </div>
 
@@ -135,37 +135,37 @@
       <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-top: 16px; flex-wrap: wrap; gap: 16px;">
         <div>
           <div class="score-display" id="scoreValue">0</div>
-          <div style="color: var(--text-muted); font-size: 14px;">Điểm tin cậy hiện tại</div>
+          <div style="color: var(--text-muted); font-size: 14px;">Current Credibility Score</div>
         </div>
 
         <!-- Update Credibility Panel -->
         <div style="background: #0f172a; padding: 16px; border-radius: 10px; border: 1px solid var(--border-color); flex: 1; min-width: 300px;">
-          <h4 style="margin: 0 0 12px 0; color: #38bdf8;">✏️ Cập nhật Điểm Tin Cậy (Admin / Staff)</h4>
+          <h4 style="margin: 0 0 12px 0; color: #38bdf8;">✏️ Update Credibility Score (Admin / Staff)</h4>
           <div style="display: flex; gap: 10px; margin-bottom: 10px;">
-            <input type="number" id="pointDeltaInput" class="input-field" placeholder="Điểm (+10 hoặc -5)..." style="width: 140px; flex: none;" />
-            <input type="text" id="reasonInput" class="input-field" placeholder="Lý do điều chỉnh (bắt buộc)..." />
+            <input type="number" id="pointDeltaInput" class="input-field" placeholder="Points (+10 or -5)..." style="width: 140px; flex: none;" />
+            <input type="text" id="reasonInput" class="input-field" placeholder="Reason for adjustment (required)..." />
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <button id="btnSubmitUpdate" class="btn-search" style="background: #0284c7;">
-              ➕/➖ Cập nhật điểm
+              ➕/➖ Update Score
             </button>
             <span id="updateStatusMsg" style="font-size: 14px; font-weight: 500;"></span>
           </div>
         </div>
       </div>
 
-      <h4 style="margin-top: 32px;">Lịch sử biến động điểm gần nhất</h4>
+      <h4 style="margin-top: 32px;">Recent Credibility History</h4>
       <table>
         <thead>
           <tr>
-            <th>Thời gian</th>
-            <th>Lý do</th>
-            <th>Cộng/Trừ</th>
-            <th>Điểm còn lại</th>
+            <th>Time</th>
+            <th>Reason</th>
+            <th>Change</th>
+            <th>Balance</th>
           </tr>
         </thead>
         <tbody id="historyTableBody">
-          <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Đang tải...</td></tr>
+          <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Loading...</td></tr>
         </tbody>
       </table>
     </div>
@@ -193,33 +193,33 @@
     async function loadCredibility(targetUserId = null) {
       try {
         resultCard.style.display = "block";
-        historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Đang tải...</td></tr>`;
+        historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Loading...</td></tr>`;
 
         const token = localStorage.getItem("accessToken") || "";
         const data = await credibilityService.fetchCurrentCredibility(targetUserId, token);
 
         currentLoadedUserId = data.userId;
         userName.textContent = data.fullName;
-        userEmailRole.textContent = `${data.email} • Loại: ${data.userType}`;
+        userEmailRole.textContent = `${data.email} • Type: ${data.userType}`;
         scoreValue.textContent = data.credibilityScore;
 
         statusBadge.textContent = data.credibilityStatus.toUpperCase();
         statusBadge.className = `badge ${credibilityService.getStatusBadgeClass(data.credibilityStatus)}`;
 
         if (!data.recentHistories || data.recentHistories.length === 0) {
-          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Chưa có lịch sử biến động điểm nào.</td></tr>`;
+          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No credibility history yet.</td></tr>`;
           return;
         }
 
         historyTableBody.innerHTML = data.recentHistories.map(h => {
           const deltaClass = h.pointDelta >= 0 ? "positive-delta" : "negative-delta";
           const deltaSign = h.pointDelta >= 0 ? "+" : "";
-          const dateStr = new Date(h.createdAt).toLocaleString("vi-VN");
+          const dateStr = new Date(h.createdAt).toLocaleString("en-US");
 
           return `
             <tr>
               <td>${dateStr}</td>
-              <td>${h.reason || 'Cập nhật điểm tin cậy'}</td>
+              <td>${h.reason || 'Credibility score updated'}</td>
               <td class="${deltaClass}">${deltaSign}${h.pointDelta}</td>
               <td>${h.balanceAfter}</td>
             </tr>
@@ -227,7 +227,7 @@
         }).join("");
 
       } catch (err) {
-        historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #f87171;">Lỗi tải dữ liệu: ${err.message}</td></tr>`;
+        historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #f87171;">Could not load data: ${err.message}</td></tr>`;
       }
     }
 
@@ -238,20 +238,20 @@
 
       if (isNaN(deltaVal) || deltaVal === 0) {
         updateStatusMsg.style.color = "#f87171";
-        updateStatusMsg.textContent = "Vui lòng nhập số điểm cộng (+) hoặc trừ (-) hợp lệ!";
+        updateStatusMsg.textContent = "Enter a valid positive (+) or negative (-) point value.";
         return;
       }
 
       if (!reasonVal) {
         updateStatusMsg.style.color = "#f87171";
-        updateStatusMsg.textContent = "Vui lòng nhập lý do điều chỉnh!";
+        updateStatusMsg.textContent = "Enter a reason for the adjustment.";
         return;
       }
 
       try {
         btnSubmitUpdate.disabled = true;
         updateStatusMsg.style.color = "#fbbf24";
-        updateStatusMsg.textContent = "Đang xử lý cập nhật...";
+        updateStatusMsg.textContent = "Updating...";
 
         const token = localStorage.getItem("accessToken") || "";
         await credibilityService.updateCredibilityPoint({
@@ -261,14 +261,14 @@
         }, token);
 
         updateStatusMsg.style.color = "#4ade80";
-        updateStatusMsg.textContent = "✅ Cập nhật điểm thành công!";
+        updateStatusMsg.textContent = "✅ Score updated successfully.";
         pointDeltaInput.value = "";
         reasonInput.value = "";
 
         await loadCredibility(targetId);
       } catch (err) {
         updateStatusMsg.style.color = "#f87171";
-        updateStatusMsg.textContent = `❌ Lỗi: ${err.message}`;
+        updateStatusMsg.textContent = `❌ Error: ${err.message}`;
       } finally {
         btnSubmitUpdate.disabled = false;
       }

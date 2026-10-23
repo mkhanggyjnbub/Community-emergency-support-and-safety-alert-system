@@ -10,7 +10,7 @@ function dataOf(response, description) {
 }
 
 function requirePin(pin) {
-  if (!PIN_PATTERN.test(pin || "")) throw new Error("PIN phải gồm đúng 6 chữ số.");
+  if (!PIN_PATTERN.test(pin || "")) throw new Error("The PIN must contain exactly 6 digits.");
   return pin;
 }
 

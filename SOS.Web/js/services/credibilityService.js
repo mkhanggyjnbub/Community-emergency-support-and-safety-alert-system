@@ -80,7 +80,7 @@ export const credibilityService = {
     if (!credibilityHistoryId) throw new Error("Credibility history is required.");
     const content = requestContent?.trim() ?? "";
     if (content.length < 10 || content.length > 2000) {
-      throw new Error("Lý do phải có từ 10 đến 2000 ký tự.");
+      throw new Error("The reason must be between 10 and 2,000 characters.");
     }
     return dataOf(
       await credibilityApi.createRestoreRequest(credibilityHistoryId, content),

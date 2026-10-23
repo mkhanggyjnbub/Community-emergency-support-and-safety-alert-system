@@ -31,7 +31,7 @@ test("hides the technical restore request id from legacy history reasons", () =>
     formatCredibilityHistoryReason(
       "Credibility restored after request 76adb3e0-55a0-4cd6-8b03-335f5a49789b: okkk bạn",
     ),
-    "Khôi phục điểm uy tín: okkk bạn",
+    "Credibility score restored: okkk bạn",
   );
   assert.equal(formatCredibilityHistoryReason("mmm"), "mmm");
 });

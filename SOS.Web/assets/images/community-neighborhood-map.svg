@@ -27,8 +27,8 @@
   <path d="M-40 384 929 180" stroke="#FFF" stroke-width="30"/>
   <path d="M-40 384 929 180" stroke="#E0E5D7" stroke-width="2" stroke-dasharray="12 9"/>
   <g fill="#6E7A64" font-family="sans-serif" font-size="12" letter-spacing="1">
-    <text x="340" y="252" transform="rotate(-12 340 252)">ĐƯỜNG KẾT NỐI</text>
-    <text x="334" y="352">CÔNG VIÊN</text><text x="50" y="408">ĐƯỜNG AN BÌNH</text>
-    <text x="808" y="370" transform="rotate(80 808 370)">BỜ SÔNG</text>
+    <text x="340" y="252" transform="rotate(-12 340 252)">CONNECTION ROAD</text>
+    <text x="334" y="352">PARK</text><text x="50" y="408">PEACE ROAD</text>
+    <text x="808" y="370" transform="rotate(80 808 370)">RIVERSIDE</text>
   </g>
 </svg>

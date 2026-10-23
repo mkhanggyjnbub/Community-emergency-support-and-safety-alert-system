@@ -17,14 +17,14 @@ export function mountContactPage(root) {
         const name = document.createElement("strong");
         name.textContent = contact.contactName;
         const detail = document.createElement("p");
-        detail.textContent = contact.phoneNumber || contact.email || "Chưa có số điện thoại";
+        detail.textContent = contact.phoneNumber || contact.email || "No phone number";
         item.append(name, detail);
         return item;
       }));
-      root.querySelector("[data-counter]").textContent = `${contacts.length} liên hệ`;
+      root.querySelector("[data-counter]").textContent = `${contacts.length} contacts`;
       root.querySelector("[data-empty]").hidden = contacts.length > 0;
     } catch (failure) {
-      root.querySelector("[data-error-message]").textContent = failure?.message || "Không thể tải liên hệ.";
+      root.querySelector("[data-error-message]").textContent = failure?.message || "Could not load contacts.";
       error.hidden = false;
     } finally {
       loading.hidden = true;

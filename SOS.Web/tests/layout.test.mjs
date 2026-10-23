@@ -131,7 +131,7 @@ test("public layout keeps sign-in and hides protected account actions", async ()
   assert.deepEqual(root.children.map((element) => element.tag), ["header", "main", "footer"]);
   assert.equal(root.querySelector("[data-profile-link]").hidden, true);
   assert.equal(root.querySelector("[data-notification-link]").hidden, true);
-  assert.equal(root.querySelector("[data-auth-link]").textContent, "Đăng nhập");
+  assert.equal(root.querySelector("[data-auth-link]").textContent, "Log in");
   assert.equal(root.querySelector("[data-staff-only]"), null);
 });
 

@@ -26,16 +26,16 @@ export function mountEvidencePage(root, session) {
   };
 
   function dataError(failure, fallback) {
-    if (failure?.retryAfter) return `Thao tác quá nhanh. Vui lòng thử lại sau ${failure.retryAfter} giây.`;
-    if (failure?.status === 401) return "PIN không đúng hoặc phiên bảo vệ đã hết hạn.";
-    if (failure?.status === 403) return "Tài khoản không có quyền truy cập Evidence.";
+    if (failure?.retryAfter) return `Too many attempts. Please try again in ${failure.retryAfter} seconds.`;
+    if (failure?.status === 401) return "The PIN is incorrect or the protected session has expired.";
+    if (failure?.status === 403) return "This account does not have permission to access Evidence.";
     if (failure?.status >= 500 || /^API request failed/i.test(failure?.message || "")) return fallback;
     return failure?.message || fallback;
   }
 
   function formatDate(value) {
     const date = new Date(value);
-    return Number.isNaN(date.valueOf()) ? "—" : new Intl.DateTimeFormat("vi-VN", {
+    return Number.isNaN(date.valueOf()) ? "—" : new Intl.DateTimeFormat("en-US", {
       dateStyle: "short", timeStyle: "short",
     }).format(date);
   }
@@ -49,10 +49,10 @@ export function mountEvidencePage(root, session) {
   }
 
   function sourceLabel(source) {
-    return source === "SOS" ? "Từ SOS" : "Thủ công";
+    return source === "SOS" ? "From SOS" : "Manual";
   }
 
-  function showPageError(failure, fallback = "Không thể tải Evidence. Vui lòng thử lại.") {
+  function showPageError(failure, fallback = "Could not load Evidence. Please try again.") {
     $("[data-error-message]").textContent = dataError(failure, fallback);
     error.hidden = false;
   }
@@ -64,28 +64,28 @@ export function mountEvidencePage(root, session) {
     const lock = $("[data-lock]");
     if (!access?.hasPin) {
       banner.dataset.state = "disabled";
-      title.textContent = "Evidence chưa có PIN bảo vệ";
-      description.textContent = "Hãy thiết lập PIN trên ứng dụng di động trước khi xem chi tiết trên web.";
+      title.textContent = "Evidence does not have a protection PIN";
+      description.textContent = "Set a PIN in the mobile app before viewing details on the web.";
     } else if (!access.isEnabled) {
       banner.dataset.state = "disabled";
-      title.textContent = "Evidence đang tắt";
-      description.textContent = "Hãy bật lại Evidence trên ứng dụng di động để xem tệp trên web.";
+      title.textContent = "Evidence is disabled";
+      description.textContent = "Enable Evidence again in the mobile app to view files on the web.";
     } else if (!currentPin) {
       banner.dataset.state = "locked";
-      title.textContent = "Danh sách đang ở chế độ an toàn";
-      description.textContent = "Tên và thời gian vẫn hiển thị; nhập PIN khi cần xem tệp hoặc chi tiết.";
+      title.textContent = "The list is in protected mode";
+      description.textContent = "Names and timestamps remain visible; enter your PIN to view files or details.";
     } else {
       banner.dataset.state = "unlocked";
-      title.textContent = "Evidence đã mở khóa trong phiên này";
-      description.textContent = "Web chỉ cho phép xem; PIN sẽ bị xóa khi tải lại hoặc rời trang.";
+      title.textContent = "Evidence is unlocked for this session";
+      description.textContent = "The web is view-only; your PIN will be cleared when you reload or leave this page.";
     }
     lock.hidden = !currentPin;
   }
 
   function renderList() {
-    const query = search.value.trim().toLocaleLowerCase("vi");
+    const query = search.value.trim().toLocaleLowerCase("en");
     const filtered = items.filter((item) => !query || [item.evidenceTitle, item.description]
-      .some((value) => value?.toLocaleLowerCase("vi").includes(query)));
+      .some((value) => value?.toLocaleLowerCase("en").includes(query)));
     $("[data-list-count]").textContent = `${filtered.length} Evidence`;
     list.replaceChildren();
     for (const item of filtered) {
@@ -95,13 +95,13 @@ export function mountEvidencePage(root, session) {
       const open = element("button", "", item.evidenceTitle);
       open.type = "button";
       open.addEventListener("click", () => void openDetail(item.evidenceGroupId));
-      identity.append(open, element("small", "", item.description || "Không có mô tả"));
+      identity.append(open, element("small", "", item.description || "No description"));
       identityCell.append(identity);
       const source = element("td", "evidence__source", sourceLabel(item.sourceType));
-      const attachments = element("td", "evidence__number", `${item.attachments?.length ?? 0} tệp`);
+      const attachments = element("td", "evidence__number", `${item.attachments?.length ?? 0} files`);
       const created = element("td", "evidence__number", formatDate(item.createdAt));
       const actionCell = document.createElement("td");
-      const action = element("button", "evidence__row-action", "Xem");
+      const action = element("button", "evidence__row-action", "View");
       action.type = "button";
       action.addEventListener("click", () => void openDetail(item.evidenceGroupId));
       actionCell.append(action);
@@ -113,11 +113,11 @@ export function mountEvidencePage(root, session) {
     listWrap.hidden = filtered.length === 0;
     if (query && filtered.length === 0) {
       empty.hidden = false;
-      $("h2", empty).textContent = "Không tìm thấy Evidence";
-      $("p", empty).textContent = "Thử một từ khóa khác trong tên hoặc mô tả.";
+      $("h2", empty).textContent = "No Evidence found";
+      $("p", empty).textContent = "Try another keyword in the name or description.";
     } else {
-      $("h2", empty).textContent = "Chưa có Evidence";
-      $("p", empty).textContent = "Evidence được tạo từ ứng dụng di động sẽ xuất hiện tại đây.";
+      $("h2", empty).textContent = "No Evidence yet";
+      $("p", empty).textContent = "Evidence created in the mobile app will appear here.";
     }
   }
 
@@ -144,8 +144,8 @@ export function mountEvidencePage(root, session) {
   }
 
   function openPin() {
-    if (!access?.hasPin) throw new Error("Evidence chưa có PIN. Hãy thiết lập PIN trên ứng dụng di động.");
-    if (!access.isEnabled) throw new Error("Evidence đang tắt. Hãy bật lại trên ứng dụng di động.");
+    if (!access?.hasPin) throw new Error("Evidence does not have a PIN. Set one in the mobile app.");
+    if (!access.isEnabled) throw new Error("Evidence is disabled. Enable it again in the mobile app.");
     if (pinRequest) return pinRequest.promise;
     const form = $("[data-pin-form]", pinDialog);
     form.reset();
@@ -182,7 +182,7 @@ export function mountEvidencePage(root, session) {
       closeDialog(pinDialog);
       request.resolve(pin);
     } catch (failure) {
-      dialogError.textContent = dataError(failure, "Không thể xác minh PIN. Vui lòng thử lại.");
+      dialogError.textContent = dataError(failure, "Could not verify the PIN. Please try again.");
       dialogError.hidden = false;
       form.elements.pin.select();
     } finally {
@@ -209,11 +209,11 @@ export function mountEvidencePage(root, session) {
     const revision = mediaRevision;
     const container = $("[data-detail-media]", detailDialog);
     if (!attachments.length) {
-      container.append(element("p", "", "Evidence này không có tệp đính kèm."));
+      container.append(element("p", "", "This Evidence has no attachments."));
       return;
     }
     for (const attachment of attachments) {
-      const frame = element("div", "evidence-detail__media-item", "Đang tải tệp…");
+      const frame = element("div", "evidence-detail__media-item", "Loading file…");
       container.append(frame);
       try {
         const blob = await evidenceService.download(attachment.fileUrl, currentPin);
@@ -223,10 +223,10 @@ export function mountEvidencePage(root, session) {
         const media = document.createElement(attachment.mediaType === "audio" ? "audio" : "img");
         media.src = url;
         if (media.tagName === "AUDIO") media.controls = true;
-        else media.alt = activeDetail?.activeVersion?.evidenceTitle || "Tệp Evidence";
+        else media.alt = activeDetail?.activeVersion?.evidenceTitle || "Evidence file";
         frame.replaceChildren(media, element("small", "", formatBytes(attachment.fileSizeBytes)));
       } catch (failure) {
-        frame.textContent = dataError(failure, "Không thể tải tệp này.");
+        frame.textContent = dataError(failure, "Could not load this file.");
       }
     }
   }
@@ -244,21 +244,21 @@ export function mountEvidencePage(root, session) {
       $("[data-detail-meta]", detailDialog).textContent = `${sourceLabel(evidence.sourceType)} · ${formatDate(evidence.createdAt)}`;
       const facts = $("[data-detail-facts]", detailDialog);
       facts.replaceChildren();
-      appendFact(facts, "Mô tả", evidence.description || "Không có mô tả");
-      appendFact(facts, "Yêu cầu SOS", evidence.sosRequestId);
-      appendFact(facts, "Số tệp", String(evidence.attachments?.length ?? 0));
-      appendFact(facts, "Phiên bản", String(evidence.versionNumber));
+      appendFact(facts, "Description", evidence.description || "No description");
+      appendFact(facts, "SOS Request", evidence.sosRequestId);
+      appendFact(facts, "Files", String(evidence.attachments?.length ?? 0));
+      appendFact(facts, "Version", String(evidence.versionNumber));
       const versions = $("[data-version-list]", detailDialog);
       versions.replaceChildren(...activeDetail.versionHistory.map((version) => {
         const item = element("li");
-        item.append(element("span", "", `Phiên bản ${version.versionNumber} · ${version.versionStatus}`), element("time", "", formatDate(version.createdAt)));
+        item.append(element("span", "", `Version ${version.versionNumber} · ${version.versionStatus}`), element("time", "", formatDate(version.createdAt)));
         return item;
       }));
       $("[data-detail-error]", detailDialog).hidden = true;
       detailDialog.showModal();
       void renderMedia(evidence.attachments || []);
     } catch (failure) {
-      if (failure?.name !== "AbortError") showPageError(failure, "Không thể mở chi tiết Evidence.");
+      if (failure?.name !== "AbortError") showPageError(failure, "Could not open Evidence details.");
     }
   }
 

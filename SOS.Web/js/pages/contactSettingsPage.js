@@ -17,22 +17,22 @@ export function mountContactSettingsPage(root) {
 
   function friendlyError(failure) {
     if (failure?.status === 401 || failure?.status === 403) {
-      return "Phiên đăng nhập không còn hợp lệ. Vui lòng đăng nhập lại.";
+      return "Your session is no longer valid. Please log in again.";
     }
     return failure?.status >= 500 || /^API request failed/i.test(failure?.message || "")
-      ? "Không thể tải thông tin liên hệ. Vui lòng thử lại."
-      : failure?.message || "Không thể tải thông tin liên hệ.";
+      ? "Could not load contact information. Please try again."
+      : failure?.message || "Could not load contact information.";
   }
 
   function render(settings) {
     list.replaceChildren();
-    $("[data-counter]").textContent = `${settings.contacts.length} số`;
+    $("[data-counter]").textContent = `${settings.contacts.length} contacts`;
     const sms = settings.contacts.filter((item) => item.smsEnabled).length;
     const calls = settings.contacts.filter((item) => item.callEnabled).length;
-    $("[data-summary]").textContent = `Nhận SMS: ${sms} số · Nhận cuộc gọi: ${calls} số.`;
+    $("[data-summary]").textContent = `Receive SMS: ${sms} contacts · Receive calls: ${calls} contacts.`;
     $("[data-warning]").hidden = sms + calls > 0;
     $("[data-empty]").hidden = settings.contacts.length > 0;
-    $("[data-sms-content]").textContent = settings.smsContent?.trim() || "Chưa thiết lập nội dung SMS.";
+    $("[data-sms-content]").textContent = settings.smsContent?.trim() || "No SMS message has been configured.";
 
     for (const contact of settings.contacts) {
       const card = element("li", "contacts__item");
@@ -41,11 +41,11 @@ export function mountContactSettingsPage(root) {
       avatar.setAttribute("aria-hidden", "true");
       const identity = element("div");
       identity.append(element("strong", "", contact.contactName),
-        element("p", "", contact.phoneNumber || contact.email || "Chưa có số điện thoại"));
+        element("p", "", contact.phoneNumber || contact.email || "No phone number"));
       heading.append(avatar, identity);
       card.append(heading,
-        element("p", "contacts__status", `SMS: ${contact.smsEnabled ? "Bật" : "Tắt"} · Gọi: ${contact.callEnabled ? "Bật" : "Tắt"}`),
-        element("p", "contacts__status", `Chia sẻ vị trí: ${contact.shareLocation ? "Bật" : "Tắt"} · Ưu tiên: ${contact.priorityOrder}`));
+        element("p", "contacts__status", `SMS: ${contact.smsEnabled ? "On" : "Off"} · Calls: ${contact.callEnabled ? "On" : "Off"}`),
+        element("p", "contacts__status", `Location sharing: ${contact.shareLocation ? "On" : "Off"} · Priority: ${contact.priorityOrder}`));
       list.append(card);
     }
   }
