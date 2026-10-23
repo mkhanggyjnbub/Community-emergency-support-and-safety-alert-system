@@ -12,4 +12,6 @@ public record AccountResponse
     public string Status { get; init; } = string.Empty;
     public string AccountType { get; init; } = string.Empty;
     public bool? HasEkyc { get; init; }
+    public int? CredibilityScore { get; init; }
+    public int? SupportPoints { get; init; }
 }

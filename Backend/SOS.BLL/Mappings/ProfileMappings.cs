@@ -17,6 +17,8 @@ internal static class ProfileMappings
         EmailVerifiedAt = user.EmailVerifiedAt,
         ConnectionCode = user.ConnectionCode,
         CredibilityScore = user.CredibilityScore,
+        SupportPoints = user.SupporterPerformance?.CurrentSupportPoints,
+        Role = user.UserType,
         DateOfBirth = user.DateOfBirth,
         Gender = user.Gender,
         Address = user.Address,

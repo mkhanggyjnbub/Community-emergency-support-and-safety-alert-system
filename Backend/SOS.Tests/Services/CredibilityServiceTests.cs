@@ -108,6 +108,62 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    public async Task CreateRestoreRequestAsync_WhenDeductionWasApproved_ReturnsConflict()
+    {
+        var userId = Guid.NewGuid();
+        var history = Deduction(userId);
+        history.PointRestoreRequests.Add(new PointRestoreRequest
+        {
+            RestoreRequestId = Guid.NewGuid(),
+            RequesterUserId = userId,
+            CredibilityHistoryId = history.HistoryId,
+            Status = "approved",
+            RestoredPoints = 10,
+            RequestContent = "The deduction was incorrect.",
+            CreatedAt = DateTime.UtcNow.AddMinutes(-5),
+            ReviewedAt = DateTime.UtcNow
+        });
+        var service = new CredibilityService(new CredibilityRepositoryStub(history));
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.CreateRestoreRequestAsync(
+                userId,
+                "Customer",
+                new CreateCredibilityRestoreRequestDto(history.HistoryId, "Please restore the same deduction again.")));
+
+        StringAssert.Contains(exception.Message, "already been restored");
+    }
+
+    [TestMethod]
+    public async Task GetCredibilityHistoryAsync_IncludesLatestRestoreRequestStatus()
+    {
+        var user = Requester();
+        var history = Deduction(user.AppUserId);
+        history.PointRestoreRequests.Add(new PointRestoreRequest
+        {
+            RestoreRequestId = Guid.NewGuid(),
+            RequesterUserId = user.AppUserId,
+            CredibilityHistoryId = history.HistoryId,
+            Status = "approved",
+            RestoredPoints = 7,
+            ReviewNote = "Partially restored after review.",
+            RequestContent = "Please review this deduction.",
+            CreatedAt = DateTime.UtcNow.AddMinutes(-10),
+            ReviewedAt = DateTime.UtcNow
+        });
+        var service = new CredibilityService(new CredibilityRepositoryStub(history, user: user));
+
+        var result = await service.GetCredibilityHistoryAsync(
+            user.AppUserId,
+            "Customer",
+            new CredibilityHistoryRequestDto(PageNumber: 1, PageSize: 10));
+
+        Assert.AreEqual("approved", result.Items[0].RestoreRequestStatus);
+        Assert.AreEqual(7, result.Items[0].RestoredPoints);
+        Assert.AreEqual("Partially restored after review.", result.Items[0].RestoreReviewNote);
+    }
+
+    [TestMethod]
     public async Task CreateRestoreRequestAsync_WhenRoleIsNotEligible_IsForbidden()
     {
         var userId = Guid.NewGuid();
@@ -212,6 +268,9 @@ public sealed class CredibilityServiceTests
         Assert.AreEqual("approved", result.Status);
         Assert.AreEqual(12, result.RestoredPoints);
         Assert.AreEqual(12, repository.LastRestoredPoints);
+        Assert.AreEqual(
+            "Khôi phục điểm uy tín: The deduction was incorrect.",
+            repository.LastHistoryReason);
     }
 
     [TestMethod]
@@ -314,6 +373,7 @@ public sealed class CredibilityServiceTests
     {
         public PointRestoreRequest? CreatedRequest { get; private set; }
         public int? LastRestoredPoints { get; private set; }
+        public string? LastHistoryReason { get; private set; }
 
         public Task<CredibilityHistory?> GetCredibilityHistoryByIdAsync(
             Guid historyId,
@@ -365,6 +425,7 @@ public sealed class CredibilityServiceTests
         {
             var request = (restoreRequests ?? []).Single(item => item.RestoreRequestId == restoreRequestId);
             LastRestoredPoints = restoredPoints;
+            LastHistoryReason = historyReason;
             request.Status = decision;
             request.RestoredPoints = restoredPoints;
             request.ReviewNote = reviewNote;
@@ -389,7 +450,13 @@ public sealed class CredibilityServiceTests
             DateTime? fromDate,
             DateTime? toDate,
             string? searchReason,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            var items = history is not null && history.UserId == userId
+                ? new List<CredibilityHistory> { history }
+                : [];
+            return Task.FromResult((items, items.Count));
+        }
 
         public Task<AppUser> UpdateUserCredibilityPointAsync(
             Guid targetUserId,

@@ -141,7 +141,11 @@ function renderDetail(profile) {
         }
 
         // Credibility / Performance
+        const boxSupportPoints = document.getElementById('boxSupportPoints');
         if (profile.role === 'Supporter') {
+            if (boxSupportPoints) boxSupportPoints.style.display = 'block';
+            const statSupport = document.getElementById('statSupportPoints');
+            if (statSupport) statSupport.textContent = profile.supportPoints ?? 0;
             document.getElementById('statDone').textContent = profile.tasksDone || 0;
             document.getElementById('statResolved').textContent = profile.tasksResolved || 0;
 
@@ -160,6 +164,7 @@ function renderDetail(profile) {
 
         } else {
             // Standard User has Credibility score but no support performance
+            if (boxSupportPoints) boxSupportPoints.style.display = 'none';
             document.getElementById('statDone').parentElement.style.display = 'none';
             document.getElementById('statResolved').parentElement.style.display = 'none';
             document.getElementById('statResponse').parentElement.style.display = 'none';

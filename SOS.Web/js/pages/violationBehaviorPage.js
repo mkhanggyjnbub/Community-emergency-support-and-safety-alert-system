@@ -110,8 +110,8 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
       actions.className = "behavior-table__actions";
       if (canManage) {
         actions.append(
-          actionButton("Edit", "btn behavior-action", () => openEditor(behavior)),
-          actionButton("Delete", "btn behavior-action behavior-action--danger", () => openDelete(behavior)),
+          actionButton("Edit", "behavior-action", () => openEditor(behavior)),
+          actionButton("Delete", "behavior-action behavior-action--danger", () => openDelete(behavior)),
         );
       } else {
         actions.textContent = "View only";

@@ -22,18 +22,22 @@ class RemoteProfileRepository implements ProfileRepository {
 
     if (response is Map<String, dynamic> && response['success'] == true) {
       final data = response['data'] as Map<String, dynamic>;
+      final userRole =
+          data['role'] as String? ?? data['userType'] as String? ?? 'Customer';
       return UserModel(
         id: data['id'] as String,
         fullName: data['fullName'] as String? ?? 'SOS User',
         email: data['email'] as String,
         phoneNumber: data['phoneNumber'] as String?,
         avatarUrl: data['avatarUrl'] as String?,
-        userType: 'Customer', // Derived from token normally, or fallback
+        userType: userRole,
         credibilityScore: data['credibilityScore'] as int? ?? 0,
+        supportPoints: data['supportPoints'] as int?,
         connectionCode: data['connectionCode'] as String?,
         gender: data['gender'] as String?,
         dateOfBirth: data['dateOfBirth'] as String?,
         address: data['address'] as String?,
+        supporterStatus: data['supporterStatus'] as String?,
         createdAt: data['createdAt'] != null
             ? DateTime.tryParse(data['createdAt'] as String)
             : null,
@@ -73,18 +77,23 @@ class RemoteProfileRepository implements ProfileRepository {
     final response = await _api.updateProfile(data, avatarPath: avatarPath);
     if (response is Map<String, dynamic> && response['success'] == true) {
       final resData = response['data'] as Map<String, dynamic>;
+      final userRole = resData['role'] as String? ??
+          resData['userType'] as String? ??
+          'Customer';
       return UserModel(
         id: resData['id'] as String,
         fullName: resData['fullName'] as String? ?? 'SOS User',
         email: resData['email'] as String,
         phoneNumber: resData['phoneNumber'] as String?,
         avatarUrl: resData['avatarUrl'] as String?,
-        userType: 'Customer',
+        userType: userRole,
         credibilityScore: resData['credibilityScore'] as int? ?? 0,
+        supportPoints: resData['supportPoints'] as int?,
         connectionCode: resData['connectionCode'] as String?,
         gender: resData['gender'] as String?,
         dateOfBirth: resData['dateOfBirth'] as String?,
         address: resData['address'] as String?,
+        supporterStatus: resData['supporterStatus'] as String?,
         createdAt: resData['createdAt'] != null
             ? DateTime.tryParse(resData['createdAt'] as String)
             : null,

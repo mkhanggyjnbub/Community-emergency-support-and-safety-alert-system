@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 const values = new Map([
   ["accessToken", "user-token"],
@@ -16,6 +17,7 @@ globalThis.window = {
 
 const { credibilityService } = await import("../js/services/credibilityService.js");
 const { violationBehaviorService } = await import("../js/services/violationBehaviorService.js");
+const { formatCredibilityHistoryReason } = await import("../js/pages/profileCredibilityPage.js");
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -24,6 +26,16 @@ function json(data, status = 200) {
   });
 }
 
+test("hides the technical restore request id from legacy history reasons", () => {
+  assert.equal(
+    formatCredibilityHistoryReason(
+      "Credibility restored after request 76adb3e0-55a0-4cd6-8b03-335f5a49789b: okkk bạn",
+    ),
+    "Khôi phục điểm uy tín: okkk bạn",
+  );
+  assert.equal(formatCredibilityHistoryReason("mmm"), "mmm");
+});
+
 test("loads current credibility and paged history for the signed-in user", async () => {
   const requests = [];
   globalThis.fetch = async (url) => {
@@ -31,11 +43,26 @@ test("loads current credibility and paged history for the signed-in user", async
     if (requests.length === 1) {
       return json({ success: true, data: { credibilityScore: 82, credibilityStatus: "good" } });
     }
-    return json({ success: true, data: { pageNumber: 2, totalPages: 3, items: [] } });
+    return json({
+      success: true,
+      data: {
+        pageNumber: 2,
+        totalPages: 3,
+        items: [{
+          historyId: "history-1",
+          pointDelta: -10,
+          restoreRequestStatus: "approved",
+          restoredPoints: 10,
+        }],
+      },
+    });
   };
 
   assert.equal((await credibilityService.getCurrent()).credibilityScore, 82);
-  assert.equal((await credibilityService.getHistory({ pageNumber: 2, pageSize: 10 })).pageNumber, 2);
+  const history = await credibilityService.getHistory({ pageNumber: 2, pageSize: 10 });
+  assert.equal(history.pageNumber, 2);
+  assert.equal(history.items[0].restoreRequestStatus, "approved");
+  assert.equal(history.items[0].restoredPoints, 10);
   assert.equal(requests[0].pathname, "/api/credibility/current");
   assert.equal(requests[1].pathname, "/api/credibility/history");
   assert.equal(requests[1].searchParams.get("pageNumber"), "2");
@@ -101,4 +128,26 @@ test("loads active violation behaviors for the profile", async () => {
   assert.equal(items.length, 1);
   assert.equal(requestedUrl.pathname, "/api/violation-behaviors");
   assert.equal(requestedUrl.searchParams.get("isActive"), "true");
+});
+
+test("profile credibility uses four exclusive tabs and no public violation navigation", async () => {
+  const profile = await readFile(new URL("../pages/profile/profile.html", import.meta.url), "utf8");
+  const navbar = await readFile(new URL("../components/layout/navbar.html", import.meta.url), "utf8");
+  const dialog = profile.slice(
+    profile.indexOf('id="userCredibilityDialog"'),
+    profile.indexOf('id="credibilityRestoreDialog"'),
+  );
+
+  assert.equal((dialog.match(/role="tab"/g) ?? []).length, 4);
+  for (const panelId of [
+    "currentCredibility",
+    "credibilityHistory",
+    "violationBehaviors",
+    "credibilityRestoreRequests",
+  ]) {
+    assert.match(dialog, new RegExp(`aria-controls="${panelId}"`));
+    assert.match(dialog, new RegExp(`id="${panelId}"[^>]*role="tabpanel"`));
+  }
+  assert.doesNotMatch(dialog, /Search|Filters|data-filter-form/);
+  assert.doesNotMatch(navbar, /violation-behaviors\.html/);
 });
