@@ -95,6 +95,7 @@ class _SosAppState extends State<SosApp> {
   late final SafetyCircleProvider _safetyCircleProvider;
   late final NotificationProvider _notificationProvider;
   late final SignalRService _notificationRealtime;
+  String? _boundSessionUserId;
   String? _liveSharingUserId;
   late final EmergencyCommunicationGateway _emergencyCommunication;
   late final EmergencyContactDispatcher _emergencyContactDispatcher;
@@ -194,24 +195,32 @@ class _SosAppState extends State<SosApp> {
   }
 
   void _syncLiveSharingSession() {
-    final userId = _sessionProvider.state == SessionState.authenticated
+    final boundUserId = _sessionProvider.hasAuthenticatedSession
         ? _sessionProvider.currentUser?.id
         : null;
-    if (userId == _liveSharingUserId) return;
-    _liveSharingUserId = userId;
-    _mapProvider.clearViewport();
-    unawaited(_mapProvider.setCircleLocationsEnabled(false));
-    _mapProvider.clearActiveSos();
-    _notificationProvider.clearSession();
-    _safetyCircleProvider.clearSession();
-    _evidenceProvider.bindSession(userId);
-    if (userId == null) {
+    final remoteUserId = _sessionProvider.canUseRemoteServices
+        ? _sessionProvider.currentUser?.id
+        : null;
+
+    if (boundUserId != _boundSessionUserId) {
+      _boundSessionUserId = boundUserId;
+      _mapProvider.clearViewport();
+      unawaited(_mapProvider.setCircleLocationsEnabled(false));
+      _mapProvider.clearActiveSos();
+      _notificationProvider.clearSession();
+      _safetyCircleProvider.clearSession();
+      _evidenceProvider.bindSession(boundUserId);
+    }
+
+    if (remoteUserId == _liveSharingUserId) return;
+    _liveSharingUserId = remoteUserId;
+    if (remoteUserId == null) {
       unawaited(_mapProvider.stopRealtime());
       unawaited(_liveSharing.clearSession());
     } else {
       unawaited(_mapProvider.startRealtime().catchError((_) {}));
       unawaited(_mapProvider.refreshActiveSos());
-      unawaited(_liveSharing.restore(userId));
+      unawaited(_liveSharing.restore(remoteUserId));
       unawaited(_notificationProvider.load());
       unawaited(_notificationProvider.startRealtime());
     }

@@ -17,7 +17,9 @@ void main() {
     final expired = _token(userId, now.subtract(const Duration(seconds: 1)));
 
     expect(JwtAccessToken.activeSubject(expired, now: now), isNull);
+    expect(JwtAccessToken.subject(expired), userId);
     expect(JwtAccessToken.activeSubject('not-a-jwt', now: now), isNull);
+    expect(JwtAccessToken.subject('not-a-jwt'), isNull);
   });
 }
 

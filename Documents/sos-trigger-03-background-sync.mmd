@@ -1,4 +1,4 @@
-﻿---
+---
 config:
   theme: base
   look: classic
@@ -37,9 +37,12 @@ config:
     noteBorderColor: "#000000"
   themeCSS: ".actor{rx:0!important;ry:0!important}.note{rx:0!important;ry:0!important}.rect{fill:#fff!important;stroke:#000!important;stroke-width:1px!important}.loopLine,path.loopLine,line.loopLine,rect.loopLine,polygon.loopLine{stroke-dasharray:none!important;stroke-dashoffset:0!important;stroke-linecap:square!important}"
 ---
+%% Sources: sync_service.dart; sos_provider.dart:455-515;
+%% local_first_sos_repository.dart:60-174; sos_dao.dart:52-112,165-465;
+%% sos_api.dart:19-55; SosRequestController.cs:44-109; SosRequestService.cs:113-138.
 %% Background sync starts after local SOS creation; connectivity and retry can start it again.
 sequenceDiagram
-    participant UI as #60;#60;#8203;boundary#62;#62;<br/>:SosScreen
+    participant UI as #60;#60;#8203;boundary#62;#62;<br/>:SosScreen / _HomeSosButton
     participant SP as #60;#60;#8203;provider#62;#62;<br/>:SosProvider
     participant Sync as #60;#60;#8203;service#62;#62;<br/>:SyncService
     participant MR as #60;#60;#8203;repository#62;#62;<br/>:LocalFirstSosRepository
@@ -55,23 +58,27 @@ sequenceDiagram
 
     SP->>+Sync: 1. synchronize()
     break Disposed, no current owner or sync already running
-        Sync-->>-SP: 1.1. Return completed or in-flight Future
+        Sync-->>SP: 1.1. Return completed or in-flight Future
     end
     Sync->>+SP: 2. _synchronizePendingRequests()
     SP->>+MR: 3. synchronizePendingRequests()
     MR->>+Store: 4. readCurrentUser()
     Store-->>-MR: 5. Return current user or null
-    break No current user
-        MR-->>-SP: 5.1. Return zero
-    end
+    alt No current user
+        MR-->>SP: 5.1. Return zero
+    else Current user exists
     MR->>+SD: 6. resumeAuthPausedForOwner(user.id)
     SD->>+SQLite: 7. Change matching FAILED/AUTH_REQUIRED items to PENDING
     SQLite-->>-SD: 8. Return result
     SD-->>-MR: 9. Return result
     MR->>+SD: 10. getReadySosIds(user.id)
+    SD->>+SQLite: 10.1. Query ready CREATE items for this owner
+    SQLite-->>-SD: 10.2. Return rows
     SD-->>-MR: 11. Return ready CREATE IDs
     loop Each ready SOS ID
         MR->>+SD: 12. getById(sosId)
+        SD->>+SQLite: 12.1. Query local SOS by ID
+        SQLite-->>-SD: 12.2. Return row or null
         SD-->>-MR: 13. Return SOS or null
         opt SOS exists
             MR->>+Store: 14. readCurrentUser()
@@ -89,142 +96,167 @@ sequenceDiagram
                 opt Claim succeeds
                     MR->>+SA: 20. create(sos)
                     SA->>+HTTP: 21. POST /api/SosRequest, Idempotency-Key = sos.id
-                    HTTP->>+API: 22. CreateSosRequest
                     rect rgb(255,255,255)
                         Note over HTTP,API: ref<br/>sos-trigger-02-backend.mmd
                     end
-                    API-->>-HTTP: 23. Return 201, 200 or HTTP error
-                    HTTP-->>-SA: 24. Return JSON or transport error
-                    SA-->>-MR: 25. Return serverSosId or error
+                    HTTP-->>-SA: 22. Return JSON or transport error
+                    SA-->>-MR: 23. Return serverSosId or error
                     alt Valid serverSosId returned
-                        MR->>+SD: 26. markSyncSuccess(sosId, serverSosId)
-                        SD->>+SQLite: 27. Save server ID and CREATE status SUCCEEDED
-                        SQLite-->>-SD: 28. Return result
-                        SD-->>-MR: 29. Return result
-                    else 401, 403 or changed user
-                        MR->>+SD: 26. markAuthRequired(sosId)
-                        SD->>+SQLite: 27. Store status FAILED and errorCode AUTH_REQUIRED
-                        SQLite-->>-SD: 28. Return result
-                        SD-->>-MR: 29. Return result
+                        MR->>+SD: 24. markSyncSuccess(sosId, serverSosId)
+                        SD->>+SQLite: 25. Save server ID and CREATE status SUCCEEDED
+                        SQLite-->>-SD: 26. Return result
+                        SD-->>-MR: 27. Return result
+                    else HTTP 401 or 403
+                        MR->>+SD: 24. markAuthRequired(sosId)
+                        SD->>+SQLite: 25. Store status FAILED and errorCode AUTH_REQUIRED
+                        SQLite-->>-SD: 26. Return result
+                        SD-->>-MR: 27. Return result
                     else Timeout, network, 408, 429 or 5xx
-                        MR->>+SD: 26. markSyncRetry(sosId, error)
-                        SD->>+SQLite: 27. Store RETRY_WAIT with nextAttemptAt
-                        SQLite-->>-SD: 28. Return result
-                        SD-->>-MR: 29. Return result
+                        MR->>+SD: 24. markSyncRetry(sosId, error)
+                        SD->>+SQLite: 25. Store RETRY_WAIT with nextAttemptAt
+                        SQLite-->>-SD: 26. Return result
+                        SD-->>-MR: 27. Return result
                     else Other API or format error
-                        MR->>+SD: 26. markSyncPermanentFailure(sosId, CREATE and queued UPDATE)
-                        SD->>+SQLite: 27. Store status FAILED with permanent error code
-                        SQLite-->>-SD: 28. Return result
-                        SD-->>-MR: 29. Return result
+                        MR->>+SD: 24. markSyncPermanentFailure(sosId, CREATE and queued UPDATE)
+                        SD->>+SQLite: 25. Store status FAILED with permanent error code
+                        SQLite-->>-SD: 26. Return result
+                        SD-->>-MR: 27. Return result
+                    else Unexpected error
+                        MR-->>SP: 24. Propagate error while the claimed item remains SYNCING until stale recovery
                     end
                 end
             end
         end
     end
-    MR->>+SD: 30. getReadySosCloses(user.id)
-    SD-->>-MR: 30.1. Return ready UPDATE items for this owner
+    MR->>+SD: 28. getReadySosCloses(user.id)
+    SD->>+SQLite: 28.1. Query ready UPDATE items for this owner
+    SQLite-->>-SD: 28.2. Return rows
+    SD-->>-MR: 29. Return ready UPDATE items for this owner
     loop Each ready close, after CREATE attempts
-        MR->>+MR: 30.2. trySyncClose(sosId)
-        MR->>+SD: 30.3. getById(sosId)
-        SD-->>-MR: 30.4. Return local SOS or null
+        MR->>+MR: 29.1. trySyncClose(sosId)
+        MR->>+SD: 29.2. getById(sosId)
+        SD->>+SQLite: 29.2.1. Query local SOS by ID
+        SQLite-->>-SD: 29.2.2. Return row or null
+        SD-->>-MR: 29.3. Return local SOS or null
         opt Local SOS exists
-            MR->>+Store: 30.5. readCurrentUser()
-            Store-->>-MR: 30.6. Return current user or null
+            MR->>+Store: 29.4. readCurrentUser()
+            Store-->>-MR: 29.5. Return current user or null
             alt Owner is missing or has changed
-                MR->>+SD: 30.7. markAuthRequired(sosId, UPDATE)
-                SD->>+SQLite: 30.8. Store FAILED with AUTH_REQUIRED
-                SQLite-->>-SD: 30.9. Return result
-                SD-->>-MR: 30.10. Return result
+                MR->>+SD: 29.6. markAuthRequired(sosId, UPDATE)
+                SD->>+SQLite: 29.7. Store FAILED with AUTH_REQUIRED
+                SQLite-->>-SD: 29.8. Return result
+                SD-->>-MR: 29.9. Return result
             else Current user owns SOS
                 opt No serverSosId yet
                     alt CREATE failed permanently
-                        MR->>+SD: 30.11. markSyncPermanentFailure(sosId, UPDATE)
-                        SD->>+SQLite: 30.12. Store FAILED with permanent error code
-                        SQLite-->>-SD: 30.13. Return result
-                        SD-->>-MR: 30.14. Return result
+                        MR->>+SD: 29.10. markSyncPermanentFailure(sosId, UPDATE)
+                        SD->>+SQLite: 29.11. Store FAILED with permanent error code
+                        SQLite-->>-SD: 29.12. Return result
+                        SD-->>-MR: 29.13. Return result
                     else CREATE is still pending
-                        MR->>+MR: 30.11. trySyncRequest(sosId) before close
-                        MR-->>-MR: 30.12. Return success or failure
-                        MR->>+SD: 30.13. getById(sosId)
-                        SD-->>-MR: 30.14. Return SOS with server ID or null
+                        MR->>+MR: 29.10. trySyncRequest(sosId) before close
+                        MR-->>-MR: 29.11. Return success or failure
+                        MR->>+SD: 29.12. getById(sosId)
+                        SD->>+SQLite: 29.12.1. Query local SOS by ID
+                        SQLite-->>-SD: 29.12.2. Return row or null
+                        SD-->>-MR: 29.13. Return SOS with server ID or null
                     end
                 end
                 opt serverSosId is available
-                    MR->>+SD: 30.15. getReadySosCloses(user.id)
-                    SD->>+SQLite: 30.16. Query due UPDATE items
-                    SQLite-->>-SD: 30.17. Return ready items
-                    SD-->>-MR: 30.18. Return ready items
+                    MR->>+SD: 29.14. getReadySosCloses(user.id)
+                    SD->>+SQLite: 29.15. Query due UPDATE items
+                    SQLite-->>-SD: 29.16. Return ready items
+                    SD-->>-MR: 29.17. Return ready items
                     opt Matching UPDATE is ready
-                        MR->>+SD: 30.19. claimCloseForSync(sosId)
-                        SD->>+SQLite: 30.20. Claim UPDATE as SYNCING
-                        SQLite-->>-SD: 30.21. Return claimed or unavailable
-                        SD-->>-MR: 30.22. Return claimed or unavailable
+                        MR->>+SD: 29.18. claimCloseForSync(sosId)
+                        SD->>+SQLite: 29.19. Claim UPDATE as SYNCING
+                        SQLite-->>-SD: 29.20. Return claimed or unavailable
+                        SD-->>-MR: 29.21. Return claimed or unavailable
                         opt UPDATE was claimed
-                            MR->>+SA: 30.23. close(sos, closedAt)
-                            SA->>+HTTP: 30.24. PUT /api/SosRequest/{sos.id}/close with closedAt
-                            HTTP->>+API: 30.25. Close(sosRequestId, request)
+                            MR->>+SA: 29.22. close(sos, closedAt)
+                            SA->>+HTTP: 29.23. PUT /api/SosRequest/{sos.id}/close with closedAt
+                            HTTP->>+API: 29.24. Close(sosRequestId, request)
                             opt Authenticated requester and valid request
-                                API->>+Svc: 30.26. CloseAsync(requesterUserId, sosRequestId, request)
-                                Svc->>+Repo: 30.27. GetForUpdateAsync(sosRequestId)
-                                Repo->>+PG: 30.28. Query SOS row
-                                PG-->>-Repo: 30.29. Return row or null
-                                Repo-->>-Svc: 30.30. Return SOS or null
+                                API->>+Svc: 29.25. CloseAsync(requesterUserId, sosRequestId, request)
+                                Svc->>+Repo: 29.26. GetForUpdateAsync(sosRequestId)
+                                Repo->>+PG: 29.27. Query SOS row
+                                PG-->>-Repo: 29.28. Return row or null
+                                Repo-->>-Svc: 29.29. Return SOS or null
                                 opt SOS exists and belongs to requester
                                     opt Status is not already resolved
-                                        Svc->>+Repo: 30.31. SaveChangesAsync(status resolved, closedAt)
-                                        Repo->>+PG: 30.32. Persist resolved SOS
-                                        PG-->>-Repo: 30.33. Return result
-                                        Repo-->>-Svc: 30.34. Return result
+                                        Svc->>+Repo: 29.30. SaveChangesAsync(status resolved, closedAt)
+                                        Repo->>+PG: 29.31. Persist resolved SOS
+                                        PG-->>-Repo: 29.32. Return result
+                                        Repo-->>-Svc: 29.33. Return result
                                     end
                                 end
-                                Svc-->>-API: 30.35. Return CloseSosResponse or error
+                                Svc-->>-API: 29.34. Return CloseSosResponse or error
                             end
-                            API-->>-HTTP: 30.36. Return 200, 400, 401, 404, 409 or server error
-                            HTTP-->>-SA: 30.37. Return response or transport error
-                            SA-->>-MR: 30.38. Return success or error
+                            API-->>-HTTP: 29.35. Return 200, 400, 401, 404, 409 or server error
+                            HTTP-->>-SA: 29.36. Return response or transport error
+                            SA-->>-MR: 29.37. Return success or error
                             alt HTTP 200
-                                MR->>+SD: 30.39. markCloseSyncSuccess(sosId)
-                                SD->>+SQLite: 30.40. Store UPDATE status SUCCEEDED
-                                SQLite-->>-SD: 30.41. Return result
-                                SD-->>-MR: 30.42. Return result
-                            else 401, 403 or changed user
-                                MR->>+SD: 30.39. markAuthRequired(sosId, UPDATE)
-                                SD->>+SQLite: 30.40. Store FAILED with AUTH_REQUIRED
-                                SQLite-->>-SD: 30.41. Return result
-                                SD-->>-MR: 30.42. Return result
+                                MR->>+SD: 29.38. markCloseSyncSuccess(sosId)
+                                SD->>+SQLite: 29.39. Store UPDATE status SUCCEEDED
+                                SQLite-->>-SD: 29.40. Return result
+                                SD-->>-MR: 29.41. Return result
+                            else HTTP 401 or 403
+                                MR->>+SD: 29.38. markAuthRequired(sosId, UPDATE)
+                                SD->>+SQLite: 29.39. Store FAILED with AUTH_REQUIRED
+                                SQLite-->>-SD: 29.40. Return result
+                                SD-->>-MR: 29.41. Return result
                             else Timeout, network, 408, 429 or 5xx
-                                MR->>+SD: 30.39. markCloseSyncRetry(sosId, error)
-                                SD->>+SQLite: 30.40. Store RETRY_WAIT with nextAttemptAt
-                                SQLite-->>-SD: 30.41. Return result
-                                SD-->>-MR: 30.42. Return result
+                                MR->>+SD: 29.38. markCloseSyncRetry(sosId, error)
+                                SD->>+SQLite: 29.39. Store RETRY_WAIT with nextAttemptAt
+                                SQLite-->>-SD: 29.40. Return result
+                                SD-->>-MR: 29.41. Return result
                             else Other API or format error
-                                MR->>+SD: 30.39. markSyncPermanentFailure(sosId, UPDATE)
-                                SD->>+SQLite: 30.40. Store FAILED with permanent error code
-                                SQLite-->>-SD: 30.41. Return result
-                                SD-->>-MR: 30.42. Return result
+                                MR->>+SD: 29.38. markSyncPermanentFailure(sosId, UPDATE)
+                                SD->>+SQLite: 29.39. Store FAILED with permanent error code
+                                SQLite-->>-SD: 29.40. Return result
+                                SD-->>-MR: 29.41. Return result
+                            else Unexpected error
+                                MR-->>SP: 29.38. Propagate error while the claimed item remains SYNCING until stale recovery
                             end
                         end
                     end
                 end
             end
         end
-        MR-->>-MR: 30.43. Return close sync result
+        MR-->>-MR: 29.42. Return close sync result
     end
-    MR-->>-SP: 31. Return successCount or error
-    SP->>+MR: 32. getLastSyncError(lastSosId)
-    MR-->>-SP: 33. Return error or null
-    opt Last error exists
-        SP->>+MR: 34. hasPermanentFailure(lastSosId)
-        MR-->>-SP: 35. Return true or false
+    MR-->>SP: 30. Return successCount or throw unexpected error
     end
-    SP-)UI: 36. Publish sync success, retryPending, permanentFailure or idle
+    deactivate MR
+    alt Repository returns successCount
+        opt lastSosId is available
+            SP->>+MR: 31. getLastSyncError(lastSosId)
+            MR->>+SD: 31.1. getLastSyncError(lastSosId)
+            SD->>+SQLite: 31.2. Query latest queue error for the SOS
+            SQLite-->>-SD: 31.3. Return error row or none
+            SD-->>-MR: 31.4. Return error or null
+            MR-->>-SP: 32. Return error or null
+            opt Last error exists
+                SP->>+MR: 33. hasPermanentFailure(lastSosId)
+                MR->>+SD: 33.1. hasPermanentFailure(lastSosId)
+                SD->>+SQLite: 33.2. Query FAILED/PERMANENT_ERROR item
+                SQLite-->>-SD: 33.3. Return count
+                SD-->>-MR: 33.4. Return true or false
+                MR-->>-SP: 34. Return true or false
+            end
+        end
+        SP->>UI: 35. Publish sync success, retryPending, permanentFailure or idle
+    else Repository throws unexpected error
+        SP->>UI: 35. Publish retryPending and sync error
+    end
     opt Retry is needed for the current owner
-        SP->>+MR: 37. hasRetryablePendingRequests()
-        MR-->>-SP: 38. Return true or false
+        SP->>+MR: 36. hasRetryablePendingRequests()
+        MR-->>-SP: 37. Return true or false
         opt Retryable items remain
-            SP->>+Sync: 39. scheduleRetry()
-            Sync-->>-SP: 40. Return; timer will call synchronize()
+            SP->>+Sync: 38. scheduleRetry()
+            Sync-->>-SP: 39. Return and let the timer call synchronize()
         end
     end
-    SP-->>-Sync: 41. Return from callback
-    Sync-->>-SP: 42. Complete synchronize() Future
+    SP-->>-Sync: 40. Return from callback
+    Sync-->>SP: 41. Complete synchronize() Future
+    deactivate Sync

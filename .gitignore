@@ -96,7 +96,8 @@ SOS.Mobile/README.md
 # Local sequence diagrams
 /Documents/*-sequence.mmd
 /Documents/sos-trigger-[0-9]*.mmd
-/Documents/sos-evidence-[0-9]*.mmd
+/Documents/sos-evidence-*.mmd
+/Documents/sos-shortcut-*.mmd
 
 # SOS trigger diagrams are shared documentation.
 !/Documents/sos-trigger-sequence.mmd
