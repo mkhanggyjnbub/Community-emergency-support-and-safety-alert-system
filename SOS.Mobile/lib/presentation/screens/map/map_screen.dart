@@ -20,6 +20,7 @@ import '../../../providers/sos_provider.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
+import 'checkpoint_form_sheet.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -1668,116 +1669,19 @@ class _MapScreenState extends State<MapScreen> {
     required double longitude,
     required double distanceMeters,
   }) async {
-    final nameController = TextEditingController();
-    final descriptionController = TextEditingController();
-    var riskLevel = 'unknown';
-    final submitted = await showModalBottomSheet<bool>(
+    final draft = await showModalBottomSheet<CreateCheckpointDraft>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            top: 12,
-            right: 20,
-            bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'Create checkpoint',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Selected point is ${distanceMeters.round()} m from your current location. Add details, then take a live photo.',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: nameController,
-                  maxLength: 150,
-                  autofocus: true,
-                  decoration: const InputDecoration(labelText: 'Name'),
-                ),
-                TextField(
-                  controller: descriptionController,
-                  maxLength: 2000,
-                  maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'Description'),
-                ),
-                DropdownButtonFormField<String>(
-                  initialValue: riskLevel,
-                  decoration: const InputDecoration(labelText: 'Risk level'),
-                  items: const [
-                    DropdownMenuItem(value: 'unknown', child: Text('Unknown')),
-                    DropdownMenuItem(value: 'low', child: Text('Low')),
-                    DropdownMenuItem(value: 'medium', child: Text('Medium')),
-                    DropdownMenuItem(value: 'high', child: Text('High')),
-                    DropdownMenuItem(
-                      value: 'critical',
-                      child: Text('Critical'),
-                    ),
-                  ],
-                  onChanged: (value) =>
-                      setSheetState(() => riskLevel = value ?? 'unknown'),
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(sheetContext, false),
-                      child: const Text('Cancel'),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: () {
-                        if (nameController.text.trim().isEmpty) return;
-                        Navigator.pop(sheetContext, true);
-                      },
-                      icon: const Icon(Icons.camera_alt_outlined),
-                      label: const Text('Take photo & submit'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (_) => CreateCheckpointSheet(distanceMeters: distanceMeters),
     );
-    final checkpointName = nameController.text;
-    final checkpointDescription = descriptionController.text;
-    nameController.dispose();
-    descriptionController.dispose();
-    if (submitted != true || !mounted) return;
+    if (draft == null || !mounted) return;
     await _clearCheckpointSelection();
     if (!mounted) return;
     final created = await provider.createCheckpoint(
-      name: checkpointName,
-      description: checkpointDescription,
-      riskLevel: riskLevel,
+      name: draft.name,
+      description: draft.description,
+      riskLevel: draft.riskLevel,
       latitude: latitude,
       longitude: longitude,
     );
@@ -1797,68 +1701,20 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     CheckpointModel checkpoint,
   ) async {
-    final nameController = TextEditingController(text: checkpoint.name);
-    final descriptionController = TextEditingController(
-      text: checkpoint.description ?? '',
-    );
-    final submitted = await showModalBottomSheet<bool>(
+    final draft = await showModalBottomSheet<UpdateCheckpointDraft>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, _) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.viewInsetsOf(context).bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Request checkpoint update',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'The current checkpoint stays public until a map moderator approves these changes.',
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: nameController,
-                maxLength: 150,
-                decoration: const InputDecoration(labelText: 'Name'),
-              ),
-              TextField(
-                controller: descriptionController,
-                maxLength: 2000,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-              const Text('Only the name and description can be changed.'),
-              const SizedBox(height: 18),
-              FilledButton(
-                onPressed: () {
-                  if (nameController.text.trim().isEmpty) return;
-                  Navigator.pop(context, true);
-                },
-                child: const Text('Submit for approval'),
-              ),
-            ],
-          ),
-        ),
+      useSafeArea: true,
+      builder: (_) => UpdateCheckpointSheet(
+        initialName: checkpoint.name,
+        initialDescription: checkpoint.description ?? '',
       ),
     );
-    final name = nameController.text;
-    final description = descriptionController.text;
-    nameController.dispose();
-    descriptionController.dispose();
-    if (submitted != true || !mounted) return;
+    if (draft == null || !mounted) return;
     final success = await provider.requestCheckpointUpdate(
       checkpoint: checkpoint,
-      name: name,
-      description: description,
+      name: draft.name,
+      description: draft.description,
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
