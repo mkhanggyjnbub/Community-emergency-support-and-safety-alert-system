@@ -37,6 +37,10 @@ class AppUserCacheDao {
   Map<String, Object?> _toMap(UserModel user) {
     final now = DateTime.now().toUtc();
     return {
+      'support_points': user.supportPoints,
+      'gender': user.gender,
+      'date_of_birth': user.dateOfBirth,
+      'address': user.address,
       AppUserCacheTable.userId: user.id,
       AppUserCacheTable.fullName: user.fullName,
       AppUserCacheTable.email: user.email,
@@ -64,6 +68,10 @@ class AppUserCacheDao {
 
   UserModel _fromMap(Map<String, Object?> map) {
     return UserModel(
+      supportPoints: map['support_points'] as int?,
+      gender: map['gender'] as String?,
+      dateOfBirth: map['date_of_birth'] as String?,
+      address: map['address'] as String?,
       id: map[AppUserCacheTable.userId]! as String,
       fullName: map[AppUserCacheTable.fullName]! as String,
       email: map[AppUserCacheTable.email]! as String,

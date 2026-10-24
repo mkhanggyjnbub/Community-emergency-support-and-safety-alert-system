@@ -1,4 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../providers/profile_provider.dart';
+import '../../providers/safety_circle_provider.dart';
+import '../../providers/session_provider.dart';
+import '../../providers/sos_provider.dart';
 
 import '../screens/home/home_screen.dart';
 import '../screens/map/map_screen.dart';
@@ -25,11 +31,85 @@ class MainTabs extends StatefulWidget {
 }
 
 class _MainTabsState extends State<MainTabs> {
+  late SosProvider _sos;
+  late SessionProvider _session;
+  bool _eligible = false;
+  int? _prefetchVersion;
+  bool _prefetchRunning = false;
+  bool _retryPrefetch = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sos = context.read<SosProvider>();
+    _session = context.read<SessionProvider>();
+    _sos.addListener(_checkPrefetch);
+    _session.addListener(_checkPrefetch);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkPrefetch();
+    });
+  }
+
+  void _checkPrefetch() {
+    final version = _session.sessionVersion;
+    if (_prefetchVersion != version) {
+      _prefetchVersion = version;
+      _eligible = false;
+    }
+    final eligible =
+        _session.canUseRemoteServices &&
+        _sos.readyForPrefetch &&
+        !_sos.isCritical;
+    if (_eligible == eligible) return;
+    _eligible = eligible;
+    if (!eligible) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _eligible && version == _session.sessionVersion) {
+        unawaited(_prefetch());
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> _prefetch() async {
+    if (_prefetchRunning) {
+      _retryPrefetch = true;
+      return;
+    }
+    _prefetchRunning = true;
+    try {
+      await Future.wait([
+        context.read<ProfileProvider>().fetchProfile(),
+        context.read<SafetyCircleProvider>().load(),
+      ]);
+    } finally {
+      _prefetchRunning = false;
+      if (_retryPrefetch && mounted && _eligible) {
+        _retryPrefetch = false;
+        unawaited(_prefetch());
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _sos.removeListener(_checkPrefetch);
+    _session.removeListener(_checkPrefetch);
+    super.dispose();
+  }
+
   int _selectedIndex = 0;
   final Set<int> _visited = {0};
 
   void _select(int index) {
     if (index == _selectedIndex) return;
+    if (_visited.contains(index)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (index == 3) context.read<SafetyCircleProvider>().load();
+        if (index == 4) context.read<ProfileProvider>().fetchProfile();
+      });
+    }
     setState(() {
       _visited.add(index);
       _selectedIndex = index;

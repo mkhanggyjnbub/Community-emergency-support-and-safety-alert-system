@@ -1,3 +1,22 @@
+String _circleString(Object? value) {
+  if (value is! String || value.trim().isEmpty) {
+    throw const FormatException('Incomplete Safety Circle snapshot.');
+  }
+  return value;
+}
+
+List<CirclePerson> _circlePeople(Object? value) {
+  final people = (value as List)
+      .map(
+        (item) => CirclePerson.fromJson(Map<String, dynamic>.from(item as Map)),
+      )
+      .toList();
+  if (people.map((person) => person.id).toSet().length != people.length) {
+    throw const FormatException('Duplicate Safety Circle member.');
+  }
+  return people;
+}
+
 class CirclePerson {
   const CirclePerson({
     required this.id,
@@ -19,8 +38,18 @@ class CirclePerson {
   String get displayName =>
       evocativeName?.isNotEmpty == true ? evocativeName! : name;
 
+  Map<String, Object?> toJson() => {
+    'userId': id,
+    'fullName': name,
+    'status': status,
+    'circleMemberId': memberId,
+    'evocativeName': evocativeName,
+    'locationSharingConsent': locationSharingConsent,
+    'avatarUrl': avatarUrl,
+  };
+
   factory CirclePerson.fromJson(Map<String, dynamic> json) => CirclePerson(
-    id: (json['userId'] ?? json['memberUserId'] ?? '').toString(),
+    id: _circleString(json['userId'] ?? json['memberUserId']),
     name: (json['fullName'] ?? '').toString(),
     status: (json['status'] ?? '').toString(),
     memberId: json['circleMemberId']?.toString(),
@@ -63,19 +92,21 @@ class OwnSafetyCircle {
   final String connectionCode;
   final List<CirclePerson> members;
 
+  Map<String, Object?> toJson() => {
+    'circleId': id,
+    'circleName': name,
+    'owner': {...owner.toJson(), 'connectionCode': connectionCode},
+    'members': members.map((item) => item.toJson()).toList(),
+  };
+
   factory OwnSafetyCircle.fromJson(Map<String, dynamic> json) {
     final owner = Map<String, dynamic>.from(json['owner'] as Map);
     return OwnSafetyCircle(
-      id: json['circleId'].toString(),
-      name: json['circleName'].toString(),
+      id: _circleString(json['circleId']),
+      name: _circleString(json['circleName']),
       owner: CirclePerson.fromJson(owner),
       connectionCode: (owner['connectionCode'] ?? '').toString(),
-      members: (json['members'] as List)
-          .map(
-            (item) =>
-                CirclePerson.fromJson(Map<String, dynamic>.from(item as Map)),
-          )
-          .toList(),
+      members: _circlePeople(json['members']),
     );
   }
 }
@@ -109,20 +140,25 @@ class SafetyCircleMembership {
     members: members,
   );
 
+  Map<String, Object?> toJson() => {
+    'circleId': id,
+    'circleName': name,
+    'ownerName': ownerName,
+    'ownerAvatarUrl': ownerAvatarUrl,
+    'status': status,
+    'locationSharingConsent': consent,
+    'members': members.map((item) => item.toJson()).toList(),
+  };
+
   factory SafetyCircleMembership.fromJson(Map<String, dynamic> json) =>
       SafetyCircleMembership(
-        id: json['circleId'].toString(),
-        name: json['circleName'].toString(),
-        ownerName: json['ownerName'].toString(),
+        id: _circleString(json['circleId']),
+        name: _circleString(json['circleName']),
+        ownerName: _circleString(json['ownerName']),
         ownerAvatarUrl: json['ownerAvatarUrl']?.toString(),
-        status: json['status'].toString(),
+        status: _circleString(json['status']),
         consent: json['locationSharingConsent'] == true,
-        members: (json['members'] as List)
-            .map(
-              (item) =>
-                  CirclePerson.fromJson(Map<String, dynamic>.from(item as Map)),
-            )
-            .toList(),
+        members: _circlePeople(json['members']),
       );
 }
 
@@ -181,4 +217,11 @@ class CircleLiveLocation {
         capturedAt: DateTime.parse(json['capturedAt'].toString()),
         freshUntil: DateTime.parse(json['freshUntil'].toString()),
       );
+}
+
+class SafetyCircleSnapshot {
+  const SafetyCircleSnapshot(this.own, this.memberships, this.fetchedAt);
+  final OwnSafetyCircle own;
+  final List<SafetyCircleMembership> memberships;
+  final DateTime fetchedAt;
 }

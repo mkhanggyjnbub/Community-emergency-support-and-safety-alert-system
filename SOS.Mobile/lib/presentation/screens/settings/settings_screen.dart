@@ -17,6 +17,7 @@ import '../../../providers/auth_provider.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
+import '../../components/display_skeleton.dart';
 import '../evidence/evidence_management_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -37,7 +38,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _profileData = _loadProfile();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadContactSummary());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ProfileProvider>().fetchProfile();
+      if (mounted) context.read<ProfileProvider>().fetchProfile();
     });
   }
 
@@ -239,16 +240,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: FutureBuilder<_ProfileData>(
         future: _profileData,
         builder: (context, snapshot) {
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final data = snapshot.data!;
+          // Evidence permissions load independently of the visible profile.
+          final data =
+              snapshot.data ?? _ProfileData(user: user, evidenceAccess: null);
           return RefreshIndicator(
-            onRefresh: () => context.read<ProfileProvider>().fetchProfile(),
+            onRefresh: () =>
+                context.read<ProfileProvider>().fetchProfile(force: true),
             child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
               children: [
-                _ProfileHeader(user: user),
+                if (user == null)
+                  const DisplaySkeleton()
+                else
+                  _ProfileHeader(user: user),
+                if (profileProvider.error != null) Text(profileProvider.error!),
                 if (profileProvider.isLoading && user?.connectionCode == null)
                   const Center(
                     child: Padding(

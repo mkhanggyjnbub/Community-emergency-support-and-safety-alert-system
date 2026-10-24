@@ -3,6 +3,12 @@ import '../../models/app_failure.dart';
 import '../../models/user_model.dart';
 import '../remote/profile_api.dart';
 
+abstract final class ProfileCachePolicy {
+  static bool isFresh(DateTime? fetchedAt) =>
+      fetchedAt != null &&
+      DateTime.now().difference(fetchedAt) < const Duration(minutes: 5);
+}
+
 abstract interface class ProfileRepository {
   Future<UserModel> getProfile();
   Future<UserModel> updateProfile(
@@ -77,7 +83,8 @@ class RemoteProfileRepository implements ProfileRepository {
     final response = await _api.updateProfile(data, avatarPath: avatarPath);
     if (response is Map<String, dynamic> && response['success'] == true) {
       final resData = response['data'] as Map<String, dynamic>;
-      final userRole = resData['role'] as String? ??
+      final userRole =
+          resData['role'] as String? ??
           resData['userType'] as String? ??
           'Customer';
       return UserModel(
