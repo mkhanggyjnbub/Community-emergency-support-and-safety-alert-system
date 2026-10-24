@@ -1,3 +1,8 @@
+/// A display-only read was deferred for SOS or invalidated by a new session.
+class BackgroundReadDeferred implements Exception {
+  const BackgroundReadDeferred();
+}
+
 enum FailureKind {
   unauthorized,
   validation,

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../data/repositories/profile_repository.dart';
 import '../models/user_model.dart';
+import '../models/app_failure.dart';
 import 'session_provider.dart';
 
 class ProfileProvider extends ChangeNotifier {
@@ -11,6 +12,9 @@ class ProfileProvider extends ChangeNotifier {
   final ProfileRepository _repository;
   final SessionProvider _sessionProvider;
   bool _isLoading = false;
+  bool _saving = false;
+  Future<void>? _fetch;
+  DateTime? _fetchedAt;
   bool _disposed = false;
   int _request = 0;
   late int _observedVersion;
@@ -25,12 +29,28 @@ class ProfileProvider extends ChangeNotifier {
     if (_sessionProvider.sessionVersion == _observedVersion) return;
     _observedVersion = _sessionProvider.sessionVersion;
     _request++;
+    _fetch = null;
+    _fetchedAt = null;
+    _saving = false;
     _isLoading = false;
     _error = null;
     _notify();
   }
 
-  Future<void> fetchProfile() => _run(() => _repository.getProfile(), false);
+  Future<void> fetchProfile({bool force = false}) {
+    if (_fetch != null) return _fetch!;
+    if (_saving ||
+        !_sessionProvider.canUseRemoteServices ||
+        (!force && ProfileCachePolicy.isFresh(_fetchedAt))) {
+      return Future.value();
+    }
+    final pending = _run(() => _repository.getProfile(), false);
+    _fetch = pending;
+    return pending.whenComplete(() {
+      if (identical(_fetch, pending)) _fetch = null;
+    });
+  }
+
   Future<void> updateProfile({
     required Map<String, String> data,
     String? avatarPath,
@@ -38,7 +58,7 @@ class ProfileProvider extends ChangeNotifier {
       _run(() => _repository.updateProfile(data, avatarPath: avatarPath), true);
   Future<void> _run(Future<UserModel> Function() action, bool propagate) async {
     final owner = _sessionProvider.currentUser?.id;
-    if (_disposed || owner == null || _isLoading) {
+    if (_disposed || owner == null || _saving) {
       if (propagate) {
         throw StateError(
           'Profile is unavailable or another request is in progress.',
@@ -48,6 +68,10 @@ class ProfileProvider extends ChangeNotifier {
     }
     final version = _sessionProvider.sessionVersion;
     final request = ++_request;
+    if (propagate) {
+      _saving = true;
+      _fetch = null;
+    }
     bool current() =>
         !_disposed &&
         request == _request &&
@@ -67,31 +91,31 @@ class ProfileProvider extends ChangeNotifier {
       }
       final user = _sessionProvider.currentUser!;
       await _sessionProvider.updateUserLocally(
-        user.copyWith(
-          fullName: profile.fullName,
-          email: profile.email,
-          phoneNumber: profile.phoneNumber,
-          avatarUrl: profile.avatarUrl,
-          userType: profile.userType,
-          credibilityScore: profile.credibilityScore,
-          supportPoints: profile.supportPoints,
-          connectionCode: profile.connectionCode,
-          gender: profile.gender,
-          dateOfBirth: profile.dateOfBirth,
-          address: profile.address,
-          createdAt: profile.createdAt,
+        profile.copyWith(
+          contentTemplate: user.contentTemplate,
+          countdownSeconds: user.countdownSeconds,
+          autoRecordEvidence: user.autoRecordEvidence,
+          notifyContacts: user.notifyContacts,
+          notifySafetyCircle: user.notifySafetyCircle,
+          useContactSettings: user.useContactSettings,
+          sosSettingsUpdatedAt: user.sosSettingsUpdatedAt,
         ),
         expectedSessionVersion: version,
       );
+      if (current()) _fetchedAt = DateTime.now();
       if (!current() && propagate) {
         throw StateError('Session changed. Please try again.');
       }
+    } on BackgroundReadDeferred {
+      if (propagate) rethrow;
+      // SOS/session changes pause display refresh without discarding data.
     } catch (error) {
       if (current()) _error = error.toString();
       if (propagate) rethrow;
     } finally {
       if (current()) {
         _isLoading = false;
+        _saving = false;
         _notify();
       }
     }
