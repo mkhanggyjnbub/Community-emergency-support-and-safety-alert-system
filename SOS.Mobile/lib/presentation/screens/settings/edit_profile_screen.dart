@@ -86,7 +86,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final data = {
       'fullName': _fullNameController.text.trim(),
       'phoneNumber': _phoneNumberController.text.trim(),
-      if (_selectedGender != null) 'gender': _selectedGender!,
+      'clearPhoneNumber': '${_phoneNumberController.text.trim().isEmpty}',
+      'clearAddress': '${_addressController.text.trim().isEmpty}',
+      'clearDateOfBirth': '${_selectedDob == null}',
+      'gender': ?_selectedGender,
       if (_selectedDob != null)
         'dateOfBirth':
             "${_selectedDob!.year.toString().padLeft(4, '0')}-${_selectedDob!.month.toString().padLeft(2, '0')}-${_selectedDob!.day.toString().padLeft(2, '0')}",
@@ -198,7 +201,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: _selectedGender,
+                      initialValue: _selectedGender,
                       decoration: const InputDecoration(
                         labelText: 'Gender',
                         prefixIcon: Icon(Icons.transgender_outlined),
@@ -218,9 +221,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     InkWell(
                       onTap: _selectDate,
                       child: InputDecorator(
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Date of Birth',
-                          prefixIcon: Icon(Icons.calendar_today_outlined),
+                          prefixIcon: const Icon(Icons.calendar_today_outlined),
+                          suffixIcon: _selectedDob == null
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Clear date of birth',
+                                  onPressed: _isSaving
+                                      ? null
+                                      : () =>
+                                            setState(() => _selectedDob = null),
+                                  icon: const Icon(Icons.clear),
+                                ),
                         ),
                         child: Text(
                           _selectedDob != null

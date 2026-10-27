@@ -63,7 +63,7 @@ public sealed class CredibilityService : ICredibilityService
             CredibilityStatus: credibilityStatus,
             RecentHistories: histories,
             SupportPoints: user.SupporterPerformance?.CurrentSupportPoints,
-            TasksDone: user.SupporterPerformance?.CompletedRescues,
+            TasksDone: user.SupporterPerformance is null ? null : user.SupporterPerformance.CompletedRescues + user.SupporterPerformance.CancelledRescues,
             TasksResolved: user.SupporterPerformance?.CompletedRescues,
             AvgResponseSeconds: user.SupporterPerformance?.AverageResponseSeconds
         );

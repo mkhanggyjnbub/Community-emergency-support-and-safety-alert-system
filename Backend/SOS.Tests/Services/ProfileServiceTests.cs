@@ -26,7 +26,28 @@ public sealed class ProfileServiceTests
         if (duplicatePhone) proxy.Items.Add(new AppUser { AppUserId = Guid.NewGuid(), PhoneNumber = "0987654321" });
         proxy.SaveFailure = saveFailure;
         var staff = DispatchProxy.Create<IStaffRepository, RepositoryProxy<Staff>>();
-        return new(users, staff, _storage, new UpdateProfileRequestValidator(), NullLogger<ProfileService>.Instance);
+        return new(users, staff, _storage, new UpdateProfileRequestValidator(), NullLogger<ProfileService>.Instance, new Work());
+    }
+    private sealed class Work : IAuthUnitOfWork
+    {
+        public Task<T> ExecuteAsync<T>(string key, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
+            => operation(cancellationToken);
+    }
+    [TestMethod]
+    public async Task ExplicitClearFlags_RemoveOptionalFieldsButKeepIdentity()
+    {
+        _user.PasswordHash = "private-hash"; _user.Status = "active";
+        await Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true, ClearAddress = true, ClearDateOfBirth = true });
+        Assert.IsNull(_user.PhoneNumber); Assert.IsNull(_user.Address); Assert.IsNull(_user.DateOfBirth);
+        Assert.AreEqual("private-hash", _user.PasswordHash); Assert.AreEqual("active", _user.Status);
+    }
+    [TestMethod]
+    public async Task ConflictingClearAndReplacement_IsRejected()
+    {
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true, PhoneNumber = "0912345678" }));
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearAddress = true, Address = "Address" }));
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearDateOfBirth = true, DateOfBirth = new DateOnly(2000,1,1) }));
+        Assert.AreEqual("Old address", _user.Address);
     }
     private static UpdateProfileRequest Photo(byte[]? content = null, string name = "photo.png", long? declared = null) => new()
     { Avatar = new MemoryStream(content ?? Png), AvatarFileName = name, AvatarSizeBytes = declared ?? (content ?? Png).Length, AvatarContentType = "application/octet-stream" };

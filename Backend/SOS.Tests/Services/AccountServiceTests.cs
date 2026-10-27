@@ -55,7 +55,9 @@ public sealed class AccountServiceTests
         Assert.AreEqual("staff@example.com", result.Email);
         Assert.AreEqual("Test", result.FullName);
         Assert.AreEqual("hashed:123456", _staff.Single().PasswordHash);
-        Assert.AreEqual("active", result.Status);
+        Assert.AreEqual("pending", result.Status);
+        Assert.IsNull(_staff.Single().EmailVerifiedAt);
+        Assert.IsTrue(_staff.Single().MustChangePassword);
         Assert.AreEqual(1, _work.Commits);
     }
     [TestMethod]
@@ -162,6 +164,38 @@ public sealed class AccountServiceTests
             Assert.AreEqual(provision, (await authorization.AuthorizeAsync(principal, null, create!)).Succeeded, "create:" + role);
         }
         Assert.IsFalse((await authorization.AuthorizeAsync(new ClaimsPrincipal(), null, list!)).Succeeded);
+    }
+
+    [TestMethod]
+    public async Task StaffStatus_ProtectsSelfAndLastAdministrator()
+    {
+        var admin = new Staff { StaffId = Guid.NewGuid(), StaffCode = "ADMIN", Position = "Administrator", Status = "active" };
+        _staff.Add(admin);
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateAccountStatusAsync("ADMIN", "staff", new() { Status = "deleted" }, actorId: admin.StaffId));
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateAccountStatusAsync("ADMIN", "staff", new() { Status = "suspended" }, actorId: Guid.NewGuid()));
+        _staff.Add(new Staff { StaffId = Guid.NewGuid(), StaffCode = "SECOND", Position = "Administrator", Status = "active" });
+        await Service().UpdateAccountStatusAsync("ADMIN", "staff", new() { Status = "suspended" }, actorId: _staff[1].StaffId);
+        Assert.AreEqual("suspended", admin.Status);
+    }
+    [TestMethod]
+    public void AccountMutations_RequireAdministrator()
+    {
+        foreach (var name in new[] { "UpdateAccountBasicInfo", "UpdateAccountStatus" })
+            Assert.AreEqual("Administrator", typeof(AccountController).GetMethod(name)!.GetCustomAttribute<AuthorizeAttribute>()!.Roles);
+    }
+    [TestMethod]
+    public async Task UnverifiedAccount_CannotBeRestoredAroundActivation()
+    {
+        var user = AddUser(status: "deleted"); user.EmailVerifiedAt = null;
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateAccountStatusAsync(user.ConnectionCode, "user", new() { Status = "active" }));
+        Assert.AreEqual("deleted", user.Status);
+    }
+    [TestMethod]
+    public async Task GoogleLinkedEmail_CannotBeReplacedThroughAccountManagement()
+    {
+        var user = AddUser(); user.GoogleSub = "subject";
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateAccountBasicInfoAsync(user.ConnectionCode, "user", new() { FullName = "Changed", Email = "other@example.com", PhoneNumber = "0912345678" }));
+        Assert.AreEqual("user@example.com", user.Email); Assert.AreEqual("User", user.FullName);
     }
 
     private sealed class Hasher : IPasswordHasher

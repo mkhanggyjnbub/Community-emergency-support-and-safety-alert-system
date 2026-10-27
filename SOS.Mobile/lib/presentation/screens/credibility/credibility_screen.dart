@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/routes.dart';
 import '../../../models/credibility_model.dart';
 import '../../../providers/credibility_provider.dart';
 import '../violation_behavior/violation_behavior_screen.dart';
@@ -146,7 +145,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
             return const Center(child: Text('Không có dữ liệu điểm tin cậy.'));
           }
 
-          final isSupporter = data.userType.toLowerCase() == 'supporter' ||
+          final isSupporter =
+              data.userType.toLowerCase() == 'supporter' ||
               (data.supportPoints != null && data.supportPoints! > 0);
 
           return RefreshIndicator(
@@ -203,8 +203,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (context) =>
-                            const ViolationBehaviorScreen(),
+                        builder: (context) => const ViolationBehaviorScreen(),
                       ),
                     );
                   },
@@ -452,7 +451,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                       accentColor: const Color(0xFF0284C7),
                     ),
                     _buildSupporterStatCard(
-                      label: 'Nhiệm vụ đã nhận',
+                      label: 'Nhiệm vụ đã kết thúc',
                       value: '${data.tasksDone ?? 0}',
                       icon: Icons.assignment_turned_in_outlined,
                       accentColor: const Color(0xFF0FAD7E),
@@ -616,10 +615,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
         leading: Container(
           width: 44,
           height: 44,
-          decoration: BoxDecoration(
-            color: iconBg,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
           child: Icon(icon, color: iconColor),
         ),
         title: Text(
@@ -641,4 +637,3 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
     );
   }
 }
-
