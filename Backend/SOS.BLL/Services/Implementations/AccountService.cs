@@ -115,7 +115,7 @@ public sealed class AccountService(
         var type = AccountRules.Type(accountType);
         var detail = await GetAccountDetailAsync(code, type, cancellationToken);
         if (detail is null) return false;
-        return await WriteAsync($"auth:owner:{detail.Id:N}", async ct =>
+        return await WriteAsync($"auth:email-write|auth:owner:{detail.Id:N}", async ct =>
         {
             var email = request.Email.Trim().ToLowerInvariant();
             var phone = NormalizePhone(request.PhoneNumber);
@@ -138,6 +138,8 @@ public sealed class AccountService(
                 var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffCode == code, ct);
                 if (staff is null) return false;
                 emailChanged = !string.Equals(staff.Email, email, StringComparison.OrdinalIgnoreCase);
+                if (emailChanged && !string.IsNullOrEmpty(staff.GoogleSub))
+                    throw new RequestValidationException("A Google-linked email cannot be changed through account management.");
                 staff.FullName = request.FullName.Trim(); staff.Email = email; staff.PhoneNumber = phone; staff.UpdatedAt = now;
                 if (emailChanged) staff.EmailVerifiedAt = null;
             }
@@ -187,7 +189,10 @@ public sealed class AccountService(
         var duplicate = type == "user"
             ? await _userRepository.ExistsAsync(u => u.AppUserId != exceptId && (u.Email.ToLower() == email || (phone != null && u.PhoneNumber == phone)), ct)
             : await _staffRepository.ExistsAsync(s => s.StaffId != exceptId && (s.Email.ToLower() == email || (phone != null && s.PhoneNumber == phone)), ct);
-        if (duplicate) throw new ConflictException("Email or phone number is already registered.");
+        var otherDomainEmail = type == "user"
+            ? await _staffRepository.ExistsAsync(s => s.Email.ToLower() == email, ct)
+            : await _userRepository.ExistsAsync(u => u.Email.ToLower() == email, ct);
+        if (duplicate || otherDomainEmail) throw new ConflictException("Email or phone number is already registered.");
     }
     private static string? NormalizePhone(string? phone) => string.IsNullOrWhiteSpace(phone) ? null : phone.Replace(" ", "");
     private async Task RevokeAsync(Guid id, string type, DateTime now, CancellationToken ct)
