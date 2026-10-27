@@ -1,7 +1,6 @@
 import { apiClient } from "./apiClient.js";
 
 export const authApi = {
-  passwordStatus: () => apiClient.get("/auth/password-status"),
   googleLogin: (request) => apiClient.post("/auth/google", request),
   login: (credentials) => apiClient.post("/auth/login", credentials),
   register: (request) => apiClient.post("/auth/register", request),

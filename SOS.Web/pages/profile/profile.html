@@ -574,7 +574,6 @@
   <script type="module">
     import { profileService } from '../../js/services/profileService.js';
     import { mountProfilePasswordStatus } from '../../js/pages/profilePasswordStatus.js';
-    mountProfilePasswordStatus();
     import { avatarDataUrl } from '../../js/utils/avatar.js';
     import { qrcode } from '../../js/vendor/qrcode.mjs';
     import { validateProfileAvatar as validateAvatar } from '../../js/utils/profileValidation.js';
@@ -585,6 +584,7 @@
     (async () => {
       try {
         const profile = await profileService.getProfile();
+        mountProfilePasswordStatus(profile);
 
           // Determine profile type
           const isStaff = profile.type === 'Staff';

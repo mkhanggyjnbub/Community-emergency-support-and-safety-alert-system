@@ -45,8 +45,7 @@ test('profile warning is visible only for Google accounts without passwords', as
   for (const hasPassword of [false, true]) {
     const notice = {};
     globalThis.document = { getElementById: id => id === 'passwordSetupNotice' ? notice : {} };
-    authService.getPasswordStatus = async () => ({ hasPassword, isGoogleLinked: true });
-    await mountProfilePasswordStatus();
+    mountProfilePasswordStatus({ hasPassword, isGoogleLinked: true });
     assert.equal(notice.hidden, hasPassword);
   }
 });

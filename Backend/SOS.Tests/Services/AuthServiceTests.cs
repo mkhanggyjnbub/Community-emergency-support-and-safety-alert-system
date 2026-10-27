@@ -783,12 +783,8 @@ public sealed class AuthServiceTests
         var devices = new LoginDeviceRepositoryStub();
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
             new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), devices: devices);
-        var before = await service.GetPasswordStatusAsync(user.AppUserId, "USER");
-        Assert.IsFalse(before.HasPassword);
-        Assert.IsTrue(before.IsGoogleLinked);
         await service.ChangePasswordAsync(user.AppUserId, "USER", new() { NewPassword = "StrongPass1!", ConfirmPassword = "StrongPass1!" });
         Assert.AreEqual("hashed:StrongPass1!", user.PasswordHash);
-        Assert.IsTrue((await service.GetPasswordStatusAsync(user.AppUserId, "USER")).HasPassword);
         Assert.AreEqual("google-sub", user.GoogleSub);
         // A subsequent request cannot use the setup path once a password exists.
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ChangePasswordAsync(user.AppUserId, "USER",

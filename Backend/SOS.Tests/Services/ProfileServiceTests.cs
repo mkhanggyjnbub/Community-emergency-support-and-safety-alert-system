@@ -31,6 +31,21 @@ public sealed class ProfileServiceTests
     private static UpdateProfileRequest Photo(byte[]? content = null, string name = "photo.png", long? declared = null) => new()
     { Avatar = new MemoryStream(content ?? Png), AvatarFileName = name, AvatarSizeBytes = declared ?? (content ?? Png).Length, AvatarContentType = "application/octet-stream" };
     [TestMethod]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    [DataRow(true, false)]
+    public async Task OwnProfileIncludesPasswordAndGoogleFlagsWithoutCredentials(bool hasPassword, bool googleLinked)
+    {
+        _user.PasswordHash = hasPassword ? "private-password-hash" : null;
+        _user.GoogleSub = googleLinked ? "private-google-subject" : null;
+        var response = await Service().GetProfileAsync(_user.AppUserId, "USER");
+        Assert.AreEqual(hasPassword, response.HasPassword);
+        Assert.AreEqual(googleLinked, response.IsGoogleLinked);
+        var json = System.Text.Json.JsonSerializer.Serialize(response);
+        Assert.IsFalse(json.Contains("private-password-hash"));
+        Assert.IsFalse(json.Contains("private-google-subject"));
+    }
+    [TestMethod]
     public async Task InvalidProfile_IsRejectedBeforeUpload()
     {
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { PhoneNumber = "invalid" }));

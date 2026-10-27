@@ -9,6 +9,30 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('password status is read from the shared profile endpoint', () async {
+    final api = AuthApi(
+      ApiClient(
+        client: MockClient((request) async {
+          expect(request.url.path.toLowerCase(), endsWith('/profile'));
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'fullName': 'Nguyễn Minh Ánh',
+                'hasPassword': false,
+                'isGoogleLinked': true,
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      ),
+    );
+    final status = await RemoteAuthRepository(api).getPasswordStatus();
+    expect(status.hasPassword, isFalse);
+    expect(status.isGoogleLinked, isTrue);
+  });
   test(
     'Google sign-in preserves backend user identity and cancellation sends no request',
     () async {

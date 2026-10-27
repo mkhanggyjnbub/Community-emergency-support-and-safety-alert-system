@@ -78,16 +78,6 @@ public sealed class AuthController : ControllerBase
     }
 
     [Authorize]
-    [HttpGet("password-status")]
-    public async Task<ActionResult<ApiResponse<PasswordStatusResponse>>> PasswordStatus(CancellationToken cancellationToken)
-    {
-        if (!TryGetCurrentIdentity(out var userId, out var loginType))
-            return Unauthorized(ApiResponse<PasswordStatusResponse>.Fail("Invalid token claims."));
-        var status = await _authService.GetPasswordStatusAsync(userId, loginType, cancellationToken);
-        return Ok(ApiResponse<PasswordStatusResponse>.Ok(status));
-    }
-
-    [Authorize]
     [HttpPost("change-password")]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]

@@ -8,6 +8,8 @@ internal static class ProfileMappings
     public static ProfileResponse ToProfileResponse(this AppUser user) => new UserProfileResponse
     {
         Id = user.AppUserId,
+        HasPassword = !string.IsNullOrEmpty(user.PasswordHash),
+        IsGoogleLinked = !string.IsNullOrEmpty(user.GoogleSub),
         FullName = user.FullName,
         Email = user.Email,
         PhoneNumber = user.PhoneNumber,
@@ -28,6 +30,8 @@ internal static class ProfileMappings
     public static ProfileResponse ToProfileResponse(this Staff staff) => new StaffProfileResponse
     {
         Id = staff.StaffId,
+        HasPassword = !string.IsNullOrEmpty(staff.PasswordHash),
+        IsGoogleLinked = !string.IsNullOrEmpty(staff.GoogleSub),
         FullName = staff.FullName,
         Email = staff.Email,
         PhoneNumber = staff.PhoneNumber,

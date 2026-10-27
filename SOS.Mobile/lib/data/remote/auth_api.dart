@@ -5,8 +5,7 @@ class AuthApi {
   const AuthApi(this._client);
 
   final ApiClient _client;
-  Future<Object?> passwordStatus() =>
-      _client.get('${ApiConstants.auth}/password-status');
+  Future<Object?> passwordStatus() => _client.get(ApiConstants.profile);
 
   Future<Object?> googleLogin(Map<String, Object?> request) =>
       _client.post('${ApiConstants.auth}/google', body: request);

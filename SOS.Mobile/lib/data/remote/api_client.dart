@@ -217,7 +217,6 @@ class ApiClient {
     final publicAuth =
         path.startsWith('/auth/') &&
         path != '/auth/change-password' &&
-        path != '/auth/password-status' &&
         path != '/auth/session';
     for (var attempt = 0; attempt < 2; attempt++) {
       if (version != sessionVersionProvider?.call()) {
