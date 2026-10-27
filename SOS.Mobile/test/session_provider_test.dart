@@ -38,6 +38,70 @@ void main() {
     expect(provider.errorMessage, isNotEmpty);
   });
 
+  test(
+    'restores an offline session from cached user and refresh token',
+    () async {
+      final repository = _FakeSessionRepository(
+        user: user,
+        token: _jwt(
+          user.id,
+          expiresAt: DateTime.now().subtract(const Duration(minutes: 1)),
+        ),
+        refreshToken: 'refresh',
+      );
+      final provider = SessionProvider(repository);
+      addTearDown(provider.dispose);
+
+      await provider.initialize();
+      expect(provider.state, SessionState.unauthenticated);
+
+      expect(await provider.restoreOfflineSession(), isTrue);
+      expect(provider.state, SessionState.authenticatedOffline);
+      expect(provider.currentUser, user);
+      expect(provider.accessToken, isNull);
+      expect(provider.hasAuthenticatedSession, isTrue);
+      expect(provider.canUseRemoteServices, isFalse);
+    },
+  );
+
+  test('does not restore an offline session without a refresh token', () async {
+    final repository = _FakeSessionRepository(user: user, token: null);
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+
+    await provider.initialize();
+
+    expect(await provider.restoreOfflineSession(), isFalse);
+    expect(provider.state, SessionState.unauthenticated);
+  });
+
+  test('refresh upgrades an offline session to an online session', () async {
+    final repository = _FakeSessionRepository(
+      user: user,
+      token: null,
+      refreshToken: 'refresh',
+    );
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+    await provider.initialize();
+    await provider.restoreOfflineSession();
+    final auth = _PendingRefreshRepository();
+
+    final pending = provider.attemptRefresh(auth);
+    await auth.started.future;
+    auth.result.complete(
+      LoginResult(
+        user: user,
+        accessToken: _jwt(user.id),
+        refreshToken: 'rotated',
+      ),
+    );
+
+    expect(await pending, isTrue);
+    expect(provider.state, SessionState.authenticated);
+    expect(provider.canUseRemoteServices, isTrue);
+  });
+
   test('sign out clears the repository and provider state', () async {
     final repository = _FakeSessionRepository(user: user, token: 'token');
     final provider = SessionProvider(repository);
@@ -125,8 +189,13 @@ void main() {
   );
 }
 
-String _jwt(String subject) =>
-    'header.${base64Url.encode(utf8.encode(jsonEncode({'sub': subject, 'exp': DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000})))}.signature';
+String _jwt(String subject, {DateTime? expiresAt}) => _jwtWithExpiry(
+  subject,
+  expiresAt ?? DateTime.now().add(const Duration(hours: 1)),
+);
+
+String _jwtWithExpiry(String subject, DateTime expiresAt) =>
+    'header.${base64Url.encode(utf8.encode(jsonEncode({'sub': subject, 'exp': expiresAt.millisecondsSinceEpoch ~/ 1000})))}.signature';
 
 class _PendingRefreshRepository implements AuthRepository {
   final started = Completer<void>();

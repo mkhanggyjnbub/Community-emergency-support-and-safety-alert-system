@@ -10,6 +10,10 @@ class CheckpointModel {
     this.description,
     this.imageUrl,
     this.createdBy,
+    this.isOwnedByCurrentUser = false,
+    this.pendingChangeType,
+    this.pendingChangeStatus,
+    this.updatedAt,
   });
 
   factory CheckpointModel.fromJson(Map<String, Object?> json) {
@@ -23,9 +27,13 @@ class CheckpointModel {
       status: json['status'] as String? ?? '',
       imageUrl: json['imageUrl'] as String?,
       createdBy: json['createdBy'] as String?,
+      isOwnedByCurrentUser: json['isOwnedByCurrentUser'] as bool? ?? false,
+      pendingChangeType: json['pendingChangeType'] as String?,
+      pendingChangeStatus: json['pendingChangeStatus'] as String?,
       createdAt:
           DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
     );
   }
 
@@ -38,7 +46,11 @@ class CheckpointModel {
   final String status;
   final String? imageUrl;
   final String? createdBy;
+  final bool isOwnedByCurrentUser;
+  final String? pendingChangeType;
+  final String? pendingChangeStatus;
   final DateTime createdAt;
+  final DateTime? updatedAt;
 
   bool get hasValidCoordinates =>
       latitude.isFinite &&
@@ -47,6 +59,43 @@ class CheckpointModel {
       longitude.isFinite &&
       longitude >= -180 &&
       longitude <= 180;
+}
+
+class CheckpointChangeRequestModel {
+  const CheckpointChangeRequestModel({
+    required this.id,
+    required this.requestType,
+    required this.status,
+    required this.checkpoint,
+  });
+
+  factory CheckpointChangeRequestModel.fromJson(Map<String, Object?> json) =>
+      CheckpointChangeRequestModel(
+        id: json['changeRequestId'] as String? ?? '',
+        requestType: json['requestType'] as String? ?? '',
+        status: json['status'] as String? ?? '',
+        checkpoint: CheckpointModel.fromJson(
+          (json['checkpoint'] as Map?)?.map(
+                (key, value) => MapEntry(key.toString(), value),
+              ) ??
+              const <String, Object?>{},
+        ),
+      );
+
+  final String id;
+  final String requestType;
+  final String status;
+  final CheckpointModel checkpoint;
+}
+
+class UpdateCheckpointInput {
+  const UpdateCheckpointInput({
+    required this.name,
+    this.description,
+  });
+
+  final String name;
+  final String? description;
 }
 
 class CreateCheckpointInput {

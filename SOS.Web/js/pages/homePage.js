@@ -14,9 +14,9 @@ const sharedHeader = document.querySelector('[data-component="navbar"]');
 await mountLayout();
 
 const demos = Object.freeze({
-  circle: { title: "Vòng tròn của bạn", description: "Người bạn tin tưởng, luôn trong tầm kết nối.", caption: "Minh hoạ tính năng · Không hiển thị vị trí thực." },
-  places: { title: "Một điểm tựa gần bạn", description: "Khám phá điểm y tế và địa điểm an toàn.", caption: "Địa điểm minh hoạ · Mở bản đồ để xem dữ liệu thực." },
-  sharing: { title: "Bạn quyết định chia sẻ", description: "Chủ động quản lý quyền xem vị trí của bạn.", caption: "Minh hoạ quyền chia sẻ · Không sử dụng vị trí của bạn." },
+  circle: { title: "Your circle", description: "People you trust, always within reach.", caption: "Feature illustration · No real location is shown." },
+  places: { title: "Support close to you", description: "Explore medical facilities and safety locations.", caption: "Illustrated locations · Open the map to view live data." },
+  sharing: { title: "You choose what to share", description: "Manage who can see your location.", caption: "Sharing permission illustration · Your location is not used." },
 });
 const tabs = [...document.querySelectorAll("[data-demo-tab]")];
 function selectDemo(tab) {
@@ -105,11 +105,11 @@ async function personalizeHome() {
     const destination = roleDestination(session);
     const customer = session.loginType === "USER" && ["Customer", "Supporter"].includes(session.role);
     document.querySelectorAll("[data-account-link]").forEach((link) => {
-      link.textContent = "Tài khoản của bạn ↗";
+      link.textContent = "Your account ↗";
       link.href = new URL(customer ? "pages/profile/profile.html" : destination, webRoot).href;
     });
     document.querySelectorAll("[data-start-link]").forEach((link) => {
-      link.textContent = customer ? "Mở vòng tròn của bạn ↗" : "Vào trang quản lý ↗";
+      link.textContent = customer ? "Open your circle ↗" : "Open dashboard ↗";
       link.href = new URL(customer ? userRoutes.circle : destination, webRoot).href;
     });
     document.querySelectorAll("[data-user-route]").forEach((link) => {

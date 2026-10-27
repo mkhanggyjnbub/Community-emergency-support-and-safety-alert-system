@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Evidence | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout/layout.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/evidence.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
+</head>
+<body>
+  <div class="app-shell">
+    <main class="page-content">
+      <section class="evidence" data-feature="evidence" aria-labelledby="evidence-title">
+        <header class="evidence__title-row">
+          <div>
+            <h1 id="evidence-title">Evidence</h1>
+            <p>Evidence is view-only on the web. Images and audio are protected by your account PIN.</p>
+          </div>
+        </header>
+
+        <div class="evidence__access" data-access-status role="status">
+          <span class="evidence__access-mark" aria-hidden="true"></span>
+          <div><strong data-access-title>Checking Evidence protection</strong><p data-access-description>Please wait a moment.</p></div>
+          <button type="button" class="button button--text" data-lock hidden>Lock</button>
+        </div>
+
+        <div class="evidence__toolbar">
+          <label class="evidence__search">
+            <span class="sr-only">Search Evidence</span>
+            <input type="search" data-search placeholder="Search by name or description" autocomplete="off">
+          </label>
+          <p data-list-count>0 Evidence</p>
+        </div>
+
+        <div class="evidence__feedback" data-error role="alert" hidden>
+          <p data-error-message>Could not load Evidence.</p>
+          <button type="button" class="button button--secondary" data-retry>Try again</button>
+        </div>
+        <p class="evidence__loading" data-loading role="status">Loading Evidence list…</p>
+        <div class="evidence__empty" data-empty hidden>
+          <h2>No Evidence yet</h2>
+          <p>Evidence created in the mobile app will appear here.</p>
+        </div>
+        <div class="evidence__table-wrap" data-list-wrap hidden>
+          <table class="evidence__table">
+            <thead><tr><th>Evidence Name</th><th>Source</th><th>Files</th><th>Created</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody data-list></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="evidence-dialog" data-pin-dialog aria-labelledby="pin-dialog-title">
+    <form method="dialog" class="evidence-dialog__panel" data-pin-form>
+      <header><div><h2 id="pin-dialog-title">Unlock Evidence</h2><p>Enter your 6-digit PIN to view files and details.</p></div><button type="button" class="evidence-dialog__close" data-close aria-label="Close">×</button></header>
+      <label>PIN Evidence<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label>
+      <p class="evidence-dialog__error" data-dialog-error role="alert" hidden></p>
+      <footer><button type="button" class="button button--secondary" data-cancel>Cancel</button><button type="submit" class="button button--primary" data-pin-submit>Unlock</button></footer>
+    </form>
+  </dialog>
+
+  <dialog class="evidence-dialog evidence-dialog--detail" data-detail-dialog aria-labelledby="detail-title">
+    <article class="evidence-dialog__panel">
+      <header><div><h2 id="detail-title" data-detail-title>Evidence Details</h2><p data-detail-meta></p></div><button type="button" class="evidence-dialog__close" data-close aria-label="Close">×</button></header>
+      <div class="evidence-detail__media" data-detail-media></div>
+      <dl class="evidence-detail__facts" data-detail-facts></dl>
+      <section class="evidence-detail__versions"><h3>Version History</h3><ol data-version-list></ol></section>
+      <p class="evidence-dialog__error" data-detail-error role="alert" hidden></p>
+      <footer><button type="button" class="button button--primary" data-close>Close</button></footer>
+    </article>
+  </dialog>
+  <script type="module" src="../../js/app.js"></script>
+</body>
+</html>

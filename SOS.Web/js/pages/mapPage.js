@@ -25,7 +25,7 @@ const VIETNAM_MARITIME_LABELS = Object.freeze({
     {
       type: "Feature",
       properties: {
-        label: "Quần đảo Hoàng Sa (Việt Nam)",
+        label: "Paracel Islands (Vietnam)",
         kind: "archipelago",
       },
       // Anchor the overview label on an actual island so wheel-zoom stays on land.
@@ -34,65 +34,65 @@ const VIETNAM_MARITIME_LABELS = Object.freeze({
     {
       type: "Feature",
       properties: {
-        label: "Quần đảo Trường Sa (Việt Nam)",
+        label: "Spratly Islands (Vietnam)",
         kind: "archipelago",
       },
-      // Nam Yết is used as the overview anchor for the dispersed archipelago.
+      // Nam Yet is used as the overview anchor for the dispersed archipelago.
       geometry: { type: "Point", coordinates: [114.367, 10.183] },
     },
     {
       type: "Feature",
-      properties: { label: "BIỂN ĐÔNG", kind: "sea" },
+      properties: { label: "EAST SEA", kind: "sea" },
       geometry: { type: "Point", coordinates: [113.3, 13.5] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Hoàng Sa", kind: "island", group: "Hoàng Sa" },
+      properties: { label: "Hoang Sa Island", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [111.617, 16.54] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Phú Lâm", kind: "island", group: "Hoàng Sa" },
+      properties: { label: "Phu Lam Island", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [112.339, 16.833] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Linh Côn", kind: "island", group: "Hoàng Sa" },
+      properties: { label: "Linh Con Island", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [112.733, 16.667] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Tri Tôn", kind: "island", group: "Hoàng Sa" },
+      properties: { label: "Tri Ton Island", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [111.2, 15.783] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Song Tử Tây", kind: "island", group: "Trường Sa" },
+      properties: { label: "Song Tu Tay Island", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.329, 11.429] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Sơn Ca", kind: "island", group: "Trường Sa" },
+      properties: { label: "Son Ca Island", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.478, 10.375] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Nam Yết", kind: "island", group: "Trường Sa" },
+      properties: { label: "Nam Yet Island", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.367, 10.183] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Sinh Tồn", kind: "island", group: "Trường Sa" },
+      properties: { label: "Sinh Ton Island", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.33, 9.88] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Trường Sa", kind: "island", group: "Trường Sa" },
+      properties: { label: "Truong Sa Island", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [111.917, 8.644] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo An Bang", kind: "island", group: "Trường Sa" },
+      properties: { label: "An Bang Island", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [112.918, 7.887] },
     },
   ],
@@ -125,6 +125,7 @@ export async function mountMap(root, session) {
       sosMarkers: [],
       checkpoints: [],
       canManageCheckpoints: CHECKPOINT_MANAGER_ROLES.has(session?.role),
+      canRequestCheckpointChanges: ["Customer", "Supporter"].includes(session?.role),
       activeCheckpointElement: null,
       draftCheckpointMarker: null,
       isPickingCheckpointLocation: false,
@@ -181,10 +182,10 @@ function renderActiveSosMarkers(state, requests) {
       element.type = "button";
       element.className = "sos-map-marker";
       element.textContent = "SOS";
-      element.title = `SOS - ${request.requesterName || "Người dùng"}`;
+      element.title = `SOS - ${request.requesterName || "User"}`;
       element.setAttribute("aria-label", element.title);
       const popup = new window.mapboxgl.Popup({ offset: 28 }).setHTML(
-        `<strong>${escapeHtml(request.requesterName || "Người dùng")}</strong>` +
+        `<strong>${escapeHtml(request.requesterName || "User")}</strong>` +
           `<br>SOS ${escapeHtml(request.status || "active")}` +
           `<br>${Number(request.latitude).toFixed(6)}, ${Number(request.longitude).toFixed(6)}`,
       );
@@ -255,10 +256,15 @@ function bindDetailPanel(elements, state) {
 
 async function initializeCheckpoints(elements, state) {
   const publicCheckpoints = await mapService.loadCheckpoints();
-  state.checkpoints = publicCheckpoints;
-  renderCheckpointMarkers(elements, state, publicCheckpoints);
+  state.checkpoints = state.canRequestCheckpointChanges
+    ? mergeCheckpoints(publicCheckpoints, await mapService.loadOwnedCheckpoints())
+    : publicCheckpoints;
+  renderCheckpointMarkers(elements, state, state.checkpoints);
 
-  if (!state.canManageCheckpoints) return;
+  if (!state.canManageCheckpoints) {
+    if (state.canRequestCheckpointChanges) bindCheckpointManagement(elements, state);
+    return;
+  }
 
   if (elements.newCheckpointButton) elements.newCheckpointButton.disabled = true;
   if (elements.checkpointStatus) {
@@ -287,9 +293,15 @@ async function initializeCheckpoints(elements, state) {
 async function loadLatestCheckpoints(elements, state) {
   const sequence = ++state.checkpointLoadSequence;
   try {
-    const checkpoints = state.canManageCheckpoints
-      ? await mapService.loadManagedCheckpoints()
-      : await mapService.loadCheckpoints();
+    let checkpoints;
+    if (state.canManageCheckpoints) {
+      checkpoints = await mapService.loadManagedCheckpoints();
+    } else {
+      const publicCheckpoints = await mapService.loadCheckpoints();
+      checkpoints = state.canRequestCheckpointChanges
+        ? mergeCheckpoints(publicCheckpoints, await mapService.loadOwnedCheckpoints())
+        : publicCheckpoints;
+    }
     if (sequence !== state.checkpointLoadSequence) return;
     state.checkpoints = checkpoints;
     renderCheckpointMarkers(elements, state, checkpoints);
@@ -413,7 +425,11 @@ function showCheckpointDetails(elements, state, checkpoint) {
   });
   article.append(details);
 
-  if (state.canManageCheckpoints) {
+  const canChangeOwnedCheckpoint = state.canRequestCheckpointChanges
+    && checkpoint.isOwnedByCurrentUser
+    && checkpoint.status === "approved"
+    && checkpoint.pendingChangeStatus !== "pending";
+  if (state.canManageCheckpoints || canChangeOwnedCheckpoint) {
     const actions = document.createElement("div");
     actions.className = "map-detail-card__actions";
 
@@ -473,7 +489,7 @@ function formatDetailDate(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? ""
-    : new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(date);
+    : new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
 function bindCheckpointManagement(elements, state) {
@@ -534,19 +550,26 @@ function bindCheckpointManagement(elements, state) {
     const request = new FormData();
     request.append("checkpointName", String(form.get("checkpointName") || "").trim());
     request.append("description", String(form.get("description") || "").trim());
-    request.append("latitude", String(form.get("latitude") || ""));
-    request.append("longitude", String(form.get("longitude") || ""));
-    request.append("riskLevel", String(form.get("riskLevel") || "unknown"));
-    request.append("status", String(form.get("status") || "pending"));
-    if (image instanceof File && image.size > 0) request.append("image", image, image.name);
+    if (state.canManageCheckpoints) {
+      request.append("latitude", String(form.get("latitude") || ""));
+      request.append("longitude", String(form.get("longitude") || ""));
+      request.append("riskLevel", String(form.get("riskLevel") || "unknown"));
+      request.append("status", String(form.get("status") || "pending"));
+      if (image instanceof File && image.size > 0) request.append("image", image, image.name);
+    }
     elements.checkpointFormStatus.textContent = "";
     setCheckpointFormDisabled(elements, true);
     try {
       await mapService.saveCheckpoint(checkpointId, request);
       closeCheckpointForm(elements, state);
-      if (elements.checkpointStatus) elements.checkpointStatus.textContent = "Checkpoint saved.";
-      state.checkpoints = await mapService.loadManagedCheckpoints();
-      renderCheckpointManagement(elements, state);
+      if (state.canManageCheckpoints) {
+        if (elements.checkpointStatus) elements.checkpointStatus.textContent = "Checkpoint saved.";
+        state.checkpoints = await mapService.loadManagedCheckpoints();
+        renderCheckpointManagement(elements, state);
+      } else {
+        await loadLatestCheckpoints(elements, state);
+        window.alert("Your checkpoint update was sent for moderator approval.");
+      }
       closeDetailPanel(elements, state);
       renderCheckpointMarkers(elements, state, state.checkpoints);
     } catch (error) {
@@ -648,14 +671,22 @@ function openCheckpointForm(elements, state, checkpoint = null, coordinates = nu
   form.elements.longitude.value = checkpoint?.longitude ?? coordinates?.longitude ?? "";
   form.elements.riskLevel.value = checkpoint?.riskLevel || "unknown";
   form.elements.status.value = checkpoint?.status || "pending";
-  elements.checkpointDialogTitle.textContent = checkpoint ? "Edit checkpoint" : "New checkpoint";
+  const isUserRequest = checkpoint && !state.canManageCheckpoints;
+  elements.checkpointDialogTitle.textContent = isUserRequest
+    ? "Request checkpoint edit"
+    : checkpoint ? "Edit checkpoint" : "New checkpoint";
+  elements.checkpointDialog.querySelectorAll("[data-checkpoint-manager-field]").forEach((field) => {
+    field.hidden = Boolean(isUserRequest);
+  });
   const latitude = Number(form.elements.latitude.value);
   const longitude = Number(form.elements.longitude.value);
-  elements.checkpointDialogLocation.textContent = isCoordinate(latitude, longitude)
+  elements.checkpointDialogLocation.textContent = isUserRequest
+    ? "The checkpoint location, risk level, and photo will remain unchanged."
+    : isCoordinate(latitude, longitude)
     ? `Selected location: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
     : "Enter the checkpoint coordinates.";
   elements.checkpointDialog.hidden = false;
-  if (checkpoint?.imageUrl) {
+  if (checkpoint?.imageUrl && !isUserRequest) {
     elements.checkpointImagePreview.hidden = false;
     elements.checkpointImageName.textContent = "Current checkpoint photo";
     elements.checkpointImageNote.textContent = "Choose a new file only if you want to replace it.";
@@ -713,21 +744,40 @@ function clearCheckpointImagePreview(elements, state) {
 }
 
 async function deleteCheckpoint(elements, state, checkpoint) {
-  if (!window.confirm(`Delete checkpoint "${checkpoint.checkpointName}"?`)) return;
+  const prompt = state.canManageCheckpoints
+    ? `Delete checkpoint "${checkpoint.checkpointName}"?`
+    : `Send a request to delete checkpoint "${checkpoint.checkpointName}"?`;
+  if (!window.confirm(prompt)) return;
   try {
     await mapService.deleteCheckpoint(checkpoint.checkpointId);
-    state.checkpoints = state.checkpoints.filter(
-      (item) => item.checkpointId !== checkpoint.checkpointId,
-    );
-    renderCheckpointManagement(elements, state);
+    if (state.canManageCheckpoints) {
+      state.checkpoints = state.checkpoints.filter(
+        (item) => item.checkpointId !== checkpoint.checkpointId,
+      );
+      renderCheckpointManagement(elements, state);
+    } else {
+      await loadLatestCheckpoints(elements, state);
+    }
     closeDetailPanel(elements, state);
     renderCheckpointMarkers(elements, state, state.checkpoints);
-    if (elements.checkpointStatus) elements.checkpointStatus.textContent = "Checkpoint deleted.";
+    if (state.canManageCheckpoints) {
+      if (elements.checkpointStatus) elements.checkpointStatus.textContent = "Checkpoint deleted.";
+    } else {
+      window.alert("Your checkpoint deletion was sent for moderator approval.");
+    }
   } catch (error) {
-    if (elements.checkpointStatus) {
+    if (!state.canManageCheckpoints) {
+      window.alert(error.message || `Unable to request checkpoint deletion (HTTP ${error.status || "error"}).`);
+    } else if (elements.checkpointStatus) {
       elements.checkpointStatus.textContent = `Unable to delete checkpoint (HTTP ${error.status || "error"}).`;
     }
   }
+}
+
+function mergeCheckpoints(publicCheckpoints, ownedCheckpoints) {
+  const checkpoints = new Map(publicCheckpoints.map((item) => [item.checkpointId, item]));
+  ownedCheckpoints.forEach((item) => checkpoints.set(item.checkpointId, item));
+  return [...checkpoints.values()];
 }
 
 function setCheckpointFormDisabled(elements, disabled) {
@@ -1102,11 +1152,13 @@ function openDetailPanel(elements, content) {
   elements.detailContent.replaceChildren(content);
   elements.detailPanel.inert = false;
   elements.detailPanel.classList.add("is-open");
+  elements.detailPanel.closest(".map-page")?.classList.add("is-detail-open");
   elements.detailPanel.setAttribute("aria-hidden", "false");
 }
 
 function closeDetailPanel(elements, state) {
   elements.detailPanel.classList.remove("is-open");
+  elements.detailPanel.closest(".map-page")?.classList.remove("is-detail-open");
   elements.detailPanel.setAttribute("aria-hidden", "true");
   elements.detailPanel.inert = true;
   state.activeCheckpointElement?.classList.remove("is-active");

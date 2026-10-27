@@ -439,6 +439,20 @@ class _FakeMapRepository implements MapRepository {
   }
 
   @override
+  Future<List<CheckpointModel>> getOwnedCheckpoints() async => const [];
+
+  @override
   Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input) async =>
       createdCheckpoint ?? (throw UnimplementedError());
+
+  @override
+  Future<CheckpointChangeRequestModel> requestCheckpointUpdate(
+    String checkpointId,
+    UpdateCheckpointInput input,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<CheckpointChangeRequestModel> requestCheckpointDelete(
+    String checkpointId,
+  ) => throw UnimplementedError();
 }

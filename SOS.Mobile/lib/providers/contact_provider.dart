@@ -46,7 +46,7 @@ class ContactProvider extends ChangeNotifier {
     try {
       bool isCurrentSession() =>
           revision == _revision &&
-          _session.state == SessionState.authenticated &&
+          _session.hasAuthenticatedSession &&
           _session.currentUser?.id == user.id;
       final loaded = _repository is ContactSettingsRepository
           ? await (_repository as ContactSettingsRepository).getSettings(
@@ -128,7 +128,7 @@ class ContactProvider extends ChangeNotifier {
       bool isCurrentSession() =>
           !_disposed &&
           sessionRevision == _revision &&
-          _session.state == SessionState.authenticated &&
+          _session.hasAuthenticatedSession &&
           _session.currentUser?.id == user.id;
       var saveRevision = revision;
       ContactSettings saved;

@@ -61,10 +61,3 @@ public sealed class UpdateAccountStatusRequestValidator : RequestValidator<Updat
         if (!AccountRules.Statuses.Contains(request.Status?.ToLowerInvariant())) errors.Add("Invalid account status.");
     }
 }
-public sealed class UpdateCredibilityScoreRequestValidator : RequestValidator<UpdateCredibilityScoreRequest>
-{
-    protected override void Validate(UpdateCredibilityScoreRequest request, List<string> errors)
-    {
-        if (request.Score is < 0 or > 100) errors.Add("Credibility score must be between 0 and 100.");
-    }
-}

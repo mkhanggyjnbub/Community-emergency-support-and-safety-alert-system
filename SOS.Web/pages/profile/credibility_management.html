@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Credibility Management</title>
+  <link rel="stylesheet" href="../../css/pages/dashboard.css" />
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --bg-dark: #0f172a;
+      --card-bg: #1e293b;
+      --card-inner: #0f172a;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --border-color: #334155;
+    }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      margin: 0;
+      padding: 24px;
+    }
+    .container {
+      max-width: 850px;
+      margin: 0 auto;
+    }
+    .nav-breadcrumb {
+      color: var(--text-muted);
+      font-size: 14px;
+      margin-bottom: 16px;
+    }
+    .nav-breadcrumb a {
+      color: #38bdf8;
+      text-decoration: none;
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      padding: 24px;
+      margin-bottom: 24px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    }
+    .badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-weight: 700;
+      font-size: 13px;
+      text-transform: uppercase;
+    }
+    .badge-excellent { background: rgba(34,197,94,0.2); color: #4ade80; border: 1px solid #22c55e; }
+    .badge-good { background: rgba(59,130,246,0.2); color: #60a5fa; border: 1px solid #3b82f6; }
+    .badge-warning { background: rgba(245,158,11,0.2); color: #fbbf24; border: 1px solid #f59e0b; }
+    .badge-restricted { background: rgba(239,68,68,0.2); color: #f87171; border: 1px solid #ef4444; }
+    .badge-banned { background: rgba(153,27,27,0.4); color: #fca5a5; border: 1px solid #991b1b; }
+
+    .score-display {
+      font-size: 56px;
+      font-weight: 800;
+      color: #38bdf8;
+      margin: 12px 0 4px 0;
+    }
+
+    .action-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-top: 24px;
+    }
+    .action-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 20px;
+      background: var(--card-inner);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .action-btn:hover {
+      border-color: #38bdf8;
+      background: #1e293b;
+      transform: translateY(-2px);
+    }
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(4px);
+      z-index: 100;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+    .modal-content {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      width: 100%;
+      max-width: 650px;
+      max-height: 85vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+    }
+    .modal-header {
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-body {
+      padding: 24px;
+      overflow-y: auto;
+    }
+    .close-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 24px;
+      cursor: pointer;
+    }
+    .close-btn:hover { color: #fff; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th, td {
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-color);
+    }
+    th {
+      background: var(--card-inner);
+      color: var(--text-muted);
+      font-size: 12px;
+      text-transform: uppercase;
+    }
+    .positive-delta { color: #4ade80; font-weight: 700; }
+    .negative-delta { color: #f87171; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="nav-breadcrumb">
+      <a href="#">Profile Management</a> &gt; <span>Credibility Management</span>
+    </div>
+
+    <!-- Current Credibility Display Card -->
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <h2 id="userName" style="margin: 0;">-</h2>
+          <span id="userEmailRole" style="color: var(--text-muted); font-size: 14px;">-</span>
+        </div>
+        <span id="statusBadge" class="badge badge-good">-</span>
+      </div>
+
+      <div style="margin-top: 20px;">
+        <div class="score-display" id="scoreValue">0</div>
+        <div style="color: var(--text-muted); font-size: 14px;">Current Credibility Score</div>
+      </div>
+
+      <!-- Action Navigation Buttons according to Diagram -->
+      <div class="action-grid">
+        <button id="btnOpenHistory" class="action-btn">
+          <span>📜 View Credibility History</span>
+          <span>➔</span>
+        </button>
+        <button id="btnOpenTask" class="action-btn">
+          <span>🎯 View Credibility Task</span>
+          <span>➔</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: View Credibility History -->
+  <div id="modalHistory" class="modal-overlay">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 style="margin: 0;">📜 Credibility History</h3>
+        <button class="close-btn" id="btnCloseHistory">&times;</button>
+      </div>
+      <div class="modal-body">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Reason</th>
+              <th>Change</th>
+              <th>Balance</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody">
+            <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: View Credibility Task -->
+  <div id="modalTask" class="modal-overlay">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 style="margin: 0;">🎯 Credibility Tasks</h3>
+        <button class="close-btn" id="btnCloseTask">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="color: var(--text-muted);">Complete the tasks below to improve your account's credibility score:</p>
+        <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 16px;">
+          <div style="background: var(--card-inner); padding: 16px; border-radius: 10px; border: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
+            <div>
+              <div style="font-weight: 600; color: #fff;">Verify Your Identity with eKYC</div>
+              <div style="font-size: 13px; color: var(--text-muted);">Improve the reliability of your personal information</div>
+            </div>
+            <span style="color: #4ade80; font-weight: 700;">+20 Points</span>
+          </div>
+          <div style="background: var(--card-inner); padding: 16px; border-radius: 10px; border: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
+            <div>
+              <div style="font-weight: 600; color: #fff;">Successfully Complete an Emergency Rescue</div>
+              <div style="font-size: 13px; color: var(--text-muted);">For Supporters after successful assistance is confirmed</div>
+            </div>
+            <span style="color: #4ade80; font-weight: 700;">+10 Points / rescue</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { credibilityService } from "../../js/services/credibilityService.js";
+
+    const userName = document.getElementById("userName");
+    const userEmailRole = document.getElementById("userEmailRole");
+    const statusBadge = document.getElementById("statusBadge");
+    const scoreValue = document.getElementById("scoreValue");
+
+    const modalHistory = document.getElementById("modalHistory");
+    const modalTask = document.getElementById("modalTask");
+    const btnOpenHistory = document.getElementById("btnOpenHistory");
+    const btnOpenTask = document.getElementById("btnOpenTask");
+    const btnCloseHistory = document.getElementById("btnCloseHistory");
+    const btnCloseTask = document.getElementById("btnCloseTask");
+    const historyTableBody = document.getElementById("historyTableBody");
+
+    async function loadCurrentCredibility() {
+      try {
+        const token = localStorage.getItem("accessToken") || "";
+        const data = await credibilityService.fetchCurrentCredibility(null, token);
+
+        userName.textContent = data.fullName;
+        userEmailRole.textContent = `${data.email} • Type: ${data.userType}`;
+        scoreValue.textContent = data.credibilityScore;
+
+        statusBadge.textContent = data.credibilityStatus.toUpperCase();
+        statusBadge.className = `badge ${credibilityService.getStatusBadgeClass(data.credibilityStatus)}`;
+
+        if (data.recentHistories && data.recentHistories.length > 0) {
+          renderHistoryTable(data.recentHistories);
+        } else {
+          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No credibility history yet.</td></tr>`;
+        }
+      } catch (err) {
+        scoreValue.textContent = "0";
+        userName.textContent = "Connection error";
+        userEmailRole.textContent = err.message;
+      }
+    }
+
+    function renderHistoryTable(histories) {
+      historyTableBody.innerHTML = histories.map(h => {
+        const deltaClass = h.pointDelta >= 0 ? "positive-delta" : "negative-delta";
+        const deltaSign = h.pointDelta >= 0 ? "+" : "";
+        const dateStr = new Date(h.createdAt).toLocaleString("en-US");
+
+        return `
+          <tr>
+            <td>${dateStr}</td>
+            <td>${h.reason || 'Credibility score updated'}</td>
+            <td class="${deltaClass}">${deltaSign}${h.pointDelta}</td>
+            <td>${h.balanceAfter}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    btnOpenHistory.addEventListener("click", () => {
+      modalHistory.style.display = "flex";
+    });
+    btnCloseHistory.addEventListener("click", () => {
+      modalHistory.style.display = "none";
+    });
+
+    btnOpenTask.addEventListener("click", () => {
+      modalTask.style.display = "flex";
+    });
+    btnCloseTask.addEventListener("click", () => {
+      modalTask.style.display = "none";
+    });
+
+    loadCurrentCredibility();
+  </script>
+</body>
+</html>

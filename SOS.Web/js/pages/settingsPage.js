@@ -16,9 +16,9 @@ export function mountSettingsPage(root) {
       const sms = settings.contacts.filter((item) => item.smsEnabled).length;
       const calls = settings.contacts.filter((item) => item.callEnabled).length;
       const selected = settings.contacts.filter((item) => item.smsEnabled || item.callEnabled).length;
-      summary.textContent = `Đã chọn ${selected} số SOS. SMS: ${sms}, Gọi: ${calls}.`;
+      summary.textContent = `${selected} SOS contacts selected. SMS: ${sms}, calls: ${calls}.`;
     } catch {
-      summary.textContent = "Chưa tải được cài đặt liên hệ.";
+      summary.textContent = "Contact settings could not be loaded.";
       error.hidden = false;
     } finally {
       loading = false;

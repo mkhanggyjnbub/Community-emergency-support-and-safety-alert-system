@@ -15,8 +15,12 @@ public interface INotificationService
         Guid requesterId, Guid ownerUserId, Guid circleMemberId,
         CancellationToken cancellationToken = default);
 
+    Task<NotificationResponse> QueueSafetyCircleRequestResultAsync(
+        Guid ownerUserId, Guid requesterId, Guid circleMemberId, bool approved,
+        CancellationToken cancellationToken = default);
+
     Task PublishSafetyCircleRequestAsync(
-        Guid ownerUserId, NotificationResponse notification,
+        Guid recipientUserId, NotificationResponse notification,
         CancellationToken cancellationToken = default);
 
     Task NotifySosAsync(

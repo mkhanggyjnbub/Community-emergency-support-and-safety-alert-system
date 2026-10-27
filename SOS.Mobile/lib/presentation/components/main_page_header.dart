@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/theme.dart';
 import 'notification_bell.dart';
 
 class MainPageHeader extends StatelessWidget implements PreferredSizeWidget {
@@ -7,7 +8,7 @@ class MainPageHeader extends StatelessWidget implements PreferredSizeWidget {
     required this.title,
     this.leading,
     this.actions = const [],
-    this.backgroundColor = const Color(0xFFF6F9F8),
+    this.backgroundColor = AppPalette.ground,
     super.key,
   });
 
@@ -23,10 +24,12 @@ class MainPageHeader extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     return AppBar(
       key: const ValueKey('main-page-header'),
-      title: Text(title),
+      titleSpacing: leading == null ? 20 : 0,
+      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       leading: leading,
       backgroundColor: backgroundColor,
       surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
       actions: [...actions, const NotificationBell()],
     );
   }

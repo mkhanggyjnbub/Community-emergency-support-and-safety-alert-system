@@ -1,0 +1,71 @@
+import 'package:community_emergency_sos/data/repositories/violation_behavior_repository.dart';
+import 'package:community_emergency_sos/models/app_failure.dart';
+import 'package:community_emergency_sos/models/violation_behavior_model.dart';
+import 'package:community_emergency_sos/providers/violation_behavior_provider.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('loads active behaviors and normalizes filters', () async {
+    final repository = _FakeRepository(
+      result: ViolationBehaviorListModel(
+        totalItems: 2,
+        items: [_behavior(isActive: true), _behavior(isActive: false)],
+      ),
+    );
+    final provider = ViolationBehaviorProvider(repository);
+
+    await provider.load(search: '  report  ', severity: ' HIGH ');
+
+    expect(provider.status, ViolationBehaviorStatus.ready);
+    expect(provider.items, hasLength(1));
+    expect(repository.search, 'report');
+    expect(repository.severity, 'high');
+  });
+
+  test('exposes repository failure', () async {
+    final provider = ViolationBehaviorProvider(
+      _FakeRepository(
+        failure: const AppFailure(
+          FailureKind.network,
+          'Không thể kết nối đến máy chủ.',
+        ),
+      ),
+    );
+
+    await provider.load();
+
+    expect(provider.status, ViolationBehaviorStatus.error);
+    expect(provider.items, isEmpty);
+    expect(provider.errorMessage, 'Không thể kết nối đến máy chủ.');
+  });
+}
+
+ViolationBehaviorModel _behavior({required bool isActive}) =>
+    ViolationBehaviorModel(
+      behaviorId: isActive ? 'active-id' : 'inactive-id',
+      behaviorCode: 'FALSE_SOS_REPORT',
+      behaviorName: 'Báo cáo SOS giả',
+      description: 'Cố ý tạo yêu cầu SOS không có thật.',
+      severity: 'high',
+      isActive: isActive,
+    );
+
+class _FakeRepository implements ViolationBehaviorRepository {
+  _FakeRepository({this.result, this.failure});
+
+  final ViolationBehaviorListModel? result;
+  final AppFailure? failure;
+  String? search;
+  String? severity;
+
+  @override
+  Future<ViolationBehaviorListModel> list({
+    String? search,
+    String? severity,
+  }) async {
+    this.search = search;
+    this.severity = severity;
+    if (failure != null) throw failure!;
+    return result ?? const ViolationBehaviorListModel(totalItems: 0, items: []);
+  }
+}

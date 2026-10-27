@@ -4,8 +4,10 @@ class SafetyCircleApi {
   const SafetyCircleApi(this._client);
   final ApiClient _client;
 
-  Future<Object?> getOverview() => _client.get('/SafetyCircle/overview');
-  Future<Object?> getMemberships() => _client.get('/SafetyCircle/memberships');
+  Future<Object?> getOverview() =>
+      _client.get('/SafetyCircle/overview', background: true);
+  Future<Object?> getMemberships() =>
+      _client.get('/SafetyCircle/memberships', background: true);
   Future<Object?> previewCode(String code) => _client.get(
     '/SafetyCircle/member-preview?code=${Uri.encodeQueryComponent(code)}',
   );

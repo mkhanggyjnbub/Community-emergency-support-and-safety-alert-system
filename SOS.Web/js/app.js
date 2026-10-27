@@ -18,6 +18,8 @@ const routes = Object.freeze({
   safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
   settings: new URL("pages/settings/settings.html", webRoot).href,
   contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
+  evidence: new URL("pages/evidence/evidence.html", webRoot).href,
+  violationBehaviors: new URL("pages/admin/violation-behaviors.html", webRoot).href,
 });
 
 let signalRLibraryPromise;
@@ -128,7 +130,13 @@ async function bootstrap() {
   const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
   if (document.querySelector(".app-shell")) {
     const shell = document.querySelector(".app-shell");
-    const staffPage = accountPage || [routes.dashboard, routes.sos, routes.map, routes.mapModeration].includes(window.location.href);
+    const staffPage = accountPage || [
+      routes.dashboard,
+      routes.sos,
+      routes.map,
+      routes.mapModeration,
+      routes.violationBehaviors,
+    ].includes(window.location.href);
     activeLoginType = staffPage ? "STAFF" : "USER";
     shell.hidden = true;
     try {
@@ -164,9 +172,12 @@ async function bootstrap() {
   }
 
   await mountLayout(document.querySelector(".app-shell") ?? document, session);
+  if (session?.role !== "Administrator") {
+    document.querySelectorAll("[data-violation-viewer]").forEach((link) => link.remove());
+  }
 
   document.querySelectorAll("[data-auth-link]").forEach((link) => {
-    link.textContent = "Đăng xuất";
+    link.textContent = "Log out";
     link.href = loginPage(activeLoginType);
     link.dataset.logout = "";
   });
@@ -214,7 +225,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261009.1");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261021.6");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
@@ -223,11 +234,12 @@ async function bootstrap() {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261009.1");
+    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261021.5");
     await mountCheckpointModeration(checkpointModerationPage);
   }
   const settingsHome = document.querySelector('[data-feature="settings-home"]');
   const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');
+  const evidencePage = document.querySelector('[data-feature="evidence"]');
   if (settingsHome && !["Customer", "Supporter"].includes(session?.role)) {
     window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
     return;
@@ -243,6 +255,25 @@ async function bootstrap() {
     }
     const { mountContactSettingsPage } = await import("./pages/contactSettingsPage.js");
     mountContactSettingsPage(contactSettingsPage);
+  }
+  if (evidencePage) {
+    if (!["Customer", "Supporter"].includes(session?.role)) {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountEvidencePage } = await import("./pages/evidencePage.js");
+    mountEvidencePage(evidencePage, session);
+  }
+  const violationBehaviorPage = document.querySelector('[data-feature="violation-behaviors"]');
+  if (violationBehaviorPage) {
+    if (session?.role !== "Administrator") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountViolationBehaviorPage } = await import("./pages/violationBehaviorPage.js");
+    mountViolationBehaviorPage(violationBehaviorPage, {
+      canManage: session.role === "Administrator",
+    });
   }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }

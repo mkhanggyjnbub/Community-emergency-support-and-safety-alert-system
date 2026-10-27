@@ -204,6 +204,7 @@ class MapProvider extends ChangeNotifier {
   List<CheckpointModel> _checkpoints = const [];
   CheckpointModel? _selectedCheckpoint;
   bool _isCreatingCheckpoint = false;
+  bool _isChangingCheckpoint = false;
   bool _isLocating = false;
   bool _isFollowingCurrentLocation = false;
   StreamSubscription<DeviceLocation>? _mapLocationSubscription;
@@ -225,6 +226,7 @@ class MapProvider extends ChangeNotifier {
   List<CheckpointModel> get checkpoints => _checkpoints;
   CheckpointModel? get selectedCheckpoint => _selectedCheckpoint;
   bool get isCreatingCheckpoint => _isCreatingCheckpoint;
+  bool get isChangingCheckpoint => _isChangingCheckpoint;
   bool get isLocating => _isLocating;
   bool get isFollowingCurrentLocation => _isFollowingCurrentLocation;
   DeviceLocation? get currentMapLocation => _currentMapLocation;
@@ -340,6 +342,7 @@ class MapProvider extends ChangeNotifier {
       final results = await Future.wait<Object>([
         _repository.getConfiguration(),
         _repository.getCheckpoints(),
+        _repository.getOwnedCheckpoints(),
       ]);
       final configuration = results[0] as MapConfiguration;
       if (_disposed) return;
@@ -352,7 +355,10 @@ class MapProvider extends ChangeNotifier {
         );
       }
       _configuration = configuration;
-      _checkpoints = results[1] as List<CheckpointModel>;
+      _checkpoints = _mergeCheckpoints(
+        results[1] as List<CheckpointModel>,
+        results[2] as List<CheckpointModel>,
+      );
       _viewStatus = MapViewStatus.ready;
       unawaited(_startRealtimeSafely());
       unawaited(refreshActiveSos());
@@ -419,7 +425,11 @@ class MapProvider extends ChangeNotifier {
     }
     _checkpointRefreshInFlight = true;
     try {
-      final checkpoints = await _repository.getCheckpoints();
+      final results = await Future.wait([
+        _repository.getCheckpoints(),
+        _repository.getOwnedCheckpoints(),
+      ]);
+      final checkpoints = _mergeCheckpoints(results[0], results[1]);
       if (_disposed) return;
       _checkpoints = checkpoints;
       _checkpointRefreshError = null;
@@ -646,6 +656,85 @@ class MapProvider extends ChangeNotifier {
         _notify();
       }
     }
+  }
+
+  Future<bool> requestCheckpointUpdate({
+    required CheckpointModel checkpoint,
+    required String name,
+    required String description,
+  }) async {
+    if (_isChangingCheckpoint) return false;
+    _isChangingCheckpoint = true;
+    _viewError = null;
+    _notify();
+    try {
+      final request = await _repository.requestCheckpointUpdate(
+        checkpoint.id,
+        UpdateCheckpointInput(
+          name: name.trim(),
+          description: description.trim().isEmpty ? null : description.trim(),
+        ),
+      );
+      if (_disposed) return false;
+      _replaceCheckpoint(request.checkpoint);
+      return true;
+    } on AppFailure catch (failure) {
+      if (!_disposed) _viewError = failure.message;
+      return false;
+    } catch (_) {
+      if (!_disposed) _viewError = 'Unable to submit the checkpoint update.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isChangingCheckpoint = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<bool> requestCheckpointDelete(CheckpointModel checkpoint) async {
+    if (_isChangingCheckpoint) return false;
+    _isChangingCheckpoint = true;
+    _viewError = null;
+    _notify();
+    try {
+      final request = await _repository.requestCheckpointDelete(checkpoint.id);
+      if (_disposed) return false;
+      _replaceCheckpoint(request.checkpoint);
+      return true;
+    } on AppFailure catch (failure) {
+      if (!_disposed) _viewError = failure.message;
+      return false;
+    } catch (_) {
+      if (!_disposed) _viewError = 'Unable to submit the checkpoint deletion.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isChangingCheckpoint = false;
+        _notify();
+      }
+    }
+  }
+
+  void _replaceCheckpoint(CheckpointModel checkpoint) {
+    _checkpoints = [
+      checkpoint,
+      ..._checkpoints.where((item) => item.id != checkpoint.id),
+    ];
+    _selectedCheckpoint = checkpoint;
+  }
+
+  static List<CheckpointModel> _mergeCheckpoints(
+    List<CheckpointModel> publicCheckpoints,
+    List<CheckpointModel> ownedCheckpoints,
+  ) {
+    final merged = <String, CheckpointModel>{
+      for (final checkpoint in publicCheckpoints) checkpoint.id: checkpoint,
+      for (final checkpoint in ownedCheckpoints)
+        if (checkpoint.status == 'approved' || checkpoint.status == 'pending')
+          checkpoint.id: checkpoint,
+    };
+    return merged.values.toList(growable: false);
   }
 
   static double _distanceMeters(

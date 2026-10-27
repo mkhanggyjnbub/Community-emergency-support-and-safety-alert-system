@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 15;
+  static const version = 16;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -31,6 +31,26 @@ abstract final class LocalDatabaseSchema {
       await _migrateToVersion4WithBackups(database);
       await _repairContactPriorities(database);
       return;
+    }
+    if (oldVersion < 16 && newVersion >= 16) {
+      await database.execute(_createCircleSnapshotStatement);
+      for (final column in {
+        'support_points': 'INTEGER',
+        'gender': 'TEXT',
+        'date_of_birth': 'TEXT',
+        'address': 'TEXT',
+      }.entries) {
+        if (!await _columnExists(
+          database,
+          AppUserCacheTable.name,
+          column.key,
+        )) {
+          await database.execute(
+            'ALTER TABLE ${AppUserCacheTable.name} '
+            'ADD COLUMN ${column.key} ${column.value}',
+          );
+        }
+      }
     }
     if (oldVersion < 5) await _migrateEvidenceToVersion5(database);
     if (oldVersion < 6) await _migrateEvidenceAttachmentsToVersion6(database);
@@ -532,7 +552,7 @@ abstract final class LocalDatabaseSchema {
   ) async {
     final backupName = '${tableName}_v3_backup';
     return await _tableExists(database, backupName)
-        ? database.query(backupName)
+        ? await database.query(backupName)
         : <Map<String, Object?>>[];
   }
 
@@ -609,7 +629,17 @@ abstract final class LocalDatabaseSchema {
     return fallback;
   }
 
+  static const _createCircleSnapshotStatement = '''
+    CREATE TABLE IF NOT EXISTS safety_circle_snapshot_cache (
+      viewer_user_id TEXT NOT NULL PRIMARY KEY,
+      snapshot_json TEXT NOT NULL CHECK(length(snapshot_json) <= 524288),
+      fetched_at INTEGER NOT NULL,
+      FOREIGN KEY(viewer_user_id) REFERENCES app_user_cache(user_id) ON DELETE CASCADE
+    )
+  ''';
+
   static final List<String> _createTableStatements = [
+    _createCircleSnapshotStatement,
     '''
       CREATE TABLE IF NOT EXISTS ${AppUserCacheTable.name} (
         user_id TEXT NOT NULL PRIMARY KEY CHECK(length(user_id) = 36),
@@ -619,6 +649,10 @@ abstract final class LocalDatabaseSchema {
         avatar_url TEXT CHECK(avatar_url IS NULL OR length(avatar_url) <= 2048),
         user_type TEXT NOT NULL CHECK(length(user_type) BETWEEN 1 AND 30),
         credibility_score INTEGER NOT NULL DEFAULT 0 CHECK(credibility_score >= 0),
+        support_points INTEGER,
+        gender TEXT,
+        date_of_birth TEXT,
+        address TEXT,
         connection_code TEXT CHECK(connection_code IS NULL OR length(connection_code) <= 50),
         created_at INTEGER,
         supporter_status TEXT CHECK(supporter_status IS NULL OR length(supporter_status) <= 30),

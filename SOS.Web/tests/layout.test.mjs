@@ -84,6 +84,13 @@ test("profile adds the account sidebar and keeps its mobile toggle and Escape be
   assert.deepEqual(shell.children.map((element) => element.tag), ["header", "aside", "main", "footer"]);
   const profileLink = shell.querySelector('[data-component="sidebar"]').querySelector('[data-nav-path="/pages/profile/profile.html"]');
   assert.equal(profileLink.getAttribute("aria-current"), "page");
+  assert.equal(
+    shell.querySelector('[data-component="sidebar"]').querySelector('[data-nav-path="/pages/evidence/evidence.html"]'),
+    null,
+  );
+  assert.ok(
+    shell.querySelector('[data-component="navbar"]').querySelector('[data-nav-path="/pages/evidence/evidence.html"]'),
+  );
   const toggle = shell.querySelector("[data-navigation-toggle]");
   assert.equal(toggle.getAttribute("aria-controls"), "primary-navigation app-navigation");
   toggle.dispatchEvent(new Event("click"));
@@ -124,7 +131,7 @@ test("public layout keeps sign-in and hides protected account actions", async ()
   assert.deepEqual(root.children.map((element) => element.tag), ["header", "main", "footer"]);
   assert.equal(root.querySelector("[data-profile-link]").hidden, true);
   assert.equal(root.querySelector("[data-notification-link]").hidden, true);
-  assert.equal(root.querySelector("[data-auth-link]").textContent, "Đăng nhập");
+  assert.equal(root.querySelector("[data-auth-link]").textContent, "Log in");
   assert.equal(root.querySelector("[data-staff-only]"), null);
 });
 

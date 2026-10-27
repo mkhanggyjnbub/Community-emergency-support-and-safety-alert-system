@@ -20,6 +20,7 @@ import '../../../providers/sos_provider.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
+import 'checkpoint_form_sheet.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -1467,6 +1468,19 @@ class _MapScreenState extends State<MapScreen> {
                         checkpoint: checkpoint,
                         onClose: provider.closeCheckpointDetails,
                         onRecenter: () => _openCheckpoint(checkpoint),
+                        onEdit: provider.isChangingCheckpoint
+                            ? null
+                            : () => unawaited(
+                                _showEditCheckpointSheet(provider, checkpoint),
+                              ),
+                        onDelete: provider.isChangingCheckpoint
+                            ? null
+                            : () => unawaited(
+                                _confirmCheckpointDeletion(
+                                  provider,
+                                  checkpoint,
+                                ),
+                              ),
                       ),
                     )
                   else if (_isSelectingCheckpointLocation)
@@ -1655,116 +1669,19 @@ class _MapScreenState extends State<MapScreen> {
     required double longitude,
     required double distanceMeters,
   }) async {
-    final nameController = TextEditingController();
-    final descriptionController = TextEditingController();
-    var riskLevel = 'unknown';
-    final submitted = await showModalBottomSheet<bool>(
+    final draft = await showModalBottomSheet<CreateCheckpointDraft>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            top: 12,
-            right: 20,
-            bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'Create checkpoint',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Selected point is ${distanceMeters.round()} m from your current location. Add details, then take a live photo.',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: nameController,
-                  maxLength: 150,
-                  autofocus: true,
-                  decoration: const InputDecoration(labelText: 'Name'),
-                ),
-                TextField(
-                  controller: descriptionController,
-                  maxLength: 2000,
-                  maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'Description'),
-                ),
-                DropdownButtonFormField<String>(
-                  initialValue: riskLevel,
-                  decoration: const InputDecoration(labelText: 'Risk level'),
-                  items: const [
-                    DropdownMenuItem(value: 'unknown', child: Text('Unknown')),
-                    DropdownMenuItem(value: 'low', child: Text('Low')),
-                    DropdownMenuItem(value: 'medium', child: Text('Medium')),
-                    DropdownMenuItem(value: 'high', child: Text('High')),
-                    DropdownMenuItem(
-                      value: 'critical',
-                      child: Text('Critical'),
-                    ),
-                  ],
-                  onChanged: (value) =>
-                      setSheetState(() => riskLevel = value ?? 'unknown'),
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(sheetContext, false),
-                      child: const Text('Cancel'),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: () {
-                        if (nameController.text.trim().isEmpty) return;
-                        Navigator.pop(sheetContext, true);
-                      },
-                      icon: const Icon(Icons.camera_alt_outlined),
-                      label: const Text('Take photo & submit'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (_) => CreateCheckpointSheet(distanceMeters: distanceMeters),
     );
-    final checkpointName = nameController.text;
-    final checkpointDescription = descriptionController.text;
-    nameController.dispose();
-    descriptionController.dispose();
-    if (submitted != true || !mounted) return;
+    if (draft == null || !mounted) return;
     await _clearCheckpointSelection();
     if (!mounted) return;
     final created = await provider.createCheckpoint(
-      name: checkpointName,
-      description: checkpointDescription,
-      riskLevel: riskLevel,
+      name: draft.name,
+      description: draft.description,
+      riskLevel: draft.riskLevel,
       latitude: latitude,
       longitude: longitude,
     );
@@ -1779,6 +1696,74 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
   }
+
+  Future<void> _showEditCheckpointSheet(
+    MapProvider provider,
+    CheckpointModel checkpoint,
+  ) async {
+    final draft = await showModalBottomSheet<UpdateCheckpointDraft>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => UpdateCheckpointSheet(
+        initialName: checkpoint.name,
+        initialDescription: checkpoint.description ?? '',
+      ),
+    );
+    if (draft == null || !mounted) return;
+    final success = await provider.requestCheckpointUpdate(
+      checkpoint: checkpoint,
+      name: draft.name,
+      description: draft.description,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Update request submitted for moderator approval.'
+              : provider.viewError ?? 'Unable to submit the update request.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmCheckpointDeletion(
+    MapProvider provider,
+    CheckpointModel checkpoint,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Request checkpoint deletion?'),
+        content: const Text(
+          'The checkpoint remains visible until a map moderator approves the deletion.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Submit request'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final success = await provider.requestCheckpointDelete(checkpoint);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Deletion request submitted for moderator approval.'
+              : provider.viewError ?? 'Unable to submit the deletion request.',
+        ),
+      ),
+    );
+  }
 }
 
 class _CheckpointDetailsSheet extends StatelessWidget {
@@ -1786,11 +1771,15 @@ class _CheckpointDetailsSheet extends StatelessWidget {
     required this.checkpoint,
     required this.onClose,
     required this.onRecenter,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   final CheckpointModel checkpoint;
   final VoidCallback onClose;
   final VoidCallback onRecenter;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1922,6 +1911,22 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                 value: _formatDate(checkpoint.createdAt),
               ),
               const SizedBox(height: 12),
+              if (checkpoint.pendingChangeStatus == 'pending') ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    checkpoint.pendingChangeType == 'delete'
+                        ? 'Deletion request pending moderator approval.'
+                        : 'Update request pending moderator approval.',
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -1933,6 +1938,30 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ),
                 ),
               ),
+              if (checkpoint.isOwnedByCurrentUser &&
+                  checkpoint.status == 'approved' &&
+                  checkpoint.pendingChangeStatus != 'pending') ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: onEdit,
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Edit'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: onDelete,
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Delete'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

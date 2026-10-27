@@ -289,7 +289,12 @@ public sealed class SafetyCircleService : ISafetyCircleService
         member.Status = approve ? "accepted" : "declined";
         member.LocationSharingConsent = false;
         member.JoinedAt = approve ? DateTime.UtcNow : null;
+        var notification = await _notificationService.QueueSafetyCircleRequestResultAsync(
+            ownerUserId, member.MemberUserId, member.CircleMemberId, approve,
+            cancellationToken);
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
+        await _notificationService.PublishSafetyCircleRequestAsync(
+            member.MemberUserId, notification, cancellationToken);
     }
 
     private async Task<SafetyCircle> ResolveCircleAsync(Guid requesterId, string code,

@@ -12,6 +12,5 @@ export const accountApi = {
   getAccountDetail: (code, type = 'user') => apiClient.get(accountPath(code, type)),
   updateAccountBasicInfo: (code, type, data) => apiClient.put(`/account/${encodeURIComponent(code)}/basic-info?type=${encodeURIComponent(type)}`, data),
   updateAccountStatus: (code, type, data) => apiClient.put(`/account/${encodeURIComponent(code)}/status?type=${encodeURIComponent(type)}`, data),
-  updateCredibilityScore: (code, data) => apiClient.put(`/account/${encodeURIComponent(code)}/credibility-score`, data),
   createAccount: data => apiClient.post('/account', data),
 };

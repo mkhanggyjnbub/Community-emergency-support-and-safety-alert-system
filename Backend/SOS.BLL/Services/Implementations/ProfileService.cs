@@ -15,8 +15,12 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
 {
     public async Task<ProfileResponse> GetProfileAsync(Guid userId, string loginType, CancellationToken cancellationToken = default)
     {
-        if (loginType == "USER") return (await users.FirstOrDefaultAsync(u => u.AppUserId == userId, cancellationToken)
-            ?? throw new KeyNotFoundException("Profile not found.")).ToProfileResponse();
+        if (loginType == "USER")
+        {
+            var (userList, _) = await users.GetPageAsync(u => u.AppUserId == userId, u => u.AppUserId, 1, 1, cancellationToken, u => u.SupporterPerformance!);
+            var user = userList.FirstOrDefault() ?? await users.FirstOrDefaultAsync(u => u.AppUserId == userId, cancellationToken);
+            return (user ?? throw new KeyNotFoundException("Profile not found.")).ToProfileResponse();
+        }
         if (loginType == "STAFF") return (await staff.FirstOrDefaultAsync(s => s.StaffId == userId, cancellationToken)
             ?? throw new KeyNotFoundException("Profile not found.")).ToProfileResponse();
         throw new RequestValidationException("Unsupported login type.");

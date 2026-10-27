@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -19,6 +21,8 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   String? _sosOwnerUserId;
+  ConnectivityProvider? _connectivityProvider;
+  bool _recoveringSession = false;
 
   @override
   void initState() {
@@ -31,15 +35,53 @@ class _AuthGateState extends State<AuthGate> {
   Future<void> _checkSession() async {
     final connectivityProvider = context.read<ConnectivityProvider>();
     final sessionProvider = context.read<SessionProvider>();
-    final authRepo = context.read<AuthProvider>().repository;
+    _connectivityProvider ??= connectivityProvider
+      ..addListener(_handleConnectivityChange);
 
     await connectivityProvider.initialize();
     await sessionProvider.initialize();
+    if (!mounted) return;
+    await _recoverSessionForConnectivity();
+  }
 
-    if (sessionProvider.state == SessionState.unauthenticated &&
-        connectivityProvider.isOnline) {
-      await sessionProvider.attemptRefresh(authRepo);
+  void _handleConnectivityChange() {
+    unawaited(_recoverSessionForConnectivity());
+  }
+
+  Future<void> _recoverSessionForConnectivity() async {
+    if (!mounted || _recoveringSession) return;
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final sessionProvider = context.read<SessionProvider>();
+    final canRecover =
+        sessionProvider.state == SessionState.unauthenticated ||
+        sessionProvider.state == SessionState.authenticatedOffline;
+    if (!canRecover) return;
+
+    _recoveringSession = true;
+    try {
+      if (!connectivityProvider.isOnline) {
+        await sessionProvider.restoreOfflineSession();
+        return;
+      }
+      try {
+        await sessionProvider.attemptRefresh(
+          context.read<AuthProvider>().repository,
+          throwOnTransientError: true,
+        );
+      } catch (_) {
+        // Connectivity does not guarantee that the API is reachable. Keep a
+        // verified local session available until refresh can be retried.
+        await sessionProvider.restoreOfflineSession();
+      }
+    } finally {
+      _recoveringSession = false;
     }
+  }
+
+  @override
+  void dispose() {
+    _connectivityProvider?.removeListener(_handleConnectivityChange);
+    super.dispose();
   }
 
   @override
@@ -53,6 +95,9 @@ class _AuthGateState extends State<AuthGate> {
             body: Center(child: CircularProgressIndicator()),
           ),
           SessionState.authenticated => MainTabs(
+            key: ValueKey(session.currentUser?.id),
+          ),
+          SessionState.authenticatedOffline => MainTabs(
             key: ValueKey(session.currentUser?.id),
           ),
           SessionState.unauthenticated => const LoginScreen(),
@@ -79,7 +124,7 @@ class _AuthGateState extends State<AuthGate> {
   }
 
   void _synchronizeSosSession(SessionProvider session) {
-    final ownerUserId = session.state == SessionState.authenticated
+    final ownerUserId = session.hasAuthenticatedSession
         ? session.currentUser?.id
         : null;
     if (_sosOwnerUserId == ownerUserId) return;

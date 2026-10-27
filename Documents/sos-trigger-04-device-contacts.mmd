@@ -1,0 +1,96 @@
+---
+config:
+  theme: base
+  look: classic
+  sequence:
+    actorMargin: 55
+    messageMargin: 30
+    mirrorActors: false
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    textColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    actorBkg: "#ffffff"
+    actorBorder: "#000000"
+    actorTextColor: "#000000"
+    actorLineColor: "#000000"
+    activationBkgColor: "#ffffff"
+    activationBorderColor: "#000000"
+    signalColor: "#000000"
+    signalTextColor: "#000000"
+    labelBoxBkgColor: "#ffffff"
+    labelBoxBorderColor: "#000000"
+    labelTextColor: "#000000"
+    loopTextColor: "#000000"
+    noteBkgColor: "#ffffff"
+    noteTextColor: "#000000"
+    noteBorderColor: "#000000"
+  themeCSS: ".actor{rx:0!important;ry:0!important}.note{rx:0!important;ry:0!important}.rect{fill:#fff!important;stroke:#000!important;stroke-width:1px!important}.loopLine,path.loopLine,line.loopLine,rect.loopLine,polygon.loopLine{stroke-dasharray:none!important;stroke-dashoffset:0!important;stroke-linecap:square!important}"
+---
+%% Sources: sos_provider.dart:380-404; emergency_contact_dispatcher.dart;
+%% cached_contact_repository.dart; emergency_communication_service.dart.
+%% Device-contact dispatch is independent of backend acknowledgement.
+sequenceDiagram
+    participant SP as #60;#60;#8203;provider#62;#62;<br/>:SosProvider
+    participant ED as #60;#60;#8203;service#62;#62;<br/>:DeviceEmergencyContactDispatcher
+    participant CR as #60;#60;#8203;repository#62;#62;<br/>:CachedContactRepository
+    participant Android as #60;#60;#8203;service#62;#62;<br/>:AndroidEmergencyCommunicationService
+    participant UI as #60;#60;#8203;boundary#62;#62;<br/>:SosScreen
+    actor User
+
+    activate SP
+    SP->>+ED: 1. dispatch(ownerUserId, message, latitude, longitude)
+    ED->>+CR: 2. getCachedEmergencyContacts(ownerUserId)
+    CR-->>-ED: 3. Return contacts or error
+    alt No SMS-enabled or call-enabled contact with a phone
+        ED-->>SP: 3.1. Return empty dispatch result
+    else Eligible contact exists
+    ED->>+Android: 4. requestPermissions(sms needed, call needed)
+    Android-->>-ED: 5. Return supported and separate SMS/call grants
+    alt Platform is unsupported
+        ED-->>SP: 5.1. Return unsupported result
+    else Platform is supported
+    par SMS permission granted
+        opt smsGranted
+            loop Each SMS-enabled contact
+                ED->>+Android: 6. sendSms(phone, message with location)
+                Android-->>-ED: 7. Return success or error and count each outcome
+            end
+        end
+    and Call permission granted
+        opt callGranted
+            loop Call-enabled contacts in priority order until one starts
+                ED->>+Android: 8. placeCall(phone)
+                Android-->>-ED: 9. Return success or error
+            end
+        end
+    end
+    ED-->>SP: 10. Return dispatch result or throw dependency error
+    end
+    end
+    deactivate ED
+    alt Dispatch throws
+        SP->>UI: 11. Publish device-contact failure message
+        UI-->>User: 12. Show device-contact failure independently of SOS sync
+    else Provider was disposed or lastSosId changed
+        SP-->>SP: 11. Return without notifying UI
+    else Dispatch result belongs to the active SOS
+        alt Result has a user message
+            SP->>UI: 11. Publish SMS, call or permission outcome
+            UI-->>User: 12. Show device-contact outcome independently of SOS sync
+        else Result has no user message
+            SP->>UI: 11. Publish unchanged empty contact feedback
+            UI-->>User: 12. Show no additional contact message
+        end
+    end
+    deactivate SP

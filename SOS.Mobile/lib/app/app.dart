@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/local/dao/sos_dao.dart';
+import '../data/local/dao/safety_circle_cache_dao.dart';
+import '../data/repositories/cached_safety_circle_repository.dart';
 import '../data/local/dao/sos_shortcut_dao.dart';
 import '../data/local/dao/evidence_dao.dart';
 import '../data/local/dao/contact_dao.dart';
@@ -14,23 +16,27 @@ import '../data/local/evidence_access_cache.dart';
 import '../data/remote/api_client.dart';
 import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
+import '../data/remote/credibility_api_service.dart';
 import '../data/remote/map_api.dart';
 import '../data/remote/notification_api.dart';
 import '../data/remote/profile_api.dart';
 import '../data/remote/sos_api.dart';
 import '../data/remote/safety_circle_api.dart';
+import '../data/remote/violation_behavior_api.dart';
 import '../data/repositories/cached_contact_repository.dart';
 import '../data/repositories/connectivity_repository.dart';
+import '../data/repositories/credibility_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../data/repositories/sos_shortcut_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
 import '../data/repositories/map_repository.dart';
 import '../data/repositories/notification_repository.dart';
-import '../data/repositories/safety_circle_repository.dart';
 import '../data/repositories/remote_auth_repository.dart';
 import '../data/repositories/session_repository.dart';
 import '../data/repositories/profile_repository.dart';
+import '../data/repositories/violation_behavior_repository.dart';
 import '../providers/auth_provider.dart';
+import '../providers/credibility_provider.dart';
 import '../providers/evidence_provider.dart';
 import '../providers/map_provider.dart';
 import '../providers/notification_provider.dart';
@@ -40,6 +46,8 @@ import '../providers/profile_provider.dart';
 import '../providers/session_provider.dart';
 import '../providers/sos_provider.dart';
 import '../providers/safety_circle_provider.dart';
+import '../providers/user_provider.dart';
+import '../providers/violation_behavior_provider.dart';
 import '../presentation/screens/auth/auth_gate.dart';
 import '../services/location_service.dart';
 import '../services/live_location_sharing_service.dart';
@@ -83,11 +91,13 @@ class _SosAppState extends State<SosApp> {
   late final MapProvider _mapProvider;
   late final RemoteProfileRepository _profileRepository;
   late final CachedContactRepository _contactRepository;
-  late final RemoteSafetyCircleRepository _safetyCircleRepository;
+  late final CachedSafetyCircleRepository _safetyCircleRepository;
+  int? _boundSessionVersion;
   late final LiveLocationSharingService _liveSharing;
   late final SafetyCircleProvider _safetyCircleProvider;
   late final NotificationProvider _notificationProvider;
   late final SignalRService _notificationRealtime;
+  String? _boundSessionUserId;
   String? _liveSharingUserId;
   late final EmergencyCommunicationGateway _emergencyCommunication;
   late final EmergencyContactDispatcher _emergencyContactDispatcher;
@@ -115,8 +125,12 @@ class _SosAppState extends State<SosApp> {
         secureStorageService: _secureStorageService,
       ),
     );
-    _safetyCircleRepository = RemoteSafetyCircleRepository(
+    _safetyCircleRepository = CachedSafetyCircleRepository(
       SafetyCircleApi(_apiClient),
+      SafetyCircleCacheDao(LocalDatabase.shared),
+      currentOwner: () => _sessionProvider.hasAuthenticatedSession
+          ? _sessionProvider.currentUser?.id
+          : null,
     );
     _liveSharing = LiveLocationSharingService(
       _safetyCircleRepository,
@@ -187,24 +201,49 @@ class _SosAppState extends State<SosApp> {
   }
 
   void _syncLiveSharingSession() {
-    final userId = _sessionProvider.state == SessionState.authenticated
+    final boundUserId = _sessionProvider.hasAuthenticatedSession
         ? _sessionProvider.currentUser?.id
         : null;
-    if (userId == _liveSharingUserId) return;
-    _liveSharingUserId = userId;
-    _mapProvider.clearViewport();
-    unawaited(_mapProvider.setCircleLocationsEnabled(false));
-    _mapProvider.clearActiveSos();
-    _notificationProvider.clearSession();
-    _safetyCircleProvider.clearSession();
-    _evidenceProvider.bindSession(userId);
-    if (userId == null) {
+    final remoteUserId = _sessionProvider.canUseRemoteServices
+        ? _sessionProvider.currentUser?.id
+        : null;
+
+    if (boundUserId != _boundSessionUserId ||
+        _boundSessionVersion != _sessionProvider.sessionVersion) {
+      final previousOwner = _boundSessionUserId;
+      _boundSessionVersion = _sessionProvider.sessionVersion;
+      _apiClient.cancelBackgroundReads();
+      _apiClient.setBackgroundPaused(false);
+      _boundSessionUserId = boundUserId;
+      if (previousOwner != null) {
+        unawaited(
+          _safetyCircleRepository.clearOwner(previousOwner).catchError((
+            Object _,
+          ) {
+            // Owner partitioning still prevents access if local cleanup fails.
+            debugPrint(
+              'Unable to clear the previous Safety Circle display cache.',
+            );
+          }),
+        );
+      }
+      _mapProvider.clearViewport();
+      unawaited(_mapProvider.setCircleLocationsEnabled(false));
+      _mapProvider.clearActiveSos();
+      _notificationProvider.clearSession();
+      _safetyCircleProvider.clearSession();
+      _evidenceProvider.bindSession(boundUserId);
+    }
+
+    if (remoteUserId == _liveSharingUserId) return;
+    _liveSharingUserId = remoteUserId;
+    if (remoteUserId == null) {
       unawaited(_mapProvider.stopRealtime());
       unawaited(_liveSharing.clearSession());
     } else {
       unawaited(_mapProvider.startRealtime().catchError((_) {}));
       unawaited(_mapProvider.refreshActiveSos());
-      unawaited(_liveSharing.restore(userId));
+      unawaited(_liveSharing.restore(remoteUserId));
       unawaited(_notificationProvider.load());
       unawaited(_notificationProvider.startRealtime());
     }
@@ -236,6 +275,17 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider.value(value: _safetyCircleProvider),
         ChangeNotifierProvider.value(value: _notificationProvider),
         ChangeNotifierProvider(
+          create: (_) => CredibilityProvider(
+            RemoteCredibilityRepository(CredibilityApiService(_apiClient)),
+          ),
+        ),
+        ChangeNotifierProvider(create: (_) => UserProvider()),
+        ChangeNotifierProvider(
+          create: (_) => ViolationBehaviorProvider(
+            RemoteViolationBehaviorRepository(ViolationBehaviorApi(_apiClient)),
+          ),
+        ),
+        ChangeNotifierProvider(
           create: (context) => ContactProvider(
             _contactRepository,
             context.read<SessionProvider>(),
@@ -259,6 +309,7 @@ class _SosAppState extends State<SosApp> {
                     SosShortcutDao(LocalDatabase.shared),
                   )
                 : null,
+            _apiClient.setBackgroundPaused,
           ),
         ),
         ChangeNotifierProxyProvider<SessionProvider, ProfileProvider>(

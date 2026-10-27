@@ -7,6 +7,7 @@ class UserModel {
     this.avatarUrl,
     this.userType = 'Customer',
     this.credibilityScore = 0,
+    this.supportPoints,
     this.connectionCode,
     this.gender,
     this.dateOfBirth,
@@ -31,6 +32,7 @@ class UserModel {
   final String? avatarUrl;
   final String userType;
   final int credibilityScore;
+  final int? supportPoints;
   final String? connectionCode;
   final String? gender;
   final String? dateOfBirth;
@@ -54,6 +56,7 @@ class UserModel {
     String? avatarUrl,
     String? userType,
     int? credibilityScore,
+    int? supportPoints,
     String? connectionCode,
     String? gender,
     String? dateOfBirth,
@@ -75,6 +78,7 @@ class UserModel {
       avatarUrl: avatarUrl ?? this.avatarUrl,
       userType: userType ?? this.userType,
       credibilityScore: credibilityScore ?? this.credibilityScore,
+      supportPoints: supportPoints ?? this.supportPoints,
       connectionCode: connectionCode ?? this.connectionCode,
       gender: gender ?? this.gender,
       dateOfBirth: dateOfBirth ?? this.dateOfBirth,

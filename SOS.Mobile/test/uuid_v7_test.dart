@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('generates an RFC 9562 UUID version 7 with RFC variant', () {
     final value = UuidV7.generate(
-      DateTime.fromMillisecondsSinceEpoch(1_750_000_000_000, isUtc: true),
+      DateTime.fromMillisecondsSinceEpoch(1750000000000, isUtc: true),
     );
 
     expect(

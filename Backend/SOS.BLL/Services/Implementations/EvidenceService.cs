@@ -5,6 +5,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.BLL.DTOs.Evidence;
+using SOS.BLL.Exceptions;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -227,7 +228,10 @@ public sealed class EvidenceService : IEvidenceService
             request.Description,
             request.Attachments);
         entity.VersionNumber = 1;
-        await _repository.AddEvidenceAsync(entity, cancellationToken);
+        var outcome = await _repository.TryAddEvidenceAsync(entity, cancellationToken);
+        if (outcome.Existing is not null) return outcome.Existing.ToResponse();
+        if (outcome.RetryAfterSeconds is { } retryAfterSeconds)
+            throw new EvidenceRateLimitException(retryAfterSeconds);
         return entity.ToResponse();
     }
 

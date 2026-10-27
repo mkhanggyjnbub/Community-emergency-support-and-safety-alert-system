@@ -15,6 +15,8 @@ public sealed record CheckpointData(
     Guid? CreatedByStaffId,
     Guid? ReviewedByStaffId,
     string? CreatedBy,
+    string? PendingChangeType,
+    string? PendingChangeStatus,
     DateTime CreatedAt,
     DateTime UpdatedAt);
 
@@ -58,3 +60,46 @@ public sealed record CheckpointDeleteResult(
     bool WasPublic,
     string? ImageFileName,
     Guid? ImageOwnerId);
+
+public sealed record CreateCheckpointChangeRequestData(
+    Guid ChangeRequestId,
+    Guid CheckpointId,
+    Guid RequestedByAppUserId,
+    string RequestType,
+    string? ProposedCheckpointName,
+    string? ProposedDescription,
+    double? ProposedLatitude,
+    double? ProposedLongitude,
+    string? ProposedRiskLevel,
+    string? ProposedImageFileName,
+    Guid? ProposedImageOwnerId,
+    DateTime CreatedAt);
+
+public sealed record CheckpointChangeRequestData(
+    Guid ChangeRequestId,
+    Guid CheckpointId,
+    Guid RequestedByAppUserId,
+    string RequestedBy,
+    string RequestType,
+    string Status,
+    string? ProposedCheckpointName,
+    string? ProposedDescription,
+    double? ProposedLatitude,
+    double? ProposedLongitude,
+    string? ProposedRiskLevel,
+    string? ProposedImageFileName,
+    Guid? ProposedImageOwnerId,
+    string? ReviewNote,
+    DateTime CreatedAt,
+    DateTime UpdatedAt,
+    DateTime? ReviewedAt,
+    CheckpointData Checkpoint);
+
+public sealed record CheckpointChangeReviewResult(
+    CheckpointChangeRequestData Request,
+    CheckpointData Checkpoint,
+    bool WasPublic,
+    string? ReplacedImageFileName,
+    Guid? ReplacedImageOwnerId,
+    string? DiscardedImageFileName,
+    Guid? DiscardedImageOwnerId);

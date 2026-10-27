@@ -239,6 +239,7 @@ abstract final class LocalTableNames {
     ContactCacheTable.name,
     ContactCacheStateTable.name,
     SafetyCircleCacheTable.name,
+    'safety_circle_snapshot_cache',
     SafetyCircleMemberCacheTable.name,
     SosShortcutCacheTable.name,
     CheckpointCacheTable.name,

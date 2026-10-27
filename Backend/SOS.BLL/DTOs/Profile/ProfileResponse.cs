@@ -21,6 +21,8 @@ public sealed record UserProfileResponse : ProfileResponse
 {
     public string? ConnectionCode { get; init; }
     public int? CredibilityScore { get; init; }
+    public int? SupportPoints { get; init; }
+    public string? Role { get; init; }
     public DateOnly? DateOfBirth { get; init; }
     public string? Gender { get; init; }
     public string? Address { get; init; }

@@ -6,7 +6,8 @@ class ProfileApi {
 
   final ApiClient _client;
 
-  Future<Object?> getProfile() => _client.get(ApiConstants.profile);
+  Future<Object?> getProfile() =>
+      _client.get(ApiConstants.profile, background: true);
 
   Future<Object?> updateProfile(
     Map<String, String> data, {

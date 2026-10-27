@@ -17,6 +17,7 @@ import '../../../providers/auth_provider.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
+import '../../components/display_skeleton.dart';
 import '../evidence/evidence_management_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -37,7 +38,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _profileData = _loadProfile();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadContactSummary());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ProfileProvider>().fetchProfile();
+      if (mounted) context.read<ProfileProvider>().fetchProfile();
     });
   }
 
@@ -239,16 +240,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: FutureBuilder<_ProfileData>(
         future: _profileData,
         builder: (context, snapshot) {
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final data = snapshot.data!;
+          // Evidence permissions load independently of the visible profile.
+          final data =
+              snapshot.data ?? _ProfileData(user: user, evidenceAccess: null);
           return RefreshIndicator(
-            onRefresh: () => context.read<ProfileProvider>().fetchProfile(),
+            onRefresh: () =>
+                context.read<ProfileProvider>().fetchProfile(force: true),
             child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
               children: [
-                _ProfileHeader(user: user),
+                if (user == null)
+                  const DisplaySkeleton()
+                else
+                  _ProfileHeader(user: user),
+                if (profileProvider.error != null) Text(profileProvider.error!),
                 if (profileProvider.isLoading && user?.connectionCode == null)
                   const Center(
                     child: Padding(
@@ -258,6 +264,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 const SizedBox(height: 24),
                 _UserInfoSection(user: user),
+                const SizedBox(height: 24),
+                const Text(
+                  'UY TÍN CỘNG ĐỒNG',
+                  style: TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.verified_user_outlined,
+                  title: 'Uy tín cộng đồng & Hiệu suất',
+                  subtitle:
+                      user?.userType == 'Supporter' ||
+                          (user?.supportPoints != null &&
+                              user!.supportPoints! > 0)
+                      ? 'Điểm uy tín: ${user?.credibilityScore ?? 0} · Điểm cống hiến: ${user?.supportPoints ?? 0}'
+                      : 'Điểm tin cậy: ${user?.credibilityScore ?? 0} / 100 · Xem chi tiết',
+                  onTap: () =>
+                      Navigator.pushNamed(context, AppRoutes.credibility),
+                ),
                 const SizedBox(height: 24),
                 const Text(
                   'PROFILE SECURITY',
@@ -329,6 +358,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: 'Setting Contact',
                   subtitle: contactSubtitle,
                   onTap: _openContactSettings,
+                ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.verified_user_outlined,
+                  title: 'Credibility',
+                  subtitle: 'Xem điểm và lịch sử uy tín của tài khoản.',
+                  onTap: () =>
+                      Navigator.pushNamed(context, AppRoutes.credibility),
                 ),
                 const SizedBox(height: 10),
                 _SettingItem(
@@ -1024,7 +1061,32 @@ class _UserInfoSection extends StatelessWidget {
               icon: Icons.star_outline,
               label: 'Credibility Score',
               value: '${user!.credibilityScore} pts',
+              trailing: IconButton(
+                icon: const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFF0FAD7E),
+                ),
+                onPressed: () =>
+                    Navigator.pushNamed(context, AppRoutes.credibility),
+              ),
             ),
+            if (user!.userType == 'Supporter' ||
+                (user!.supportPoints != null && user!.supportPoints! > 0)) ...[
+              const Divider(height: 1, indent: 56),
+              _InfoRow(
+                icon: Icons.volunteer_activism_outlined,
+                label: 'Support Points',
+                value: '${user!.supportPoints ?? 0} pts',
+                trailing: IconButton(
+                  icon: const Icon(
+                    Icons.chevron_right_rounded,
+                    color: Color(0xFF0284C7),
+                  ),
+                  onPressed: () =>
+                      Navigator.pushNamed(context, AppRoutes.credibility),
+                ),
+              ),
+            ],
             if (user!.userType == 'Customer') ...[
               const Divider(height: 1, indent: 56),
               _InfoRow(

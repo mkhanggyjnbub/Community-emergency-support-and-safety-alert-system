@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/sos_shortcut_model.dart';
 import '../../../providers/sos_provider.dart';
 import '../../components/main_bottom_navigation.dart';
@@ -152,56 +153,61 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FBFA),
       appBar: MainPageHeader(
-        title: 'Trang chủ',
-        backgroundColor: const Color(0xFFF8FBFA),
+        title: 'Community SOS',
         leading: widget.showBackButton ? const BackButton() : null,
       ),
       body: SafeArea(
         bottom: false,
         child: Consumer<SosProvider>(
           builder: (context, provider, _) {
-            return Column(
-              children: [
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      return SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minHeight: math.max(0, constraints.maxHeight - 20),
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final topSpace = (constraints.maxHeight * .14).clamp(
+                  64.0,
+                  96.0,
+                );
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(height: topSpace),
+                          _EmergencyDial(
+                            provider: provider,
+                            shortcuts: provider.shortcuts,
+                            shortcutsVisible: _shortcutsVisible,
+                            hoveredShortcut: _hoveredShortcut,
+                            shortcutRevealAnimation: _shortcutRevealController,
+                            shortcutHintAnimation: _shortcutHintController,
+                            onShortcutMenuOpened: _openShortcutMenu,
+                            onShortcutDrag: _updateShortcutSelection,
+                            onShortcutGestureEnded: _finishShortcutGesture,
                           ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              _EmergencyDial(
-                                provider: provider,
-                                shortcuts: provider.shortcuts,
-                                shortcutsVisible: _shortcutsVisible,
-                                hoveredShortcut: _hoveredShortcut,
-                                shortcutRevealAnimation:
-                                    _shortcutRevealController,
-                                shortcutHintAnimation: _shortcutHintController,
-                                onShortcutMenuOpened: _openShortcutMenu,
-                                onShortcutDrag: _updateShortcutSelection,
-                                onShortcutGestureEnded: _finishShortcutGesture,
-                              ),
-                              if (!provider.isSosActive &&
-                                  provider.syncState ==
-                                      SosSyncState.retryPending) ...[
-                                const SizedBox(height: 12),
-                                _ActionButtons(provider: provider),
-                              ],
-                            ],
+                          Text(
+                            provider.isSosActive
+                                ? 'Chạm nút để dừng phiên SOS đang hoạt động.'
+                                : 'Chạm để gửi SOS · Giữ để chọn shortcut',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: AppPalette.textMuted),
                           ),
-                        ),
-                      );
-                    },
+                          _SosFeedback(provider: provider),
+                          if (!provider.isSosActive &&
+                              provider.syncState ==
+                                  SosSyncState.retryPending) ...[
+                            const SizedBox(height: 16),
+                            _ActionButtons(provider: provider),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                );
+              },
             );
           },
         ),
@@ -334,8 +340,8 @@ class _EmergencyDial extends StatelessWidget {
               ],
               Positioned(
                 key: const ValueKey('main-sos-position'),
-                top: 105,
-                left: width / 2 - 82,
+                top: 99,
+                left: width / 2 - 88,
                 child: _MainSosButton(
                   key: const ValueKey('main-sos-button'),
                   provider: provider,
@@ -436,7 +442,7 @@ class _ShortcutWavePainter extends CustomPainter {
       final radius = 84 + (phase * 58);
       final opacity = (1 - phase) * .18;
       final paint = Paint()
-        ..color = const Color(0xFF10B981).withValues(alpha: opacity)
+        ..color = AppPalette.primaryDark.withValues(alpha: opacity)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2 - phase;
       canvas.drawCircle(center, radius, paint);
@@ -474,7 +480,6 @@ class _SwipeUpHint extends StatelessWidget {
             Icons.keyboard_double_arrow_up_rounded,
             color: Colors.white,
             size: 36,
-            shadows: [Shadow(color: Color(0x66065F46), blurRadius: 8)],
           ),
         ),
       ),
@@ -516,13 +521,6 @@ class _ContactButton extends StatelessWidget {
                   color: selected ? color : Colors.white.withValues(alpha: .9),
                   shape: BoxShape.circle,
                   border: Border.all(color: color, width: selected ? 2.5 : 1.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withValues(alpha: selected ? .22 : .08),
-                      blurRadius: selected ? 12 : 5,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
                 child: Icon(icon, color: selected ? Colors.white : color),
               ),
@@ -665,42 +663,34 @@ class _MainSosButtonState extends State<_MainSosButton> {
             duration: const Duration(milliseconds: 160),
             scale: widget.shortcutMenuVisible ? .94 : 1,
             child: Container(
-              width: 164,
-              height: 164,
-              padding: const EdgeInsets.all(10),
+              width: 176,
+              height: 176,
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color:
-                    (isActive
-                            ? const Color(0xFFFECACA)
-                            : const Color(0xFFBFEDE0))
-                        .withValues(alpha: .55),
+                color: isActive
+                    ? AppPalette.emergencySoft
+                    : canCancel
+                    ? AppPalette.warningSoft
+                    : AppPalette.primarySoft,
                 shape: BoxShape.circle,
               ),
               child: DecoratedBox(
+                key: const ValueKey('main-sos-face'),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: isActive
-                        ? const [Color(0xFFF43F5E), Color(0xFFDC2626)]
-                        : const [Color(0xFF22C997), Color(0xFF08A979)],
-                  ),
+                  color: isActive
+                      ? AppPalette.emergency
+                      : canCancel
+                      ? AppPalette.warning
+                      : AppPalette.primary,
                   border: Border.all(
                     color: isActive
-                        ? const Color(0xFFFCA5A5)
-                        : const Color(0xFF6EE7C1),
-                    width: 3,
+                        ? AppPalette.emergency
+                        : canCancel
+                        ? AppPalette.warning
+                        : AppPalette.primaryDark,
+                    width: 2,
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: isActive
-                          ? const Color(0x4DDC2626)
-                          : const Color(0x4D059669),
-                      blurRadius: 22,
-                      offset: const Offset(0, 12),
-                    ),
-                  ],
                 ),
                 child: Material(
                   color: Colors.transparent,
@@ -711,8 +701,10 @@ class _MainSosButtonState extends State<_MainSosButton> {
                       child: Text(
                         label,
                         key: ValueKey(label),
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: isActive || canCancel
+                              ? Colors.white
+                              : AppPalette.primaryInk,
                           fontSize: 34,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.5,
@@ -725,6 +717,63 @@ class _MainSosButtonState extends State<_MainSosButton> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SosFeedback extends StatelessWidget {
+  const _SosFeedback({required this.provider});
+
+  final SosProvider provider;
+
+  @override
+  Widget build(BuildContext context) {
+    final messages = <({String text, bool isError})>[];
+    if (provider.triggerState == SosTriggerState.error &&
+        provider.errorMessage != null) {
+      messages.add((text: provider.errorMessage!, isError: true));
+    }
+    if (provider.isSosActive) {
+      final syncMessage = switch (provider.syncState) {
+        SosSyncState.pending || SosSyncState.syncing =>
+          'SOS đã lưu trên thiết bị. Đang gửi tới hệ thống.',
+        SosSyncState.success => 'Đã hoàn tất lượt đồng bộ SOS.',
+        SosSyncState.retryPending =>
+          'SOS đã lưu trên thiết bị. Chưa gửi được tới hệ thống; sẽ thử lại.',
+        SosSyncState.permanentFailure =>
+          'SOS đã lưu trên thiết bị nhưng đồng bộ thất bại. Vui lòng kiểm tra.',
+        SosSyncState.idle => 'SOS đã lưu trên thiết bị.',
+      };
+      messages.add((text: syncMessage, isError: false));
+    }
+    if (provider.recordingErrorMessage case final message?) {
+      messages.add((text: message, isError: true));
+    }
+    if (provider.emergencyContactMessage case final message?) {
+      messages.add((text: message, isError: false));
+    }
+    if (messages.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        children: [
+          for (final message in messages)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                message.text,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: message.isError
+                      ? const Color(0xFFB91C1C)
+                      : const Color(0xFF1F2937),
+                  fontSize: 14,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -13,8 +13,7 @@ public sealed class AccountService(
     ILoginDeviceRepository devices, IAuthTokenRepository tokens, IAuthUnitOfWork unitOfWork, TimeProvider time,
     IRequestValidator<AccountListRequest> listValidator, IRequestValidator<CreateAccountRequest> createValidator,
     IRequestValidator<UpdateAccountBasicInfoRequest> profileValidator,
-    IRequestValidator<UpdateAccountStatusRequest> statusValidator,
-    IRequestValidator<UpdateCredibilityScoreRequest> scoreValidator) : IAccountService
+    IRequestValidator<UpdateAccountStatusRequest> statusValidator) : IAccountService
 {
     public async Task<AccountListResponse> GetAccountsAsync(AccountListRequest request, CancellationToken cancellationToken = default)
     {
@@ -32,9 +31,10 @@ public sealed class AccountService(
                     && (string.IsNullOrEmpty(status) ? u.Status != "deleted" : u.Status == status)
                     && (search == "" || u.FullName.ToLower().Contains(search) || u.Email.ToLower().Contains(search) || u.ConnectionCode.ToLower().Contains(search))
                     && (!hasEkycFilter || u.EkycVerifications.Any(e => e.Status == "approved") == ekyc),
-                u => u.ConnectionCode, request.Page, request.PageSize, cancellationToken, u => u.EkycVerifications);
+                u => u.ConnectionCode, request.Page, request.PageSize, cancellationToken, u => u.EkycVerifications, u => u.SupporterPerformance!);
             return new(items.Select(u => new AccountResponse { Id = u.AppUserId, Code = u.ConnectionCode, FullName = u.FullName, Email = u.Email,
-                Role = u.UserType, Status = u.Status, AccountType = "User", HasEkyc = u.EkycVerifications.Any(e => e.Status == "approved") }).ToArray(), count, request.Page, request.PageSize);
+                Role = u.UserType, Status = u.Status, AccountType = "User", HasEkyc = u.EkycVerifications.Any(e => e.Status == "approved"),
+                CredibilityScore = u.CredibilityScore, SupportPoints = u.SupporterPerformance?.CurrentSupportPoints }).ToArray(), count, request.Page, request.PageSize);
         }
         var (staff, total) = await _staffRepository.GetPageAsync(
             s => (string.IsNullOrEmpty(role) || s.Position == role)
@@ -78,6 +78,7 @@ public sealed class AccountService(
                 EkycDocumentReference = ekyc?.DocumentReference,
                 EkycSubmittedAt = ekyc?.SubmittedAt,
                 CredibilityScore = user.CredibilityScore,
+                SupportPoints = user.SupporterPerformance?.CurrentSupportPoints,
                 TasksDone = user.SupporterPerformance?.CompletedRescues,
                 TasksResolved = user.SupporterPerformance?.CompletedRescues, // Usually resolved = completed in this context, or maybe need specific mapping
                 AvgResponseSeconds = user.SupporterPerformance?.AverageResponseSeconds
@@ -170,21 +171,6 @@ public sealed class AccountService(
                 staff.Status = status; staff.UpdatedAt = now; _staffRepository.Update(staff);
             }
             if (status != "active") await RevokeAsync(detail.Id, type, now, ct);
-            return true;
-        }, cancellationToken);
-    }
-
-    public async Task<bool> UpdateCredibilityScoreAsync(string code, UpdateCredibilityScoreRequest request, CancellationToken cancellationToken = default)
-    {
-        scoreValidator.ValidateAndThrow(request);
-        var detail = await GetAccountDetailAsync(code, "user", cancellationToken);
-        if (detail is null) return false;
-        return await WriteAsync($"auth:owner:{detail.Id:N}", async ct =>
-        {
-            var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, ct);
-            if (user is null) return false;
-            user.CredibilityScore = request.Score; user.UpdatedAt = time.GetUtcNow().UtcDateTime;
-            _userRepository.Update(user);
             return true;
         }, cancellationToken);
     }

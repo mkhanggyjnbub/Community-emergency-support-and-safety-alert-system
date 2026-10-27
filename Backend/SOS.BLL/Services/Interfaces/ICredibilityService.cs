@@ -1,5 +1,45 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using SOS.BLL.DTOs.Credibility;
+
 namespace SOS.BLL.Services.Interfaces;
 
 public interface ICredibilityService
 {
+    Task<CredibilityResponseDto> GetCurrentCredibilityAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        CredibilityRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<CredibilityHistoryListResponseDto> GetCredibilityHistoryAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        CredibilityHistoryRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<CredibilityResponseDto> UpdateCredibilityPointAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        UpdateCredibilityRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<CredibilityRestoreRequestResponseDto> CreateRestoreRequestAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        CreateCredibilityRestoreRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<CredibilityRestoreRequestListResponseDto> GetRestoreRequestsAsync(
+        string currentUserRole,
+        CredibilityRestoreRequestListRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<CredibilityRestoreRequestListItemDto> ReviewRestoreRequestAsync(
+        Guid reviewerStaffId,
+        string currentUserRole,
+        Guid restoreRequestId,
+        ReviewCredibilityRestoreRequestDto request,
+        CancellationToken cancellationToken = default);
 }

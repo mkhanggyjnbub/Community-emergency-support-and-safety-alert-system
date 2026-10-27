@@ -25,6 +25,7 @@ class AuthProvider extends ChangeNotifier {
   bool get isSubmitting => _isLoading;
   String? get error => _error;
   String? get errorMessage => _error;
+  String? get accessToken => _sessionProvider.accessToken;
 
   Future<bool> login(String email, String password) async {
     if (_isLoading) return false;

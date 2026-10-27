@@ -156,6 +156,32 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [DataRow(true, "accepted")]
+    [DataRow(false, "declined")]
+    public async Task ReviewJoinRequest_NotifiesRequesterAfterSavingDecision(
+        bool approve, string expectedStatus)
+    {
+        var repository = new CircleRepositoryStub();
+        repository.Member = NewMember(repository, "invited");
+        var notifications = new NotificationStub
+        {
+            OnPublish = () => Assert.IsTrue(repository.Saved)
+        };
+        var service = CreateService(repository, notifications);
+
+        await service.ReviewJoinRequestAsync(
+            repository.OwnerId, repository.Member.CircleMemberId, approve);
+
+        Assert.AreEqual(expectedStatus, repository.Member.Status);
+        Assert.AreEqual(1, notifications.ResultQueued);
+        Assert.AreEqual(repository.OwnerId, notifications.ResultOwnerUserId);
+        Assert.AreEqual(repository.MemberId, notifications.ResultRequesterId);
+        Assert.AreEqual(repository.Member.CircleMemberId, notifications.ResultCircleMemberId);
+        Assert.AreEqual(approve, notifications.ResultApproved);
+        Assert.AreEqual(repository.MemberId, notifications.PublishedRecipientId);
+    }
+
+    [TestMethod]
     public async Task ConcurrentRequestsCreateOnePendingRelationship()
     {
         var repository = new CircleRepositoryStub();
@@ -208,6 +234,13 @@ public sealed class SafetyCircleServiceTests
     private sealed class NotificationStub : INotificationService
     {
         public int Queued { get; private set; }
+        public int ResultQueued { get; private set; }
+        public Guid ResultOwnerUserId { get; private set; }
+        public Guid ResultRequesterId { get; private set; }
+        public Guid ResultCircleMemberId { get; private set; }
+        public bool ResultApproved { get; private set; }
+        public Guid PublishedRecipientId { get; private set; }
+        public Action? OnPublish { get; init; }
 
         public Task<NotificationResponse> QueueSafetyCircleRequestAsync(
             Guid requesterId, Guid ownerUserId, Guid circleMemberId,
@@ -225,9 +258,34 @@ public sealed class SafetyCircleServiceTests
             });
         }
 
+        public Task<NotificationResponse> QueueSafetyCircleRequestResultAsync(
+            Guid ownerUserId, Guid requesterId, Guid circleMemberId, bool approved,
+            CancellationToken cancellationToken = default)
+        {
+            ResultQueued++;
+            ResultOwnerUserId = ownerUserId;
+            ResultRequesterId = requesterId;
+            ResultCircleMemberId = circleMemberId;
+            ResultApproved = approved;
+            return Task.FromResult(new NotificationResponse
+            {
+                NotificationId = Guid.NewGuid(),
+                NotificationType = "request_result",
+                Title = "Request result",
+                Summary = "Request result",
+                CreatedAt = DateTime.UtcNow,
+                IsRead = false
+            });
+        }
+
         public Task PublishSafetyCircleRequestAsync(
-            Guid ownerUserId, NotificationResponse notification,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+            Guid recipientUserId, NotificationResponse notification,
+            CancellationToken cancellationToken = default)
+        {
+            OnPublish?.Invoke();
+            PublishedRecipientId = recipientUserId;
+            return Task.CompletedTask;
+        }
 
         public Task NotifySosAsync(
             Guid requesterId, string requesterName, string? requesterPhoneNumber,
@@ -258,6 +316,7 @@ public sealed class SafetyCircleServiceTests
         public Guid MemberId { get; } = Guid.NewGuid();
         public SafetyCircleMember? Member { get; set; }
         public int AddCount { get; private set; }
+        public bool Saved { get; private set; }
 
         public Task<AppUser?> GetActiveUserByConnectionCodeAsync(
             string connectionCode, CancellationToken cancellationToken = default) =>
@@ -267,6 +326,10 @@ public sealed class SafetyCircleServiceTests
                 "MEMBER" => new AppUser { AppUserId = MemberId, ConnectionCode = "MEMBER", FullName = "Member", Status = "active", UserType = "Customer" },
                 _ => null
             });
+
+        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
+            Guid circleId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SafetyCircle?>(null);
 
         public async Task<ISafetyCircleJoinTransaction?> BeginJoinRequestAsync(
             Guid circleId, CancellationToken cancellationToken = default)
@@ -311,12 +374,12 @@ public sealed class SafetyCircleServiceTests
         }
 
         public Task SaveJoinRequestAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            Saved = true;
+            return Task.FromResult(1);
+        }
         public Task<SafetyCircle?> GetOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
-        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
-            Guid circleId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<SafetyCircle?>(null);
         public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) =>
             Task.FromResult<SafetyCircle?>(ownerUserId == OwnerId ? new SafetyCircle
             {
