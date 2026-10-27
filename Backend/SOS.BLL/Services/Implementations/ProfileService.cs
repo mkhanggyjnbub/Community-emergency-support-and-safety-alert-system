@@ -11,7 +11,7 @@ using SOS.DAL.Repositories.Interfaces;
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class ProfileService(IUserRepository users, IStaffRepository staff, IAvatarStorage avatars,
-    IRequestValidator<UpdateProfileRequest> validator, ILogger<ProfileService> logger) : IProfileService
+    IRequestValidator<UpdateProfileRequest> validator, ILogger<ProfileService> logger, IAuthUnitOfWork unitOfWork) : IProfileService
 {
     public async Task<ProfileResponse> GetProfileAsync(Guid userId, string loginType, CancellationToken cancellationToken = default)
     {
@@ -28,6 +28,10 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
     public async Task<ProfileResponse> UpdateProfileAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken = default)
     {
         validator.ValidateAndThrow(request);
+        return await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", ct => UpdateCoreAsync(userId, loginType, request, ct), cancellationToken);
+    }
+    private async Task<ProfileResponse> UpdateCoreAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken)
+    {
         var user = loginType == "USER" ? await users.FirstOrDefaultAsync(u => u.AppUserId == userId, cancellationToken) : null;
         var employee = loginType == "STAFF" ? await staff.FirstOrDefaultAsync(s => s.StaffId == userId, cancellationToken) : null;
         if (loginType is not ("USER" or "STAFF")) throw new RequestValidationException("Unsupported login type.");
@@ -61,18 +65,18 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
             if (user is not null)
             {
                 if (!string.IsNullOrWhiteSpace(request.FullName)) user.FullName = request.FullName.Trim();
-                if (phone is not null) user.PhoneNumber = phone;
+                if (request.ClearPhoneNumber || phone is not null) user.PhoneNumber = phone;
                 if (!string.IsNullOrWhiteSpace(request.Gender)) user.Gender = char.ToUpperInvariant(request.Gender.Trim()[0]) + request.Gender.Trim()[1..].ToLowerInvariant();
-                if (request.DateOfBirth is not null) user.DateOfBirth = request.DateOfBirth;
-                if (!string.IsNullOrWhiteSpace(request.Address)) user.Address = request.Address.Trim();
+                if (request.ClearDateOfBirth || request.DateOfBirth is not null) user.DateOfBirth = request.DateOfBirth;
+                if (request.ClearAddress || !string.IsNullOrWhiteSpace(request.Address)) user.Address = string.IsNullOrWhiteSpace(request.Address) ? null : request.Address.Trim();
                 if (avatarUrl is not null) user.AvatarUrl = avatarUrl;
-                users.Update(user); await users.SaveChangesAsync(cancellationToken);
+                user.UpdatedAt = DateTime.UtcNow; await users.SaveChangesAsync(cancellationToken);
                 return user.ToProfileResponse();
             }
             if (!string.IsNullOrWhiteSpace(request.FullName)) employee!.FullName = request.FullName.Trim();
-            if (phone is not null) employee!.PhoneNumber = phone;
+            if (request.ClearPhoneNumber || phone is not null) employee!.PhoneNumber = phone;
             if (avatarUrl is not null) employee!.AvatarUrl = avatarUrl;
-            staff.Update(employee!); await staff.SaveChangesAsync(cancellationToken);
+            employee!.UpdatedAt = DateTime.UtcNow; await staff.SaveChangesAsync(cancellationToken);
             return employee!.ToProfileResponse();
         }
         catch (Exception exception)

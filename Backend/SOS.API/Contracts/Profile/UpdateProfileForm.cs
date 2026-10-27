@@ -2,6 +2,9 @@ namespace SOS.API.Contracts.Profile;
 
 public sealed class UpdateProfileForm
 {
+    public bool ClearPhoneNumber { get; init; }
+    public bool ClearAddress { get; init; }
+    public bool ClearDateOfBirth { get; init; }
     public string? FullName { get; init; }
     public string? PhoneNumber { get; init; }
     public string? Gender { get; init; }

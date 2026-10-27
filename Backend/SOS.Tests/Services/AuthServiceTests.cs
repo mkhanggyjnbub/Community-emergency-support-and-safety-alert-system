@@ -661,6 +661,28 @@ public sealed class AuthServiceTests
         await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = "USER" });
     }
 
+    [TestMethod]
+    [DataRow("USER")]
+    [DataRow("STAFF")]
+    public async Task PendingAccount_RequiresEmailOtpAndStrongPasswordBeforeActivation(string type)
+    {
+        var user = EnabledUser(); user.Status = "pending"; user.EmailVerifiedAt = null;
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = user.Email, FullName = "Staff", Position = "Dispatcher", Status = "pending", PasswordHash = "temporary", MustChangePassword = true };
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var service = CreateService(new UserRepositoryStub(type == "USER" ? user : null), new StaffRepositoryStub(type == "STAFF" ? staff : null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.LoginAsync(new LoginRequest { Username = user.Email, Password = "temporary", LoginType = type }));
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = type });
+        Assert.AreEqual(6, sender.LastOtp.Length);
+        var reset = await service.VerifyForgotPasswordOtpAsync(new VerifyForgotPasswordOtpRequest { Email = user.Email, LoginType = type, Otp = sender.LastOtp });
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ResetPasswordAsync(new ResetPasswordRequest { Email = user.Email, LoginType = type, ResetToken = reset, NewPassword = "weak", ConfirmPassword = "weak" }));
+        await service.ResetPasswordAsync(new ResetPasswordRequest { Email = user.Email, LoginType = type, ResetToken = reset, NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass" });
+        Assert.AreEqual("active", type == "USER" ? user.Status : staff.Status);
+        Assert.IsNotNull(type == "USER" ? user.EmailVerifiedAt : staff.EmailVerifiedAt);
+        if (type == "STAFF") Assert.IsFalse(staff.MustChangePassword);
+        await Assert.ThrowsExactlyAsync<ExpiredPasswordResetException>(() => service.ResetPasswordAsync(new ResetPasswordRequest { Email = user.Email, LoginType = type, ResetToken = reset, NewPassword = "Str0ng!Other", ConfirmPassword = "Str0ng!Other" }));
+    }
+
     private static AuthService CreateService(
         IUserRepository userRepository,
         IStaffRepository staffRepository,

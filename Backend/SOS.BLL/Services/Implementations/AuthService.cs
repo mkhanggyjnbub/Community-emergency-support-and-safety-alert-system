@@ -258,12 +258,12 @@ public sealed class AuthService(
         var email = NormalizeEmail(request.Email);
         ReserveResetSend($"RESET_SEND_{type}_{email}");
         var owner = await FindOwnerAsync(email, type, cancellationToken);
-        if (owner is null || owner.PasswordHash is null || !string.Equals(owner.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase)) return;
+        if (owner is null || !CanReset(owner)) return;
         var otp = GenerateOtp();
         var shouldSend = await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
         {
             var current = await FindOwnerAsync(email, type, ct);
-            if (current is null || current.PasswordHash is null || !string.Equals(current.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase)) return false;
+            if (current is null || !CanReset(current)) return false;
             // Persistent cooldown must not expose account existence after an API restart.
             var latest = await tokens.FindLatestAsync(current.Id, type == AuthConstants.StaffLoginType, AuthConstants.OtpPurpose, ct);
             if (latest is not null && latest.CreatedAt.AddSeconds(60) > Now) return false;
@@ -290,7 +290,7 @@ public sealed class AuthService(
         var valid = await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
         {
             var current = await FindOwnerAsync(email, type, ct) ?? throw new InvalidAuthTokenException();
-            EnsureEnabled(current.Status);
+            if (!CanReset(current)) throw new InvalidAuthTokenException();
             var isStaff = type == AuthConstants.StaffLoginType;
             if (!await ConsumeOtpAsync(current.Id, isStaff, AuthConstants.OtpPurpose, request.Otp, ct)) return false;
             await tokens.InvalidateAsync(current.Id, isStaff, AuthConstants.PasswordResetPurpose, Now, ct);
@@ -312,13 +312,24 @@ public sealed class AuthService(
         await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
         {
             var current = await FindOwnerAsync(email, type, ct) ?? throw new InvalidAuthTokenException();
-            EnsureEnabled(current.Status);
+            if (!CanReset(current)) throw new InvalidAuthTokenException();
             var token = await tokens.FirstOrDefaultAsync(t => t.TokenHash == hash && t.Purpose == AuthConstants.PasswordResetPurpose, ct);
             if (token is null || token.UsedAt != null || token.ExpiresAt <= Now
                 || (type == AuthConstants.UserLoginType ? token.AppUserId != current.Id : token.StaffId != current.Id))
                 throw new ExpiredPasswordResetException();
             token.UsedAt = Now;
             await SetPasswordAsync(current, type, request.NewPassword, ct);
+            if (current.User is not null)
+            {
+                current.User.EmailVerifiedAt = Now;
+                current.User.Status = "active";
+            }
+            else
+            {
+                var staff = await staffs.FirstOrDefaultAsync(s => s.StaffId == current.Id, ct) ?? throw new InvalidAuthTokenException();
+                staff.EmailVerifiedAt = Now;
+                staff.Status = "active";
+            }
             return true;
         }, cancellationToken);
         cache.Remove($"RESET_SEND_{type}_{email}");
@@ -363,6 +374,7 @@ public sealed class AuthService(
             staff.PasswordHash = hash; staff.MustChangePassword = false; staff.UpdatedAt = Now;
         }
         await devices.RevokeAllAsync(owner.Id, type == AuthConstants.StaffLoginType, Now, ct);
+        await tokens.InvalidateAsync(owner.Id, type == AuthConstants.StaffLoginType, AuthConstants.EmailVerificationPurpose, Now, ct);
         await tokens.InvalidateAsync(owner.Id, type == AuthConstants.StaffLoginType, AuthConstants.OtpPurpose, Now, ct);
         await tokens.InvalidateAsync(owner.Id, type == AuthConstants.StaffLoginType, AuthConstants.PasswordResetPurpose, Now, ct);
     }
@@ -408,6 +420,10 @@ public sealed class AuthService(
     private Task SendOtpAsync(string email, string otp, bool reset, CancellationToken ct) => emails.SendEmailAsync(email,
         reset ? "SOS SAFETY - Password Reset Verification Code" : "SOS SAFETY - Verification Code",
         $"Your verification code is: {otp}. It will expire in 5 minutes.", ct);
+
+    private static bool CanReset(AccountOwner owner) => owner.PasswordHash is not null
+        && (string.Equals(owner.Status, "active", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(owner.Status, "pending", StringComparison.OrdinalIgnoreCase));
 
     private sealed record AccountOwner(Guid Id, string Email, string FullName, string Role, string Status, string? PasswordHash, AppUser? User);
 

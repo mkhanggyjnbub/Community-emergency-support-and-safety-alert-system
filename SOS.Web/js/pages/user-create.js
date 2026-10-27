@@ -119,7 +119,7 @@ const accountTypeInput = document.getElementById('accountType');
       if (accountType === 'user' && !validator.isStrongPassword(password)) throw new Error('User password needs at least 8 characters, uppercase, lowercase, a number and a special character.');
       const newAccount = await accountService.createAccount(data);
       if (newAccount) {
-        alert('Account created successfully!');
+        alert('Account created with Pending status. Ask the account owner to use Forgot Password on the matching User/Staff sign-in page to verify their email and set a password before signing in.');
         window.location.href = accountPageLink('user-management', { tab: accountType });
       }
     } catch (error) {

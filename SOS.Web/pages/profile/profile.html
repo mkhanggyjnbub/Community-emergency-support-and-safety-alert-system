@@ -291,11 +291,11 @@
                     <div class="stat-value" id="supporterStatPoints" style="color: #0284c7;">0</div>
                   </div>
                   <div class="stat-box supporter-stat-box">
-                    <div class="stat-label">Tasks Done</div>
+                    <div class="stat-label">Closed Rescues</div>
                     <div class="stat-value" id="supporterStatTasksDone">0</div>
                   </div>
                   <div class="stat-box supporter-stat-box">
-                    <div class="stat-label">Resolved</div>
+                    <div class="stat-label">Completed Rescues</div>
                     <div class="stat-value" id="supporterStatResolved">0</div>
                   </div>
                   <div class="stat-box supporter-stat-box">
@@ -750,15 +750,18 @@
 
         formData.append('fullName', fullName);
         formData.append('phoneNumber', document.getElementById('modalContactPhone').value);
+        formData.append('clearPhoneNumber', String(!document.getElementById('modalContactPhone').value.trim()));
 
         // Also send Gender, DateOfBirth, Address
         formData.append('gender', document.getElementById('modalGender').value);
 
         const dob = document.getElementById('modalDob').value;
         if(dob) formData.append('dateOfBirth', dob);
+        formData.append('clearDateOfBirth', String(!dob));
 
         const address = document.getElementById('modalAddress').value;
         if(address) formData.append('address', address);
+        formData.append('clearAddress', String(!address.trim()));
 
         if (avatarInput.files.length > 0) {
           formData.append('avatar', avatarInput.files[0]);

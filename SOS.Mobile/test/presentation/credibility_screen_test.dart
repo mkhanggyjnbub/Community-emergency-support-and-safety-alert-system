@@ -7,7 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('renders customer credibility view with priority and score bar', (tester) async {
+  testWidgets('renders customer credibility view with priority and score bar', (
+    tester,
+  ) async {
     final customerData = CredibilityModel(
       userId: 'user-c1',
       fullName: 'Nguyen Van A',
@@ -35,7 +37,9 @@ void main() {
     expect(find.text('Quy định & Hành vi vi phạm'), findsOneWidget);
   });
 
-  testWidgets('renders supporter credibility view with support metrics', (tester) async {
+  testWidgets('renders supporter credibility view with support metrics', (
+    tester,
+  ) async {
     final supporterData = CredibilityModel(
       userId: 'user-s1',
       fullName: 'Le Thi Supporter',
@@ -62,7 +66,7 @@ void main() {
     expect(find.text('Le Thi Supporter'), findsOneWidget);
     expect(find.text('Điểm cống hiến'), findsOneWidget);
     expect(find.text('45'), findsOneWidget);
-    expect(find.text('Nhiệm vụ đã nhận'), findsOneWidget);
+    expect(find.text('Nhiệm vụ đã kết thúc'), findsOneWidget);
     expect(find.text('6'), findsNWidgets(2)); // tasksDone and tasksResolved
     expect(find.text('Phản hồi TB'), findsOneWidget);
     expect(find.text('2m 30s'), findsOneWidget);

@@ -14,8 +14,11 @@ public sealed class AuthUnitOfWork(SosDbContext context) : IAuthUnitOfWork
         context.ChangeTracker.Clear();
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         // Serialize OTP use and session changes across API instances. A hash collision only adds contention.
-        await context.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
+        // Staff status changes serialize the last-administrator check as well as the target account.
+        var keys = lockKey.StartsWith("auth:staff-status|", StringComparison.Ordinal) ? lockKey.Split('|') : [lockKey];
+        foreach (var key in keys.Distinct().OrderBy(k => k, StringComparer.Ordinal))
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
         try
         {
             var result = await operation(cancellationToken);
