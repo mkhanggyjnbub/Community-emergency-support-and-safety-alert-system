@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../../components/personal_qr.dart';
 
 import '../../../app/routes.dart';
 import '../../../models/app_failure.dart';
@@ -1033,47 +1032,6 @@ class _UserInfoSection extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(
           children: [
-            const Divider(height: 1, indent: 56),
-            _InfoRow(
-              icon: Icons.qr_code_2_outlined,
-              label: 'QR Code',
-              value: user!.connectionCode ?? '-',
-              trailing: IconButton(
-                icon: const Icon(
-                  Icons.copy,
-                  size: 20,
-                  color: Color(0xFF0FAD7E),
-                ),
-                onPressed: user!.connectionCode != null
-                    ? () {
-                        Clipboard.setData(
-                          ClipboardData(text: user!.connectionCode!),
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Code copied!')),
-                        );
-                      }
-                    : null,
-              ),
-            ),
-            if (user!.connectionCode != null) ...[
-              const SizedBox(height: 16),
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFDDE9E5)),
-                  ),
-                  child: PersonalQrImage(
-                    connectionCode: user!.connectionCode!,
-                    size: 150.0,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
             _InfoRow(
               icon: Icons.email_outlined,
               label: 'Email',

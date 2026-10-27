@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:community_emergency_sos/app/routes.dart';
 import 'package:community_emergency_sos/data/repositories/notification_repository.dart';
 import 'package:community_emergency_sos/data/repositories/profile_repository.dart';
 import 'package:community_emergency_sos/data/repositories/session_repository.dart';
@@ -56,6 +57,7 @@ void main() {
   late ProfileProvider profile;
   late NotificationProvider notifications;
   late Profiles repository;
+  Object? scannerArguments;
   Future<void> mount(WidgetTester tester, {bool cached = true}) async {
     session = SessionProvider(Sessions());
     await session.establishSession(
@@ -78,7 +80,17 @@ void main() {
           ChangeNotifierProvider.value(value: profile),
           ChangeNotifierProvider.value(value: notifications),
         ],
-        child: const MaterialApp(home: Scaffold(appBar: AppBarForTest())),
+        child: MaterialApp(
+          home: const Scaffold(appBar: AppBarForTest()),
+          routes: {
+            AppRoutes.safetyCircleJoin: (context) {
+              scannerArguments = ModalRoute.of(context)?.settings.arguments;
+              return const Scaffold(
+                body: Text('Existing Safety Circle scanner flow'),
+              );
+            },
+          },
+        ),
       ),
     );
   }
@@ -119,6 +131,39 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     },
   );
+  testWidgets(
+    'scan action closes QR popup and opens the existing scan-on-entry flow',
+    (tester) async {
+      await mount(tester);
+      await tester.tap(find.byTooltip('View Personal QR'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Scan QR Code'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Existing Safety Circle scanner flow'), findsOneWidget);
+      expect(scannerArguments, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('QR popup and scan button fit a compact phone viewport', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await mount(tester);
+    await tester.tap(find.byTooltip('View Personal QR'));
+    await tester.pumpAndSettle();
+    final scan = find.text('Scan QR Code');
+    await tester.ensureVisible(scan);
+    expect(scan, findsOneWidget);
+    expect(
+      tester.getSize(find.byType(PersonalQrImage)).width,
+      lessThanOrEqualTo(220),
+    );
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('retries a missing profile code and closes the popup on logout', (
     tester,
   ) async {
