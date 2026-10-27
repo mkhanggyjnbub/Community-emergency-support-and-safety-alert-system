@@ -42,6 +42,8 @@ class NotificationDetail {
     required this.createdAt,
     required this.type,
     required this.isExpired,
+    this.targetId,
+    this.targetType,
   });
 
   final String title;
@@ -49,6 +51,7 @@ class NotificationDetail {
   final DateTime createdAt;
   final String type;
   final bool isExpired;
+  final String? targetId, targetType;
 
   factory NotificationDetail.fromJson(Map<String, dynamic> json) =>
       NotificationDetail(
@@ -57,5 +60,7 @@ class NotificationDetail {
         createdAt: DateTime.parse(json['createdAt'].toString()),
         type: (json['notificationType'] ?? '').toString(),
         isExpired: json['isExpired'] == true,
+        targetId: json['targetId'] as String?,
+        targetType: json['targetType'] as String?,
       );
 }

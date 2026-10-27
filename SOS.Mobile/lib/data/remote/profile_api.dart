@@ -5,6 +5,12 @@ class ProfileApi {
   const ProfileApi(this._client);
 
   final ApiClient _client;
+  Future<Object?> getSosUser(
+    String sosId,
+    String? notificationId,
+  ) => _client.get(
+    '${ApiConstants.profile}/sos/${Uri.encodeComponent(sosId)}${notificationId == null ? '' : '?notificationId=${Uri.encodeComponent(notificationId)}'}',
+  );
 
   Future<Object?> getProfile() =>
       _client.get(ApiConstants.profile, background: true);

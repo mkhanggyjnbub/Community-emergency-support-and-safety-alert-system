@@ -8,6 +8,9 @@ function requireProfile(response) {
 }
 
 export const profileService = {
+  async getSosUser(sosId, notificationId) {
+    return requireProfile(await profileApi.getSosUser(sosId, notificationId));
+  },
   async getProfile() {
     return requireProfile(await profileApi.get());
   },
