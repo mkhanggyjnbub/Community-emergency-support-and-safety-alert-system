@@ -35,8 +35,8 @@ export const authService = {
   verifyEmail: (request) => authApi.verifyEmail(request),
   verifyForgotPasswordOtp: (request) => authApi.verifyForgotPasswordOtp(request),
   resetPassword: (request) => authApi.resetPassword(request),
-  googleLogin(idToken, existingPassword) {
-    return this.login({ idToken, existingPassword, loginType: "USER" });
+  googleLogin(idToken, existingPassword, loginType = "USER") {
+    return this.login({ idToken, existingPassword, loginType });
   },
   async login(credentials) {
     clearAuthSession();

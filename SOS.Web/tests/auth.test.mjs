@@ -242,3 +242,20 @@ test("reset page restarts OTP only for an expired reset session", async () => {
     window.location = originalLocation;
   }
 });
+
+for (const [role, destination] of [["Administrator", "pages/dashboard/dashboard.html"], ["Dispatcher", "pages/sos/sos-monitoring.html"], ["MapModerator", "pages/map/map.html"]]) {
+  test(`Google staff login preserves ${role} identity and destination`, async () => {
+    values.clear(); const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push({ url, options });
+      return url.endsWith("/auth/google")
+        ? json({ success: true, data: { token: "staff-google-token", refreshToken: "refresh", userId: "staff-id", loginType: "STAFF", expiresAt: new Date(Date.now() + 60000).toISOString() } })
+        : json({ success: true, data: { userId: "staff-id", loginType: "STAFF", role } });
+    };
+    const session = await authService.googleLogin("google-token", "existing-app-password", "STAFF");
+    const body = JSON.parse(calls[0].options.body);
+    assert.equal(body.loginType, "STAFF"); assert.equal(body.existingPassword, "existing-app-password");
+    assert.equal(values.get("authLoginType"), "STAFF"); assert.equal(values.get("authUserId"), "staff-id");
+    assert.ok(roleDestination(session).endsWith(destination));
+  });
+}

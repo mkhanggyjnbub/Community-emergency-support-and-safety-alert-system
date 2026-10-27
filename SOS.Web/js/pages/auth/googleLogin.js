@@ -1,7 +1,7 @@
 import { authService, roleDestination } from "../../services/authService.js";
 import "../../../config/apiConfig.js";
 
-export async function mountGoogleLogin(container, feedback) {
+export async function mountGoogleLogin(container, feedback, loginType = "USER") {
   const clientId = globalThis.APP_CONFIG?.googleClientId;
   const showError = (message) => {
     feedback.textContent = message;
@@ -32,7 +32,7 @@ export async function mountGoogleLogin(container, feedback) {
         container.inert = true;
         feedback.hidden = true;
         try {
-          const session = await authService.googleLogin(credential, document.getElementById("password")?.value || undefined);
+          const session = await authService.googleLogin(credential, document.getElementById("password")?.value || undefined, loginType);
           window.location.assign(roleDestination(session));
         } catch (error) {
           showError(error.message || "Google sign-in failed. Please try again.");

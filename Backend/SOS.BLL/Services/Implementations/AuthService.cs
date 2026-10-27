@@ -40,10 +40,14 @@ public sealed class AuthService(
         catch (Google.Apis.Auth.InvalidJwtException) { throw new AuthenticationFailedException(); }
         if (!identity.EmailVerified || string.IsNullOrWhiteSpace(identity.Subject)) throw new AuthenticationFailedException();
         var email = NormalizeEmail(identity.Email);
+        var type = NormalizeLoginType(request.LoginType);
         LimitAttempts($"GOOGLE_{identity.Subject}", 10, TimeSpan.FromMinutes(1));
-        var discovered = await users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Subject || u.Email.ToLower() == email, cancellationToken);
+        if (type == AuthConstants.StaffLoginType)
+            return await GoogleStaffLoginAsync(request, identity, email, cancellationToken);
+        var discovered = await users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Subject, cancellationToken)
+            ?? await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, cancellationToken);
         var lockKey = discovered is null ? RegistrationKey(email) : OwnerKey(discovered.AppUserId);
-        return await unitOfWork.ExecuteAsync(lockKey, async ct =>
+        return await unitOfWork.ExecuteAsync($"auth:email-write|{lockKey}", async ct =>
         {
             var user = await users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Subject, ct);
             if (user is null)
@@ -64,6 +68,8 @@ public sealed class AuthService(
                 }
                 else
                 {
+                    if (await staffs.ExistsAsync(s => s.Email.ToLower() == email, ct))
+                        throw new ConflictException("This email belongs to a staff account. Please use Staff Login.");
                     var name = string.IsNullOrWhiteSpace(identity.Name) ? email : identity.Name.Trim();
                     user = AuthMappings.ToNewCustomer(name[..Math.Min(name.Length, RegisterRequestValidator.FullNameMaxLength)], email, null, null, Now);
                     user.GoogleSub = identity.Subject;
@@ -80,6 +86,40 @@ public sealed class AuthService(
             };
             await devices.AddAsync(device, ct);
             return IssueToken(FromUser(user), AuthConstants.UserLoginType, device);
+        }, cancellationToken);
+    }
+
+    private async Task<LoginResponse> GoogleStaffLoginAsync(GoogleLoginRequest request, GoogleIdentity identity, string email, CancellationToken cancellationToken)
+    {
+        var discovered = await staffs.FirstOrDefaultAsync(s => s.GoogleSub == identity.Subject, cancellationToken)
+            ?? await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, cancellationToken)
+            ?? throw new AuthenticationFailedException();
+        return await unitOfWork.ExecuteAsync(OwnerKey(discovered.StaffId), async ct =>
+        {
+            var staff = await staffs.FirstOrDefaultAsync(s => s.GoogleSub == identity.Subject, ct)
+                ?? await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, ct)
+                ?? throw new AuthenticationFailedException();
+            EnsureEnabled(staff.Status);
+            if (string.IsNullOrEmpty(staff.GoogleSub))
+            {
+                if (!identity.AuthoritativeEmail && (string.IsNullOrEmpty(request.ExistingPassword)
+                    || string.IsNullOrEmpty(staff.PasswordHash) || !passwords.Verify(request.ExistingPassword, staff.PasswordHash)))
+                    throw new ConflictException("Enter your existing app password in the password field, then select Google again to link this email securely.");
+                staff.GoogleSub = identity.Subject;
+                staff.EmailVerifiedAt ??= Now;
+                staff.UpdatedAt = Now;
+            }
+            else if (staff.GoogleSub != identity.Subject)
+                throw new ConflictException("This account is already linked to another Google identity.");
+            var device = new LoginDevice
+            {
+                LoginDeviceId = Guid.NewGuid(), StaffId = staff.StaffId,
+                DeviceIdentifier = string.IsNullOrWhiteSpace(request.DeviceIdentifier) ? Guid.NewGuid().ToString("N") : request.DeviceIdentifier.Trim(),
+                DeviceName = request.DeviceName?.Trim(), Platform = request.Platform,
+                CreatedAt = Now, LastSeenAt = Now, ExpiresAt = Now.AddDays(90)
+            };
+            await devices.AddAsync(device, ct);
+            return IssueToken(FromStaff(staff), AuthConstants.StaffLoginType, device);
         }, cancellationToken);
     }
 
@@ -123,7 +163,7 @@ public sealed class AuthService(
             var owner = await FindOwnerByIdAsync(userId, type, ct) ?? throw new KeyNotFoundException("Account not found.");
             EnsureEnabled(owner.Status);
             var hasPassword = !string.IsNullOrEmpty(owner.PasswordHash);
-            if (!hasPassword && string.IsNullOrEmpty(owner.User?.GoogleSub))
+            if (!hasPassword && string.IsNullOrEmpty(owner.GoogleSub))
                 throw new RequestValidationException("This account cannot set a password through this flow.");
             if (hasPassword && (string.IsNullOrEmpty(request.OldPassword) || !passwords.Verify(request.OldPassword, owner.PasswordHash)))
             {
@@ -173,6 +213,8 @@ public sealed class AuthService(
         var otp = GenerateOtp();
         var challengeId = await unitOfWork.ExecuteAsync(RegistrationKey(email), async ct =>
         {
+            if (await staffs.ExistsAsync(s => s.Email.ToLower() == email, ct))
+                throw new ConflictException("Email is already registered.");
             var user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
             if (user is not null)
             {
@@ -425,7 +467,7 @@ public sealed class AuthService(
         && (string.Equals(owner.Status, "active", StringComparison.OrdinalIgnoreCase)
             || string.Equals(owner.Status, "pending", StringComparison.OrdinalIgnoreCase));
 
-    private sealed record AccountOwner(Guid Id, string Email, string FullName, string Role, string Status, string? PasswordHash, AppUser? User);
+    private sealed record AccountOwner(Guid Id, string Email, string FullName, string Role, string Status, string? PasswordHash, AppUser? User, string? GoogleSub);
 
     private async Task<AccountOwner?> FindOwnerAsync(string email, string type, CancellationToken ct)
     {
@@ -450,9 +492,9 @@ public sealed class AuthService(
     }
 
     private static AccountOwner FromUser(AppUser user) => new(user.AppUserId, user.Email, user.FullName,
-        user.UserType, user.Status, user.PasswordHash, user);
+        user.UserType, user.Status, user.PasswordHash, user, user.GoogleSub);
     private static AccountOwner FromStaff(Staff staff) => new(staff.StaffId, staff.Email, staff.FullName,
-        staff.Position, staff.Status, staff.PasswordHash, null);
+        staff.Position, staff.Status, staff.PasswordHash, null, staff.GoogleSub);
     private static bool BelongsTo(LoginDevice device, Guid ownerId, string type) =>
         type == AuthConstants.UserLoginType ? device.AppUserId == ownerId : device.StaffId == ownerId;
     private static string NormalizeEmail(string email)

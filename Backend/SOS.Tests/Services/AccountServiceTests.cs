@@ -198,6 +198,18 @@ public sealed class AccountServiceTests
         Assert.AreEqual("user@example.com", user.Email); Assert.AreEqual("User", user.FullName);
     }
 
+    [TestMethod]
+    public async Task AccountEmailIsUniqueAcrossBothDomainsForCreateAndEdit()
+    {
+        var user = AddUser(email: "user@example.com");
+        var staff = new Staff { StaffId = Guid.NewGuid(), StaffCode = "STAFF", Email = "staff@example.com", FullName = "Staff", Status = "active" }; _staff.Add(staff);
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().CreateAccountAsync(new() { AccountType = "Staff", Role = "Dispatcher", FullName = "New Staff", Email = " USER@EXAMPLE.COM ", PhoneNumber = "0987654321", Password = "123456" }));
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().CreateAccountAsync(new() { AccountType = "User", Role = "Customer", FullName = "New User", Email = " STAFF@EXAMPLE.COM ", PhoneNumber = "0987654321", Password = "StrongPass1!" }));
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().UpdateAccountBasicInfoAsync("STAFF", "staff", new() { FullName = "Staff", Email = "USER@EXAMPLE.COM" }));
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().UpdateAccountBasicInfoAsync(user.ConnectionCode, "user", new() { FullName = "User", Email = "STAFF@EXAMPLE.COM" }));
+        Assert.AreEqual("staff@example.com", staff.Email); Assert.AreEqual("user@example.com", user.Email);
+    }
+
     private sealed class Hasher : IPasswordHasher
     {
         public string Hash(string password) => "hashed:" + password;
