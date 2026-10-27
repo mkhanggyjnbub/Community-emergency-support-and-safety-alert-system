@@ -7,7 +7,9 @@ import '../../../providers/safety_circle_provider.dart';
 import '../../components/notification_bell.dart';
 
 class SafetyCircleJoinScreen extends StatefulWidget {
-  const SafetyCircleJoinScreen({super.key});
+  const SafetyCircleJoinScreen({this.scanOnOpen = false, super.key});
+
+  final bool scanOnOpen;
 
   @override
   State<SafetyCircleJoinScreen> createState() => _SafetyCircleJoinScreenState();
@@ -18,6 +20,16 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
   SafetyCircleMemberPreview? _preview;
   bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.scanOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scan();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -197,7 +209,8 @@ class _ProfileQrScannerState extends State<_ProfileQrScanner> {
   }
 
   void _detected(BarcodeCapture capture) {
-    if (_found) return;
+    // Ignore detections while a dialog or another route covers the scanner.
+    if (_found || !mounted || ModalRoute.of(context)?.isCurrent != true) return;
     final value = capture.barcodes.firstOrNull?.rawValue?.trim();
     if (value == null || !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(value)) {
       if (_error == null) {
@@ -220,16 +233,28 @@ class _ProfileQrScannerState extends State<_ProfileQrScanner> {
     body: Column(
       children: [
         Expanded(
-          child: MobileScanner(
-            controller: _camera,
-            onDetect: _detected,
-            errorBuilder: (context, error) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  error.errorCode == MobileScannerErrorCode.permissionDenied
-                      ? 'Camera permission denied. Enable camera access in device settings.'
-                      : 'Camera unavailable: ${error.errorCode}',
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 340),
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: MobileScanner(
+                    controller: _camera,
+                    onDetect: _detected,
+                    errorBuilder: (context, error) => Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          error.errorCode ==
+                                  MobileScannerErrorCode.permissionDenied
+                              ? 'Camera permission denied. Enable camera access in device settings.'
+                              : 'Camera unavailable: ${error.errorCode}',
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),

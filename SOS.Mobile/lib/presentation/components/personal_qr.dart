@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../app/routes.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/session_provider.dart';
 
@@ -20,10 +21,20 @@ class _PersonalQrButtonState extends State<PersonalQrButton> {
     if (_opening) return;
     setState(() => _opening = true);
     try {
-      await showDialog<void>(
+      final session = context.read<SessionProvider>();
+      final version = session.sessionVersion;
+      final scan = await showDialog<bool>(
         context: context,
         builder: (_) => const _PersonalQrDialog(),
       );
+      if (scan == true &&
+          mounted &&
+          session.sessionVersion == version &&
+          session.hasAuthenticatedSession) {
+        await Navigator.of(
+          context,
+        ).pushNamed(AppRoutes.safetyCircleJoin, arguments: true);
+      }
     } finally {
       if (mounted) setState(() => _opening = false);
     }
@@ -126,7 +137,12 @@ class _PersonalQrDialogState extends State<_PersonalQrDialog> {
                 else if (hasCode) ...[
                   Text(user!.fullName, textAlign: TextAlign.center),
                   const SizedBox(height: 12),
-                  PersonalQrImage(connectionCode: code),
+                  LayoutBuilder(
+                    builder: (context, constraints) => PersonalQrImage(
+                      connectionCode: code,
+                      size: constraints.maxWidth.clamp(0, 220).toDouble(),
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   SelectableText(code, textAlign: TextAlign.center),
                   TextButton.icon(
@@ -159,6 +175,17 @@ class _PersonalQrDialogState extends State<_PersonalQrDialog> {
                     onPressed: () => profile.fetchProfile(force: true),
                     icon: const Icon(Icons.refresh),
                     label: const Text('Retry'),
+                  ),
+                ],
+                if (valid) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      icon: const Icon(Icons.qr_code_scanner),
+                      label: const Text('Scan QR Code'),
+                    ),
                   ),
                 ],
               ],
