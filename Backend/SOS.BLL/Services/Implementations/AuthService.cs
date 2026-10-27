@@ -24,12 +24,64 @@ public sealed class AuthService(
     IRequestValidator<ChangePasswordRequest> changeValidator,
     IRequestValidator<ResetPasswordRequest> resetValidator,
     ILoginDeviceRepository devices, IAuthUnitOfWork unitOfWork, IVerificationTokenHasher hashes,
-    ILogger<AuthService>? logger = null) : IAuthService
+    ILogger<AuthService>? logger = null, IGoogleIdentityVerifier? googleIdentity = null) : IAuthService
 {
     private DateTime Now => time.GetUtcNow().UtcDateTime;
     private static string OwnerKey(Guid id) => $"auth:owner:{id:N}";
     private static string RegistrationKey(string email) => $"auth:registration:{email}";
     private static string GenerateOtp() => RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+
+    public async Task<LoginResponse> GoogleLoginAsync(GoogleLoginRequest request, CancellationToken cancellationToken = default)
+    {
+        new GoogleLoginRequestValidator().ValidateAndThrow(request);
+        if (googleIdentity is null) throw new InvalidOperationException("Google sign-in is not configured.");
+        GoogleIdentity identity;
+        try { identity = await googleIdentity.VerifyAsync(request.IdToken, cancellationToken); }
+        catch (Google.Apis.Auth.InvalidJwtException) { throw new AuthenticationFailedException(); }
+        if (!identity.EmailVerified || string.IsNullOrWhiteSpace(identity.Subject)) throw new AuthenticationFailedException();
+        var email = NormalizeEmail(identity.Email);
+        LimitAttempts($"GOOGLE_{identity.Subject}", 10, TimeSpan.FromMinutes(1));
+        var discovered = await users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Subject || u.Email.ToLower() == email, cancellationToken);
+        var lockKey = discovered is null ? RegistrationKey(email) : OwnerKey(discovered.AppUserId);
+        return await unitOfWork.ExecuteAsync(lockKey, async ct =>
+        {
+            var user = await users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Subject, ct);
+            if (user is null)
+            {
+                user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
+                if (user is not null)
+                {
+                    EnsureEnabled(user.Status);
+                    if (!string.IsNullOrEmpty(user.GoogleSub))
+                        throw new ConflictException("This account is already linked to another Google identity.");
+                    // Google cannot guarantee current ownership of third-party email addresses.
+                    if (!identity.AuthoritativeEmail && (string.IsNullOrEmpty(request.ExistingPassword)
+                        || string.IsNullOrEmpty(user.PasswordHash) || !passwords.Verify(request.ExistingPassword, user.PasswordHash)))
+                        throw new ConflictException("Enter your existing app password in the password field, then select Google again to link this email securely.");
+                    user.GoogleSub = identity.Subject;
+                    user.EmailVerifiedAt ??= Now;
+                    user.UpdatedAt = Now;
+                }
+                else
+                {
+                    var name = string.IsNullOrWhiteSpace(identity.Name) ? email : identity.Name.Trim();
+                    user = AuthMappings.ToNewCustomer(name[..Math.Min(name.Length, RegisterRequestValidator.FullNameMaxLength)], email, null, null, Now);
+                    user.GoogleSub = identity.Subject;
+                    await users.AddAsync(user, ct);
+                }
+            }
+            EnsureEnabled(user.Status);
+            var device = new LoginDevice
+            {
+                LoginDeviceId = Guid.NewGuid(), AppUserId = user.AppUserId,
+                DeviceIdentifier = string.IsNullOrWhiteSpace(request.DeviceIdentifier) ? Guid.NewGuid().ToString("N") : request.DeviceIdentifier.Trim(),
+                DeviceName = request.DeviceName?.Trim(), Platform = request.Platform,
+                CreatedAt = Now, LastSeenAt = Now, ExpiresAt = Now.AddDays(90)
+            };
+            await devices.AddAsync(device, ct);
+            return IssueToken(FromUser(user), AuthConstants.UserLoginType, device);
+        }, cancellationToken);
+    }
 
     public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
@@ -57,6 +109,14 @@ public sealed class AuthService(
         }, cancellationToken);
     }
 
+    public async Task<PasswordStatusResponse> GetPasswordStatusAsync(Guid userId, string loginType, CancellationToken cancellationToken = default)
+    {
+        var owner = await FindOwnerByIdAsync(userId, NormalizeLoginType(loginType), cancellationToken)
+            ?? throw new KeyNotFoundException("Account not found.");
+        EnsureEnabled(owner.Status);
+        return new(!string.IsNullOrEmpty(owner.PasswordHash), !string.IsNullOrEmpty(owner.User?.GoogleSub));
+    }
+
     public async Task ChangePasswordAsync(Guid userId, string loginType, ChangePasswordRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -70,7 +130,10 @@ public sealed class AuthService(
             CheckPasswordLock(attemptKey);
             var owner = await FindOwnerByIdAsync(userId, type, ct) ?? throw new KeyNotFoundException("Account not found.");
             EnsureEnabled(owner.Status);
-            if (!passwords.Verify(request.OldPassword, owner.PasswordHash))
+            var hasPassword = !string.IsNullOrEmpty(owner.PasswordHash);
+            if (!hasPassword && string.IsNullOrEmpty(owner.User?.GoogleSub))
+                throw new RequestValidationException("This account cannot set a password through this flow.");
+            if (hasPassword && (string.IsNullOrEmpty(request.OldPassword) || !passwords.Verify(request.OldPassword, owner.PasswordHash)))
             {
                 RecordPasswordFailure(attemptKey);
                 throw new RequestValidationException("The current password is invalid.");
@@ -121,6 +184,8 @@ public sealed class AuthService(
             var user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
             if (user is not null)
             {
+                if (user.GoogleSub is not null && user.PasswordHash is null)
+                    throw new ConflictException("Email này đã được đăng nhập bằng Google. Vui lòng đăng nhập bằng Google và bổ sung mật khẩu trong hồ sơ (Profile).");
                 if (user.Status != AuthConstants.PendingStatus || user.EmailVerifiedAt != null)
                     throw new ConflictException("Email is already registered.");
                 // Bind the new submitted profile/password to a fresh challenge; old challenge IDs cannot activate it.
@@ -201,12 +266,12 @@ public sealed class AuthService(
         var email = NormalizeEmail(request.Email);
         ReserveResetSend($"RESET_SEND_{type}_{email}");
         var owner = await FindOwnerAsync(email, type, cancellationToken);
-        if (owner is null || !string.Equals(owner.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase)) return;
+        if (owner is null || owner.PasswordHash is null || !string.Equals(owner.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase)) return;
         var otp = GenerateOtp();
         var shouldSend = await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
         {
             var current = await FindOwnerAsync(email, type, ct);
-            if (current is null || !string.Equals(current.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase)) return false;
+            if (current is null || current.PasswordHash is null || !string.Equals(current.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase)) return false;
             // Persistent cooldown must not expose account existence after an API restart.
             var latest = await tokens.FindLatestAsync(current.Id, type == AuthConstants.StaffLoginType, AuthConstants.OtpPurpose, ct);
             if (latest is not null && latest.CreatedAt.AddSeconds(60) > Now) return false;

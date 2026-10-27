@@ -669,7 +669,7 @@ public sealed class AuthServiceTests
         IAccessTokenProvider tokenProvider,
         EmailSenderStub? emailSender = null,
         TestTimeProvider? timeProvider = null,
-        LoginDeviceRepositoryStub? devices = null) =>
+        LoginDeviceRepositoryStub? devices = null, IGoogleIdentityVerifier? google = null) =>
         new(
             userRepository,
             staffRepository,
@@ -684,7 +684,133 @@ public sealed class AuthServiceTests
             new VerifyOtpRequestValidator(),
             new ChangePasswordRequestValidator(),
             new ResetPasswordRequestValidator(),
-            devices ?? new LoginDeviceRepositoryStub(), new AuthUnitOfWorkStub(), CreateHasher());
+            devices ?? new LoginDeviceRepositoryStub(), new AuthUnitOfWorkStub(), CreateHasher(), googleIdentity: google);
+
+    private sealed class GoogleVerifierStub(GoogleIdentity identity) : IGoogleIdentityVerifier
+    {
+        public Task<GoogleIdentity> VerifyAsync(string token, CancellationToken cancellationToken = default) => Task.FromResult(identity);
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_ExistingEmailPreservesUserAndPassword()
+    {
+        var user = EnabledUser();
+        var users = new UserRepositoryStub(user);
+        var service = CreateService(users, new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("google-sub", user.Email, "Google Name", true, true)));
+        var response = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
+        Assert.AreEqual(user.AppUserId, response.UserId);
+        Assert.AreEqual("google-sub", user.GoogleSub);
+        Assert.IsNotNull(user.PasswordHash);
+        Assert.IsNull(users.Added);
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_NewUserHasNoPasswordAndCannotRegisterAgain()
+    {
+        var users = new UserRepositoryStub(null);
+        var service = CreateService(users, new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("google-sub", "new@gmail.com", "New User", true, true)));
+        var first = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
+        var second = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
+        Assert.AreEqual(first.UserId, second.UserId);
+        Assert.IsNull(users.Added!.PasswordHash);
+        var error = await Assert.ThrowsExactlyAsync<ConflictException>(() => service.InitiateRegistrationAsync(new()
+        { Email = "new@gmail.com", FullName = "New User", Phone = "0901234567", Password = "StrongPass1!" }));
+        StringAssert.Contains(error.Message, "Google");
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_UnverifiedOrNonAuthoritativeEmailCannotLink()
+    {
+        foreach (var verified in new[] { true, false })
+        {
+            var user = EnabledUser();
+            var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+                new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+                google: new GoogleVerifierStub(new("google-sub", user.Email, "Name", verified, false)));
+            if (verified) await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
+            else await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
+            Assert.IsNull(user.GoogleSub);
+        }
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_DisabledAccountCannotSignIn()
+    {
+        var user = EnabledUser();
+        user.Status = "Locked";
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("google-sub", user.Email, "Name", true, true)));
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
+        Assert.IsNull(user.GoogleSub);
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_ThirdPartyEmailCanLinkAfterPasswordVerification()
+    {
+        var user = EnabledUser();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("google-sub", user.Email, "Name", true, false)));
+        var result = await service.GoogleLoginAsync(new() { IdToken = "token", ExistingPassword = "existing-password" });
+        Assert.AreEqual(user.AppUserId, result.UserId);
+        Assert.AreEqual("google-sub", user.GoogleSub);
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_LinkedSubjectPreservesIdentityWhenGoogleEmailChanges()
+    {
+        var user = EnabledUser();
+        user.GoogleSub = "google-sub";
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("google-sub", "changed@gmail.com", "Name", true, true)));
+        var result = await service.GoogleLoginAsync(new() { IdToken = "token" });
+        Assert.AreEqual(user.AppUserId, result.UserId);
+        Assert.AreEqual(user.Email, result.Email);
+    }
+
+    [TestMethod]
+    public async Task PasswordStatusAndSetup_GoogleAccountAddsPasswordToSameUser()
+    {
+        var user = EnabledUser();
+        user.PasswordHash = null;
+        user.GoogleSub = "google-sub";
+        var devices = new LoginDeviceRepositoryStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), devices: devices);
+        var before = await service.GetPasswordStatusAsync(user.AppUserId, "USER");
+        Assert.IsFalse(before.HasPassword);
+        Assert.IsTrue(before.IsGoogleLinked);
+        await service.ChangePasswordAsync(user.AppUserId, "USER", new() { NewPassword = "StrongPass1!", ConfirmPassword = "StrongPass1!" });
+        Assert.AreEqual("hashed:StrongPass1!", user.PasswordHash);
+        Assert.IsTrue((await service.GetPasswordStatusAsync(user.AppUserId, "USER")).HasPassword);
+        Assert.AreEqual("google-sub", user.GoogleSub);
+        // A subsequent request cannot use the setup path once a password exists.
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ChangePasswordAsync(user.AppUserId, "USER",
+            new() { NewPassword = "AnotherPass1!", ConfirmPassword = "AnotherPass1!" }));
+    }
+
+    [TestMethod]
+    public async Task PasswordSetup_RejectsMismatchedConfirmationAndDisabledAccount()
+    {
+        var user = EnabledUser();
+        user.PasswordHash = null;
+        user.GoogleSub = "google-sub";
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)));
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ChangePasswordAsync(user.AppUserId, "USER",
+            new() { NewPassword = "StrongPass1!", ConfirmPassword = "WrongPass1!" }));
+        Assert.IsNull(user.PasswordHash);
+        user.Status = "Locked";
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.ChangePasswordAsync(user.AppUserId, "USER",
+            new() { NewPassword = "StrongPass1!", ConfirmPassword = "StrongPass1!" }));
+        Assert.IsNull(user.PasswordHash);
+    }
 
     private sealed class UserRepositoryStub(AppUser? entity)
         : GenericRepositoryStub<AppUser>(entity), IUserRepository

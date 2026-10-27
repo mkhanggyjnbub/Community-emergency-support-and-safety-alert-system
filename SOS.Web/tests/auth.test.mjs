@@ -59,6 +59,22 @@ for (const [loginType, role, destination] of roles) {
   });
 }
 
+test("Google login uses the existing user identity and session storage", async () => {
+  values.clear();
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return url.endsWith("/auth/google")
+      ? json({ success: true, data: { token: "google-session", refreshToken: "refresh", userId: "existing-user", loginType: "USER", expiresAt: new Date(Date.now() + 60000).toISOString() } })
+      : json({ success: true, data: { userId: "existing-user", loginType: "USER", role: "Customer" } });
+  };
+  const result = await authService.googleLogin("google-id-token");
+  assert.equal(result.userId, "existing-user");
+  assert.equal(calls[0].url, "http://localhost:5080/api/auth/google");
+  assert.equal(JSON.parse(calls[0].options.body).idToken, "google-id-token");
+  assert.equal(values.get("authUserId"), "existing-user");
+});
+
 test("login and role paths resolve at root and /SOS.Web/", () => {
   for (const base of ["http://localhost:8080/", "http://localhost:8080/SOS.Web/"]) {
     assert.equal(loginPage("USER", base), `${base}pages/auth/user_login.html`);

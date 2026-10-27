@@ -380,6 +380,7 @@
             </div>
 
             <h3 class="section-header">PASSWORD CREDENTIALS</h3>
+            <p id="passwordSetupNotice" class="password-setup-notice" role="status" hidden>Tài khoản của bạn đăng nhập bằng Google và chưa có mật khẩu. Vui lòng chọn Change Password để bổ sung mật khẩu trong hồ sơ.</p>
 
             <div class="security-section">
               <div class="security-info">
@@ -390,7 +391,7 @@
                 </div>
                 <div class="security-text">
                   <h4>Account Access Password</h4>
-                  <p>Password last changed <span id="pwdLastChanged">recently</span> (Meets enterprise complexity policy)</p>
+                  <p id="passwordDescription">Checking password status…</p>
                 </div>
               </div>
 
@@ -572,6 +573,8 @@
   <script type="module" src="../../js/app.js?v=20261006.4"></script>
   <script type="module">
     import { profileService } from '../../js/services/profileService.js';
+    import { mountProfilePasswordStatus } from '../../js/pages/profilePasswordStatus.js';
+    mountProfilePasswordStatus();
     import { avatarDataUrl } from '../../js/utils/avatar.js';
     import { qrcode } from '../../js/vendor/qrcode.mjs';
     import { validateProfileAvatar as validateAvatar } from '../../js/utils/profileValidation.js';

@@ -465,3 +465,13 @@
     .profile-credibility__table .profile-credibility__empty::before { content: none; }
     .profile-credibility__restore { min-width: 0; width: fit-content; }
 }
+.password-setup-notice {
+  padding: 12px 16px;
+  margin: 12px 0 16px;
+  border: 1px solid #e8c65a;
+  border-radius: 12px;
+  background: #fff6d6;
+  color: #725407;
+  font-size: 14px;
+  line-height: 1.5;
+}

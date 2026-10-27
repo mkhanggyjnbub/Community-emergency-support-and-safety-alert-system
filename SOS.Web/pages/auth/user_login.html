@@ -36,8 +36,8 @@
  <button class="login-submit" type="submit"><span>Login</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
  </form>
  <div class="login-divider"><span>OR</span></div>
- <button class="login-google" type="button" disabled aria-describedby="google-note"><span class="google-mark" aria-hidden="true">G</span> Login with Google <span class="login-soon">Coming soon</span></button>
- <p id="google-note" class="login-google-note">Google sign-in is not available yet.</p>
+ <div id="google-sign-in" aria-label="Sign in with Google"></div>
+ <p id="google-note" class="login-google-note" role="status" hidden></p>
  <p class="login-register">New to Community SOS? <a href="./register.html">Create an account</a></p>
  </section>
  
@@ -45,6 +45,8 @@
  </main>
  <script type="module">
  import { mountLogin, mountPasswordToggle } from "../../js/pages/auth/login.js";
+ import { mountGoogleLogin } from "../../js/pages/auth/googleLogin.js";
+ mountGoogleLogin(document.getElementById('google-sign-in'), document.getElementById('google-note'));
  mountLogin(document.querySelector('[data-feature="login"]'));
  mountPasswordToggle(document.querySelector('[data-password-toggle]'), document.getElementById('password'));
  </script>

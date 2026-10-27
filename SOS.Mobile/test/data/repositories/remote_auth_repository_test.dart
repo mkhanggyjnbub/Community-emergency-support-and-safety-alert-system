@@ -9,6 +9,50 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test(
+    'Google sign-in preserves backend user identity and cancellation sends no request',
+    () async {
+      var calls = 0;
+      final api = AuthApi(
+        ApiClient(
+          client: MockClient((request) async {
+            calls++;
+            expect(request.url.path, endsWith('/auth/google'));
+            expect(jsonDecode(request.body)['idToken'], 'google-id-token');
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'token': 'jwt',
+                  'refreshToken': 'refresh',
+                  'userId': 'existing-user',
+                  'email': 'user@gmail.com',
+                  'fullName': 'User',
+                  'role': 'Customer',
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
+        ),
+      );
+      final repository = RemoteAuthRepository(
+        api,
+        googleTokenProvider: () async => 'google-id-token',
+      );
+      final result = await repository.loginWithGoogle();
+      expect(result!.user.id, 'existing-user');
+      expect(result.refreshToken, 'refresh');
+      final cancelled = RemoteAuthRepository(
+        api,
+        googleTokenProvider: () async => null,
+      );
+      expect(await cancelled.loginWithGoogle(), isNull);
+      expect(calls, 1);
+    },
+  );
+
   test('maps the authenticated API identity and SOS settings', () async {
     const userId = '018f47a0-7b7c-7000-8000-000000000099';
     final client = MockClient((request) async {
