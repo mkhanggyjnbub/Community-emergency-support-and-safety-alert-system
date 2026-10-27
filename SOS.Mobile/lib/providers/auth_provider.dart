@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/repositories/auth_repository.dart';
 import '../models/app_failure.dart';
+import '../models/password_status.dart';
 import 'session_provider.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -26,6 +27,29 @@ class AuthProvider extends ChangeNotifier {
   String? get error => _error;
   String? get errorMessage => _error;
   String? get accessToken => _sessionProvider.accessToken;
+  Future<PasswordStatus> getPasswordStatus() => repository.getPasswordStatus();
+
+  Future<bool> loginWithGoogle([String? existingPassword]) async {
+    if (_isLoading) return false;
+    _begin();
+    try {
+      final result = await repository.loginWithGoogle(existingPassword);
+      if (result == null) {
+        _succeed();
+        return false;
+      }
+      await _sessionProvider.establishSession(
+        result.user,
+        result.accessToken,
+        refreshToken: result.refreshToken,
+      );
+      _succeed();
+      return true;
+    } catch (error) {
+      _fail(error);
+      return false;
+    }
+  }
 
   Future<bool> login(String email, String password) async {
     if (_isLoading) return false;

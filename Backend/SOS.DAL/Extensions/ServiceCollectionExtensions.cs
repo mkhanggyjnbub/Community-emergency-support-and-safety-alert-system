@@ -41,6 +41,8 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient("CloudinaryEvidence");
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
+        services.Configure<GoogleAuthOptions>(configuration.GetSection("GoogleAuth"));
+        services.AddSingleton<IGoogleIdentityVerifier, GoogleIdentityVerifier>();
         services.AddSingleton<IAccessTokenProvider, JwtAccessTokenProvider>();
         services
             .AddOptions<MapboxOptions>()

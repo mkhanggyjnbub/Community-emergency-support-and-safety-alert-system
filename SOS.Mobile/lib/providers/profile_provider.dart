@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../data/repositories/profile_repository.dart';
 import '../models/user_model.dart';
+import '../models/sos_user_profile.dart';
 import '../models/app_failure.dart';
 import 'session_provider.dart';
 
@@ -10,6 +11,21 @@ class ProfileProvider extends ChangeNotifier {
     _sessionProvider.addListener(_onSessionChanged);
   }
   final ProfileRepository _repository;
+  Future<SosUserProfile> getSosUser(
+    String sosId,
+    String? notificationId,
+  ) async {
+    final version = _sessionProvider.sessionVersion;
+    final result = await _repository.getSosUser(sosId, notificationId);
+    if (_disposed || version != _sessionProvider.sessionVersion) {
+      throw const AppFailure(
+        FailureKind.unauthorized,
+        'Session changed. Please try again.',
+      );
+    }
+    return result;
+  }
+
   final SessionProvider _sessionProvider;
   bool _isLoading = false;
   bool _saving = false;

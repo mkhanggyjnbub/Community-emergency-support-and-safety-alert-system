@@ -9,8 +9,6 @@ public sealed class ChangePasswordRequestValidator : RequestValidator<ChangePass
         var oldPassword = request.OldPassword ?? string.Empty;
         var newPassword = request.NewPassword ?? string.Empty;
 
-        if (oldPassword.Length == 0) errors.Add("Current password is required.");
-
         if (newPassword.Length == 0) errors.Add("New password is required.");
         else if (!PasswordPolicy.IsStrong(newPassword)) errors.Add(PasswordPolicy.RequirementMessage);
         else if (string.Equals(oldPassword, newPassword, StringComparison.Ordinal))

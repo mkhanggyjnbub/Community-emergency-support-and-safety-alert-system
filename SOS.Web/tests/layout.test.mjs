@@ -118,6 +118,7 @@ for (const [role, loginType, staff, rescue, moderation, accounts] of [
     assert.equal(!!header.querySelector("[data-map-moderator-only]"), moderation);
     assert.equal(!!header.querySelector("[data-account-management]"), accounts);
     assert.equal(!!header.querySelector("[data-user-only]"), !staff);
+    assert.equal(header.querySelector('[data-personal-qr]').hidden, staff);
   });
 }
 
@@ -131,6 +132,7 @@ test("public layout keeps sign-in and hides protected account actions", async ()
   assert.deepEqual(root.children.map((element) => element.tag), ["header", "main", "footer"]);
   assert.equal(root.querySelector("[data-profile-link]").hidden, true);
   assert.equal(root.querySelector("[data-notification-link]").hidden, true);
+  assert.equal(root.querySelector('[data-personal-qr]').hidden, true);
   assert.equal(root.querySelector("[data-auth-link]").textContent, "Log in");
   assert.equal(root.querySelector("[data-staff-only]"), null);
 });

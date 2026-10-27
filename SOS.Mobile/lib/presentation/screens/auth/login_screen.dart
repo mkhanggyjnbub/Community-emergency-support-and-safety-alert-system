@@ -148,6 +148,17 @@ class _LoginScreenState extends State<LoginScreen> {
                           builder: (_, auth, _) => Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              OutlinedButton.icon(
+                                key: const ValueKey('google-login'),
+                                onPressed: auth.isSubmitting
+                                    ? null
+                                    : () => auth.loginWithGoogle(
+                                        _passwordController.text,
+                                      ),
+                                icon: const Icon(Icons.account_circle_outlined),
+                                label: const Text('Đăng nhập bằng Google'),
+                              ),
+                              const SizedBox(height: 12),
                               if (auth.errorMessage case final error?) ...[
                                 Semantics(
                                   liveRegion: true,

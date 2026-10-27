@@ -41,6 +41,24 @@ export async function mountNavbar(element, session = null) {
   if (shell?.dataset.layout === "profile") menuToggle.setAttribute("aria-controls", "primary-navigation app-navigation");
   const controller = new AbortController();
   const { signal } = controller;
+  const qrButton = element.querySelector('[data-personal-qr]');
+  qrButton.hidden = !isUser || session?.loginType !== 'USER';
+  let qrDialog = null;
+  let openingQr = false;
+  qrButton.addEventListener('click', async () => {
+    if (openingQr || qrDialog?.open) return;
+    openingQr = true;
+    try {
+      const { openPersonalQr } = await import('./personalQr.js');
+      if (!signal.aborted) qrDialog = openPersonalQr(qrButton);
+    } catch {
+      if (!signal.aborted) {
+        qrButton.title = 'Could not load QR code. Please try again.';
+      }
+    } finally { openingQr = false; }
+  }, { signal });
+  signal.addEventListener('abort', () => qrDialog?.close(), { once: true });
+  document.addEventListener('sos:logout', () => qrDialog?.close(), { signal });
   function closeNavigation() {
     menuToggle.setAttribute("aria-expanded", "false");
     menuToggle.setAttribute("aria-label", "Open navigation");

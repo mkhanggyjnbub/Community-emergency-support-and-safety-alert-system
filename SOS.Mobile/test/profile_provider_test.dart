@@ -147,6 +147,8 @@ void main() {
 }
 
 class Profiles implements ProfileRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
   final result = Completer<UserModel>();
   Completer<UserModel>? saveResult;
   int reads = 0;

@@ -7,6 +7,7 @@ import '../../../app/routes.dart';
 import '../../../models/app_failure.dart';
 import '../../../models/evidence_model.dart';
 import '../../../models/user_model.dart';
+import '../../../models/password_status.dart';
 import '../../../providers/evidence_provider.dart';
 import '../../../providers/contact_provider.dart';
 import '../../../providers/connectivity_provider.dart';
@@ -31,11 +32,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late Future<_ProfileData> _profileData;
   bool _changingEvidenceAccess = false;
   bool _changingEvidencePin = false;
+  late Future<PasswordStatus> _passwordStatus;
 
   @override
   void initState() {
     super.initState();
     _profileData = _loadProfile();
+    _passwordStatus = context.read<AuthProvider>().getPasswordStatus();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadContactSummary());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) context.read<ProfileProvider>().fetchProfile();
@@ -298,6 +301,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
+                FutureBuilder<PasswordStatus>(
+                  future: _passwordStatus,
+                  builder: (context, snapshot) {
+                    if (snapshot.data case PasswordStatus(
+                      hasPassword: false,
+                      isGoogleLinked: true,
+                    )) {
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF6D6),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Text(
+                          'Tài khoản Google chưa có mật khẩu. Chọn Change Password để bổ sung mật khẩu.',
+                        ),
+                      );
+                    }
+                    if (snapshot.hasError) {
+                      return TextButton(
+                        onPressed: () => setState(() {
+                          _passwordStatus = context
+                              .read<AuthProvider>()
+                              .getPasswordStatus();
+                        }),
+                        child: const Text(
+                          'Không tải được trạng thái mật khẩu. Thử lại',
+                        ),
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  },
+                ),
                 _SettingItem(
                   icon: Icons.lock_reset_outlined,
                   title: 'Change Password',
