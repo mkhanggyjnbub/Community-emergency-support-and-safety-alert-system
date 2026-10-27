@@ -109,14 +109,6 @@ public sealed class AuthService(
         }, cancellationToken);
     }
 
-    public async Task<PasswordStatusResponse> GetPasswordStatusAsync(Guid userId, string loginType, CancellationToken cancellationToken = default)
-    {
-        var owner = await FindOwnerByIdAsync(userId, NormalizeLoginType(loginType), cancellationToken)
-            ?? throw new KeyNotFoundException("Account not found.");
-        EnsureEnabled(owner.Status);
-        return new(!string.IsNullOrEmpty(owner.PasswordHash), !string.IsNullOrEmpty(owner.User?.GoogleSub));
-    }
-
     public async Task ChangePasswordAsync(Guid userId, string loginType, ChangePasswordRequest request,
         CancellationToken cancellationToken = default)
     {

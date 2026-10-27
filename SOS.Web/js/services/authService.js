@@ -1,4 +1,5 @@
 import { authApi } from "../api/authApi.js";
+import { profileService } from './profileService.js';
 import { storage } from "../utils/storage.js";
 import { validator } from "../utils/validator.js";
 import { clearAuthSession } from "../api/apiClient.js";
@@ -24,9 +25,8 @@ export function roleDestination(session, baseUrl = webRoot) {
 
 export const authService = {
   async getPasswordStatus() {
-    const response = await authApi.passwordStatus();
-    const status = response?.data;
-    if (response?.success !== true || typeof status?.hasPassword !== "boolean" || typeof status?.isGoogleLinked !== "boolean") {
+    const status = await profileService.getProfile();
+    if (typeof status?.hasPassword !== "boolean" || typeof status?.isGoogleLinked !== "boolean") {
       throw new Error("Could not determine account password status. Please retry.");
     }
     return status;

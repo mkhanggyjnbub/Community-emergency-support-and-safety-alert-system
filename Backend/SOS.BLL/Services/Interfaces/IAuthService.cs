@@ -4,7 +4,6 @@ namespace SOS.BLL.Services.Interfaces;
 
 public interface IAuthService
 {
-    Task<PasswordStatusResponse> GetPasswordStatusAsync(Guid userId, string loginType, CancellationToken cancellationToken = default);
     Task<LoginResponse> GoogleLoginAsync(GoogleLoginRequest request, CancellationToken cancellationToken = default);
     Task<LoginResponse> LoginAsync(
         LoginRequest request,

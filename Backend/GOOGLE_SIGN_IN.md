@@ -44,9 +44,9 @@ It returns the same login envelope as `/api/auth/login`.
 - A new Google user is a Customer, has no password and keeps the usual SOS defaults.
 - Registration of an existing Google-only email returns conflict and directs the user
   to Google sign-in and password setup in Profile.
-- `GET /api/auth/password-status` returns `hasPassword` and `isGoogleLinked` for the
+- `GET /api/profile` includes `hasPassword` and `isGoogleLinked` for the
   authenticated account. Profile shows a yellow reminder when Google is linked and no
-  password exists. The change-password form reads this status before enabling submission.
+  password exists. The profile page reuses its existing response, and the change-password form reads Profile before enabling submission. The separate auth/password-status endpoint has been removed.
 - `POST /api/auth/change-password` also supports first password setup for Google users:
   submit `newPassword` and `confirmPassword`, omitting or leaving `oldPassword` empty.
   For an account with a password, the correct `oldPassword` remains mandatory. The
