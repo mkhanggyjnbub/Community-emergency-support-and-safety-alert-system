@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:qr_flutter/qr_flutter.dart';
+import '../../components/personal_qr.dart';
 
 import '../../../app/routes.dart';
 import '../../../models/app_failure.dart';
@@ -1066,11 +1066,9 @@ class _UserInfoSection extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: const Color(0xFFDDE9E5)),
                   ),
-                  child: QrImageView(
-                    data: user!.connectionCode!,
-                    version: QrVersions.auto,
+                  child: PersonalQrImage(
+                    connectionCode: user!.connectionCode!,
                     size: 150.0,
-                    backgroundColor: Colors.white,
                   ),
                 ),
               ),
