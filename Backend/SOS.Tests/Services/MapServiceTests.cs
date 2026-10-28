@@ -49,6 +49,27 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    public async Task SearchPlacesAsync_WithTwoCharacterQuery_CallsProviderAtMinimumLength()
+    {
+        var placesClient = new MapPlacesClientStub();
+
+        await CreateService(placesClient).SearchPlacesAsync("  AB  ");
+
+        Assert.AreEqual("AB", placesClient.LastQuery);
+    }
+
+    [TestMethod]
+    public async Task SearchPlacesAsync_WithOneCharacterQuery_ReturnsEmptyBeforeProviderCall()
+    {
+        var placesClient = new MapPlacesClientStub();
+
+        var results = await CreateService(placesClient).SearchPlacesAsync("  A  ");
+
+        Assert.HasCount(0, results);
+        Assert.IsNull(placesClient.LastQuery);
+    }
+
+    [TestMethod]
     public async Task GetPlaceDetailAsync_BlankReference_ThrowsArgumentException()
     {
         var service = CreateService();
@@ -81,6 +102,30 @@ public sealed class MapServiceTests
 
         Assert.IsNotNull(result);
         Assert.AreEqual("osm:N12345", placesClient.LastRefId);
+    }
+
+    [TestMethod]
+    public async Task GetPlaceDetailAsync_WhenProviderHasNoMatch_ReturnsNull()
+    {
+        var placesClient = new MapPlacesClientStub();
+
+        var result = await CreateService(placesClient).GetPlaceDetailAsync("missing-place");
+
+        Assert.IsNull(result);
+        Assert.AreEqual("missing-place", placesClient.LastRefId);
+    }
+
+    [TestMethod]
+    public async Task GetPlaceDetailAsync_WhenProviderFails_PropagatesFailure()
+    {
+        var failure = new InvalidOperationException("Place provider unavailable.");
+        var placesClient = new MapPlacesClientStub { Failure = failure };
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            CreateService(placesClient).GetPlaceDetailAsync("valid-place"));
+
+        Assert.AreSame(failure, exception);
+        Assert.AreEqual("valid-place", placesClient.LastRefId);
     }
 
     [TestMethod]
@@ -139,6 +184,7 @@ public sealed class MapServiceTests
     {
         public IReadOnlyList<MapPlaceSuggestionData> Suggestions { get; init; } = [];
         public MapPlaceDetailData? Detail { get; init; }
+        public Exception? Failure { get; init; }
         public string? LastQuery { get; private set; }
         public string? LastRefId { get; private set; }
 
@@ -147,6 +193,7 @@ public sealed class MapServiceTests
             CancellationToken cancellationToken = default)
         {
             LastQuery = query;
+            if (Failure is not null) throw Failure;
             return Task.FromResult(Suggestions);
         }
 
@@ -155,6 +202,7 @@ public sealed class MapServiceTests
             CancellationToken cancellationToken = default)
         {
             LastRefId = placeId;
+            if (Failure is not null) throw Failure;
             return Task.FromResult(Detail);
         }
     }

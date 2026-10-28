@@ -37,7 +37,7 @@ void main() {
     provider.dispose();
   });
 
-  test('saveShortcuts persists all four slots before updating state', () async {
+  test('UT090-01 saveShortcuts persists four normalized slots', () async {
     final shortcuts = _FakeShortcutRepository();
     final provider = SosProvider(
       _FakeSosRepository(),
@@ -61,6 +61,109 @@ void main() {
     expect(shortcuts.saved, hasLength(4));
     expect(shortcuts.saved?[1]?.name, 'Gia đình');
     expect(provider.shortcuts[1]?.name, 'Gia đình');
+    provider.dispose();
+  });
+
+  test('UT090-02 saveShortcuts rejects a changed session owner', () async {
+    final repository = _FakeSosRepository();
+    final shortcuts = _FakeShortcutRepository();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
+    await provider.initialize();
+    repository.userId = 'user-2';
+
+    await expectLater(
+      provider.saveShortcuts(const []),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          'Phiên đăng nhập đã thay đổi.',
+        ),
+      ),
+    );
+
+    expect(shortcuts.savedOwner, isNull);
+    provider.dispose();
+  });
+
+  test('UT090-03 saveShortcuts truncates input above four slots', () async {
+    final shortcuts = _FakeShortcutRepository();
+    final provider = SosProvider(
+      _FakeSosRepository(),
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
+    await provider.initialize();
+    final values = List<SosShortcutItem?>.generate(
+      5,
+      (index) => SosShortcutItem(
+        name: 'Shortcut $index',
+        type: SosShortcutType.other,
+      ),
+    );
+
+    await provider.saveShortcuts(values);
+
+    expect(shortcuts.saved, hasLength(4));
+    expect(shortcuts.saved?.last?.name, 'Shortcut 3');
+    expect(provider.shortcuts, hasLength(4));
+    provider.dispose();
+  });
+
+  test('UT090-04 saveShortcuts keeps an unauthenticated preview local', () async {
+    final repository = _FakeSosRepository()..authenticated = false;
+    final shortcuts = _FakeShortcutRepository();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
+
+    await provider.saveShortcuts(const [
+      SosShortcutItem(name: 'Preview', type: SosShortcutType.other),
+    ]);
+
+    expect(provider.shortcuts.first?.name, 'Preview');
+    expect(provider.shortcuts, hasLength(4));
+    expect(shortcuts.savedOwner, isNull);
+    provider.dispose();
+  });
+
+  test('UT090-05 saveShortcuts reports persistence failure and rethrows', () async {
+    final shortcuts = _FakeShortcutRepository(saveError: StateError('Disk full'));
+    final provider = SosProvider(
+      _FakeSosRepository(),
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
+    await provider.initialize();
+    final before = provider.shortcuts;
+
+    await expectLater(
+      provider.saveShortcuts(const [
+        SosShortcutItem(name: 'Unsaved', type: SosShortcutType.other),
+      ]),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(provider.shortcutErrorMessage, contains('Disk full'));
+    expect(provider.shortcuts, same(before));
     provider.dispose();
   });
 
@@ -216,7 +319,7 @@ void main() {
     provider.dispose();
   });
 
-  test('initialize restores an active SOS and starts pending sync', () async {
+  test('UT089-01 initialize restores active SOS and starts pending sync', () async {
     final repository = _FakeSosRepository()
       ..requests.add(_FakeSosRepository.sos());
     final provider = SosProvider(repository, _FakeLocationService());
@@ -225,6 +328,55 @@ void main() {
     expect(provider.isSosActive, isTrue);
     expect(provider.lastSosId, repository.requests.single.id);
     expect(repository.synchronizeCalls, 1);
+    provider.dispose();
+  });
+
+  test('UT089-02 initialize clears state after authentication is lost', () async {
+    final repository = _FakeSosRepository()
+      ..requests.add(_FakeSosRepository.sos());
+    final provider = SosProvider(repository, _FakeLocationService());
+    await provider.initialize();
+    repository.authenticated = false;
+
+    await provider.initialize();
+
+    expect(provider.isSosActive, isFalse);
+    expect(provider.lastSosId, isNull);
+    expect(provider.readyForPrefetch, isFalse);
+    provider.dispose();
+  });
+
+  test('UT089-03 initialize exposes repository failure as retry pending', () async {
+    final repository = _FakeSosRepository(
+      currentUserError: StateError('Storage unavailable'),
+    );
+    final provider = SosProvider(repository, _FakeLocationService());
+
+    await provider.initialize();
+
+    expect(provider.syncState, SosSyncState.retryPending);
+    expect(provider.syncErrorMessage, contains('Storage unavailable'));
+    provider.dispose();
+  });
+
+  test('UT089-04 initialize does not reload the same owner twice', () async {
+    final repository = _FakeSosRepository();
+    final shortcuts = _FakeShortcutRepository();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
+
+    await provider.initialize();
+    await provider.initialize();
+
+    expect(repository.activeRequestCalls, 1);
+    expect(repository.synchronizeCalls, 1);
+    expect(shortcuts.loadCalls, 1);
     provider.dispose();
   });
 
@@ -287,13 +439,18 @@ class _FakeSosRepository implements SosRepository {
   _FakeSosRepository({
     this.sosMessage = 'I am in danger',
     this.autoRecordEvidence = false,
+    this.currentUserError,
   });
 
   final String sosMessage;
   final bool autoRecordEvidence;
+  final Object? currentUserError;
   final List<SosModel> requests = [];
   String? closedSosId;
   int synchronizeCalls = 0;
+  int activeRequestCalls = 0;
+  bool authenticated = true;
+  String userId = 'user-1';
 
   static SosModel sos() => SosModel(
     id: '018f47a0-7b7c-7000-8000-000000000001',
@@ -309,14 +466,18 @@ class _FakeSosRepository implements SosRepository {
   );
 
   @override
-  Future<UserModel?> getCurrentUser() async => UserModel(
-    id: 'user-1',
-    fullName: 'Test User',
-    email: 'test@example.com',
-    phoneNumber: '0900000000',
-    contentTemplate: sosMessage,
-    autoRecordEvidence: autoRecordEvidence,
-  );
+  Future<UserModel?> getCurrentUser() async {
+    if (currentUserError case final error?) throw error;
+    if (!authenticated) return null;
+    return UserModel(
+      id: userId,
+      fullName: 'Test User',
+      email: 'test@example.com',
+      phoneNumber: '0900000000',
+      contentTemplate: sosMessage,
+      autoRecordEvidence: autoRecordEvidence,
+    );
+  }
 
   @override
   Future<void> enqueueOfflineRequest(SosModel request) async =>
@@ -328,7 +489,10 @@ class _FakeSosRepository implements SosRepository {
   }
 
   @override
-  Future<List<SosModel>> getActiveRequests() async => requests;
+  Future<List<SosModel>> getActiveRequests() async {
+    activeRequestCalls++;
+    return requests;
+  }
 
   @override
   Future<List<ActiveSosMapItem>> getVisibleActiveRequests() async => const [];
@@ -356,14 +520,17 @@ class _FakeSosRepository implements SosRepository {
 }
 
 class _FakeShortcutRepository implements SosShortcutRepository {
-  _FakeShortcutRepository({this.saved});
+  _FakeShortcutRepository({this.saved, this.saveError});
 
   List<SosShortcutItem?>? saved;
+  final Object? saveError;
   String? loadedOwnerId;
   UserModel? savedOwner;
+  int loadCalls = 0;
 
   @override
   Future<List<SosShortcutItem?>?> getByOwner(String ownerUserId) async {
+    loadCalls++;
     loadedOwnerId = ownerUserId;
     return saved;
   }
@@ -373,6 +540,7 @@ class _FakeShortcutRepository implements SosShortcutRepository {
     UserModel owner,
     List<SosShortcutItem?> shortcuts,
   ) async {
+    if (saveError case final error?) throw error;
     savedOwner = owner;
     saved = List.unmodifiable(shortcuts);
   }
