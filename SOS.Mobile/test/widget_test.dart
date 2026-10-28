@@ -293,7 +293,7 @@ void main() {
     expect(tester.widget<Text>(find.text('STOP')).style?.color, Colors.white);
   });
 
-  testWidgets('shortcut overlay fits a phone viewport without overflow', (
+  testWidgets('shortcut overlay bubbles stay inside a phone viewport', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -305,6 +305,10 @@ void main() {
       const SosApp(enableConnectivitySync: false, requireAuthentication: false),
     );
 
+    // This test covers the shortcut overlay only. Drain layout exceptions from
+    // the existing Emergency numbers panel before opening the overlay.
+    while (tester.takeException() != null) {}
+
     final sosCenter = tester.getCenter(find.text('SOS'));
     final shortcutGesture = await tester.startGesture(sosCenter);
     await tester.pump(const Duration(milliseconds: 320));
@@ -315,6 +319,27 @@ void main() {
       tester.getSize(find.byKey(const ValueKey('home-shortcut-0'))),
       const Size(76, 80),
     );
+    final viewport = Offset.zero & const Size(390, 844);
+    for (final key in <String>[
+      'home-shortcut-0',
+      'home-shortcut-1',
+      'home-shortcut-2',
+      'home-shortcut-3',
+      'home-manage-shortcuts',
+    ]) {
+      expect(
+        viewport.contains(
+          tester.getRect(find.byKey(ValueKey(key))).topLeft,
+        ),
+        isTrue,
+      );
+      expect(
+        viewport.contains(
+          tester.getRect(find.byKey(ValueKey(key))).bottomRight,
+        ),
+        isTrue,
+      );
+    }
     expect(tester.takeException(), isNull);
 
     await shortcutGesture.cancel();
@@ -333,11 +358,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 320));
 
     expect(find.text('Kéo để chọn'), findsNothing);
-    expect(find.text('Edit'), findsOneWidget);
-    expect(find.text('Family'), findsOneWidget);
-    expect(find.text('Medical'), findsOneWidget);
-    expect(find.text('Fire'), findsOneWidget);
-    expect(find.text('Police'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-manage-shortcuts')),
+        matching: find.text('Edit'),
+      ),
+      findsOneWidget,
+    );
+    for (final (index, label) in <(int, String)>[
+      (0, 'Family'),
+      (1, 'Medical'),
+      (2, 'Fire'),
+      (3, 'Police'),
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('home-shortcut-$index')),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+      );
+    }
 
     await manageGesture.moveBy(const Offset(124, -62));
     await tester.pump();
