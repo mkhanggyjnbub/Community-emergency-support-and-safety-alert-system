@@ -87,25 +87,14 @@ export async function mountNavbar(element, session = null) {
   const avatar = element.querySelector("[data-avatar]");
   const profileLink = element.querySelector("[data-profile-link]");
   const authLink = element.querySelector("[data-auth-link]");
-  const mobileAuthLink = element.querySelector("[data-mobile-auth-link]");
   element.toggleAttribute("data-authenticated", Boolean(session));
-  mobileAuthLink.hidden = !session;
   avatar.textContent = session?.role?.charAt(0) || "U";
-  if (session) {
-    authLink.textContent = "Log out";
-    authLink.href = new URL(
-      `pages/auth/${session.loginType === "STAFF" ? "staff" : "user"}_login.html`,
-      webRoot,
-    ).href;
-    authLink.dataset.logout = "";
-    mobileAuthLink.href = authLink.href;
-    mobileAuthLink.dataset.logout = "";
-  } else {
+  authLink.hidden = Boolean(session);
+  authLink.textContent = "Log in";
+  authLink.href = new URL("pages/auth/user_login.html", webRoot).href;
+  if (!session) {
     element.querySelector("[data-notification-link]").hidden = true;
     profileLink.hidden = true;
-    authLink.textContent = "Log in";
-    authLink.href = new URL("pages/auth/user_login.html", webRoot).href;
-    delete authLink.dataset.logout;
   }
   markCurrentNavigation(element);
 }

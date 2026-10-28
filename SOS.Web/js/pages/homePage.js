@@ -97,11 +97,6 @@ async function personalizeHome() {
     const session = await authService.getSession();
     if (!session || storage.get("authSessionId") !== sessionId || !storage.get("accessToken")) return;
     await mountLayout(document, session);
-    sharedHeader.querySelectorAll("[data-logout]").forEach((link) => link.addEventListener("click", async (event) => {
-      event.preventDefault();
-      try { await authService.logout(); }
-      finally { window.location.assign(new URL(`pages/auth/${session.loginType === "STAFF" ? "staff" : "user"}_login.html`, webRoot)); }
-    }, { once: true }));
     const destination = roleDestination(session);
     const customer = session.loginType === "USER" && ["Customer", "Supporter"].includes(session.role);
     document.querySelectorAll("[data-account-link]").forEach((link) => {
