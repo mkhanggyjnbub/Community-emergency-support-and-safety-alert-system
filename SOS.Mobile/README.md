@@ -43,6 +43,100 @@ flutter run --dart-define=API_BASE_URL=http://192.168.1.10:5080/api --dart-defin
 
 ## Commands
 
+### Windows desktop
+
+Install Visual Studio with the Desktop development with C++ workload and a
+Windows SDK, then run from `SOS.Mobile/`:
+
+```powershell
+flutter config --enable-windows-desktop
+flutter pub get
+flutter run -d windows
+```
+
+The Windows client uses `http://localhost:5080/api` and
+`http://localhost:5080/hubs/safety-alerts` by default. Start the Backend on
+port 5080 before using server features. SQLite uses the existing desktop FFI
+initialization. To build an executable, run `flutter build windows`.
+
+Windows Google Login uses the system browser and a temporary loopback listener,
+with authorization code + PKCE, state and nonce validation. The existing
+Google Sign-In plugin remains in use on Android/iOS. Mapbox maps, QR camera
+scanning and other mobile-only device integrations still require separate
+Windows support.
+
+### Google Login configuration
+
+The project's Web and Desktop OAuth client IDs are already configured as public
+defaults. `GOOGLE_SERVER_CLIENT_ID` uses the Web client; Windows uses
+`GOOGLE_DESKTOP_CLIENT_ID`. OAuth client IDs are not secrets. Do not place a Web
+client secret or backend credentials in this application.
+
+The development backend allowlist has also been configured locally through
+.NET User Secrets. Configure the same allowlist separately on deployed servers.
+To override the defaults or set up another environment:
+
+1. Create an OAuth client of type **Desktop app** in the same Google Cloud project.
+2. Download its OAuth JSON, then import it from `SOS.Mobile/`:
+
+   ```powershell
+   ./tools/configure_google_desktop.ps1 -OAuthJsonPath 'C:\path\to\desktop-client.json'
+   ```
+
+   This writes `GOOGLE_DESKTOP_CLIENT_ID` and `GOOGLE_DESKTOP_CLIENT_SECRET`
+   into `config/google_auth.local.json`, which is ignored by Git. Do not use a
+   Web OAuth JSON or commit the downloaded JSON. Google's token endpoint for
+   this Desktop client requires the matching Desktop client secret even with
+   PKCE. Native desktop credentials cannot be kept confidential in a compiled
+   app; PKCE remains required and the secret does not replace identity checks.
+3. Add the Desktop client ID to the backend `GoogleAuth:ClientIds` allowlist,
+   keeping the existing Web client ID. Restart the backend after changing it.
+   Desktop tokens have the Desktop client as their audience; do not disable
+   audience validation to work around a missing allowlist entry.
+4. Run:
+
+```powershell
+flutter run -d windows
+```
+
+Windows debug runs automatically read `config/google_auth.local.json` from the
+project directory, including when launched with a working directory inside the
+Windows build output. The local JSON is not bundled as an asset or tracked by
+Git. Explicit `--dart-define` credentials take precedence. Release builds do not
+search project files; build them with:
+
+```powershell
+flutter build windows --dart-define-from-file=config/google_auth.local.json
+```
+
+Google returns to an ephemeral `http://127.0.0.1:<port>/oauth2/callback` URL;
+use the Desktop client type for this flow. Closing the browser without completing
+sign-in leaves the app waiting until its three-minute timeout. Denying consent
+cancels sign-in without creating an application session. The app sends the ID
+token to the existing `/api/auth/google` endpoint; it does not persist Google
+access or refresh tokens. The backend continues to validate Google's signature,
+issuer, audience, expiry, account status and linking rules.
+
+For Android, create an OAuth client of type **Android** using application ID
+`com.example.community_emergency_sos` and the signing certificate SHA-1 of the
+installed build. The current machine's debug SHA-1 is
+`27:A0:7D:D9:7E:61:A7:09:AC:B5:84:EA:60:03:A9:67:15:5A:2C:EE`.
+The registered Android OAuth client ID is
+`461970230588-99l0bc5drpcas7u2d4tbcd06jk4sl6jt.apps.googleusercontent.com`.
+It identifies the package/signing certificate in Google Cloud and is not passed
+as `serverClientId` in the application.
+Use the Web client ID as `GOOGLE_SERVER_CLIENT_ID`, not the Android client ID.
+Other computers and release builds must register their own signing certificates.
+For iOS, also configure the iOS OAuth client ID and required URL scheme.
+
+If the OAuth consent screen is in testing mode, add the signing-in Google
+account to the project's test users. Desktop sign-in requires Internet access
+to Google and a reachable SOS backend. Device platform metadata retains the
+existing backend-compatible values; Windows currently uses the existing `web`
+fallback, while the desktop device identifier remains stable in secure storage.
+
+### General
+
 ```sh
 flutter pub get
 flutter analyze

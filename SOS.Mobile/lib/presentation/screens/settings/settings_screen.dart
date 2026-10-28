@@ -226,18 +226,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             }
           },
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout, color: Colors.redAccent),
-            tooltip: 'Logout',
-            onPressed: () async {
-              final liveLocation = context.read<LiveLocationSharingService>();
-              await liveLocation.stop();
-              if (!context.mounted) return;
-              await context.read<AuthProvider>().logout();
-            },
-          ),
-        ],
       ),
       body: FutureBuilder<_ProfileData>(
         future: _profileData,
@@ -410,6 +398,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: 'View alerts and notification details.',
                   onTap: () =>
                       Navigator.pushNamed(context, AppRoutes.notifications),
+                ),
+                const SizedBox(height: 10),
+                _SettingItem(
+                  icon: Icons.logout_rounded,
+                  title: 'Log out',
+                  subtitle: 'Sign out of your account.',
+                  isDestructive: true,
+                  onTap: () async {
+                    final liveLocation = context
+                        .read<LiveLocationSharingService>();
+                    await liveLocation.stop();
+                    if (!context.mounted) return;
+                    await context.read<AuthProvider>().logout();
+                  },
                 ),
               ],
             ),
@@ -918,20 +920,29 @@ class _SettingItem extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.isDestructive = false,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final bool isDestructive;
+
+  static const _destructiveColor = Color(0xFFDC2626);
 
   @override
   Widget build(BuildContext context) => Card(
     elevation: 0,
-    color: Colors.white,
+    color: isDestructive
+        ? _destructiveColor.withValues(alpha: 0.2)
+        : Colors.white,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: Color(0xFFDDE9E5)),
+      side: BorderSide(
+        color: isDestructive ? _destructiveColor : const Color(0xFFDDE9E5),
+        width: isDestructive ? 2 : 1,
+      ),
     ),
     child: ListTile(
       contentPadding: const EdgeInsets.all(16),
@@ -939,18 +950,32 @@ class _SettingItem extends StatelessWidget {
       leading: Container(
         width: 48,
         height: 48,
-        decoration: const BoxDecoration(
-          color: Color(0xFFD9FAED),
+        decoration: BoxDecoration(
+          color: isDestructive
+              ? _destructiveColor.withValues(alpha: 0.2)
+              : const Color(0xFFD9FAED),
           shape: BoxShape.circle,
         ),
-        child: Icon(icon, color: const Color(0xFF0FAD7E)),
+        child: Icon(
+          icon,
+          color: isDestructive ? _destructiveColor : const Color(0xFF0FAD7E),
+        ),
       ),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+      title: Text(
+        title,
+        style: TextStyle(
+          fontWeight: FontWeight.w800,
+          color: isDestructive ? _destructiveColor : null,
+        ),
+      ),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 5),
         child: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
       ),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      trailing: Icon(
+        Icons.chevron_right_rounded,
+        color: isDestructive ? _destructiveColor : null,
+      ),
     ),
   );
 }
