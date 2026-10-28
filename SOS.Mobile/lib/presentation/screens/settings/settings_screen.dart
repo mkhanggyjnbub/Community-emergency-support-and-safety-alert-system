@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/routes.dart';
+import '../../../app/theme.dart';
+import '../../components/profile_widgets.dart';
 import '../../../models/app_failure.dart';
 import '../../../models/evidence_model.dart';
 import '../../../models/user_model.dart';
@@ -146,6 +148,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final values = await showDialog<(String, String, String)>(
       context: context,
       barrierDismissible: false,
+      animationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Duration(milliseconds: 260),
+              reverseDuration: Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+            ),
       builder: (_) => const _ChangeEvidencePinDialog(),
     );
     if (values == null || !mounted) return;
@@ -179,6 +188,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return showDialog<(String, String?)>(
       context: context,
       barrierDismissible: false,
+      animationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Duration(milliseconds: 260),
+              reverseDuration: Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+            ),
       builder: (_) => _EvidencePinDialog(confirm: confirm),
     );
   }
@@ -203,17 +219,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final contactSettings = context.watch<ContactProvider>();
     final contactSubtitle = switch (contactSettings.state) {
       ContactLoadState.loaded =>
-        'Đã chọn ${contactSettings.contacts.where((item) => item.smsEnabled || item.callEnabled).length} số SOS. '
+        'Selected ${contactSettings.contacts.where((item) => item.smsEnabled || item.callEnabled).length} emergency contacts. '
             'SMS: ${contactSettings.contacts.where((item) => item.smsEnabled).length}, '
-            'Gọi: ${contactSettings.contacts.where((item) => item.callEnabled).length}.',
-      ContactLoadState.error => 'Chưa tải được cài đặt liên hệ.',
-      _ => 'Đang tải cài đặt liên hệ…',
+            'Calls: ${contactSettings.contacts.where((item) => item.callEnabled).length}.',
+      ContactLoadState.error => 'Could not load contact settings.',
+      _ => 'Loading contact settings…',
     };
     final session = context.watch<SessionProvider>();
     final user = session.currentUser;
     final profileProvider = context.watch<ProfileProvider>();
+    final width = MediaQuery.sizeOf(context).width;
+    final horizontalPadding = width > 640 ? (width - 600) / 2 : 20.0;
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F9F8),
+      backgroundColor: AppPalette.ground,
       appBar: MainPageHeader(
         title: 'Profile',
         leading: BackButton(
@@ -227,196 +245,193 @@ class _SettingsScreenState extends State<SettingsScreen> {
           },
         ),
       ),
-      body: FutureBuilder<_ProfileData>(
-        future: _profileData,
-        builder: (context, snapshot) {
-          // Evidence permissions load independently of the visible profile.
-          final data =
-              snapshot.data ?? _ProfileData(user: user, evidenceAccess: null);
-          return RefreshIndicator(
-            onRefresh: () =>
-                context.read<ProfileProvider>().fetchProfile(force: true),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-              children: [
-                if (user == null)
-                  const DisplaySkeleton()
-                else
-                  _ProfileHeader(user: user),
-                if (profileProvider.error != null) Text(profileProvider.error!),
-                if (profileProvider.isLoading && user?.connectionCode == null)
-                  const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(8.0),
-                      child: CircularProgressIndicator(strokeWidth: 2),
+      body: ProfileEntrance(
+        child: FutureBuilder<_ProfileData>(
+          future: _profileData,
+          builder: (context, snapshot) {
+            // Evidence permissions load independently of the visible profile.
+            final data =
+                snapshot.data ?? _ProfileData(user: user, evidenceAccess: null);
+            return RefreshIndicator(
+              onRefresh: () =>
+                  context.read<ProfileProvider>().fetchProfile(force: true),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  8,
+                  horizontalPadding,
+                  24,
+                ),
+                children: [
+                  if (user == null)
+                    const DisplaySkeleton()
+                  else
+                    ProfileIdentityCard(
+                      user: user,
+                      onEdit: () =>
+                          Navigator.pushNamed(context, AppRoutes.editProfile),
                     ),
+                  if (profileProvider.error != null)
+                    Text(profileProvider.error!),
+                  if (profileProvider.isLoading && user?.connectionCode == null)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(8.0),
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  const SizedBox(height: 24),
+                  _UserInfoSection(user: user),
+                  const SizedBox(height: 24),
+                  const ProfileSectionTitle(
+                    title: 'Community',
+                    icon: Icons.volunteer_activism_outlined,
                   ),
-                const SizedBox(height: 24),
-                _UserInfoSection(user: user),
-                const SizedBox(height: 24),
-                const Text(
-                  'UY TÍN CỘNG ĐỒNG',
-                  style: TextStyle(
-                    color: Color(0xFF64748B),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.1,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                _SettingItem(
-                  icon: Icons.verified_user_outlined,
-                  title: 'Uy tín cộng đồng & Hiệu suất',
-                  subtitle:
-                      user?.userType == 'Supporter' ||
-                          (user?.supportPoints != null &&
-                              user!.supportPoints! > 0)
-                      ? 'Điểm uy tín: ${user?.credibilityScore ?? 0} · Điểm cống hiến: ${user?.supportPoints ?? 0}'
-                      : 'Điểm tin cậy: ${user?.credibilityScore ?? 0} / 100 · Xem chi tiết',
-                  onTap: () =>
-                      Navigator.pushNamed(context, AppRoutes.credibility),
-                ),
-                const SizedBox(height: 24),
-                const Text(
-                  'PROFILE SECURITY',
-                  style: TextStyle(
-                    color: Color(0xFF64748B),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.1,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                FutureBuilder<PasswordStatus>(
-                  future: _passwordStatus,
-                  builder: (context, snapshot) {
-                    if (snapshot.data case PasswordStatus(
-                      hasPassword: false,
-                      isGoogleLinked: true,
-                    )) {
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFF6D6),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Text(
-                          'Tài khoản Google chưa có mật khẩu. Chọn Change Password để bổ sung mật khẩu.',
-                        ),
-                      );
-                    }
-                    if (snapshot.hasError) {
-                      return TextButton(
-                        onPressed: () => setState(() {
-                          _passwordStatus = context
-                              .read<AuthProvider>()
-                              .getPasswordStatus();
-                        }),
-                        child: const Text(
-                          'Không tải được trạng thái mật khẩu. Thử lại',
-                        ),
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
-                _SettingItem(
-                  icon: Icons.lock_reset_outlined,
-                  title: 'Change Password',
-                  subtitle: 'Update your account password',
-                  onTap: () =>
-                      Navigator.pushNamed(context, AppRoutes.changePassword),
-                ),
-                if (user != null && data.evidenceAccess?.hasPin == true) ...[
                   const SizedBox(height: 10),
-                  _SettingItem(
-                    icon: Icons.pin_outlined,
-                    title: _changingEvidencePin
-                        ? 'Changing Evidence PIN...'
-                        : 'Edit Evidence PIN',
+                  ProfileActionTile(
+                    icon: Icons.verified_user_outlined,
+                    title: 'Credibility & performance',
                     subtitle:
-                        'Enter the current PIN and confirm a new 6-digit PIN',
-                    onTap: () => _changeEvidencePin(user),
+                        user?.userType == 'Supporter' ||
+                            (user?.supportPoints != null &&
+                                user!.supportPoints! > 0)
+                        ? 'Credibility: ${user?.credibilityScore ?? 0} · Support points: ${user?.supportPoints ?? 0}'
+                        : 'Credibility: ${user?.credibilityScore ?? 0} / 100 · View details',
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.credibility),
                   ),
-                ],
-                const SizedBox(height: 24),
-                const Text(
-                  'KHẨN CẤP',
-                  style: TextStyle(
-                    color: Color(0xFF64748B),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.1,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Thiết lập cách app phản ứng khi bạn kích hoạt SOS.',
-                  style: TextStyle(color: Color(0xFF64748B)),
-                ),
-                const SizedBox(height: 10),
-                if (user != null && data.evidenceAccess != null) ...[
-                  _EvidenceSettingsCard(
-                    access: data.evidenceAccess!,
-                    changing: _changingEvidenceAccess,
-                    onTap: () => _openEvidence(data.evidenceAccess!),
-                    onChanged: (value) => _changeEvidenceAccess(
-                      user,
-                      data.evidenceAccess!,
-                      value,
-                    ),
+                  const SizedBox(height: 24),
+                  const ProfileSectionTitle(
+                    title: 'Security & authentication',
+                    icon: Icons.shield_outlined,
                   ),
                   const SizedBox(height: 10),
+                  FutureBuilder<PasswordStatus>(
+                    future: _passwordStatus,
+                    builder: (context, snapshot) {
+                      if (snapshot.data case PasswordStatus(
+                        hasPassword: false,
+                        isGoogleLinked: true,
+                      )) {
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF6D6),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text(
+                            'Your Google account has no password yet. Select Change Password to add one.',
+                          ),
+                        );
+                      }
+                      if (snapshot.hasError) {
+                        return TextButton(
+                          onPressed: () => setState(() {
+                            _passwordStatus = context
+                                .read<AuthProvider>()
+                                .getPasswordStatus();
+                          }),
+                          child: const Text(
+                            'Could not load password status. Retry',
+                          ),
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
+                  ),
+                  ProfileActionTile(
+                    icon: Icons.lock_reset_outlined,
+                    title: 'Change Password',
+                    subtitle: 'Update your account password',
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.changePassword),
+                  ),
+                  if (user != null && data.evidenceAccess?.hasPin == true) ...[
+                    const SizedBox(height: 10),
+                    ProfileActionTile(
+                      icon: Icons.pin_outlined,
+                      title: _changingEvidencePin
+                          ? 'Changing Evidence PIN...'
+                          : 'Edit Evidence PIN',
+                      subtitle:
+                          'Enter the current PIN and confirm a new 6-digit PIN',
+                      onTap: () => _changeEvidencePin(user),
+                    ),
+                  ],
+                  const SizedBox(height: 24),
+                  const ProfileSectionTitle(
+                    title: 'Safety & preferences',
+                    icon: Icons.tune_rounded,
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Make your emergency tools work for you.',
+                    style: TextStyle(color: AppPalette.textMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  if (user != null && data.evidenceAccess != null) ...[
+                    _EvidenceSettingsCard(
+                      access: data.evidenceAccess!,
+                      changing: _changingEvidenceAccess,
+                      onTap: () => _openEvidence(data.evidenceAccess!),
+                      onChanged: (value) => _changeEvidenceAccess(
+                        user,
+                        data.evidenceAccess!,
+                        value,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  ProfileActionTile(
+                    icon: Icons.emergency_share_outlined,
+                    title: 'SOS settings',
+                    subtitle: 'Manage your SOS message, recording and alerts.',
+                    onTap: _openSosSettings,
+                  ),
+                  const SizedBox(height: 10),
+                  ProfileActionTile(
+                    icon: Icons.sms_outlined,
+                    title: 'Emergency contacts',
+                    subtitle: contactSubtitle,
+                    onTap: _openContactSettings,
+                  ),
+                  const SizedBox(height: 10),
+                  ProfileActionTile(
+                    icon: Icons.verified_user_outlined,
+                    title: 'Credibility',
+                    subtitle: 'View your credibility score and history.',
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.credibility),
+                  ),
+                  const SizedBox(height: 10),
+                  ProfileActionTile(
+                    icon: Icons.notifications_outlined,
+                    title: 'Notifications',
+                    subtitle: 'View alerts and notification details.',
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.notifications),
+                  ),
+                  const SizedBox(height: 10),
+                  ProfileActionTile(
+                    icon: Icons.logout_rounded,
+                    title: 'Log out',
+                    subtitle: 'Sign out of your account.',
+                    isDestructive: true,
+                    onTap: () async {
+                      final liveLocation = context
+                          .read<LiveLocationSharingService>();
+                      await liveLocation.stop();
+                      if (!context.mounted) return;
+                      await context.read<AuthProvider>().logout();
+                    },
+                  ),
                 ],
-                _SettingItem(
-                  icon: Icons.emergency_share_outlined,
-                  title: 'Cấu hình SOS',
-                  subtitle: 'Cấu hình nội dung, ghi âm và thông báo SOS.',
-                  onTap: _openSosSettings,
-                ),
-                const SizedBox(height: 10),
-                _SettingItem(
-                  icon: Icons.sms_outlined,
-                  title: 'Setting Contact',
-                  subtitle: contactSubtitle,
-                  onTap: _openContactSettings,
-                ),
-                const SizedBox(height: 10),
-                _SettingItem(
-                  icon: Icons.verified_user_outlined,
-                  title: 'Credibility',
-                  subtitle: 'Xem điểm và lịch sử uy tín của tài khoản.',
-                  onTap: () =>
-                      Navigator.pushNamed(context, AppRoutes.credibility),
-                ),
-                const SizedBox(height: 10),
-                _SettingItem(
-                  icon: Icons.notifications_outlined,
-                  title: 'Notifications',
-                  subtitle: 'View alerts and notification details.',
-                  onTap: () =>
-                      Navigator.pushNamed(context, AppRoutes.notifications),
-                ),
-                const SizedBox(height: 10),
-                _SettingItem(
-                  icon: Icons.logout_rounded,
-                  title: 'Log out',
-                  subtitle: 'Sign out of your account.',
-                  isDestructive: true,
-                  onTap: () async {
-                    final liveLocation = context
-                        .read<LiveLocationSharingService>();
-                    await liveLocation.stop();
-                    if (!context.mounted) return;
-                    await context.read<AuthProvider>().logout();
-                  },
-                ),
-              ],
-            ),
-          );
-        },
+              ),
+            );
+          },
+        ),
       ),
       bottomNavigationBar: const MainBottomNavigation(selectedIndex: 4),
     );
@@ -481,7 +496,7 @@ class _EvidencePinDialogState extends State<_EvidencePinDialog> {
               child: const Icon(
                 Icons.shield_outlined,
                 size: 36,
-                color: Color(0xFF0FAD7E),
+                color: AppPalette.text,
               ),
             ),
             const SizedBox(height: 18),
@@ -490,7 +505,7 @@ class _EvidencePinDialogState extends State<_EvidencePinDialog> {
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w800,
-                color: const Color(0xFF17211E),
+                color: AppPalette.text,
               ),
             ),
             const SizedBox(height: 8),
@@ -499,7 +514,7 @@ class _EvidencePinDialogState extends State<_EvidencePinDialog> {
                   ? 'Use 6 digits you can remember. This PIN protects all your evidence.'
                   : 'Confirm your existing PIN to turn Evidence back on.',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFF64748B), height: 1.4),
+              style: const TextStyle(color: AppPalette.textMuted, height: 1.4),
             ),
             const SizedBox(height: 24),
             _EvidencePinField(
@@ -656,7 +671,7 @@ class _ChangeEvidencePinDialogState extends State<_ChangeEvidencePinDialog> {
               child: const Icon(
                 Icons.pin_outlined,
                 size: 36,
-                color: Color(0xFF0FAD7E),
+                color: AppPalette.text,
               ),
             ),
             const SizedBox(height: 18),
@@ -665,14 +680,14 @@ class _ChangeEvidencePinDialogState extends State<_ChangeEvidencePinDialog> {
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w800,
-                color: const Color(0xFF17211E),
+                color: AppPalette.text,
               ),
             ),
             const SizedBox(height: 8),
             const Text(
               'Verify your current PIN, then enter the new 6-digit PIN twice.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFF64748B), height: 1.4),
+              style: TextStyle(color: AppPalette.textMuted, height: 1.4),
             ),
             const SizedBox(height: 24),
             _EvidencePinField(
@@ -821,11 +836,11 @@ class _EvidencePinField extends StatelessWidget {
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: Color(0xFFDDE9E5)),
+        borderSide: const BorderSide(color: AppPalette.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: Color(0xFF0FAD7E), width: 2),
+        borderSide: const BorderSide(color: AppPalette.text, width: 2),
       ),
     ),
   );
@@ -847,9 +862,7 @@ class _PinLengthIndicator extends StatelessWidget {
         height: 6,
         margin: const EdgeInsets.symmetric(horizontal: 3),
         decoration: BoxDecoration(
-          color: index < length
-              ? const Color(0xFF0FAD7E)
-              : const Color(0xFFDDE9E5),
+          color: index < length ? AppPalette.text : AppPalette.border,
           borderRadius: BorderRadius.circular(20),
         ),
       ),
@@ -876,7 +889,7 @@ class _EvidenceSettingsCard extends StatelessWidget {
     color: Colors.white,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: Color(0xFFDDE9E5)),
+      side: const BorderSide(color: AppPalette.border),
     ),
     child: ListTile(
       contentPadding: const EdgeInsets.all(16),
@@ -914,124 +927,6 @@ class _EvidenceSettingsCard extends StatelessWidget {
   );
 }
 
-class _SettingItem extends StatelessWidget {
-  const _SettingItem({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.isDestructive = false,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-  final bool isDestructive;
-
-  static const _destructiveColor = Color(0xFFDC2626);
-
-  @override
-  Widget build(BuildContext context) => Card(
-    elevation: 0,
-    color: isDestructive
-        ? _destructiveColor.withValues(alpha: 0.2)
-        : Colors.white,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: BorderSide(
-        color: isDestructive ? _destructiveColor : const Color(0xFFDDE9E5),
-        width: isDestructive ? 2 : 1,
-      ),
-    ),
-    child: ListTile(
-      contentPadding: const EdgeInsets.all(16),
-      onTap: onTap,
-      leading: Container(
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(
-          color: isDestructive
-              ? _destructiveColor.withValues(alpha: 0.2)
-              : const Color(0xFFD9FAED),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(
-          icon,
-          color: isDestructive ? _destructiveColor : const Color(0xFF0FAD7E),
-        ),
-      ),
-      title: Text(
-        title,
-        style: TextStyle(
-          fontWeight: FontWeight.w800,
-          color: isDestructive ? _destructiveColor : null,
-        ),
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 5),
-        child: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-      ),
-      trailing: Icon(
-        Icons.chevron_right_rounded,
-        color: isDestructive ? _destructiveColor : null,
-      ),
-    ),
-  );
-}
-
-class _ProfileHeader extends StatelessWidget {
-  const _ProfileHeader({required this.user});
-
-  final UserModel? user;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = user?.fullName ?? 'SOS user';
-    final initial = name.trim().isEmpty ? 'S' : name.trim()[0].toUpperCase();
-    return Column(
-      children: [
-        CircleAvatar(
-          radius: 42,
-          backgroundColor: const Color(0xFF0FAD7E),
-          child: Text(
-            initial,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 32,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          name,
-          style: Theme.of(
-            context,
-          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        if (user?.phoneNumber case final phone?) ...[
-          const SizedBox(height: 4),
-          Text(phone, style: const TextStyle(color: Color(0xFF64748B))),
-        ],
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          onPressed: () => Navigator.pushNamed(context, AppRoutes.editProfile),
-          icon: const Icon(Icons.edit_outlined, size: 18),
-          label: const Text('Edit Profile'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFF0FAD7E),
-            side: const BorderSide(color: Color(0xFF0FAD7E)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class _ProfileData {
   const _ProfileData({required this.user, required this.evidenceAccess});
 
@@ -1050,13 +945,20 @@ class _UserInfoSection extends StatelessWidget {
       elevation: 0,
       color: Colors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Color(0xFFDDE9E5)),
+        borderRadius: BorderRadius.circular(24),
+        side: const BorderSide(color: AppPalette.border),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Column(
           children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(18, 6, 18, 14),
+              child: ProfileSectionTitle(
+                title: 'Personal information',
+                icon: Icons.badge_outlined,
+              ),
+            ),
             _InfoRow(
               icon: Icons.email_outlined,
               label: 'Email',
@@ -1082,7 +984,7 @@ class _UserInfoSection extends StatelessWidget {
               trailing: IconButton(
                 icon: const Icon(
                   Icons.chevron_right_rounded,
-                  color: Color(0xFF0FAD7E),
+                  color: AppPalette.text,
                 ),
                 onPressed: () =>
                     Navigator.pushNamed(context, AppRoutes.credibility),
@@ -1151,15 +1053,23 @@ class _InfoRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       dense: true,
-      leading: Icon(icon, color: const Color(0xFF64748B)),
+      leading: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: AppPalette.primarySoft,
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Icon(icon, size: 18, color: const Color(0xFF6F8C38)),
+      ),
       title: Text(
         label,
-        style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+        style: const TextStyle(color: AppPalette.textMuted, fontSize: 12),
       ),
       subtitle: Text(
         value,
         style: const TextStyle(
-          color: Color(0xFF17211E),
+          color: AppPalette.text,
           fontSize: 14,
           fontWeight: FontWeight.w600,
         ),

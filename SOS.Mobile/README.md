@@ -15,6 +15,36 @@ Device integrations are represented by dedicated services for GPS, Firebase Clou
 
 ## Configuration
 
+### Android phone over USB or LAN
+
+Start the backend on port 5080. From `SOS.Mobile/`, run:
+
+```powershell
+# Automatically use USB when the selected phone is USB-connected, otherwise LAN.
+./tools/run_android.ps1
+
+# USB: establish adb reverse and use 127.0.0.1 for both API and SignalR.
+./tools/run_android.ps1 -Connection USB
+
+# LAN: automatically detect the computer's active LAN IPv4 address.
+./tools/run_android.ps1 -Connection LAN
+
+# Select a phone or override the backend IP when needed.
+./tools/run_android.ps1 -Connection LAN -DeviceId YOUR_DEVICE_ID -LanHost 192.168.1.10
+```
+
+The script discovers ADB even when it is not on PATH. Connect and authorize the
+phone first; wireless deployment requires Android Wireless debugging to be paired
+separately. LAN API access also works when Flutter deploys through a USB cable.
+For LAN, the phone must reach the backend computer and the firewall must allow
+port 5080. USB forwarding is re-established each time the script runs.
+
+Connection mode is chosen at launch. To change from USB to LAN after unplugging
+the cable, stop the current Flutter run and launch again in LAN mode. This does
+not change Google OAuth configuration, pending SOS records or retry policies.
+Use `-DryRun` to inspect the selected device and URLs without forwarding or
+launching. When multiple phones are connected, supply `-DeviceId`.
+
 The default API host is `10.0.2.2` on an Android emulator and `localhost` on
 an iOS simulator. Override it for a physical device or another environment
 with `--dart-define=API_BASE_URL=...` and
