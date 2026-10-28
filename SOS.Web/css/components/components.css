@@ -57,3 +57,12 @@
 .personal-qr-dialog__name { font-weight:600; overflow-wrap:anywhere; }
 .personal-qr-dialog__label { font-size:12px; color:#777c6c; }
 .personal-qr-dialog__code { font-size:24px; font-weight:700; letter-spacing:3px; overflow-wrap:anywhere; }
+
+.logout-confirmation { box-sizing:border-box; width:min(400px,calc(100vw - 32px)); border:0; border-radius:24px; padding:28px; color:#293318; background:#fff; box-shadow:0 20px 70px #23311430; }
+.logout-confirmation::backdrop { background:#1f291b66; }
+.logout-confirmation h2 { margin:0 0 12px; font-size:24px; }
+.logout-confirmation .modal__content { line-height:1.6; }
+.logout-confirmation__actions { display:flex; justify-content:flex-end; gap:12px; margin-top:24px; }
+.logout-confirmation__actions button { min-height:44px; padding:10px 20px; border:1px solid #c4ccb8; border-radius:24px; background:white; color:#293318; font:inherit; font-weight:600; cursor:pointer; }
+.logout-confirmation__actions [data-action="confirm"] { border-color:#dc2626; background:#dc2626; color:white; }
+.logout-confirmation__actions button:focus-visible { outline:3px solid #647648; outline-offset:3px; }

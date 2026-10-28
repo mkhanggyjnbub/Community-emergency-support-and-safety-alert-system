@@ -42,7 +42,23 @@ export async function mountGoogleLogin(container, feedback, loginType = "USER") 
         }
       },
     });
-    google.accounts.id.renderButton(container, { theme: "outline", size: "large", text: "signin_with" });
+    // Google renders generic text for medium buttons instead of an account name/avatar.
+    let renderedWidth;
+    const render = () => {
+      const width = Math.floor(Math.min(300, container.clientWidth || 300));
+      if (width === renderedWidth) return;
+      renderedWidth = width;
+      container.replaceChildren();
+      google.accounts.id.renderButton(container, {
+        type: "standard", theme: "outline", size: "medium", text: "signin_with", locale: "en", width,
+      });
+    };
+    render();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(render);
+      observer.observe(container);
+      window.addEventListener("pagehide", () => observer.disconnect(), { once: true });
+    }
   } catch (error) {
     showError(error.message);
   }

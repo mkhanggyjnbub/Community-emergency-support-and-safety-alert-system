@@ -159,3 +159,16 @@ test("only the profile page enables the sidebar and app pages use the shared ent
   }
   assert.ok(shells > 0);
 });
+
+
+test("authenticated navigation exposes Profile and no logout action", async () => {
+  for (const [role, loginType] of [["Customer", "USER"], ["Supporter", "USER"], ["Administrator", "STAFF"]]) {
+    const root = setup();
+    await mountLayout(root, { role, loginType });
+    const navbar = root.querySelector('[data-component="navbar"]');
+    assert.equal(navbar.querySelectorAll('[data-logout]').length, 0);
+    assert.equal(navbar.querySelector('[data-auth-link]').hidden, true);
+    assert.notEqual(navbar.querySelector('[data-profile-link]').hidden, true);
+    assert.match(navbar.querySelector('[data-profile-link]').href, /pages\/profile\/profile.html$/);
+  }
+});
