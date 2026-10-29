@@ -68,7 +68,10 @@ void main() {
     await tester.tap(find.byTooltip('Delete contact'));
     await tester.pumpAndSettle();
     await tester.tap(
-      find.descendant(of: find.byType(AlertDialog), matching: find.text('Cancel')),
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Cancel'),
+      ),
     );
     await tester.pumpAndSettle();
     expect(repository.saved.contacts, hasLength(1));

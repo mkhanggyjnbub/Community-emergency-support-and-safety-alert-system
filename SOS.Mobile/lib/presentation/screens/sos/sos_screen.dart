@@ -126,7 +126,7 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
         );
     if (!mounted || updatedShortcuts == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Shortcut saved on this device.')),
+      const SnackBar(content: Text('Shortcuts saved on this device.')),
     );
   }
 
@@ -193,8 +193,8 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
                           ),
                           Text(
                             provider.isSosActive
-                                ? 'Tap the button to stop the active SOS.'
-                                : 'Tap to send SOS · Hold to choose a shortcut',
+                                ? 'Tap to stop the active SOS session.'
+                                : 'Tap to send SOS · Hold to select a shortcut',
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(color: AppPalette.textMuted),
@@ -650,7 +650,7 @@ class _MainSosButtonState extends State<_MainSosButton> {
         child: Semantics(
           button: true,
           label: canCancel
-              ? 'Cancel the SOS countdown'
+              ? 'Cancel SOS countdown'
               : isStopping
               ? 'Stopping SOS'
               : isActive
@@ -662,7 +662,7 @@ class _MainSosButtonState extends State<_MainSosButton> {
               ? 'Tap to stop SOS now'
               : canCancel
               ? 'Tap again to cancel SOS'
-              : 'Tap to send now or hold for 0.3 seconds to choose a shortcut',
+              : 'Tap to send now or hold for 0.3 seconds to select a shortcut',
           child: AnimatedScale(
             duration: const Duration(milliseconds: 160),
             scale: widget.shortcutMenuVisible ? .94 : 1,
@@ -741,12 +741,12 @@ class _SosFeedback extends StatelessWidget {
     if (provider.isSosActive) {
       final syncMessage = switch (provider.syncState) {
         SosSyncState.pending || SosSyncState.syncing =>
-          'SOS saved on this device. Sending it to the system.',
-        SosSyncState.success => 'SOS sync completed.',
+          'SOS saved on this device. Sending to the server.',
+        SosSyncState.success => 'SOS synchronization attempt completed.',
         SosSyncState.retryPending =>
-          'SOS saved on this device. It could not be sent yet and will be retried.',
+          'SOS saved on this device. It has not been sent to the server yet; delivery will be retried.',
         SosSyncState.permanentFailure =>
-          'SOS saved on this device, but sync failed. Please check it.',
+          'SOS saved on this device, but synchronization failed. Please check and retry.',
         SosSyncState.idle => 'SOS saved on this device.',
       };
       messages.add((text: syncMessage, isError: false));
@@ -800,7 +800,7 @@ class _ActionButtons extends StatelessWidget {
         child: OutlinedButton.icon(
           onPressed: provider.synchronizePendingRequests,
           icon: const Icon(Icons.sync_rounded),
-          label: const Text('Retry sync'),
+          label: const Text('Retry synchronization'),
         ),
       );
     }

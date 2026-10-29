@@ -20,7 +20,7 @@ void main() {
 
       final result = await dispatcher.dispatch(
         ownerUserId: 'user-1',
-        message: 'Tôi đang gặp nguy hiểm',
+        message: 'I am in danger. Please help me!',
         latitude: 10.7769,
         longitude: 106.7009,
       );
@@ -30,7 +30,10 @@ void main() {
       expect(result.callStarted, isTrue);
       expect(gateway.calledPhones, ['+84900000001', '+84900000002']);
       expect(gateway.sentMessages, hasLength(2));
-      expect(gateway.sentMessages.first, contains('Tôi đang gặp nguy hiểm'));
+      expect(
+        gateway.sentMessages.first,
+        contains('I am in danger. Please help me!'),
+      );
       expect(gateway.sentMessages.first, contains('10.776900,106.700900'));
     },
   );

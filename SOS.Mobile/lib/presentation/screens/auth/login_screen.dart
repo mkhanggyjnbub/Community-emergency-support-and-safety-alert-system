@@ -102,7 +102,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'SOS requests will be linked to your verified account.',
+                          'Your SOS requests will be linked to your verified account.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: Color(0xFF64748B)),
                         ),
@@ -121,11 +121,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           validator: (value) {
                             final email = value?.trim() ?? '';
-                            if (email.isEmpty) return 'Please enter your email.';
+                            if (email.isEmpty) return 'Email is required.';
                             if (!RegExp(
                               r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
                             ).hasMatch(email)) {
-                              return 'Enter a valid email address.';
+                              return 'Email is not valid.';
                             }
                             return null;
                           },
@@ -158,7 +158,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           validator: (value) => value?.isNotEmpty == true
                               ? null
-                              : 'Please enter your password.',
+                              : 'Password is required.',
                         ),
                         Align(
                           alignment: Alignment.centerRight,
@@ -273,13 +273,13 @@ class _LoginScreenState extends State<LoginScreen> {
                           alignment: WrapAlignment.center,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            const Text("Don't have an account?"),
+                            const Text('Do not have an account?'),
                             TextButton(
                               onPressed: () => Navigator.pushNamed(
                                 context,
                                 AppRoutes.register,
                               ),
-                              child: const Text('Create account'),
+                              child: const Text('Register'),
                             ),
                           ],
                         ),

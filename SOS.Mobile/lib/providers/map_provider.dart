@@ -580,7 +580,7 @@ class MapProvider extends ChangeNotifier {
       _notify();
     } catch (_) {
       if (_disposed) return;
-      activeSosError = 'Could not update the SOS location right now.';
+      activeSosError = 'Unable to update the SOS location. Please try again.';
       _notify();
     } finally {
       _sosRefreshInFlight = false;

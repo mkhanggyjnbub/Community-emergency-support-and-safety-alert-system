@@ -96,7 +96,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Text(
                     data.user?.contentTemplate.trim().isNotEmpty == true
                         ? data.user!.contentTemplate.trim()
-                        : 'I am in danger',
+                        : 'I am in danger. Please help me!',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -195,7 +195,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'Support score',
+                                      'Support points',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
@@ -274,7 +274,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       padding: const EdgeInsets.only(top: 5),
                       child: Text(
                         data.user!.credibilityScore >= 80
-                            ? 'Highest priority for rescue assistance'
+                            ? 'Highest priority for rescue coordination'
                             : (data.user!.credibilityScore >= 50
                                   ? 'Standard response priority'
                                   : 'Verification required before dispatch'),

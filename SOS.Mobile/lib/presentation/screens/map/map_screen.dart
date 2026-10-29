@@ -1593,7 +1593,7 @@ class _MapScreenState extends State<MapScreen> {
     image.dispose();
     picture.dispose();
     if (bytes == null) {
-      throw StateError('Could not create the SOS location marker.');
+      throw StateError('Unable to display the SOS location marker.');
     }
     return _sosMarkerImage = bytes.buffer.asUint8List();
   }

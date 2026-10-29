@@ -40,7 +40,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       if (mounted) {
         setState(
           () => _statusError =
-              'Could not check your password status. Please try again.',
+              'Unable to check your password status. Please try again.',
         );
       }
     }
@@ -110,7 +110,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                         Text(_statusError!),
                         TextButton(
                           onPressed: _loadPasswordStatus,
-                          child: const Text('Try again'),
+                          child: const Text('Retry'),
                         ),
                       ],
                     ),
@@ -127,7 +127,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                         const Padding(
                           padding: EdgeInsets.only(bottom: 16),
                           child: Text(
-                            'This account does not have a password yet. Enter and confirm a new password to add one.',
+                            'Your account does not have a password. Enter and confirm a new password to add one.',
                           ),
                         ),
                       if (_hasPassword == true)

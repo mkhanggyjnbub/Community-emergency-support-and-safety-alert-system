@@ -217,7 +217,7 @@ class SosDao {
         SyncQueueTable.status: 'FAILED',
         SyncQueueTable.lastErrorCode: 'AUTH_REQUIRED',
         SyncQueueTable.lastErrorMessage:
-            'Sign in to the correct account to continue syncing.',
+            'Sign in to the account that owns these records to continue syncing.',
       },
       where:
           '${SyncQueueTable.entityType} = ? AND '

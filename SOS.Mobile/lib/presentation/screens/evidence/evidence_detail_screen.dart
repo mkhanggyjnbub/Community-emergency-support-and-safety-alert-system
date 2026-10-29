@@ -302,10 +302,10 @@ class _EvidenceDetailScreenState extends State<_EvidenceDetailView> {
             ),
             const SizedBox(height: 16),
             _InfoRow(
-              label: 'Details',
+              label: 'Content',
               value: evidence.description?.trim().isNotEmpty == true
                   ? evidence.description!.trim()
-                  : 'No additional details',
+                  : 'No additional content.',
             ),
             _InfoRow(label: 'Created', value: _date(evidence.createdAt)),
             if (evidence.sosRequestId != null)

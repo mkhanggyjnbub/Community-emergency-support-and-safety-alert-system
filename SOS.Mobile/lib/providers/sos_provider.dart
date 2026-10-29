@@ -211,7 +211,9 @@ class SosProvider extends ChangeNotifier {
     if (_initializedOwnerUserId == null) {
       _initializedOwnerUserId = currentUser.id;
     } else if (_initializedOwnerUserId != currentUser.id) {
-      throw StateError('The signed-in session has changed.');
+      throw StateError(
+        'Your sign-in session has changed. Please sign in again.',
+      );
     }
     shortcutErrorMessage = null;
     try {
@@ -263,7 +265,7 @@ class SosProvider extends ChangeNotifier {
       if (attempt != _attemptSerial || _disposed) return;
       if (profile == null) {
         throw StateError(
-          'Local profile not found. Please sign in again before sending an SOS.',
+          'No profile was found on this device. Please sign in again before sending an SOS.',
         );
       }
 
@@ -301,12 +303,12 @@ class SosProvider extends ChangeNotifier {
           isRecordingEvidence = await _evidenceRecorder.start();
           if (!isRecordingEvidence) {
             recordingErrorMessage =
-                'Microphone permission was not granted. SOS will continue without recording audio.';
+                'Microphone permission was denied. SOS remains active without audio recording.';
           }
         } catch (_) {
           isRecordingEvidence = false;
           recordingErrorMessage =
-              'Could not start audio recording. SOS will continue running.';
+              'Unable to start recording. SOS remains active.';
         }
         _notify();
       }
@@ -318,7 +320,7 @@ class SosProvider extends ChangeNotifier {
       final position = _preferPosition(freshLocation, lastLocation);
       if (position == null) {
         throw StateError(
-          'Could not get your location for the SOS. Please enable location permission.',
+          'Unable to determine your location for SOS. Please enable location permission.',
         );
       }
       final now = DateTime.now().toUtc();
@@ -409,7 +411,7 @@ class SosProvider extends ChangeNotifier {
     } catch (_) {
       if (_disposed || lastSosId != sosId) return;
       emergencyContactMessage =
-          'Could not automatically send SMS messages or start a call.';
+          'Unable to send SMS messages or start a call automatically.';
     }
     _notify();
   }

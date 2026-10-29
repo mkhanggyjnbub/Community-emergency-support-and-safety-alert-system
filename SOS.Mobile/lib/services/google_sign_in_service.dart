@@ -29,7 +29,7 @@ class GoogleSignInService {
     if (serverClientId.isEmpty) {
       throw const AppFailure(
         FailureKind.validation,
-        'Google sign-in has not been configured.',
+        'Google sign-in is not configured.',
       );
     }
     try {
@@ -52,7 +52,7 @@ class GoogleSignInService {
       if (!GoogleSignIn.instance.supportsAuthenticate()) {
         throw const AppFailure(
           FailureKind.validation,
-          'Google sign-in is not supported in the app on this platform.',
+          'Google sign-in is not supported on this platform.',
         );
       }
       final account = await GoogleSignIn.instance.authenticate();
@@ -60,7 +60,7 @@ class GoogleSignInService {
       if (token == null || token.isEmpty) {
         throw const AppFailure(
           FailureKind.unauthorized,
-          'Google authentication was not received.',
+          'Unable to verify your Google sign-in. Please try again.',
         );
       }
       return token;

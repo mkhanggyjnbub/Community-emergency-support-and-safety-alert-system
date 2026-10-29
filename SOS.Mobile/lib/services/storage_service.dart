@@ -31,16 +31,12 @@ class StorageService {
   }) async {
     final normalizedMessage = message.trim();
     if (normalizedMessage.isEmpty) {
-      throw ArgumentError.value(
-        message,
-        'message',
-        'Message cannot be empty',
-      );
+      throw ArgumentError.value(message, 'message', 'SOS content is required.');
     }
 
     final currentUser = await readCurrentUser();
     if (currentUser == null) {
-      throw StateError('Local profile not found.');
+      throw StateError('No profile was found on this device.');
     }
     await writeCurrentUser(
       currentUser.copyWith(

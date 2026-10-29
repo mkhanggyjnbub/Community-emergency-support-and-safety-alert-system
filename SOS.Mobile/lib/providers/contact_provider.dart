@@ -99,10 +99,7 @@ class ContactProvider extends ChangeNotifier {
     final revision = settingsUpdatedAt;
     final sessionRevision = _revision;
     if (user == null) {
-      throw const AppFailure(
-        FailureKind.unauthorized,
-        'Please sign in again.',
-      );
+      throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
     }
     if (state != ContactLoadState.loaded || _userId != user.id) {
       throw const AppFailure(
@@ -111,12 +108,15 @@ class ContactProvider extends ChangeNotifier {
       );
     }
     if (saving) {
-      throw const AppFailure(FailureKind.conflict, 'Settings are being saved.');
+      throw const AppFailure(
+        FailureKind.conflict,
+        'Settings are being saved. Please wait.',
+      );
     }
     if (_repository is! ContactSettingsRepository) {
       throw const AppFailure(
         FailureKind.server,
-        'Could not save contact settings.',
+        'Unable to save contact settings. Please try again.',
       );
     }
     saving = true;
@@ -206,7 +206,7 @@ class ContactProvider extends ChangeNotifier {
     if (saving) {
       throw const AppFailure(
         FailureKind.conflict,
-        'Contact settings are being saved. Please try again.',
+        'Contact settings are being saved. Please try again shortly.',
       );
     }
     final device = DeviceContactsService();

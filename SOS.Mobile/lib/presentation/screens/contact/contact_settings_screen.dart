@@ -103,12 +103,12 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
 
   void _add(String name, String phone) {
     if (name.trim().isEmpty || phone.trim().isEmpty) {
-      _notice('Enter a name and phone number.');
+      _notice('Enter a contact name and phone number.');
       return;
     }
     final normalized = DeviceContactsService.normalizePhone(phone);
     if (normalized == null) {
-      _notice('Vietnamese mobile numbers must have 10 digits and a valid prefix.');
+      _notice('Enter a valid 10-digit Vietnamese mobile number.');
       return;
     }
     if (_contacts.any(
@@ -116,7 +116,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           item.phone != null &&
           DeviceContactsService.normalizePhone(item.phone!) == normalized,
     )) {
-      _notice('This phone number is already in the list.');
+      _notice('This phone number is already in your contact list.');
       return;
     }
     _changeDraft((draft) {
@@ -145,7 +145,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                 maxLength: 150,
                 decoration: const InputDecoration(labelText: 'Contact name'),
                 validator: (value) => value == null || value.trim().isEmpty
-                    ? 'Enter a contact name.'
+                    ? 'Contact name is required.'
                     : null,
               ),
               TextFormField(
@@ -157,7 +157,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                   final normalized = value == null
                       ? null
                       : DeviceContactsService.normalizePhone(value);
-                  if (normalized == null) return 'Enter a valid phone number.';
+                  if (normalized == null) return 'Phone number is not valid.';
                   if (_contacts.any(
                     (item) =>
                         item != contact &&
@@ -165,7 +165,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                         DeviceContactsService.normalizePhone(item.phone!) ==
                             normalized,
                   )) {
-                    return 'This phone number is already in the list.';
+                    return 'This phone number is already in your contact list.';
                   }
                   return null;
                 },
@@ -205,7 +205,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       final choices = await _device.readContacts();
       if (!mounted) return;
       if (choices.isEmpty) {
-        _notice('This contact does not have a phone number.');
+        _notice('No phone numbers were found in your device contacts.');
         return;
       }
       final chosen = await showModalBottomSheet<DeviceContactChoice>(
@@ -219,7 +219,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                 Padding(
                   padding: const EdgeInsets.all(16),
                   child: Text(
-                    'Choose from contacts',
+                    'Select from device contacts',
                     style: Theme.of(sheet).textTheme.titleLarge,
                   ),
                 ),
@@ -240,9 +240,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       );
       if (chosen != null && mounted) _add(chosen.name, chosen.phone);
     } on ContactsPermissionDenied {
-      if (mounted) _notice('Contacts permission is required to choose a contact.');
+      if (mounted) {
+        _notice('Allow access to device contacts to select a contact.');
+      }
     } catch (_) {
-      if (mounted) _notice('Could not read contacts from this device.');
+      if (mounted) _notice('Unable to read device contacts. Please try again.');
     }
   }
 
@@ -251,7 +253,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('Delete contact?'),
-        content: Text('Remove ${contact.name} from the contact list?'),
+        content: Text('Remove ${contact.name} from your contact list?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),
@@ -285,12 +287,14 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       _notice(
         added == 0
             ? 'No new eligible family contacts were found.'
-            : '$added family contacts saved on this device.',
+            : 'Saved $added family contacts on this device.',
       );
     } on ContactsPermissionDenied {
-      if (mounted) _notice('Contacts permission is required to add family contacts.');
+      if (mounted) {
+        _notice('Allow access to device contacts to add family contacts.');
+      }
     } catch (error) {
-      if (mounted) _notice('Could not add family contacts automatically: $error');
+      if (mounted) _notice('Unable to add family contacts. Please try again.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -336,12 +340,14 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       _notice('Contacts and settings saved on this device.');
     } on AppFailure catch (error) {
       if (error.kind != FailureKind.conflict || !mounted) {
-        if (mounted) _notice('Could not save: ${error.message}');
+        if (mounted) _notice('Unable to save: ${error.message}');
         return;
       }
       await _resolveConflict(payload, content);
     } catch (error) {
-      if (mounted) _notice('Could not save: $error');
+      if (mounted) {
+        _notice('Unable to save contacts and settings. Please try again.');
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -354,10 +360,10 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final choice = await showDialog<_ContactConflictChoice>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Settings changed'),
+        title: const Text('Settings have changed'),
         content: const Text(
           'The contact list on this device has changed. '
-          'Do you want to load the latest saved version or keep your current changes?',
+          'Load the latest saved version or keep your changes?',
         ),
         actions: [
           TextButton(
@@ -395,11 +401,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           throw provider.failure ??
               const AppFailure(
                 FailureKind.server,
-                'Could not load settings from this device.',
+                'Unable to load settings from this device. Please try again.',
               );
         }
         _restore();
-        _notice('Latest settings loaded from this device.');
+        _notice('Loaded the latest settings from this device.');
         return;
       }
 
@@ -410,11 +416,15 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       );
       if (!mounted) return;
       _restore();
-      _notice('Your changes were saved to the latest version.');
+      _notice(
+        'Your changes have been saved to the latest version on this device.',
+      );
     } on AppFailure catch (error) {
-      if (mounted) _notice('Could not resolve the conflict: ${error.message}');
+      if (mounted) _notice('Unable to resolve the conflict: ${error.message}');
     } catch (error) {
-      if (mounted) _notice('Could not resolve the conflict: $error');
+      if (mounted) {
+        _notice('Unable to resolve the conflict. Please reload and try again.');
+      }
     }
   }
 
@@ -435,8 +445,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(provider.failure?.message ?? 'Could not load contacts.'),
-                    TextButton(onPressed: _load, child: const Text('Try again')),
+                    Text(
+                      provider.failure?.message ??
+                          'Unable to load contacts. Please try again.',
+                    ),
+                    TextButton(onPressed: _load, child: const Text('Retry')),
                   ],
                 ),
               )
@@ -453,7 +466,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  'SOS contact list',
+                                  'Emergency contacts',
                                   style: Theme.of(context).textTheme.titleLarge,
                                 ),
                               ),
@@ -462,8 +475,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                           ),
                           const SizedBox(height: 12),
                           const Text(
-                            'Add, edit, or delete contacts and choose SMS, calling, and location sharing here. '
-                            'Data is stored on this device and remains available offline.',
+                            'Add, edit or delete contacts and configure SMS, calls and location sharing here. '
+                            'Data is saved on this device and available offline.',
                           ),
                           const SizedBox(height: 12),
                           TextField(
@@ -490,7 +503,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                               OutlinedButton.icon(
                                 onPressed: () => _chooseDevice(),
                                 icon: const Icon(Icons.contacts_outlined),
-                                label: const Text('Open contacts'),
+                                label: const Text('Open device contacts'),
                               ),
                               FilledButton.icon(
                                 onPressed: () => _add(_name.text, _phone.text),
@@ -501,18 +514,20 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                 onPressed: _saving ? null : _autoAddFamily,
                                 icon: const Icon(Icons.family_restroom),
                                 label: const Text(
-                                  'Suggest family contacts',
+                                  'Suggest family members from device contacts',
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 8),
-                          Text('SMS selected: $sms. Calls selected: $calls.'),
+                          Text(
+                            'SMS selected: $sms numbers. Calls selected: $calls numbers.',
+                          ),
                           if (sms == 0 && calls == 0)
                             const Padding(
                               padding: EdgeInsets.only(top: 8),
                               child: Text(
-                                'No SOS contacts have been added. You can still activate SOS.',
+                                'No emergency contacts are configured. You can still activate SOS.',
                               ),
                             ),
                           const SizedBox(height: 12),
@@ -563,10 +578,10 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                       ],
                                     ),
                                     Text(
-                                      'SMS: ${contact.sms ? 'On' : 'Off'}   Call: ${contact.call ? 'On' : 'Off'}',
+                                      'SMS: ${contact.sms ? 'On' : 'Off'}   Calls: ${contact.call ? 'On' : 'Off'}',
                                     ),
                                     Text(
-                                      'SOS alert: ${contact.sms || contact.call ? 'On' : 'Off'}   Location: ${contact.shareLocation ? 'On' : 'Off'}',
+                                      'SOS alerts: ${contact.sms || contact.call ? 'On' : 'Off'}   Location: ${contact.shareLocation ? 'On' : 'Off'}',
                                     ),
                                     Text('Priority: ${contact.priority}'),
                                     Wrap(
@@ -630,7 +645,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                               ),
                             ),
                           Text(
-                            'SMS message',
+                            'SMS content',
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                           const SizedBox(height: 8),
@@ -640,7 +655,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                             maxLength: 2000,
                             decoration: const InputDecoration(
                               border: OutlineInputBorder(),
-                              hintText: 'Enter the SOS message sent by SMS',
+                              hintText: 'Enter SOS content for SMS',
                             ),
                           ),
                         ],

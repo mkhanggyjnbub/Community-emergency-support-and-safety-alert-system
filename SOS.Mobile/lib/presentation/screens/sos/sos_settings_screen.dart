@@ -56,7 +56,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
         icon: const Icon(Icons.mic_none_rounded),
         title: const Text('Allow SOS audio recording?'),
         content: const Text(
-          'The microphone is used only while SOS is active. The recording is saved to Evidence on this device before it is synced.',
+          'The microphone is used only while an SOS is active. Recording stops when you select Stop SOS. Audio is saved as evidence on this device before syncing.',
         ),
         actions: [
           TextButton(
@@ -88,12 +88,12 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
           icon: const Icon(Icons.mic_off_outlined),
           title: const Text('Microphone permission required'),
           content: const Text(
-            'The app records only while SOS is active and stops when you stop SOS. Grant microphone permission to enable this feature.',
+            'Recording starts only after an SOS is activated and stops when you select Stop SOS. Allow microphone access to enable this feature.',
           ),
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Got it'),
+              child: const Text('OK'),
             ),
           ],
         ),
@@ -101,7 +101,11 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not check microphone permission.')),
+        const SnackBar(
+          content: Text(
+            'Unable to check microphone permission. Please try again.',
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _checkingMicrophonePermission = false);
@@ -120,14 +124,16 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
         useContactSettings: _useContactSettings,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('SOS message saved')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('SOS settings saved on this device.')),
+      );
       Navigator.of(context).pop(true);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save SOS settings.')),
+        const SnackBar(
+          content: Text('Unable to save SOS settings. Please try again.'),
+        ),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -164,7 +170,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                   children: [
                     const Text(
-                      'EMERGENCY REQUEST MESSAGE',
+                      'EMERGENCY REQUEST CONTENT',
                       style: TextStyle(
                         color: Color(0xFF475569),
                         fontSize: 12,
@@ -213,7 +219,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       ),
                       validator: (value) =>
                           value == null || value.trim().isEmpty
-                          ? 'Please enter an SOS message'
+                          ? 'SOS content is required.'
                           : null,
                     ),
                     const SizedBox(height: 24),
@@ -230,7 +236,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       disabledIcon: Icons.notifications_off_outlined,
                       title: 'Notify Supporters and Dispatchers',
                       subtitle:
-                          'When enabled, the SOS request is sent to Supporters and Dispatchers so they can respond and assist.',
+                          'When enabled, SOS requests are sent to Supporters and Dispatchers so they can respond and help.',
                       onChanged: _saving
                           ? null
                           : (value) => setState(() => _notifyContacts = value),
@@ -243,7 +249,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       disabledIcon: Icons.group_off_outlined,
                       title: 'Notify Safety Circle',
                       subtitle:
-                          'When enabled, members of your Safety Circle receive an SOS notification.',
+                          'When enabled, accepted Safety Circle members receive SOS alerts.',
                       onChanged: _saving
                           ? null
                           : (value) =>
@@ -257,7 +263,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       disabledIcon: Icons.contact_phone_outlined,
                       title: 'Use contact settings',
                       subtitle:
-                          'When enabled, SOS sends SMS messages and places calls using each emergency contact\'s configured channels.',
+                          'When enabled, SOS sends SMS messages and makes calls using the configured channels for each emergency contact.',
                       onChanged: _saving
                           ? null
                           : (value) =>
@@ -393,13 +399,13 @@ class _AutoRecordCard extends StatelessWidget {
                 ),
         ),
         title: const Text(
-          'Record audio while SOS is active',
+          'Record audio during SOS',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         subtitle: const Padding(
           padding: EdgeInsets.only(top: 5),
           child: Text(
-            'Off by default. When enabled, audio is recorded while SOS is active and then saved to Evidence.',
+            'Off by default. When enabled, audio is recorded while an SOS is active and saved as evidence when you stop the SOS.',
             style: TextStyle(height: 1.4),
           ),
         ),

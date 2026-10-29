@@ -109,12 +109,12 @@ class RemoteAuthRepository implements AuthRepository {
     } on SocketException {
       throw const AppFailure(
         FailureKind.network,
-        'Could not connect to the server.',
+        'Unable to connect to the server. Please try again.',
       );
     } on http.ClientException {
       throw const AppFailure(
         FailureKind.network,
-        'Could not connect to the server.',
+        'Unable to connect to the server. Please try again.',
       );
     }
   }
@@ -201,12 +201,12 @@ class RemoteAuthRepository implements AuthRepository {
     } on SocketException {
       throw const AppFailure(
         FailureKind.network,
-        'Could not connect to the server.',
+        'Unable to connect to the server. Please try again.',
       );
     } on http.ClientException {
       throw const AppFailure(
         FailureKind.network,
-        'Could not connect to the server.',
+        'Unable to connect to the server. Please try again.',
       );
     }
   }
@@ -314,7 +314,7 @@ class RemoteAuthRepository implements AuthRepository {
         fullName.isEmpty) {
       throw const AppFailure(
         FailureKind.server,
-        'The sign-in response is missing required information.',
+        'Unable to complete sign-in because the server response is incomplete. Please try again.',
       );
     }
 
@@ -364,17 +364,17 @@ class RemoteAuthRepository implements AuthRepository {
     return switch (error.statusCode) {
       400 => const AppFailure(
         FailureKind.validation,
-        'The sign-in information is invalid.',
+        'Invalid login information.',
         statusCode: 400,
       ),
       401 => const AppFailure(
         FailureKind.unauthorized,
-        'The email or password is incorrect.',
+        'Invalid email or password.',
         statusCode: 401,
       ),
       403 => const AppFailure(
         FailureKind.unauthorized,
-        'This account has been disabled.',
+        'Your account has been disabled.',
         statusCode: 403,
       ),
       429 => AppFailure(
@@ -385,12 +385,12 @@ class RemoteAuthRepository implements AuthRepository {
       ),
       >= 500 => AppFailure(
         FailureKind.server,
-        'The server is unavailable. Please try again.',
+        'An unexpected error occurred. Please try again.',
         statusCode: error.statusCode,
       ),
       _ => AppFailure(
         FailureKind.server,
-        'Sign-in failed.',
+        'Unable to sign in. Please try again.',
         statusCode: error.statusCode,
       ),
     };

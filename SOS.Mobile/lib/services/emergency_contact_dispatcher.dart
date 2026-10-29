@@ -20,13 +20,19 @@ class EmergencyContactDispatchResult {
   final bool supported;
 
   String? get userMessage {
-    if (!supported) return 'Automatic SMS and calling are only supported on Android.';
+    if (!supported) {
+      return 'Automatic SMS and calling are only supported on Android.';
+    }
     final parts = <String>[];
     if (smsSent > 0) parts.add('SMS sent to $smsSent contacts.');
-    if (smsFailed > 0) parts.add('$smsFailed SMS messages failed.');
-    if (smsPermissionDenied) parts.add('SMS permission was not granted.');
-    if (callPermissionDenied) parts.add('Phone permission was not granted.');
-    if (callStarted) parts.add('Calling the highest-priority contact.');
+    if (smsFailed > 0) parts.add('Failed to send $smsFailed SMS messages.');
+    if (smsPermissionDenied) parts.add('SMS permission has not been granted.');
+    if (callPermissionDenied) {
+      parts.add('Phone call permission has not been granted.');
+    }
+    if (callStarted) {
+      parts.add('A call to the highest-priority contact has started.');
+    }
     return parts.isEmpty ? null : parts.join(' ');
   }
 }

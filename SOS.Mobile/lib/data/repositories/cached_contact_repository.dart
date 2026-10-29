@@ -19,10 +19,7 @@ class CachedContactRepository
 
   void _checkSession(bool Function() current) {
     if (!current()) {
-      throw const AppFailure(
-        FailureKind.unauthorized,
-        'Please sign in again.',
-      );
+      throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
     }
   }
 
@@ -58,7 +55,7 @@ class CachedContactRepository
     if (expected != current.settingsUpdatedAt?.toUtc().toIso8601String()) {
       throw const AppFailure(
         FailureKind.conflict,
-        'The settings have changed. Please reload them.',
+        'Settings have changed. Please reload before saving.',
       );
     }
     final existing = {
@@ -74,12 +71,15 @@ class CachedContactRepository
       if (id != null && old == null) {
         throw const AppFailure(
           FailureKind.notFound,
-          'The contact no longer exists.',
+          'This contact no longer exists.',
         );
       }
       final contactId = id ?? UuidV7.generate();
       if (!ids.add(contactId)) {
-        throw const AppFailure(FailureKind.validation, 'Duplicate contact.');
+        throw const AppFailure(
+          FailureKind.validation,
+          'This contact already exists.',
+        );
       }
       contacts.add(
         ContactModel(
@@ -197,7 +197,7 @@ class CachedContactRepository
     if (!current.contacts.any((item) => item.contactId == id)) {
       throw const AppFailure(
         FailureKind.notFound,
-        'The contact no longer exists.',
+        'This contact no longer exists.',
       );
     }
   }
@@ -212,7 +212,7 @@ class CachedContactRepository
     if (content.length > 2000) {
       throw const AppFailure(
         FailureKind.validation,
-        'The SMS message can contain up to 2,000 characters.',
+        'SMS content must not exceed 2,000 characters.',
       );
     }
     final result = <ContactModel>[];
@@ -226,20 +226,20 @@ class CachedContactRepository
           (phone == null && (item.smsEnabled || item.callEnabled))) {
         throw const AppFailure(
           FailureKind.validation,
-          'The name or phone number is invalid.',
+          'Enter a valid contact name and phone number.',
         );
       }
       if (phone != null && !phones.add(phone)) {
         throw const AppFailure(
           FailureKind.validation,
-          'This phone number is already in the list.',
+          'This phone number is already in your contact list.',
         );
       }
       final priority = normalize ? result.length + 1 : item.priorityOrder;
       if (priority < 1 || !priorities.add(priority)) {
         throw const AppFailure(
           FailureKind.validation,
-          'Priority numbers must be positive and unique.',
+          'Contact priorities must be positive and unique.',
         );
       }
       result.add(item.copyWith(priorityOrder: priority));

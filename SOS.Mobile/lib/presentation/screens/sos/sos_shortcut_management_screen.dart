@@ -71,7 +71,11 @@ class _SosShortcutManagementScreenState
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save shortcuts on this device.')),
+        const SnackBar(
+          content: Text(
+            'Unable to save shortcuts on this device. Please try again.',
+          ),
+        ),
       );
     }
   }
@@ -98,7 +102,7 @@ class _SosShortcutManagementScreenState
                     : 'SOS Shortcuts'
               : _creatingSlot || _shortcuts[editingSlot] == null
               ? 'Create SOS Shortcut'
-              : 'Edit SOS shortcut',
+              : 'Edit SOS Shortcut',
         ),
       ),
       body: SafeArea(
@@ -186,7 +190,7 @@ class _ShortcutSlotsView extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         if (createMode && usedCount == 4) ...[
-          const Text('Choose a slot to replace with the new shortcut.'),
+          const Text('Select a slot to replace with a new shortcut.'),
           const SizedBox(height: 12),
         ],
         const Text(
@@ -381,7 +385,10 @@ class _ShortcutSlotCard extends StatelessWidget {
                   label: 'Contact',
                 ),
               if (item.autoRecordEvidence)
-                const _FeatureBadge(icon: Icons.mic_rounded, label: 'Record audio'),
+                const _FeatureBadge(
+                  icon: Icons.mic_rounded,
+                  label: 'Record audio',
+                ),
             ],
           ),
           const SizedBox(height: 8),
@@ -512,7 +519,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Microphone permission is required to automatically record SOS audio to Evidence.',
+          'Microphone permission is required to record SOS audio as evidence.',
         ),
       ),
     );
@@ -546,7 +553,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text(
-                    'Setting up slot ${widget.slotIndex + 1}/4',
+                    'Configuring slot ${widget.slotIndex + 1}/4',
                     style: const TextStyle(
                       color: Color(0xFF172033),
                       fontSize: 17,
@@ -565,18 +572,18 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
               labelText: 'Shortcut name',
-              hintText: 'For example: School pickup, Allergy, Police needed',
+              hintText: 'For example: Pick up child, Allergy, Need police',
               prefixIcon: Icon(Icons.edit_outlined),
               filled: true,
               fillColor: Colors.white,
             ),
             validator: (value) => value == null || value.trim().isEmpty
-                ? 'Please enter a shortcut name'
+                ? 'Shortcut name is required.'
                 : null,
           ),
           const SizedBox(height: 16),
           const Text(
-            'CHOOSE A SHORTCUT TYPE',
+            'SELECT SHORTCUT TYPE',
             style: TextStyle(
               color: Color(0xFF475569),
               fontSize: 12,
@@ -621,7 +628,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             secondary: const Icon(Icons.campaign_outlined),
             title: const Text('Notify Supporters and Dispatchers'),
             subtitle: const Text(
-              'Send the SOS request to Supporters and Dispatchers so they can respond and assist.',
+              'Send an SOS request to Supporters and Dispatchers so they can respond and help.',
             ),
             tileColor: Colors.white,
             shape: RoundedRectangleBorder(
@@ -637,7 +644,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             secondary: const Icon(Icons.groups_outlined),
             title: const Text('Notify Safety Circle'),
             subtitle: const Text(
-              'Send an SOS notification to members of your Safety Circle.',
+              'Send an SOS alert to accepted Safety Circle members.',
             ),
             tileColor: Colors.white,
             shape: RoundedRectangleBorder(
@@ -653,7 +660,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             secondary: const Icon(Icons.contacts_outlined),
             title: const Text('Use contact settings'),
             subtitle: const Text(
-              'Send SMS messages and place calls using the configured emergency contact channels.',
+              'Send SMS messages and make calls using the configured emergency contact channels.',
             ),
             tileColor: Colors.white,
             shape: RoundedRectangleBorder(
@@ -669,7 +676,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             secondary: const Icon(Icons.mic_none_rounded),
             title: const Text('Record audio automatically'),
             subtitle: const Text(
-              'Audio will be saved to Evidence when SOS ends.',
+              'The audio recording will be saved as evidence when the SOS ends.',
             ),
             tileColor: Colors.white,
             shape: RoundedRectangleBorder(
