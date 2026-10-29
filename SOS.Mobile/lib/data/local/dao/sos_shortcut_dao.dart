@@ -61,7 +61,7 @@ class SosShortcutDao {
           SosShortcutCacheTable.shortcutId: UuidV7.generate(),
           SosShortcutCacheTable.ownerUserId: owner.id,
           SosShortcutCacheTable.shortcutName:
-              shortcut?.name.trim() ?? 'Vị trí ${slot + 1}',
+              shortcut?.name.trim() ?? 'Slot ${slot + 1}',
           SosShortcutCacheTable.shortcutType:
               shortcut?.type.name ?? SosShortcutType.other.name,
           SosShortcutCacheTable.slotIndex: slot,

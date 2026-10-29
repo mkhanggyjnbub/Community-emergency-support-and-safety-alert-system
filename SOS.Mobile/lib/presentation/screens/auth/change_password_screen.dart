@@ -40,7 +40,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       if (mounted) {
         setState(
           () => _statusError =
-              'Không thể kiểm tra trạng thái mật khẩu. Vui lòng thử lại.',
+              'Could not check your password status. Please try again.',
         );
       }
     }
@@ -110,7 +110,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                         Text(_statusError!),
                         TextButton(
                           onPressed: _loadPasswordStatus,
-                          child: const Text('Thử lại'),
+                          child: const Text('Try again'),
                         ),
                       ],
                     ),
@@ -127,7 +127,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                         const Padding(
                           padding: EdgeInsets.only(bottom: 16),
                           child: Text(
-                            'Tài khoản chưa có mật khẩu. Nhập mật khẩu mới và xác nhận để bổ sung.',
+                            'This account does not have a password yet. Enter and confirm a new password to add one.',
                           ),
                         ),
                       if (_hasPassword == true)

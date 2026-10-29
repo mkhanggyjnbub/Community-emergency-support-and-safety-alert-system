@@ -21,7 +21,7 @@ class CachedContactRepository
     if (!current()) {
       throw const AppFailure(
         FailureKind.unauthorized,
-        'Vui lòng đăng nhập lại.',
+        'Please sign in again.',
       );
     }
   }
@@ -58,7 +58,7 @@ class CachedContactRepository
     if (expected != current.settingsUpdatedAt?.toUtc().toIso8601String()) {
       throw const AppFailure(
         FailureKind.conflict,
-        'Cài đặt đã thay đổi. Hãy tải lại.',
+        'The settings have changed. Please reload them.',
       );
     }
     final existing = {
@@ -74,12 +74,12 @@ class CachedContactRepository
       if (id != null && old == null) {
         throw const AppFailure(
           FailureKind.notFound,
-          'Liên hệ không còn tồn tại.',
+          'The contact no longer exists.',
         );
       }
       final contactId = id ?? UuidV7.generate();
       if (!ids.add(contactId)) {
-        throw const AppFailure(FailureKind.validation, 'Liên hệ bị trùng.');
+        throw const AppFailure(FailureKind.validation, 'Duplicate contact.');
       }
       contacts.add(
         ContactModel(
@@ -197,7 +197,7 @@ class CachedContactRepository
     if (!current.contacts.any((item) => item.contactId == id)) {
       throw const AppFailure(
         FailureKind.notFound,
-        'Liên hệ không còn tồn tại.',
+        'The contact no longer exists.',
       );
     }
   }
@@ -212,7 +212,7 @@ class CachedContactRepository
     if (content.length > 2000) {
       throw const AppFailure(
         FailureKind.validation,
-        'Nội dung SMS tối đa 2000 ký tự.',
+        'The SMS message can contain up to 2,000 characters.',
       );
     }
     final result = <ContactModel>[];
@@ -226,20 +226,20 @@ class CachedContactRepository
           (phone == null && (item.smsEnabled || item.callEnabled))) {
         throw const AppFailure(
           FailureKind.validation,
-          'Tên hoặc số điện thoại không hợp lệ.',
+          'The name or phone number is invalid.',
         );
       }
       if (phone != null && !phones.add(phone)) {
         throw const AppFailure(
           FailureKind.validation,
-          'Số điện thoại đã có trong danh sách.',
+          'This phone number is already in the list.',
         );
       }
       final priority = normalize ? result.length + 1 : item.priorityOrder;
       if (priority < 1 || !priorities.add(priority)) {
         throw const AppFailure(
           FailureKind.validation,
-          'Thứ tự ưu tiên phải dương và không trùng.',
+          'Priority numbers must be positive and unique.',
         );
       }
       result.add(item.copyWith(priorityOrder: priority));

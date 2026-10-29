@@ -73,8 +73,8 @@ void main() {
       await tester.pump();
       expect(repository.calls, 1);
       expect(repository.password, '');
-      expect(find.text('Vui lòng nhập email.'), findsNothing);
-      expect(find.text('Vui lòng nhập mật khẩu.'), findsNothing);
+      expect(find.text('Please enter your email.'), findsNothing);
+      expect(find.text('Please enter your password.'), findsNothing);
       expect(find.text('Connecting to Google…'), findsOneWidget);
       expect(tester.widget<OutlinedButton>(google).onPressed, isNull);
       expect(

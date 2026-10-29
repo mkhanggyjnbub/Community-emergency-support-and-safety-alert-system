@@ -387,7 +387,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Create SOS Shortcut'), findsOneWidget);
     expect(
-      find.text('Chọn một vị trí để thay thế bằng shortcut mới.'),
+      find.text('Choose a slot to replace with the new shortcut.'),
       findsOneWidget,
     );
     for (var index = 0; index < 4; index++) {

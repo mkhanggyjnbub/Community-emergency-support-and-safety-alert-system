@@ -8,8 +8,8 @@ class SosHistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const Scaffold(
-    appBar: MainPageHeader(title: 'Hẹn giờ', leading: BackButton()),
-    body: Center(child: Text('Hẹn giờ screen placeholder')),
+    appBar: MainPageHeader(title: 'Schedule', leading: BackButton()),
+    body: Center(child: Text('Schedule screen placeholder')),
     bottomNavigationBar: MainBottomNavigation(selectedIndex: 1),
   );
 }

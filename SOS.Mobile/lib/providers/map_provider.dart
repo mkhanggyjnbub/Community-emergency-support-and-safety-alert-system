@@ -580,7 +580,7 @@ class MapProvider extends ChangeNotifier {
       _notify();
     } catch (_) {
       if (_disposed) return;
-      activeSosError = 'Không thể cập nhật vị trí SOS lúc này.';
+      activeSosError = 'Could not update the SOS location right now.';
       _notify();
     } finally {
       _sosRefreshInFlight = false;

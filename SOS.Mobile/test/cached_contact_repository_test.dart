@@ -61,7 +61,7 @@ void main() {
             .having(
               (error) => error.message,
               'message',
-              'Cài đặt đã thay đổi. Hãy tải lại.',
+              'The settings have changed. Please reload them.',
             ),
       ),
     );
@@ -86,7 +86,7 @@ void main() {
       throwsA(
         isA<AppFailure>()
             .having((error) => error.kind, 'kind', FailureKind.validation)
-            .having((error) => error.message, 'message', 'Liên hệ bị trùng.'),
+            .having((error) => error.message, 'message', 'Duplicate contact.'),
       ),
     );
   });
@@ -114,7 +114,7 @@ void main() {
             .having(
               (error) => error.message,
               'message',
-              'Liên hệ không còn tồn tại.',
+              'The contact no longer exists.',
             ),
       ),
     );
@@ -196,7 +196,7 @@ void main() {
             .having(
               (error) => error.message,
               'message',
-              'Số điện thoại đã có trong danh sách.',
+              'This phone number is already in the list.',
             ),
       ),
     );
@@ -227,7 +227,7 @@ Matcher _invalidContactFailure() => throwsA(
       .having(
         (error) => error.message,
         'message',
-        'Tên hoặc số điện thoại không hợp lệ.',
+        'The name or phone number is invalid.',
       ),
 );
 
@@ -253,7 +253,7 @@ class _Harness {
       final isCurrentSession = invocation.namedArguments[#isCurrentSession]
           as bool Function();
       if (!isCurrentSession()) {
-        throw const AppFailure(FailureKind.unauthorized, 'Vui lòng đăng nhập lại.');
+        throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
       }
       final change = invocation.positionalArguments[1]
           as ContactSettings Function(ContactSettings);
