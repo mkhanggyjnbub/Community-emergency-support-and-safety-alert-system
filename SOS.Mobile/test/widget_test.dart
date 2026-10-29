@@ -28,7 +28,7 @@ void main() {
     provider.notifyListeners();
     await tester.pump();
     expect(
-      find.text('SOS đã lưu trên thiết bị. Đang gửi tới hệ thống.'),
+      find.text('SOS saved on this device. Sending to the server.'),
       findsNothing,
     );
     expect(find.text('STOP'), findsOneWidget);
@@ -387,7 +387,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Create SOS Shortcut'), findsOneWidget);
     expect(
-      find.text('Chọn một vị trí để thay thế bằng shortcut mới.'),
+      find.text('Select a slot to replace with a new shortcut.'),
       findsOneWidget,
     );
     for (var index = 0; index < 4; index++) {

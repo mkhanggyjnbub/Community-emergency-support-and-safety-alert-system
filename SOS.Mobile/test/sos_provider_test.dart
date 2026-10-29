@@ -14,7 +14,7 @@ void main() {
   test('initialize restores shortcuts saved for the current user', () async {
     final shortcuts = _FakeShortcutRepository(
       saved: const [
-        SosShortcutItem(name: 'Y tế', type: SosShortcutType.medical),
+        SosShortcutItem(name: 'Medical', type: SosShortcutType.medical),
         null,
         null,
         null,
@@ -31,7 +31,7 @@ void main() {
 
     await provider.initialize();
 
-    expect(provider.shortcuts.first?.name, 'Y tế');
+    expect(provider.shortcuts.first?.name, 'Medical');
     expect(provider.shortcuts.first?.type, SosShortcutType.medical);
     expect(shortcuts.loadedOwnerId, 'user-1');
     provider.dispose();
@@ -50,7 +50,7 @@ void main() {
     await provider.initialize();
     const next = [
       null,
-      SosShortcutItem(name: 'Gia đình', type: SosShortcutType.family),
+      SosShortcutItem(name: 'Family', type: SosShortcutType.family),
       null,
       null,
     ];
@@ -59,8 +59,8 @@ void main() {
 
     expect(shortcuts.savedOwner?.id, 'user-1');
     expect(shortcuts.saved, hasLength(4));
-    expect(shortcuts.saved?[1]?.name, 'Gia đình');
-    expect(provider.shortcuts[1]?.name, 'Gia đình');
+    expect(shortcuts.saved?[1]?.name, 'Family');
+    expect(provider.shortcuts[1]?.name, 'Family');
     provider.dispose();
   });
 
@@ -84,7 +84,7 @@ void main() {
         isA<StateError>().having(
           (error) => error.message,
           'message',
-          'Phiên đăng nhập đã thay đổi.',
+          'Your sign-in session has changed. Please sign in again.',
         ),
       ),
     );
@@ -106,10 +106,8 @@ void main() {
     await provider.initialize();
     final values = List<SosShortcutItem?>.generate(
       5,
-      (index) => SosShortcutItem(
-        name: 'Shortcut $index',
-        type: SosShortcutType.other,
-      ),
+      (index) =>
+          SosShortcutItem(name: 'Shortcut $index', type: SosShortcutType.other),
     );
 
     await provider.saveShortcuts(values);
@@ -120,52 +118,60 @@ void main() {
     provider.dispose();
   });
 
-  test('UT090-04 saveShortcuts keeps an unauthenticated preview local', () async {
-    final repository = _FakeSosRepository()..authenticated = false;
-    final shortcuts = _FakeShortcutRepository();
-    final provider = SosProvider(
-      repository,
-      _FakeLocationService(),
-      null,
-      null,
-      null,
-      shortcuts,
-    );
+  test(
+    'UT090-04 saveShortcuts keeps an unauthenticated preview local',
+    () async {
+      final repository = _FakeSosRepository()..authenticated = false;
+      final shortcuts = _FakeShortcutRepository();
+      final provider = SosProvider(
+        repository,
+        _FakeLocationService(),
+        null,
+        null,
+        null,
+        shortcuts,
+      );
 
-    await provider.saveShortcuts(const [
-      SosShortcutItem(name: 'Preview', type: SosShortcutType.other),
-    ]);
+      await provider.saveShortcuts(const [
+        SosShortcutItem(name: 'Preview', type: SosShortcutType.other),
+      ]);
 
-    expect(provider.shortcuts.first?.name, 'Preview');
-    expect(provider.shortcuts, hasLength(4));
-    expect(shortcuts.savedOwner, isNull);
-    provider.dispose();
-  });
+      expect(provider.shortcuts.first?.name, 'Preview');
+      expect(provider.shortcuts, hasLength(4));
+      expect(shortcuts.savedOwner, isNull);
+      provider.dispose();
+    },
+  );
 
-  test('UT090-05 saveShortcuts reports persistence failure and rethrows', () async {
-    final shortcuts = _FakeShortcutRepository(saveError: StateError('Disk full'));
-    final provider = SosProvider(
-      _FakeSosRepository(),
-      _FakeLocationService(),
-      null,
-      null,
-      null,
-      shortcuts,
-    );
-    await provider.initialize();
-    final before = provider.shortcuts;
+  test(
+    'UT090-05 saveShortcuts reports persistence failure and rethrows',
+    () async {
+      final shortcuts = _FakeShortcutRepository(
+        saveError: StateError('Disk full'),
+      );
+      final provider = SosProvider(
+        _FakeSosRepository(),
+        _FakeLocationService(),
+        null,
+        null,
+        null,
+        shortcuts,
+      );
+      await provider.initialize();
+      final before = provider.shortcuts;
 
-    await expectLater(
-      provider.saveShortcuts(const [
-        SosShortcutItem(name: 'Unsaved', type: SosShortcutType.other),
-      ]),
-      throwsA(isA<StateError>()),
-    );
+      await expectLater(
+        provider.saveShortcuts(const [
+          SosShortcutItem(name: 'Unsaved', type: SosShortcutType.other),
+        ]),
+        throwsA(isA<StateError>()),
+      );
 
-    expect(provider.shortcutErrorMessage, contains('Disk full'));
-    expect(provider.shortcuts, same(before));
-    provider.dispose();
-  });
+      expect(provider.shortcutErrorMessage, contains('Disk full'));
+      expect(provider.shortcuts, same(before));
+      provider.dispose();
+    },
+  );
 
   testWidgets('does not create SOS before countdown finishes', (tester) async {
     final repository = _FakeSosRepository(sosMessage: 'Please help me now');
@@ -319,45 +325,54 @@ void main() {
     provider.dispose();
   });
 
-  test('UT089-01 initialize restores active SOS and starts pending sync', () async {
-    final repository = _FakeSosRepository()
-      ..requests.add(_FakeSosRepository.sos());
-    final provider = SosProvider(repository, _FakeLocationService());
+  test(
+    'UT089-01 initialize restores active SOS and starts pending sync',
+    () async {
+      final repository = _FakeSosRepository()
+        ..requests.add(_FakeSosRepository.sos());
+      final provider = SosProvider(repository, _FakeLocationService());
 
-    await provider.initialize();
-    expect(provider.isSosActive, isTrue);
-    expect(provider.lastSosId, repository.requests.single.id);
-    expect(repository.synchronizeCalls, 1);
-    provider.dispose();
-  });
+      await provider.initialize();
+      expect(provider.isSosActive, isTrue);
+      expect(provider.lastSosId, repository.requests.single.id);
+      expect(repository.synchronizeCalls, 1);
+      provider.dispose();
+    },
+  );
 
-  test('UT089-02 initialize clears state after authentication is lost', () async {
-    final repository = _FakeSosRepository()
-      ..requests.add(_FakeSosRepository.sos());
-    final provider = SosProvider(repository, _FakeLocationService());
-    await provider.initialize();
-    repository.authenticated = false;
+  test(
+    'UT089-02 initialize clears state after authentication is lost',
+    () async {
+      final repository = _FakeSosRepository()
+        ..requests.add(_FakeSosRepository.sos());
+      final provider = SosProvider(repository, _FakeLocationService());
+      await provider.initialize();
+      repository.authenticated = false;
 
-    await provider.initialize();
+      await provider.initialize();
 
-    expect(provider.isSosActive, isFalse);
-    expect(provider.lastSosId, isNull);
-    expect(provider.readyForPrefetch, isFalse);
-    provider.dispose();
-  });
+      expect(provider.isSosActive, isFalse);
+      expect(provider.lastSosId, isNull);
+      expect(provider.readyForPrefetch, isFalse);
+      provider.dispose();
+    },
+  );
 
-  test('UT089-03 initialize exposes repository failure as retry pending', () async {
-    final repository = _FakeSosRepository(
-      currentUserError: StateError('Storage unavailable'),
-    );
-    final provider = SosProvider(repository, _FakeLocationService());
+  test(
+    'UT089-03 initialize exposes repository failure as retry pending',
+    () async {
+      final repository = _FakeSosRepository(
+        currentUserError: StateError('Storage unavailable'),
+      );
+      final provider = SosProvider(repository, _FakeLocationService());
 
-    await provider.initialize();
+      await provider.initialize();
 
-    expect(provider.syncState, SosSyncState.retryPending);
-    expect(provider.syncErrorMessage, contains('Storage unavailable'));
-    provider.dispose();
-  });
+      expect(provider.syncState, SosSyncState.retryPending);
+      expect(provider.syncErrorMessage, contains('Storage unavailable'));
+      provider.dispose();
+    },
+  );
 
   test('UT089-04 initialize does not reload the same owner twice', () async {
     final repository = _FakeSosRepository();

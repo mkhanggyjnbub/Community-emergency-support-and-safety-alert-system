@@ -148,7 +148,7 @@ class ContactDao {
       if (!isCurrentSession()) {
         throw const AppFailure(
           FailureKind.unauthorized,
-          'Vui lòng đăng nhập lại.',
+          'Please sign in again.',
         );
       }
     }

@@ -56,7 +56,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             if (profile.error != null) Text(profile.error!),
             const SizedBox(height: 24),
             const Text(
-              'CÀI ĐẶT KHẨN CẤP',
+              'EMERGENCY SETTINGS',
               style: TextStyle(
                 color: Color(0xFF64748B),
                 fontSize: 12,
@@ -96,7 +96,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Text(
                     data.user?.contentTemplate.trim().isNotEmpty == true
                         ? data.user!.contentTemplate.trim()
-                        : 'Tôi đang gặp nguy hiểm',
+                        : 'I am in danger. Please help me!',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -135,7 +135,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     const Text(
-                                      'Điểm uy tín',
+                                      'Credibility score',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
@@ -195,7 +195,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'Điểm hỗ trợ',
+                                      'Support points',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
@@ -253,7 +253,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     title: Row(
                       children: [
                         const Text(
-                          'Điểm tin cậy',
+                          'Trust score',
                           style: TextStyle(fontWeight: FontWeight.w800),
                         ),
                         const Spacer(),
@@ -274,10 +274,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       padding: const EdgeInsets.only(top: 5),
                       child: Text(
                         data.user!.credibilityScore >= 80
-                            ? 'Ưu tiên kết nối cứu trợ nhanh nhất'
+                            ? 'Highest priority for rescue coordination'
                             : (data.user!.credibilityScore >= 50
-                                  ? 'Mức ưu tiên tiếp nhận tiêu chuẩn'
-                                  : 'Cần xác minh trước khi điều phối'),
+                                  ? 'Standard response priority'
+                                  : 'Verification required before dispatch'),
                       ),
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
@@ -300,7 +300,7 @@ class _ProfileHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = user?.fullName ?? 'Người dùng SOS';
+    final name = user?.fullName ?? 'SOS user';
     final initial = name.trim().isEmpty ? 'S' : name.trim()[0].toUpperCase();
     return Column(
       children: [

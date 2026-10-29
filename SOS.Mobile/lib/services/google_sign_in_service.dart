@@ -29,7 +29,7 @@ class GoogleSignInService {
     if (serverClientId.isEmpty) {
       throw const AppFailure(
         FailureKind.validation,
-        'Đăng nhập Google chưa được cấu hình.',
+        'Google sign-in is not configured.',
       );
     }
     try {
@@ -52,7 +52,7 @@ class GoogleSignInService {
       if (!GoogleSignIn.instance.supportsAuthenticate()) {
         throw const AppFailure(
           FailureKind.validation,
-          'Nền tảng này chưa hỗ trợ đăng nhập Google trong ứng dụng.',
+          'Google sign-in is not supported on this platform.',
         );
       }
       final account = await GoogleSignIn.instance.authenticate();
@@ -60,7 +60,7 @@ class GoogleSignInService {
       if (token == null || token.isEmpty) {
         throw const AppFailure(
           FailureKind.unauthorized,
-          'Không nhận được xác thực Google.',
+          'Unable to verify your Google sign-in. Please try again.',
         );
       }
       return token;

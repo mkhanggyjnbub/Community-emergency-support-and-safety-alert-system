@@ -52,27 +52,30 @@ void main() {
     expect(find.text('Setting Contact'), findsOneWidget);
     await tester.enterText(find.byType(TextField).at(0), 'Family');
     await tester.enterText(find.byType(TextField).at(1), '0901234567');
-    await tester.tap(find.text('+ Thêm số'));
+    await tester.tap(find.text('+ Add number'));
     await tester.pumpAndSettle();
     expect(find.text('Family'), findsOneWidget);
     expect(repository.saved.contacts.single.contactName, 'Family');
 
-    await tester.tap(find.byTooltip('Sửa liên hệ'));
+    await tester.tap(find.byTooltip('Edit contact'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'Family edited');
-    await tester.tap(find.text('Áp dụng'));
+    await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
     expect(find.text('Family edited'), findsOneWidget);
     expect(repository.saved.contacts.single.contactName, 'Family edited');
 
-    await tester.tap(find.byTooltip('Xóa liên hệ'));
+    await tester.tap(find.byTooltip('Delete contact'));
     await tester.pumpAndSettle();
     await tester.tap(
-      find.descendant(of: find.byType(AlertDialog), matching: find.text('Hủy')),
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Cancel'),
+      ),
     );
     await tester.pumpAndSettle();
     expect(repository.saved.contacts, hasLength(1));
-    await tester.tap(find.byTooltip('Xóa liên hệ'));
+    await tester.tap(find.byTooltip('Delete contact'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Xóa'));
     await tester.pumpAndSettle();

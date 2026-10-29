@@ -32,7 +32,7 @@ void main() {
       _FakeRepository(
         failure: const AppFailure(
           FailureKind.network,
-          'Không thể kết nối đến máy chủ.',
+          'Unable to connect to the server. Please try again.',
         ),
       ),
     );
@@ -41,7 +41,10 @@ void main() {
 
     expect(provider.status, ViolationBehaviorStatus.error);
     expect(provider.items, isEmpty);
-    expect(provider.errorMessage, 'Không thể kết nối đến máy chủ.');
+    expect(
+      provider.errorMessage,
+      'Unable to connect to the server. Please try again.',
+    );
   });
 }
 

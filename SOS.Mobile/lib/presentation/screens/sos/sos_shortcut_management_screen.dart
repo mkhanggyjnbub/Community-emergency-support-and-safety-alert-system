@@ -71,7 +71,11 @@ class _SosShortcutManagementScreenState
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Không thể lưu shortcut trên thiết bị.')),
+        const SnackBar(
+          content: Text(
+            'Unable to save shortcuts on this device. Please try again.',
+          ),
+        ),
       );
     }
   }
@@ -85,7 +89,7 @@ class _SosShortcutManagementScreenState
         backgroundColor: const Color(0xFFF6F9F8),
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
-          tooltip: editingSlot == null ? 'Quay lại' : 'Hủy chỉnh sửa',
+          tooltip: editingSlot == null ? 'Back' : 'Cancel editing',
           onPressed: editingSlot == null
               ? Navigator.of(context).pop
               : () => setState(() => _editingSlot = null),
@@ -98,7 +102,7 @@ class _SosShortcutManagementScreenState
                     : 'SOS Shortcuts'
               : _creatingSlot || _shortcuts[editingSlot] == null
               ? 'Create SOS Shortcut'
-              : 'Chỉnh sửa SOS Shortcut',
+              : 'Edit SOS Shortcut',
         ),
       ),
       body: SafeArea(
@@ -162,7 +166,7 @@ class _ShortcutSlotsView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '$usedCount/4 vị trí đang sử dụng',
+                      '$usedCount/4 slots in use',
                       style: const TextStyle(
                         color: Color(0xFF172033),
                         fontSize: 18,
@@ -171,7 +175,7 @@ class _ShortcutSlotsView extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      'Bạn có thể tạo tối đa 4 shortcut. Hãy xóa hoặc thay thế một vị trí để dùng loại khác.',
+                      'You can create up to 4 shortcuts. Delete or replace a slot to use another type.',
                       style: TextStyle(
                         color: Color(0xFF64748B),
                         fontSize: 13,
@@ -186,11 +190,11 @@ class _ShortcutSlotsView extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         if (createMode && usedCount == 4) ...[
-          const Text('Chọn một vị trí để thay thế bằng shortcut mới.'),
+          const Text('Select a slot to replace with a new shortcut.'),
           const SizedBox(height: 12),
         ],
         const Text(
-          '4 VỊ TRÍ SHORTCUT',
+          '4 SHORTCUT SLOTS',
           style: TextStyle(
             color: Color(0xFF475569),
             fontSize: 12,
@@ -223,7 +227,7 @@ class _ShortcutSlotsView extends StatelessWidget {
           key: const ValueKey('save-shortcut-slots'),
           onPressed: onSave,
           icon: const Icon(Icons.check_rounded),
-          label: const Text('Lưu 4 vị trí'),
+          label: const Text('Save 4 slots'),
           style: FilledButton.styleFrom(
             backgroundColor: const Color(0xFF0FAD7E),
             minimumSize: const Size.fromHeight(52),
@@ -286,12 +290,12 @@ class _ShortcutSlotCard extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Vị trí ${index + 1}',
+                'Slot ${index + 1}',
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 4),
               const Text(
-                'Tạo shortcut',
+                'Create shortcut',
                 style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
               ),
             ],
@@ -342,7 +346,7 @@ class _ShortcutSlotCard extends StatelessWidget {
           ),
           const Spacer(),
           Text(
-            'Vị trí ${index + 1}',
+            'Slot ${index + 1}',
             style: const TextStyle(
               color: Color(0xFF64748B),
               fontSize: 11,
@@ -394,7 +398,7 @@ class _ShortcutSlotCard extends StatelessWidget {
                 createMode ? Icons.add_rounded : Icons.edit_outlined,
                 size: 18,
               ),
-              label: Text(createMode ? 'Tạo mới' : 'Chỉnh sửa'),
+              label: Text(createMode ? 'Create' : 'Edit'),
             ),
           ),
         ],
@@ -512,7 +516,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Cần quyền microphone để tự động ghi âm SOS vào Evidence.',
+          'Microphone permission is required to record SOS audio as evidence.',
         ),
       ),
     );
@@ -546,7 +550,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text(
-                    'Đang thiết lập vị trí ${widget.slotIndex + 1}/4',
+                    'Configuring slot ${widget.slotIndex + 1}/4',
                     style: const TextStyle(
                       color: Color(0xFF172033),
                       fontSize: 17,
@@ -565,18 +569,18 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
               labelText: 'Tên shortcut',
-              hintText: 'Ví dụ: Đón con, Dị ứng, Cần cảnh sát',
+              hintText: 'For example: Pick up child, Allergy, Need police',
               prefixIcon: Icon(Icons.edit_outlined),
               filled: true,
               fillColor: Colors.white,
             ),
             validator: (value) => value == null || value.trim().isEmpty
-                ? 'Vui lòng nhập tên shortcut'
+                ? 'Shortcut name is required.'
                 : null,
           ),
           const SizedBox(height: 16),
           const Text(
-            'CHỌN LOẠI SHORTCUT',
+            'SELECT SHORTCUT TYPE',
             style: TextStyle(
               color: Color(0xFF475569),
               fontSize: 12,
@@ -619,9 +623,9 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             value: _notifyContacts,
             onChanged: (value) => setState(() => _notifyContacts = value),
             secondary: const Icon(Icons.campaign_outlined),
-            title: const Text('Thông báo cho Supporter và Dispatcher'),
+            title: const Text('Notifications cho Supporter và Dispatcher'),
             subtitle: const Text(
-              'Gửi yêu cầu SOS tới Supporter và Dispatcher để họ có thể tiếp nhận và hỗ trợ.',
+              'Send an SOS request to Supporters and Dispatchers so they can respond and help.',
             ),
             tileColor: Colors.white,
             shape: RoundedRectangleBorder(
@@ -635,9 +639,9 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             value: _notifySafetyCircle,
             onChanged: (value) => setState(() => _notifySafetyCircle = value),
             secondary: const Icon(Icons.groups_outlined),
-            title: const Text('Thông báo cho Safety Circle'),
+            title: const Text('Notifications cho Safety Circle'),
             subtitle: const Text(
-              'Gửi thông báo SOS tới các thành viên đã tham gia Safety Circle.',
+              'Send an SOS alert to accepted Safety Circle members.',
             ),
             tileColor: Colors.white,
             shape: RoundedRectangleBorder(
@@ -651,9 +655,9 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             value: _useContactSettings,
             onChanged: (value) => setState(() => _useContactSettings = value),
             secondary: const Icon(Icons.contacts_outlined),
-            title: const Text('Sử dụng Contact Setting'),
+            title: const Text('Use contact settings'),
             subtitle: const Text(
-              'Gửi SMS và gọi điện theo các kênh đã cấu hình cho liên hệ khẩn cấp.',
+              'Send SMS messages and make calls using the configured emergency contact channels.',
             ),
             tileColor: Colors.white,
             shape: RoundedRectangleBorder(
@@ -667,9 +671,9 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             value: _autoRecordEvidence,
             onChanged: _changeAutoRecordEvidence,
             secondary: const Icon(Icons.mic_none_rounded),
-            title: const Text('Tự động ghi âm'),
+            title: const Text('Record audio automatically'),
             subtitle: const Text(
-              'Âm thanh sẽ được lưu vào Evidence khi kết thúc SOS.',
+              'The audio recording will be saved as evidence when the SOS ends.',
             ),
             tileColor: Colors.white,
             shape: RoundedRectangleBorder(
@@ -683,7 +687,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             onPressed: _submit,
             icon: const Icon(Icons.check_rounded),
             label: Text(
-              widget.initialValue == null ? 'Tạo shortcut' : 'Lưu thay đổi',
+              widget.initialValue == null ? 'Create shortcut' : 'Save changes',
             ),
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFF0FAD7E),
@@ -698,10 +702,10 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
 
 extension SosShortcutTypeStyle on SosShortcutType {
   String get label => switch (this) {
-    SosShortcutType.family => 'Gia đình',
-    SosShortcutType.medical => 'Y tế',
-    SosShortcutType.fire => 'Hỏa hoạn',
-    SosShortcutType.police => 'Cảnh sát',
+    SosShortcutType.family => 'Family',
+    SosShortcutType.medical => 'Medical',
+    SosShortcutType.fire => 'Fire',
+    SosShortcutType.police => 'Police',
     SosShortcutType.other => 'Khác',
   };
 

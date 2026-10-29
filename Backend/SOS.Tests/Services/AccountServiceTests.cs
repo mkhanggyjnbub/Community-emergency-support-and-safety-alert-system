@@ -124,7 +124,7 @@ public sealed class AccountServiceTests
         Assert.AreEqual(now.UtcDateTime, user.UpdatedAt);
         Assert.AreEqual(now.UtcDateTime, user.SosSettingsUpdatedAt);
         Assert.IsNull(user.EmailVerifiedAt);
-        Assert.AreEqual("Tôi đang gặp nguy hiểm, xin hãy giúp đỡ!", user.ContentTemplate);
+        Assert.AreEqual("I am in danger. Please help me!", user.ContentTemplate);
         Assert.AreEqual(5, user.CountdownSeconds);
         Assert.IsFalse(user.AutoRecordEvidence);
         Assert.IsTrue(user.NotifyContacts);

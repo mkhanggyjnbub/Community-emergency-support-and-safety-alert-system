@@ -21,52 +21,58 @@ void main() {
     registerFallbackValue(_currentSessionFallback);
   });
 
-  test('UT065-01 saveSettings validates and saves a matching revision', () async {
-    final current = ContactSettings([_contact()], 'Old message', revision);
-    final harness = _Harness(current);
+  test(
+    'UT065-01 saveSettings validates and saves a matching revision',
+    () async {
+      final current = ContactSettings([_contact()], 'Old message', revision);
+      final harness = _Harness(current);
 
-    final saved = await harness.repository.saveSettings(user, {
-      'settingsUpdatedAt': revision.toIso8601String(),
-      'contacts': [
-        {
-          'contactId': 'contact-1',
-          'contactName': ' Family ',
-          'phoneNumber': '0901234567',
-          'smsEnabled': true,
-          'callEnabled': true,
-          'shareLocation': true,
-          'priorityOrder': 1,
-        },
-      ],
-      'smsContent': 'Updated message',
-    }, isCurrentSession: () => true);
+      final saved = await harness.repository.saveSettings(user, {
+        'settingsUpdatedAt': revision.toIso8601String(),
+        'contacts': [
+          {
+            'contactId': 'contact-1',
+            'contactName': ' Family ',
+            'phoneNumber': '0901234567',
+            'smsEnabled': true,
+            'callEnabled': true,
+            'shareLocation': true,
+            'priorityOrder': 1,
+          },
+        ],
+        'smsContent': 'Updated message',
+      }, isCurrentSession: () => true);
 
-    expect(saved.contacts.single.contactName, 'Family');
-    expect(saved.contacts.single.callEnabled, isTrue);
-    expect(saved.smsContent, 'Updated message');
-  });
+      expect(saved.contacts.single.contactName, 'Family');
+      expect(saved.contacts.single.callEnabled, isTrue);
+      expect(saved.smsContent, 'Updated message');
+    },
+  );
 
-  test('UT065-02 saveSettings rejects a stale revision without changes', () async {
-    final current = ContactSettings([_contact()], 'Old message', revision);
-    final harness = _Harness(current);
+  test(
+    'UT065-02 saveSettings rejects a stale revision without changes',
+    () async {
+      final current = ContactSettings([_contact()], 'Old message', revision);
+      final harness = _Harness(current);
 
-    await expectLater(
-      harness.repository.saveSettings(user, {
-        'settingsUpdatedAt': DateTime.utc(2026, 10, 27).toIso8601String(),
-        'contacts': const [],
-      }, isCurrentSession: () => true),
-      throwsA(
-        isA<AppFailure>()
-            .having((error) => error.kind, 'kind', FailureKind.conflict)
-            .having(
-              (error) => error.message,
-              'message',
-              'Cài đặt đã thay đổi. Hãy tải lại.',
-            ),
-      ),
-    );
-    expect(harness.committed, isFalse);
-  });
+      await expectLater(
+        harness.repository.saveSettings(user, {
+          'settingsUpdatedAt': DateTime.utc(2026, 10, 27).toIso8601String(),
+          'contacts': const [],
+        }, isCurrentSession: () => true),
+        throwsA(
+          isA<AppFailure>()
+              .having((error) => error.kind, 'kind', FailureKind.conflict)
+              .having(
+                (error) => error.message,
+                'message',
+                'Settings have changed. Please reload before saving.',
+              ),
+        ),
+      );
+      expect(harness.committed, isFalse);
+    },
+  );
 
   test('UT065-03 saveSettings rejects duplicate contact IDs', () async {
     final current = ContactSettings([_contact()], 'Old message', revision);
@@ -86,7 +92,11 @@ void main() {
       throwsA(
         isA<AppFailure>()
             .having((error) => error.kind, 'kind', FailureKind.validation)
-            .having((error) => error.message, 'message', 'Liên hệ bị trùng.'),
+            .having(
+              (error) => error.message,
+              'message',
+              'This contact already exists.',
+            ),
       ),
     );
   });
@@ -114,24 +124,27 @@ void main() {
             .having(
               (error) => error.message,
               'message',
-              'Liên hệ không còn tồn tại.',
+              'This contact no longer exists.',
             ),
       ),
     );
   });
 
-  test('UT065-05 saveSettings accepts SMS content at 2000 characters', () async {
-    final harness = _Harness(ContactSettings(const [], '', revision));
-    final content = List.filled(2000, 'x').join();
+  test(
+    'UT065-05 saveSettings accepts SMS content at 2000 characters',
+    () async {
+      final harness = _Harness(ContactSettings(const [], '', revision));
+      final content = List.filled(2000, 'x').join();
 
-    final saved = await harness.repository.saveSettings(user, {
-      'settingsUpdatedAt': revision.toIso8601String(),
-      'contacts': const [],
-      'smsContent': content,
-    }, isCurrentSession: () => true);
+      final saved = await harness.repository.saveSettings(user, {
+        'settingsUpdatedAt': revision.toIso8601String(),
+        'contacts': const [],
+        'smsContent': content,
+      }, isCurrentSession: () => true);
 
-    expect(saved.smsContent, hasLength(2000));
-  });
+      expect(saved.smsContent, hasLength(2000));
+    },
+  );
 
   test('UT066-01 createContact saves a valid trimmed contact', () async {
     final harness = _Harness(const ContactSettings([], '', null));
@@ -146,10 +159,7 @@ void main() {
     expect(created.contactName, 'Family');
     expect(created.phoneNumber, '0901234567');
     expect(created.priorityOrder, 1);
-    expect(
-      created.contactId,
-      matches(RegExp(r'^[0-9a-f-]{36}$')),
-    );
+    expect(created.contactId, matches(RegExp(r'^[0-9a-f-]{36}$')));
   });
 
   test('UT066-02 createContact rejects an empty name', () async {
@@ -196,25 +206,28 @@ void main() {
             .having(
               (error) => error.message,
               'message',
-              'Số điện thoại đã có trong danh sách.',
+              'This phone number is already in your contact list.',
             ),
       ),
     );
   });
 
-  test('UT066-05 createContact accepts a 150-character name boundary', () async {
-    final harness = _Harness(const ContactSettings([], '', null));
-    final name = List.filled(150, 'a').join();
+  test(
+    'UT066-05 createContact accepts a 150-character name boundary',
+    () async {
+      final harness = _Harness(const ContactSettings([], '', null));
+      final name = List.filled(150, 'a').join();
 
-    final created = await harness.repository.createContact(
-      user,
-      name,
-      '0901234567',
-      isCurrentSession: () => true,
-    );
+      final created = await harness.repository.createContact(
+        user,
+        name,
+        '0901234567',
+        isCurrentSession: () => true,
+      );
 
-    expect(created.contactName, hasLength(150));
-  });
+      expect(created.contactName, hasLength(150));
+    },
+  );
 }
 
 ContactSettings _identitySettings(ContactSettings settings) => settings;
@@ -227,7 +240,7 @@ Matcher _invalidContactFailure() => throwsA(
       .having(
         (error) => error.message,
         'message',
-        'Tên hoặc số điện thoại không hợp lệ.',
+        'Enter a valid contact name and phone number.',
       ),
 );
 
@@ -250,13 +263,17 @@ class _Harness {
         isCurrentSession: any(named: 'isCurrentSession'),
       ),
     ).thenAnswer((invocation) async {
-      final isCurrentSession = invocation.namedArguments[#isCurrentSession]
-          as bool Function();
+      final isCurrentSession =
+          invocation.namedArguments[#isCurrentSession] as bool Function();
       if (!isCurrentSession()) {
-        throw const AppFailure(FailureKind.unauthorized, 'Vui lòng đăng nhập lại.');
+        throw const AppFailure(
+          FailureKind.unauthorized,
+          'Please sign in again.',
+        );
       }
-      final change = invocation.positionalArguments[1]
-          as ContactSettings Function(ContactSettings);
+      final change =
+          invocation.positionalArguments[1]
+              as ContactSettings Function(ContactSettings);
       final next = change(current);
       committed = true;
       return next;

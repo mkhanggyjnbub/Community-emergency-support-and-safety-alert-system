@@ -31,16 +31,12 @@ class StorageService {
   }) async {
     final normalizedMessage = message.trim();
     if (normalizedMessage.isEmpty) {
-      throw ArgumentError.value(
-        message,
-        'message',
-        'Nội dung không được trống',
-      );
+      throw ArgumentError.value(message, 'message', 'SOS content is required.');
     }
 
     final currentUser = await readCurrentUser();
     if (currentUser == null) {
-      throw StateError('Không tìm thấy hồ sơ local.');
+      throw StateError('No profile was found on this device.');
     }
     await writeCurrentUser(
       currentUser.copyWith(
