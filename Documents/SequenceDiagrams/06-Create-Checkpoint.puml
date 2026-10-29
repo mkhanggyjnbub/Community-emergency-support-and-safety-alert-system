@@ -1,0 +1,181 @@
+@startuml Create_Checkpoint_Sequence_Diagram
+title Create Checkpoint Sequence Diagram
+skinparam monochrome true
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam ArrowColor black
+skinparam ArrowFontColor black
+skinparam LifeLineBorderColor black
+skinparam LifeLineBackgroundColor white
+skinparam ParticipantBorderColor black
+skinparam ParticipantBackgroundColor white
+skinparam ParticipantFontColor black
+skinparam ActorBorderColor black
+skinparam ActorBackgroundColor white
+skinparam ActorFontColor black
+skinparam GroupBorderColor black
+skinparam GroupBackgroundColor white
+skinparam GroupHeaderBackgroundColor white
+skinparam GroupHeaderFontColor black
+skinparam GroupFontColor black
+skinparam NoteBorderColor black
+skinparam NoteBackgroundColor white
+skinparam NoteFontColor black
+skinparam sequence {
+  ArrowThickness 1
+  ParticipantPadding 16
+  BoxPadding 8
+}
+actor User
+actor "Map Manager" as Manager
+boundary ":MapView" as View <<boundary>>
+participant ":AuthorizationMiddleware" as Auth <<middleware>>
+participant ":MapController" as Controller <<controller>>
+participant ":CreateCheckpointRequest" as UserRequest <<DTO>>
+participant ":CreateManagedCheckpointRequest" as ManagerRequest <<DTO>>
+participant ":MapService" as Service <<service>>
+participant ":CloudinaryEvidenceStorage" as Storage <<remote>>
+participant ":CheckpointRepository" as Repository <<repository>>
+participant ":CreateCheckpointData" as CreateData <<model>>
+entity ":Checkpoint" as Checkpoint <<entity>>
+participant ":CheckpointResponse" as Response <<DTO>>
+participant ":SosDbContext" as DbContext <<DAO>>
+database ":PostgreSQL" as PostgreSQL <<database>>
+participant ":CheckpointRealtimePublisher" as Publisher <<service>>
+alt <color:black>Community user</color>
+  User -> View: 1. Submit checkpoint
+  activate View
+  break <color:black>Location, distance, or required photo is invalid</color>
+    View --> User: 1.1 Show validation message
+  end
+  View -> Auth: 1.1 POST /api/Map/checkpoints
+else <color:black>Map manager</color>
+  Manager -> View: 1. Submit managed checkpoint
+  activate View
+  View -> Auth: 1.1 POST /api/Map/checkpoints/moderation
+end
+activate Auth
+alt <color:black>Authentication or role check fails</color>
+  Auth --> View: 1.1.1 Return error response (401/403)
+else <color:black>Authorized</color>
+  Auth -> Controller: 1.1.1 Forward request
+  activate Controller
+  alt <color:black>Community user request</color>
+    break <color:black>Idempotency header or required image is invalid</color>
+      Controller --> View: 1.1.2 Return error response (400)
+    end
+    Controller --> UserRequest: 1.1.1.1 <<create>> new CreateCheckpointRequest(...)
+    UserRequest --> Controller: 1.1.1.1.1 Return value
+    Controller -> Service: 1.1.1.2 CreateCheckpointAsync(...)
+  else <color:black>Map manager request</color>
+    Controller --> ManagerRequest: 1.1.1.1 <<create>> new CreateManagedCheckpointRequest(...)
+    ManagerRequest --> Controller: 1.1.1.1.1 Return value
+    Controller -> Service: 1.1.1.2 CreateManagedCheckpointAsync(...)
+  end
+  activate Service
+  break <color:black>Business validation fails</color>
+    Service --> Controller: 1.1.1.2.1 Return error
+    Controller --> View: 1.1.2 Return error response (400/409)
+  end
+  alt <color:black>Community user request</color>
+    Service -> Repository: 1.1.1.2.1 GetByClientRequestIdAsync(clientRequestId)
+    activate Repository
+    Repository --> Service: 1.1.1.2.1.1 Return value or null
+    deactivate Repository
+    break <color:black>Existing request belongs to same user</color>
+      Service -> Service: 1.1.1.2.2 ToResponse(existing)
+      activate Service
+      Service --> Service: 1.1.1.2.2.1 Return value
+      deactivate Service
+      Service --> Controller: 1.1.1.2.3 Return existing value
+      Controller --> View: 1.1.2 Return success response (201 Created)
+    end
+    break <color:black>ClientRequestId belongs to another user</color>
+      Service --> Controller: 1.1.1.2.2 Return conflict error
+      Controller --> View: 1.1.2 Return error response (409)
+    end
+    Service -> Storage: 1.1.1.2.2 UploadAsync(...)
+    activate Storage
+    Storage --> Service: 1.1.1.2.2.1 Return value or error
+    deactivate Storage
+    break <color:black>Uploaded media is not an image</color>
+      Service -> Storage: 1.1.1.2.3 DeleteAsync(uploadedFile)
+      activate Storage
+      Storage --> Service: 1.1.1.2.3.1 Return result
+      deactivate Storage
+      Service --> Controller: 1.1.1.2.4 Return validation error
+      Controller --> View: 1.1.2 Return error response (400)
+    end
+  else <color:black>Map manager request</color>
+    opt <color:black>Optional image is provided</color>
+      Service -> Storage: 1.1.1.2.1 UploadAsync(...)
+      activate Storage
+      Storage --> Service: 1.1.1.2.1.1 Return value or error
+      deactivate Storage
+    end
+  end
+  Service --> CreateData: 1.1.1.2.5 <<create>> new CreateCheckpointData(...)
+  CreateData --> Service: 1.1.1.2.5.1 Return value
+  Service -> Repository: 1.1.1.2.6 CreateAsync(createData)
+  activate Repository
+  Repository --> Checkpoint: 1.1.1.2.6.1 <<create>> new Checkpoint(...)
+  Checkpoint --> Repository: 1.1.1.2.6.1.1 Return value
+  Repository -> DbContext: 1.1.1.2.6.2 AddAsync(entity)
+  activate DbContext
+  DbContext -> PostgreSQL: 1.1.1.2.6.2.1 INSERT checkpoint
+  activate PostgreSQL
+  alt <color:black>Persistence fails</color>
+    PostgreSQL --> DbContext: 1.1.1.2.6.2.1.1 Return error
+    deactivate PostgreSQL
+    DbContext --> Repository: 1.1.1.2.6.2.2 Return error
+    deactivate DbContext
+    Repository --> Service: 1.1.1.2.6.3 Return error
+    deactivate Repository
+    opt <color:black>Image was uploaded</color>
+      Service -> Storage: 1.1.1.2.7 DeleteAsync(uploadedImage)
+      activate Storage
+      Storage --> Service: 1.1.1.2.7.1 Return result
+      deactivate Storage
+    end
+    Service --> Controller: 1.1.1.2.8 Return error
+    Controller --> View: 1.1.2 Return error response (5xx)
+  else <color:black>Persistence succeeds</color>
+    PostgreSQL --> DbContext: 1.1.1.2.6.2.1.1 Return result
+    deactivate PostgreSQL
+    DbContext --> Repository: 1.1.1.2.6.2.2 Return result
+    deactivate DbContext
+    Repository --> Service: 1.1.1.2.6.3 Return value
+    deactivate Repository
+    Service -> Service: 1.1.1.2.7 ToResponse(checkpoint)
+    activate Service
+    Service --> Response: 1.1.1.2.8 <<create>> new CheckpointResponse(...)
+    Response --> Service: 1.1.1.2.8.1 Return value
+    Service --> Service: 1.1.1.2.8.2 Return value
+    deactivate Service
+    opt <color:black>Realtime publisher is configured</color>
+      Service -> Publisher: 1.1.1.2.9 PublishChangedAsync(response, false)
+      activate Publisher
+      Publisher --> Service: 1.1.1.2.9.1 Return result
+      deactivate Publisher
+    end
+    Service --> Controller: 1.1.1.2.10 Return value
+    Controller --> View: 1.1.2 Return success response (201 Created)
+  end
+  deactivate Service
+  deactivate Controller
+end
+deactivate Auth
+alt <color:black>Creation fails</color>
+  View --> User: 1.2 Show creation error
+  View --> Manager: 1.3 Show creation error
+else <color:black>Creation succeeds</color>
+  View --> User: 1.2 Show pending checkpoint
+  View --> Manager: 1.3 Show saved checkpoint
+end
+deactivate View
+@enduml

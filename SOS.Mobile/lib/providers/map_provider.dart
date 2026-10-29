@@ -9,11 +9,15 @@ import '../data/repositories/safety_circle_repository.dart';
 import '../data/repositories/sos_repository.dart';
 import '../models/app_failure.dart';
 import '../models/checkpoint_model.dart';
+import '../models/dangerous_route_model.dart';
+import '../models/danger_zone_model.dart';
 import '../models/device_location.dart';
 import '../models/location_model.dart';
 import '../models/safety_circle_model.dart';
 import '../models/sos_model.dart';
+import '../models/safety_verification_model.dart';
 import '../services/checkpoint_photo_service.dart';
+import '../services/mapbox_directions_service.dart';
 import '../services/signalr_service.dart';
 import '../utils/uuid_v7.dart';
 
@@ -47,17 +51,38 @@ class MapViewport {
 
 class MapProvider extends ChangeNotifier {
   MapProvider(
-    this._repository, {
+    MapRepository repository, {
     LocationRepository? locationRepository,
     CheckpointPhotoService? photoService,
     SafetyCircleRepository? safetyCircles,
     SosRepository? sosRepository,
     SignalRService? realtime,
-  }) : _locationRepository = locationRepository ?? DeviceLocationRepository(),
+    DangerousRouteRepository? dangerousRouteRepository,
+    DangerZoneRepository? dangerZoneRepository,
+    SafetyVerificationRepository? safetyVerificationRepository,
+    MapboxDirectionsService? directionsService,
+  }) : _repository = repository,
+       _locationRepository = locationRepository ?? DeviceLocationRepository(),
        _photoService = photoService ?? CheckpointPhotoService(),
        _safetyCircles = safetyCircles,
        _sosRepository = sosRepository,
-       _realtime = realtime;
+       _realtime = realtime,
+       _dangerousRouteRepository =
+           dangerousRouteRepository ??
+           (repository is DangerousRouteRepository
+               ? repository as DangerousRouteRepository
+               : null),
+       _dangerZoneRepository =
+           dangerZoneRepository ??
+           (repository is DangerZoneRepository
+               ? repository as DangerZoneRepository
+               : null),
+       _safetyVerificationRepository =
+           safetyVerificationRepository ??
+           (repository is SafetyVerificationRepository
+               ? repository as SafetyVerificationRepository
+               : null),
+       _directionsService = directionsService ?? MapboxDirectionsService();
 
   final MapRepository _repository;
   final LocationRepository _locationRepository;
@@ -65,6 +90,10 @@ class MapProvider extends ChangeNotifier {
   final SafetyCircleRepository? _safetyCircles;
   final SosRepository? _sosRepository;
   final SignalRService? _realtime;
+  final DangerousRouteRepository? _dangerousRouteRepository;
+  final DangerZoneRepository? _dangerZoneRepository;
+  final SafetyVerificationRepository? _safetyVerificationRepository;
+  final MapboxDirectionsService _directionsService;
   MapViewport? lastViewport;
 
   Timer? _sosRefresh;
@@ -81,6 +110,7 @@ class MapProvider extends ChangeNotifier {
   int _circleRefreshRevision = 0;
   bool _circleHandlersAdded = false;
   bool _checkpointHandlerAdded = false;
+  bool _dangerousRouteHandlerAdded = false;
   bool _realtimeConnected = false;
   Future<void>? _realtimeStart;
   bool _checkpointRefreshInFlight = false;
@@ -203,8 +233,17 @@ class MapProvider extends ChangeNotifier {
   LocationDetail? _selectedLocation;
   List<CheckpointModel> _checkpoints = const [];
   CheckpointModel? _selectedCheckpoint;
+  List<DangerousRouteModel> _dangerousRoutes = const [];
+  DangerousRouteModel? _selectedDangerousRoute;
+  List<DangerZoneModel> _dangerZones = const [];
+  DangerZoneModel? _selectedDangerZone;
   bool _isCreatingCheckpoint = false;
+  bool _isCreatingDangerousRoute = false;
+  bool _isChangingDangerousRoute = false;
   bool _isChangingCheckpoint = false;
+  bool _isSubmittingSafetyVerification = false;
+  Set<String> _submittedSafetyVerificationTargets = const {};
+  bool _submittedSafetyVerificationsLoaded = false;
   bool _isLocating = false;
   bool _isFollowingCurrentLocation = false;
   StreamSubscription<DeviceLocation>? _mapLocationSubscription;
@@ -225,8 +264,18 @@ class MapProvider extends ChangeNotifier {
   LocationDetail? get selectedLocation => _selectedLocation;
   List<CheckpointModel> get checkpoints => _checkpoints;
   CheckpointModel? get selectedCheckpoint => _selectedCheckpoint;
+  List<DangerousRouteModel> get dangerousRoutes => _dangerousRoutes;
+  DangerousRouteModel? get selectedDangerousRoute => _selectedDangerousRoute;
+  List<DangerZoneModel> get dangerZones => _dangerZones;
+  DangerZoneModel? get selectedDangerZone => _selectedDangerZone;
   bool get isCreatingCheckpoint => _isCreatingCheckpoint;
+  bool get isCreatingDangerousRoute => _isCreatingDangerousRoute;
+  bool get isChangingDangerousRoute => _isChangingDangerousRoute;
   bool get isChangingCheckpoint => _isChangingCheckpoint;
+  bool get isSubmittingSafetyVerification => _isSubmittingSafetyVerification;
+  bool canSubmitSafetyVerification(String targetType, String targetId) =>
+      _submittedSafetyVerificationsLoaded &&
+      !_submittedSafetyVerificationTargets.contains('$targetType:$targetId');
   bool get isLocating => _isLocating;
   bool get isFollowingCurrentLocation => _isFollowingCurrentLocation;
   DeviceLocation? get currentMapLocation => _currentMapLocation;
@@ -359,6 +408,24 @@ class MapProvider extends ChangeNotifier {
         results[1] as List<CheckpointModel>,
         results[2] as List<CheckpointModel>,
       );
+      final dangerousRouteRepository = _dangerousRouteRepository;
+      if (dangerousRouteRepository != null) {
+        final routeResults = await Future.wait([
+          dangerousRouteRepository.getDangerousRoutes(),
+          dangerousRouteRepository.getOwnedDangerousRoutes(),
+        ]);
+        if (_disposed) return;
+        _dangerousRoutes = _mergeDangerousRoutes(
+          routeResults[0],
+          routeResults[1],
+        );
+      }
+      final dangerZoneRepository = _dangerZoneRepository;
+      if (dangerZoneRepository != null) {
+        _dangerZones = await dangerZoneRepository.getDangerZones();
+        if (_disposed) return;
+      }
+      await _loadSubmittedSafetyVerifications();
       _viewStatus = MapViewStatus.ready;
       unawaited(_startRealtimeSafely());
       unawaited(refreshActiveSos());
@@ -388,6 +455,12 @@ class MapProvider extends ChangeNotifier {
       realtime.onCheckpointChanged((_) => unawaited(refreshCheckpoints()));
       _checkpointHandlerAdded = true;
     }
+    if (!_dangerousRouteHandlerAdded) {
+      realtime.onDangerousRouteChanged(
+        (_) => unawaited(refreshDangerousRoutes()),
+      );
+      _dangerousRouteHandlerAdded = true;
+    }
     return _realtimeStart ??= (() async {
       await realtime.connect();
       if (_disposed) {
@@ -396,6 +469,7 @@ class MapProvider extends ChangeNotifier {
       }
       _realtimeConnected = true;
       await refreshCheckpoints();
+      await refreshDangerousRoutes();
     })().whenComplete(() => _realtimeStart = null);
   }
 
@@ -408,7 +482,7 @@ class MapProvider extends ChangeNotifier {
     } catch (_) {
       if (_disposed) return;
       _checkpointRealtimeError =
-          'Live checkpoint updates are unavailable. Reload the map to retry.';
+          'Live map updates are unavailable. Reload the map to retry.';
       _notify();
     }
   }
@@ -416,6 +490,20 @@ class MapProvider extends ChangeNotifier {
   Future<void> stopRealtime() async {
     _realtimeConnected = false;
     await _realtime?.disconnect();
+  }
+
+  Future<void> resetForAccount() async {
+    _viewStatus = MapViewStatus.idle;
+    _checkpoints = const [];
+    _dangerousRoutes = const [];
+    _dangerZones = const [];
+    _selectedCheckpoint = null;
+    _selectedDangerousRoute = null;
+    _selectedDangerZone = null;
+    _submittedSafetyVerificationTargets = const {};
+    _submittedSafetyVerificationsLoaded = false;
+    _notify();
+    await stopRealtime();
   }
 
   Future<void> refreshCheckpoints() async {
@@ -458,6 +546,28 @@ class MapProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> refreshDangerousRoutes() async {
+    final repository = _dangerousRouteRepository;
+    if (repository == null || _disposed) return;
+    try {
+      final results = await Future.wait([
+        repository.getDangerousRoutes(),
+        repository.getOwnedDangerousRoutes(),
+      ]);
+      if (_disposed) return;
+      _dangerousRoutes = _mergeDangerousRoutes(results[0], results[1]);
+      final selectedId = _selectedDangerousRoute?.id;
+      if (selectedId != null) {
+        _selectedDangerousRoute = _dangerousRoutes
+            .where((item) => item.id == selectedId)
+            .firstOrNull;
+      }
+      _notify();
+    } catch (_) {
+      // Keep the last confirmed route list while REST synchronization is unavailable.
+    }
+  }
+
   Future<void> refreshActiveSos() async {
     final repository = _sosRepository;
     if (repository == null || _sosRefreshInFlight) return;
@@ -497,6 +607,8 @@ class MapProvider extends ChangeNotifier {
     _detailRequestId++;
     _selectedLocation = null;
     _selectedCheckpoint = null;
+    _selectedDangerousRoute = null;
+    _selectedDangerZone = null;
     _suggestions = const [];
     _searchStatus = MapSearchStatus.loading;
     _searchError = null;
@@ -540,6 +652,8 @@ class MapProvider extends ChangeNotifier {
       }
       _selectedLocation = detail;
       _selectedCheckpoint = null;
+      _selectedDangerousRoute = null;
+      _selectedDangerZone = null;
       _isFollowingCurrentLocation = false;
       _suggestions = const [];
       _searchStatus = MapSearchStatus.success;
@@ -561,6 +675,8 @@ class MapProvider extends ChangeNotifier {
     _suggestions = const [];
     _selectedLocation = null;
     _selectedCheckpoint = null;
+    _selectedDangerousRoute = null;
+    _selectedDangerZone = null;
     _searchError = null;
     _searchStatus = MapSearchStatus.idle;
     _notify();
@@ -569,6 +685,8 @@ class MapProvider extends ChangeNotifier {
   void selectCheckpoint(CheckpointModel checkpoint) {
     _selectedLocation = null;
     _selectedCheckpoint = checkpoint;
+    _selectedDangerousRoute = null;
+    _selectedDangerZone = null;
     _isFollowingCurrentLocation = false;
     _notify();
   }
@@ -576,6 +694,265 @@ class MapProvider extends ChangeNotifier {
   void closeCheckpointDetails() {
     _selectedCheckpoint = null;
     _notify();
+  }
+
+  void selectDangerousRoute(DangerousRouteModel route) {
+    _selectedLocation = null;
+    _selectedCheckpoint = null;
+    _selectedDangerousRoute = route;
+    _selectedDangerZone = null;
+    _isFollowingCurrentLocation = false;
+    _notify();
+  }
+
+  void closeDangerousRouteDetails() {
+    _selectedDangerousRoute = null;
+    _notify();
+  }
+
+  void selectDangerZone(DangerZoneModel zone) {
+    _selectedLocation = null;
+    _selectedCheckpoint = null;
+    _selectedDangerousRoute = null;
+    _selectedDangerZone = zone;
+    _isFollowingCurrentLocation = false;
+    _notify();
+  }
+
+  void closeDangerZoneDetails() {
+    _selectedDangerZone = null;
+    _notify();
+  }
+
+  Future<bool> createDangerousRoute({
+    required String name,
+    required String description,
+    required String riskLevel,
+    required double startLatitude,
+    required double startLongitude,
+    required double endLatitude,
+    required double endLongitude,
+    List<DangerousRoutePoint> pathCoordinates = const [],
+  }) async {
+    final repository = _dangerousRouteRepository;
+    if (repository == null || _isCreatingDangerousRoute) return false;
+    _isCreatingDangerousRoute = true;
+    _viewError = null;
+    _notify();
+    try {
+      final imagePath = await _photoService.capture();
+      if (imagePath == null) {
+        throw const AppFailure(
+          FailureKind.validation,
+          'A current photo of the dangerous route area is required.',
+        );
+      }
+      final route = await repository.createDangerousRoute(
+        CreateDangerousRouteInput(
+          name: name.trim(),
+          description: description.trim().isEmpty ? null : description.trim(),
+          startLatitude: startLatitude,
+          startLongitude: startLongitude,
+          endLatitude: endLatitude,
+          endLongitude: endLongitude,
+          riskLevel: riskLevel,
+          imagePath: imagePath,
+          pathCoordinates: pathCoordinates,
+        ),
+      );
+      if (_disposed) return false;
+      _dangerousRoutes = [
+        route,
+        ..._dangerousRoutes.where((item) => item.id != route.id),
+      ];
+      _selectedDangerousRoute = route;
+      return true;
+    } on AppFailure catch (failure) {
+      if (!_disposed) _viewError = failure.message;
+      return false;
+    } catch (_) {
+      if (!_disposed) {
+        _viewError = 'Unable to create the dangerous route. Please try again.';
+      }
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isCreatingDangerousRoute = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<List<DangerousRoutePoint>?> resolveDangerousRoutePath({
+    required double startLatitude,
+    required double startLongitude,
+    required double endLatitude,
+    required double endLongitude,
+  }) async {
+    final apiKey = _configuration?.apiKey;
+    if (apiKey == null || apiKey.isEmpty) return null;
+    try {
+      return await _directionsService.getDrivingPath(
+        accessToken: apiKey,
+        startLatitude: startLatitude,
+        startLongitude: startLongitude,
+        endLatitude: endLatitude,
+        endLongitude: endLongitude,
+      );
+    } catch (_) {
+      _viewError =
+          'Unable to follow roads between these points. Choose two points connected by a road.';
+      _notify();
+      return null;
+    }
+  }
+
+  Future<bool> requestDangerousRouteUpdate({
+    required DangerousRouteModel route,
+    required String name,
+    required String description,
+    required String riskLevel,
+    required double startLatitude,
+    required double startLongitude,
+    required double endLatitude,
+    required double endLongitude,
+  }) async {
+    final repository = _dangerousRouteRepository;
+    if (repository == null || _isChangingDangerousRoute) return false;
+    _isChangingDangerousRoute = true;
+    _viewError = null;
+    _notify();
+    try {
+      final request = await repository.requestDangerousRouteUpdate(
+        route.id,
+        CreateDangerousRouteInput(
+          name: name.trim(),
+          description: description.trim().isEmpty ? null : description.trim(),
+          startLatitude: startLatitude,
+          startLongitude: startLongitude,
+          endLatitude: endLatitude,
+          endLongitude: endLongitude,
+          riskLevel: riskLevel,
+          pathCoordinates: route.displayPath,
+        ),
+      );
+      if (_disposed) return false;
+      _replaceDangerousRoute(request.route);
+      return true;
+    } on AppFailure catch (failure) {
+      if (!_disposed) _viewError = failure.message;
+      return false;
+    } catch (_) {
+      if (!_disposed) {
+        _viewError = 'Unable to submit the dangerous route update.';
+      }
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isChangingDangerousRoute = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<bool> requestDangerousRouteDelete(DangerousRouteModel route) async {
+    final repository = _dangerousRouteRepository;
+    if (repository == null || _isChangingDangerousRoute) return false;
+    _isChangingDangerousRoute = true;
+    _viewError = null;
+    _notify();
+    try {
+      final request = await repository.requestDangerousRouteDelete(route.id);
+      if (_disposed) return false;
+      _replaceDangerousRoute(request.route);
+      return true;
+    } on AppFailure catch (failure) {
+      if (!_disposed) _viewError = failure.message;
+      return false;
+    } catch (_) {
+      if (!_disposed) {
+        _viewError = 'Unable to submit the dangerous route deletion.';
+      }
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isChangingDangerousRoute = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<SafetyVerificationResult?> submitSafetyVerification({
+    required String targetType,
+    required String targetId,
+    required SafetyVerificationAnswer answer,
+    required DeviceLocation location,
+  }) async {
+    final repository = _safetyVerificationRepository;
+    if (repository == null || _isSubmittingSafetyVerification) return null;
+    _isSubmittingSafetyVerification = true;
+    _viewError = null;
+    _notify();
+    try {
+      final result = await repository.submitSafetyVerification(
+        clientResponseId: UuidV7.generate(),
+        targetType: targetType,
+        targetId: targetId,
+        answer: answer,
+        latitude: location.latitude,
+        longitude: location.longitude,
+      );
+      if (_disposed) return null;
+      _submittedSafetyVerificationTargets = {
+        ..._submittedSafetyVerificationTargets,
+        '$targetType:$targetId',
+      };
+      if (result.targetArchived) {
+        if (targetType == 'checkpoint') {
+          await refreshCheckpoints();
+        } else {
+          await refreshDangerousRoutes();
+        }
+      }
+      return result;
+    } on AppFailure catch (failure) {
+      if (!_disposed) _viewError = failure.message;
+      return null;
+    } catch (_) {
+      if (!_disposed) _viewError = 'Unable to submit the safety verification.';
+      return null;
+    } finally {
+      if (!_disposed) {
+        _isSubmittingSafetyVerification = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<void> _loadSubmittedSafetyVerifications() async {
+    final repository = _safetyVerificationRepository;
+    _submittedSafetyVerificationsLoaded = false;
+    _submittedSafetyVerificationTargets = const {};
+    if (repository == null) return;
+    try {
+      final targets = await repository.getSubmittedSafetyVerifications();
+      if (_disposed) return;
+      _submittedSafetyVerificationTargets = targets
+          .map((target) => target.key)
+          .toSet();
+      _submittedSafetyVerificationsLoaded = true;
+    } catch (_) {
+      // Do not prompt when the server cannot confirm whether this account
+      // has already responded.
+    }
+  }
+
+  void _replaceDangerousRoute(DangerousRouteModel route) {
+    _dangerousRoutes = [
+      route,
+      ..._dangerousRoutes.where((item) => item.id != route.id),
+    ];
+    _selectedDangerousRoute = route;
   }
 
   Future<bool> createCheckpoint({
@@ -733,6 +1110,19 @@ class MapProvider extends ChangeNotifier {
       for (final checkpoint in ownedCheckpoints)
         if (checkpoint.status == 'approved' || checkpoint.status == 'pending')
           checkpoint.id: checkpoint,
+    };
+    return merged.values.toList(growable: false);
+  }
+
+  static List<DangerousRouteModel> _mergeDangerousRoutes(
+    List<DangerousRouteModel> publicRoutes,
+    List<DangerousRouteModel> ownedRoutes,
+  ) {
+    final merged = <String, DangerousRouteModel>{
+      for (final route in publicRoutes) route.id: route,
+      for (final route in ownedRoutes)
+        if (route.status == 'approved' || route.status == 'pending')
+          route.id: route,
     };
     return merged.values.toList(growable: false);
   }

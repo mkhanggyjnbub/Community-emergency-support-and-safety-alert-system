@@ -49,6 +49,9 @@ class SignalRService {
   void onCheckpointChanged(RealtimeHandler handler) =>
       connection.on('CheckpointChanged', handler);
 
+  void onDangerousRouteChanged(RealtimeHandler handler) =>
+      connection.on('DangerousRouteChanged', handler);
+
   Future<void> connect() async {
     await connection.start();
   }

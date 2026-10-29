@@ -1,6 +1,11 @@
+import 'dart:convert';
+
 import '../../constants/api_constants.dart';
 import '../../models/checkpoint_model.dart';
+import '../../models/dangerous_route_model.dart';
+import '../../models/danger_zone_model.dart';
 import '../../models/location_model.dart';
+import '../../models/safety_verification_model.dart';
 import 'api_client.dart';
 
 class MapApi {
@@ -89,6 +94,111 @@ class MapApi {
       '${ApiConstants.map}/checkpoints/$checkpointId',
     );
     return CheckpointChangeRequestModel.fromJson(_asJsonObject(response));
+  }
+
+  Future<List<DangerousRouteModel>> getDangerousRoutes() async {
+    final response = await _client.get('${ApiConstants.map}/dangerous-routes');
+    return _asJsonList(response)
+        .map((item) => DangerousRouteModel.fromJson(_asJsonObject(item)))
+        .where((item) => item.id.isNotEmpty && item.hasValidCoordinates)
+        .toList(growable: false);
+  }
+
+  Future<List<DangerZoneModel>> getDangerZones() async {
+    final response = await _client.get('${ApiConstants.map}/danger-zones');
+    return _asJsonList(response)
+        .map((item) => DangerZoneModel.fromJson(_asJsonObject(item)))
+        .where((item) => item.id.isNotEmpty && item.hasValidBoundary)
+        .toList(growable: false);
+  }
+
+  Future<List<DangerousRouteModel>> getOwnedDangerousRoutes() async {
+    final response = await _client.get(
+      '${ApiConstants.map}/dangerous-routes/mine',
+    );
+    return _asJsonList(response)
+        .map((item) => DangerousRouteModel.fromJson(_asJsonObject(item)))
+        .where((item) => item.id.isNotEmpty && item.hasValidCoordinates)
+        .toList(growable: false);
+  }
+
+  Future<DangerousRouteModel> createDangerousRoute(
+    CreateDangerousRouteInput input,
+  ) async {
+    if (input.imagePath == null || input.imagePath!.isEmpty) {
+      throw const FormatException('A dangerous route photo is required.');
+    }
+    final response = await _client.uploadFile(
+      '${ApiConstants.map}/dangerous-routes',
+      filePath: input.imagePath!,
+      fileField: 'image',
+      fields: {
+        'routeName': input.name,
+        'description': input.description ?? '',
+        'startLatitude': input.startLatitude.toString(),
+        'startLongitude': input.startLongitude.toString(),
+        'endLatitude': input.endLatitude.toString(),
+        'endLongitude': input.endLongitude.toString(),
+        'riskLevel': input.riskLevel,
+        'pathCoordinates': jsonEncode(
+          input.pathCoordinates.map((point) => point.toJson()).toList(),
+        ),
+      },
+    );
+    return DangerousRouteModel.fromJson(_asJsonObject(response));
+  }
+
+  Future<DangerousRouteChangeRequestModel> requestDangerousRouteUpdate(
+    String routeId,
+    CreateDangerousRouteInput input,
+  ) async {
+    final response = await _client.put(
+      '${ApiConstants.map}/dangerous-routes/$routeId',
+      body: {...input.toJson(), 'status': 'pending'},
+    );
+    return DangerousRouteChangeRequestModel.fromJson(_asJsonObject(response));
+  }
+
+  Future<DangerousRouteChangeRequestModel> requestDangerousRouteDelete(
+    String routeId,
+  ) async {
+    final response = await _client.delete(
+      '${ApiConstants.map}/dangerous-routes/$routeId',
+    );
+    return DangerousRouteChangeRequestModel.fromJson(_asJsonObject(response));
+  }
+
+  Future<SafetyVerificationResult> submitSafetyVerification({
+    required String clientResponseId,
+    required String targetType,
+    required String targetId,
+    required SafetyVerificationAnswer answer,
+    required double latitude,
+    required double longitude,
+  }) async {
+    final response = await _client.post(
+      '${ApiConstants.map}/safety-verifications',
+      body: {
+        'clientResponseId': clientResponseId,
+        'targetType': targetType,
+        'targetId': targetId,
+        'response': answer.name,
+        'latitude': latitude,
+        'longitude': longitude,
+      },
+    );
+    return SafetyVerificationResult.fromJson(_asJsonObject(response));
+  }
+
+  Future<List<SafetyVerificationTarget>>
+  getSubmittedSafetyVerifications() async {
+    final response = await _client.get(
+      '${ApiConstants.map}/safety-verifications/mine',
+    );
+    return _asJsonList(response)
+        .map((item) => SafetyVerificationTarget.fromJson(_asJsonObject(item)))
+        .where((item) => item.targetType.isNotEmpty && item.targetId.isNotEmpty)
+        .toList(growable: false);
   }
 
   static Map<String, Object?> _asJsonObject(Object? value) {

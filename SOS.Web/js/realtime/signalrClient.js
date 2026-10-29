@@ -10,6 +10,7 @@ const eventNames = Object.freeze({
   locationSharingStopped: "LocationSharingStopped",
   locationAccessRevoked: "LocationAccessRevoked",
   checkpointChanged: "CheckpointChanged",
+  dangerousRouteChanged: "DangerousRouteChanged",
 });
 
 export function createSignalRClient(signalR = globalThis.signalR) {
@@ -36,6 +37,7 @@ export function createSignalRClient(signalR = globalThis.signalR) {
     onLocationSharingStopped: (handler) => connection.on(eventNames.locationSharingStopped, handler),
     onLocationAccessRevoked: (handler) => connection.on(eventNames.locationAccessRevoked, handler),
     onCheckpointChanged: (handler) => connection.on(eventNames.checkpointChanged, handler),
+    onDangerousRouteChanged: (handler) => connection.on(eventNames.dangerousRouteChanged, handler),
     onReconnected: (handler) => connection.onreconnected(handler),
     onClosed: (handler) => connection.onclose(handler),
     start: () => connection.start(),

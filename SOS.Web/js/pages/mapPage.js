@@ -1,4 +1,4 @@
-import { mapService } from "../services/mapService.js";
+import { mapService } from "../services/mapService.js?v=20261029.1";
 import { sosService } from "../services/sosService.js";
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js";
 
@@ -119,6 +119,7 @@ export async function mountMap(root, session) {
 
     const state = {
       map,
+      mapboxAccessToken: configuration.apiKey,
       selectedMarker: null,
       selectedRefId: null,
       checkpointMarkers: [],
@@ -132,13 +133,31 @@ export async function mountMap(root, session) {
       checkpointPreviewUrl: null,
       checkpointFormSequence: 0,
       checkpointLoadSequence: 0,
+      dangerousRoutes: [],
+      isPickingDangerousRoute: false,
+      dangerousRouteDraftPoints: [],
+      dangerousRouteDraftMarkers: [],
+      dangerousRouteDraftPath: [],
+      dangerZones: [],
+      isPickingDangerZone: false,
+      dangerZoneDraftPoints: [],
+      dangerZoneDraftCenter: null,
+      dangerZoneDraftRadiusMeters: 500,
+      dangerZoneCenterMarker: null,
+      dangerZoneImagePreviewUrl: null,
+      editingDangerZone: null,
     };
     bindDetailPanel(elements, state);
     bindSearch(elements, state);
     await initializeCheckpoints(elements, state);
+    await initializeDangerZones(elements, state);
+    await initializeDangerousRoutes(elements, state);
     const refreshCheckpoints = () => { void loadLatestCheckpoints(elements, state); };
     document.addEventListener("sos:checkpoint-changed", refreshCheckpoints);
     document.addEventListener("sos:checkpoint-sync", refreshCheckpoints);
+    const refreshDangerousRoutes = () => { void loadLatestDangerousRoutes(elements, state); };
+    document.addEventListener("sos:dangerous-route-changed", refreshDangerousRoutes);
+    document.addEventListener("sos:dangerous-route-sync", refreshDangerousRoutes);
     if (["Customer", "Supporter", "Dispatcher"].includes(session?.role)) {
       await initializeActiveSos(state);
     }
@@ -234,6 +253,35 @@ function getElements(root) {
     checkpointImagePreviewImage: root.querySelector("[data-checkpoint-image-preview-img]"),
     checkpointImageName: root.querySelector("[data-checkpoint-image-name]"),
     checkpointImageNote: root.querySelector("[data-checkpoint-image-note]"),
+    createMenuButton: root.querySelector("[data-map-create-menu]"),
+    createOptions: root.querySelector("[data-map-create-options]"),
+    pickDangerousRouteButton: root.querySelector("[data-dangerous-route-pick]"),
+    dangerousRoutePickHint: root.querySelector("[data-dangerous-route-pick-hint]"),
+    dangerousRoutePickMessage: root.querySelector("[data-dangerous-route-pick-message]"),
+    cancelDangerousRoutePickButton: root.querySelector("[data-dangerous-route-pick-cancel]"),
+    dangerousRouteDialog: root.querySelector("[data-dangerous-route-dialog]"),
+    dangerousRouteDialogTitle: root.querySelector("[data-dangerous-route-dialog-title]"),
+    dangerousRouteDialogLocation: root.querySelector("[data-dangerous-route-dialog-location]"),
+    dangerousRouteDialogCloseButton: root.querySelector("[data-dangerous-route-dialog-close]"),
+    dangerousRouteFormStatus: root.querySelector("[data-dangerous-route-form-status]"),
+    dangerousRouteForm: root.querySelector("[data-dangerous-route-form]"),
+    dangerousRouteImageNote: root.querySelector("[data-dangerous-route-image-note]"),
+    dangerousRouteCancelButton: root.querySelector("[data-dangerous-route-cancel]"),
+    pickDangerZoneButton: root.querySelector("[data-danger-zone-pick]"),
+    dangerZoneDialog: root.querySelector("[data-danger-zone-dialog]"),
+    dangerZoneDialogTitle: root.querySelector("[data-danger-zone-dialog-title]"),
+    dangerZoneBoundarySummary: root.querySelector("[data-danger-zone-boundary-summary]"),
+    dangerZoneFormStatus: root.querySelector("[data-danger-zone-form-status]"),
+    dangerZoneForm: root.querySelector("[data-danger-zone-form]"),
+    dangerZoneDialogCloseButton: root.querySelector("[data-danger-zone-dialog-close]"),
+    dangerZoneRedrawButton: root.querySelector("[data-danger-zone-redraw]"),
+    dangerZoneCancelButton: root.querySelector("[data-danger-zone-cancel]"),
+    dangerZoneRadiusInput: root.querySelector("[data-danger-zone-radius]"),
+    dangerZoneRadiusOutput: root.querySelector("[data-danger-zone-radius-output]"),
+    dangerZoneImageInput: root.querySelector("[data-danger-zone-image]"),
+    dangerZoneImagePreview: root.querySelector("[data-danger-zone-image-preview]"),
+    dangerZoneImagePreviewImage: root.querySelector("[data-danger-zone-image-preview-img]"),
+    dangerZoneImageName: root.querySelector("[data-danger-zone-image-name]"),
     detailPanel: root.querySelector("[data-map-detail-panel]"),
     detailContent: root.querySelector("[data-map-detail-content]"),
     detailCloseButton: root.querySelector("[data-map-detail-close]"),
@@ -262,7 +310,9 @@ async function initializeCheckpoints(elements, state) {
   renderCheckpointMarkers(elements, state, state.checkpoints);
 
   if (!state.canManageCheckpoints) {
-    if (state.canRequestCheckpointChanges) bindCheckpointManagement(elements, state);
+    if (state.canRequestCheckpointChanges) {
+      bindCheckpointManagement(elements, state);
+    }
     return;
   }
 
@@ -416,7 +466,6 @@ function showCheckpointDetails(elements, state, checkpoint) {
   details.className = "map-detail-card__details";
   [
     ["Created by", checkpoint.createdBy],
-    ["Coordinates", `${Number(checkpoint.latitude).toFixed(6)}, ${Number(checkpoint.longitude).toFixed(6)}`],
     ["Created", formatDetailDate(checkpoint.createdAt)],
     ["Last updated", formatDetailDate(checkpoint.updatedAt || checkpoint.createdAt)],
   ].forEach(([labelText, valueText]) => {
@@ -496,6 +545,11 @@ function bindCheckpointManagement(elements, state) {
   const startPicking = () => beginCheckpointPicking(elements, state);
   elements.newCheckpointButton?.addEventListener("click", startPicking);
   elements.pickCheckpointButton.addEventListener("click", startPicking);
+  elements.createMenuButton?.addEventListener("click", () => {
+    const open = elements.createOptions.hidden;
+    elements.createOptions.hidden = !open;
+    elements.createMenuButton.setAttribute("aria-expanded", String(open));
+  });
   elements.cancelPickCheckpointButton.addEventListener("click", () => {
     cancelCheckpointPicking(elements, state);
   });
@@ -539,6 +593,11 @@ function bindCheckpointManagement(elements, state) {
     event.preventDefault();
     const form = new FormData(elements.checkpointForm);
     const checkpointId = String(form.get("checkpointId") || "");
+    if (!checkpointId && !state.canManageCheckpoints) {
+      elements.checkpointFormStatus.textContent =
+        "New checkpoints can only be submitted from the mobile app.";
+      return;
+    }
     const image = form.get("image");
     if (image instanceof File && image.size > 0) {
       const validationMessage = validateCheckpointImage(image);
@@ -554,7 +613,7 @@ function bindCheckpointManagement(elements, state) {
       request.append("latitude", String(form.get("latitude") || ""));
       request.append("longitude", String(form.get("longitude") || ""));
       request.append("riskLevel", String(form.get("riskLevel") || "unknown"));
-      request.append("status", String(form.get("status") || "pending"));
+      if (state.canManageCheckpoints) request.append("status", String(form.get("status") || "pending"));
       if (image instanceof File && image.size > 0) request.append("image", image, image.name);
     }
     elements.checkpointFormStatus.textContent = "";
@@ -581,6 +640,875 @@ function bindCheckpointManagement(elements, state) {
   });
 }
 
+async function initializeDangerZones(elements, state) {
+  state.dangerZones = await mapService.loadDangerZones(state.canManageCheckpoints);
+  renderDangerZones(elements, state);
+  if (!state.canManageCheckpoints) return;
+  bindDangerZoneManagement(elements, state);
+}
+
+function renderDangerZones(elements, state) {
+  const data = {
+    type: "FeatureCollection",
+    features: state.dangerZones
+      .filter((zone) => Array.isArray(zone.boundary) && zone.boundary.length >= 4)
+      .map((zone) => ({
+        type: "Feature",
+        properties: {
+          zoneId: zone.zoneId,
+          riskLevel: zone.riskLevel || "unknown",
+          status: zone.status || "approved",
+        },
+        geometry: {
+          type: "Polygon",
+          coordinates: [zone.boundary.map((point) => [Number(point.longitude), Number(point.latitude)])],
+        },
+      })),
+  };
+  const source = state.map.getSource("danger-zones");
+  if (source) {
+    source.setData(data);
+    return;
+  }
+  state.map.addSource("danger-zones", { type: "geojson", data });
+  state.map.addLayer({
+    id: "danger-zones-fill",
+    type: "fill",
+    source: "danger-zones",
+    paint: {
+      "fill-color": ["match", ["get", "riskLevel"], "critical", "#7f1d1d", "high", "#dc2626", "medium", "#f59e0b", "low", "#2563eb", "#64748b"],
+      "fill-opacity": ["case", ["==", ["get", "status"], "approved"], 0.28, 0.12],
+    },
+  });
+  state.map.addLayer({
+    id: "danger-zones-outline",
+    type: "line",
+    source: "danger-zones",
+    paint: {
+      "line-color": ["match", ["get", "riskLevel"], "critical", "#7f1d1d", "high", "#dc2626", "medium", "#f59e0b", "low", "#2563eb", "#64748b"],
+      "line-width": 3,
+    },
+  });
+  state.map.on("click", "danger-zones-fill", (event) => {
+    if (state.isPickingCheckpointLocation || state.isPickingDangerousRoute || state.isPickingDangerZone) return;
+    const zoneId = event.features?.[0]?.properties?.zoneId;
+    const zone = state.dangerZones.find((item) => item.zoneId === zoneId);
+    if (zone) showDangerZoneDetails(elements, state, zone);
+  });
+  state.map.on("mouseenter", "danger-zones-fill", () => { state.map.getCanvas().style.cursor = "pointer"; });
+  state.map.on("mouseleave", "danger-zones-fill", () => { state.map.getCanvas().style.cursor = ""; });
+}
+
+function showDangerZoneDetails(elements, state, zone) {
+  const article = document.createElement("article");
+  article.className = "map-detail-card";
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "map-detail-card__eyebrow";
+  eyebrow.textContent = "Danger zone";
+  const title = document.createElement("h2");
+  title.className = "map-detail-card__title";
+  title.textContent = zone.zoneName || "Danger zone";
+  const badges = document.createElement("div");
+  badges.className = "map-detail-card__badges";
+  badges.append(
+    createDetailBadge(zone.status || "approved", `status-${zone.status || "approved"}`),
+    createDetailBadge(`${zone.riskLevel || "unknown"} risk`, `risk-${zone.riskLevel || "unknown"}`),
+  );
+  const description = document.createElement("p");
+  description.className = "map-detail-card__description";
+  description.textContent = zone.description || "No description was provided.";
+  const details = document.createElement("dl");
+  details.className = "map-detail-card__details";
+  [
+    ["Created by", zone.createdBy],
+    ["Created", formatDetailDate(zone.createdAt)],
+    ["Last updated", formatDetailDate(zone.updatedAt || zone.createdAt)],
+  ].forEach(([labelText, valueText]) => {
+    if (!valueText) return;
+    appendDetailRow(details, labelText, valueText);
+  });
+  article.append(eyebrow, title, badges);
+  const media = document.createElement("div");
+  media.className = "map-detail-card__media";
+  media.textContent = "Loading image...";
+  article.append(media);
+  mapService.loadDangerZoneImage(zone.zoneId).then((blob) => {
+    if (!media.isConnected) return;
+    const objectUrl = URL.createObjectURL(blob);
+    const image = document.createElement("img");
+    image.alt = `Image for ${zone.zoneName || "danger zone"}`;
+    image.onload = () => URL.revokeObjectURL(objectUrl);
+    image.src = objectUrl;
+    media.replaceChildren(image);
+  }).catch(() => media.remove());
+  article.append(description, details);
+  if (state.canManageCheckpoints) {
+    const actions = document.createElement("div");
+    actions.className = "map-detail-card__actions";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "map-button map-button--secondary";
+    edit.textContent = "Edit zone";
+    edit.addEventListener("click", () => beginDangerZoneCircle(elements, state, zone));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "map-button map-button--danger";
+    remove.textContent = "Delete zone";
+    remove.addEventListener("click", async () => {
+      if (!window.confirm(`Permanently delete ${zone.zoneName || "this danger zone"}?`)) return;
+      remove.disabled = true;
+      remove.textContent = "Deleting...";
+      try {
+        await mapService.deleteDangerZone(zone.zoneId);
+        const zonesAfterDelete = await mapService.loadDangerZones(true);
+        if (zonesAfterDelete.some((item) => item.zoneId === zone.zoneId)) {
+          throw new Error("The server did not delete this danger zone. Restart the API and try again.");
+        }
+        state.dangerZones = zonesAfterDelete;
+        closeDetailPanel(elements, state);
+        renderDangerZones(elements, state);
+      } catch (error) {
+        window.alert(error.message || `Unable to delete danger zone (HTTP ${error.status || "error"}).`);
+        remove.disabled = false;
+        remove.textContent = "Delete zone";
+      }
+    });
+    actions.append(edit, remove);
+    article.append(actions);
+  }
+  openDetailPanel(elements, article);
+  focusDangerZone(state, zone);
+}
+
+function bindDangerZoneManagement(elements, state) {
+  elements.pickDangerZoneButton?.addEventListener("click", () => beginDangerZoneCircle(elements, state, null));
+  elements.dangerZoneDialogCloseButton?.addEventListener("click", () => closeDangerZoneForm(elements, state));
+  elements.dangerZoneCancelButton?.addEventListener("click", () => closeDangerZoneForm(elements, state));
+  elements.dangerZoneRedrawButton?.addEventListener("click", () => {
+    const center = state.map.getCenter();
+    setDangerZoneCircle(
+      elements,
+      state,
+      { latitude: Number(center.lat.toFixed(6)), longitude: Number(center.lng.toFixed(6)) },
+      500,
+    );
+  });
+  elements.dangerZoneRadiusInput?.addEventListener("input", () => {
+    const radius = Number(elements.dangerZoneRadiusInput.value);
+    if (!Number.isFinite(radius)) return;
+    setDangerZoneCircle(elements, state, state.dangerZoneDraftCenter, radius);
+  });
+  elements.dangerZoneImageInput?.addEventListener("change", () => {
+    const [file] = elements.dangerZoneImageInput.files || [];
+    if (!file) {
+      clearDangerZoneImagePreview(elements, state);
+      return;
+    }
+    const error = validateCheckpointImage(file);
+    if (error) {
+      elements.dangerZoneFormStatus.textContent = error;
+      elements.dangerZoneImageInput.value = "";
+      clearDangerZoneImagePreview(elements, state);
+      return;
+    }
+    showDangerZoneImagePreview(elements, state, file, file.name);
+  });
+  state.map.on("click", (event) => {
+    if (!state.isPickingDangerZone) return;
+    setDangerZoneCircle(elements, state, {
+      latitude: Number(event.lngLat.lat.toFixed(6)),
+      longitude: Number(event.lngLat.lng.toFixed(6)),
+    }, state.dangerZoneDraftRadiusMeters);
+  });
+  elements.dangerZoneForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = new FormData(elements.dangerZoneForm);
+    const zoneId = String(form.get("zoneId") || "");
+    const boundary = state.dangerZoneDraftPoints;
+    if (!boundary || boundary.length < 3) {
+      elements.dangerZoneFormStatus.textContent = "Choose a valid circle position and radius.";
+      return;
+    }
+    const request = {
+      zoneName: String(form.get("zoneName") || "").trim(),
+      description: String(form.get("description") || "").trim() || null,
+      boundary,
+      riskLevel: String(form.get("riskLevel") || "unknown"),
+      status: String(form.get("status") || "pending"),
+      image: form.get("image"),
+    };
+    elements.dangerZoneFormStatus.textContent = "Saving danger zone...";
+    elements.dangerZoneForm.querySelectorAll("button, input, textarea, select")
+      .forEach((control) => { control.disabled = true; });
+    try {
+      await mapService.saveDangerZone(zoneId, request);
+      state.dangerZones = await mapService.loadDangerZones(true);
+      closeDangerZoneForm(elements, state);
+      closeDetailPanel(elements, state);
+      renderDangerZones(elements, state);
+    } catch (error) {
+      elements.dangerZoneFormStatus.textContent = error.message
+        || `Unable to save danger zone (HTTP ${error.status || "error"}).`;
+    } finally {
+      elements.dangerZoneForm.querySelectorAll("button, input, textarea, select")
+        .forEach((control) => { control.disabled = false; });
+    }
+  });
+}
+
+function beginDangerZoneCircle(elements, state, zone) {
+  cancelCheckpointPicking(elements, state);
+  if (state.isPickingDangerousRoute) cancelDangerousRoutePicking(elements, state);
+  state.editingDangerZone = zone;
+  state.isPickingDangerZone = true;
+  elements.createOptions.hidden = true;
+  elements.createMenuButton?.setAttribute("aria-expanded", "false");
+  closeDetailPanel(elements, state);
+  const circle = zone ? circleFromBoundary(zone.boundary) : null;
+  const mapCenter = state.map.getCenter();
+  setDangerZoneCircle(
+    elements,
+    state,
+    circle?.center || {
+      latitude: Number(mapCenter.lat.toFixed(6)),
+      longitude: Number(mapCenter.lng.toFixed(6)),
+    },
+    circle?.radiusMeters || 500,
+  );
+  openDangerZoneForm(elements, state, zone);
+}
+
+function cancelDangerZonePicking(elements, state) {
+  state.isPickingDangerZone = false;
+  state.dangerZoneDraftPoints = [];
+  state.dangerZoneDraftCenter = null;
+  state.editingDangerZone = null;
+  state.dangerZoneCenterMarker?.remove();
+  state.dangerZoneCenterMarker = null;
+  const source = state.map.getSource("danger-zone-draft");
+  source?.setData({ type: "FeatureCollection", features: [] });
+}
+
+function openDangerZoneForm(elements, state, zone) {
+  state.editingDangerZone = zone;
+  elements.dangerZoneForm.reset();
+  clearDangerZoneImagePreview(elements, state);
+  elements.dangerZoneForm.elements.zoneId.value = zone?.zoneId || "";
+  elements.dangerZoneForm.elements.zoneName.value = zone?.zoneName || "";
+  elements.dangerZoneForm.elements.description.value = zone?.description || "";
+  elements.dangerZoneForm.elements.riskLevel.value = zone?.riskLevel || "unknown";
+  elements.dangerZoneForm.elements.status.value = zone?.status || "pending";
+  updateDangerZoneCircleFields(elements, state);
+  elements.dangerZoneDialogTitle.textContent = zone ? "Edit danger zone" : "New danger zone";
+  elements.dangerZoneFormStatus.textContent = "";
+  elements.dangerZoneDialog.hidden = false;
+  if (zone) {
+    mapService.loadDangerZoneImage(zone.zoneId).then((blob) => {
+      if (elements.dangerZoneDialog.hidden || elements.dangerZoneImageInput.files?.length) return;
+      showDangerZoneImagePreview(elements, state, blob, "Current danger zone image");
+    }).catch(() => {});
+  }
+}
+
+function closeDangerZoneForm(elements, state) {
+  elements.dangerZoneDialog.hidden = true;
+  elements.dangerZoneFormStatus.textContent = "";
+  clearDangerZoneImagePreview(elements, state);
+  cancelDangerZonePicking(elements, state);
+}
+
+function showDangerZoneImagePreview(elements, state, value, name) {
+  clearDangerZoneImagePreview(elements, state);
+  state.dangerZoneImagePreviewUrl = URL.createObjectURL(value);
+  elements.dangerZoneImagePreviewImage.src = state.dangerZoneImagePreviewUrl;
+  elements.dangerZoneImageName.textContent = name;
+  elements.dangerZoneImagePreview.hidden = false;
+}
+
+function clearDangerZoneImagePreview(elements, state) {
+  if (state.dangerZoneImagePreviewUrl) URL.revokeObjectURL(state.dangerZoneImagePreviewUrl);
+  state.dangerZoneImagePreviewUrl = null;
+  elements.dangerZoneImagePreviewImage?.removeAttribute("src");
+  if (elements.dangerZoneImageName) elements.dangerZoneImageName.textContent = "";
+  if (elements.dangerZoneImagePreview) elements.dangerZoneImagePreview.hidden = true;
+}
+
+function setDangerZoneCircle(elements, state, center, radiusMeters) {
+  if (!center || !isCoordinate(center.latitude, center.longitude)) return;
+  const radius = Math.min(10000, Math.max(100, Math.round(Number(radiusMeters) / 100) * 100));
+  state.dangerZoneDraftCenter = center;
+  state.dangerZoneDraftRadiusMeters = radius;
+  state.dangerZoneDraftPoints = createCircleBoundary(center, radius);
+  renderDangerZoneCircleDraft(state);
+  updateDangerZoneCircleFields(elements, state);
+}
+
+function renderDangerZoneCircleDraft(state) {
+  const data = {
+    type: "FeatureCollection",
+    features: [{
+      type: "Feature",
+      properties: {},
+      geometry: {
+        type: "Polygon",
+        coordinates: [state.dangerZoneDraftPoints.map((point) => [point.longitude, point.latitude])],
+      },
+    }],
+  };
+  if (!state.map.getSource("danger-zone-draft")) {
+    state.map.addSource("danger-zone-draft", { type: "geojson", data });
+    state.map.addLayer({
+      id: "danger-zone-draft-fill",
+      type: "fill",
+      source: "danger-zone-draft",
+      paint: { "fill-color": "#f59e0b", "fill-opacity": 0.22 },
+    });
+    state.map.addLayer({
+      id: "danger-zone-draft-outline",
+      type: "line",
+      source: "danger-zone-draft",
+      paint: { "line-color": "#d97706", "line-width": 3 },
+    });
+  } else {
+    state.map.getSource("danger-zone-draft").setData(data);
+  }
+  if (!state.dangerZoneCenterMarker) {
+    state.dangerZoneCenterMarker = new window.mapboxgl.Marker({ color: "#d97706", draggable: true })
+      .setLngLat([state.dangerZoneDraftCenter.longitude, state.dangerZoneDraftCenter.latitude])
+      .addTo(state.map);
+    state.dangerZoneCenterMarker.on("dragend", () => {
+      const position = state.dangerZoneCenterMarker.getLngLat();
+      const elements = state.dangerZoneElements;
+      if (elements) setDangerZoneCircle(elements, state, {
+        latitude: Number(position.lat.toFixed(6)),
+        longitude: Number(position.lng.toFixed(6)),
+      }, state.dangerZoneDraftRadiusMeters);
+    });
+  } else {
+    state.dangerZoneCenterMarker.setLngLat([
+      state.dangerZoneDraftCenter.longitude,
+      state.dangerZoneDraftCenter.latitude,
+    ]);
+  }
+}
+
+function updateDangerZoneCircleFields(elements, state) {
+  if (!state.dangerZoneDraftCenter) return;
+  state.dangerZoneElements = elements;
+  elements.dangerZoneForm.elements.centerLatitude.value = state.dangerZoneDraftCenter.latitude;
+  elements.dangerZoneForm.elements.centerLongitude.value = state.dangerZoneDraftCenter.longitude;
+  elements.dangerZoneRadiusInput.value = String(state.dangerZoneDraftRadiusMeters);
+  elements.dangerZoneRadiusOutput.textContent = formatDistance(state.dangerZoneDraftRadiusMeters);
+  elements.dangerZoneBoundarySummary.textContent = `Circle radius: ${formatDistance(state.dangerZoneDraftRadiusMeters)}. Click the map or drag the marker to reposition it.`;
+}
+
+function createCircleBoundary(center, radiusMeters, pointCount = 64) {
+  const earthRadius = 6371000;
+  const angularDistance = radiusMeters / earthRadius;
+  const latitude = center.latitude * Math.PI / 180;
+  const longitude = center.longitude * Math.PI / 180;
+  return Array.from({ length: pointCount + 1 }, (_, index) => {
+    const bearing = 2 * Math.PI * index / pointCount;
+    const pointLatitude = Math.asin(
+      Math.sin(latitude) * Math.cos(angularDistance)
+      + Math.cos(latitude) * Math.sin(angularDistance) * Math.cos(bearing),
+    );
+    const pointLongitude = longitude + Math.atan2(
+      Math.sin(bearing) * Math.sin(angularDistance) * Math.cos(latitude),
+      Math.cos(angularDistance) - Math.sin(latitude) * Math.sin(pointLatitude),
+    );
+    return {
+      latitude: Number((pointLatitude * 180 / Math.PI).toFixed(6)),
+      longitude: Number((pointLongitude * 180 / Math.PI).toFixed(6)),
+    };
+  });
+}
+
+function circleFromBoundary(boundary) {
+  const points = Array.isArray(boundary) ? boundary.slice(0, -1) : [];
+  if (points.length < 3) return null;
+  const center = {
+    latitude: points.reduce((sum, point) => sum + Number(point.latitude), 0) / points.length,
+    longitude: points.reduce((sum, point) => sum + Number(point.longitude), 0) / points.length,
+  };
+  const radiusMeters = points.reduce(
+    (sum, point) => sum + distanceMeters(center, point),
+    0,
+  ) / points.length;
+  return { center, radiusMeters: Math.min(10000, Math.max(100, radiusMeters)) };
+}
+
+function distanceMeters(first, second) {
+  const radians = (value) => value * Math.PI / 180;
+  const latitudeDelta = radians(second.latitude - first.latitude);
+  const longitudeDelta = radians(second.longitude - first.longitude);
+  const a = Math.sin(latitudeDelta / 2) ** 2
+    + Math.cos(radians(first.latitude)) * Math.cos(radians(second.latitude))
+    * Math.sin(longitudeDelta / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function formatDistance(meters) {
+  return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`;
+}
+
+function focusDangerZone(state, zone) {
+  const points = zone.boundary || [];
+  if (points.length === 0) return;
+  const bounds = points.reduce(
+    (result, point) => result.extend([Number(point.longitude), Number(point.latitude)]),
+    new window.mapboxgl.LngLatBounds(),
+  );
+  state.map.fitBounds(bounds, { padding: detailPanelPadding(), maxZoom: 16 });
+}
+
+async function initializeDangerousRoutes(elements, state) {
+  const publicRoutes = await mapService.loadDangerousRoutes();
+  state.dangerousRoutes = state.canManageCheckpoints
+    ? await mapService.loadManagedDangerousRoutes()
+    : state.canRequestCheckpointChanges
+      ? mergeDangerousRoutes(publicRoutes, await mapService.loadOwnedDangerousRoutes())
+      : publicRoutes;
+  renderDangerousRoutes(elements, state);
+  if (!state.canManageCheckpoints && !state.canRequestCheckpointChanges) return;
+  bindDangerousRouteManagement(elements, state);
+}
+
+async function loadLatestDangerousRoutes(elements, state) {
+  try {
+    const publicRoutes = await mapService.loadDangerousRoutes();
+    state.dangerousRoutes = state.canManageCheckpoints
+      ? await mapService.loadManagedDangerousRoutes()
+      : state.canRequestCheckpointChanges
+        ? mergeDangerousRoutes(publicRoutes, await mapService.loadOwnedDangerousRoutes())
+        : publicRoutes;
+    renderDangerousRoutes(elements, state);
+  } catch {
+    // Keep the last confirmed routes while REST synchronization is unavailable.
+  }
+}
+
+function renderDangerousRoutes(elements, state) {
+  const data = {
+    type: "FeatureCollection",
+    features: state.dangerousRoutes.map((route) => ({
+      type: "Feature",
+      properties: { routeId: route.routeId, riskLevel: route.riskLevel, status: route.status },
+      geometry: {
+        type: "LineString",
+        coordinates: Array.isArray(route.pathCoordinates) && route.pathCoordinates.length >= 2
+          ? route.pathCoordinates.map((point) => [Number(point.longitude), Number(point.latitude)])
+          : [
+              [Number(route.startLongitude), Number(route.startLatitude)],
+              [Number(route.endLongitude), Number(route.endLatitude)],
+            ],
+      },
+    })),
+  };
+  const endpointData = {
+    type: "FeatureCollection",
+    features: state.dangerousRoutes.flatMap((route) => [
+      {
+        type: "Feature",
+        properties: { routeId: route.routeId, riskLevel: route.riskLevel, status: route.status },
+        geometry: { type: "Point", coordinates: [Number(route.startLongitude), Number(route.startLatitude)] },
+      },
+      {
+        type: "Feature",
+        properties: { routeId: route.routeId, riskLevel: route.riskLevel, status: route.status },
+        geometry: { type: "Point", coordinates: [Number(route.endLongitude), Number(route.endLatitude)] },
+      },
+    ]),
+  };
+  if (state.map.getSource("dangerous-routes")) {
+    state.map.getSource("dangerous-routes").setData(data);
+    state.map.getSource("dangerous-route-endpoints")?.setData(endpointData);
+    return;
+  }
+  state.map.addSource("dangerous-routes", { type: "geojson", data });
+  state.map.addSource("dangerous-route-endpoints", { type: "geojson", data: endpointData });
+  state.map.addLayer({
+    id: "dangerous-routes-line",
+    type: "line",
+    source: "dangerous-routes",
+    paint: {
+      "line-width": 6,
+      "line-opacity": ["case", ["==", ["get", "status"], "approved"], 0.82, 0.5],
+      "line-color": ["match", ["get", "riskLevel"], "critical", "#7f1d1d", "high", "#dc2626", "medium", "#f59e0b", "low", "#2563eb", "#64748b"],
+    },
+  });
+  state.map.addLayer({
+    id: "dangerous-route-endpoints",
+    type: "circle",
+    source: "dangerous-route-endpoints",
+    paint: {
+      "circle-radius": 7,
+      "circle-color": ["match", ["get", "riskLevel"], "critical", "#7f1d1d", "high", "#dc2626", "medium", "#f59e0b", "low", "#2563eb", "#64748b"],
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 3,
+      "circle-opacity": ["case", ["==", ["get", "status"], "approved"], 1, 0.72],
+    },
+  });
+  state.map.on("click", "dangerous-routes-line", (event) => {
+    if (state.isPickingCheckpointLocation || state.isPickingDangerousRoute || state.isPickingDangerZone) return;
+    const point = event.point;
+    const hitFeatures = state.map.queryRenderedFeatures(
+      [[point.x - 8, point.y - 8], [point.x + 8, point.y + 8]],
+      { layers: ["dangerous-routes-line"] },
+    );
+    const routeIds = [...new Set(hitFeatures.map((feature) => feature.properties?.routeId).filter(Boolean))];
+    const routes = routeIds
+      .map((routeId) => state.dangerousRoutes.find((item) => item.routeId === routeId))
+      .filter(Boolean);
+    if (routes.length === 1) {
+      showDangerousRouteDetails(elements, state, routes[0]);
+    } else if (routes.length > 1) {
+      showDangerousRoutePicker(elements, state, routes);
+    }
+  });
+  state.map.on("mouseenter", "dangerous-routes-line", () => { state.map.getCanvas().style.cursor = "pointer"; });
+  state.map.on("mouseleave", "dangerous-routes-line", () => { state.map.getCanvas().style.cursor = ""; });
+}
+
+function showDangerousRoutePicker(elements, state, routes) {
+  const article = document.createElement("article");
+  article.className = "map-detail-card dangerous-route-picker";
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "map-detail-card__eyebrow";
+  eyebrow.textContent = "Dangerous routes";
+  const heading = document.createElement("h2");
+  heading.className = "map-detail-card__title";
+  heading.textContent = `${routes.length} dangerous routes overlap here`;
+  const description = document.createElement("p");
+  description.className = "map-detail-card__description";
+  description.textContent = "Select a route to view its details.";
+  const list = document.createElement("div");
+  list.className = "dangerous-route-picker__list";
+  routes.forEach((route) => {
+    const disclosure = document.createElement("details");
+    disclosure.className = "dangerous-route-picker__item";
+    const summary = document.createElement("summary");
+    summary.className = "dangerous-route-picker__summary";
+    const label = document.createElement("span");
+    label.className = "dangerous-route-picker__label";
+    const name = document.createElement("strong");
+    name.textContent = route.routeName || "Dangerous route";
+    const meta = document.createElement("span");
+    meta.className = "dangerous-route-picker__meta";
+    meta.textContent = `${route.riskLevel || "unknown"} risk · ${route.status || "unknown"}`;
+    const arrow = document.createElement("span");
+    arrow.className = "dangerous-route-picker__arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    const detail = document.createElement("div");
+    detail.className = "dangerous-route-picker__detail";
+    label.append(name, meta);
+    summary.append(label, arrow);
+    disclosure.append(summary, detail);
+    disclosure.addEventListener("toggle", () => {
+      if (!disclosure.open) return;
+      list.querySelectorAll("details[open]").forEach((item) => {
+        if (item !== disclosure) item.open = false;
+      });
+      if (!detail.hasChildNodes()) appendDangerousRouteDetailContent(detail, elements, state, route);
+      focusDangerousRoute(state, route);
+    });
+    list.append(disclosure);
+  });
+  article.append(eyebrow, heading, description, list);
+  openDetailPanel(elements, article);
+}
+
+function showDangerousRouteDetails(elements, state, route) {
+  const article = document.createElement("article");
+  article.className = "map-detail-card";
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "map-detail-card__eyebrow";
+  eyebrow.textContent = "Dangerous route";
+  const title = document.createElement("h2");
+  title.className = "map-detail-card__title";
+  title.textContent = route.routeName || "Dangerous route";
+  article.append(eyebrow, title);
+  appendDangerousRouteDetailContent(article, elements, state, route);
+  openDetailPanel(elements, article);
+  focusDangerousRoute(state, route);
+}
+
+function appendDangerousRouteDetailContent(container, elements, state, route) {
+  const badges = document.createElement("div");
+  badges.className = "map-detail-card__badges";
+  badges.append(createDetailBadge(route.status, `status-${route.status}`), createDetailBadge(`${route.riskLevel} risk`, `risk-${route.riskLevel}`));
+  const description = document.createElement("p");
+  description.className = "map-detail-card__description";
+  description.textContent = route.description || "No description was provided.";
+  const details = document.createElement("dl");
+  details.className = "map-detail-card__details";
+  [
+    ["Created by", route.createdBy],
+    ["Created", formatDetailDate(route.createdAt)],
+    ["Last updated", formatDetailDate(route.updatedAt || route.createdAt)],
+  ].forEach(([labelText, valueText]) => {
+    if (!valueText) return;
+    appendDetailRow(details, labelText, valueText);
+  });
+  container.append(badges);
+  if (route.imageUrl) {
+    const media = document.createElement("div");
+    media.className = "map-detail-card__media";
+    media.textContent = "Loading photo...";
+    mapService.loadDangerousRouteImage(route.routeId).then((blob) => {
+      if (!container.isConnected) return;
+      const objectUrl = URL.createObjectURL(blob);
+      const image = document.createElement("img");
+      image.alt = `Photo submitted for ${route.routeName || "dangerous route"}`;
+      image.onload = () => URL.revokeObjectURL(objectUrl);
+      image.src = objectUrl;
+      media.replaceChildren(image);
+    }).catch(() => { media.textContent = "Photo unavailable"; });
+    container.append(media);
+  }
+  container.append(description, details);
+  const canChange = state.canManageCheckpoints || (state.canRequestCheckpointChanges
+    && route.isOwnedByCurrentUser && route.status === "approved" && route.pendingChangeStatus !== "pending");
+  if (canChange) {
+    const actions = document.createElement("div");
+    actions.className = "map-detail-card__actions";
+    const edit = document.createElement("button");
+    edit.type = "button"; edit.className = "map-button map-button--secondary"; edit.textContent = "Edit route";
+    edit.addEventListener("click", () => { openDangerousRouteForm(elements, state, route); closeDetailPanel(elements, state); });
+    const remove = document.createElement("button");
+    remove.type = "button"; remove.className = "map-button map-button--danger"; remove.textContent = "Delete route";
+    remove.addEventListener("click", () => deleteDangerousRoute(elements, state, route));
+    actions.append(edit, remove); container.append(actions);
+  }
+}
+
+function focusDangerousRoute(state, route) {
+  state.map.fitBounds([
+    [Number(route.startLongitude), Number(route.startLatitude)],
+    [Number(route.endLongitude), Number(route.endLatitude)],
+  ], { padding: detailPanelPadding(), maxZoom: 16 });
+}
+
+function bindDangerousRouteManagement(elements, state) {
+  elements.pickDangerousRouteButton.addEventListener("click", () => beginDangerousRoutePicking(elements, state));
+  elements.cancelDangerousRoutePickButton.addEventListener("click", () => cancelDangerousRoutePicking(elements, state));
+  elements.dangerousRouteDialogCloseButton.addEventListener("click", () => closeDangerousRouteForm(elements, state));
+  elements.dangerousRouteCancelButton.addEventListener("click", () => closeDangerousRouteForm(elements, state));
+  state.map.on("click", async (event) => {
+    if (!state.isPickingDangerousRoute) return;
+    const point = { latitude: Number(event.lngLat.lat.toFixed(6)), longitude: Number(event.lngLat.lng.toFixed(6)) };
+    state.dangerousRouteDraftPoints.push(point);
+    const marker = new window.mapboxgl.Marker({ color: "#dc2626" })
+      .setLngLat([point.longitude, point.latitude]).addTo(state.map);
+    state.dangerousRouteDraftMarkers.push(marker);
+    if (state.dangerousRouteDraftPoints.length === 1) {
+      elements.dangerousRoutePickMessage.textContent = "Click the second point to complete the dangerous route.";
+      return;
+    }
+    const [start, end] = state.dangerousRouteDraftPoints;
+    elements.dangerousRoutePickMessage.textContent = "Calculating a route that follows roads...";
+    try {
+      state.dangerousRouteDraftPath = await loadMapboxRoadPath(
+        state.mapboxAccessToken,
+        start,
+        end,
+      );
+      renderDangerousRouteDraft(state);
+    } catch (error) {
+      elements.dangerousRoutePickMessage.textContent = error.message || "No drivable route was found between these points.";
+      state.dangerousRouteDraftMarkers.pop()?.remove();
+      state.dangerousRouteDraftPoints.pop();
+      return;
+    }
+    state.isPickingDangerousRoute = false;
+    elements.dangerousRoutePickHint.hidden = true;
+    state.map.getCanvas().classList.remove("is-picking-checkpoint");
+    openDangerousRouteForm(elements, state, null, { start, end });
+  });
+  elements.dangerousRouteForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(elements.dangerousRouteForm);
+    const routeId = String(data.get("routeId") || "");
+    if (!routeId && !state.canManageCheckpoints) {
+      elements.dangerousRouteFormStatus.textContent =
+        "New dangerous routes can only be submitted from the mobile app.";
+      return;
+    }
+    const selectedImage = data.get("image");
+    if (selectedImage instanceof File && selectedImage.size > 0) {
+      const validationMessage = validateCheckpointImage(selectedImage);
+      if (validationMessage) {
+        elements.dangerousRouteFormStatus.textContent = validationMessage;
+        return;
+      }
+    }
+    const request = {
+      routeName: String(data.get("routeName") || "").trim(),
+      description: String(data.get("description") || "").trim() || null,
+      startLatitude: Number(data.get("startLatitude")), startLongitude: Number(data.get("startLongitude")),
+      endLatitude: Number(data.get("endLatitude")), endLongitude: Number(data.get("endLongitude")),
+      riskLevel: String(data.get("riskLevel") || "unknown"),
+      status: state.canManageCheckpoints ? String(data.get("status") || "pending") : "pending",
+      pathCoordinates: routeId
+        ? state.dangerousRoutes.find((route) => route.routeId === routeId)?.pathCoordinates
+        : state.dangerousRouteDraftPath,
+    };
+    let payload = request;
+    if (state.canManageCheckpoints) {
+      payload = new FormData();
+      Object.entries(request).forEach(([key, value]) => {
+        payload.append(key, key === "pathCoordinates" ? JSON.stringify(value || []) : String(value ?? ""));
+      });
+      if (selectedImage instanceof File && selectedImage.size > 0) {
+        payload.append("image", selectedImage, selectedImage.name);
+      }
+    }
+    setDangerousRouteFormDisabled(elements, true);
+    elements.dangerousRouteFormStatus.textContent = "";
+    try {
+      await mapService.saveDangerousRoute(routeId, payload, state.canManageCheckpoints);
+      closeDangerousRouteForm(elements, state);
+      const publicRoutes = await mapService.loadDangerousRoutes();
+      state.dangerousRoutes = state.canManageCheckpoints ? await mapService.loadManagedDangerousRoutes()
+        : mergeDangerousRoutes(publicRoutes, await mapService.loadOwnedDangerousRoutes());
+      renderDangerousRoutes(elements, state);
+      window.alert(routeId && !state.canManageCheckpoints
+        ? "Your dangerous route update was sent for moderator approval."
+        : !state.canManageCheckpoints ? "Your dangerous route was sent for moderator approval." : "Dangerous route saved.");
+    } catch (error) {
+      elements.dangerousRouteFormStatus.textContent = error.message || `Unable to save dangerous route (HTTP ${error.status || "error"}).`;
+    } finally { setDangerousRouteFormDisabled(elements, false); }
+  });
+}
+
+function beginDangerousRoutePicking(elements, state) {
+  if (!state.canManageCheckpoints) return;
+  closeDangerousRouteForm(elements, state);
+  cancelCheckpointPicking(elements, state);
+  if (state.isPickingDangerZone) cancelDangerZonePicking(elements, state);
+  state.isPickingDangerousRoute = true;
+  state.dangerousRouteDraftPoints = [];
+  state.dangerousRouteDraftPath = [];
+  elements.createOptions.hidden = true;
+  elements.dangerousRoutePickMessage.textContent = "Click the first point of the dangerous route.";
+  elements.dangerousRoutePickHint.hidden = false;
+  state.map.getCanvas().classList.add("is-picking-checkpoint");
+}
+
+function cancelDangerousRoutePicking(elements, state) {
+  state.isPickingDangerousRoute = false;
+  state.dangerousRouteDraftPoints = [];
+  state.dangerousRouteDraftPath = [];
+  state.dangerousRouteDraftMarkers.forEach((marker) => marker.remove());
+  state.dangerousRouteDraftMarkers = [];
+  clearDangerousRouteDraft(state);
+  elements.dangerousRoutePickHint.hidden = true;
+  state.map.getCanvas().classList.remove("is-picking-checkpoint");
+}
+
+async function loadMapboxRoadPath(accessToken, start, end) {
+  const coordinates = `${start.longitude},${start.latitude};${end.longitude},${end.latitude}`;
+  const url = new URL(`https://api.mapbox.com/directions/v5/mapbox/driving/${coordinates}`);
+  url.searchParams.set("access_token", accessToken);
+  url.searchParams.set("alternatives", "false");
+  url.searchParams.set("geometries", "geojson");
+  url.searchParams.set("overview", "full");
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Mapbox could not calculate a road route.");
+  const body = await response.json();
+  const coordinatesJson = body.routes?.[0]?.geometry?.coordinates;
+  if (!Array.isArray(coordinatesJson) || coordinatesJson.length < 2) {
+    throw new Error("No drivable route was found between these points.");
+  }
+  return coordinatesJson.map(([longitude, latitude]) => ({ latitude, longitude }));
+}
+
+function renderDangerousRouteDraft(state) {
+  const data = {
+    type: "Feature",
+    properties: {},
+    geometry: {
+      type: "LineString",
+      coordinates: state.dangerousRouteDraftPath.map((point) => [point.longitude, point.latitude]),
+    },
+  };
+  const source = state.map.getSource("dangerous-route-draft");
+  if (source) {
+    source.setData(data);
+    return;
+  }
+  state.map.addSource("dangerous-route-draft", { type: "geojson", data });
+  state.map.addLayer({
+    id: "dangerous-route-draft",
+    type: "line",
+    source: "dangerous-route-draft",
+    paint: { "line-color": "#dc2626", "line-width": 7, "line-opacity": 0.9 },
+  });
+}
+
+function clearDangerousRouteDraft(state) {
+  const source = state.map.getSource("dangerous-route-draft");
+  if (source) source.setData({ type: "FeatureCollection", features: [] });
+}
+
+function openDangerousRouteForm(elements, state, route = null, points = null) {
+  const form = elements.dangerousRouteForm;
+  form.reset();
+  form.elements.routeId.value = route?.routeId || "";
+  form.elements.routeName.value = route?.routeName || "";
+  form.elements.description.value = route?.description || "";
+  form.elements.startLatitude.value = route?.startLatitude ?? points?.start.latitude ?? "";
+  form.elements.startLongitude.value = route?.startLongitude ?? points?.start.longitude ?? "";
+  form.elements.endLatitude.value = route?.endLatitude ?? points?.end.latitude ?? "";
+  form.elements.endLongitude.value = route?.endLongitude ?? points?.end.longitude ?? "";
+  form.elements.riskLevel.value = route?.riskLevel || "unknown";
+  form.elements.status.value = route?.status || "pending";
+  if (elements.dangerousRouteImageNote) {
+    elements.dangerousRouteImageNote.textContent = route?.imageUrl
+      ? "A photo is already stored. Select a new file only to replace it."
+      : "Select a JPG, PNG, or WebP image up to 10 MB.";
+  }
+  elements.dangerousRouteDialogTitle.textContent = route
+    ? state.canManageCheckpoints ? "Edit dangerous route" : "Request dangerous route edit"
+    : "New dangerous route";
+  elements.dangerousRouteDialog.querySelectorAll("[data-dangerous-route-manager-field]").forEach((field) => { field.hidden = !state.canManageCheckpoints; });
+  elements.dangerousRouteDialogLocation.textContent = "Route selected on the map.";
+  elements.dangerousRouteDialog.hidden = false;
+  form.elements.routeName.focus();
+}
+
+function closeDangerousRouteForm(elements, state) {
+  elements.dangerousRouteDialog.hidden = true;
+  elements.dangerousRouteForm.reset();
+  elements.dangerousRouteFormStatus.textContent = "";
+  cancelDangerousRoutePicking(elements, state);
+}
+
+async function deleteDangerousRoute(elements, state, route) {
+  const prompt = state.canManageCheckpoints ? `Delete dangerous route "${route.routeName}"?` : `Send a request to delete dangerous route "${route.routeName}"?`;
+  if (!window.confirm(prompt)) return;
+  try {
+    await mapService.deleteDangerousRoute(route.routeId);
+    if (state.canManageCheckpoints) state.dangerousRoutes = state.dangerousRoutes.filter((item) => item.routeId !== route.routeId);
+    else {
+      const publicRoutes = await mapService.loadDangerousRoutes();
+      state.dangerousRoutes = mergeDangerousRoutes(publicRoutes, await mapService.loadOwnedDangerousRoutes());
+      window.alert("Your dangerous route deletion was sent for moderator approval.");
+    }
+    closeDetailPanel(elements, state); renderDangerousRoutes(elements, state);
+  } catch (error) { window.alert(error.message || "Unable to delete dangerous route."); }
+}
+
+function mergeDangerousRoutes(publicRoutes, ownedRoutes) {
+  const routes = new Map(publicRoutes.map((item) => [item.routeId, item]));
+  ownedRoutes.forEach((item) => routes.set(item.routeId, item));
+  return [...routes.values()];
+}
+
+function setDangerousRouteFormDisabled(elements, disabled) {
+  elements.dangerousRouteForm.querySelectorAll("input, textarea, select, button").forEach((control) => { control.disabled = disabled; });
+}
+
 function renderCheckpointManagement(elements, state) {
   if (!elements.checkpointList) return;
   const fragment = document.createDocumentFragment();
@@ -596,7 +1524,7 @@ function renderCheckpointManagement(elements, state) {
     const title = document.createElement("strong");
     title.textContent = checkpoint.checkpointName;
     const meta = document.createElement("span");
-    meta.textContent = `${checkpoint.status} · ${checkpoint.riskLevel} · ${Number(checkpoint.latitude).toFixed(5)}, ${Number(checkpoint.longitude).toFixed(5)}`;
+    meta.textContent = `${checkpoint.status} · ${checkpoint.riskLevel} risk`;
     content.append(title, meta);
     const actions = document.createElement("div");
     const edit = document.createElement("button");
@@ -617,10 +1545,14 @@ function renderCheckpointManagement(elements, state) {
 }
 
 function beginCheckpointPicking(elements, state) {
+  if (!state.canManageCheckpoints) return;
   closeCheckpointForm(elements, state);
+  cancelDangerousRoutePicking(elements, state);
+  if (state.isPickingDangerZone) cancelDangerZonePicking(elements, state);
   closeDetailPanel(elements, state);
   state.isPickingCheckpointLocation = true;
   elements.pickCheckpointHint.hidden = false;
+  elements.createOptions.hidden = true;
   elements.pickCheckpointButton.classList.add("is-active");
   elements.pickCheckpointButton.setAttribute("aria-pressed", "true");
   state.map.getCanvas().classList.add("is-picking-checkpoint");
@@ -683,8 +1615,8 @@ function openCheckpointForm(elements, state, checkpoint = null, coordinates = nu
   elements.checkpointDialogLocation.textContent = isUserRequest
     ? "The checkpoint location, risk level, and photo will remain unchanged."
     : isCoordinate(latitude, longitude)
-    ? `Selected location: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
-    : "Enter the checkpoint coordinates.";
+    ? "Location selected on the map."
+    : "Select a checkpoint location on the map.";
   elements.checkpointDialog.hidden = false;
   if (checkpoint?.imageUrl && !isUserRequest) {
     elements.checkpointImagePreview.hidden = false;

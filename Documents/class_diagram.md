@@ -24,21 +24,25 @@
     "classText": "#000000",
     "lineColor": "#000000",
     "edgeLabelBackground": "#ffffff",
-    "fontSize": "16px"
+    "fontSize": "14px",
+    "fontFamily": "Arial"
   },
   "class": {
     "curve": "linear",
-    "nodeSpacing": 35,
-    "rankSpacing": 50,
+    "nodeSpacing": 70,
+    "rankSpacing": 90,
     "diagramPadding": 10,
     "useMaxWidth": false,
-    "htmlLabels": true,
+    "htmlLabels": false,
     "hideEmptyMembersBox": true
-  }
+  },
+  "themeCSS": ".classGroup rect{fill:#ffffff!important;stroke:#000000!important;stroke-width:1px!important}.classGroup line{stroke:#000000!important}.classGroup text{fill:#000000!important}.edgePath path{stroke:#000000!important}.relation{stroke:#000000!important}.marker{fill:#000000!important;stroke:#000000!important}"
 }}%%
 
 classDiagram
-direction TB
+direction LR
+
+classDef default fill:#ffffff,stroke:#000000,stroke-width:1px,color:#000000
 
 %% ================================================================
 %% CLASS MAU - thay bang class cua chuc nang can ve

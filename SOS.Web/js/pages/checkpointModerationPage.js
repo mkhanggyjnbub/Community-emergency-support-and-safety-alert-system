@@ -1,12 +1,27 @@
 import { mapService } from "../services/mapService.js";
 
+const PAGE_SIZE = 5;
+
 export async function mountCheckpointModeration(root) {
   const elements = {
     count: root.querySelector("[data-checkpoint-review-count]"),
     list: root.querySelector("[data-checkpoint-review-list]"),
     status: root.querySelector("[data-checkpoint-review-status]"),
+    pagination: root.querySelector("[data-checkpoint-review-pagination]"),
+    previousPage: root.querySelector("[data-checkpoint-page-previous]"),
+    nextPage: root.querySelector("[data-checkpoint-page-next]"),
+    pageLabel: root.querySelector("[data-checkpoint-page-label]"),
   };
   let loadSequence = 0;
+  let pendingRequests = [];
+  let currentPage = 1;
+
+  function renderCurrentPage() {
+    const totalPages = Math.max(1, Math.ceil(pendingRequests.length / PAGE_SIZE));
+    currentPage = Math.min(currentPage, totalPages);
+    renderRequests(elements, pendingRequests, currentPage, review);
+    updatePagination(elements, pendingRequests.length, currentPage, totalPages);
+  }
 
   async function load() {
     const sequence = ++loadSequence;
@@ -18,18 +33,20 @@ export async function mountCheckpointModeration(root) {
         mapService.loadPendingCheckpointChangeRequests(),
       ]);
       if (sequence !== loadSequence) return;
-      const pending = [
+      pendingRequests = [
         ...checkpoints
           .filter((item) => item.status === "pending")
           .map((item) => ({ moderationType: "create", checkpoint: item })),
         ...changeRequests.map((item) => ({ moderationType: "change", changeRequest: item })),
       ];
-      renderRequests(elements, pending, review);
-      elements.count.textContent = `${pending.length} pending request${pending.length === 1 ? "" : "s"}`;
+      renderCurrentPage();
+      elements.count.textContent = `${pendingRequests.length} pending request${pendingRequests.length === 1 ? "" : "s"}`;
       elements.status.textContent = "";
     } catch (error) {
       if (sequence !== loadSequence) return;
       elements.list.replaceChildren();
+      pendingRequests = [];
+      updatePagination(elements, 0, 1, 1);
       elements.count.textContent = "Requests unavailable";
       elements.status.textContent = error.message
         || `Unable to load checkpoint requests (HTTP ${error.status || "error"}).`;
@@ -60,11 +77,8 @@ export async function mountCheckpointModeration(root) {
         request.append("status", status);
         await mapService.saveCheckpoint(checkpoint.checkpointId, request);
       }
-      card.remove();
-      const remaining = elements.list.querySelectorAll(".checkpoint-request-card").length;
-      elements.count.textContent = `${remaining} pending request${remaining === 1 ? "" : "s"}`;
+      await load();
       elements.status.textContent = status === "approved" ? "Approved." : "Rejected.";
-      if (remaining === 0) renderEmptyState(elements.list);
     } catch (error) {
       elements.status.textContent = error.message
         || `Unable to update this checkpoint (HTTP ${error.status || "error"}).`;
@@ -74,18 +88,37 @@ export async function mountCheckpointModeration(root) {
 
   document.addEventListener("sos:checkpoint-changed", load);
   document.addEventListener("sos:checkpoint-sync", load);
+  elements.previousPage.addEventListener("click", () => {
+    if (currentPage <= 1) return;
+    currentPage -= 1;
+    renderCurrentPage();
+  });
+  elements.nextPage.addEventListener("click", () => {
+    const totalPages = Math.max(1, Math.ceil(pendingRequests.length / PAGE_SIZE));
+    if (currentPage >= totalPages) return;
+    currentPage += 1;
+    renderCurrentPage();
+  });
   await load();
 }
 
-function renderRequests(elements, checkpoints, onReview) {
+function renderRequests(elements, checkpoints, page, onReview) {
   elements.list.replaceChildren();
   if (!checkpoints.length) {
     renderEmptyState(elements.list);
     return;
   }
-  checkpoints.forEach((checkpoint) => {
+  const pageStart = (page - 1) * PAGE_SIZE;
+  checkpoints.slice(pageStart, pageStart + PAGE_SIZE).forEach((checkpoint) => {
     elements.list.append(createRequestCard(checkpoint, onReview));
   });
+}
+
+function updatePagination(elements, totalItems, currentPage, totalPages) {
+  elements.pagination.hidden = totalItems <= PAGE_SIZE;
+  elements.pageLabel.textContent = `Page ${currentPage} of ${totalPages}`;
+  elements.previousPage.disabled = currentPage <= 1;
+  elements.nextPage.disabled = currentPage >= totalPages;
 }
 
 function createRequestCard(item, onReview) {
@@ -139,11 +172,6 @@ function createRequestCard(item, onReview) {
   const details = document.createElement("dl");
   appendDetail(details, "Request", isUpdate ? "Update checkpoint" : isDelete ? "Delete checkpoint" : "Create checkpoint");
   appendDetail(details, "Submitted by", changeRequest?.requestedBy || checkpoint.createdBy || "Community member");
-  appendDetail(
-    details,
-    "Coordinates",
-    `${Number(isUpdate ? changeRequest.proposedLatitude : checkpoint.latitude).toFixed(6)}, ${Number(isUpdate ? changeRequest.proposedLongitude : checkpoint.longitude).toFixed(6)}`,
-  );
   appendDetail(details, "Submitted", formatDate(changeRequest?.createdAt || checkpoint.createdAt));
 
   const actions = document.createElement("div");

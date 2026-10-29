@@ -319,6 +319,8 @@ CREATE TABLE dangerous_route (
     path_geometry geometry(LineString, 4326) NOT NULL,
     risk_level varchar(30) NOT NULL CHECK (risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'archived')),
+    image_file_name varchar(255),
+    image_owner_id uuid,
     created_by_app_user_id uuid,
     created_by_staff_id uuid,
     reviewed_by_staff_id uuid,
