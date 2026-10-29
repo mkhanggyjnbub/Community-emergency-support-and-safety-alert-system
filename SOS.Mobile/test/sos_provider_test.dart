@@ -84,7 +84,7 @@ void main() {
         isA<StateError>().having(
           (error) => error.message,
           'message',
-          'Phiên đăng nhập đã thay đổi.',
+          'The signed-in session has changed.',
         ),
       ),
     );

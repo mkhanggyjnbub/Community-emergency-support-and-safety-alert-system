@@ -104,17 +104,17 @@ class RemoteAuthRepository implements AuthRepository {
     } on TimeoutException {
       throw const AppFailure(
         FailureKind.network,
-        'Kết nối đăng nhập đã hết thời gian. Vui lòng thử lại.',
+        'The sign-in request timed out. Please try again.',
       );
     } on SocketException {
       throw const AppFailure(
         FailureKind.network,
-        'Không thể kết nối đến máy chủ.',
+        'Could not connect to the server.',
       );
     } on http.ClientException {
       throw const AppFailure(
         FailureKind.network,
-        'Không thể kết nối đến máy chủ.',
+        'Could not connect to the server.',
       );
     }
   }
@@ -196,17 +196,17 @@ class RemoteAuthRepository implements AuthRepository {
     } on TimeoutException {
       throw const AppFailure(
         FailureKind.network,
-        'Kết nối đã hết thời gian. Vui lòng thử lại.',
+        'The request timed out. Please try again.',
       );
     } on SocketException {
       throw const AppFailure(
         FailureKind.network,
-        'Không thể kết nối đến máy chủ.',
+        'Could not connect to the server.',
       );
     } on http.ClientException {
       throw const AppFailure(
         FailureKind.network,
-        'Không thể kết nối đến máy chủ.',
+        'Could not connect to the server.',
       );
     }
   }
@@ -314,7 +314,7 @@ class RemoteAuthRepository implements AuthRepository {
         fullName.isEmpty) {
       throw const AppFailure(
         FailureKind.server,
-        'Phản hồi đăng nhập thiếu thông tin bắt buộc.',
+        'The sign-in response is missing required information.',
       );
     }
 
@@ -364,33 +364,33 @@ class RemoteAuthRepository implements AuthRepository {
     return switch (error.statusCode) {
       400 => const AppFailure(
         FailureKind.validation,
-        'Thông tin đăng nhập không hợp lệ.',
+        'The sign-in information is invalid.',
         statusCode: 400,
       ),
       401 => const AppFailure(
         FailureKind.unauthorized,
-        'Email hoặc mật khẩu không đúng.',
+        'The email or password is incorrect.',
         statusCode: 401,
       ),
       403 => const AppFailure(
         FailureKind.unauthorized,
-        'Tài khoản đã bị vô hiệu hóa.',
+        'This account has been disabled.',
         statusCode: 403,
       ),
       429 => AppFailure(
         FailureKind.server,
-        'Quá nhiều lần thử. Vui lòng chờ trước khi thử lại.',
+        'Too many attempts. Please wait before trying again.',
         statusCode: 429,
         retryAfterSeconds: error.retryAfterSeconds,
       ),
       >= 500 => AppFailure(
         FailureKind.server,
-        'Máy chủ đang gặp sự cố. Vui lòng thử lại.',
+        'The server is unavailable. Please try again.',
         statusCode: error.statusCode,
       ),
       _ => AppFailure(
         FailureKind.server,
-        'Đăng nhập không thành công.',
+        'Sign-in failed.',
         statusCode: error.statusCode,
       ),
     };

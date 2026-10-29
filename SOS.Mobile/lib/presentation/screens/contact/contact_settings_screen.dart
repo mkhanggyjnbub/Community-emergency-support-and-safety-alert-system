@@ -103,12 +103,12 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
 
   void _add(String name, String phone) {
     if (name.trim().isEmpty || phone.trim().isEmpty) {
-      _notice('Hãy nhập tên và số điện thoại.');
+      _notice('Enter a name and phone number.');
       return;
     }
     final normalized = DeviceContactsService.normalizePhone(phone);
     if (normalized == null) {
-      _notice('Số di động Việt Nam phải có 10 chữ số và đầu số hợp lệ.');
+      _notice('Vietnamese mobile numbers must have 10 digits and a valid prefix.');
       return;
     }
     if (_contacts.any(
@@ -116,7 +116,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           item.phone != null &&
           DeviceContactsService.normalizePhone(item.phone!) == normalized,
     )) {
-      _notice('Số điện thoại đã có trong danh sách.');
+      _notice('This phone number is already in the list.');
       return;
     }
     _changeDraft((draft) {
@@ -133,7 +133,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final values = await showDialog<(String, String)>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Sửa liên hệ'),
+        title: const Text('Edit contact'),
         content: Form(
           key: formKey,
           child: Column(
@@ -143,21 +143,21 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                 initialValue: name,
                 onChanged: (value) => name = value,
                 maxLength: 150,
-                decoration: const InputDecoration(labelText: 'Tên liên hệ'),
+                decoration: const InputDecoration(labelText: 'Contact name'),
                 validator: (value) => value == null || value.trim().isEmpty
-                    ? 'Hãy nhập tên liên hệ.'
+                    ? 'Enter a contact name.'
                     : null,
               ),
               TextFormField(
                 initialValue: phone,
                 onChanged: (value) => phone = value,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Số điện thoại'),
+                decoration: const InputDecoration(labelText: 'Phone number'),
                 validator: (value) {
                   final normalized = value == null
                       ? null
                       : DeviceContactsService.normalizePhone(value);
-                  if (normalized == null) return 'Số điện thoại không hợp lệ.';
+                  if (normalized == null) return 'Enter a valid phone number.';
                   if (_contacts.any(
                     (item) =>
                         item != contact &&
@@ -165,7 +165,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                         DeviceContactsService.normalizePhone(item.phone!) ==
                             normalized,
                   )) {
-                    return 'Số điện thoại đã có trong danh sách.';
+                    return 'This phone number is already in the list.';
                   }
                   return null;
                 },
@@ -176,7 +176,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog),
-            child: const Text('Hủy'),
+            child: const Text('Cancel'),
           ),
           FilledButton(
             onPressed: () {
@@ -187,7 +187,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                 ));
               }
             },
-            child: const Text('Áp dụng'),
+            child: const Text('Apply'),
           ),
         ],
       ),
@@ -205,7 +205,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       final choices = await _device.readContacts();
       if (!mounted) return;
       if (choices.isEmpty) {
-        _notice('Danh bạ không có số điện thoại.');
+        _notice('This contact does not have a phone number.');
         return;
       }
       final chosen = await showModalBottomSheet<DeviceContactChoice>(
@@ -219,7 +219,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                 Padding(
                   padding: const EdgeInsets.all(16),
                   child: Text(
-                    'Chọn từ danh bạ',
+                    'Choose from contacts',
                     style: Theme.of(sheet).textTheme.titleLarge,
                   ),
                 ),
@@ -240,9 +240,9 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       );
       if (chosen != null && mounted) _add(chosen.name, chosen.phone);
     } on ContactsPermissionDenied {
-      if (mounted) _notice('Cần cấp quyền đọc danh bạ để chọn liên hệ.');
+      if (mounted) _notice('Contacts permission is required to choose a contact.');
     } catch (_) {
-      if (mounted) _notice('Không thể đọc danh bạ thiết bị.');
+      if (mounted) _notice('Could not read contacts from this device.');
     }
   }
 
@@ -250,16 +250,16 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Xóa liên hệ?'),
-        content: Text('Xóa ${contact.name} khỏi danh sách liên hệ?'),
+        title: const Text('Delete contact?'),
+        content: Text('Remove ${contact.name} from the contact list?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Hủy'),
+            child: const Text('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('Xóa'),
+            child: const Text('Delete'),
           ),
         ],
       ),
@@ -284,13 +284,13 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       if (added > 0) _restore();
       _notice(
         added == 0
-            ? 'Không có người thân hợp lệ mới để thêm.'
-            : 'Đã lưu $added người thân trên thiết bị.',
+            ? 'No new eligible family contacts were found.'
+            : '$added family contacts saved on this device.',
       );
     } on ContactsPermissionDenied {
-      if (mounted) _notice('Cần cấp quyền đọc danh bạ để thêm người thân.');
+      if (mounted) _notice('Contacts permission is required to add family contacts.');
     } catch (error) {
-      if (mounted) _notice('Không thể tự động thêm người thân: $error');
+      if (mounted) _notice('Could not add family contacts automatically: $error');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -333,15 +333,15 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       _restore();
       _name.clear();
       _phone.clear();
-      _notice('Đã lưu liên hệ và cài đặt trên thiết bị.');
+      _notice('Contacts and settings saved on this device.');
     } on AppFailure catch (error) {
       if (error.kind != FailureKind.conflict || !mounted) {
-        if (mounted) _notice('Không thể lưu: ${error.message}');
+        if (mounted) _notice('Could not save: ${error.message}');
         return;
       }
       await _resolveConflict(payload, content);
     } catch (error) {
-      if (mounted) _notice('Không thể lưu: $error');
+      if (mounted) _notice('Could not save: $error');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -354,25 +354,25 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final choice = await showDialog<_ContactConflictChoice>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Cài đặt đã thay đổi'),
+        title: const Text('Settings changed'),
         content: const Text(
-          'Danh sách liên hệ trên thiết bị đã thay đổi. '
-          'Bạn muốn tải bản đã lưu mới nhất hay giữ thay đổi hiện tại?',
+          'The contact list on this device has changed. '
+          'Do you want to load the latest saved version or keep your current changes?',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog),
-            child: const Text('Hủy'),
+            child: const Text('Cancel'),
           ),
           TextButton(
             onPressed: () =>
                 Navigator.pop(dialog, _ContactConflictChoice.useSaved),
-            child: const Text('Tải bản đã lưu'),
+            child: const Text('Load saved version'),
           ),
           FilledButton(
             onPressed: () =>
                 Navigator.pop(dialog, _ContactConflictChoice.keepLocal),
-            child: const Text('Giữ thay đổi của tôi'),
+            child: const Text('Keep my changes'),
           ),
         ],
       ),
@@ -386,7 +386,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
         if (user == null) {
           throw const AppFailure(
             FailureKind.unauthorized,
-            'Vui lòng đăng nhập lại.',
+            'Please sign in again.',
           );
         }
         await provider.load(user);
@@ -395,11 +395,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           throw provider.failure ??
               const AppFailure(
                 FailureKind.server,
-                'Không thể tải cài đặt trên thiết bị.',
+                'Could not load settings from this device.',
               );
         }
         _restore();
-        _notice('Đã tải cài đặt mới nhất trên thiết bị.');
+        _notice('Latest settings loaded from this device.');
         return;
       }
 
@@ -410,11 +410,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       );
       if (!mounted) return;
       _restore();
-      _notice('Đã lưu thay đổi của bạn trên phiên bản mới nhất.');
+      _notice('Your changes were saved to the latest version.');
     } on AppFailure catch (error) {
-      if (mounted) _notice('Không thể xử lý xung đột: ${error.message}');
+      if (mounted) _notice('Could not resolve the conflict: ${error.message}');
     } catch (error) {
-      if (mounted) _notice('Không thể xử lý xung đột: $error');
+      if (mounted) _notice('Could not resolve the conflict: $error');
     }
   }
 
@@ -435,8 +435,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(provider.failure?.message ?? 'Không thể tải liên hệ.'),
-                    TextButton(onPressed: _load, child: const Text('Thử lại')),
+                    Text(provider.failure?.message ?? 'Could not load contacts.'),
+                    TextButton(onPressed: _load, child: const Text('Try again')),
                   ],
                 ),
               )
@@ -453,24 +453,24 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  'Danh sách số SOS',
+                                  'SOS contact list',
                                   style: Theme.of(context).textTheme.titleLarge,
                                 ),
                               ),
-                              Text('${_contacts.length} số'),
+                              Text('${_contacts.length} numbers'),
                             ],
                           ),
                           const SizedBox(height: 12),
                           const Text(
-                            'Thêm, sửa, xóa liên hệ và chọn SMS, gọi, chia sẻ vị trí tại đây. '
-                            'Dữ liệu được lưu trên thiết bị và dùng được khi ngoại tuyến.',
+                            'Add, edit, or delete contacts and choose SMS, calling, and location sharing here. '
+                            'Data is stored on this device and remains available offline.',
                           ),
                           const SizedBox(height: 12),
                           TextField(
                             controller: _name,
                             maxLength: 150,
                             decoration: const InputDecoration(
-                              labelText: 'Tên liên hệ',
+                              labelText: 'Contact name',
                               border: OutlineInputBorder(),
                             ),
                           ),
@@ -478,7 +478,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                             controller: _phone,
                             keyboardType: TextInputType.phone,
                             decoration: const InputDecoration(
-                              labelText: 'Thêm số điện thoại',
+                              labelText: 'Add phone number',
                               border: OutlineInputBorder(),
                             ),
                           ),
@@ -490,29 +490,29 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                               OutlinedButton.icon(
                                 onPressed: () => _chooseDevice(),
                                 icon: const Icon(Icons.contacts_outlined),
-                                label: const Text('Mở danh bạ'),
+                                label: const Text('Open contacts'),
                               ),
                               FilledButton.icon(
                                 onPressed: () => _add(_name.text, _phone.text),
                                 icon: const Icon(Icons.add),
-                                label: const Text('+ Thêm số'),
+                                label: const Text('+ Add number'),
                               ),
                               TextButton.icon(
                                 onPressed: _saving ? null : _autoAddFamily,
                                 icon: const Icon(Icons.family_restroom),
                                 label: const Text(
-                                  'Gợi ý người thân từ danh bạ',
+                                  'Suggest family contacts',
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 8),
-                          Text('Đã chọn SMS: $sms số. Đã chọn Gọi: $calls số.'),
+                          Text('SMS selected: $sms. Calls selected: $calls.'),
                           if (sms == 0 && calls == 0)
                             const Padding(
                               padding: EdgeInsets.only(top: 8),
                               child: Text(
-                                'Chưa có liên hệ nhận SOS. Bạn vẫn có thể kích hoạt SOS.',
+                                'No SOS contacts have been added. You can still activate SOS.',
                               ),
                             ),
                           const SizedBox(height: 12),
@@ -543,18 +543,18 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                               ),
                                               Text(
                                                 contact.phone ??
-                                                    'Chưa có số điện thoại',
+                                                    'No phone number',
                                               ),
                                             ],
                                           ),
                                         ),
                                         IconButton(
-                                          tooltip: 'Sửa liên hệ',
+                                          tooltip: 'Edit contact',
                                           icon: const Icon(Icons.edit_outlined),
                                           onPressed: () => _edit(contact),
                                         ),
                                         IconButton(
-                                          tooltip: 'Xóa liên hệ',
+                                          tooltip: 'Delete contact',
                                           icon: const Icon(
                                             Icons.delete_outline,
                                           ),
@@ -563,12 +563,12 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                       ],
                                     ),
                                     Text(
-                                      'SMS: ${contact.sms ? 'Bật' : 'Tắt'}   Gọi: ${contact.call ? 'Bật' : 'Tắt'}',
+                                      'SMS: ${contact.sms ? 'On' : 'Off'}   Call: ${contact.call ? 'On' : 'Off'}',
                                     ),
                                     Text(
-                                      'Báo SOS: ${contact.sms || contact.call ? 'Bật' : 'Tắt'}   Vị trí: ${contact.shareLocation ? 'Bật' : 'Tắt'}',
+                                      'SOS alert: ${contact.sms || contact.call ? 'On' : 'Off'}   Location: ${contact.shareLocation ? 'On' : 'Off'}',
                                     ),
-                                    Text('Thứ tự ưu tiên: ${contact.priority}'),
+                                    Text('Priority: ${contact.priority}'),
                                     Wrap(
                                       spacing: 8,
                                       children: [
@@ -587,7 +587,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                                     }),
                                         ),
                                         FilterChip(
-                                          label: const Text('Gọi'),
+                                          label: const Text('Call'),
                                           selected: contact.call,
                                           onSelected: contact.phone == null
                                               ? null
@@ -601,7 +601,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                                     }),
                                         ),
                                         FilterChip(
-                                          label: const Text('Chia sẻ vị trí'),
+                                          label: const Text('Share location'),
                                           selected: contact.shareLocation,
                                           onSelected: (value) => _changeDraft((
                                             draft,
@@ -615,13 +615,13 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                           onPressed: _contacts.first == contact
                                               ? null
                                               : () => _move(contact, -1),
-                                          child: const Text('Lên trên'),
+                                          child: const Text('Move up'),
                                         ),
                                         TextButton(
                                           onPressed: _contacts.last == contact
                                               ? null
                                               : () => _move(contact, 1),
-                                          child: const Text('Xuống dưới'),
+                                          child: const Text('Move down'),
                                         ),
                                       ],
                                     ),
@@ -630,7 +630,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                               ),
                             ),
                           Text(
-                            'Nội dung gửi SMS',
+                            'SMS message',
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                           const SizedBox(height: 8),
@@ -640,7 +640,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                             maxLength: 2000,
                             decoration: const InputDecoration(
                               border: OutlineInputBorder(),
-                              hintText: 'Nhập nội dung SOS gửi qua SMS',
+                              hintText: 'Enter the SOS message sent by SMS',
                             ),
                           ),
                         ],
@@ -653,14 +653,14 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                           Expanded(
                             child: OutlinedButton(
                               onPressed: _saving ? null : _restore,
-                              child: const Text('Hủy'),
+                              child: const Text('Cancel'),
                             ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: FilledButton(
                               onPressed: _saving ? null : _save,
-                              child: Text(_saving ? 'Đang lưu…' : 'Lưu'),
+                              child: Text(_saving ? 'Saving…' : 'Save'),
                             ),
                           ),
                         ],

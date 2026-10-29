@@ -126,7 +126,7 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
         );
     if (!mounted || updatedShortcuts == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Đã lưu shortcut trên thiết bị.')),
+      const SnackBar(content: Text('Shortcut saved on this device.')),
     );
   }
 
@@ -193,8 +193,8 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
                           ),
                           Text(
                             provider.isSosActive
-                                ? 'Chạm nút để dừng phiên SOS đang hoạt động.'
-                                : 'Chạm để gửi SOS · Giữ để chọn shortcut',
+                                ? 'Tap the button to stop the active SOS.'
+                                : 'Tap to send SOS · Hold to choose a shortcut',
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(color: AppPalette.textMuted),
@@ -262,7 +262,7 @@ class _EmergencyDial extends StatelessWidget {
           SosShortcutItem? shortcut,
           bool manageAction = false,
         }) {
-          final label = manageAction ? 'Create' : shortcut?.name ?? 'Trống';
+          final label = manageAction ? 'Create' : shortcut?.name ?? 'Empty';
           final icon = manageAction
               ? Icons.add_rounded
               : shortcut?.icon ?? Icons.add_circle_outline_rounded;
@@ -615,7 +615,7 @@ class _MainSosButtonState extends State<_MainSosButton> {
       SosTriggerState.countingDown => '${provider.countdown}',
       SosTriggerState.saving => '...',
       _ when isStopping => '...',
-      _ when isActive => 'DỪNG',
+      _ when isActive => 'STOP',
       _ => 'SOS',
     };
 
@@ -650,19 +650,19 @@ class _MainSosButtonState extends State<_MainSosButton> {
         child: Semantics(
           button: true,
           label: canCancel
-              ? 'Hủy SOS đang đếm ngược'
+              ? 'Cancel the SOS countdown'
               : isStopping
-              ? 'Đang dừng SOS'
+              ? 'Stopping SOS'
               : isActive
-              ? 'Dừng SOS'
+              ? 'Stop SOS'
               : isSaving
-              ? 'Đang lưu SOS'
-              : 'Kích hoạt SOS',
+              ? 'Saving SOS'
+              : 'Activate SOS',
           hint: isActive
-              ? 'Chạm để dừng SOS ngay'
+              ? 'Tap to stop SOS now'
               : canCancel
-              ? 'Chạm lại để hủy SOS'
-              : 'Chạm để gửi ngay hoặc giữ 0,3 giây để chọn shortcut',
+              ? 'Tap again to cancel SOS'
+              : 'Tap to send now or hold for 0.3 seconds to choose a shortcut',
           child: AnimatedScale(
             duration: const Duration(milliseconds: 160),
             scale: widget.shortcutMenuVisible ? .94 : 1,
@@ -741,13 +741,13 @@ class _SosFeedback extends StatelessWidget {
     if (provider.isSosActive) {
       final syncMessage = switch (provider.syncState) {
         SosSyncState.pending || SosSyncState.syncing =>
-          'SOS đã lưu trên thiết bị. Đang gửi tới hệ thống.',
-        SosSyncState.success => 'Đã hoàn tất lượt đồng bộ SOS.',
+          'SOS saved on this device. Sending it to the system.',
+        SosSyncState.success => 'SOS sync completed.',
         SosSyncState.retryPending =>
-          'SOS đã lưu trên thiết bị. Chưa gửi được tới hệ thống; sẽ thử lại.',
+          'SOS saved on this device. It could not be sent yet and will be retried.',
         SosSyncState.permanentFailure =>
-          'SOS đã lưu trên thiết bị nhưng đồng bộ thất bại. Vui lòng kiểm tra.',
-        SosSyncState.idle => 'SOS đã lưu trên thiết bị.',
+          'SOS saved on this device, but sync failed. Please check it.',
+        SosSyncState.idle => 'SOS saved on this device.',
       };
       messages.add((text: syncMessage, isError: false));
     }
@@ -800,7 +800,7 @@ class _ActionButtons extends StatelessWidget {
         child: OutlinedButton.icon(
           onPressed: provider.synchronizePendingRequests,
           icon: const Icon(Icons.sync_rounded),
-          label: const Text('Thử đồng bộ lại'),
+          label: const Text('Retry sync'),
         ),
       );
     }

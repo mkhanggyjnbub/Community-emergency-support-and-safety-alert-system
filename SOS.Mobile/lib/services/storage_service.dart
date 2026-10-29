@@ -34,13 +34,13 @@ class StorageService {
       throw ArgumentError.value(
         message,
         'message',
-        'Nội dung không được trống',
+        'Message cannot be empty',
       );
     }
 
     final currentUser = await readCurrentUser();
     if (currentUser == null) {
-      throw StateError('Không tìm thấy hồ sơ local.');
+      throw StateError('Local profile not found.');
     }
     await writeCurrentUser(
       currentUser.copyWith(
