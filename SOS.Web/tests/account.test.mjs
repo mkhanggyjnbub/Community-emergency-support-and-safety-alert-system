@@ -195,3 +195,14 @@ test('supporter account detail groups both point histories in one section', asyn
   assert.match(html, /Cumulative points · No maximum/);
   assert.match(html, />Point History</);
 });
+
+test('account mutations are hidden from read-only staff and the current administrator', () => {
+  const body = new Element();
+  const account = { id: 'self', code: 'ADMIN', fullName: 'Admin', role: 'Administrator', status: 'active' };
+  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Dispatcher', userId: 'other' });
+  assert.equal(body.children[0].children.at(-1).children.length, 1);
+  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Administrator', userId: 'self' });
+  assert.equal(body.children[0].children.at(-1).children.length, 1);
+  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Administrator', userId: 'other' });
+  assert.equal(body.children[0].children.at(-1).children.length, 2);
+});

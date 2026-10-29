@@ -79,8 +79,8 @@ public sealed class AccountService(
                 EkycSubmittedAt = ekyc?.SubmittedAt,
                 CredibilityScore = user.CredibilityScore,
                 SupportPoints = user.SupporterPerformance?.CurrentSupportPoints,
-                TasksDone = user.SupporterPerformance?.CompletedRescues,
-                TasksResolved = user.SupporterPerformance?.CompletedRescues, // Usually resolved = completed in this context, or maybe need specific mapping
+                TasksDone = user.SupporterPerformance is null ? null : user.SupporterPerformance.CompletedRescues + user.SupporterPerformance.CancelledRescues,
+                TasksResolved = user.SupporterPerformance?.CompletedRescues,
                 AvgResponseSeconds = user.SupporterPerformance?.AverageResponseSeconds
             };
         }
@@ -115,7 +115,7 @@ public sealed class AccountService(
         var type = AccountRules.Type(accountType);
         var detail = await GetAccountDetailAsync(code, type, cancellationToken);
         if (detail is null) return false;
-        return await WriteAsync($"auth:owner:{detail.Id:N}", async ct =>
+        return await WriteAsync($"auth:email-write|auth:owner:{detail.Id:N}", async ct =>
         {
             var email = request.Email.Trim().ToLowerInvariant();
             var phone = NormalizePhone(request.PhoneNumber);
@@ -127,48 +127,57 @@ public sealed class AccountService(
                 var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, ct);
                 if (user is null) return false;
                 emailChanged = !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase);
+                if (emailChanged && !string.IsNullOrEmpty(user.GoogleSub))
+                    throw new RequestValidationException("A Google-linked email cannot be changed through account management.");
                 user.FullName = request.FullName.Trim(); user.Email = email; user.PhoneNumber = phone;
                 user.DateOfBirth = request.DateOfBirth; user.Gender = request.Gender; user.Address = request.Address; user.UpdatedAt = now;
                 if (emailChanged) user.EmailVerifiedAt = null;
-                _userRepository.Update(user);
             }
             else
             {
                 var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffCode == code, ct);
                 if (staff is null) return false;
                 emailChanged = !string.Equals(staff.Email, email, StringComparison.OrdinalIgnoreCase);
+                if (emailChanged && !string.IsNullOrEmpty(staff.GoogleSub))
+                    throw new RequestValidationException("A Google-linked email cannot be changed through account management.");
                 staff.FullName = request.FullName.Trim(); staff.Email = email; staff.PhoneNumber = phone; staff.UpdatedAt = now;
                 if (emailChanged) staff.EmailVerifiedAt = null;
-                _staffRepository.Update(staff);
             }
             if (emailChanged) await RevokeAsync(detail.Id, type, now, ct);
             return true;
         }, cancellationToken);
     }
 
-    public async Task<bool> UpdateAccountStatusAsync(string code, string accountType, UpdateAccountStatusRequest request, CancellationToken cancellationToken = default)
+    public async Task<bool> UpdateAccountStatusAsync(string code, string accountType, UpdateAccountStatusRequest request, CancellationToken cancellationToken = default, Guid? actorId = null)
     {
         statusValidator.ValidateAndThrow(request);
         var type = AccountRules.Type(accountType);
         var detail = await GetAccountDetailAsync(code, type, cancellationToken);
         if (detail is null) return false;
-        return await WriteAsync($"auth:owner:{detail.Id:N}", async ct =>
+        return await WriteAsync(type == "staff" ? $"auth:staff-status|auth:owner:{detail.Id:N}" : $"auth:owner:{detail.Id:N}", async ct =>
         {
             var status = request.Status.ToLowerInvariant();
+            if (type == "staff" && detail.Id == actorId && status != "active")
+                throw new RequestValidationException("You cannot deactivate your own staff account.");
             var now = time.GetUtcNow().UtcDateTime;
             if (type == "user")
             {
                 var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, ct);
                 if (user is null) return false;
-                if (status == "active" && user.Status == "pending" && user.EmailVerifiedAt is null)
+                if (status == "active" && user.EmailVerifiedAt is null)
                     throw new RequestValidationException("Pending registration must verify its email before activation.");
-                user.Status = status; user.UpdatedAt = now; _userRepository.Update(user);
+                user.Status = status; user.UpdatedAt = now;
             }
             else
             {
                 var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffCode == code, ct);
                 if (staff is null) return false;
-                staff.Status = status; staff.UpdatedAt = now; _staffRepository.Update(staff);
+                if (status != "active" && staff.Position == "Administrator" && staff.Status == "active"
+                    && !await _staffRepository.ExistsAsync(s => s.StaffId != staff.StaffId && s.Position == "Administrator" && s.Status == "active", ct))
+                    throw new RequestValidationException("The last active Administrator cannot be deactivated.");
+                if (status == "active" && staff.EmailVerifiedAt is null)
+                    throw new RequestValidationException("Activate this account through email OTP and password setup first.");
+                staff.Status = status; staff.UpdatedAt = now;
             }
             if (status != "active") await RevokeAsync(detail.Id, type, now, ct);
             return true;
@@ -180,7 +189,10 @@ public sealed class AccountService(
         var duplicate = type == "user"
             ? await _userRepository.ExistsAsync(u => u.AppUserId != exceptId && (u.Email.ToLower() == email || (phone != null && u.PhoneNumber == phone)), ct)
             : await _staffRepository.ExistsAsync(s => s.StaffId != exceptId && (s.Email.ToLower() == email || (phone != null && s.PhoneNumber == phone)), ct);
-        if (duplicate) throw new ConflictException("Email or phone number is already registered.");
+        var otherDomainEmail = type == "user"
+            ? await _staffRepository.ExistsAsync(s => s.Email.ToLower() == email, ct)
+            : await _userRepository.ExistsAsync(u => u.Email.ToLower() == email, ct);
+        if (duplicate || otherDomainEmail) throw new ConflictException("Email or phone number is already registered.");
     }
     private static string? NormalizePhone(string? phone) => string.IsNullOrWhiteSpace(phone) ? null : phone.Replace(" ", "");
     private async Task RevokeAsync(Guid id, string type, DateTime now, CancellationToken ct)
@@ -218,7 +230,7 @@ public sealed class AccountService(
                     FullName = request.FullName,
                     PasswordHash = hashedPassword,
                     UserType = request.Role,
-                    Status = "active",
+                    Status = "pending",
                     ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
                     CreatedAt = now,
                     UpdatedAt = now,
@@ -229,7 +241,7 @@ public sealed class AccountService(
                     NotifySafetyCircle = false,
                     UseContactSettings = true,
                     SosSettingsUpdatedAt = now,
-                    EmailVerifiedAt = now
+                    EmailVerifiedAt = null
                 };
 
                 await _userRepository.AddAsync(newUser, ct);
@@ -257,12 +269,12 @@ public sealed class AccountService(
                     FullName = request.FullName,
                     PasswordHash = hashedPassword,
                     Position = request.Role,
-                    Status = "active",
+                    Status = "pending",
                     StaffCode = "STF-" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(),
                     CreatedAt = now,
                     UpdatedAt = now,
-                    EmailVerifiedAt = now,
-                    MustChangePassword = false
+                    EmailVerifiedAt = null,
+                    MustChangePassword = true
                 };
 
                 await _staffRepository.AddAsync(newStaff, ct);

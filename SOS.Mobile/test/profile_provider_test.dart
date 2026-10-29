@@ -12,6 +12,66 @@ const b = UserModel(id: 'B', fullName: 'Account B', email: 'b@example.test');
 String jwt(String id) =>
     'e30.${base64Url.encode(utf8.encode(jsonEncode({'sub': id, 'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600})))}.test';
 void main() {
+  test(
+    'cached RAM profile remains visible while one shared refresh runs',
+    () async {
+      final session = SessionProvider(Sessions());
+      await session.establishSession(a, jwt('A'));
+      final remote = Profiles();
+      final provider = ProfileProvider(remote, session);
+      final first = provider.fetchProfile();
+      final second = provider.fetchProfile();
+      expect(session.currentUser, a);
+      expect(remote.reads, 1);
+      remote.result.complete(a.copyWith(fullName: 'Fresh'));
+      await Future.wait([first, second]);
+      await provider.fetchProfile();
+      expect(remote.reads, 1);
+      await provider.fetchProfile(force: true);
+      expect(remote.reads, 2);
+      provider.dispose();
+      session.dispose();
+    },
+  );
+  test('offline failure preserves cached profile and permits retry', () async {
+    final session = SessionProvider(Sessions());
+    await session.establishSession(a, jwt('A'));
+    final remote = Profiles();
+    final provider = ProfileProvider(remote, session);
+    final pending = provider.fetchProfile();
+    remote.result.completeError(Exception('offline'));
+    await pending;
+    expect(session.currentUser, a);
+    expect(provider.error, contains('offline'));
+    expect(provider.isLoading, false);
+    provider.dispose();
+    session.dispose();
+  });
+  test(
+    'edit overtakes old refresh and preserves local SOS configuration',
+    () async {
+      final storage = Sessions();
+      final session = SessionProvider(storage);
+      await session.establishSession(
+        a.copyWith(contentTemplate: 'Help', notifySafetyCircle: true),
+        jwt('A'),
+      );
+      final remote = Profiles()..saveResult = Completer<UserModel>();
+      final provider = ProfileProvider(remote, session);
+      final read = provider.fetchProfile();
+      final save = provider.updateProfile(data: {'fullName': 'Saved'});
+      remote.saveResult!.complete(a.copyWith(fullName: 'Saved'));
+      await save;
+      remote.result.complete(a.copyWith(fullName: 'Old'));
+      await read;
+      expect(session.currentUser?.fullName, 'Saved');
+      expect(storage.user?.fullName, 'Saved');
+      expect(storage.user?.contentTemplate, 'Help');
+      expect(storage.user?.notifySafetyCircle, true);
+      provider.dispose();
+      session.dispose();
+    },
+  );
   test('late profile response cannot overwrite new account', () async {
     final storage = Sessions();
     final session = SessionProvider(storage);
@@ -87,14 +147,22 @@ void main() {
 }
 
 class Profiles implements ProfileRepository {
-  final result = Completer<UserModel>();
   @override
-  Future<UserModel> getProfile() => result.future;
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  final result = Completer<UserModel>();
+  Completer<UserModel>? saveResult;
+  int reads = 0;
+  @override
+  Future<UserModel> getProfile() {
+    reads++;
+    return result.future;
+  }
+
   @override
   Future<UserModel> updateProfile(
     Map<String, String> data, {
     String? avatarPath,
-  }) => result.future;
+  }) => (saveResult ?? result).future;
 }
 
 class Sessions implements SessionRepository, MutableSessionRepository {

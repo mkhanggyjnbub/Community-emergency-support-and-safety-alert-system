@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/map.css?v=20261021.5">
+  <link rel="stylesheet" href="../../css/pages/map.css?v=20261029.2">
   <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
 <body>
@@ -25,9 +25,14 @@
         </div>
         <p class="checkpoint-review__status" data-checkpoint-review-status role="status"></p>
         <div class="checkpoint-review__list" data-checkpoint-review-list></div>
+        <nav class="checkpoint-review__pagination" data-checkpoint-review-pagination aria-label="Checkpoint request pages" hidden>
+          <button class="map-button map-button--secondary" type="button" data-checkpoint-page-previous>Previous</button>
+          <span data-checkpoint-page-label>Page 1 of 1</span>
+          <button class="map-button map-button--secondary" type="button" data-checkpoint-page-next>Next</button>
+        </nav>
       </section>
     </main>
   </div>
-  <script type="module" src="../../js/app.js?v=20261021.5"></script>
+  <script type="module" src="../../js/app.js?v=20261029.5"></script>
 </body>
 </html>

@@ -26,7 +26,7 @@ void main() {
     );
     final names = rows.map((row) => row['name']).whereType<String>().toSet();
 
-    expect(LocalTableNames.all, hasLength(15));
+    expect(LocalTableNames.all, hasLength(16));
     expect(names, containsAll(LocalTableNames.all));
   });
 

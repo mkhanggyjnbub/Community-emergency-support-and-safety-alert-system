@@ -10,16 +10,22 @@ import 'package:provider/provider.dart';
 
 import '../../../config/api_config.dart';
 import '../../../models/checkpoint_model.dart';
+import '../../../models/dangerous_route_model.dart';
+import '../../../models/danger_zone_model.dart';
 import '../../../models/device_location.dart';
 import '../../../models/location_model.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../models/sos_model.dart';
+import '../../../models/safety_verification_model.dart';
 import '../../../providers/map_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
+import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
+import 'checkpoint_form_sheet.dart';
+import 'dangerous_route_form_sheet.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -29,6 +35,8 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
+  static const _checkpointVerificationRadiusMeters = 250.0;
+  static const _dangerousRouteVerificationRadiusMeters = 150.0;
   static const _maritimeSourceId = 'vietnam-maritime-labels';
   static const _eastSeaLayerId = 'east-sea-label';
   static const _archipelagoLayerId = 'vietnam-archipelago-labels';
@@ -166,6 +174,10 @@ class _MapScreenState extends State<MapScreen> {
   PointAnnotationManager? _checkpointMarkerManager;
   PolygonAnnotationManager? _checkpointRadiusManager;
   CircleAnnotationManager? _checkpointDraftMarkerManager;
+  PolylineAnnotationManager? _dangerousRouteManager;
+  CircleAnnotationManager? _dangerousRouteEndpointManager;
+  PolylineAnnotationManager? _dangerousRouteDraftManager;
+  PolygonAnnotationManager? _dangerZoneManager;
   CircleAnnotationManager? _currentLocationMarkerManager;
   CircleAnnotationManager? _sosPulseManager;
   PointAnnotationManager? _sosIconManager;
@@ -176,7 +188,11 @@ class _MapScreenState extends State<MapScreen> {
   DateTime? _sosPulseStartedAt;
   bool _pulseUpdatePending = false;
   Cancelable? _checkpointTapListener;
+  Cancelable? _dangerousRouteTapListener;
+  Cancelable? _dangerZoneTapListener;
   final Map<String, CheckpointModel> _checkpointByAnnotationId = {};
+  final Map<String, DangerousRouteModel> _dangerousRouteByAnnotationId = {};
+  final Map<String, DangerZoneModel> _dangerZoneByAnnotationId = {};
   Map<String, _ProjectedCircleLocation> _projectedCircleLocations = const {};
   ui.Size _mapSize = ui.Size.zero;
   String? _selectedCircleKey;
@@ -187,11 +203,18 @@ class _MapScreenState extends State<MapScreen> {
   LocationDetail? _renderedLocation;
   DeviceLocation? _renderedCurrentLocation;
   List<CheckpointModel>? _renderedCheckpoints;
+  List<DangerousRouteModel>? _renderedDangerousRoutes;
+  List<DangerZoneModel>? _renderedDangerZones;
   List<ActiveSosMapItem>? _renderedActiveSosRequests;
   String? _configuredToken;
   bool _hasAutoFocusedCurrentLocation = false;
   bool _isSelectingCheckpointLocation = false;
   bool _isOpeningCheckpointSheet = false;
+  bool _isSelectingDangerousRoute = false;
+  final List<Position> _dangerousRouteDraftPoints = [];
+  final Set<String> _promptedSafetyTargets = {};
+  bool _verificationPromptOpen = false;
+  DateTime? _lastVerificationPromptAt;
 
   @override
   void didChangeDependencies() {
@@ -200,6 +223,8 @@ class _MapScreenState extends State<MapScreen> {
     if (!identical(provider, _provider)) {
       _provider?.removeListener(_onProviderChanged);
       _checkpointTapListener?.cancel();
+      _dangerousRouteTapListener?.cancel();
+      _dangerZoneTapListener?.cancel();
       _provider = provider..addListener(_onProviderChanged);
       _renderedLocation = provider.selectedLocation;
       _renderedCurrentLocation = provider.currentMapLocation;
@@ -227,6 +252,8 @@ class _MapScreenState extends State<MapScreen> {
     unawaited(_provider?.stopCurrentLocationTracking() ?? Future<void>.value());
     _sosProvider?.removeListener(_onSosProviderChanged);
     _checkpointTapListener?.cancel();
+    _dangerousRouteTapListener?.cancel();
+    _dangerZoneTapListener?.cancel();
     _searchDebounce?.cancel();
     _stopSosPulse();
     _searchController.dispose();
@@ -234,6 +261,7 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _onProviderChanged() {
+    var shouldCheckSafetyVerification = false;
     final circles = _provider?.circleLocations;
     if (!identical(circles, _renderedCircleLocations)) {
       _renderedCircleLocations = circles;
@@ -265,6 +293,7 @@ class _MapScreenState extends State<MapScreen> {
     final currentLocation = _provider?.currentMapLocation;
     if (!identical(currentLocation, _renderedCurrentLocation)) {
       _renderedCurrentLocation = currentLocation;
+      shouldCheckSafetyVerification = currentLocation != null;
       if (currentLocation != null) {
         unawaited(
           _showCurrentLocation(
@@ -278,7 +307,23 @@ class _MapScreenState extends State<MapScreen> {
     final checkpoints = _provider?.checkpoints;
     if (!identical(checkpoints, _renderedCheckpoints) && checkpoints != null) {
       _renderedCheckpoints = checkpoints;
+      shouldCheckSafetyVerification = true;
       unawaited(_renderCheckpointsSafely(checkpoints));
+    }
+    final dangerousRoutes = _provider?.dangerousRoutes;
+    if (!identical(dangerousRoutes, _renderedDangerousRoutes) &&
+        dangerousRoutes != null) {
+      _renderedDangerousRoutes = dangerousRoutes;
+      shouldCheckSafetyVerification = true;
+      unawaited(_renderDangerousRoutes(dangerousRoutes));
+    }
+    final dangerZones = _provider?.dangerZones;
+    if (!identical(dangerZones, _renderedDangerZones) && dangerZones != null) {
+      _renderedDangerZones = dangerZones;
+      unawaited(_renderDangerZones(dangerZones));
+    }
+    if (shouldCheckSafetyVerification && currentLocation != null) {
+      unawaited(_promptForNearbySafetyVerification(currentLocation));
     }
     final activeSosRequests = _provider?.activeSosRequests;
     if (!identical(activeSosRequests, _renderedActiveSosRequests) &&
@@ -288,6 +333,129 @@ class _MapScreenState extends State<MapScreen> {
         unawaited(_showActiveSosLocations(_allActiveSosLocations));
       }
     }
+  }
+
+  Future<void> _promptForNearbySafetyVerification(
+    DeviceLocation location,
+  ) async {
+    if (!mounted || _verificationPromptOpen) return;
+    final userType = context.read<SessionProvider>().currentUser?.userType;
+    if (userType != 'Customer' && userType != 'Supporter') return;
+    final lastPromptAt = _lastVerificationPromptAt;
+    if (lastPromptAt != null &&
+        DateTime.now().difference(lastPromptAt) < const Duration(minutes: 1)) {
+      return;
+    }
+
+    String? targetType;
+    String? targetId;
+    String? targetName;
+    var nearestDistance = double.infinity;
+    final provider = _provider;
+    if (provider == null) return;
+    for (final checkpoint in provider.checkpoints) {
+      final key = 'checkpoint:${checkpoint.id}';
+      if (checkpoint.status != 'approved' ||
+          !provider.canSubmitSafetyVerification('checkpoint', checkpoint.id) ||
+          _promptedSafetyTargets.contains(key)) {
+        continue;
+      }
+      final distance = provider.distanceFromCurrent(
+        checkpoint.latitude,
+        checkpoint.longitude,
+      );
+      if (distance != null &&
+          distance <= _checkpointVerificationRadiusMeters &&
+          distance < nearestDistance) {
+        nearestDistance = distance;
+        targetType = 'checkpoint';
+        targetId = checkpoint.id;
+        targetName = checkpoint.name;
+      }
+    }
+    for (final route in provider.dangerousRoutes) {
+      final key = 'dangerous_route:${route.id}';
+      if (route.status != 'approved' ||
+          !provider.canSubmitSafetyVerification('dangerous_route', route.id) ||
+          _promptedSafetyTargets.contains(key)) {
+        continue;
+      }
+      final distance = route.distanceTo(location.latitude, location.longitude);
+      if (distance <= _dangerousRouteVerificationRadiusMeters &&
+          distance < nearestDistance) {
+        nearestDistance = distance;
+        targetType = 'dangerous_route';
+        targetId = route.id;
+        targetName = route.name;
+      }
+    }
+    if (targetType == null || targetId == null) return;
+
+    final targetKey = '$targetType:$targetId';
+    _promptedSafetyTargets.add(targetKey);
+    _verificationPromptOpen = true;
+    _lastVerificationPromptAt = DateTime.now();
+    final answer = await showDialog<SafetyVerificationAnswer>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Is this location still dangerous?'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(targetName ?? 'Nearby warning'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(
+              dialogContext,
+              SafetyVerificationAnswer.dangerous,
+            ),
+            child: const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.warning_amber_rounded, color: Colors.red),
+              title: Text('Still dangerous'),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () =>
+                Navigator.pop(dialogContext, SafetyVerificationAnswer.safe),
+            child: const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.verified_outlined, color: Colors.green),
+              title: Text('Now safe'),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () =>
+                Navigator.pop(dialogContext, SafetyVerificationAnswer.unknown),
+            child: const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.help_outline),
+              title: Text('Not sure'),
+            ),
+          ),
+        ],
+      ),
+    );
+    _verificationPromptOpen = false;
+    if (!mounted || answer == null) return;
+    final result = await provider.submitSafetyVerification(
+      targetType: targetType,
+      targetId: targetId,
+      answer: answer,
+      location: location,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result == null
+              ? provider.viewError ?? 'Unable to submit your verification.'
+              : result.targetArchived
+              ? 'Thank you. This warning is now marked as safe.'
+              : 'Thank you. Your verification has been recorded.',
+        ),
+      ),
+    );
   }
 
   void _onSosProviderChanged() {
@@ -708,6 +876,14 @@ class _MapScreenState extends State<MapScreen> {
         .createPointAnnotationManager();
     final checkpointDraftMarkerManager = await map.annotations
         .createCircleAnnotationManager();
+    final dangerousRouteManager = await map.annotations
+        .createPolylineAnnotationManager();
+    final dangerousRouteEndpointManager = await map.annotations
+        .createCircleAnnotationManager();
+    final dangerousRouteDraftManager = await map.annotations
+        .createPolylineAnnotationManager();
+    final dangerZoneManager = await map.annotations
+        .createPolygonAnnotationManager();
     final sosPulseManager = await map.annotations
         .createCircleAnnotationManager();
     final sosIconManager = await map.annotations.createPointAnnotationManager();
@@ -716,6 +892,10 @@ class _MapScreenState extends State<MapScreen> {
     _checkpointMarkerManager = checkpointManager;
     _checkpointRadiusManager = checkpointRadiusManager;
     _checkpointDraftMarkerManager = checkpointDraftMarkerManager;
+    _dangerousRouteManager = dangerousRouteManager;
+    _dangerousRouteEndpointManager = dangerousRouteEndpointManager;
+    _dangerousRouteDraftManager = dangerousRouteDraftManager;
+    _dangerZoneManager = dangerZoneManager;
     _currentLocationMarkerManager = currentLocationManager;
     _sosPulseManager = sosPulseManager;
     _sosIconManager = sosIconManager;
@@ -734,7 +914,21 @@ class _MapScreenState extends State<MapScreen> {
         }
       },
     );
+    _dangerousRouteTapListener = dangerousRouteManager.tapEvents(
+      onTap: (annotation) {
+        final route = _dangerousRouteByAnnotationId[annotation.id];
+        if (route != null) unawaited(_openDangerousRoute(route));
+      },
+    );
+    _dangerZoneTapListener = dangerZoneManager.tapEvents(
+      onTap: (annotation) {
+        final zone = _dangerZoneByAnnotationId[annotation.id];
+        if (zone != null) _provider?.selectDangerZone(zone);
+      },
+    );
     await _renderCheckpoints(_provider?.checkpoints ?? const []);
+    await _renderDangerousRoutes(_provider?.dangerousRoutes ?? const []);
+    await _renderDangerZones(_provider?.dangerZones ?? const []);
     final selected = _provider?.selectedLocation;
     if (selected != null) {
       await _showLocation(selected, focus: false);
@@ -744,6 +938,64 @@ class _MapScreenState extends State<MapScreen> {
     }
     final current = _provider?.currentMapLocation;
     if (current != null) await _showCurrentLocation(current, focus: false);
+  }
+
+  Future<void> _openDangerousRoute(DangerousRouteModel selected) async {
+    final provider = _provider;
+    if (provider == null || !mounted) return;
+    final overlapping = provider.dangerousRoutes
+        .where((route) => selected.overlaps(route))
+        .toList(growable: false);
+    if (overlapping.length <= 1) {
+      provider.selectDangerousRoute(selected);
+      return;
+    }
+    final route = await showModalBottomSheet<DangerousRouteModel>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            child: Text(
+              '${overlapping.length} dangerous routes overlap here',
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ),
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: true,
+              itemCount: overlapping.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final item = overlapping[index];
+                return ListTile(
+                  leading: Icon(
+                    Icons.route_outlined,
+                    color: Color(_riskColor(item.riskLevel)),
+                  ),
+                  title: Text(item.name),
+                  subtitle: Text(
+                    '${item.riskLevel} risk · ${item.status}'
+                    '${item.description?.isNotEmpty == true ? '\n${item.description}' : ''}',
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  isThreeLine: item.description?.isNotEmpty == true,
+                  onTap: () => Navigator.pop(context, item),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+    if (route != null && mounted) provider.selectDangerousRoute(route);
   }
 
   Future<void> _showCurrentLocation(
@@ -938,6 +1190,200 @@ class _MapScreenState extends State<MapScreen> {
       if (_checkpointDraftMarkerManager case final manager?)
         manager.deleteAll(),
     ]);
+  }
+
+  void _startDangerousRouteSelection() {
+    _provider?.clearSelection();
+    _dangerousRouteDraftPoints.clear();
+    setState(() => _isSelectingDangerousRoute = true);
+  }
+
+  Future<void> _selectDangerousRoutePoint(
+    MapProvider provider,
+    Position position,
+  ) async {
+    if (!_isSelectingDangerousRoute) return;
+    _dangerousRouteDraftPoints.add(position);
+    if (_dangerousRouteDraftPoints.length == 1) {
+      if (mounted) setState(() {});
+      return;
+    }
+    final selectedStart = _dangerousRouteDraftPoints.first;
+    final selectedEnd = _dangerousRouteDraftPoints.last;
+    final roadPath = await provider.resolveDangerousRoutePath(
+      startLatitude: selectedStart.lat.toDouble(),
+      startLongitude: selectedStart.lng.toDouble(),
+      endLatitude: selectedEnd.lat.toDouble(),
+      endLongitude: selectedEnd.lng.toDouble(),
+    );
+    if (roadPath == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(provider.viewError ?? 'No road route found.')),
+        );
+      }
+      await _clearDangerousRouteSelection();
+      return;
+    }
+    _dangerousRouteDraftPoints
+      ..clear()
+      ..addAll(
+        roadPath.map((point) => Position(point.longitude, point.latitude)),
+      );
+    await _renderDangerousRouteDraft();
+    if (!mounted) return;
+    setState(() => _isSelectingDangerousRoute = false);
+    final draft = await showModalBottomSheet<DangerousRouteDraft>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const CreateDangerousRouteSheet(),
+    );
+    if (draft != null && mounted) {
+      final start = _dangerousRouteDraftPoints[0];
+      final end = _dangerousRouteDraftPoints.last;
+      final created = await provider.createDangerousRoute(
+        name: draft.name,
+        description: draft.description,
+        riskLevel: draft.riskLevel,
+        startLatitude: start.lat.toDouble(),
+        startLongitude: start.lng.toDouble(),
+        endLatitude: end.lat.toDouble(),
+        endLongitude: end.lng.toDouble(),
+        pathCoordinates: roadPath,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              created
+                  ? 'Dangerous route submitted and waiting for moderator approval.'
+                  : provider.viewError ?? 'Unable to create dangerous route.',
+            ),
+          ),
+        );
+      }
+    }
+    await _clearDangerousRouteSelection();
+  }
+
+  Future<void> _clearDangerousRouteSelection() async {
+    if (mounted && _isSelectingDangerousRoute) {
+      setState(() => _isSelectingDangerousRoute = false);
+    }
+    _dangerousRouteDraftPoints.clear();
+    await _dangerousRouteDraftManager?.deleteAll();
+  }
+
+  Future<void> _showCreateMapItemMenu(MapProvider provider) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.add_location_alt_outlined),
+              title: const Text('Create checkpoint'),
+              subtitle: const Text(
+                'Choose a point within 200 m and take a photo.',
+              ),
+              onTap: () => Navigator.pop(context, 'checkpoint'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.route_outlined),
+              title: const Text('Create dangerous route'),
+              subtitle: const Text(
+                'Tap two points and take a photo; no 200 m restriction.',
+              ),
+              onTap: () => Navigator.pop(context, 'route'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'checkpoint') {
+      await _startCheckpointLocationSelection(provider);
+    } else if (choice == 'route') {
+      _startDangerousRouteSelection();
+    }
+  }
+
+  Future<void> _showEditDangerousRouteSheet(
+    MapProvider provider,
+    DangerousRouteModel route,
+  ) async {
+    final draft = await showModalBottomSheet<DangerousRouteDraft>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => CreateDangerousRouteSheet(
+        initialName: route.name,
+        initialDescription: route.description ?? '',
+        initialRiskLevel: route.riskLevel,
+        isUpdate: true,
+      ),
+    );
+    if (draft == null || !mounted) return;
+    final success = await provider.requestDangerousRouteUpdate(
+      route: route,
+      name: draft.name,
+      description: draft.description,
+      riskLevel: draft.riskLevel,
+      startLatitude: route.startLatitude,
+      startLongitude: route.startLongitude,
+      endLatitude: route.endLatitude,
+      endLongitude: route.endLongitude,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Dangerous route update submitted for moderator approval.'
+              : provider.viewError ?? 'Unable to submit the route update.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDangerousRouteDeletion(
+    MapProvider provider,
+    DangerousRouteModel route,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Request dangerous route deletion?'),
+        content: const Text(
+          'The route remains visible until a map moderator approves the deletion.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Request deletion'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final success = await provider.requestDangerousRouteDelete(route);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Dangerous route deletion submitted for moderator approval.'
+              : provider.viewError ?? 'Unable to submit the route deletion.',
+        ),
+      ),
+    );
   }
 
   Future<void> _showLocation(
@@ -1184,6 +1630,95 @@ class _MapScreenState extends State<MapScreen> {
         const SnackBar(content: Text('Unable to display checkpoint markers.')),
       );
     }
+  }
+
+  Future<void> _renderDangerousRoutes(List<DangerousRouteModel> routes) async {
+    final manager = _dangerousRouteManager;
+    final endpointManager = _dangerousRouteEndpointManager;
+    if (manager == null || endpointManager == null) return;
+    await manager.deleteAll();
+    await endpointManager.deleteAll();
+    _dangerousRouteByAnnotationId.clear();
+    for (final route in routes) {
+      if (!route.hasValidCoordinates) continue;
+      final annotation = await manager.create(
+        PolylineAnnotationOptions(
+          geometry: LineString(
+            coordinates: route.displayPath
+                .map((point) => Position(point.longitude, point.latitude))
+                .toList(growable: false),
+          ),
+          lineColor: route.status == 'approved'
+              ? _riskColor(route.riskLevel)
+              : 0xFF667085,
+          lineWidth: 7,
+          lineOpacity: route.status == 'approved' ? .85 : .55,
+          lineBorderColor: 0xFFFFFFFF,
+          lineBorderWidth: 2,
+        ),
+      );
+      _dangerousRouteByAnnotationId[annotation.id] = route;
+      final endpointColor = route.status == 'approved'
+          ? _riskColor(route.riskLevel)
+          : 0xFF667085;
+      for (final point in [route.displayPath.first, route.displayPath.last]) {
+        await endpointManager.create(
+          CircleAnnotationOptions(
+            geometry: Point(
+              coordinates: Position(point.longitude, point.latitude),
+            ),
+            circleColor: endpointColor,
+            circleRadius: 8,
+            circleStrokeColor: 0xFFFFFFFF,
+            circleStrokeWidth: 3,
+            circleOpacity: route.status == 'approved' ? 1 : .72,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _renderDangerZones(List<DangerZoneModel> zones) async {
+    final manager = _dangerZoneManager;
+    if (manager == null) return;
+    await manager.deleteAll();
+    _dangerZoneByAnnotationId.clear();
+    for (final zone in zones) {
+      if (!zone.hasValidBoundary) continue;
+      final color = _riskColor(zone.riskLevel);
+      final annotation = await manager.create(
+        PolygonAnnotationOptions(
+          geometry: Polygon(
+            coordinates: [
+              zone.boundary
+                  .map((point) => Position(point.longitude, point.latitude))
+                  .toList(growable: false),
+            ],
+          ),
+          fillColor: color,
+          fillOpacity: .24,
+          fillOutlineColor: color,
+        ),
+      );
+      _dangerZoneByAnnotationId[annotation.id] = zone;
+    }
+  }
+
+  Future<void> _renderDangerousRouteDraft() async {
+    final manager = _dangerousRouteDraftManager;
+    if (manager == null) return;
+    await manager.deleteAll();
+    if (_dangerousRouteDraftPoints.length < 2) return;
+    await manager.create(
+      PolylineAnnotationOptions(
+        geometry: LineString(coordinates: List.of(_dangerousRouteDraftPoints)),
+        lineColor: 0xFFDC2626,
+        lineWidth: 7,
+        lineOpacity: .9,
+        lineBorderColor: 0xFFFFFFFF,
+        lineBorderWidth: 2,
+      ),
+    );
   }
 
   Future<Uint8List> _createCheckpointMarkerImage(
@@ -1482,6 +2017,44 @@ class _MapScreenState extends State<MapScreen> {
                               ),
                       ),
                     )
+                  else if (provider.selectedDangerousRoute case final route?)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _DangerousRouteDetailsSheet(
+                        route: route,
+                        onClose: provider.closeDangerousRouteDetails,
+                        onEdit:
+                            provider.isChangingDangerousRoute ||
+                                !route.isOwnedByCurrentUser ||
+                                route.status != 'approved' ||
+                                route.pendingChangeStatus == 'pending'
+                            ? null
+                            : () => unawaited(
+                                _showEditDangerousRouteSheet(provider, route),
+                              ),
+                        onDelete:
+                            provider.isChangingDangerousRoute ||
+                                !route.isOwnedByCurrentUser ||
+                                route.status != 'approved' ||
+                                route.pendingChangeStatus == 'pending'
+                            ? null
+                            : () => unawaited(
+                                _confirmDangerousRouteDeletion(provider, route),
+                              ),
+                      ),
+                    )
+                  else if (provider.selectedDangerZone case final zone?)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _DangerZoneDetailsSheet(
+                        zone: zone,
+                        onClose: provider.closeDangerZoneDetails,
+                      ),
+                    )
                   else if (_isSelectingCheckpointLocation)
                     Positioned(
                       left: 12,
@@ -1504,6 +2077,39 @@ class _MapScreenState extends State<MapScreen> {
                               TextButton(
                                 onPressed: () =>
                                     unawaited(_clearCheckpointSelection()),
+                                child: const Text('Cancel'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (_isSelectingDangerousRoute)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: Card(
+                        elevation: 7,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.route_outlined),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  _dangerousRouteDraftPoints.isEmpty
+                                      ? 'Tap the first point of the dangerous route.'
+                                      : 'Tap the second point to connect the route.',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    unawaited(_clearDangerousRouteSelection()),
                                 child: const Text('Cancel'),
                               ),
                             ],
@@ -1551,23 +2157,24 @@ class _MapScreenState extends State<MapScreen> {
       floatingActionButton: Consumer<MapProvider>(
         builder: (context, provider, _) =>
             provider.selectedCheckpoint != null ||
-                _isSelectingCheckpointLocation
+                provider.selectedDangerousRoute != null ||
+                _isSelectingCheckpointLocation ||
+                _isSelectingDangerousRoute
             ? const SizedBox.shrink()
             : FloatingActionButton.extended(
                 onPressed:
                     provider.viewStatus == MapViewStatus.ready &&
                         !provider.isCreatingCheckpoint &&
                         !provider.isLocating
-                    ? () =>
-                          unawaited(_startCheckpointLocationSelection(provider))
+                    ? () => unawaited(_showCreateMapItemMenu(provider))
                     : null,
                 icon: provider.isCreatingCheckpoint
                     ? const SizedBox.square(
                         dimension: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.add_location_alt_outlined),
-                label: const Text('Add checkpoint'),
+                    : const Icon(Icons.add_outlined),
+                label: const Text('Create map item'),
               ),
       ),
       bottomNavigationBar: const MainBottomNavigation(selectedIndex: 2),
@@ -1599,8 +2206,12 @@ class _MapScreenState extends State<MapScreen> {
       onStyleLoadedListener: (_) => unawaited(_addVietnamMaritimeLayers()),
       onTapListener: (gesture) {
         if (gesture.gestureState != GestureState.ended) return;
-        if (!_isSelectingCheckpointLocation) return;
         final coordinate = gesture.point.coordinates;
+        if (_isSelectingDangerousRoute) {
+          unawaited(_selectDangerousRoutePoint(provider, coordinate));
+          return;
+        }
+        if (!_isSelectingCheckpointLocation) return;
         unawaited(
           _selectCheckpointLocation(
             provider,
@@ -1668,116 +2279,19 @@ class _MapScreenState extends State<MapScreen> {
     required double longitude,
     required double distanceMeters,
   }) async {
-    final nameController = TextEditingController();
-    final descriptionController = TextEditingController();
-    var riskLevel = 'unknown';
-    final submitted = await showModalBottomSheet<bool>(
+    final draft = await showModalBottomSheet<CreateCheckpointDraft>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            top: 12,
-            right: 20,
-            bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'Create checkpoint',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Selected point is ${distanceMeters.round()} m from your current location. Add details, then take a live photo.',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: nameController,
-                  maxLength: 150,
-                  autofocus: true,
-                  decoration: const InputDecoration(labelText: 'Name'),
-                ),
-                TextField(
-                  controller: descriptionController,
-                  maxLength: 2000,
-                  maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'Description'),
-                ),
-                DropdownButtonFormField<String>(
-                  initialValue: riskLevel,
-                  decoration: const InputDecoration(labelText: 'Risk level'),
-                  items: const [
-                    DropdownMenuItem(value: 'unknown', child: Text('Unknown')),
-                    DropdownMenuItem(value: 'low', child: Text('Low')),
-                    DropdownMenuItem(value: 'medium', child: Text('Medium')),
-                    DropdownMenuItem(value: 'high', child: Text('High')),
-                    DropdownMenuItem(
-                      value: 'critical',
-                      child: Text('Critical'),
-                    ),
-                  ],
-                  onChanged: (value) =>
-                      setSheetState(() => riskLevel = value ?? 'unknown'),
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(sheetContext, false),
-                      child: const Text('Cancel'),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: () {
-                        if (nameController.text.trim().isEmpty) return;
-                        Navigator.pop(sheetContext, true);
-                      },
-                      icon: const Icon(Icons.camera_alt_outlined),
-                      label: const Text('Take photo & submit'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (_) => CreateCheckpointSheet(distanceMeters: distanceMeters),
     );
-    final checkpointName = nameController.text;
-    final checkpointDescription = descriptionController.text;
-    nameController.dispose();
-    descriptionController.dispose();
-    if (submitted != true || !mounted) return;
+    if (draft == null || !mounted) return;
     await _clearCheckpointSelection();
     if (!mounted) return;
     final created = await provider.createCheckpoint(
-      name: checkpointName,
-      description: checkpointDescription,
-      riskLevel: riskLevel,
+      name: draft.name,
+      description: draft.description,
+      riskLevel: draft.riskLevel,
       latitude: latitude,
       longitude: longitude,
     );
@@ -1797,68 +2311,20 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     CheckpointModel checkpoint,
   ) async {
-    final nameController = TextEditingController(text: checkpoint.name);
-    final descriptionController = TextEditingController(
-      text: checkpoint.description ?? '',
-    );
-    final submitted = await showModalBottomSheet<bool>(
+    final draft = await showModalBottomSheet<UpdateCheckpointDraft>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, _) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.viewInsetsOf(context).bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Request checkpoint update',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'The current checkpoint stays public until a map moderator approves these changes.',
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: nameController,
-                maxLength: 150,
-                decoration: const InputDecoration(labelText: 'Name'),
-              ),
-              TextField(
-                controller: descriptionController,
-                maxLength: 2000,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-              const Text('Only the name and description can be changed.'),
-              const SizedBox(height: 18),
-              FilledButton(
-                onPressed: () {
-                  if (nameController.text.trim().isEmpty) return;
-                  Navigator.pop(context, true);
-                },
-                child: const Text('Submit for approval'),
-              ),
-            ],
-          ),
-        ),
+      useSafeArea: true,
+      builder: (_) => UpdateCheckpointSheet(
+        initialName: checkpoint.name,
+        initialDescription: checkpoint.description ?? '',
       ),
     );
-    final name = nameController.text;
-    final description = descriptionController.text;
-    nameController.dispose();
-    descriptionController.dispose();
-    if (submitted != true || !mounted) return;
+    if (draft == null || !mounted) return;
     final success = await provider.requestCheckpointUpdate(
       checkpoint: checkpoint,
-      name: name,
-      description: description,
+      name: draft.name,
+      description: draft.description,
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1904,6 +2370,184 @@ class _MapScreenState extends State<MapScreen> {
           success
               ? 'Deletion request submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the deletion request.',
+        ),
+      ),
+    );
+  }
+}
+
+class _DangerousRouteDetailsSheet extends StatelessWidget {
+  const _DangerousRouteDetailsSheet({
+    required this.route,
+    required this.onClose,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final DangerousRouteModel route;
+  final VoidCallback onClose;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    elevation: 16,
+    color: Theme.of(context).colorScheme.surface,
+    borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  route.name,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ),
+              IconButton(
+                onPressed: onClose,
+                icon: const Icon(Icons.close),
+                tooltip: 'Close route details',
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              _DetailChip(
+                icon: Icons.warning_amber_rounded,
+                label: '${route.riskLevel} risk',
+                color: Color(_MapScreenState._riskColor(route.riskLevel)),
+              ),
+              _DetailChip(
+                icon: Icons.fact_check_outlined,
+                label: route.status,
+                color: const Color(0xFF356B8C),
+              ),
+            ],
+          ),
+          if (route.imageUrl case final imageUrl?) ...[
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.network(
+                imageUrl.startsWith('http')
+                    ? imageUrl
+                    : '${ApiConfig.baseUrl}$imageUrl',
+                height: 180,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(
+                  height: 96,
+                  alignment: Alignment.center,
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  child: const Text('Route photo unavailable'),
+                ),
+              ),
+            ),
+          ],
+          if (route.description?.isNotEmpty == true) ...[
+            const SizedBox(height: 14),
+            Text(route.description!),
+          ],
+          if (route.pendingChangeStatus == 'pending')
+            const Text('A route change is waiting for moderator approval.'),
+          if (onEdit != null || onDelete != null) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onEdit,
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onDelete,
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Delete'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _DangerZoneDetailsSheet extends StatelessWidget {
+  const _DangerZoneDetailsSheet({required this.zone, required this.onClose});
+
+  final DangerZoneModel zone;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(_MapScreenState._riskColor(zone.riskLevel));
+    final updated = zone.updatedAt?.toLocal();
+    return SafeArea(
+      top: false,
+      child: Card(
+        margin: const EdgeInsets.all(12),
+        elevation: 8,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: color),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      zone.name,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: onClose,
+                    tooltip: 'Close danger zone details',
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  Chip(label: Text('${zone.riskLevel} risk')),
+                ],
+              ),
+              if (zone.description?.isNotEmpty == true) ...[
+                const SizedBox(height: 8),
+                Text(zone.description!),
+              ],
+              if (updated != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Updated ${updated.day.toString().padLeft(2, '0')}/'
+                  '${updated.month.toString().padLeft(2, '0')}/${updated.year} '
+                  '${updated.hour.toString().padLeft(2, '0')}:'
+                  '${updated.minute.toString().padLeft(2, '0')}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -2037,12 +2681,6 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 16),
-              _DetailRow(
-                icon: Icons.place_outlined,
-                title: 'Coordinates',
-                value:
-                    '${checkpoint.latitude.toStringAsFixed(6)}, ${checkpoint.longitude.toStringAsFixed(6)}',
-              ),
               if (checkpoint.createdBy?.isNotEmpty == true)
                 _DetailRow(
                   icon: Icons.person_outline,

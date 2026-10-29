@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SOS.BLL.Services.Interfaces;
@@ -14,6 +15,8 @@ namespace SOS.API.Controllers;
 public sealed class MapController : ControllerBase
 {
     private const string CheckpointManagerRole = "MapModerator";
+    private const string SafetyVerifierRoles = "Customer,Supporter";
+    private const string DangerZoneViewerRoles = "Customer,Supporter,MapModerator";
     private readonly IMapService _mapService;
 
     public MapController(IMapService mapService)
@@ -25,6 +28,50 @@ public sealed class MapController : ControllerBase
     [ProducesResponseType<MapProviderConfigurationResponse>(StatusCodes.Status200OK)]
     public ActionResult<MapProviderConfigurationResponse> GetConfiguration() =>
         Ok(_mapService.GetProviderConfiguration());
+
+    [Authorize(Roles = SafetyVerifierRoles)]
+    [HttpPost("safety-verifications")]
+    [ProducesResponseType<SafetyVerificationResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<SafetyVerificationResponse>> SubmitSafetyVerification(
+        [FromBody] SubmitSafetyVerificationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = ResolveSubjectId(AuthConstants.UserLoginType);
+        if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        try
+        {
+            var response = await _mapService.SubmitSafetyVerificationAsync(
+                userId.Value,
+                request,
+                cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, response);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    [Authorize(Roles = SafetyVerifierRoles)]
+    [HttpGet("safety-verifications/mine")]
+    public async Task<ActionResult<IReadOnlyList<SafetyVerificationTargetResponse>>> GetSubmittedSafetyVerifications(
+        CancellationToken cancellationToken)
+    {
+        var userId = ResolveSubjectId(AuthConstants.UserLoginType);
+        return userId is null
+            ? Unauthorized(ApiResponse<object>.Fail("A user account is required."))
+            : Ok(await _mapService.GetSubmittedSafetyVerificationsAsync(userId.Value, cancellationToken));
+    }
 
     [HttpGet("places/search")]
     [ProducesResponseType<IReadOnlyList<MapPlaceSuggestionResponse>>(StatusCodes.Status200OK)]
@@ -379,6 +426,419 @@ public sealed class MapController : ControllerBase
         }
     }
 
+    [HttpGet("dangerous-routes")]
+    public async Task<ActionResult<IReadOnlyList<DangerousRouteResponse>>> GetDangerousRoutes(
+        CancellationToken cancellationToken) =>
+        Ok(await _mapService.GetDangerousRoutesAsync(false, cancellationToken));
+
+    [Authorize]
+    [HttpGet("dangerous-routes/mine")]
+    public async Task<ActionResult<IReadOnlyList<DangerousRouteResponse>>> GetOwnedDangerousRoutes(
+        CancellationToken cancellationToken)
+    {
+        var userId = ResolveSubjectId(AuthConstants.UserLoginType);
+        return userId is null
+            ? Unauthorized(ApiResponse<object>.Fail("A user account is required."))
+            : Ok(await _mapService.GetOwnedDangerousRoutesAsync(userId.Value, cancellationToken));
+    }
+
+    [HttpGet("dangerous-routes/{routeId:guid}")]
+    public async Task<ActionResult<DangerousRouteResponse>> GetDangerousRoute(
+        Guid routeId,
+        CancellationToken cancellationToken)
+    {
+        var route = await _mapService.GetDangerousRouteAsync(routeId, false, cancellationToken);
+        return route is null ? NotFound() : Ok(route);
+    }
+
+    [HttpGet("dangerous-routes/{routeId:guid}/image")]
+    public async Task<IActionResult> GetDangerousRouteImage(
+        Guid routeId,
+        CancellationToken cancellationToken)
+    {
+        var image = await _mapService.GetDangerousRouteImageAsync(
+            routeId,
+            CanManageCheckpoints(),
+            ResolveSubjectId(AuthConstants.UserLoginType),
+            cancellationToken);
+        return image is null ? NotFound() : File(image.Bytes, image.ContentType);
+    }
+
+    [Authorize]
+    [HttpPost("dangerous-routes")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
+    public async Task<ActionResult<DangerousRouteResponse>> CreateDangerousRoute(
+        [FromForm] CreateDangerousRouteForm form,
+        CancellationToken cancellationToken)
+    {
+        var userId = ResolveSubjectId(AuthConstants.UserLoginType);
+        if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        if (form.Image is null)
+            return BadRequest(ApiResponse<object>.Fail("A dangerous route photo is required."));
+        try
+        {
+            await using var image = form.Image.OpenReadStream();
+            var request = new CreateDangerousRouteRequest(
+                form.RouteName,
+                form.Description,
+                form.StartLatitude,
+                form.StartLongitude,
+                form.EndLatitude,
+                form.EndLongitude,
+                form.RiskLevel,
+                ParseDangerousRoutePath(form.PathCoordinates));
+            var route = await _mapService.CreateDangerousRouteAsync(
+                userId.Value,
+                request,
+                image,
+                form.Image.FileName,
+                form.Image.ContentType,
+                form.Image.Length,
+                cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, route);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpGet("dangerous-routes/moderation")]
+    public async Task<ActionResult<IReadOnlyList<DangerousRouteResponse>>> GetManagedDangerousRoutes(
+        CancellationToken cancellationToken) =>
+        Ok(await _mapService.GetDangerousRoutesAsync(true, cancellationToken));
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpPost("dangerous-routes/moderation")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
+    public async Task<ActionResult<DangerousRouteResponse>> CreateManagedDangerousRoute(
+        [FromForm] CreateManagedDangerousRouteForm form,
+        CancellationToken cancellationToken)
+    {
+        var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
+        if (staffId is null) return Unauthorized();
+        try
+        {
+            await using var image = form.Image?.OpenReadStream();
+            var request = new CreateManagedDangerousRouteRequest(
+                form.RouteName,
+                form.Description,
+                form.StartLatitude,
+                form.StartLongitude,
+                form.EndLatitude,
+                form.EndLongitude,
+                form.RiskLevel,
+                form.Status,
+                ParseDangerousRoutePath(form.PathCoordinates));
+            var route = await _mapService.CreateManagedDangerousRouteAsync(
+                staffId.Value,
+                request,
+                image,
+                form.Image?.FileName,
+                form.Image?.ContentType,
+                form.Image?.Length ?? 0,
+                cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, route);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [Authorize]
+    [HttpPut("dangerous-routes/{routeId:guid}")]
+    public async Task<IActionResult> UpdateDangerousRoute(
+        Guid routeId,
+        [FromBody] UpdateDangerousRouteRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (!CanManageCheckpoints())
+            {
+                var userId = ResolveSubjectId(AuthConstants.UserLoginType);
+                if (userId is null)
+                    return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
+                var change = await _mapService.CreateDangerousRouteChangeRequestAsync(
+                    routeId,
+                    userId.Value,
+                    new CreateDangerousRouteChangeRequest(
+                        "update", request.RouteName, request.Description,
+                        request.StartLatitude, request.StartLongitude,
+                        request.EndLatitude, request.EndLongitude, request.RiskLevel,
+                        request.PathCoordinates),
+                    cancellationToken);
+                return Accepted(change);
+            }
+
+            var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
+            if (staffId is null) return Unauthorized();
+            return Ok(await _mapService.UpdateDangerousRouteAsync(
+                routeId, staffId.Value, request, null, null, null, 0, cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpPut("dangerous-routes/{routeId:guid}/moderation")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
+    public async Task<ActionResult<DangerousRouteResponse>> UpdateManagedDangerousRoute(
+        Guid routeId,
+        [FromForm] UpdateManagedDangerousRouteForm form,
+        CancellationToken cancellationToken)
+    {
+        var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
+        if (staffId is null) return Unauthorized();
+        try
+        {
+            await using var image = form.Image?.OpenReadStream();
+            var request = new UpdateDangerousRouteRequest(
+                form.RouteName,
+                form.Description,
+                form.StartLatitude,
+                form.StartLongitude,
+                form.EndLatitude,
+                form.EndLongitude,
+                form.RiskLevel,
+                form.Status,
+                ParseDangerousRoutePath(form.PathCoordinates));
+            return Ok(await _mapService.UpdateDangerousRouteAsync(
+                routeId,
+                staffId.Value,
+                request,
+                image,
+                form.Image?.FileName,
+                form.Image?.ContentType,
+                form.Image?.Length ?? 0,
+                cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    [Authorize]
+    [HttpDelete("dangerous-routes/{routeId:guid}")]
+    public async Task<IActionResult> DeleteDangerousRoute(Guid routeId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (CanManageCheckpoints())
+                return await _mapService.DeleteDangerousRouteAsync(routeId, cancellationToken) ? NoContent() : NotFound();
+
+            var userId = ResolveSubjectId(AuthConstants.UserLoginType);
+            if (userId is null)
+                return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
+            var change = await _mapService.CreateDangerousRouteChangeRequestAsync(
+                routeId,
+                userId.Value,
+                new CreateDangerousRouteChangeRequest("delete", null, null, null, null, null, null, null),
+                cancellationToken);
+            return Accepted(change);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpGet("dangerous-route-change-requests/moderation")]
+    public async Task<ActionResult<IReadOnlyList<DangerousRouteChangeRequestResponse>>> GetPendingDangerousRouteChangeRequests(
+        CancellationToken cancellationToken) =>
+        Ok(await _mapService.GetPendingDangerousRouteChangeRequestsAsync(cancellationToken));
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpGet("dangerous-route-requests/moderation")]
+    public async Task<ActionResult<IReadOnlyList<DangerousRouteModerationRequestResponse>>> GetPendingDangerousRouteModerationRequests(
+        CancellationToken cancellationToken) =>
+        Ok(await _mapService.GetPendingDangerousRouteModerationRequestsAsync(cancellationToken));
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpPut("dangerous-route-change-requests/{changeRequestId:guid}/review")]
+    public async Task<ActionResult<DangerousRouteChangeRequestResponse>> ReviewDangerousRouteChangeRequest(
+        Guid changeRequestId,
+        [FromBody] ReviewDangerousRouteChangeRequest request,
+        CancellationToken cancellationToken)
+    {
+        var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
+        if (staffId is null) return Unauthorized();
+        try
+        {
+            return Ok(await _mapService.ReviewDangerousRouteChangeRequestAsync(
+                changeRequestId, staffId.Value, request, cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    [Authorize(Roles = DangerZoneViewerRoles)]
+    [HttpGet("danger-zones")]
+    [ProducesResponseType<IReadOnlyList<DangerZoneResponse>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<DangerZoneResponse>>> GetDangerZones(
+        CancellationToken cancellationToken) =>
+        Ok(await _mapService.GetDangerZonesAsync(false, cancellationToken));
+
+    [Authorize(Roles = DangerZoneViewerRoles)]
+    [HttpGet("danger-zones/{zoneId:guid}")]
+    [ProducesResponseType<DangerZoneResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<DangerZoneResponse>> GetDangerZone(
+        Guid zoneId,
+        CancellationToken cancellationToken)
+    {
+        var zone = await _mapService.GetDangerZoneAsync(zoneId, false, cancellationToken);
+        return zone is null ? NotFound() : Ok(zone);
+    }
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpGet("danger-zones/moderation")]
+    public async Task<ActionResult<IReadOnlyList<DangerZoneResponse>>> GetManagedDangerZones(
+        CancellationToken cancellationToken) =>
+        Ok(await _mapService.GetDangerZonesAsync(true, cancellationToken));
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpPost("danger-zones/moderation")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
+    [ProducesResponseType<DangerZoneResponse>(StatusCodes.Status201Created)]
+    public async Task<ActionResult<DangerZoneResponse>> CreateDangerZone(
+        [FromForm] CreateDangerZoneForm form,
+        CancellationToken cancellationToken)
+    {
+        var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
+        if (staffId is null) return Unauthorized();
+        try
+        {
+            await using var image = form.Image?.OpenReadStream();
+            var request = new CreateDangerZoneRequest(
+                form.ZoneName,
+                form.Description,
+                ParseDangerZoneBoundary(form.Boundary),
+                form.RiskLevel,
+                form.Status);
+            var zone = await _mapService.CreateDangerZoneAsync(
+                staffId.Value,
+                request,
+                image,
+                form.Image?.FileName,
+                form.Image?.ContentType,
+                form.Image?.Length ?? 0,
+                cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, zone);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpPut("danger-zones/{zoneId:guid}")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
+    public async Task<ActionResult<DangerZoneResponse>> UpdateDangerZone(
+        Guid zoneId,
+        [FromForm] UpdateDangerZoneForm form,
+        CancellationToken cancellationToken)
+    {
+        var staffId = ResolveSubjectId(AuthConstants.StaffLoginType);
+        if (staffId is null) return Unauthorized();
+        try
+        {
+            await using var image = form.Image?.OpenReadStream();
+            var request = new UpdateDangerZoneRequest(
+                form.ZoneName,
+                form.Description,
+                ParseDangerZoneBoundary(form.Boundary),
+                form.RiskLevel,
+                form.Status);
+            return Ok(await _mapService.UpdateDangerZoneAsync(
+                zoneId,
+                staffId.Value,
+                request,
+                image,
+                form.Image?.FileName,
+                form.Image?.ContentType,
+                form.Image?.Length ?? 0,
+                cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpDelete("danger-zones/{zoneId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteDangerZone(
+        Guid zoneId,
+        CancellationToken cancellationToken) =>
+        await _mapService.DeleteDangerZoneAsync(zoneId, cancellationToken)
+            ? NoContent()
+            : NotFound();
+
+    [Authorize(Roles = DangerZoneViewerRoles)]
+    [HttpGet("danger-zones/{zoneId:guid}/image")]
+    public async Task<IActionResult> GetDangerZoneImage(
+        Guid zoneId,
+        CancellationToken cancellationToken)
+    {
+        var image = await _mapService.GetDangerZoneImageAsync(
+            zoneId,
+            CanManageCheckpoints(),
+            cancellationToken);
+        return image is null ? NotFound() : File(image.Bytes, image.ContentType);
+    }
+
     private Guid? ResolveSubjectId(string requiredLoginType)
     {
         var loginType = User.FindFirstValue(AuthConstants.LoginTypeClaim);
@@ -391,6 +851,37 @@ public sealed class MapController : ControllerBase
 
     private bool CanManageCheckpoints() =>
         User.IsInRole(CheckpointManagerRole);
+
+    private static IReadOnlyList<DangerousRoutePoint>? ParseDangerousRoutePath(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<IReadOnlyList<DangerousRoutePoint>>(
+                value,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+        catch (JsonException exception)
+        {
+            throw new ArgumentException("Dangerous route path is invalid.", nameof(value), exception);
+        }
+    }
+
+    private static IReadOnlyList<DangerZonePoint> ParseDangerZoneBoundary(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            throw new ArgumentException("Danger zone boundary is required.", nameof(value));
+        try
+        {
+            return JsonSerializer.Deserialize<IReadOnlyList<DangerZonePoint>>(
+                value,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+        }
+        catch (JsonException exception)
+        {
+            throw new ArgumentException("Danger zone boundary is invalid.", nameof(value), exception);
+        }
+    }
 }
 
 public sealed class CreateCheckpointForm
@@ -426,4 +917,49 @@ public sealed class UpdateCheckpointForm
     public string RiskLevel { get; init; } = "unknown";
     public string Status { get; init; } = "pending";
     public IFormFile? Image { get; init; }
+}
+
+public sealed class CreateDangerousRouteForm
+{
+    public string RouteName { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public double StartLatitude { get; init; }
+    public double StartLongitude { get; init; }
+    public double EndLatitude { get; init; }
+    public double EndLongitude { get; init; }
+    public string RiskLevel { get; init; } = "unknown";
+    public string? PathCoordinates { get; init; }
+    public IFormFile? Image { get; init; }
+}
+
+public class CreateManagedDangerousRouteForm
+{
+    public string RouteName { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public double StartLatitude { get; init; }
+    public double StartLongitude { get; init; }
+    public double EndLatitude { get; init; }
+    public double EndLongitude { get; init; }
+    public string RiskLevel { get; init; } = "unknown";
+    public string Status { get; init; } = "pending";
+    public string? PathCoordinates { get; init; }
+    public IFormFile? Image { get; init; }
+}
+
+public sealed class UpdateManagedDangerousRouteForm : CreateManagedDangerousRouteForm
+{
+}
+
+public class CreateDangerZoneForm
+{
+    public string ZoneName { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public string? Boundary { get; init; }
+    public string RiskLevel { get; init; } = "unknown";
+    public string Status { get; init; } = "pending";
+    public IFormFile? Image { get; init; }
+}
+
+public sealed class UpdateDangerZoneForm : CreateDangerZoneForm
+{
 }

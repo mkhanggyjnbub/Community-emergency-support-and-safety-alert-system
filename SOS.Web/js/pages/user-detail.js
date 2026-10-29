@@ -191,6 +191,11 @@ function renderDetail(profile) {
 }
 
 function setupEventHandlers(profile, type, session) {
+    const canEdit = session.role === 'Administrator';
+    for (const id of ['btnEditProfile', 'btnToggleStatus', 'btnDeleteAccount']) {
+        const button = document.getElementById(id);
+        if (button) button.hidden = !canEdit || (id !== 'btnEditProfile' && profile.id === session.userId);
+    }
     // 1. Edit Profile Modal
     const btnEditProfile = document.getElementById('btnEditProfile');
     const editProfileModal = document.getElementById('editProfileModal');
@@ -243,7 +248,7 @@ function setupEventHandlers(profile, type, session) {
             alert("Profile updated successfully!");
             window.location.reload();
         } catch (error) {
-            alert("Failed to update profile.");
+            alert(error.message || "Failed to update profile.");
             console.error(error);
         } finally {
             saveEditProfile.disabled = false;
@@ -278,7 +283,7 @@ function setupEventHandlers(profile, type, session) {
             alert("Account status updated!");
             window.location.reload();
         } catch (error) {
-            alert("Failed to update status.");
+            alert(error.message || "Failed to update status.");
             console.error(error);
         } finally {
             btnToggleStatus.disabled = false;

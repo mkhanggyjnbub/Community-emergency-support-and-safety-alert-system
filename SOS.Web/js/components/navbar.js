@@ -41,16 +41,34 @@ export async function mountNavbar(element, session = null) {
   if (shell?.dataset.layout === "profile") menuToggle.setAttribute("aria-controls", "primary-navigation app-navigation");
   const controller = new AbortController();
   const { signal } = controller;
+  const qrButton = element.querySelector('[data-personal-qr]');
+  qrButton.hidden = !isUser || session?.loginType !== 'USER';
+  let qrDialog = null;
+  let openingQr = false;
+  qrButton.addEventListener('click', async () => {
+    if (openingQr || qrDialog?.open) return;
+    openingQr = true;
+    try {
+      const { openPersonalQr } = await import('./personalQr.js');
+      if (!signal.aborted) qrDialog = openPersonalQr(qrButton);
+    } catch {
+      if (!signal.aborted) {
+        qrButton.title = 'Could not load QR code. Please try again.';
+      }
+    } finally { openingQr = false; }
+  }, { signal });
+  signal.addEventListener('abort', () => qrDialog?.close(), { once: true });
+  document.addEventListener('sos:logout', () => qrDialog?.close(), { signal });
   function closeNavigation() {
     menuToggle.setAttribute("aria-expanded", "false");
-    menuToggle.setAttribute("aria-label", "Mở điều hướng");
+    menuToggle.setAttribute("aria-label", "Open navigation");
     element.removeAttribute("data-navigation-open");
     shell?.removeAttribute("data-navigation-open");
   }
   menuToggle.addEventListener("click", () => {
     const open = menuToggle.getAttribute("aria-expanded") !== "true";
     menuToggle.setAttribute("aria-expanded", String(open));
-    menuToggle.setAttribute("aria-label", open ? "Đóng điều hướng" : "Mở điều hướng");
+    menuToggle.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
     element.toggleAttribute("data-navigation-open", open);
     shell?.toggleAttribute("data-navigation-open", open);
   }, { signal });
@@ -69,25 +87,14 @@ export async function mountNavbar(element, session = null) {
   const avatar = element.querySelector("[data-avatar]");
   const profileLink = element.querySelector("[data-profile-link]");
   const authLink = element.querySelector("[data-auth-link]");
-  const mobileAuthLink = element.querySelector("[data-mobile-auth-link]");
   element.toggleAttribute("data-authenticated", Boolean(session));
-  mobileAuthLink.hidden = !session;
   avatar.textContent = session?.role?.charAt(0) || "U";
-  if (session) {
-    authLink.textContent = "Đăng xuất";
-    authLink.href = new URL(
-      `pages/auth/${session.loginType === "STAFF" ? "staff" : "user"}_login.html`,
-      webRoot,
-    ).href;
-    authLink.dataset.logout = "";
-    mobileAuthLink.href = authLink.href;
-    mobileAuthLink.dataset.logout = "";
-  } else {
+  authLink.hidden = Boolean(session);
+  authLink.textContent = "Log in";
+  authLink.href = new URL("pages/auth/user_login.html", webRoot).href;
+  if (!session) {
     element.querySelector("[data-notification-link]").hidden = true;
     profileLink.hidden = true;
-    authLink.textContent = "Đăng nhập";
-    authLink.href = new URL("pages/auth/user_login.html", webRoot).href;
-    delete authLink.dataset.logout;
   }
   markCurrentNavigation(element);
 }

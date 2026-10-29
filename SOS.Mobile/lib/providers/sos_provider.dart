@@ -33,6 +33,7 @@ class SosProvider extends ChangeNotifier {
     SosEvidenceRecorder? evidenceRecorder,
     EmergencyContactDispatcher? emergencyContactDispatcher,
     SosShortcutRepository? shortcutRepository,
+    this.onCriticalChanged,
   ]) : _syncService = syncService ?? SyncService(),
        _evidenceRecorder = evidenceRecorder,
        _emergencyContactDispatcher = emergencyContactDispatcher,
@@ -42,6 +43,14 @@ class SosProvider extends ChangeNotifier {
       shouldSynchronize: () => !_disposed && _initializedOwnerUserId != null,
     );
   }
+
+  final void Function(bool)? onCriticalChanged;
+  bool readyForPrefetch = false;
+  bool get isCritical =>
+      triggerState == SosTriggerState.countingDown ||
+      triggerState == SosTriggerState.saving ||
+      syncState == SosSyncState.pending ||
+      syncState == SosSyncState.syncing;
 
   static const defaultCountdownSeconds = 5;
 
@@ -101,6 +110,7 @@ class SosProvider extends ChangeNotifier {
         activeLatitude = latest.latitude;
         activeLongitude = latest.longitude;
       }
+      readyForPrefetch = true;
       _notify();
       await synchronizePendingRequests();
     } catch (error) {
@@ -120,6 +130,7 @@ class SosProvider extends ChangeNotifier {
 
   void _resetSessionState(String? ownerUserId) {
     _initializedOwnerUserId = ownerUserId;
+    readyForPrefetch = false;
     _attemptSerial++;
     _shortcutRevision++;
     _syncService.invalidate();
@@ -519,7 +530,10 @@ class SosProvider extends ChangeNotifier {
   }
 
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (!_disposed) {
+      onCriticalChanged?.call(isCritical);
+      notifyListeners();
+    }
   }
 
   @override

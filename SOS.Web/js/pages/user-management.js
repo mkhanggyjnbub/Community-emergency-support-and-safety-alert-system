@@ -10,7 +10,7 @@ function renderAccountMessage(body, message, type) {
   row.append(cell); body.replaceChildren(row);
 }
 
-export function renderAccountRows(body, accounts, type, onAction) {
+export function renderAccountRows(body, accounts, type, onAction, session = null) {
   body.replaceChildren();
   if (!accounts.length) { renderAccountMessage(body, 'No accounts found.', type); return; }
   for (const account of accounts) {
@@ -40,7 +40,9 @@ export function renderAccountRows(body, accounts, type, onAction) {
       try { await onAction(account.code, type, deleted ? 'active' : 'deleted'); }
       finally { button.disabled = false; }
     });
-    actions.append(view, button); row.append(actions); body.append(row);
+    actions.append(view);
+    if (session?.role === 'Administrator' && !(type === 'staff' && account.id === session.userId)) actions.append(button);
+    row.append(actions); body.append(row);
   }
 }
 
@@ -85,7 +87,7 @@ export async function mountAccountManagement(root = document) {
       if (current !== sequence) return;
       total = result.totalCount;
       if (page > 1 && !result.items.length) { page = Math.max(1, Math.ceil(total / pageSize)); return load(); }
-      renderAccountRows(body, result.items, requestedType, changeStatus); pagination();
+      renderAccountRows(body, result.items, requestedType, changeStatus, session); pagination();
     } catch (error) {
       if (current !== sequence || error.name === 'AbortError') return;
       renderAccountMessage(body, error.message || 'Could not load accounts. Press Search to retry.', requestedType);

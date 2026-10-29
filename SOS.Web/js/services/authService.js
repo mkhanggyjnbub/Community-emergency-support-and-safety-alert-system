@@ -1,4 +1,5 @@
 import { authApi } from "../api/authApi.js";
+import { profileService } from './profileService.js';
 import { storage } from "../utils/storage.js";
 import { validator } from "../utils/validator.js";
 import { clearAuthSession } from "../api/apiClient.js";
@@ -23,10 +24,20 @@ export function roleDestination(session, baseUrl = webRoot) {
 }
 
 export const authService = {
+  async getPasswordStatus() {
+    const status = await profileService.getProfile();
+    if (typeof status?.hasPassword !== "boolean" || typeof status?.isGoogleLinked !== "boolean") {
+      throw new Error("Could not determine account password status. Please retry.");
+    }
+    return status;
+  },
   register: (request) => authApi.register(request),
   verifyEmail: (request) => authApi.verifyEmail(request),
   verifyForgotPasswordOtp: (request) => authApi.verifyForgotPasswordOtp(request),
   resetPassword: (request) => authApi.resetPassword(request),
+  googleLogin(idToken, existingPassword, loginType = "USER") {
+    return this.login({ idToken, existingPassword, loginType });
+  },
   async login(credentials) {
     clearAuthSession();
     let deviceIdentifier = storage.get("loginDeviceIdentifier");
@@ -34,7 +45,8 @@ export const authService = {
       deviceIdentifier = crypto.randomUUID();
       storage.set("loginDeviceIdentifier", deviceIdentifier);
     }
-    const response = await authApi.login({ ...credentials, deviceIdentifier, deviceName: "Web browser", platform: "web" });
+    const request = { ...credentials, deviceIdentifier, deviceName: "Web browser", platform: "web" };
+    const response = await (credentials.idToken ? authApi.googleLogin(request) : authApi.login(request));
     const result = response?.data;
     const expiresAt = Date.parse(result?.expiresAt);
     if (response?.success !== true || !result?.token || !result.refreshToken || result.loginType !== credentials.loginType

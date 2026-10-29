@@ -682,6 +682,10 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.CreatedByAppUserId).HasColumnName("created_by_app_user_id");
             entity.Property(e => e.CreatedByStaffId).HasColumnName("created_by_staff_id");
             entity.Property(e => e.Description).HasColumnName("description");
+            entity.Property(e => e.ImageFileName)
+                .HasMaxLength(255)
+                .HasColumnName("image_file_name");
+            entity.Property(e => e.ImageOwnerId).HasColumnName("image_owner_id");
             entity.Property(e => e.PathGeometry)
                 .HasColumnType("geometry(LineString,4326)")
                 .HasColumnName("path_geometry");

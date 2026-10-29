@@ -101,7 +101,11 @@ class SafetyCircleDetailScreen extends StatelessWidget {
                   padding: EdgeInsets.all(12),
                   child: Text('No members in this Circle yet.'),
                 ),
-              for (final person in ownCircle?.members ?? membership!.members)
+              for (final person
+                  in ownCircle?.members ??
+                      (circles.verified
+                          ? membership!.members
+                          : <CirclePerson>[]))
                 ListTile(
                   leading: CircleAvatar(
                     backgroundImage: person.avatarUrl?.isNotEmpty == true
@@ -115,11 +119,13 @@ class SafetyCircleDetailScreen extends StatelessWidget {
                   subtitle: ownCircle == null
                       ? null
                       : Text(
-                          '${person.name} · ${person.status} · location ${person.locationSharingConsent ? 'on' : 'off'}',
+                          circles.verified
+                              ? '${person.name} · ${person.status} · location ${person.locationSharingConsent ? 'on' : 'off'}'
+                              : '${person.name} · saved membership; sharing unverified',
                         ),
                   trailing: ownCircle != null && person.memberId != null
                       ? PopupMenuButton<String>(
-                          enabled: !circles.busy,
+                          enabled: !circles.busy && circles.verified,
                           onSelected: (action) =>
                               _memberAction(context, circles, person, action),
                           itemBuilder: (_) => person.status == 'invited'

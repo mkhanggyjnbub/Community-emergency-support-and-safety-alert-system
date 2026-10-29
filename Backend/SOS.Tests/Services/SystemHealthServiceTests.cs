@@ -19,13 +19,38 @@ public sealed class SystemHealthServiceTests
         Assert.AreEqual(1, repository.CallCount);
     }
 
-    private sealed class DatabaseHealthRepositoryStub(bool result) : IDatabaseHealthRepository
+    [TestMethod]
+    public async Task CanConnectToDatabaseAsync_WhenDatabaseIsUnavailable_ReturnsFalse()
+    {
+        var repository = new DatabaseHealthRepositoryStub(false);
+
+        var connected = await new SystemHealthService(repository).CanConnectToDatabaseAsync();
+
+        Assert.IsFalse(connected);
+        Assert.AreEqual(1, repository.CallCount);
+    }
+
+    [TestMethod]
+    public async Task CanConnectToDatabaseAsync_WhenRepositoryFails_PropagatesException()
+    {
+        var repository = new DatabaseHealthRepositoryStub(false,
+            new InvalidOperationException("health query failed"));
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            new SystemHealthService(repository).CanConnectToDatabaseAsync());
+
+        Assert.AreEqual("health query failed", exception.Message);
+        Assert.AreEqual(1, repository.CallCount);
+    }
+
+    private sealed class DatabaseHealthRepositoryStub(bool result, Exception? failure = null) : IDatabaseHealthRepository
     {
         public int CallCount { get; private set; }
 
         public Task<bool> CanConnectAsync(CancellationToken cancellationToken = default)
         {
             CallCount++;
+            if (failure is not null) throw failure;
             return Task.FromResult(result);
         }
     }

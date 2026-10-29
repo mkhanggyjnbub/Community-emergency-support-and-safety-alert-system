@@ -27,4 +27,35 @@ export const mapApi = {
     ),
   getCheckpointImage: (checkpointId) =>
     apiClient.getBlob(`/map/checkpoints/${encodeURIComponent(checkpointId)}/image`),
+  getDangerousRoutes: () => apiClient.get("/map/dangerous-routes"),
+  getOwnedDangerousRoutes: () => apiClient.get("/map/dangerous-routes/mine"),
+  getManagedDangerousRoutes: () => apiClient.get("/map/dangerous-routes/moderation"),
+  getDangerousRouteImage: (routeId) =>
+    apiClient.getBlob(`/map/dangerous-routes/${encodeURIComponent(routeId)}/image`),
+  getPendingDangerousRouteChangeRequests: () =>
+    apiClient.get("/map/dangerous-route-change-requests/moderation"),
+  getPendingDangerousRouteModerationRequests: () =>
+    apiClient.get("/map/dangerous-route-requests/moderation"),
+  createDangerousRoute: (request) =>
+    apiClient.post("/map/dangerous-routes/moderation", request),
+  updateDangerousRoute: (routeId, request) =>
+    apiClient.put(`/map/dangerous-routes/${encodeURIComponent(routeId)}`, request),
+  updateManagedDangerousRoute: (routeId, request) =>
+    apiClient.put(`/map/dangerous-routes/${encodeURIComponent(routeId)}/moderation`, request),
+  deleteDangerousRoute: (routeId) =>
+    apiClient.delete(`/map/dangerous-routes/${encodeURIComponent(routeId)}`),
+  reviewDangerousRouteChangeRequest: (changeRequestId, request) =>
+    apiClient.put(
+      `/map/dangerous-route-change-requests/${encodeURIComponent(changeRequestId)}/review`,
+      request,
+    ),
+  getDangerZones: () => apiClient.get("/map/danger-zones"),
+  getManagedDangerZones: () => apiClient.get("/map/danger-zones/moderation"),
+  getDangerZoneImage: (zoneId) =>
+    apiClient.getBlob(`/map/danger-zones/${encodeURIComponent(zoneId)}/image`),
+  createDangerZone: (request) => apiClient.post("/map/danger-zones/moderation", request),
+  updateDangerZone: (zoneId, request) =>
+    apiClient.put(`/map/danger-zones/${encodeURIComponent(zoneId)}`, request),
+  deleteDangerZone: (zoneId) =>
+    apiClient.delete(`/map/danger-zones/${encodeURIComponent(zoneId)}`),
 };

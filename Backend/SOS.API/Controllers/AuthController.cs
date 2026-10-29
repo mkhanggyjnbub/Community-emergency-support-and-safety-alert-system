@@ -24,6 +24,15 @@ public sealed class AuthController : ControllerBase
 
 
     [AllowAnonymous]
+    [HttpPost("google")]
+    public async Task<ActionResult<ApiResponse<LoginResponse>>> GoogleLogin(
+        [FromBody] GoogleLoginRequest request, CancellationToken cancellationToken)
+    {
+        var response = await _authService.GoogleLoginAsync(request, cancellationToken);
+        return Ok(ApiResponse<LoginResponse>.Ok(response));
+    }
+
+    [AllowAnonymous]
     [HttpPost("login")]
     [ProducesResponseType<ApiResponse<LoginResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]

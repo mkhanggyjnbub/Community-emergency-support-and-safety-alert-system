@@ -6,7 +6,13 @@ import '../models/app_failure.dart';
 import '../models/user_model.dart';
 import '../utils/jwt_access_token.dart';
 
-enum SessionState { initializing, authenticated, unauthenticated, error }
+enum SessionState {
+  initializing,
+  authenticated,
+  authenticatedOffline,
+  unauthenticated,
+  error,
+}
 
 class SessionProvider extends ChangeNotifier {
   SessionProvider(this._repository);
@@ -24,6 +30,12 @@ class SessionProvider extends ChangeNotifier {
   String? accessToken;
   String? errorMessage;
 
+  bool get hasAuthenticatedSession =>
+      state == SessionState.authenticated ||
+      state == SessionState.authenticatedOffline;
+
+  bool get canUseRemoteServices => state == SessionState.authenticated;
+
   Future<void> initialize() async {
     state = SessionState.initializing;
     errorMessage = null;
@@ -36,7 +48,10 @@ class SessionProvider extends ChangeNotifier {
           ? null
           : JwtAccessToken.activeSubject(storedAccessToken);
       final hasDevelopmentSession =
-          kDebugMode && user != null && storedAccessToken?.isNotEmpty == true;
+          kDebugMode &&
+          user != null &&
+          storedAccessToken?.isNotEmpty == true &&
+          JwtAccessToken.subject(storedAccessToken!) == null;
       currentUser = user;
       state = user != null && (tokenUserId == user.id || hasDevelopmentSession)
           ? SessionState.authenticated
@@ -52,6 +67,43 @@ class SessionProvider extends ChangeNotifier {
       errorMessage = 'Unable to restore your session.';
     }
     _notify();
+  }
+
+  Future<bool> restoreOfflineSession() async {
+    if (_disposed || _signingOut || state != SessionState.unauthenticated) {
+      return false;
+    }
+    final repository = _repository;
+    if (repository is! RefreshTokenSessionRepository) return false;
+    final refreshRepository = repository as RefreshTokenSessionRepository;
+
+    try {
+      final user = currentUser ?? await repository.readCurrentUser();
+      final refreshToken = await refreshRepository.readRefreshToken();
+      final storedAccessToken = await repository.readAccessToken();
+      if (_disposed || _signingOut) return false;
+      if (user == null || refreshToken == null || refreshToken.isEmpty) {
+        return false;
+      }
+      final tokenOwner = storedAccessToken == null
+          ? null
+          : JwtAccessToken.subject(storedAccessToken);
+      if (tokenOwner != null && tokenOwner != user.id) return false;
+      currentUser = user;
+      accessToken = null;
+      state = SessionState.authenticatedOffline;
+      errorMessage = null;
+      _notify();
+      return true;
+    } catch (_) {
+      if (_disposed) return false;
+      currentUser = null;
+      accessToken = null;
+      state = SessionState.error;
+      errorMessage = 'Unable to restore your offline session.';
+      _notify();
+      return false;
+    }
   }
 
   Future<bool> attemptRefresh(
@@ -173,9 +225,12 @@ class SessionProvider extends ChangeNotifier {
     final user = await _repository.readCurrentUser();
     if (_disposed) return;
     currentUser = user;
-    state = user == null
-        ? SessionState.unauthenticated
-        : SessionState.authenticated;
+    if (user == null) {
+      state = SessionState.unauthenticated;
+      accessToken = null;
+    } else if (!hasAuthenticatedSession) {
+      state = SessionState.unauthenticated;
+    }
     _notify();
   }
 

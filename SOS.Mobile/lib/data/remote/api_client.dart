@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:async';
+import '../../models/app_failure.dart';
 
 import 'package:http/http.dart' as http;
 
@@ -7,21 +9,101 @@ import '../../config/api_config.dart';
 class ApiClient {
   ApiClient({
     http.Client? client,
+    http.Client? backgroundClient,
     this.accessTokenProvider,
     this.sessionVersionProvider,
-  }) : _client = client ?? http.Client();
+  }) : _client = client ?? http.Client(),
+       _backgroundClient = backgroundClient ?? http.Client();
 
   final http.Client _client;
+  final http.Client _backgroundClient;
+  final Set<Completer<void>> _backgroundAborts = {};
+  final List<Completer<void>> _backgroundWaiters = [];
+  bool _backgroundPaused = false;
+  int _backgroundEpoch = 0;
+  int _backgroundActive = 0;
+
+  void setBackgroundPaused(bool paused) {
+    if (_backgroundPaused == paused) return;
+    _backgroundPaused = paused;
+    if (paused) cancelBackgroundReads();
+  }
+
+  void cancelBackgroundReads() {
+    _backgroundEpoch++;
+    for (final abort in _backgroundAborts) {
+      if (!abort.isCompleted) abort.complete();
+    }
+    for (final waiter in _backgroundWaiters) {
+      if (!waiter.isCompleted) waiter.complete();
+    }
+    _backgroundWaiters.clear();
+  }
+
+  Future<Object?> _backgroundGet(
+    String path,
+    Map<String, String>? headers,
+  ) async {
+    final epoch = _backgroundEpoch;
+    void check() {
+      if (_backgroundPaused || epoch != _backgroundEpoch) {
+        throw const BackgroundReadDeferred();
+      }
+    }
+
+    check();
+    while (_backgroundActive >= 2) {
+      final waiter = Completer<void>();
+      _backgroundWaiters.add(waiter);
+      await waiter.future;
+      check();
+    }
+    _backgroundActive++;
+    final abort = Completer<void>();
+    _backgroundAborts.add(abort);
+    try {
+      final response = await _perform(
+        path,
+        () async =>
+            http.AbortableRequest('GET', _uri(path), abortTrigger: abort.future)
+              ..headers.addAll({'Accept': 'application/json', ...?headers}),
+        client: _backgroundClient,
+        checkCurrent: check,
+      );
+      check();
+      return _decode(response);
+    } on http.RequestAbortedException {
+      throw const BackgroundReadDeferred();
+    } finally {
+      if (!abort.isCompleted) abort.complete();
+      _backgroundAborts.remove(abort);
+      _backgroundActive--;
+      if (_backgroundWaiters.isNotEmpty) {
+        _backgroundWaiters.removeAt(0).complete();
+      }
+    }
+  }
+
   final Future<String?> Function()? accessTokenProvider;
   final int Function()? sessionVersionProvider;
   Future<bool> Function()? refreshSession;
   Future<void> Function()? onUnauthorized;
   Future<bool>? _refreshFuture;
 
-  void close() => _client.close();
+  void close() {
+    _backgroundPaused = true;
+    cancelBackgroundReads();
+    _backgroundClient.close();
+    _client.close();
+  }
 
-  Future<Object?> get(String path, {Map<String, String>? headers}) =>
-      _send('GET', path, headers: headers);
+  Future<Object?> get(
+    String path, {
+    Map<String, String>? headers,
+    bool background = false,
+  }) => background
+      ? _backgroundGet(path, headers)
+      : _send('GET', path, headers: headers);
   Future<Object?> post(
     String path, {
     Object? body,
@@ -127,8 +209,10 @@ class ApiClient {
 
   Future<http.Response> _perform(
     String path,
-    Future<http.BaseRequest> Function() buildRequest,
-  ) async {
+    Future<http.BaseRequest> Function() buildRequest, {
+    http.Client? client,
+    void Function()? checkCurrent,
+  }) async {
     final version = sessionVersionProvider?.call();
     final publicAuth =
         path.startsWith('/auth/') &&
@@ -143,13 +227,20 @@ class ApiClient {
       if (token != null && token.isNotEmpty) {
         request.headers['Authorization'] = 'Bearer $token';
       }
-      final stream = await _client.send(request).timeout(ApiConfig.timeout);
+      checkCurrent?.call();
+      if (version != sessionVersionProvider?.call()) {
+        throw const ApiException(401, 'Session changed.');
+      }
+      final stream = await (client ?? _client)
+          .send(request)
+          .timeout(ApiConfig.timeout);
       final response = await http.Response.fromStream(
         stream,
       ).timeout(ApiConfig.timeout);
       if (version != sessionVersionProvider?.call()) {
         throw const ApiException(401, 'Session changed.');
       }
+      checkCurrent?.call();
       if (response.statusCode == 401 &&
           !publicAuth &&
           token != null &&

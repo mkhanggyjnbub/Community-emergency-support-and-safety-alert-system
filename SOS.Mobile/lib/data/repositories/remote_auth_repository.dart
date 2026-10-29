@@ -6,19 +6,64 @@ import 'package:http/http.dart' as http;
 
 import '../../models/app_failure.dart';
 import '../../models/login_result.dart';
+import '../../models/password_status.dart';
+import '../../services/google_sign_in_service.dart';
 import '../../models/user_model.dart';
 import '../remote/api_client.dart';
 import '../remote/auth_api.dart';
 import 'auth_repository.dart';
 
 class RemoteAuthRepository implements AuthRepository {
-  RemoteAuthRepository(this._api, {this.deviceInfoProvider});
+  RemoteAuthRepository(
+    this._api, {
+    this.deviceInfoProvider,
+    Future<String?> Function()? googleTokenProvider,
+  }) : _googleTokenProvider =
+           googleTokenProvider ?? GoogleSignInService().authenticate;
+
+  final Future<String?> Function() _googleTokenProvider;
 
   final Map<String, String> _registrationChallenges = {};
 
   final Future<Map<String, Object?>> Function()? deviceInfoProvider;
 
   final AuthApi _api;
+
+  @override
+  Future<PasswordStatus> getPasswordStatus() async {
+    try {
+      final data = _requireData(
+        await _api.passwordStatus(),
+        'Could not load password status.',
+      );
+      if (data['hasPassword'] is! bool || data['isGoogleLinked'] is! bool) {
+        throw const AppFailure(
+          FailureKind.server,
+          'Invalid password status response.',
+        );
+      }
+      return PasswordStatus(
+        hasPassword: data['hasPassword'] as bool,
+        isGoogleLinked: data['isGoogleLinked'] as bool,
+      );
+    } on ApiException catch (error) {
+      throw _mapApiError(error);
+    }
+  }
+
+  @override
+  Future<LoginResult?> loginWithGoogle([String? existingPassword]) async {
+    final token = await _googleTokenProvider();
+    if (token == null) return null;
+    final deviceInfo = await deviceInfoProvider?.call() ?? <String, Object?>{};
+    return _authenticate(
+      () => _api.googleLogin({
+        ...deviceInfo,
+        'idToken': token,
+        'existingPassword': existingPassword,
+      }),
+    );
+  }
 
   @override
   Future<LoginResult> login(String email, String password) async {

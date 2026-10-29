@@ -37,10 +37,14 @@ public static class ServiceCollectionExtensions
             .Validate(options => !string.IsNullOrWhiteSpace(options.ApiSecret), "Cloudinary:ApiSecret is required.")
             .ValidateOnStart();
         services.AddSingleton<IEvidenceFileStorage, CloudinaryEvidenceStorage>();
+        services.AddSingleton<IDangerZoneImageStorage, CloudinaryDangerZoneImageStorage>();
         services.AddSingleton<IAvatarStorage, CloudinaryAvatarStorage>();
         services.AddHttpClient("CloudinaryEvidence");
+        services.AddHttpClient("CloudinaryDangerZone");
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
+        services.Configure<GoogleAuthOptions>(configuration.GetSection("GoogleAuth"));
+        services.AddSingleton<IGoogleIdentityVerifier, GoogleIdentityVerifier>();
         services.AddSingleton<IAccessTokenProvider, JwtAccessTokenProvider>();
         services
             .AddOptions<MapboxOptions>()
@@ -147,6 +151,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();
         services.AddScoped<ICheckpointRepository, CheckpointRepository>();
+        services.AddScoped<IDangerousRouteRepository, DangerousRouteRepository>();
+        services.AddScoped<IDangerZoneRepository, DangerZoneRepository>();
+        services.AddScoped<IMapSafetyVerificationRepository, MapSafetyVerificationRepository>();
         services.AddScoped<IDatabaseHealthRepository, DatabaseHealthRepository>();
         services.AddScoped<IStaffRepository, StaffRepository>();
         services.AddScoped<IAuthTokenRepository, AuthTokenRepository>();

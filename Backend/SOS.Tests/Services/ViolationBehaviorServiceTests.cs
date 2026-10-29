@@ -57,6 +57,37 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    public async Task CreateAsync_WithMinimumFieldLengths_PersistsDefinition()
+    {
+        var repository = new RepositoryStub();
+
+        var result = await new ViolationBehaviorService(repository).CreateAsync(
+            new CreateViolationBehaviorDto("AB", "OK", "D", "low"));
+
+        Assert.AreEqual("AB", result.BehaviorCode);
+        Assert.AreEqual("OK", result.BehaviorName);
+        Assert.AreEqual("D", result.Description);
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithMaximumFieldLengths_PersistsDefinition()
+    {
+        var repository = new RepositoryStub();
+        var code = "A" + new string('B', 99);
+        var name = new string('N', 150);
+        var description = new string('D', 2000);
+
+        var result = await new ViolationBehaviorService(repository).CreateAsync(
+            new CreateViolationBehaviorDto(code, name, description, "critical"));
+
+        Assert.AreEqual(code, result.BehaviorCode);
+        Assert.AreEqual(name, result.BehaviorName);
+        Assert.AreEqual(description, result.Description);
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
     public async Task GetAsync_NormalizesPagingAndMapsItems()
     {
         var behavior = Behavior();
@@ -96,6 +127,34 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    public async Task GetAsync_WithInvalidSeverity_RejectsBeforeRepositoryQuery()
+    {
+        var repository = new RepositoryStub();
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            new ViolationBehaviorService(repository).GetAsync(
+                new ViolationBehaviorQueryDto(Severity: "extreme"), true));
+
+        Assert.AreEqual(0, repository.GetPagedCallCount);
+    }
+
+    [TestMethod]
+    public async Task GetAsync_WithMinimumPageSizeAndNoMatches_ReturnsEmptyFirstPage()
+    {
+        var repository = new RepositoryStub();
+
+        var result = await new ViolationBehaviorService(repository).GetAsync(
+            new ViolationBehaviorQueryDto(PageNumber: 1, PageSize: 1),
+            includeInactive: true);
+
+        Assert.AreEqual(1, repository.RequestedPageNumber);
+        Assert.AreEqual(1, repository.RequestedPageSize);
+        Assert.AreEqual(0, result.TotalItems);
+        Assert.AreEqual(0, result.TotalPages);
+        Assert.HasCount(0, result.Items);
+    }
+
+    [TestMethod]
     public async Task GetByIdAsync_ForCustomerOrSupporter_HidesInactiveDefinition()
     {
         var behavior = Behavior();
@@ -105,6 +164,43 @@ public sealed class ViolationBehaviorServiceTests
 
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
             service.GetByIdAsync(behavior.BehaviorId, includeInactive: false));
+    }
+
+    [TestMethod]
+    public async Task GetByIdAsync_WithActiveDefinition_ReturnsMappedDefinition()
+    {
+        var behavior = Behavior();
+
+        var result = await new ViolationBehaviorService(new RepositoryStub { Current = behavior })
+            .GetByIdAsync(behavior.BehaviorId, includeInactive: false);
+
+        Assert.AreEqual(behavior.BehaviorId, result.BehaviorId);
+        Assert.AreEqual(behavior.BehaviorCode, result.BehaviorCode);
+    }
+
+    [TestMethod]
+    public async Task GetByIdAsync_WithEmptyId_RejectsBeforeRepositoryLookup()
+    {
+        var repository = new RepositoryStub();
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            new ViolationBehaviorService(repository).GetByIdAsync(Guid.Empty, true));
+
+        Assert.AreEqual(0, repository.GetByIdCallCount);
+    }
+
+    [TestMethod]
+    public async Task GetByIdAsync_WithInactiveDefinitionAndManagementAccess_ReturnsDefinition()
+    {
+        var behavior = Behavior();
+        behavior.IsActive = false;
+
+        var result = await new ViolationBehaviorService(
+                new RepositoryStub { Current = behavior })
+            .GetByIdAsync(behavior.BehaviorId, includeInactive: true);
+
+        Assert.AreEqual(behavior.BehaviorId, result.BehaviorId);
+        Assert.IsFalse(result.IsActive);
     }
 
     [TestMethod]
@@ -127,6 +223,55 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual("medium", result.Severity);
         Assert.IsFalse(result.IsActive);
         Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_WhenBehaviorDoesNotExist_ThrowsWithoutSaving()
+    {
+        var repository = new RepositoryStub();
+        var id = Guid.NewGuid();
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            new ViolationBehaviorService(repository).UpdateAsync(id,
+                new UpdateViolationBehaviorDto("VALID_CODE", "Valid name", "Description", "low", true)));
+
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_WithNameAtMaximumLength_SavesSuccessfully()
+    {
+        var behavior = Behavior();
+        var repository = new RepositoryStub { Current = behavior };
+        var name = new string('N', 150);
+
+        var result = await new ViolationBehaviorService(repository).UpdateAsync(
+            behavior.BehaviorId,
+            new UpdateViolationBehaviorDto("VALID_CODE", name, "Description", "critical", true));
+
+        Assert.AreEqual(name, result.BehaviorName);
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_WhenAnotherBehaviorOwnsCode_RejectsWithoutMutationOrSave()
+    {
+        var behavior = Behavior();
+        var originalCode = behavior.BehaviorCode;
+        var originalName = behavior.BehaviorName;
+        var repository = new RepositoryStub { Current = behavior, CodeExists = true };
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            new ViolationBehaviorService(repository).UpdateAsync(
+                behavior.BehaviorId,
+                new UpdateViolationBehaviorDto(
+                    "duplicate", "Changed name", "Changed description", "low", false)));
+
+        Assert.AreEqual(behavior.BehaviorId, repository.LastExcludedBehaviorId);
+        Assert.AreEqual("DUPLICATE", repository.LastCheckedCode);
+        Assert.AreEqual(originalCode, behavior.BehaviorCode);
+        Assert.AreEqual(originalName, behavior.BehaviorName);
+        Assert.AreEqual(0, repository.SaveCount);
     }
 
     [TestMethod]
@@ -160,6 +305,32 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(1, repository.SaveCount);
     }
 
+    [TestMethod]
+    public async Task DeleteAsync_WhenBehaviorDoesNotExist_ThrowsWithoutSaving()
+    {
+        var repository = new RepositoryStub();
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            new ViolationBehaviorService(repository).DeleteAsync(Guid.NewGuid()));
+
+        Assert.IsNull(repository.Deleted);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_WithEmptyId_RejectsBeforeRepositoryAccess()
+    {
+        var repository = new RepositoryStub();
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            new ViolationBehaviorService(repository).DeleteAsync(Guid.Empty));
+
+        Assert.AreEqual(0, repository.GetByIdCallCount);
+        Assert.AreEqual(0, repository.HasDependenciesCallCount);
+        Assert.IsNull(repository.Deleted);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
     private static ViolationBehavior Behavior() => new()
     {
         BehaviorId = Guid.NewGuid(),
@@ -185,6 +356,11 @@ public sealed class ViolationBehaviorServiceTests
         public int RequestedPageNumber { get; private set; }
         public int RequestedPageSize { get; private set; }
         public bool? RequestedIsActive { get; private set; }
+        public int GetPagedCallCount { get; private set; }
+        public int GetByIdCallCount { get; private set; }
+        public int HasDependenciesCallCount { get; private set; }
+        public Guid? LastExcludedBehaviorId { get; private set; }
+        public string? LastCheckedCode { get; private set; }
 
         public Task<(IReadOnlyList<ViolationBehavior> Items, int TotalCount)> GetPagedAsync(
             string? search,
@@ -195,6 +371,7 @@ public sealed class ViolationBehaviorServiceTests
             int pageSize,
             CancellationToken cancellationToken = default)
         {
+            GetPagedCallCount++;
             RequestedSearch = search;
             RequestedSeverity = severity;
             RequestedAudience = audience;
@@ -208,16 +385,29 @@ public sealed class ViolationBehaviorServiceTests
         public Task<ViolationBehavior?> GetByIdAsync(
             Guid behaviorId,
             bool asTracking = false,
-            CancellationToken cancellationToken = default) => Task.FromResult(Current);
+            CancellationToken cancellationToken = default)
+        {
+            GetByIdCallCount++;
+            return Task.FromResult(Current);
+        }
 
         public Task<bool> CodeExistsAsync(
             string behaviorCode,
             Guid? excludingBehaviorId = null,
-            CancellationToken cancellationToken = default) => Task.FromResult(CodeExists);
+            CancellationToken cancellationToken = default)
+        {
+            LastCheckedCode = behaviorCode;
+            LastExcludedBehaviorId = excludingBehaviorId;
+            return Task.FromResult(CodeExists);
+        }
 
         public Task<bool> HasDependenciesAsync(
             Guid behaviorId,
-            CancellationToken cancellationToken = default) => Task.FromResult(HasDependencies);
+            CancellationToken cancellationToken = default)
+        {
+            HasDependenciesCallCount++;
+            return Task.FromResult(HasDependencies);
+        }
 
         public Task AddAsync(
             ViolationBehavior behavior,

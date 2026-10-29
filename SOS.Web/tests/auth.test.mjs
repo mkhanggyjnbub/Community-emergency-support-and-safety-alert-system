@@ -59,6 +59,22 @@ for (const [loginType, role, destination] of roles) {
   });
 }
 
+test("Google login uses the existing user identity and session storage", async () => {
+  values.clear();
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return url.endsWith("/auth/google")
+      ? json({ success: true, data: { token: "google-session", refreshToken: "refresh", userId: "existing-user", loginType: "USER", expiresAt: new Date(Date.now() + 60000).toISOString() } })
+      : json({ success: true, data: { userId: "existing-user", loginType: "USER", role: "Customer" } });
+  };
+  const result = await authService.googleLogin("google-id-token");
+  assert.equal(result.userId, "existing-user");
+  assert.equal(calls[0].url, "http://localhost:5080/api/auth/google");
+  assert.equal(JSON.parse(calls[0].options.body).idToken, "google-id-token");
+  assert.equal(values.get("authUserId"), "existing-user");
+});
+
 test("login and role paths resolve at root and /SOS.Web/", () => {
   for (const base of ["http://localhost:8080/", "http://localhost:8080/SOS.Web/"]) {
     assert.equal(loginPage("USER", base), `${base}pages/auth/user_login.html`);
@@ -226,3 +242,20 @@ test("reset page restarts OTP only for an expired reset session", async () => {
     window.location = originalLocation;
   }
 });
+
+for (const [role, destination] of [["Administrator", "pages/dashboard/dashboard.html"], ["Dispatcher", "pages/sos/sos-monitoring.html"], ["MapModerator", "pages/map/map.html"]]) {
+  test(`Google staff login preserves ${role} identity and destination`, async () => {
+    values.clear(); const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push({ url, options });
+      return url.endsWith("/auth/google")
+        ? json({ success: true, data: { token: "staff-google-token", refreshToken: "refresh", userId: "staff-id", loginType: "STAFF", expiresAt: new Date(Date.now() + 60000).toISOString() } })
+        : json({ success: true, data: { userId: "staff-id", loginType: "STAFF", role } });
+    };
+    const session = await authService.googleLogin("google-token", "existing-app-password", "STAFF");
+    const body = JSON.parse(calls[0].options.body);
+    assert.equal(body.loginType, "STAFF"); assert.equal(body.existingPassword, "existing-app-password");
+    assert.equal(values.get("authLoginType"), "STAFF"); assert.equal(values.get("authUserId"), "staff-id");
+    assert.ok(roleDestination(session).endsWith(destination));
+  });
+}

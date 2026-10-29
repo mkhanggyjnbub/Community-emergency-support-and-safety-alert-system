@@ -1,6 +1,7 @@
 import { apiClient } from "./apiClient.js";
 
 export const authApi = {
+  googleLogin: (request) => apiClient.post("/auth/google", request),
   login: (credentials) => apiClient.post("/auth/login", credentials),
   register: (request) => apiClient.post("/auth/register", request),
   resendRegistrationOtp: (request) => apiClient.post("/auth/resend-registration-otp", request),

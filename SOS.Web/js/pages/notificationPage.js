@@ -1,6 +1,7 @@
 import { notificationService } from "../services/notificationService.js";
 import { createModal } from "../components/modal.js";
 import { formatter } from "../utils/formatter.js";
+import { createSosProfileTrigger } from '../components/sosUserProfile.js';
 
 function makeElement(tag, className, text) {
   const element = document.createElement(tag);
@@ -94,6 +95,11 @@ export function mountNotificationPage(root, loginUrl) {
           `${detail.notificationType} · ${formatter.dateTime(detail.createdAt)}${detail.isExpired ? " · Expired" : ""}`),
         makeElement("p", "notification-detail__content", detail.content),
       );
+      if (detail.notificationType === 'sos_alert' && detail.targetType === 'sos_request' && detail.targetId && !detail.isExpired) {
+        const victim = await createSosProfileTrigger(detail.targetId, notificationId);
+        if (!dialog.isConnected) return;
+        content.prepend(victim);
+      }
       if (detail.targetType === "safety_circle_member" && detail.targetId && !detail.isExpired) {
         const actions = makeElement("div", "notification-detail__actions");
         const link = makeElement("a", "", "Review in Safety Circle");

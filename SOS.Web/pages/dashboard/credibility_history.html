@@ -94,10 +94,10 @@
 </head>
 <body>
   <div class="container">
-    <h2>Credibility History (Audit Log)</h2>
+    <h2>Credibility History (Credibility Audit Log)</h2>
 
     <div class="card">
-      <h3>History Filters</h3>
+      <h3>History Filters and Search</h3>
 
       <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px;">
         <button class="btn btn-user-sim" data-id="0199a001-0000-7000-8000-000000000001" style="background: #059669;">
@@ -114,15 +114,15 @@
           <input type="text" id="targetUserIdInput" class="input-field" placeholder="User ID..." value="0199a001-0000-7000-8000-000000000001" />
         </div>
         <div>
-          <label style="font-size: 13px; color: var(--text-muted);">From date</label>
+          <label style="font-size: 13px; color: var(--text-muted);">From Date</label>
           <input type="date" id="fromDateInput" class="input-field" />
         </div>
         <div>
-          <label style="font-size: 13px; color: var(--text-muted);">To date</label>
+          <label style="font-size: 13px; color: var(--text-muted);">To Date</label>
           <input type="date" id="toDateInput" class="input-field" />
         </div>
         <div>
-          <label style="font-size: 13px; color: var(--text-muted);">Search by reason</label>
+          <label style="font-size: 13px; color: var(--text-muted);">Search by Reason</label>
           <input type="text" id="reasonInput" class="input-field" placeholder="Reason keyword..." />
         </div>
       </div>
@@ -145,7 +145,7 @@
       <table>
         <thead>
           <tr>
-            <th>Date & Time</th>
+            <th>Time</th>
             <th>Reason</th>
             <th>Change</th>
             <th>Balance</th>
@@ -158,7 +158,7 @@
 
       <div class="pagination">
         <button id="btnPrev" class="btn btn-secondary">◄ Previous</button>
-        <span id="pageIndicator" style="color: var(--text-muted); font-size: 14px;">Trang 1 / 1</span>
+        <span id="pageIndicator" style="color: var(--text-muted); font-size: 14px;">Page 1 / 1</span>
         <button id="btnNext" class="btn btn-secondary">Next ►</button>
       </div>
     </div>

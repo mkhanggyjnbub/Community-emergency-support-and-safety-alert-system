@@ -1,9 +1,17 @@
 import 'dart:io';
 import '../../models/app_failure.dart';
 import '../../models/user_model.dart';
+import '../../models/sos_user_profile.dart';
 import '../remote/profile_api.dart';
 
+abstract final class ProfileCachePolicy {
+  static bool isFresh(DateTime? fetchedAt) =>
+      fetchedAt != null &&
+      DateTime.now().difference(fetchedAt) < const Duration(minutes: 5);
+}
+
 abstract interface class ProfileRepository {
+  Future<SosUserProfile> getSosUser(String sosId, String? notificationId);
   Future<UserModel> getProfile();
   Future<UserModel> updateProfile(
     Map<String, String> data, {
@@ -15,6 +23,22 @@ class RemoteProfileRepository implements ProfileRepository {
   const RemoteProfileRepository(this._api);
 
   final ProfileApi _api;
+  @override
+  Future<SosUserProfile> getSosUser(
+    String sosId,
+    String? notificationId,
+  ) async {
+    final response = await _api.getSosUser(sosId, notificationId);
+    if (response is! Map<String, dynamic> ||
+        response['success'] != true ||
+        response['data'] is! Map<String, dynamic>) {
+      throw const AppFailure(
+        FailureKind.server,
+        'Could not load user profile.',
+      );
+    }
+    return SosUserProfile.fromJson(response['data'] as Map<String, dynamic>);
+  }
 
   @override
   Future<UserModel> getProfile() async {
@@ -77,7 +101,8 @@ class RemoteProfileRepository implements ProfileRepository {
     final response = await _api.updateProfile(data, avatarPath: avatarPath);
     if (response is Map<String, dynamic> && response['success'] == true) {
       final resData = response['data'] as Map<String, dynamic>;
-      final userRole = resData['role'] as String? ??
+      final userRole =
+          resData['role'] as String? ??
           resData['userType'] as String? ??
           'Customer';
       return UserModel(

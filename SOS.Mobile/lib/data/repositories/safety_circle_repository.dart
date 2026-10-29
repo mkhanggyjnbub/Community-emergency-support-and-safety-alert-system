@@ -31,11 +31,16 @@ class RemoteSafetyCircleRepository implements SafetyCircleRepository {
 
   @override
   Future<List<SafetyCircleMembership>> getMemberships() async =>
-      guardRemoteRequest(
-        () async => (await _api.getMemberships() as List)
+      guardRemoteRequest(() async {
+        final memberships = (await _api.getMemberships() as List)
             .map((item) => SafetyCircleMembership.fromJson(_object(item)))
-            .toList(),
-      );
+            .toList();
+        if (memberships.map((item) => item.id).toSet().length !=
+            memberships.length) {
+          throw const FormatException('Duplicate Safety Circle membership.');
+        }
+        return memberships;
+      });
 
   @override
   Future<SafetyCircleMemberPreview> previewCode(String code) async =>

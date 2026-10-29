@@ -114,6 +114,10 @@
                 View Personal QR
               </button>
             </div>
+            <button type="button" class="profile-logout" data-logout>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M14 8l4 4-4 4M8 12h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Log out
+            </button>
           </div>
         </div>
 
@@ -419,6 +423,7 @@
             </div>
 
             <h3 class="section-header">PASSWORD CREDENTIALS</h3>
+            <p id="passwordSetupNotice" class="password-setup-notice" role="status" hidden>Tài khoản của bạn đăng nhập bằng Google và chưa có mật khẩu. Vui lòng chọn Change Password để bổ sung mật khẩu trong hồ sơ.</p>
 
             <div class="security-section">
               <div class="security-info">
@@ -429,7 +434,7 @@
                 </div>
                 <div class="security-text">
                   <h4>Account Access Password</h4>
-                  <p>Password last changed <span id="pwdLastChanged">recently</span> (Meets enterprise complexity policy)</p>
+                  <p id="passwordDescription">Checking password status…</p>
                 </div>
               </div>
 
@@ -632,6 +637,7 @@
   <script type="module" src="../../js/app.js?v=20261006.4"></script>
   <script type="module">
     import { profileService } from '../../js/services/profileService.js';
+    import { mountProfilePasswordStatus } from '../../js/pages/profilePasswordStatus.js';
     import { avatarDataUrl } from '../../js/utils/avatar.js';
     import { qrcode } from '../../js/vendor/qrcode.mjs';
     import { validateProfileAvatar as validateAvatar } from '../../js/utils/profileValidation.js';
@@ -642,6 +648,7 @@
     (async () => {
       try {
         const profile = await profileService.getProfile();
+        mountProfilePasswordStatus(profile);
 
           // Determine profile type
           const isStaff = profile.type === 'Staff';
@@ -807,15 +814,18 @@
 
         formData.append('fullName', fullName);
         formData.append('phoneNumber', document.getElementById('modalContactPhone').value);
+        formData.append('clearPhoneNumber', String(!document.getElementById('modalContactPhone').value.trim()));
 
         // Also send Gender, DateOfBirth, Address
         formData.append('gender', document.getElementById('modalGender').value);
 
         const dob = document.getElementById('modalDob').value;
         if(dob) formData.append('dateOfBirth', dob);
+        formData.append('clearDateOfBirth', String(!dob));
 
         const address = document.getElementById('modalAddress').value;
         if(address) formData.append('address', address);
+        formData.append('clearAddress', String(!address.trim()));
 
         if (avatarInput.files.length > 0) {
           formData.append('avatar', avatarInput.files[0]);
