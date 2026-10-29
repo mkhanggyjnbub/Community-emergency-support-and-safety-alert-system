@@ -219,7 +219,10 @@ public sealed class SafetyCircleRepository : GenericRepository<SafetyCircleMembe
         Guid memberId,
         CancellationToken cancellationToken = default)
     {
-        return Entities.FirstOrDefaultAsync(member =>
+        return Entities
+            .Include(member => member.MemberUser)
+            .Include(member => member.Circle)
+            .FirstOrDefaultAsync(member =>
             member.CircleMemberId == memberId &&
             member.Circle.OwnerUserId == ownerUserId &&
             member.Status == "invited",

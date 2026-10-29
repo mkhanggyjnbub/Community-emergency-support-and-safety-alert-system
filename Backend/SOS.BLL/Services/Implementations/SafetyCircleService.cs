@@ -3,6 +3,7 @@ using SOS.BLL.Mappings;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.BLL.DTOs.Notifications;
 using SOS.BLL.DTOs.SafetyCircles;
 
 namespace SOS.BLL.Services.Implementations;
@@ -187,9 +188,21 @@ public sealed class SafetyCircleService : ISafetyCircleService
             member.JoinedAt = now;
             member.UpdatedAt = now;
         }
+        var notifications = await _notificationService.QueueSafetyCircleMemberJoinedAsync(
+            ownerUserId,
+            target.AppUserId,
+            member.CircleMemberId,
+            target.FullName,
+            circle.CircleName,
+            cancellationToken);
         await _safetyCircleRepository.SaveJoinRequestAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         member.MemberUser = target;
+        foreach (var delivery in notifications)
+        {
+            await _notificationService.PublishUserNotificationAsync(
+                delivery.RecipientUserId, delivery.Notification, cancellationToken);
+        }
         return member.ToResponse();
     }
 
@@ -268,7 +281,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
             userId, circle.OwnerUserId, member.CircleMemberId, cancellationToken);
         await _safetyCircleRepository.SaveJoinRequestAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        await _notificationService.PublishSafetyCircleRequestAsync(
+        await _notificationService.PublishUserNotificationAsync(
             circle.OwnerUserId, notification, cancellationToken);
         return circle.ToJoinRequestResponse(member);
     }
@@ -289,12 +302,38 @@ public sealed class SafetyCircleService : ISafetyCircleService
         member.Status = approve ? "accepted" : "declined";
         member.LocationSharingConsent = false;
         member.JoinedAt = approve ? DateTime.UtcNow : null;
-        var notification = await _notificationService.QueueSafetyCircleRequestResultAsync(
-            ownerUserId, member.MemberUserId, member.CircleMemberId, approve,
-            cancellationToken);
+        IReadOnlyList<UserNotificationDelivery>? joinedNotifications = null;
+        NotificationResponse? resultNotification = null;
+        if (approve)
+        {
+            joinedNotifications = await _notificationService.QueueSafetyCircleMemberJoinedAsync(
+                ownerUserId,
+                member.MemberUserId,
+                member.CircleMemberId,
+                member.MemberUser.FullName,
+                member.Circle.CircleName,
+                cancellationToken);
+        }
+        else
+        {
+            resultNotification = await _notificationService.QueueSafetyCircleRequestResultAsync(
+                ownerUserId, member.MemberUserId, member.CircleMemberId, false,
+                cancellationToken);
+        }
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
-        await _notificationService.PublishSafetyCircleRequestAsync(
-            member.MemberUserId, notification, cancellationToken);
+        if (joinedNotifications is not null)
+        {
+            foreach (var delivery in joinedNotifications)
+            {
+                await _notificationService.PublishUserNotificationAsync(
+                    delivery.RecipientUserId, delivery.Notification, cancellationToken);
+            }
+        }
+        else
+        {
+            await _notificationService.PublishUserNotificationAsync(
+                member.MemberUserId, resultNotification!, cancellationToken);
+        }
     }
 
     private async Task<SafetyCircle> ResolveCircleAsync(Guid requesterId, string code,

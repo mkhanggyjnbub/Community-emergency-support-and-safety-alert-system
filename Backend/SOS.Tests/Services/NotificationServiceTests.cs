@@ -217,6 +217,32 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    public async Task QueueSafetyCircleMemberJoined_StagesPersonalizedNotificationsForBothUsers()
+    {
+        var ownerId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var circleMemberId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var service = CreateService(repository);
+
+        var deliveries = await service.QueueSafetyCircleMemberJoinedAsync(
+            ownerId, memberId, circleMemberId, "New Member", "Family Circle");
+
+        Assert.HasCount(2, repository.AddedEntities);
+        Assert.HasCount(2, deliveries);
+        CollectionAssert.AreEquivalent(
+            new[] { ownerId, memberId },
+            deliveries.Select(delivery => delivery.RecipientUserId).ToArray());
+        Assert.IsTrue(repository.AddedEntities.All(notification =>
+            notification.NotificationType == NotificationConstants.SafetyCircleMemberJoinedType &&
+            notification.TargetType == NotificationConstants.SafetyCircleMembershipTarget &&
+            notification.TargetId == circleMemberId));
+        StringAssert.Contains(repository.AddedEntities[0].Content, "New Member");
+        StringAssert.Contains(repository.AddedEntities[1].Content, "Family Circle");
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
     public async Task SosAlert_NotifiesAcceptedSafetyCircleMembersOnce()
     {
         var requesterId = Guid.NewGuid();
@@ -854,6 +880,7 @@ public sealed class NotificationServiceTests
 
         public NotificationRecipient? Recipient { get; init; }
         public Notification? Added { get; private set; }
+        public List<Notification> AddedEntities { get; } = [];
         public Guid LastActorId { get; private set; }
         public bool LastIsStaff { get; private set; }
         public int SaveCount { get; private set; }
@@ -886,6 +913,7 @@ public sealed class NotificationServiceTests
         public Task AddAsync(Notification entity, CancellationToken cancellationToken = default)
         {
             Added = entity;
+            AddedEntities.Add(entity);
             return Task.CompletedTask;
         }
 
