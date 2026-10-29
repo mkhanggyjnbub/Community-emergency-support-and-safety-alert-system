@@ -308,7 +308,7 @@ public sealed class MapService : IMapService
             throw;
         }
         var response = ToResponse(checkpoint);
-        await PublishChangedAsync(response, false, cancellationToken);
+        await PublishChangedAsync(response, false, userId, cancellationToken);
         return response;
     }
 
@@ -360,7 +360,7 @@ public sealed class MapService : IMapService
             throw;
         }
         var response = ToResponse(checkpoint);
-        await PublishChangedAsync(response, false, cancellationToken);
+        await PublishChangedAsync(response, false, null, cancellationToken);
         return response;
     }
 
@@ -412,7 +412,11 @@ public sealed class MapService : IMapService
             && result.PreviousImageFileName is { } fileName)
             await FileStorage.DeleteAsync(ownerId, fileName, cancellationToken);
         var response = ToResponse(result.Checkpoint);
-        await PublishChangedAsync(response, result.WasPublic, cancellationToken);
+        await PublishChangedAsync(
+            response,
+            result.WasPublic,
+            result.Checkpoint.CreatedByAppUserId,
+            cancellationToken);
         return response;
     }
 
@@ -491,7 +495,7 @@ public sealed class MapService : IMapService
                 now),
             cancellationToken);
         var response = ToChangeRequestResponse(created, userId);
-        await PublishChangedAsync(response.Checkpoint, true, cancellationToken);
+        await PublishChangedAsync(response.Checkpoint, true, userId, cancellationToken);
         return response;
     }
 
@@ -528,7 +532,11 @@ public sealed class MapService : IMapService
             && result.DiscardedImageFileName is { } discardedFile)
             await FileStorage.DeleteAsync(discardedOwner, discardedFile, cancellationToken);
         if (request.Approved)
-            await PublishChangedAsync(ToResponse(result.Checkpoint), result.WasPublic, cancellationToken);
+            await PublishChangedAsync(
+                ToResponse(result.Checkpoint),
+                result.WasPublic,
+                result.Checkpoint.CreatedByAppUserId,
+                cancellationToken);
         return ToChangeRequestResponse(result.Request);
     }
 
@@ -631,7 +639,7 @@ public sealed class MapService : IMapService
             throw;
         }
         var response = ToResponse(route, userId);
-        await PublishDangerousRouteChangedAsync(response, false, cancellationToken);
+        await PublishDangerousRouteChangedAsync(response, false, userId, cancellationToken);
         return response;
     }
 
@@ -672,7 +680,7 @@ public sealed class MapService : IMapService
             throw;
         }
         var response = ToResponse(route);
-        await PublishDangerousRouteChangedAsync(response, false, cancellationToken);
+        await PublishDangerousRouteChangedAsync(response, false, null, cancellationToken);
         return response;
     }
 
@@ -717,7 +725,11 @@ public sealed class MapService : IMapService
             && result.PreviousImageFileName is { } previousFileName)
             await FileStorage.DeleteAsync(previousOwnerId, previousFileName, cancellationToken);
         var response = ToResponse(result.Route);
-        await PublishDangerousRouteChangedAsync(response, result.WasPublic, cancellationToken);
+        await PublishDangerousRouteChangedAsync(
+            response,
+            result.WasPublic,
+            result.Route.CreatedByAppUserId,
+            cancellationToken);
         return response;
     }
 
@@ -808,7 +820,7 @@ public sealed class MapService : IMapService
                 now),
             cancellationToken);
         var response = ToChangeRequestResponse(created, userId);
-        await PublishDangerousRouteChangedAsync(response.Route, true, cancellationToken);
+        await PublishDangerousRouteChangedAsync(response.Route, true, userId, cancellationToken);
         return response;
     }
 
@@ -877,7 +889,11 @@ public sealed class MapService : IMapService
             _timeProvider.GetUtcNow().UtcDateTime,
             cancellationToken) ?? throw new KeyNotFoundException();
         var response = ToChangeRequestResponse(result.Request);
-        await PublishDangerousRouteChangedAsync(ToResponse(result.Route), result.WasPublic, cancellationToken);
+        await PublishDangerousRouteChangedAsync(
+            ToResponse(result.Route),
+            result.WasPublic,
+            result.Route.CreatedByAppUserId,
+            cancellationToken);
         return response;
     }
 
@@ -960,13 +976,21 @@ public sealed class MapService : IMapService
         {
             var checkpoint = await Repository.GetDetailAsync(request.TargetId, true, cancellationToken);
             if (checkpoint is not null)
-                await PublishChangedAsync(ToResponse(checkpoint), true, cancellationToken);
+                await PublishChangedAsync(
+                    ToResponse(checkpoint),
+                    true,
+                    checkpoint.CreatedByAppUserId,
+                    cancellationToken);
         }
         else if (archived)
         {
             var route = await DangerousRouteRepository.GetDetailAsync(request.TargetId, true, cancellationToken);
             if (route is not null)
-                await PublishDangerousRouteChangedAsync(ToResponse(route), true, cancellationToken);
+                await PublishDangerousRouteChangedAsync(
+                    ToResponse(route),
+                    true,
+                    route.CreatedByAppUserId,
+                    cancellationToken);
         }
         return BuildSafetyVerificationResponse(verification, summary, archived);
     }
@@ -1090,8 +1114,13 @@ public sealed class MapService : IMapService
     private Task PublishDangerousRouteChangedAsync(
         DangerousRouteResponse route,
         bool wasPublic,
+        Guid? ownerUserId,
         CancellationToken cancellationToken) =>
-        _dangerousRouteRealtimePublisher?.PublishChangedAsync(route, wasPublic, cancellationToken)
+        _dangerousRouteRealtimePublisher?.PublishChangedAsync(
+            route,
+            wasPublic,
+            ownerUserId,
+            cancellationToken)
         ?? Task.CompletedTask;
 
     private static CheckpointResponse ToResponse(CheckpointData checkpoint, Guid? currentUserId = null) => new(
@@ -1282,8 +1311,13 @@ public sealed class MapService : IMapService
     private Task PublishChangedAsync(
         CheckpointResponse checkpoint,
         bool wasPublic,
+        Guid? ownerUserId,
         CancellationToken cancellationToken) =>
-        _realtimePublisher?.PublishChangedAsync(checkpoint, wasPublic, cancellationToken)
+        _realtimePublisher?.PublishChangedAsync(
+            checkpoint,
+            wasPublic,
+            ownerUserId,
+            cancellationToken)
         ?? Task.CompletedTask;
 
     private static string NormalizeStatus(string value)

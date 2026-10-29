@@ -73,7 +73,7 @@ void main() {
     await tester.tap(contactSettingSwitch);
     await tester.pumpAndSettle();
 
-    final saveButton = find.text('Lưu cài đặt SOS');
+    final saveButton = find.text('Save SOS settings');
     await tester.scrollUntilVisible(
       saveButton,
       250,

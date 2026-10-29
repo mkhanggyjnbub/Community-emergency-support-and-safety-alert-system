@@ -74,7 +74,7 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF6F9F8),
       appBar: MainPageHeader(
-        title: 'Vòng an toàn',
+        title: 'Safety Circle',
         leading: BackButton(
           onPressed: () {
             final tabs = MainTabScope.maybeOf(context);

@@ -54,19 +54,19 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: const Icon(Icons.mic_none_rounded),
-        title: const Text('Cho phép ghi âm SOS?'),
+        title: const Text('Allow SOS audio recording?'),
         content: const Text(
-          'Microphone chỉ được sử dụng từ lúc SOS kích hoạt đến khi bạn bấm Dừng SOS. Bản ghi được lưu vào Evidence trên thiết bị trước rồi mới đồng bộ.',
+          'The microphone is used only while an SOS is active. Recording stops when you select Stop SOS. Audio is saved as evidence on this device before syncing.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Để sau'),
+            child: const Text('Not now'),
           ),
           FilledButton.icon(
             onPressed: () => Navigator.pop(dialogContext, true),
             icon: const Icon(Icons.mic_rounded),
-            label: const Text('Tiếp tục'),
+            label: const Text('Continue'),
           ),
         ],
       ),
@@ -86,14 +86,14 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           icon: const Icon(Icons.mic_off_outlined),
-          title: const Text('Cần quyền microphone'),
+          title: const Text('Microphone permission required'),
           content: const Text(
-            'Ứng dụng chỉ ghi âm sau khi SOS được kích hoạt và sẽ dừng khi bạn bấm Dừng SOS. Hãy cấp quyền microphone để bật tính năng này.',
+            'Recording starts only after an SOS is activated and stops when you select Stop SOS. Allow microphone access to enable this feature.',
           ),
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Đã hiểu'),
+              child: const Text('OK'),
             ),
           ],
         ),
@@ -101,7 +101,11 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Không thể kiểm tra quyền microphone.')),
+        const SnackBar(
+          content: Text(
+            'Unable to check microphone permission. Please try again.',
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _checkingMicrophonePermission = false);
@@ -120,14 +124,16 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
         useContactSettings: _useContactSettings,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Đã lưu nội dung SOS')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('SOS settings saved on this device.')),
+      );
       Navigator.of(context).pop(true);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Không thể lưu cài đặt SOS.')),
+        const SnackBar(
+          content: Text('Unable to save SOS settings. Please try again.'),
+        ),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -148,11 +154,11 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
         backgroundColor: const Color(0xFFF6F9F8),
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
-          tooltip: 'Đóng',
+          tooltip: 'Close',
           onPressed: Navigator.of(context).pop,
           icon: const Icon(Icons.close_rounded),
         ),
-        title: const Text('Cài đặt SOS'),
+        title: const Text('SOS settings'),
         actions: const [NotificationBell()],
       ),
       body: _loading
@@ -164,7 +170,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                   children: [
                     const Text(
-                      'NỘI DUNG YÊU CẦU KHẨN CẤP',
+                      'EMERGENCY REQUEST CONTENT',
                       style: TextStyle(
                         color: Color(0xFF475569),
                         fontSize: 12,
@@ -213,7 +219,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       ),
                       validator: (value) =>
                           value == null || value.trim().isEmpty
-                          ? 'Vui lòng nhập nội dung SOS'
+                          ? 'SOS content is required.'
                           : null,
                     ),
                     const SizedBox(height: 24),
@@ -228,9 +234,9 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       enabled: _notifyContacts,
                       enabledIcon: Icons.campaign_rounded,
                       disabledIcon: Icons.notifications_off_outlined,
-                      title: 'Thông báo cho Supporter và Dispatcher',
+                      title: 'Notify Supporters and Dispatchers',
                       subtitle:
-                          'Khi bật, yêu cầu SOS được gửi tới Supporter và Dispatcher để họ có thể tiếp nhận và hỗ trợ.',
+                          'When enabled, SOS requests are sent to Supporters and Dispatchers so they can respond and help.',
                       onChanged: _saving
                           ? null
                           : (value) => setState(() => _notifyContacts = value),
@@ -241,9 +247,9 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       enabled: _notifySafetyCircle,
                       enabledIcon: Icons.groups_rounded,
                       disabledIcon: Icons.group_off_outlined,
-                      title: 'Thông báo cho Safety Circle',
+                      title: 'Notify Safety Circle',
                       subtitle:
-                          'Khi bật, các thành viên đã tham gia Safety Circle của bạn sẽ nhận thông báo SOS.',
+                          'When enabled, accepted Safety Circle members receive SOS alerts.',
                       onChanged: _saving
                           ? null
                           : (value) =>
@@ -255,9 +261,9 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       enabled: _useContactSettings,
                       enabledIcon: Icons.contacts_rounded,
                       disabledIcon: Icons.contact_phone_outlined,
-                      title: 'Sử dụng Contact Setting',
+                      title: 'Use contact settings',
                       subtitle:
-                          'Khi bật, SOS sẽ gửi SMS và gọi điện theo các kênh đã cấu hình cho từng liên hệ khẩn cấp.',
+                          'When enabled, SOS sends SMS messages and makes calls using the configured channels for each emergency contact.',
                       onChanged: _saving
                           ? null
                           : (value) =>
@@ -275,7 +281,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                               ),
                             )
                           : const Icon(Icons.save_outlined),
-                      label: Text(_saving ? 'Đang lưu...' : 'Lưu cài đặt SOS'),
+                      label: Text(_saving ? 'Saving...' : 'Save SOS settings'),
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF0FAD7E),
                         minimumSize: const Size.fromHeight(54),
@@ -393,13 +399,13 @@ class _AutoRecordCard extends StatelessWidget {
                 ),
         ),
         title: const Text(
-          'Ghi âm khi SOS hoạt động',
+          'Record audio during SOS',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         subtitle: const Padding(
           padding: EdgeInsets.only(top: 5),
           child: Text(
-            'Mặc định tắt. Khi bật, âm thanh được ghi từ lúc SOS kích hoạt đến khi bạn dừng SOS, sau đó lưu vào Evidence.',
+            'Off by default. When enabled, audio is recorded while an SOS is active and saved as evidence when you stop the SOS.',
             style: TextStyle(height: 1.4),
           ),
         ),

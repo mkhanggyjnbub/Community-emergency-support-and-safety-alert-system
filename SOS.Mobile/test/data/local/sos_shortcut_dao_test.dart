@@ -31,7 +31,7 @@ void main() {
   test('replaces and restores four shortcut slots for one owner', () async {
     final dao = SosShortcutDao(localDatabase);
     const medical = SosShortcutItem(
-      name: 'Gọi y tế',
+      name: 'Call y tế',
       type: SosShortcutType.medical,
       notifyContacts: true,
       notifySafetyCircle: true,
@@ -44,7 +44,7 @@ void main() {
 
     expect(restored, isNotNull);
     expect(restored, hasLength(4));
-    expect(restored![0]?.name, 'Gọi y tế');
+    expect(restored![0]?.name, 'Call y tế');
     expect(restored[0]?.type, SosShortcutType.medical);
     expect(restored[0]?.notifyContacts, isTrue);
     expect(restored[0]?.notifySafetyCircle, isTrue);

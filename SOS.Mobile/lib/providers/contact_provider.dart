@@ -99,24 +99,24 @@ class ContactProvider extends ChangeNotifier {
     final revision = settingsUpdatedAt;
     final sessionRevision = _revision;
     if (user == null) {
-      throw const AppFailure(
-        FailureKind.unauthorized,
-        'Vui lòng đăng nhập lại.',
-      );
+      throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
     }
     if (state != ContactLoadState.loaded || _userId != user.id) {
       throw const AppFailure(
         FailureKind.validation,
-        'Hãy tải danh sách liên hệ trước khi lưu.',
+        'Load the contact list before saving.',
       );
     }
     if (saving) {
-      throw const AppFailure(FailureKind.conflict, 'Cài đặt đang được lưu.');
+      throw const AppFailure(
+        FailureKind.conflict,
+        'Settings are being saved. Please wait.',
+      );
     }
     if (_repository is! ContactSettingsRepository) {
       throw const AppFailure(
         FailureKind.server,
-        'Không thể lưu cài đặt liên hệ.',
+        'Unable to save contact settings. Please try again.',
       );
     }
     saving = true;
@@ -171,7 +171,7 @@ class ContactProvider extends ChangeNotifier {
       if (sessionRevision != _revision || _userId != user.id) {
         throw const AppFailure(
           FailureKind.unauthorized,
-          'Vui lòng đăng nhập lại.',
+          'Please sign in again.',
         );
       }
       contacts = saved.contacts;
@@ -206,7 +206,7 @@ class ContactProvider extends ChangeNotifier {
     if (saving) {
       throw const AppFailure(
         FailureKind.conflict,
-        'Cài đặt liên hệ đang được lưu. Vui lòng thử lại.',
+        'Contact settings are being saved. Please try again shortly.',
       );
     }
     final device = DeviceContactsService();
