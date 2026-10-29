@@ -335,7 +335,7 @@ class _ShortcutSlotCard extends StatelessWidget {
               ),
               IconButton(
                 key: ValueKey('delete-shortcut-$index'),
-                tooltip: 'Xóa shortcut',
+                tooltip: 'Delete shortcut',
                 onPressed: onDelete,
                 icon: const Icon(
                   Icons.delete_outline_rounded,
@@ -385,7 +385,10 @@ class _ShortcutSlotCard extends StatelessWidget {
                   label: 'Contact',
                 ),
               if (item.autoRecordEvidence)
-                const _FeatureBadge(icon: Icons.mic_rounded, label: 'Ghi âm'),
+                const _FeatureBadge(
+                  icon: Icons.mic_rounded,
+                  label: 'Record audio',
+                ),
             ],
           ),
           const SizedBox(height: 8),
@@ -568,7 +571,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             maxLength: 50,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
-              labelText: 'Tên shortcut',
+              labelText: 'Shortcut name',
               hintText: 'For example: Pick up child, Allergy, Need police',
               prefixIcon: Icon(Icons.edit_outlined),
               filled: true,
@@ -623,7 +626,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             value: _notifyContacts,
             onChanged: (value) => setState(() => _notifyContacts = value),
             secondary: const Icon(Icons.campaign_outlined),
-            title: const Text('Notifications cho Supporter và Dispatcher'),
+            title: const Text('Notify Supporters and Dispatchers'),
             subtitle: const Text(
               'Send an SOS request to Supporters and Dispatchers so they can respond and help.',
             ),
@@ -639,7 +642,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             value: _notifySafetyCircle,
             onChanged: (value) => setState(() => _notifySafetyCircle = value),
             secondary: const Icon(Icons.groups_outlined),
-            title: const Text('Notifications cho Safety Circle'),
+            title: const Text('Notify Safety Circle'),
             subtitle: const Text(
               'Send an SOS alert to accepted Safety Circle members.',
             ),
@@ -706,7 +709,7 @@ extension SosShortcutTypeStyle on SosShortcutType {
     SosShortcutType.medical => 'Medical',
     SosShortcutType.fire => 'Fire',
     SosShortcutType.police => 'Police',
-    SosShortcutType.other => 'Khác',
+    SosShortcutType.other => 'Other',
   };
 
   IconData get icon => switch (this) {

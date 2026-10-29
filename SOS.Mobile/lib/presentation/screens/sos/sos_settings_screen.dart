@@ -54,7 +54,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: const Icon(Icons.mic_none_rounded),
-        title: const Text('Cho phép ghi âm SOS?'),
+        title: const Text('Allow SOS audio recording?'),
         content: const Text(
           'The microphone is used only while an SOS is active. Recording stops when you select Stop SOS. Audio is saved as evidence on this device before syncing.',
         ),
@@ -234,7 +234,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       enabled: _notifyContacts,
                       enabledIcon: Icons.campaign_rounded,
                       disabledIcon: Icons.notifications_off_outlined,
-                      title: 'Notifications cho Supporter và Dispatcher',
+                      title: 'Notify Supporters and Dispatchers',
                       subtitle:
                           'When enabled, SOS requests are sent to Supporters and Dispatchers so they can respond and help.',
                       onChanged: _saving
@@ -247,7 +247,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       enabled: _notifySafetyCircle,
                       enabledIcon: Icons.groups_rounded,
                       disabledIcon: Icons.group_off_outlined,
-                      title: 'Notifications cho Safety Circle',
+                      title: 'Notify Safety Circle',
                       subtitle:
                           'When enabled, accepted Safety Circle members receive SOS alerts.',
                       onChanged: _saving

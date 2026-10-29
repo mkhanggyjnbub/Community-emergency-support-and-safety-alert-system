@@ -261,7 +261,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('Xóa'),
+            child: const Text('Delete'),
           ),
         ],
       ),
@@ -630,7 +630,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                           onPressed: _contacts.first == contact
                                               ? null
                                               : () => _move(contact, -1),
-                                          child: const Text('Lên trên'),
+                                          child: const Text('Move up'),
                                         ),
                                         TextButton(
                                           onPressed: _contacts.last == contact

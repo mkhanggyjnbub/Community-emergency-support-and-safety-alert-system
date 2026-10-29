@@ -28,6 +28,7 @@
   .app-shell[data-layout="staff"][data-navigation-open] > [data-component="sidebar"] { display: block; }
   .app-shell[data-layout="staff"] .navbar__menu-toggle { display: grid; }
   .app-shell[data-layout="staff"] .sidebar__nav--staff { grid-template-columns: minmax(0, 1fr); padding: 16px; border-right: 0; }
+  .app-shell[data-layout="staff"] > [data-component="sidebar"] > .sidebar__nav--staff { position: static; max-height: none; overflow-y: visible; }
   .app-shell[data-layout="staff"] .sidebar__nav--staff a { min-height: 48px; }
   .page-content { padding: 1rem; }
   .sidebar__nav {

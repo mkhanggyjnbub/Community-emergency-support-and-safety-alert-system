@@ -77,7 +77,7 @@ void main() {
     expect(repository.saved.contacts, hasLength(1));
     await tester.tap(find.byTooltip('Delete contact'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Xóa'));
+    await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     expect(repository.saved.contacts, isEmpty);
     expect(find.text('Family edited'), findsNothing);

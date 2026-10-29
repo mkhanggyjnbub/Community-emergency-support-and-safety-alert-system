@@ -34,7 +34,8 @@ public sealed class NominatimPlacesClientTests
               }
             ]
             """;
-        using var httpClient = new HttpClient(new JsonHandler(responseJson))
+        var handler = new JsonHandler(responseJson);
+        using var httpClient = new HttpClient(handler)
         {
             BaseAddress = new Uri("https://nominatim.example/")
         };
@@ -45,6 +46,7 @@ public sealed class NominatimPlacesClientTests
             CreateCache());
 
         var suggestions = await client.SearchAsync("FPT");
+        StringAssert.Contains(handler.LastRequestUri?.Query, "countrycodes=vn");
         var detail = await client.GetDetailAsync(suggestions[0].RefId);
 
         Assert.AreEqual(1, suggestions.Count);
@@ -91,6 +93,41 @@ public sealed class NominatimPlacesClientTests
         Assert.AreEqual(first[0].RefId, second[0].RefId);
     }
 
+    [TestMethod]
+    public async Task Search_VietnamesePlaceTypePrefixFallsBackToSpecificName()
+    {
+        const string poiResponseJson = """
+            [
+              {
+                "osm_type": "way",
+                "osm_id": 1157134865,
+                "lat": "10.0134901",
+                "lon": "105.7317153",
+                "name": "Trường Đại học FPT Cần Thơ",
+                "display_name": "Trường Đại học FPT Cần Thơ, Thành phố Cần Thơ, Việt Nam"
+              }
+            ]
+            """;
+        var handler = new JsonHandler("[]", poiResponseJson);
+        using var httpClient = new HttpClient(handler)
+        {
+            BaseAddress = new Uri("https://nominatim.example/")
+        };
+        var client = new NominatimPlacesClient(
+            httpClient,
+            Options.Create(new NominatimOptions { CacheMinutes = 60 }),
+            TimeProvider.System,
+            CreateCache());
+
+        var results = await client.SearchAsync("đại học fpt cần thơ");
+
+        Assert.AreEqual(2, handler.RequestCount);
+        Assert.HasCount(1, results);
+        Assert.AreEqual("Trường Đại học FPT Cần Thơ", results[0].Name);
+        StringAssert.Contains(handler.RequestUris[1].Query, "q=fpt%20c%E1%BA%A7n%20th%C6%A1");
+        StringAssert.Contains(handler.RequestUris[1].Query, "countrycodes=vn");
+    }
+
     private static RedisPlaceSearchCache CreateCache() =>
         new(
             new TestDistributedCache(),
@@ -98,23 +135,28 @@ public sealed class NominatimPlacesClientTests
 
     private sealed class JsonHandler : HttpMessageHandler
     {
-        private readonly string _json;
+        private readonly string[] _responses;
 
-        public JsonHandler(string json)
+        public JsonHandler(params string[] responses)
         {
-            _json = json;
+            _responses = responses;
         }
 
         public int RequestCount { get; private set; }
+        public Uri? LastRequestUri { get; private set; }
+        public List<Uri> RequestUris { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
             RequestCount++;
+            LastRequestUri = request.RequestUri;
+            if (request.RequestUri is not null) RequestUris.Add(request.RequestUri);
+            var response = _responses[Math.Min(RequestCount - 1, _responses.Length - 1)];
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(_json, System.Text.Encoding.UTF8, "application/json")
+                Content = new StringContent(response, System.Text.Encoding.UTF8, "application/json")
             });
         }
     }
