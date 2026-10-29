@@ -174,6 +174,27 @@ class _LoginScreenState extends State<LoginScreen> {
                           builder: (_, auth, _) => Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              SizedBox(
+                                height: 52,
+                                child: FilledButton(
+                                  key: const ValueKey('login-submit'),
+                                  onPressed:
+                                      auth.isSubmitting || _isGoogleSigningIn
+                                      ? null
+                                      : _submit,
+                                  child:
+                                      auth.isSubmitting && !_isGoogleSigningIn
+                                      ? const SizedBox.square(
+                                          dimension: 22,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Text('Đăng nhập'),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
                               OutlinedButton.icon(
                                 key: const ValueKey('google-login'),
                                 onPressed:
@@ -244,26 +265,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                                 const SizedBox(height: 14),
                               ],
-                              SizedBox(
-                                height: 52,
-                                child: FilledButton(
-                                  key: const ValueKey('login-submit'),
-                                  onPressed:
-                                      auth.isSubmitting || _isGoogleSigningIn
-                                      ? null
-                                      : _submit,
-                                  child:
-                                      auth.isSubmitting && !_isGoogleSigningIn
-                                      ? const SizedBox.square(
-                                          dimension: 22,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Text('Đăng nhập'),
-                                ),
-                              ),
                             ],
                           ),
                         ),
