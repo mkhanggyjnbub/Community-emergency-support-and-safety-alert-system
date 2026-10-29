@@ -33,10 +33,22 @@ class GoogleSignInService {
       );
     }
     try {
-      await (_initialization ??= GoogleSignIn.instance.initialize(
-        serverClientId: serverClientId,
-        clientId: clientId.isEmpty ? null : clientId,
-      ));
+      final initialization = _initialization ??= GoogleSignIn.instance
+          .initialize(
+            serverClientId: serverClientId,
+            clientId:
+                defaultTargetPlatform == TargetPlatform.iOS &&
+                    clientId.isNotEmpty
+                ? clientId
+                : null,
+          );
+      try {
+        await initialization;
+      } catch (_) {
+        // Do not cache a failed SDK initialization for the app's whole lifetime.
+        if (identical(_initialization, initialization)) _initialization = null;
+        rethrow;
+      }
       if (!GoogleSignIn.instance.supportsAuthenticate()) {
         throw const AppFailure(
           FailureKind.validation,
@@ -54,10 +66,18 @@ class GoogleSignInService {
       return token;
     } on GoogleSignInException catch (error) {
       if (error.code == GoogleSignInExceptionCode.canceled) return null;
-      throw const AppFailure(
-        FailureKind.unauthorized,
-        'Không thể đăng nhập Google. Vui lòng thử lại.',
-      );
+      final message = switch (error.code) {
+        GoogleSignInExceptionCode.clientConfigurationError =>
+          'Google sign-in configuration does not match this app build. Check the Android OAuth configuration.',
+        GoogleSignInExceptionCode.providerConfigurationError =>
+          'Google sign-in services are unavailable. Check Google Play services and try again.',
+        GoogleSignInExceptionCode.uiUnavailable =>
+          'Could not open Google account selection. Return to the login screen and try again.',
+        GoogleSignInExceptionCode.interrupted =>
+          'Google sign-in was interrupted. Please try again.',
+        _ => 'Google sign-in failed. Please try again.',
+      };
+      throw AppFailure(FailureKind.unauthorized, message);
     }
   }
 }

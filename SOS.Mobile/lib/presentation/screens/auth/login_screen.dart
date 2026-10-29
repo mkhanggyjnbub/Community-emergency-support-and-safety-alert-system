@@ -16,6 +16,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _hidePassword = true;
+  bool _isGoogleSigningIn = false;
+  String? _googleFeedback;
 
   @override
   void dispose() {
@@ -25,12 +27,36 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    if (_isGoogleSigningIn || context.read<AuthProvider>().isSubmitting) return;
     FocusScope.of(context).unfocus();
     if (_formKey.currentState?.validate() != true) return;
     await context.read<AuthProvider>().login(
       _emailController.text,
       _passwordController.text,
     );
+  }
+
+  Future<void> _submitGoogle() async {
+    final auth = context.read<AuthProvider>();
+    if (_isGoogleSigningIn || auth.isSubmitting) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isGoogleSigningIn = true;
+      _googleFeedback = null;
+    });
+    try {
+      // Google sign-in does not require the email/password form to be valid.
+      // The optional password is used only for secure existing-account linking.
+      final signedIn = await auth.loginWithGoogle(_passwordController.text);
+      if (mounted && !signedIn && auth.errorMessage == null) {
+        setState(
+          () => _googleFeedback =
+              'Google sign-in was canceled or did not complete. Please try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isGoogleSigningIn = false);
+    }
   }
 
   @override
@@ -150,14 +176,60 @@ class _LoginScreenState extends State<LoginScreen> {
                             children: [
                               OutlinedButton.icon(
                                 key: const ValueKey('google-login'),
-                                onPressed: auth.isSubmitting
+                                onPressed:
+                                    auth.isSubmitting || _isGoogleSigningIn
                                     ? null
-                                    : () => auth.loginWithGoogle(
-                                        _passwordController.text,
+                                    : _submitGoogle,
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(56),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 14,
+                                  ),
+                                  backgroundColor: const Color(0xFFF3F8E8),
+                                  foregroundColor: const Color(0xFF2F3A1D),
+                                  side: const BorderSide(
+                                    color: Color(0xFF6F8C38),
+                                    width: 1.5,
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                icon: _isGoogleSigningIn
+                                    ? const SizedBox.square(
+                                        dimension: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.account_circle_outlined,
+                                        size: 22,
                                       ),
-                                icon: const Icon(Icons.account_circle_outlined),
-                                label: const Text('Đăng nhập bằng Google'),
+                                label: Text(
+                                  _isGoogleSigningIn
+                                      ? 'Connecting to Google…'
+                                      : 'Sign in with Google',
+                                ),
                               ),
+                              if (_googleFeedback != null) ...[
+                                const SizedBox(height: 8),
+                                Semantics(
+                                  liveRegion: true,
+                                  child: Text(
+                                    _googleFeedback!,
+                                    key: const ValueKey(
+                                      'google-login-feedback',
+                                    ),
+                                    style: const TextStyle(
+                                      color: Color(0xFF606B52),
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 12),
                               if (auth.errorMessage case final error?) ...[
                                 Semantics(
@@ -176,8 +248,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                 height: 52,
                                 child: FilledButton(
                                   key: const ValueKey('login-submit'),
-                                  onPressed: auth.isSubmitting ? null : _submit,
-                                  child: auth.isSubmitting
+                                  onPressed:
+                                      auth.isSubmitting || _isGoogleSigningIn
+                                      ? null
+                                      : _submit,
+                                  child:
+                                      auth.isSubmitting && !_isGoogleSigningIn
                                       ? const SizedBox.square(
                                           dimension: 22,
                                           child: CircularProgressIndicator(
@@ -192,8 +268,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             const Text('Chưa có tài khoản?'),
                             TextButton(

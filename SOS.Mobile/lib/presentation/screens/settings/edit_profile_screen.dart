@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
@@ -26,6 +27,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   File? _avatarFile;
 
   bool _isSaving = false;
+  bool _isPickingImage = false;
 
   @override
   void initState() {
@@ -55,12 +57,31 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Future<void> _pickImage() async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
-    if (pickedFile != null) {
-      setState(() {
-        _avatarFile = File(pickedFile.path);
-      });
+    if (_isSaving || _isPickingImage) return;
+    setState(() => _isPickingImage = true);
+    try {
+      // Phone originals can exceed the API's 5 MB limit. Request an avatar-sized
+      // image where supported; repository/backend validation remains authoritative.
+      final pickedFile = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+        requestFullMetadata: false,
+      );
+      if (!mounted || pickedFile == null) return;
+      setState(() => _avatarFile = File(pickedFile.path));
+    } on PlatformException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not select the photo. Check photo access and try again.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isPickingImage = false);
     }
   }
 
@@ -79,6 +100,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Future<void> _save() async {
+    if (_isSaving || _isPickingImage) return;
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isSaving = true);
@@ -137,7 +159,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   children: [
                     Center(
                       child: GestureDetector(
-                        onTap: _pickImage,
+                        onTap: _isSaving || _isPickingImage ? null : _pickImage,
                         child: Stack(
                           children: [
                             CircleAvatar(
@@ -179,7 +201,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 10),
+                    const Center(
+                      child: Text(
+                        'JPG or PNG · Up to 5 MB',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    if (_isPickingImage)
+                      const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(8),
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    const SizedBox(height: 22),
                     TextFormField(
                       controller: _fullNameController,
                       decoration: const InputDecoration(
@@ -255,7 +291,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       width: double.infinity,
                       height: 50,
                       child: FilledButton(
-                        onPressed: _isSaving ? null : _save,
+                        onPressed: _isSaving || _isPickingImage ? null : _save,
                         child: _isSaving
                             ? const SizedBox.square(
                                 dimension: 24,
