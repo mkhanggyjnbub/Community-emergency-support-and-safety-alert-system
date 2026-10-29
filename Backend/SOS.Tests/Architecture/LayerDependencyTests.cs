@@ -96,6 +96,27 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
+    public void PenaltyController_SeparatesViewerAndAdministratorRoles()
+    {
+        var get = typeof(PenaltiesController).GetMethod("Get")!;
+        var create = typeof(PenaltiesController).GetMethod("Create")!;
+        var update = typeof(PenaltiesController).GetMethod("Update")!;
+        var delete = typeof(PenaltiesController).GetMethod("Delete")!;
+
+        Assert.AreEqual(
+            "Administrator,Customer,Supporter",
+            get.GetCustomAttributes(typeof(AuthorizeAttribute), true)
+                .Cast<AuthorizeAttribute>().Single().Roles);
+        foreach (var action in new[] { create, update, delete })
+        {
+            Assert.AreEqual(
+                "Administrator",
+                action.GetCustomAttributes(typeof(AuthorizeAttribute), true)
+                    .Cast<AuthorizeAttribute>().Single().Roles);
+        }
+    }
+
+    [TestMethod]
     public void Shared_DoesNotReferenceApplicationLayers()
     {
         var references = typeof(ApiResponse<>).Assembly

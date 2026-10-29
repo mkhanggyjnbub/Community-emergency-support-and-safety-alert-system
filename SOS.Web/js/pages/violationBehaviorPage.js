@@ -8,8 +8,10 @@ const severityLabels = Object.freeze({
 });
 
 export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
+  if (!root || root.dataset.violationBehaviorMounted === "true") return;
+  root.dataset.violationBehaviorMounted = "true";
   const documentRef = root.ownerDocument;
-  const filterForm = root.querySelector("[data-filter-form]");
+  const audienceTabs = [...root.querySelectorAll("[data-audience]")];
   const editor = root.querySelector("[data-editor]");
   const editorForm = root.querySelector("[data-editor-form]");
   const deleteDialog = root.querySelector("[data-delete-dialog]");
@@ -25,6 +27,7 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
   let editingId = null;
   let deletingBehavior = null;
   let loadSequence = 0;
+  let currentAudience = "customer";
 
   root.querySelector("[data-role-label]").textContent = canManage
     ? "Administrator · Rule enforcement"
@@ -37,10 +40,6 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
     : "Review active behavior definitions used by the community safety system.";
   if (!canManage) {
     root.querySelector("[data-create]").hidden = true;
-    const statusSelect = filterForm.elements.isActive;
-    statusSelect.value = "true";
-    statusSelect.disabled = true;
-    statusSelect.closest("label").hidden = true;
   }
 
   function showFeedback(message, kind = "info") {
@@ -123,11 +122,8 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
   }
 
   function queryParams() {
-    const data = new FormData(filterForm);
     return {
-      search: String(data.get("search") ?? "").trim(),
-      severity: String(data.get("severity") ?? ""),
-      isActive: String(data.get("isActive") ?? ""),
+      audience: currentAudience,
       pageNumber: currentPage,
       pageSize: 10,
     };
@@ -187,13 +183,21 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
     event.preventDefault();
     if (submitButton.disabled || !editorForm.reportValidity()) return;
     const errorElement = editor.querySelector("[data-editor-error]");
+    const payload = editorPayload();
+    const code = payload.behaviorCode.trim().toUpperCase();
+    const expectedPrefix = `${currentAudience.toUpperCase()}_`;
+    if (!code.startsWith(expectedPrefix) && !code.startsWith("GENERAL_")) {
+      errorElement.textContent = `Behavior code must start with ${expectedPrefix}.`;
+      errorElement.focus();
+      return;
+    }
     submitButton.disabled = true;
     errorElement.textContent = "";
     try {
       if (editingId) {
-        await violationBehaviorService.update(editingId, editorPayload());
+        await violationBehaviorService.update(editingId, payload);
       } else {
-        await violationBehaviorService.create(editorPayload());
+        await violationBehaviorService.create(payload);
         currentPage = 1;
       }
       const successMessage = editingId
@@ -239,21 +243,22 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
   }
 
   root.querySelector("[data-create]").addEventListener("click", () => openEditor());
-  root.querySelector("[data-retry]").addEventListener("click", load);
   root.querySelector("[data-editor-cancel]").addEventListener("click", closeEditor);
   root.querySelector("[data-delete-cancel]").addEventListener("click", () => deleteDialog.close());
   deleteButton.addEventListener("click", confirmDelete);
   editorForm.addEventListener("submit", saveBehavior);
-  filterForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    currentPage = 1;
-    void load();
-  });
-  root.querySelector("[data-filter-reset]").addEventListener("click", () => {
-    filterForm.reset();
-    currentPage = 1;
-    void load();
-  });
+  for (const tab of audienceTabs) {
+    tab.addEventListener("click", () => {
+      currentAudience = tab.dataset.audience;
+      currentPage = 1;
+      for (const item of audienceTabs) {
+        item.setAttribute("aria-selected", String(item === tab));
+      }
+      root.querySelector("[data-list-description]").textContent =
+        `Definitions applicable to ${currentAudience}s.`;
+      void load();
+    });
+  }
   previousButton.addEventListener("click", () => {
     if (currentPage <= 1) return;
     currentPage--;

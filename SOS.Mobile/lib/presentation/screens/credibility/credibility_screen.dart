@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/routes.dart';
 import '../../../models/credibility_model.dart';
 import '../../../providers/credibility_provider.dart';
+import '../penalty/penalty_screen.dart';
 import '../violation_behavior/violation_behavior_screen.dart';
 import 'credibility_history_screen.dart';
+import 'supporter_performance_screen.dart';
 
 class CredibilityScreen extends StatefulWidget {
   final String? targetUserId;
@@ -51,9 +52,9 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
   }
 
   String _getPriorityText(int score) {
-    if (score >= 80) return 'Ưu tiên cao';
-    if (score >= 50) return 'Tiêu chuẩn';
-    return 'Cần xác minh';
+    if (score >= 80) return 'High priority';
+    if (score >= 50) return 'Standard';
+    return 'Verification required';
   }
 
   Color _getPriorityColor(int score) {
@@ -70,20 +71,12 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
 
   String _getCustomerHint(int score) {
     if (score >= 80) {
-      return '✨ Điểm uy tín tuyệt vời! Tài khoản của bạn luôn được hệ thống ưu tiên kết nối tình nguyện viên cứu trợ nhanh nhất khi phát tín hiệu SOS.';
+      return '✨ Excellent credibility! Your account receives priority matching with available rescuers when you send an SOS.';
     }
     if (score >= 50) {
-      return '💡 Duy trì điểm uy tín từ 80 trở lên để các yêu cầu cứu trợ khẩn cấp của bạn được tự động ưu tiên xử lý nhanh nhất.';
+      return '💡 Keep your credibility score at 80 or above so emergency requests can receive higher processing priority.';
     }
-    return '⚠️ Điểm uy tín của bạn đang ở mức thấp. Vui lòng gửi yêu cầu khôi phục điểm nếu bạn có vi phạm bị trừ điểm oan.';
-  }
-
-  String _formatResponseTime(double? seconds) {
-    if (seconds == null || seconds <= 0) return '0s';
-    final min = seconds ~/ 60;
-    final sec = (seconds % 60).round();
-    if (min == 0) return '${sec}s';
-    return '${min}m ${sec}s';
+    return '⚠️ Your credibility score is low. Submit a restore request if you believe points were deducted incorrectly.';
   }
 
   @override
@@ -91,7 +84,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF6F9F8),
       appBar: AppBar(
-        title: const Text('Uy tín cộng đồng'),
+        title: const Text('Community Credibility'),
         centerTitle: true,
         backgroundColor: const Color(0xFFF6F9F8),
         surfaceTintColor: Colors.transparent,
@@ -102,7 +95,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
             return const Center(child: CircularProgressIndicator());
           }
 
-          if (provider.errorMessage != null) {
+          if (provider.currentErrorMessage != null) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24.0),
@@ -116,7 +109,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      provider.errorMessage!,
+                      provider.currentErrorMessage!,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 16,
@@ -129,7 +122,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                         targetUserId: widget.targetUserId,
                       ),
                       icon: const Icon(Icons.refresh),
-                      label: const Text('Thử lại'),
+                      label: const Text('Try again'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF0FAD7E),
                         foregroundColor: Colors.white,
@@ -143,10 +136,11 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
 
           final data = provider.credibilityData;
           if (data == null) {
-            return const Center(child: Text('Không có dữ liệu điểm tin cậy.'));
+            return const Center(child: Text('No credibility data available.'));
           }
 
-          final isSupporter = data.userType.toLowerCase() == 'supporter' ||
+          final isSupporter =
+              data.userType.toLowerCase() == 'supporter' ||
               (data.supportPoints != null && data.supportPoints! > 0);
 
           return RefreshIndicator(
@@ -164,7 +158,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   _buildCustomerView(data),
                 const SizedBox(height: 20),
                 const Text(
-                  'CHỨC NĂNG UY TÍN',
+                  'CREDIBILITY FEATURES',
                   style: TextStyle(
                     color: Color(0xFF64748B),
                     fontSize: 12,
@@ -177,15 +171,54 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   icon: Icons.history,
                   iconBg: const Color(0xFFD9FAED),
                   iconColor: const Color(0xFF0FAD7E),
-                  title: 'Lịch sử biến động điểm',
-                  subtitle:
-                      'Xem lịch sử thay đổi và gửi yêu cầu khôi phục điểm',
+                  title: 'Point History',
+                  subtitle: 'View point changes and submit restore requests',
                   onTap: () {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
                         builder: (context) => CredibilityHistoryScreen(
                           targetUserId: widget.targetUserId,
+                          includeSupportPoints:
+                              isSupporter && widget.targetUserId == null,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                if (isSupporter && widget.targetUserId == null) ...[
+                  _buildActionCard(
+                    icon: Icons.insights_outlined,
+                    iconBg: const Color(0xFFE0F2FE),
+                    iconColor: const Color(0xFF0284C7),
+                    title: 'Supporter Performance',
+                    subtitle:
+                        'View assigned tasks, completions and response metrics',
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SupporterPerformanceScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                _buildActionCard(
+                  icon: Icons.gavel_outlined,
+                  iconBg: const Color(0xFFFFF3D6),
+                  iconColor: const Color(0xFFF59E0B),
+                  title: 'Violation Behaviors',
+                  subtitle:
+                      'View violation definitions and their severity levels',
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ViolationBehaviorScreen(
+                          audience: isSupporter ? 'supporter' : 'customer',
                         ),
                       ),
                     );
@@ -193,18 +226,19 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                 ),
                 const SizedBox(height: 10),
                 _buildActionCard(
-                  icon: Icons.gavel_outlined,
-                  iconBg: const Color(0xFFFFF3D6),
-                  iconColor: const Color(0xFFF59E0B),
-                  title: 'Quy định & Hành vi vi phạm',
+                  icon: Icons.policy_outlined,
+                  iconBg: const Color(0xFFFFE7E7),
+                  iconColor: const Color(0xFFB42318),
+                  title: 'Penalties',
                   subtitle:
-                      'Tra cứu danh mục vi phạm và mức điểm phạt tương ứng',
+                      'View credibility deductions and suspension durations',
                   onTap: () {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (context) =>
-                            const ViolationBehaviorScreen(),
+                        builder: (context) => PenaltyScreen(
+                          audience: isSupporter ? 'supporter' : 'customer',
+                        ),
                       ),
                     );
                   },
@@ -290,7 +324,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   children: [
                     Expanded(
                       child: _buildStatBox(
-                        label: 'Điểm tin cậy',
+                        label: 'Credibility',
                         value: '${data.credibilityScore}',
                         valueColor: scoreColor,
                       ),
@@ -298,7 +332,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: _buildStatBox(
-                        label: 'Cấp độ',
+                        label: 'Status',
                         value: data.credibilityStatus,
                         valueColor: statusColor,
                       ),
@@ -306,7 +340,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: _buildStatBox(
-                        label: 'Ưu tiên SOS',
+                        label: 'SOS priority',
                         value: priorityText,
                         valueColor: priorityColor,
                       ),
@@ -318,7 +352,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text(
-                      'Thang điểm uy tín (0 - 100)',
+                      'Credibility score (0 - 100)',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -437,39 +471,10 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   ],
                 ),
                 const SizedBox(height: 20),
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  crossAxisSpacing: 10,
-                  mainAxisSpacing: 10,
-                  childAspectRatio: 1.6,
-                  children: [
-                    _buildSupporterStatCard(
-                      label: 'Điểm cống hiến',
-                      value: '${data.supportPoints ?? 0}',
-                      icon: Icons.volunteer_activism_outlined,
-                      accentColor: const Color(0xFF0284C7),
-                    ),
-                    _buildSupporterStatCard(
-                      label: 'Nhiệm vụ đã nhận',
-                      value: '${data.tasksDone ?? 0}',
-                      icon: Icons.assignment_turned_in_outlined,
-                      accentColor: const Color(0xFF0FAD7E),
-                    ),
-                    _buildSupporterStatCard(
-                      label: 'Đã giải quyết',
-                      value: '${data.tasksResolved ?? 0}',
-                      icon: Icons.task_alt_outlined,
-                      accentColor: const Color(0xFF16A34A),
-                    ),
-                    _buildSupporterStatCard(
-                      label: 'Phản hồi TB',
-                      value: _formatResponseTime(data.avgResponseSeconds),
-                      icon: Icons.timer_outlined,
-                      accentColor: const Color(0xFFF59E0B),
-                    ),
-                  ],
+                _buildUnboundedPoints(
+                  label: 'Support Points',
+                  value: data.supportPoints ?? 0,
+                  color: const Color(0xFF0284C7),
                 ),
                 const SizedBox(height: 20),
                 Row(
@@ -551,22 +556,19 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
     );
   }
 
-  Widget _buildSupporterStatCard({
+  Widget _buildUnboundedPoints({
     required String label,
-    required String value,
-    required IconData icon,
-    required Color accentColor,
+    required int value,
+    required Color color,
   }) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -574,20 +576,27 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
               Text(
                 label,
                 style: const TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF64748B),
+                  color: Color(0xFF334155),
                 ),
               ),
-              Icon(icon, size: 18, color: accentColor),
+              Text(
+                '$value',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
             ],
           ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: accentColor,
+          const SizedBox(height: 6),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Cumulative points · No maximum',
+              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
             ),
           ),
         ],
@@ -616,10 +625,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
         leading: Container(
           width: 44,
           height: 44,
-          decoration: BoxDecoration(
-            color: iconBg,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
           child: Icon(icon, color: iconColor),
         ),
         title: Text(
@@ -641,4 +647,3 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
     );
   }
 }
-

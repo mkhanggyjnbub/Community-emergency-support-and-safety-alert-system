@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Chi Tiết Người Dùng - Quản Lý Điểm Tin Cậy (Admin Portal)</title>
+  <title>User Details - Credibility Management (Admin Portal)</title>
   <link rel="stylesheet" href="../../css/pages/dashboard.css" />
   <style>
     :root {
@@ -156,13 +156,13 @@
 <body>
   <div class="container">
     <div class="nav-breadcrumb">
-      <a href="#">Account Management (Quản lý tài khoản)</a> &gt; <span>Chi tiết người dùng (User Detail)</span>
+      <a href="#">Account Management</a> &gt; <span>User Details</span>
     </div>
 
     <!-- Simulator Bar (Allows switching users when coming from Account Management) -->
     <div class="card" style="padding: 16px 24px; background: #0f172a;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-        <span style="color: var(--text-muted); font-size: 14px;">Giả lập truy cập từ <strong>Account Management</strong>:</span>
+        <span style="color: var(--text-muted); font-size: 14px;">Simulate access from <strong>Account Management</strong>:</span>
         <div style="display: flex; gap: 10px;">
           <button class="btn-action btn-sim" data-id="0199a001-0000-7000-8000-000000000001" style="background: #059669; padding: 8px 14px; font-size: 13px;">
             👤 Demo Customer (0199a001...)
@@ -190,10 +190,10 @@
       <!-- Action Buttons inside User Detail as requested -->
       <div style="display: flex; gap: 16px; flex-wrap: wrap;">
         <button id="btnOpenCredibility" class="btn-action" style="background: #0284c7; flex: 1; min-width: 240px; justify-content: center; padding: 16px;">
-          <span>⭐ Xem & Cập Nhật Điểm Uy Tín</span>
+          <span>⭐ View & Update Credibility</span>
         </button>
         <button id="btnOpenHistory" class="btn-action" style="background: #4f46e5; flex: 1; min-width: 240px; justify-content: center; padding: 16px;">
-          <span>📜 Xem Lịch Sử Điểm</span>
+          <span>📜 View Point History</span>
         </button>
       </div>
     </div>
@@ -203,13 +203,13 @@
   <div id="modalCredibility" class="modal-overlay">
     <div class="modal-content">
       <div class="modal-header">
-        <h3 style="margin: 0;">⭐ Điểm Uy Tín & Cập Nhật (Admin / Staff)</h3>
+        <h3 style="margin: 0;">⭐ Credibility & Update (Admin / Staff)</h3>
         <button class="close-btn" id="btnCloseCredibility">&times;</button>
       </div>
       <div class="modal-body">
         <!-- Current Score Display -->
         <div style="background: var(--card-inner); padding: 20px; border-radius: 12px; border: 1px solid var(--border-color); text-align: center; margin-bottom: 24px;">
-          <div style="color: var(--text-muted); font-size: 14px;">Điểm tin cậy hiện tại</div>
+          <div style="color: var(--text-muted); font-size: 14px;">Current credibility score</div>
           <div class="score-display" id="modalScoreValue">0</div>
           <span id="modalStatusBadge" class="badge badge-good">-</span>
         </div>
@@ -219,18 +219,18 @@
           <h4 style="margin: 0 0 16px 0; color: #38bdf8;">✏️ Update Credibility Point</h4>
 
           <div style="margin-bottom: 14px;">
-            <label style="display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 6px;">Số điểm cộng (+) hoặc trừ (-):</label>
-            <input type="number" id="pointDeltaInput" class="input-field" placeholder="Ví dụ: +10 hoặc -5" />
+            <label style="display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 6px;">Points to add (+) or deduct (-):</label>
+            <input type="number" id="pointDeltaInput" class="input-field" placeholder="Example: +10 or -5" />
           </div>
 
           <div style="margin-bottom: 18px;">
-            <label style="display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 6px;">Lý do điều chỉnh (bắt buộc):</label>
-            <input type="text" id="reasonInput" class="input-field" placeholder="Nhập lý do cộng hoặc trừ điểm..." />
+            <label style="display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 6px;">Adjustment reason (required):</label>
+            <input type="text" id="reasonInput" class="input-field" placeholder="Enter the reason for adding or deducting points..." />
           </div>
 
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <button id="btnSubmitUpdate" class="btn-action" style="background: #0284c7; width: 100%; justify-content: center; padding: 14px;">
-              💾 Xác nhận Cập nhật điểm
+              💾 Confirm Point Update
             </button>
           </div>
           <div id="updateStatusMsg" style="margin-top: 12px; font-size: 14px; text-align: center; font-weight: 500;"></div>
@@ -243,21 +243,21 @@
   <div id="modalHistory" class="modal-overlay">
     <div class="modal-content">
       <div class="modal-header">
-        <h3 style="margin: 0;">📜 Lịch Sử Biến Động Điểm (Credibility History)</h3>
+        <h3 style="margin: 0;">📜 Credibility History</h3>
         <button class="close-btn" id="btnCloseHistory">&times;</button>
       </div>
       <div class="modal-body">
         <table style="width: 100%;">
           <thead>
             <tr>
-              <th>Thời gian</th>
-              <th>Lý do</th>
-              <th>Cộng/Trừ</th>
-              <th>Điểm còn lại</th>
+              <th>Date & Time</th>
+              <th>Reason</th>
+              <th>Change</th>
+              <th>Balance</th>
             </tr>
           </thead>
           <tbody id="historyTableBody">
-            <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Đang tải...</td></tr>
+            <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Loading...</td></tr>
           </tbody>
         </table>
       </div>
@@ -301,7 +301,7 @@
         const data = await credibilityService.fetchCurrentCredibility(targetUserId, token);
 
         userName.textContent = data.fullName;
-        userEmailRole.textContent = `${data.email} • Loại tài khoản: ${data.userType}`;
+        userEmailRole.textContent = `${data.email} • Account type: ${data.userType}`;
 
         const badgeClass = `badge ${credibilityService.getStatusBadgeClass(data.credibilityStatus)}`;
         statusBadge.textContent = data.credibilityStatus.toUpperCase();
@@ -314,29 +314,35 @@
         if (data.recentHistories && data.recentHistories.length > 0) {
           renderHistoryTable(data.recentHistories);
         } else {
-          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Chưa có lịch sử biến động điểm nào.</td></tr>`;
+          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No credibility history found.</td></tr>`;
         }
       } catch (err) {
-        userName.textContent = "Lỗi tải thông tin";
+        userName.textContent = "Unable to load user information";
         userEmailRole.textContent = err.message;
       }
     }
 
     function renderHistoryTable(histories) {
-      historyTableBody.innerHTML = histories.map(h => {
+      const rows = histories.map(h => {
         const deltaClass = h.pointDelta >= 0 ? "positive-delta" : "negative-delta";
         const deltaSign = h.pointDelta >= 0 ? "+" : "";
-        const dateStr = new Date(h.createdAt).toLocaleString("vi-VN");
-
-        return `
-          <tr>
-            <td>${dateStr}</td>
-            <td>${h.reason || 'Cập nhật điểm tin cậy'}</td>
-            <td class="${deltaClass}">${deltaSign}${h.pointDelta}</td>
-            <td>${h.balanceAfter}</td>
-          </tr>
-        `;
-      }).join("");
+        const dateStr = new Date(h.createdAt).toLocaleString("en-US");
+        const row = document.createElement("tr");
+        const values = [
+          dateStr,
+          h.reason || "Credibility score update",
+          `${deltaSign}${h.pointDelta}`,
+          h.balanceAfter,
+        ];
+        values.forEach((value, index) => {
+          const cell = document.createElement("td");
+          cell.textContent = String(value);
+          if (index === 2) cell.className = deltaClass;
+          row.appendChild(cell);
+        });
+        return row;
+      });
+      historyTableBody.replaceChildren(...rows);
     }
 
     btnSubmitUpdate.addEventListener("click", async () => {
@@ -345,37 +351,38 @@
 
       if (isNaN(deltaVal) || deltaVal === 0) {
         updateStatusMsg.style.color = "#f87171";
-        updateStatusMsg.textContent = "Vui lòng nhập số điểm cộng (+) hoặc trừ (-) hợp lệ!";
+        updateStatusMsg.textContent = "Enter a valid number of points to add (+) or deduct (-).";
         return;
       }
 
       if (!reasonVal) {
         updateStatusMsg.style.color = "#f87171";
-        updateStatusMsg.textContent = "Vui lòng nhập lý do điều chỉnh!";
+        updateStatusMsg.textContent = "Enter an adjustment reason.";
         return;
       }
 
       try {
         btnSubmitUpdate.disabled = true;
         updateStatusMsg.style.color = "#fbbf24";
-        updateStatusMsg.textContent = "Đang lưu cập nhật...";
+        updateStatusMsg.textContent = "Saving update...";
 
         const token = localStorage.getItem("accessToken") || "";
         await credibilityService.updateCredibilityPoint({
           targetUserId: currentUserId,
           pointDelta: deltaVal,
-          reason: reasonVal
+          reason: reasonVal,
+          idempotencyKey: crypto.randomUUID()
         }, token);
 
         updateStatusMsg.style.color = "#4ade80";
-        updateStatusMsg.textContent = "✅ Cập nhật điểm thành công!";
+        updateStatusMsg.textContent = "✅ Credibility score updated successfully!";
         pointDeltaInput.value = "";
         reasonInput.value = "";
 
         await loadUserData(currentUserId);
       } catch (err) {
         updateStatusMsg.style.color = "#f87171";
-        updateStatusMsg.textContent = `❌ Lỗi: ${err.message}`;
+        updateStatusMsg.textContent = `❌ Error: ${err.message}`;
       } finally {
         btnSubmitUpdate.disabled = false;
       }

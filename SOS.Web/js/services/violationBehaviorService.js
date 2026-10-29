@@ -18,9 +18,9 @@ function normalizePayload(input) {
 }
 
 export const violationBehaviorService = {
-  async listActive() {
+  async listActive(params = {}) {
     const data = requireData(
-      await violationBehaviorApi.list({ pageNumber: 1, pageSize: 100, isActive: true }),
+      await violationBehaviorApi.list({ ...params, pageNumber: 1, pageSize: 100, isActive: true }),
       "loading active violation behaviors",
     );
     if (!Array.isArray(data.items)) {

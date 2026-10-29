@@ -10,7 +10,7 @@ import '../remote/credibility_api_service.dart';
 abstract interface class CredibilityRepository {
   Future<CredibilityModel> getCurrentCredibility({String? targetUserId});
 
-  Future<List<CredibilityHistoryModel>> getCredibilityHistory({
+  Future<CredibilityHistoryPageModel> getCredibilityHistory({
     String? targetUserId,
     int pageNumber = 1,
     int pageSize = 10,
@@ -35,7 +35,7 @@ class RemoteCredibilityRepository implements CredibilityRepository {
       );
 
   @override
-  Future<List<CredibilityHistoryModel>> getCredibilityHistory({
+  Future<CredibilityHistoryPageModel> getCredibilityHistory({
     String? targetUserId,
     int pageNumber = 1,
     int pageSize = 10,
@@ -74,17 +74,17 @@ class RemoteCredibilityRepository implements CredibilityRepository {
     } on TimeoutException {
       throw const AppFailure(
         FailureKind.network,
-        'Máy chủ phản hồi quá lâu. Vui lòng thử lại.',
+        'The server took too long to respond. Please try again.',
       );
     } on SocketException {
       throw const AppFailure(
         FailureKind.network,
-        'Không thể kết nối đến máy chủ. Hãy kiểm tra mạng của bạn.',
+        'Unable to connect to the server. Check your network connection.',
       );
     } on FormatException {
       throw const AppFailure(
         FailureKind.server,
-        'Máy chủ trả về dữ liệu không hợp lệ.',
+        'The server returned invalid credibility data.',
       );
     }
   }
@@ -99,14 +99,13 @@ class RemoteCredibilityRepository implements CredibilityRepository {
   };
 
   static String _messageForStatus(int statusCode) => switch (statusCode) {
-    400 => 'Thông tin yêu cầu khôi phục chưa hợp lệ.',
-    401 => 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-    403 => 'Bạn không có quyền thực hiện thao tác này.',
-    404 => 'Không tìm thấy lịch sử điểm cần khôi phục.',
-    409 =>
-      'Bạn đã gửi yêu cầu cho lần trừ điểm này và yêu cầu đang chờ xét duyệt.',
-    >= 500 => 'Máy chủ đang gặp sự cố. Vui lòng thử lại sau.',
-    _ => 'Không thể xử lý yêu cầu. Vui lòng thử lại.',
+    400 => 'The restore request information is invalid.',
+    401 => 'Your session has expired. Please sign in again.',
+    403 => 'You do not have permission to perform this action.',
+    404 => 'The point history entry could not be found.',
+    409 => 'A restore request for this deduction is already pending.',
+    >= 500 => 'The server is currently unavailable. Please try again later.',
+    _ => 'Unable to process the request. Please try again.',
   };
 
   static String? _apiMessage(ApiException error) {

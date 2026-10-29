@@ -260,7 +260,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _UserInfoSection(user: user),
                 const SizedBox(height: 24),
                 const Text(
-                  'UY TÍN CỘNG ĐỒNG',
+                  'COMMUNITY CREDIBILITY',
                   style: TextStyle(
                     color: Color(0xFF64748B),
                     fontSize: 12,
@@ -271,13 +271,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 10),
                 _SettingItem(
                   icon: Icons.verified_user_outlined,
-                  title: 'Uy tín cộng đồng & Hiệu suất',
+                  title: 'Community Credibility',
                   subtitle:
                       user?.userType == 'Supporter' ||
                           (user?.supportPoints != null &&
                               user!.supportPoints! > 0)
-                      ? 'Điểm uy tín: ${user?.credibilityScore ?? 0} · Điểm cống hiến: ${user?.supportPoints ?? 0}'
-                      : 'Điểm tin cậy: ${user?.credibilityScore ?? 0} / 100 · Xem chi tiết',
+                      ? 'Credibility: ${user?.credibilityScore ?? 0} · Support Points: ${user?.supportPoints ?? 0}'
+                      : 'Credibility: ${user?.credibilityScore ?? 0} / 100 · View details',
                   onTap: () =>
                       Navigator.pushNamed(context, AppRoutes.credibility),
                 ),
@@ -352,14 +352,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: 'Setting Contact',
                   subtitle: contactSubtitle,
                   onTap: _openContactSettings,
-                ),
-                const SizedBox(height: 10),
-                _SettingItem(
-                  icon: Icons.verified_user_outlined,
-                  title: 'Credibility',
-                  subtitle: 'Xem điểm và lịch sử uy tín của tài khoản.',
-                  onTap: () =>
-                      Navigator.pushNamed(context, AppRoutes.credibility),
                 ),
                 const SizedBox(height: 10),
                 _SettingItem(

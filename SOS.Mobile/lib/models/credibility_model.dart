@@ -28,6 +28,20 @@ class CredibilityHistoryModel {
   }
 }
 
+class CredibilityHistoryPageModel {
+  const CredibilityHistoryPageModel({
+    required this.items,
+    required this.pageNumber,
+    required this.totalPages,
+    required this.totalItems,
+  });
+
+  final List<CredibilityHistoryModel> items;
+  final int pageNumber;
+  final int totalPages;
+  final int totalItems;
+}
+
 class CredibilityModel {
   final String userId;
   final String fullName;

@@ -16,14 +16,18 @@ namespace SOS.API.Controllers;
 public sealed class CredibilityController : ControllerBase
 {
     private readonly ICredibilityService _credibilityService;
+    private readonly ILogger<CredibilityController> _logger;
 
-    public CredibilityController(ICredibilityService credibilityService)
+    public CredibilityController(
+        ICredibilityService credibilityService,
+        ILogger<CredibilityController> logger)
     {
         _credibilityService = credibilityService;
+        _logger = logger;
     }
 
     [HttpGet("current")]
-    [Authorize(Roles = "Customer,Supporter,Administrator,Dispatcher,MapModerator")]
+    [Authorize(Roles = "Customer,Supporter,Administrator,Dispatcher")]
     [ProducesResponseType(typeof(ApiResponse<CredibilityResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -62,9 +66,10 @@ public sealed class CredibilityController : ControllerBase
         }
         catch (Exception exception)
         {
+            _logger.LogError(exception, "Failed to retrieve current credibility for actor {ActorId}.", currentUserId);
             return StatusCode(
                 StatusCodes.Status500InternalServerError,
-                ApiResponse<object>.Fail("An unexpected database or system error occurred.", exception.Message));
+                ApiResponse<object>.Fail("An unexpected database or system error occurred."));
         }
     }
 
@@ -120,9 +125,10 @@ public sealed class CredibilityController : ControllerBase
         }
         catch (Exception exception)
         {
+            _logger.LogError(exception, "Failed to retrieve credibility history for actor {ActorId}.", currentUserId);
             return StatusCode(
                 StatusCodes.Status500InternalServerError,
-                ApiResponse<object>.Fail("An unexpected database or system error occurred.", exception.Message));
+                ApiResponse<object>.Fail("An unexpected database or system error occurred."));
         }
     }
 
@@ -133,6 +139,7 @@ public sealed class CredibilityController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> UpdateCredibilityPoint(
         [FromBody] UpdateCredibilityRequestDto request,
         CancellationToken cancellationToken)
@@ -166,11 +173,16 @@ public sealed class CredibilityController : ControllerBase
         {
             return NotFound(ApiResponse<object>.Fail(exception.Message));
         }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
         catch (Exception exception)
         {
+            _logger.LogError(exception, "Failed to update credibility for actor {ActorId}.", currentUserId);
             return StatusCode(
                 StatusCodes.Status500InternalServerError,
-                ApiResponse<object>.Fail("An unexpected database or system error occurred.", exception.Message));
+                ApiResponse<object>.Fail("An unexpected database or system error occurred."));
         }
     }
 

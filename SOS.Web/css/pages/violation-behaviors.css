@@ -53,6 +53,31 @@
   color: var(--positive);
 }
 
+.behavior-audience-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.behavior-audience-tabs button {
+  min-width: 8rem;
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.behavior-audience-tabs button[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: 0 1px 4px rgb(47 58 29 / 12%);
+}
+
 .behavior-filters,
 .behavior-table-card {
   border: 1px solid var(--border);

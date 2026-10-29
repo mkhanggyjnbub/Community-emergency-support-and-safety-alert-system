@@ -1,11 +1,21 @@
 import { accountService } from '../services/accountService.js';
 import { credibilityService } from '../services/credibilityService.js';
+import { supporterPerformanceService } from '../services/supporterPerformanceService.js';
 import { avatarDataUrl } from '../utils/avatar.js';
 import { accountPageParameters } from '../utils/accountNavigation.js';
 
 const historyState = { pageNumber: 1, totalPages: 1 };
+const supportHistoryState = { pageNumber: 1, totalPages: 1 };
 const restoreState = { pageNumber: 1, totalPages: 1 };
 let selectedRestoreRequest = null;
+
+export function credibilityAccessForRole(role) {
+    const normalizedRole = role?.trim().toLowerCase();
+    return {
+        canViewHistory: normalizedRole === 'administrator' || normalizedRole === 'dispatcher',
+        canManageRestoreRequests: normalizedRole === 'administrator'
+    };
+}
 
 export async function init() {
     const loading = document.getElementById('loadingIndicator');
@@ -34,12 +44,17 @@ export async function init() {
         renderDetail(detail);
         setupEventHandlers(detail, type, session);
         if (detail.accountType !== 'Staff') {
-            setupCredibilityPanels(detail.id);
-            await Promise.all([
-                loadCurrentCredibility(detail.id),
-                loadCredibilityHistory(detail.id),
-                loadRestoreRequests(detail.id)
-            ]);
+            const access = credibilityAccessForRole(session.role);
+            document.getElementById('credibilityHistorySection').style.display = access.canViewHistory ? '' : 'none';
+            document.getElementById('restoreRequestsSection').style.display = access.canManageRestoreRequests ? '' : 'none';
+            const isSupporter = detail.role === 'Supporter';
+            document.getElementById('accountSupportHistoryTab').hidden = !isSupporter;
+            setupCredibilityPanels(detail.id, access, isSupporter);
+            const requests = [loadCurrentCredibility(detail.id)];
+            if (isSupporter) requests.push(loadSupporterPerformance(detail.id));
+            if (access.canViewHistory) requests.push(loadCredibilityHistory(detail.id));
+            if (access.canManageRestoreRequests) requests.push(loadRestoreRequests(detail.id));
+            await Promise.all(requests);
         }
     } catch (error) {
         showError(error.message || 'Could not load account details. Please try again.');
@@ -146,13 +161,9 @@ function renderDetail(profile) {
             if (boxSupportPoints) boxSupportPoints.style.display = 'block';
             const statSupport = document.getElementById('statSupportPoints');
             if (statSupport) statSupport.textContent = profile.supportPoints ?? 0;
-            document.getElementById('statDone').textContent = profile.tasksDone || 0;
-            document.getElementById('statResolved').textContent = profile.tasksResolved || 0;
-
-            const avgSec = profile.avgResponseSeconds || 0;
-            const min = Math.floor(avgSec / 60);
-            const sec = Math.floor(avgSec % 60);
-            document.getElementById('statResponse').textContent = `${min}m ${sec}s`;
+            for (const id of ['statAssigned', 'statCompleted', 'statCancelled', 'statDeclined', 'statSuccess', 'statResponse']) {
+                document.getElementById(id).textContent = '…';
+            }
 
             const score = profile.credibilityScore || 0;
             document.getElementById('statScore').textContent = score;
@@ -165,8 +176,11 @@ function renderDetail(profile) {
         } else {
             // Standard User has Credibility score but no support performance
             if (boxSupportPoints) boxSupportPoints.style.display = 'none';
-            document.getElementById('statDone').parentElement.style.display = 'none';
-            document.getElementById('statResolved').parentElement.style.display = 'none';
+            document.getElementById('statAssigned').parentElement.style.display = 'none';
+            document.getElementById('statCompleted').parentElement.style.display = 'none';
+            document.getElementById('statCancelled').parentElement.style.display = 'none';
+            document.getElementById('statDeclined').parentElement.style.display = 'none';
+            document.getElementById('statSuccess').parentElement.style.display = 'none';
             document.getElementById('statResponse').parentElement.style.display = 'none';
 
             const score = profile.credibilityScore || 0;
@@ -329,6 +343,51 @@ function setupEventHandlers(profile, type, session) {
             }
         };
     }
+
+    setupSupportPointEditor(profile, session);
+}
+
+function setupSupportPointEditor(profile, session) {
+    const button = document.getElementById('btnEditSupportPoints');
+    const allowed = session.role === 'Administrator' && profile.role === 'Supporter';
+    button.hidden = !allowed;
+    if (!allowed) return;
+    const modal = document.getElementById('editSupportPointsModal');
+    const form = document.getElementById('editSupportPointsForm');
+    const feedback = document.getElementById('supportPointUpdateFeedback');
+    const close = () => { modal.classList.remove('active'); feedback.textContent = ''; };
+    button.addEventListener('click', () => {
+        document.getElementById('supportPointDelta').value = '';
+        document.getElementById('supportPointReason').value = '';
+        modal.classList.add('active');
+        document.getElementById('supportPointDelta').focus();
+    });
+    document.getElementById('closeEditSupportPointsModal').addEventListener('click', close);
+    document.getElementById('cancelEditSupportPoints').addEventListener('click', close);
+    document.getElementById('saveSupportPoints').addEventListener('click', async event => {
+        if (!form.reportValidity()) return;
+        const submit = event.currentTarget;
+        submit.disabled = true;
+        feedback.textContent = 'Saving support points...';
+        try {
+            await supporterPerformanceService.updatePoints({
+                targetUserId: profile.id,
+                pointDelta: Number.parseInt(document.getElementById('supportPointDelta').value, 10),
+                reason: document.getElementById('supportPointReason').value,
+                idempotencyKey: crypto.randomUUID()
+            });
+            supportHistoryState.pageNumber = 1;
+            await Promise.all([
+                loadSupporterPerformance(profile.id),
+                loadSupportPointHistory(profile.id)
+            ]);
+            close();
+        } catch (error) {
+            feedback.textContent = error.message || 'Failed to update support points.';
+        } finally {
+            submit.disabled = false;
+        }
+    });
 }
 
 async function loadCurrentCredibility(userId) {
@@ -338,6 +397,22 @@ async function loadCurrentCredibility(userId) {
     } catch (error) {
         document.getElementById('credibilityStatus').textContent = 'Unavailable';
         console.error('Failed to load current credibility:', error);
+    }
+}
+
+async function loadSupporterPerformance(userId) {
+    try {
+        const data = await supporterPerformanceService.getPerformance(userId);
+        document.getElementById('statSupportPoints').textContent = String(data.supportPoints ?? 0);
+        document.getElementById('statAssigned').textContent = String(data.assignedTasks ?? 0);
+        document.getElementById('statCompleted').textContent = String(data.completedTasks ?? 0);
+        document.getElementById('statCancelled').textContent = String(data.cancelledTasks ?? 0);
+        document.getElementById('statDeclined').textContent = String(data.declinedTasks ?? 0);
+        document.getElementById('statSuccess').textContent = `${Number(data.successRate ?? 0).toFixed(1)}%`;
+        const seconds = Number(data.averageResponseSeconds ?? 0);
+        document.getElementById('statResponse').textContent = `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`;
+    } catch (error) {
+        console.error('Failed to load supporter performance:', error);
     }
 }
 
@@ -354,18 +429,47 @@ function renderCredibilitySummary(credibility) {
     status.className = `badge ${credibilityService.getStatusBadgeClass(credibility.credibilityStatus)}`;
 }
 
-function setupCredibilityPanels(userId) {
-    document.getElementById('btnReloadHistory').addEventListener('click', () => loadCredibilityHistory(userId));
-    document.getElementById('historyPrevious').addEventListener('click', () => {
-        if (historyState.pageNumber <= 1) return;
-        historyState.pageNumber -= 1;
-        void loadCredibilityHistory(userId);
-    });
-    document.getElementById('historyNext').addEventListener('click', () => {
-        if (historyState.pageNumber >= historyState.totalPages) return;
-        historyState.pageNumber += 1;
-        void loadCredibilityHistory(userId);
-    });
+function setupCredibilityPanels(userId, access, isSupporter) {
+    if (access.canViewHistory) {
+        let activeHistory = 'credibility';
+        const tabs = [...document.querySelectorAll('[data-account-point-history]')];
+        const selectHistory = type => {
+            if (type === 'support' && !isSupporter) return;
+            activeHistory = type;
+            tabs.forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.accountPointHistory === type)));
+            document.getElementById('accountCredibilityHistoryPanel').hidden = type !== 'credibility';
+            document.getElementById('accountSupportHistoryPanel').hidden = type !== 'support';
+            if (type === 'support') void loadSupportPointHistory(userId);
+            else void loadCredibilityHistory(userId);
+        };
+        tabs.forEach(tab => tab.addEventListener('click', () => selectHistory(tab.dataset.accountPointHistory)));
+        document.getElementById('btnReloadHistory').addEventListener('click', () => {
+            if (activeHistory === 'support') void loadSupportPointHistory(userId);
+            else void loadCredibilityHistory(userId);
+        });
+        document.getElementById('historyPrevious').addEventListener('click', () => {
+            if (historyState.pageNumber <= 1) return;
+            historyState.pageNumber -= 1;
+            void loadCredibilityHistory(userId);
+        });
+        document.getElementById('historyNext').addEventListener('click', () => {
+            if (historyState.pageNumber >= historyState.totalPages) return;
+            historyState.pageNumber += 1;
+            void loadCredibilityHistory(userId);
+        });
+        document.getElementById('supportHistoryPrevious').addEventListener('click', () => {
+            if (supportHistoryState.pageNumber <= 1) return;
+            supportHistoryState.pageNumber -= 1;
+            void loadSupportPointHistory(userId);
+        });
+        document.getElementById('supportHistoryNext').addEventListener('click', () => {
+            if (supportHistoryState.pageNumber >= supportHistoryState.totalPages) return;
+            supportHistoryState.pageNumber += 1;
+            void loadSupportPointHistory(userId);
+        });
+    }
+
+    if (!access.canManageRestoreRequests) return;
 
     document.getElementById('restoreStatusFilter').addEventListener('change', () => {
         restoreState.pageNumber = 1;
@@ -459,6 +563,36 @@ async function loadCredibilityHistory(userId) {
         feedback.textContent = error.message || 'Failed to load credibility history.';
         updatePagination('history', historyState);
         console.error('Failed to load credibility history:', error);
+    }
+}
+
+async function loadSupportPointHistory(userId) {
+    const feedback = document.getElementById('accountSupportHistoryFeedback');
+    const body = document.getElementById('accountSupportHistoryBody');
+    feedback.textContent = 'Loading Support Point history...';
+    body.replaceChildren();
+    try {
+        const result = await supporterPerformanceService.getHistory({
+            targetUserId: userId,
+            pageNumber: supportHistoryState.pageNumber,
+            pageSize: 10
+        });
+        supportHistoryState.pageNumber = result.pageNumber;
+        supportHistoryState.totalPages = Math.max(result.totalPages, 1);
+        feedback.textContent = result.totalItems === 0 ? 'No Support Point history found.' : '';
+        result.items.forEach(item => {
+            const row = document.createElement('tr');
+            appendTextCell(row, new Date(item.createdAt).toLocaleString());
+            appendTextCell(row, item.pointDelta > 0 ? `+${item.pointDelta}` : String(item.pointDelta), item.pointDelta > 0 ? 'point-positive' : 'point-negative');
+            appendTextCell(row, item.balanceAfter);
+            appendTextCell(row, item.reason);
+            body.append(row);
+        });
+        updatePagination('supportHistory', supportHistoryState);
+    } catch (error) {
+        feedback.textContent = error.message || 'Failed to load Support Point history.';
+        updatePagination('supportHistory', supportHistoryState);
+        console.error('Failed to load Support Point history:', error);
     }
 }
 

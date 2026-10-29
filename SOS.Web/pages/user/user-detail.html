@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/user-detail.css">
+  <link rel="stylesheet" href="../../css/pages/user-detail.css?v=3">
   <link rel="stylesheet" href="../../css/pages/account-management.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
@@ -176,18 +176,36 @@
               <span class="badge badge-secondary" id="credibilityStatus">Loading</span>
             </div>
             <div class="card-body">
-              <div class="stats-grid">
-                <div class="stat-box" id="boxSupportPoints">
-                  <div class="stat-label">Support Points</div>
-                  <div class="stat-value" id="statSupportPoints">0</div>
+              <div class="account-score-container" id="boxSupportPoints">
+                <div class="account-score-header">
+                  <span>Support Points</span>
+                  <div class="account-score-actions">
+                    <strong id="statSupportPoints">0</strong>
+                    <button type="button" class="btn-outline support-point-edit" id="btnEditSupportPoints" hidden>Update</button>
+                  </div>
+                </div>
+                <p class="account-score-hint">Cumulative points · No maximum</p>
+              </div>
+              <div class="stats-grid account-performance-grid">
+                <div class="stat-box">
+                  <div class="stat-label">Assigned</div>
+                  <div class="stat-value" id="statAssigned">0</div>
                 </div>
                 <div class="stat-box">
-                  <div class="stat-label">Tasks Done</div>
-                  <div class="stat-value" id="statDone">0</div>
+                  <div class="stat-label">Completed</div>
+                  <div class="stat-value" id="statCompleted">0</div>
                 </div>
                 <div class="stat-box">
-                  <div class="stat-label">Resolved</div>
-                  <div class="stat-value" id="statResolved">0</div>
+                  <div class="stat-label">Cancelled</div>
+                  <div class="stat-value" id="statCancelled">0</div>
+                </div>
+                <div class="stat-box">
+                  <div class="stat-label">Declined</div>
+                  <div class="stat-value" id="statDeclined">0</div>
+                </div>
+                <div class="stat-box">
+                  <div class="stat-label">Success Rate</div>
+                  <div class="stat-value" id="statSuccess">0%</div>
                 </div>
                 <div class="stat-box">
                   <div class="stat-label">Avg Response</div>
@@ -217,29 +235,42 @@
         <section class="credibility-section" id="credibilityHistorySection" aria-labelledby="credibilityHistoryTitle">
           <div class="credibility-section-header">
             <div>
-              <h2 id="credibilityHistoryTitle">Credibility History</h2>
-              <p>Recorded point changes and their reasons.</p>
+              <h2 id="credibilityHistoryTitle">Point History</h2>
+              <p>Recorded Credibility and Support Point changes and their reasons.</p>
             </div>
             <button type="button" class="btn-outline" id="btnReloadHistory">Reload</button>
           </div>
-          <p class="credibility-feedback" id="credibilityHistoryFeedback" role="status"></p>
-          <div class="credibility-table-wrap">
-            <table class="credibility-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Change</th>
-                  <th>Balance</th>
-                  <th>Reason</th>
-                </tr>
-              </thead>
-              <tbody id="credibilityHistoryBody"></tbody>
-            </table>
+          <div class="point-history-tabs" role="tablist" aria-label="Point history type">
+            <button type="button" class="point-history-tab" data-account-point-history="credibility" aria-selected="true">Credibility</button>
+            <button type="button" class="point-history-tab" id="accountSupportHistoryTab" data-account-point-history="support" aria-selected="false" hidden>Support Points</button>
           </div>
-          <div class="credibility-pagination">
-            <button type="button" class="btn-outline" id="historyPrevious">Previous</button>
-            <span id="historyPageLabel">Page 1</span>
-            <button type="button" class="btn-outline" id="historyNext">Next</button>
+          <div id="accountCredibilityHistoryPanel">
+            <p class="credibility-feedback" id="credibilityHistoryFeedback" role="status"></p>
+            <div class="credibility-table-wrap">
+              <table class="credibility-table">
+                <thead><tr><th>Date</th><th>Change</th><th>Balance</th><th>Reason</th></tr></thead>
+                <tbody id="credibilityHistoryBody"></tbody>
+              </table>
+            </div>
+            <div class="credibility-pagination">
+              <button type="button" class="btn-outline" id="historyPrevious">Previous</button>
+              <span id="historyPageLabel">Page 1</span>
+              <button type="button" class="btn-outline" id="historyNext">Next</button>
+            </div>
+          </div>
+          <div id="accountSupportHistoryPanel" hidden>
+            <p class="credibility-feedback" id="accountSupportHistoryFeedback" role="status"></p>
+            <div class="credibility-table-wrap">
+              <table class="credibility-table">
+                <thead><tr><th>Date</th><th>Change</th><th>Balance</th><th>Reason</th></tr></thead>
+                <tbody id="accountSupportHistoryBody"></tbody>
+              </table>
+            </div>
+            <div class="credibility-pagination">
+              <button type="button" class="btn-outline" id="supportHistoryPrevious">Previous</button>
+              <span id="supportHistoryPageLabel">Page 1</span>
+              <button type="button" class="btn-outline" id="supportHistoryNext">Next</button>
+            </div>
           </div>
         </section>
 
@@ -399,7 +430,32 @@
     </div>
   </div>
 
+  <div class="modal" id="editSupportPointsModal" role="dialog" aria-modal="true" aria-labelledby="editSupportPointsTitle">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="editSupportPointsTitle">Update Support Points</h2>
+        <button class="modal-close" id="closeEditSupportPointsModal" aria-label="Close support point editor">&times;</button>
+      </div>
+      <form id="editSupportPointsForm">
+        <div class="form-group">
+          <label for="supportPointDelta">Point change *</label>
+          <input class="form-control" id="supportPointDelta" type="number" step="1" required>
+          <small>Use a positive value to add points or a negative value to deduct points.</small>
+        </div>
+        <div class="form-group">
+          <label for="supportPointReason">Reason *</label>
+          <textarea class="form-control" id="supportPointReason" minlength="5" maxlength="500" rows="4" required></textarea>
+        </div>
+      </form>
+      <p class="credibility-feedback" id="supportPointUpdateFeedback" role="alert"></p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cancelEditSupportPoints">Cancel</button>
+        <button type="button" class="btn btn-primary" id="saveSupportPoints">Save Points</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="../../js/app.js"></script>
-  <script type="module" src="../../js/pages/user-detail.js?v=7"></script>
+  <script type="module" src="../../js/pages/user-detail.js?v=12"></script>
 </body>
 </html>

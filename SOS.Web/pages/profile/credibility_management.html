@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Quản lý Điểm Tin Cậy - Credibility Management</title>
+  <title>Credibility Management</title>
   <link rel="stylesheet" href="../../css/pages/dashboard.css" />
   <style>
     :root {
@@ -169,7 +169,7 @@
 
       <div style="margin-top: 20px;">
         <div class="score-display" id="scoreValue">0</div>
-        <div style="color: var(--text-muted); font-size: 14px;">Điểm tin cậy hiện tại (Current Credibility Score)</div>
+        <div style="color: var(--text-muted); font-size: 14px;">Current Credibility Score</div>
       </div>
 
       <!-- Action Navigation Buttons according to Diagram -->
@@ -190,21 +190,21 @@
   <div id="modalHistory" class="modal-overlay">
     <div class="modal-content">
       <div class="modal-header">
-        <h3 style="margin: 0;">📜 Lịch sử biến động điểm (Credibility History)</h3>
+        <h3 style="margin: 0;">📜 Credibility History</h3>
         <button class="close-btn" id="btnCloseHistory">&times;</button>
       </div>
       <div class="modal-body">
         <table>
           <thead>
             <tr>
-              <th>Thời gian</th>
-              <th>Lý do</th>
-              <th>Cộng/Trừ</th>
-              <th>Điểm còn lại</th>
+              <th>Date & Time</th>
+              <th>Reason</th>
+              <th>Change</th>
+              <th>Balance</th>
             </tr>
           </thead>
           <tbody id="historyTableBody">
-            <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Đang tải...</td></tr>
+            <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Loading...</td></tr>
           </tbody>
         </table>
       </div>
@@ -215,25 +215,25 @@
   <div id="modalTask" class="modal-overlay">
     <div class="modal-content">
       <div class="modal-header">
-        <h3 style="margin: 0;">🎯 Nhiệm vụ tăng điểm uy tín (Credibility Task)</h3>
+        <h3 style="margin: 0;">🎯 Credibility Tasks</h3>
         <button class="close-btn" id="btnCloseTask">&times;</button>
       </div>
       <div class="modal-body">
-        <p style="color: var(--text-muted);">Hoàn thành các nhiệm vụ dưới đây để nâng cao điểm tin cậy tài khoản:</p>
+        <p style="color: var(--text-muted);">Complete the tasks below to improve your account credibility:</p>
         <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 16px;">
           <div style="background: var(--card-inner); padding: 16px; border-radius: 10px; border: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
             <div>
-              <div style="font-weight: 600; color: #fff;">Xác thực danh tính eKYC</div>
-              <div style="font-size: 13px; color: var(--text-muted);">Tăng độ tin cậy của thông tin cá nhân</div>
+              <div style="font-weight: 600; color: #fff;">Verify Your Identity with eKYC</div>
+              <div style="font-size: 13px; color: var(--text-muted);">Increase the reliability of your personal information</div>
             </div>
-            <span style="color: #4ade80; font-weight: 700;">+20 Điểm</span>
+            <span style="color: #4ade80; font-weight: 700;">+20 Points</span>
           </div>
           <div style="background: var(--card-inner); padding: 16px; border-radius: 10px; border: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
             <div>
-              <div style="font-weight: 600; color: #fff;">Hỗ trợ ứng cứu khẩn cấp thành công</div>
-              <div style="font-size: 13px; color: var(--text-muted);">Dành cho Supporter sau khi xác nhận hỗ trợ thành công</div>
+              <div style="font-weight: 600; color: #fff;">Successfully Complete Emergency Support</div>
+              <div style="font-size: 13px; color: var(--text-muted);">Available to Supporters after successful support is confirmed</div>
             </div>
-            <span style="color: #4ade80; font-weight: 700;">+10 Điểm / lượt</span>
+            <span style="color: #4ade80; font-weight: 700;">+10 Points / task</span>
           </div>
         </div>
       </div>
@@ -262,7 +262,7 @@
         const data = await credibilityService.fetchCurrentCredibility(null, token);
 
         userName.textContent = data.fullName;
-        userEmailRole.textContent = `${data.email} • Loại: ${data.userType}`;
+        userEmailRole.textContent = `${data.email} • Type: ${data.userType}`;
         scoreValue.textContent = data.credibilityScore;
 
         statusBadge.textContent = data.credibilityStatus.toUpperCase();
@@ -271,30 +271,36 @@
         if (data.recentHistories && data.recentHistories.length > 0) {
           renderHistoryTable(data.recentHistories);
         } else {
-          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Chưa có lịch sử biến động điểm nào.</td></tr>`;
+          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No credibility history found.</td></tr>`;
         }
       } catch (err) {
         scoreValue.textContent = "0";
-        userName.textContent = "Lỗi kết nối";
+        userName.textContent = "Connection error";
         userEmailRole.textContent = err.message;
       }
     }
 
     function renderHistoryTable(histories) {
-      historyTableBody.innerHTML = histories.map(h => {
+      const rows = histories.map(h => {
         const deltaClass = h.pointDelta >= 0 ? "positive-delta" : "negative-delta";
         const deltaSign = h.pointDelta >= 0 ? "+" : "";
-        const dateStr = new Date(h.createdAt).toLocaleString("vi-VN");
-
-        return `
-          <tr>
-            <td>${dateStr}</td>
-            <td>${h.reason || 'Cập nhật điểm tin cậy'}</td>
-            <td class="${deltaClass}">${deltaSign}${h.pointDelta}</td>
-            <td>${h.balanceAfter}</td>
-          </tr>
-        `;
-      }).join("");
+        const dateStr = new Date(h.createdAt).toLocaleString("en-US");
+        const row = document.createElement("tr");
+        const values = [
+          dateStr,
+          h.reason || "Credibility score update",
+          `${deltaSign}${h.pointDelta}`,
+          h.balanceAfter,
+        ];
+        values.forEach((value, index) => {
+          const cell = document.createElement("td");
+          cell.textContent = String(value);
+          if (index === 2) cell.className = deltaClass;
+          row.appendChild(cell);
+        });
+        return row;
+      });
+      historyTableBody.replaceChildren(...rows);
     }
 
     btnOpenHistory.addEventListener("click", () => {

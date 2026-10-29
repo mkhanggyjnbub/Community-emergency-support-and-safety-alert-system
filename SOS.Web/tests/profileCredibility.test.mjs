@@ -31,7 +31,7 @@ test("hides the technical restore request id from legacy history reasons", () =>
     formatCredibilityHistoryReason(
       "Credibility restored after request 76adb3e0-55a0-4cd6-8b03-335f5a49789b: okkk bạn",
     ),
-    "Khôi phục điểm uy tín: okkk bạn",
+    "Credibility points restored: okkk bạn",
   );
   assert.equal(formatCredibilityHistoryReason("mmm"), "mmm");
 });
@@ -97,6 +97,7 @@ test("administrator reads and updates a user's score through the credibility API
     targetUserId: "user-1",
     pointDelta: -6,
     reason: "  Confirmed community violation.  ",
+    idempotencyKey: "credibility-update-1",
   });
 
   assert.equal(current.credibilityScore, 74);
@@ -109,6 +110,7 @@ test("administrator reads and updates a user's score through the credibility API
     targetUserId: "user-1",
     pointDelta: -6,
     reason: "Confirmed community violation.",
+    idempotencyKey: "credibility-update-1",
   });
 });
 
@@ -124,13 +126,14 @@ test("loads active violation behaviors for the profile", async () => {
     });
   };
 
-  const items = await violationBehaviorService.listActive();
+  const items = await violationBehaviorService.listActive({ audience: "customer" });
   assert.equal(items.length, 1);
   assert.equal(requestedUrl.pathname, "/api/violation-behaviors");
   assert.equal(requestedUrl.searchParams.get("isActive"), "true");
+  assert.equal(requestedUrl.searchParams.get("audience"), "customer");
 });
 
-test("profile credibility uses four exclusive tabs and no public violation navigation", async () => {
+test("profile credibility separates performance and both point histories", async () => {
   const profile = await readFile(new URL("../pages/profile/profile.html", import.meta.url), "utf8");
   const navbar = await readFile(new URL("../components/layout/navbar.html", import.meta.url), "utf8");
   const dialog = profile.slice(
@@ -138,16 +141,37 @@ test("profile credibility uses four exclusive tabs and no public violation navig
     profile.indexOf('id="credibilityRestoreDialog"'),
   );
 
-  assert.equal((dialog.match(/role="tab"/g) ?? []).length, 4);
+  assert.equal((dialog.match(/role="tab"/g) ?? []).length, 6);
+  assert.equal((dialog.match(/data-violation-audience=/g) ?? []).length, 2);
+  assert.equal((dialog.match(/data-penalty-audience=/g) ?? []).length, 2);
   for (const panelId of [
     "currentCredibility",
     "credibilityHistory",
+    "supporterPerformance",
     "violationBehaviors",
+    "penalties",
     "credibilityRestoreRequests",
   ]) {
     assert.match(dialog, new RegExp(`aria-controls="${panelId}"`));
     assert.match(dialog, new RegExp(`id="${panelId}"[^>]*role="tabpanel"`));
   }
+  assert.equal((dialog.match(/data-point-history=/g) ?? []).length, 2);
+  assert.match(dialog, /id="supportPointHistoryPanel"/);
+  assert.match(dialog, /Cumulative points · No maximum/);
   assert.doesNotMatch(dialog, /Search|Filters|data-filter-form/);
   assert.doesNotMatch(navbar, /violation-behaviors\.html/);
+});
+
+test("credibility pages do not interpolate API data into innerHTML", async () => {
+  const pages = await Promise.all([
+    "../pages/admin/credibility_admin.html",
+    "../pages/dashboard/credibility.html",
+    "../pages/dashboard/credibility_history.html",
+    "../pages/profile/credibility_management.html",
+  ].map((path) => readFile(new URL(path, import.meta.url), "utf8")));
+
+  for (const page of pages) {
+    assert.doesNotMatch(page, /innerHTML\s*=\s*(?:histories|data\.recentHistories)\.map/);
+    assert.doesNotMatch(page, /innerHTML\s*=\s*`[^`]*\$\{err\.message/);
+  }
 });

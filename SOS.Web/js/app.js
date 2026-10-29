@@ -20,6 +20,7 @@ const routes = Object.freeze({
   contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
   evidence: new URL("pages/evidence/evidence.html", webRoot).href,
   violationBehaviors: new URL("pages/admin/violation-behaviors.html", webRoot).href,
+  penalties: new URL("pages/admin/penalties.html", webRoot).href,
 });
 
 let signalRLibraryPromise;
@@ -136,6 +137,7 @@ async function bootstrap() {
       routes.map,
       routes.mapModeration,
       routes.violationBehaviors,
+      routes.penalties,
     ].includes(window.location.href);
     activeLoginType = staffPage ? "STAFF" : "USER";
     shell.hidden = true;
@@ -173,7 +175,7 @@ async function bootstrap() {
 
   await mountLayout(document.querySelector(".app-shell") ?? document, session);
   if (session?.role !== "Administrator") {
-    document.querySelectorAll("[data-violation-viewer]").forEach((link) => link.remove());
+    document.querySelectorAll("[data-violation-viewer], [data-penalty-viewer]").forEach((link) => link.remove());
   }
 
   document.querySelectorAll("[data-auth-link]").forEach((link) => {
@@ -274,6 +276,15 @@ async function bootstrap() {
     mountViolationBehaviorPage(violationBehaviorPage, {
       canManage: session.role === "Administrator",
     });
+  }
+  const penaltyPage = document.querySelector('[data-feature="penalties"]');
+  if (penaltyPage) {
+    if (session?.role !== "Administrator") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountPenaltyPage } = await import("./pages/penaltyPage.js");
+    mountPenaltyPage(penaltyPage);
   }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }

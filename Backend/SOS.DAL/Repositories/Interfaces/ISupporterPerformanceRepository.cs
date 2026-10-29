@@ -1,0 +1,27 @@
+using SOS.DAL.Entities;
+
+namespace SOS.DAL.Repositories.Interfaces;
+
+public interface ISupporterPerformanceRepository
+{
+    Task<AppUser?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<(int Assigned, int Completed, int Cancelled, int Declined, decimal? AverageResponseSeconds)> GetTaskMetricsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+    Task<(List<SupportPointHistory> Items, int TotalCount)> GetHistoryAsync(
+        Guid userId,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+    Task<SupportPointHistory?> GetHistoryByIdAsync(Guid historyId, CancellationToken cancellationToken = default);
+    Task<SupportPointHistory> UpdatePointsAsync(
+        Guid targetUserId,
+        Guid administratorId,
+        int pointDelta,
+        string reason,
+        string idempotencyKey,
+        DateTime changedAt,
+        CancellationToken cancellationToken = default);
+    Task<bool> HasPendingRestoreRequestAsync(Guid requesterUserId, Guid historyId, CancellationToken cancellationToken = default);
+    Task<PointRestoreRequest> AddRestoreRequestAsync(PointRestoreRequest request, CancellationToken cancellationToken = default);
+}

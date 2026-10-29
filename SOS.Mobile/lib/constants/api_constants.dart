@@ -10,4 +10,6 @@ abstract final class ApiConstants {
   static const contacts = '/contacts';
   static const credibility = '/credibility';
   static const violationBehaviors = '/violation-behaviors';
+  static const penalties = '/penalties';
+  static const supporterPerformance = '/supporter-performance';
 }

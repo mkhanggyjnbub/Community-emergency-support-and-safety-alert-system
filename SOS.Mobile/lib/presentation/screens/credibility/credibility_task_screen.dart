@@ -31,9 +31,15 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
 
   String? _validateContent(String? value) {
     final content = value?.trim() ?? '';
-    if (content.isEmpty) return 'Vui lòng nhập lý do yêu cầu khôi phục.';
-    if (content.length < 10) return 'Lý do phải có ít nhất 10 ký tự.';
-    if (content.length > 2000) return 'Lý do không được vượt quá 2000 ký tự.';
+    if (content.isEmpty) {
+      return 'Enter a reason for the restore request.';
+    }
+    if (content.length < 10) {
+      return 'The reason must contain at least 10 characters.';
+    }
+    if (content.length > 2000) {
+      return 'The reason must not exceed 2000 characters.';
+    }
     return null;
   }
 
@@ -51,14 +57,14 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: const Icon(Icons.check_circle, color: Colors.green, size: 48),
-        title: const Text('Đã gửi yêu cầu'),
+        title: const Text('Request submitted'),
         content: const Text(
-          'Yêu cầu khôi phục điểm đã được ghi nhận và đang chờ nhân viên xét duyệt.',
+          'Your point restore request was recorded and is awaiting review.',
         ),
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Đóng'),
+            child: const Text('Close'),
           ),
         ],
       ),
@@ -71,7 +77,7 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
     final history = widget.history;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Yêu cầu khôi phục điểm')),
+      appBar: AppBar(title: const Text('Restore Credibility Points')),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -87,25 +93,25 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Lần trừ điểm cần xem xét',
+                          'Deduction to review',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         const SizedBox(height: 12),
-                        _DetailRow(label: 'Lý do', value: history.reason),
+                        _DetailRow(label: 'Reason', value: history.reason),
                         _DetailRow(
-                          label: 'Điểm đã trừ',
+                          label: 'Points deducted',
                           value: '${history.pointDelta}',
                           valueColor: Colors.red.shade700,
                         ),
                         _DetailRow(
-                          label: 'Điểm sau thay đổi',
+                          label: 'Balance after change',
                           value: '${history.balanceAfter}',
                         ),
                         _DetailRow(
-                          label: 'Thời gian',
+                          label: 'Date and time',
                           value: _formatDate(history.createdAt),
                         ),
                       ],
@@ -122,9 +128,9 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
                   validator: _validateContent,
                   textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(
-                    labelText: 'Lý do yêu cầu khôi phục',
+                    labelText: 'Restore request reason',
                     hintText:
-                        'Mô tả vì sao lần trừ điểm này cần được xem xét lại...',
+                        'Explain why this deduction should be reviewed...',
                     alignLabelWithHint: true,
                     border: OutlineInputBorder(),
                   ),
@@ -159,8 +165,8 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
                               : const Icon(Icons.send_outlined),
                           label: Text(
                             provider.isSubmittingRestore
-                                ? 'Đang gửi...'
-                                : 'Gửi yêu cầu',
+                                ? 'Submitting...'
+                                : 'Submit request',
                           ),
                         ),
                       ],
@@ -205,7 +211,7 @@ class _DetailRow extends StatelessWidget {
           ),
           Expanded(
             child: Text(
-              value.isEmpty ? 'Không có thông tin' : value,
+              value.isEmpty ? 'No information' : value,
               style: TextStyle(color: valueColor, fontWeight: FontWeight.w600),
             ),
           ),

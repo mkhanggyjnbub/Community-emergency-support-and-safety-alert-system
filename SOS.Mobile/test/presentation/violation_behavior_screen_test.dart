@@ -10,38 +10,56 @@ void main() {
   testWidgets('renders active behavior definitions as read-only cards', (
     tester,
   ) async {
-    final provider = ViolationBehaviorProvider(_FakeRepository());
+    final repository = _FakeRepository();
+    final provider = ViolationBehaviorProvider(repository);
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: provider,
-        child: const MaterialApp(home: ViolationBehaviorScreen()),
+        child: const MaterialApp(
+          home: ViolationBehaviorScreen(audience: 'customer'),
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('Báo cáo SOS giả'), findsOneWidget);
     expect(find.text('FALSE_SOS_REPORT'), findsOneWidget);
-    expect(find.text('Cao'), findsOneWidget);
+    expect(find.text('High'), findsOneWidget);
+    expect(find.byKey(const Key('violation-audience-tabs')), findsOneWidget);
+    expect(find.byKey(const Key('violation-search')), findsNothing);
+    expect(find.byKey(const Key('violation-severity')), findsNothing);
+    expect(repository.audiences.last, 'customer');
+
+    await tester.tap(find.text('Supporter'));
+    await tester.pumpAndSettle();
+
+    expect(repository.audiences.last, 'supporter');
     expect(find.byType(FloatingActionButton), findsNothing);
   });
 }
 
 class _FakeRepository implements ViolationBehaviorRepository {
+  final List<String?> audiences = [];
+
   @override
   Future<ViolationBehaviorListModel> list({
     String? search,
     String? severity,
-  }) async => const ViolationBehaviorListModel(
-    totalItems: 1,
-    items: [
-      ViolationBehaviorModel(
-        behaviorId: 'behavior-1',
-        behaviorCode: 'FALSE_SOS_REPORT',
-        behaviorName: 'Báo cáo SOS giả',
-        description: 'Cố ý tạo yêu cầu SOS không có thật.',
-        severity: 'high',
-        isActive: true,
-      ),
-    ],
-  );
+    String? audience,
+  }) async {
+    audiences.add(audience);
+    return const ViolationBehaviorListModel(
+      totalItems: 1,
+      items: [
+        ViolationBehaviorModel(
+          behaviorId: 'behavior-1',
+          behaviorCode: 'FALSE_SOS_REPORT',
+          behaviorName: 'Báo cáo SOS giả',
+          description: 'Cố ý tạo yêu cầu SOS không có thật.',
+          severity: 'high',
+          isActive: true,
+        ),
+      ],
+    );
+  }
 }

@@ -38,12 +38,13 @@ void main() {
 
     final result = await ViolationBehaviorApi(
       apiClient,
-    ).list(search: 'false report', severity: 'high');
+    ).list(search: 'false report', severity: 'high', audience: 'customer');
 
     expect(captured.url.path, '/api/violation-behaviors');
     expect(captured.url.queryParameters['isActive'], 'true');
     expect(captured.url.queryParameters['pageSize'], '100');
     expect(captured.url.queryParameters['search'], 'false report');
+    expect(captured.url.queryParameters['audience'], 'customer');
     expect(captured.headers['Authorization'], 'Bearer access-token');
     expect(result.items.single.behaviorCode, 'FALSE_SOS_REPORT');
   });

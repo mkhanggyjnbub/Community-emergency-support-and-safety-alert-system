@@ -18,8 +18,13 @@ class ViolationBehaviorProvider extends ChangeNotifier {
   String? errorMessage;
   String? search;
   String? severity;
+  String? audience;
 
-  Future<void> load({String? search, String? severity}) async {
+  Future<void> load({
+    String? search,
+    String? severity,
+    String? audience,
+  }) async {
     final normalizedSearch = search?.trim();
     final normalizedSeverity = severity?.trim().toLowerCase();
     final requestId = ++_requestId;
@@ -27,6 +32,7 @@ class ViolationBehaviorProvider extends ChangeNotifier {
     this.severity = normalizedSeverity?.isEmpty == true
         ? null
         : normalizedSeverity;
+    this.audience = audience?.trim().toLowerCase();
     status = ViolationBehaviorStatus.loading;
     errorMessage = null;
     _notify();
@@ -35,6 +41,7 @@ class ViolationBehaviorProvider extends ChangeNotifier {
       final result = await _repository.list(
         search: this.search,
         severity: this.severity,
+        audience: this.audience,
       );
       if (_disposed || requestId != _requestId) return;
       items = result.items
@@ -49,7 +56,7 @@ class ViolationBehaviorProvider extends ChangeNotifier {
     } catch (_) {
       if (_disposed || requestId != _requestId) return;
       items = const [];
-      errorMessage = 'Không thể tải danh sách hành vi vi phạm.';
+      errorMessage = 'Unable to load violation behaviors.';
       status = ViolationBehaviorStatus.error;
     }
     _notify();

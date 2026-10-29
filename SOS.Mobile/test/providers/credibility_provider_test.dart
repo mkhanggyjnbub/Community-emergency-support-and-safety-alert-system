@@ -69,6 +69,34 @@ void main() {
       );
     });
   });
+
+  group('CredibilityProvider request lifecycle', () {
+    test('ignores an older history response', () async {
+      final repository = _DeferredCredibilityRepository();
+      final provider = CredibilityProvider(repository);
+
+      final first = provider.fetchCredibilityHistory(pageNumber: 1);
+      final second = provider.fetchCredibilityHistory(pageNumber: 2);
+      repository.completeHistory(2);
+      await second;
+      repository.completeHistory(1);
+      await first;
+
+      expect(provider.historyPageNumber, 2);
+      expect(provider.historyItems.single.reason, 'Page 2');
+    });
+
+    test('does not notify after disposal', () async {
+      final repository = _DeferredCredibilityRepository();
+      final provider = CredibilityProvider(repository);
+      final request = provider.fetchCredibilityHistory();
+
+      provider.dispose();
+      repository.completeHistory(1);
+
+      await request;
+    });
+  });
 }
 
 CredibilityRestoreRequestModel _request() => CredibilityRestoreRequestModel(
@@ -104,10 +132,55 @@ class _FakeCredibilityRepository implements CredibilityRepository {
       throw UnimplementedError();
 
   @override
-  Future<List<CredibilityHistoryModel>> getCredibilityHistory({
+  Future<CredibilityHistoryPageModel> getCredibilityHistory({
     String? targetUserId,
     int pageNumber = 1,
     int pageSize = 10,
     String? searchReason,
+  }) => throw UnimplementedError();
+}
+
+class _DeferredCredibilityRepository implements CredibilityRepository {
+  final Map<int, Completer<CredibilityHistoryPageModel>> _historyRequests = {};
+
+  void completeHistory(int pageNumber) {
+    _historyRequests[pageNumber]!.complete(
+      CredibilityHistoryPageModel(
+        items: [
+          CredibilityHistoryModel(
+            historyId: 'history-$pageNumber',
+            pointDelta: 1,
+            balanceAfter: 80,
+            reason: 'Page $pageNumber',
+            createdAt: DateTime(2026),
+          ),
+        ],
+        pageNumber: pageNumber,
+        totalPages: 3,
+        totalItems: 21,
+      ),
+    );
+  }
+
+  @override
+  Future<CredibilityHistoryPageModel> getCredibilityHistory({
+    String? targetUserId,
+    int pageNumber = 1,
+    int pageSize = 10,
+    String? searchReason,
+  }) {
+    return (_historyRequests[pageNumber] ??=
+            Completer<CredibilityHistoryPageModel>())
+        .future;
+  }
+
+  @override
+  Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CredibilityRestoreRequestModel> createRestoreRequest({
+    required String credibilityHistoryId,
+    required String requestContent,
   }) => throw UnimplementedError();
 }

@@ -14,12 +14,17 @@ void main() {
     );
     final provider = ViolationBehaviorProvider(repository);
 
-    await provider.load(search: '  report  ', severity: ' HIGH ');
+    await provider.load(
+      search: '  report  ',
+      severity: ' HIGH ',
+      audience: ' CUSTOMER ',
+    );
 
     expect(provider.status, ViolationBehaviorStatus.ready);
     expect(provider.items, hasLength(1));
     expect(repository.search, 'report');
     expect(repository.severity, 'high');
+    expect(repository.audience, 'customer');
   });
 
   test('exposes repository failure', () async {
@@ -57,14 +62,17 @@ class _FakeRepository implements ViolationBehaviorRepository {
   final AppFailure? failure;
   String? search;
   String? severity;
+  String? audience;
 
   @override
   Future<ViolationBehaviorListModel> list({
     String? search,
     String? severity,
+    String? audience,
   }) async {
     this.search = search;
     this.severity = severity;
+    this.audience = audience;
     if (failure != null) throw failure!;
     return result ?? const ViolationBehaviorListModel(totalItems: 0, items: []);
   }

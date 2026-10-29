@@ -32,7 +32,7 @@ export const credibilityService = {
     return data;
   },
 
-  async updatePoints({ targetUserId, pointDelta, reason }) {
+  async updatePoints({ targetUserId, pointDelta, reason, idempotencyKey }) {
     const normalizedReason = reason?.trim() ?? "";
     if (!targetUserId) throw new Error("Target user is required.");
     if (!Number.isInteger(pointDelta) || pointDelta === 0) throw new Error("Point change must be a non-zero integer.");
@@ -41,6 +41,7 @@ export const credibilityService = {
       targetUserId,
       pointDelta,
       reason: normalizedReason,
+      idempotencyKey,
     }), "updating credibility");
   },
 
@@ -80,7 +81,7 @@ export const credibilityService = {
     if (!credibilityHistoryId) throw new Error("Credibility history is required.");
     const content = requestContent?.trim() ?? "";
     if (content.length < 10 || content.length > 2000) {
-      throw new Error("Lý do phải có từ 10 đến 2000 ký tự.");
+      throw new Error("Reason must contain between 10 and 2000 characters.");
     }
     return dataOf(
       await credibilityApi.createRestoreRequest(credibilityHistoryId, content),

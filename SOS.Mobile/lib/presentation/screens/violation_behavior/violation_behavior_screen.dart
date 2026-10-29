@@ -5,7 +5,9 @@ import '../../../models/violation_behavior_model.dart';
 import '../../../providers/violation_behavior_provider.dart';
 
 class ViolationBehaviorScreen extends StatefulWidget {
-  const ViolationBehaviorScreen({super.key});
+  const ViolationBehaviorScreen({super.key, required this.audience});
+
+  final String audience;
 
   @override
   State<ViolationBehaviorScreen> createState() =>
@@ -13,104 +15,42 @@ class ViolationBehaviorScreen extends StatefulWidget {
 }
 
 class _ViolationBehaviorScreenState extends State<ViolationBehaviorScreen> {
-  final _searchController = TextEditingController();
-  String? _severity;
+  late String _audience;
 
   @override
   void initState() {
     super.initState();
+    _audience = widget.audience;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ViolationBehaviorProvider>().load();
+      context.read<ViolationBehaviorProvider>().load(audience: _audience);
     });
   }
 
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  void _applyFilters() {
-    context.read<ViolationBehaviorProvider>().load(
-      search: _searchController.text,
-      severity: _severity,
-    );
-  }
-
-  void _resetFilters() {
-    _searchController.clear();
-    setState(() => _severity = null);
-    context.read<ViolationBehaviorProvider>().load();
+  void _load() {
+    context.read<ViolationBehaviorProvider>().load(audience: _audience);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Quy định hành vi vi phạm')),
+      appBar: AppBar(title: const Text('Violation Behaviors')),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Column(
               children: [
-                TextField(
-                  key: const Key('violation-search'),
-                  controller: _searchController,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => _applyFilters(),
-                  decoration: InputDecoration(
-                    labelText: 'Tìm kiếm hành vi',
-                    hintText: 'Nhập mã, tên hoặc nội dung mô tả',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: IconButton(
-                      tooltip: 'Tìm kiếm',
-                      onPressed: _applyFilters,
-                      icon: const Icon(Icons.arrow_forward),
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: const Key('violation-severity'),
-                        initialValue: _severity,
-                        decoration: InputDecoration(
-                          labelText: 'Mức độ',
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        items: const [
-                          DropdownMenuItem(value: null, child: Text('Tất cả')),
-                          DropdownMenuItem(value: 'low', child: Text('Thấp')),
-                          DropdownMenuItem(
-                            value: 'medium',
-                            child: Text('Trung bình'),
-                          ),
-                          DropdownMenuItem(value: 'high', child: Text('Cao')),
-                          DropdownMenuItem(
-                            value: 'critical',
-                            child: Text('Nghiêm trọng'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          setState(() => _severity = value);
-                          _applyFilters();
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.outlined(
-                      tooltip: 'Đặt lại bộ lọc',
-                      onPressed: _resetFilters,
-                      icon: const Icon(Icons.filter_alt_off_outlined),
-                    ),
+                SegmentedButton<String>(
+                  key: const Key('violation-audience-tabs'),
+                  segments: const [
+                    ButtonSegment(value: 'customer', label: Text('Customer')),
+                    ButtonSegment(value: 'supporter', label: Text('Supporter')),
                   ],
+                  selected: {_audience},
+                  onSelectionChanged: (selection) {
+                    setState(() => _audience = selection.first);
+                    _load();
+                  },
                 ),
               ],
             ),
@@ -124,17 +64,14 @@ class _ViolationBehaviorScreenState extends State<ViolationBehaviorScreen> {
                     child: CircularProgressIndicator(),
                   ),
                   ViolationBehaviorStatus.error => _ErrorState(
-                    message: provider.errorMessage ?? 'Không thể tải dữ liệu.',
-                    onRetry: _applyFilters,
+                    message: provider.errorMessage ?? 'Unable to load data.',
+                    onRetry: _load,
                   ),
                   ViolationBehaviorStatus.ready =>
                     provider.items.isEmpty
                         ? const _EmptyState()
                         : RefreshIndicator(
-                            onRefresh: () => provider.load(
-                              search: _searchController.text,
-                              severity: _severity,
-                            ),
+                            onRefresh: () => provider.load(audience: _audience),
                             child: ListView.separated(
                               key: const Key('violation-behavior-list'),
                               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -171,10 +108,10 @@ class _BehaviorCard extends StatelessWidget {
       _ => Colors.grey,
     };
     final label = switch (behavior.severity) {
-      'low' => 'Thấp',
-      'medium' => 'Trung bình',
-      'high' => 'Cao',
-      'critical' => 'Nghiêm trọng',
+      'low' => 'Low',
+      'medium' => 'Medium',
+      'high' => 'High',
+      'critical' => 'Critical',
       _ => behavior.severity,
     };
 
@@ -256,7 +193,7 @@ class _ErrorState extends StatelessWidget {
             key: const Key('retry-violation-behaviors'),
             onPressed: onRetry,
             icon: const Icon(Icons.refresh),
-            label: const Text('Thử lại'),
+            label: const Text('Try again'),
           ),
         ],
       ),
@@ -271,10 +208,7 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) => const Center(
     child: Padding(
       padding: EdgeInsets.all(24),
-      child: Text(
-        'Không có hành vi vi phạm phù hợp với bộ lọc.',
-        textAlign: TextAlign.center,
-      ),
+      child: Text('No violation behaviors found.', textAlign: TextAlign.center),
     ),
   );
 }

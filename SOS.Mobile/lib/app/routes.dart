@@ -5,6 +5,7 @@ import '../presentation/screens/auth/forgot_password_screen.dart';
 import '../presentation/screens/auth/login_screen.dart';
 import '../presentation/screens/auth/register_screen.dart';
 import '../presentation/screens/credibility/credibility_screen.dart';
+import '../presentation/screens/credibility/supporter_performance_screen.dart';
 import '../presentation/screens/contact/contact_settings_screen.dart';
 import '../presentation/screens/map/map_screen.dart';
 import '../presentation/screens/notification/notification_screen.dart';
@@ -30,6 +31,7 @@ abstract final class AppRoutes {
   static const safetyCircle = '/safety-circle';
   static const contacts = '/contacts';
   static const credibility = '/credibility';
+  static const supporterPerformance = '/supporter-performance';
   static const contactSettings = '/settings/contacts';
   static const settings = '/settings';
   static const map = '/map';
@@ -51,6 +53,7 @@ abstract final class AppRoutes {
     contactSettings: (_) => const ContactSettingsScreen(),
     contacts: (_) => const ContactSettingsScreen(),
     credibility: (_) => const CredibilityScreen(),
+    supporterPerformance: (_) => const SupporterPerformanceScreen(),
     map: (_) => const MapScreen(),
     notifications: (_) => const NotificationScreen(),
     profile: (_) => const SettingsScreen(),

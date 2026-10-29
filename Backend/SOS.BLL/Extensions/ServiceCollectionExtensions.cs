@@ -38,14 +38,15 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IMapService, MapService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ICredibilityService, CredibilityService>();
+        services.AddScoped<ISupporterPerformanceService, SupporterPerformanceService>();
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
+        services.AddScoped<IPenaltyService, PenaltyService>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddHostedService<EvidenceRetentionWorker>();
         services.AddScoped<ISystemHealthService, SystemHealthService>();
         services.AddSingleton<IRequestValidator<SOS.BLL.DTOs.Profile.UpdateProfileRequest>, UpdateProfileRequestValidator>();
         services.AddScoped<IProfileService, ProfileService>();
-        services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
 
         return services;
     }

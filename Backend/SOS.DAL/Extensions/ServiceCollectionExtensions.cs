@@ -143,6 +143,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IRescueRepository, RescueRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();
+        services.AddScoped<ISupporterPerformanceRepository, SupporterPerformanceRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();
         services.AddScoped<ICheckpointRepository, CheckpointRepository>();
@@ -150,6 +151,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IStaffRepository, StaffRepository>();
         services.AddScoped<IAuthTokenRepository, AuthTokenRepository>();
         services.AddScoped<IViolationBehaviorRepository, ViolationBehaviorRepository>();
+        services.AddScoped<IPenaltyRepository, PenaltyRepository>();
         services.AddScoped<ILoginDeviceRepository, LoginDeviceRepository>();
         services.AddScoped<IAuthUnitOfWork, AuthUnitOfWork>();
         services.AddSingleton<IVerificationTokenHasher, VerificationTokenHasher>();

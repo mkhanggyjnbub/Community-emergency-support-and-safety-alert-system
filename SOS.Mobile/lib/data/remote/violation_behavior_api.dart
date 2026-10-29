@@ -10,6 +10,7 @@ class ViolationBehaviorApi {
   Future<ViolationBehaviorListModel> list({
     String? search,
     String? severity,
+    String? audience,
   }) async {
     final parameters = <String, String>{
       'isActive': 'true',
@@ -17,6 +18,7 @@ class ViolationBehaviorApi {
       'pageSize': '100',
       if (search != null && search.isNotEmpty) 'search': search,
       if (severity != null && severity.isNotEmpty) 'severity': severity,
+      if (audience != null && audience.isNotEmpty) 'audience': audience,
     };
     final response = await _client.get(
       '${ApiConstants.violationBehaviors}?${Uri(queryParameters: parameters).query}',
