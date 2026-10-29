@@ -12,6 +12,13 @@ namespace SOS.DAL.ExternalServices.Nominatim;
 public sealed class NominatimPlacesClient : IMapPlacesProvider
 {
     private const string ReferencePrefix = "osm:";
+    private static readonly string[] VietnamesePlaceTypePrefixes =
+    [
+        "trường đại học ", "đại học ", "trường cao đẳng ", "cao đẳng ",
+        "trường học ", "bệnh viện ", "phòng khám ", "nhà hàng ", "quán ăn ",
+        "quán cà phê ", "cà phê ", "khách sạn ", "siêu thị ", "cửa hàng ",
+        "nhà thuốc ", "trạm xăng ", "cây xăng ", "sân bay ", "bến xe "
+    ];
     private static readonly SemaphoreSlim RequestGate = new(1, 1);
     private static DateTimeOffset _lastRequestStartedAt = DateTimeOffset.MinValue;
 
@@ -55,11 +62,13 @@ public sealed class NominatimPlacesClient : IMapPlacesProvider
             return cached;
         }
 
-        var requestUri =
-            $"search?q={Uri.EscapeDataString(query)}" +
-            "&format=jsonv2&addressdetails=1&namedetails=1" +
-            "&limit=10&countrycodes=vn&accept-language=vi";
-        var places = await GetAsync<NominatimPlace[]>(requestUri, cancellationToken) ?? [];
+        var places = await SearchPlacesAsync(query, cancellationToken);
+        var fallbackQuery = BuildVietnamesePlaceFallbackQuery(query);
+        if (places.Length == 0 && fallbackQuery is not null)
+        {
+            places = await SearchPlacesAsync(fallbackQuery, cancellationToken);
+        }
+
         var results = places
             .Select(ToSuggestion)
             .Where(result => !string.IsNullOrWhiteSpace(result.RefId))
@@ -67,6 +76,30 @@ public sealed class NominatimPlacesClient : IMapPlacesProvider
 
         await SetCachedAsync(cacheKey, results, cancellationToken);
         return results;
+    }
+
+    private async Task<NominatimPlace[]> SearchPlacesAsync(
+        string query,
+        CancellationToken cancellationToken)
+    {
+        var requestUri =
+            $"search?q={Uri.EscapeDataString(query)}" +
+            "&format=jsonv2&addressdetails=1&namedetails=1" +
+            "&limit=10&countrycodes=vn&accept-language=vi";
+        return await GetAsync<NominatimPlace[]>(requestUri, cancellationToken) ?? [];
+    }
+
+    private static string? BuildVietnamesePlaceFallbackQuery(string query)
+    {
+        var normalized = string.Join(
+            ' ',
+            query.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var prefix = VietnamesePlaceTypePrefixes.FirstOrDefault(candidate =>
+            normalized.StartsWith(candidate, StringComparison.OrdinalIgnoreCase));
+        if (prefix is null) return null;
+
+        var fallback = normalized[prefix.Length..].Trim();
+        return fallback.Length >= 2 ? fallback : null;
     }
 
     public async Task<MapPlaceDetailData?> GetDetailAsync(
@@ -133,7 +166,7 @@ public sealed class NominatimPlacesClient : IMapPlacesProvider
             cancellationToken);
     }
 
-    private static string SearchCacheKey(string query) => $"nominatim:search:{Hash(query)}";
+    private static string SearchCacheKey(string query) => $"nominatim:search:vn-v3:{Hash(query)}";
 
     private static string DetailCacheKey(string refId) => $"nominatim:detail:{Hash(refId)}";
 
