@@ -2,17 +2,18 @@ import { mountNavbar } from "./navbar.js?v=20261019.2";
 import { mountSidebar } from "./sidebar.js?v=20261019.2";
 import { mountFooter } from "./footer.js?v=20261019.1";
 
-/** Mount shared chrome. App shells opt into the profile sidebar with data-layout="profile". */
+/** Mount shared chrome and the sidebar appropriate for the signed-in session. */
 export async function mountLayout(root = document, session = null) {
   if (root.matches?.(".app-shell")) {
     if (!root.id) root.id = "top";
+    if (session?.loginType === "STAFF") root.dataset.layout = "staff";
     let header = root.querySelector(':scope > [data-component="navbar"]');
     if (!header) {
       header = document.createElement("header");
       header.dataset.component = "navbar";
       root.prepend(header);
     }
-    if (root.dataset.layout === "profile" && !root.querySelector(':scope > [data-component="sidebar"]')) {
+    if (["profile", "staff"].includes(root.dataset.layout) && !root.querySelector(':scope > [data-component="sidebar"]')) {
       const sidebar = document.createElement("aside");
       sidebar.dataset.component = "sidebar";
       header.after(sidebar);

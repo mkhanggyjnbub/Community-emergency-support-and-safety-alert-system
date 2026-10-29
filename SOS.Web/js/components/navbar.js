@@ -38,7 +38,13 @@ export async function mountNavbar(element, session = null) {
   }
   const menuToggle = element.querySelector("[data-navigation-toggle]");
   const shell = element.closest(".app-shell");
-  if (shell?.dataset.layout === "profile") menuToggle.setAttribute("aria-controls", "primary-navigation app-navigation");
+  if (isStaff && shell?.dataset.layout === "staff") {
+    element.querySelector("[data-primary-navigation]").remove();
+    menuToggle.setAttribute("aria-controls", "app-navigation");
+    element.querySelector(".navbar__brand").href = new URL("pages/dashboard/dashboard.html", webRoot).href;
+  } else if (shell?.dataset.layout === "profile") {
+    menuToggle.setAttribute("aria-controls", "primary-navigation app-navigation");
+  }
   const controller = new AbortController();
   const { signal } = controller;
   const qrButton = element.querySelector('[data-personal-qr]');

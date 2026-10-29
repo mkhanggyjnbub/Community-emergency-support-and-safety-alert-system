@@ -1,18 +1,27 @@
-const templateUrl = new URL("../../components/layout/sidebar.html", import.meta.url);
+const profileTemplateUrl = new URL("../../components/layout/sidebar.html", import.meta.url);
+const staffTemplateUrl = new URL("../../components/layout/staff-sidebar.html", import.meta.url);
 const webRoot = new URL("../../", import.meta.url);
 
 export async function mountSidebar(element, session = null) {
-  const response = await fetch(templateUrl);
+  const isStaff = session?.loginType === "STAFF";
+  const response = await fetch(isStaff ? staffTemplateUrl : profileTemplateUrl);
   if (!response.ok) throw new Error(`Could not load shared sidebar (${response.status}).`);
   element.innerHTML = await response.text();
   element.querySelectorAll('a[href^="/"]').forEach((link) => {
     link.href = new URL(link.getAttribute("href").slice(1), webRoot).href;
   });
-  if (!["Customer", "Supporter"].includes(session?.role)) {
+  if (isStaff) {
+    if (session?.role !== "MapModerator") {
+      element.querySelectorAll("[data-map-moderator-only]").forEach((link) => link.remove());
+    }
+    if (!["Administrator", "Dispatcher", "MapModerator"].includes(session?.role)) {
+      element.querySelectorAll("[data-account-management]").forEach((link) => link.remove());
+    }
+  } else if (!["Customer", "Supporter"].includes(session?.role)) {
     element.querySelectorAll("[data-user-only]").forEach((link) => link.remove());
   }
   const currentPath = window.location.pathname.toLowerCase();
-  element.dataset.profileNavigation = "";
+  if (!isStaff) element.dataset.profileNavigation = "";
   element.querySelectorAll("[data-nav-path]").forEach((link) => {
     if (currentPath.endsWith(link.dataset.navPath.toLowerCase()) ||
         (link.dataset.navSection && currentPath.includes(link.dataset.navSection.toLowerCase()))) {

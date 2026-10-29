@@ -47,6 +47,9 @@
 .sidebar__nav a[aria-current="page"] { color:var(--text); background:var(--surface-selected); font-weight:600; }
 .sidebar__nav a:hover { background:var(--surface-selected); color:var(--text); }
 .sidebar__nav svg { width:19px; height:19px; flex:none; }
+.sidebar__nav--staff { gap:4px; padding:24px 12px; border-right:1px solid #e1e7d9; }
+.sidebar__nav--staff a { border-radius:8px; padding:11px 14px; line-height:1.35; }
+.sidebar__nav--staff a:focus-visible { outline:2px solid var(--text); outline-offset:-2px; }
 .navbar__qr { border:0; cursor:pointer; flex-shrink:0; }
 .personal-qr-dialog { box-sizing:border-box; width:min(360px,calc(100vw - 32px)); max-height:90dvh; overflow:auto; border:0; border-radius:24px; padding:30px 24px 24px; background:white; color:#293318; text-align:center; box-shadow:0 20px 70px #23311430; }
 .personal-qr-dialog::backdrop { background:#1f291b66; }
