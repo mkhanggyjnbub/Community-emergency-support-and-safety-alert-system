@@ -102,23 +102,59 @@ test("profile adds the account sidebar and keeps its mobile toggle and Escape be
   assert.equal(document.activeElement, toggle);
 });
 
-for (const [role, loginType, staff, rescue, moderation, accounts] of [
-  ["Customer", "USER", false, false, false, false],
-  ["Supporter", "USER", false, true, false, false],
-  ["Administrator", "STAFF", true, true, false, true],
-  ["Dispatcher", "STAFF", true, true, false, true],
-  ["MapModerator", "STAFF", true, true, true, true],
+for (const [role, rescue] of [
+  ["Customer", false],
+  ["Supporter", true],
 ]) {
-  test(`${role} retains the appropriate header navigation without a sidebar`, async () => {
+  test(`${role} retains header navigation without a staff sidebar`, async () => {
     const shell = setup();
-    await mountLayout(shell, { role, loginType });
+    await mountLayout(shell, { role, loginType: "USER" });
     const header = shell.querySelector('[data-component="navbar"]');
-    assert.equal(!!header.querySelector("[data-staff-only]"), staff);
+    assert.equal(shell.querySelector('[data-component="sidebar"]'), null);
+    assert.equal(!!header.querySelector("[data-staff-only]"), false);
     assert.equal(!!header.querySelector("[data-rescue-navigation]"), rescue);
-    assert.equal(!!header.querySelector("[data-map-moderator-only]"), moderation);
-    assert.equal(!!header.querySelector("[data-account-management]"), accounts);
-    assert.equal(!!header.querySelector("[data-user-only]"), !staff);
-    assert.equal(header.querySelector('[data-personal-qr]').hidden, staff);
+    assert.equal(!!header.querySelector("[data-map-moderator-only]"), false);
+    assert.equal(!!header.querySelector("[data-account-management]"), false);
+    assert.equal(!!header.querySelector("[data-user-only]"), true);
+    assert.equal(header.querySelector('[data-personal-qr]').hidden, false);
+  });
+}
+
+for (const [role, moderation] of [
+  ["Administrator", false],
+  ["Dispatcher", false],
+  ["MapModerator", true],
+]) {
+  test(`${role} uses a role-filtered staff sidebar with Dashboard and no Home`, async () => {
+    const shell = setup();
+    window.location = new URL(moderation
+      ? "https://example.test/pages/map/checkpoint-moderation.html"
+      : "https://example.test/pages/dashboard/dashboard.html");
+    await mountLayout(shell, { role, loginType: "STAFF" });
+    await mountLayout(shell, { role, loginType: "STAFF" });
+    assert.equal(shell.dataset.layout, "staff");
+    assert.deepEqual(shell.children.map((element) => element.tag), ["header", "aside", "main", "footer"]);
+    const header = shell.querySelector('[data-component="navbar"]');
+    const sidebar = shell.querySelector('[data-component="sidebar"]');
+    assert.equal(header.querySelector("[data-primary-navigation]"), null);
+    assert.equal(header.querySelector('[data-personal-qr]').hidden, true);
+    assert.match(header.querySelector(".navbar__brand").href, /pages\/dashboard\/dashboard.html$/);
+    assert.equal(sidebar.querySelector('[data-nav-path="/index.html"]'), null);
+    assert.ok(sidebar.querySelector('[data-nav-path="/pages/dashboard/dashboard.html"]'));
+    assert.ok(sidebar.querySelector('[data-nav-path="/pages/sos/sos-monitoring.html"]'));
+    assert.ok(sidebar.querySelector('[data-nav-path="/pages/rescue/rescue-management.html"]'));
+    assert.ok(sidebar.querySelector('[data-nav-path="/pages/map/map.html"]'));
+    assert.equal(!!sidebar.querySelector("[data-map-moderator-only]"), moderation);
+    assert.ok(sidebar.querySelector("[data-account-management]"));
+    assert.equal(sidebar.querySelectorAll("[data-nav-path]").length, moderation ? 7 : 5);
+    assert.equal(sidebar.querySelector('[aria-current="page"]').dataset.navPath,
+      moderation ? "/pages/map/checkpoint-moderation.html" : "/pages/dashboard/dashboard.html");
+    const toggle = header.querySelector("[data-navigation-toggle]");
+    assert.equal(toggle.getAttribute("aria-controls"), "app-navigation");
+    toggle.dispatchEvent(new Event("click"));
+    assert.equal(shell.getAttribute("data-navigation-open"), "");
+    document.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+    assert.equal(shell.getAttribute("data-navigation-open"), null);
   });
 }
 
@@ -144,7 +180,7 @@ test("template failures surface an error", async () => {
   await assert.rejects(mountSidebar(new Element("aside")), /Could not load shared sidebar \(503\)/);
 });
 
-test("only the profile page enables the sidebar and app pages use the shared entrypoint", async () => {
+test("app pages use the shared entrypoint and leave sidebar mounting to the session", async () => {
   const root = new URL("../pages/", import.meta.url);
   const files = await readdir(root, { recursive: true });
   let shells = 0;

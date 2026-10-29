@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme.dart';
+import 'main_sos_button.dart';
 import 'main_tabs.dart';
 
 class MainBottomNavigation extends StatelessWidget {
@@ -78,10 +79,7 @@ class MainBottomNavigation extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(
-            top: -28,
-            child: centerAction ?? const _DefaultSosAction(),
-          ),
+          Positioned(top: -28, child: centerAction ?? const MainSosButton()),
         ],
       ),
     );
@@ -153,129 +151,6 @@ class _NavigationItem extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DefaultSosAction extends StatelessWidget {
-  const _DefaultSosAction();
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Open SOS',
-      child: InkResponse(
-        onTap: () {
-          final tabs = MainTabScope.maybeOf(context);
-          if (tabs != null) {
-            tabs.select(0);
-            return;
-          }
-          if (ModalRoute.settingsOf(context)?.name != AppRoutes.sos) {
-            Navigator.pushNamed(context, AppRoutes.sos);
-          }
-        },
-        customBorder: const CircleBorder(),
-        child: const MainSosActionVisual(label: 'SOS'),
-      ),
-    );
-  }
-}
-
-/// Shared visual for the center SOS action in [MainBottomNavigation].
-///
-/// Gesture handling stays with the owning screen because Home supports
-/// countdown cancellation and shortcut selection while the other tabs use the
-/// button to return to the SOS entry point.
-class MainSosActionVisual extends StatelessWidget {
-  const MainSosActionVisual({
-    required this.label,
-    this.active = false,
-    super.key,
-  });
-
-  static const _idleGradient = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [Color(0xFFC5E97E), Color(0xFFA3CD59), Color(0xFF84B03A)],
-    stops: [0, .52, 1],
-  );
-  static const _progressGreen = Color(0xFF65E444);
-  static const _idleInk = Color(0xFF0A1907);
-  static const _activeGradient = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [Color(0xFFFF3B30), Color(0xFFD81E1E)],
-  );
-  static const _activeInnerRing = Color(0xFFD81E1E);
-  static const _activeOuterRing1 = Color(0xFFFFC6C6);
-  static const _activeOuterRing2 = Color(0xFFFFE3E3);
-
-  final String label;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    final foreground = active ? Colors.white : _idleInk;
-
-    return AnimatedContainer(
-      key: const ValueKey('main-sos-position'),
-      duration: const Duration(milliseconds: 180),
-      width: 92,
-      height: 92,
-      padding: EdgeInsets.all(active ? 3 : 4),
-      decoration: BoxDecoration(
-        color: active ? _activeOuterRing2 : AppPalette.primarySoft,
-        shape: BoxShape.circle,
-        border: active ? null : Border.all(color: _progressGreen, width: 5),
-      ),
-      child: AnimatedContainer(
-        key: const ValueKey('main-sos-outer-ring-1'),
-        duration: const Duration(milliseconds: 180),
-        padding: EdgeInsets.all(active ? 3 : 0),
-        decoration: BoxDecoration(
-          color: active ? _activeOuterRing1 : Colors.transparent,
-          shape: BoxShape.circle,
-        ),
-        child: AnimatedContainer(
-          key: const ValueKey('main-sos-inner-ring'),
-          duration: const Duration(milliseconds: 180),
-          padding: EdgeInsets.all(active ? 3 : 0),
-          decoration: BoxDecoration(
-            color: active ? _activeInnerRing : Colors.transparent,
-            shape: BoxShape.circle,
-          ),
-          child: DecoratedBox(
-            key: const ValueKey('main-sos-face'),
-            decoration: BoxDecoration(
-              gradient: active ? _activeGradient : _idleGradient,
-              shape: BoxShape.circle,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.timer_outlined, color: foreground, size: 21),
-                const SizedBox(height: 1),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 160),
-                  child: Text(
-                    label,
-                    key: ValueKey(label),
-                    style: TextStyle(
-                      color: foreground,
-                      fontSize: label.length > 3 ? 16 : 23,
-                      height: 1,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: .4,
-                    ),
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),

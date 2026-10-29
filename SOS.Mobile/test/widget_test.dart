@@ -311,26 +311,26 @@ void main() {
 
     final sosCenter = tester.getCenter(find.text('SOS'));
     final shortcutGesture = await tester.startGesture(sosCenter);
-    await tester.pump(const Duration(milliseconds: 320));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('sos-shortcut-0')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
     await shortcutGesture.moveBy(const Offset(0, -80));
     await tester.pump();
 
     expect(
-      tester.getSize(find.byKey(const ValueKey('home-shortcut-0'))),
+      tester.getSize(find.byKey(const ValueKey('sos-shortcut-0'))),
       const Size(76, 80),
     );
     final viewport = Offset.zero & const Size(390, 844);
     for (final key in <String>[
-      'home-shortcut-0',
-      'home-shortcut-1',
-      'home-shortcut-2',
-      'home-shortcut-3',
-      'home-manage-shortcuts',
+      'sos-shortcut-0',
+      'sos-shortcut-1',
+      'sos-shortcut-2',
+      'sos-shortcut-3',
+      'sos-create-shortcut',
     ]) {
       expect(
-        viewport.contains(
-          tester.getRect(find.byKey(ValueKey(key))).topLeft,
-        ),
+        viewport.contains(tester.getRect(find.byKey(ValueKey(key))).topLeft),
         isTrue,
       );
       expect(
@@ -346,7 +346,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('holding SOS reveals shortcuts and opens their management page', (
+  testWidgets('pressing SOS reveals shortcuts and opens their creation page', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -355,13 +355,13 @@ void main() {
 
     final sosCenter = tester.getCenter(find.text('SOS'));
     final manageGesture = await tester.startGesture(sosCenter);
-    await tester.pump(const Duration(milliseconds: 320));
+    await tester.pump();
 
     expect(find.text('Kéo để chọn'), findsNothing);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('home-manage-shortcuts')),
-        matching: find.text('Edit'),
+        of: find.byKey(const ValueKey('sos-create-shortcut')),
+        matching: find.text('Create'),
       ),
       findsOneWidget,
     );
@@ -373,7 +373,7 @@ void main() {
     ]) {
       expect(
         find.descendant(
-          of: find.byKey(ValueKey('home-shortcut-$index')),
+          of: find.byKey(ValueKey('sos-shortcut-$index')),
           matching: find.text(label),
         ),
         findsOneWidget,
@@ -385,10 +385,32 @@ void main() {
     expect(tester.takeException(), isNull);
     await manageGesture.up();
     await tester.pumpAndSettle();
-    expect(find.text('SOS Shortcuts'), findsOneWidget);
+    expect(find.text('Create SOS Shortcut'), findsOneWidget);
+    expect(
+      find.text('Chọn một vị trí để thay thế bằng shortcut mới.'),
+      findsOneWidget,
+    );
     for (var index = 0; index < 4; index++) {
       expect(find.byKey(ValueKey('shortcut-slot-$index')), findsOneWidget);
     }
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('replace-shortcut-0')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('replace-shortcut-0')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const ValueKey('shortcut-name-field')),
+          )
+          .controller!
+          .text,
+      isEmpty,
+    );
+    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('delete-shortcut-0')));
     await tester.pumpAndSettle();

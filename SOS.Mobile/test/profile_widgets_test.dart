@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:community_emergency_sos/app/theme.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/presentation/components/profile_widgets.dart';
+import 'package:community_emergency_sos/presentation/screens/settings/personal_information_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -26,7 +27,6 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        var edits = 0;
         var actions = 0;
         const name = 'Nguyễn Minh An – Tên người dùng từ cơ sở dữ liệu';
         await tester.pumpWidget(
@@ -51,7 +51,6 @@ void main() {
                               email: 'test@example.com',
                               avatarUrl: 'file:///not-an-avatar',
                             ),
-                            onEdit: () => edits++,
                           ),
                         ),
                         const SizedBox(height: 24),
@@ -67,6 +66,7 @@ void main() {
                           onTap: () => actions++,
                         ),
                         ProfileActionTile(
+                          key: const ValueKey('test-logout-tile'),
                           icon: Icons.logout,
                           title: 'Log out',
                           subtitle: 'Sign out of your account.',
@@ -84,12 +84,21 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.text(name), findsOneWidget);
-        await tester.ensureVisible(find.text('Edit Profile'));
-        await tester.tap(find.text('Edit Profile'));
-        expect(edits, 1);
+        expect(find.text('test@example.com'), findsOneWidget);
+        expect(find.text('Edit Profile'), findsNothing);
         await tester.ensureVisible(find.text('Change Password'));
         await tester.tap(find.text('Change Password'));
         expect(actions, 1);
+        final logoutMaterial = tester.widget<Material>(
+          find.descendant(
+            of: find.byKey(const ValueKey('test-logout-tile')),
+            matching: find.byType(Material),
+          ),
+        );
+        final logoutShape = logoutMaterial.shape! as RoundedRectangleBorder;
+        expect(logoutMaterial.color, Colors.white);
+        expect(logoutShape.side.color, AppPalette.border);
+        expect(logoutShape.side.width, 1);
         expect(tester.takeException(), isNull);
       },
     );
@@ -111,6 +120,85 @@ void main() {
         matching: find.byType(TweenAnimationBuilder<double>),
       ),
       findsNothing,
+    );
+  });
+
+  testWidgets('the whole profile card opens personal information', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(20),
+            child: ProfileIdentityCard(
+              user: const UserModel(
+                id: 'test',
+                fullName: 'Nguyễn Minh An',
+                email: 'test@example.com',
+                phoneNumber: '0901234567',
+              ),
+              onTap: () => taps++,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Nguyễn Minh An'), findsOneWidget);
+    expect(find.text('Your community profile'), findsOneWidget);
+    expect(find.text('test@example.com'), findsOneWidget);
+    expect(find.text('Customer'), findsNothing);
+    expect(find.text('0 pts'), findsNothing);
+    expect(find.text('Edit Profile'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.tapAt(
+      tester
+              .getRect(find.byKey(const ValueKey('profile-identity-card')))
+              .topLeft +
+          const Offset(12, 12),
+    );
+    await tester.pump();
+    expect(taps, 1);
+
+    await tester.tap(find.text('Nguyễn Minh An'));
+    await tester.pump();
+    expect(taps, 2);
+  });
+
+  testWidgets('personal information opens on its own page', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const PersonalInformationScreen(
+          user: UserModel(
+            id: 'test',
+            fullName: 'Nguyễn Minh An',
+            email: 'test@example.com',
+            phoneNumber: '0901234567',
+            userType: 'Customer',
+            gender: 'Female',
+            dateOfBirth: '2000-01-02T00:00:00',
+            address: 'Hà Nội',
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Personal information'), findsOneWidget);
+    expect(find.text('Full name'), findsOneWidget);
+    expect(find.text('Nguyễn Minh An'), findsOneWidget);
+    expect(find.text('0901234567'), findsOneWidget);
+    expect(find.text('2000-01-02'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('edit-personal-information')),
+      findsOneWidget,
     );
   });
 
@@ -140,28 +228,29 @@ void main() {
                     id: 'preview',
                     fullName: 'Nguyễn Minh An',
                     email: 'preview@example.com',
+                    phoneNumber: '0901234567',
                     credibilityScore: 95,
                     userType: 'Supporter',
                   ),
-                  onEdit: () {},
+                  onTap: () {},
                 ),
                 const SizedBox(height: 24),
                 const ProfileSectionTitle(
-                  title: 'Security & authentication',
+                  title: 'SETTING',
                   icon: Icons.shield_outlined,
                 ),
                 const SizedBox(height: 12),
                 ProfileActionTile(
-                  icon: Icons.lock_reset_outlined,
-                  title: 'Change Password',
-                  subtitle: 'Update your account password',
+                  icon: Icons.folder_copy_outlined,
+                  title: 'Evidence Management',
+                  subtitle: 'Review and manage your evidence',
                   onTap: () {},
                 ),
                 const SizedBox(height: 10),
                 ProfileActionTile(
-                  icon: Icons.notifications_outlined,
-                  title: 'Notifications',
-                  subtitle: 'View alerts and notification details.',
+                  icon: Icons.lock_reset_outlined,
+                  title: 'Change Password',
+                  subtitle: 'Update your account password',
                   onTap: () {},
                 ),
                 const SizedBox(height: 10),

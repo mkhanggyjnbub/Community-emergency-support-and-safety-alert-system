@@ -9,10 +9,12 @@ class SosShortcutManagementScreen extends StatefulWidget {
     super.key,
     required this.initialShortcuts,
     this.initialSlot,
+    this.createShortcut = false,
   });
 
   final List<SosShortcutItem?> initialShortcuts;
   final int? initialSlot;
+  final bool createShortcut;
 
   @override
   State<SosShortcutManagementScreen> createState() =>
@@ -23,6 +25,7 @@ class _SosShortcutManagementScreenState
     extends State<SosShortcutManagementScreen> {
   late final List<SosShortcutItem?> _shortcuts;
   int? _editingSlot;
+  bool _creatingSlot = false;
 
   @override
   void initState() {
@@ -34,9 +37,17 @@ class _SosShortcutManagementScreenState
           : null,
     );
     _editingSlot = widget.initialSlot;
+    if (widget.createShortcut) {
+      final emptySlot = _shortcuts.indexOf(null);
+      if (_editingSlot == null && emptySlot >= 0) _editingSlot = emptySlot;
+      _creatingSlot = _editingSlot != null;
+    }
   }
 
-  void _editSlot(int index) => setState(() => _editingSlot = index);
+  void _editSlot(int index) => setState(() {
+    _editingSlot = index;
+    _creatingSlot = widget.createShortcut;
+  });
 
   void _deleteSlot(int index) => setState(() => _shortcuts[index] = null);
 
@@ -46,6 +57,7 @@ class _SosShortcutManagementScreenState
     setState(() {
       _shortcuts[slot] = shortcut;
       _editingSlot = null;
+      _creatingSlot = false;
     });
   }
 
@@ -81,8 +93,10 @@ class _SosShortcutManagementScreenState
         ),
         title: Text(
           editingSlot == null
-              ? 'SOS Shortcuts'
-              : _shortcuts[editingSlot] == null
+              ? widget.createShortcut
+                    ? 'Create SOS Shortcut'
+                    : 'SOS Shortcuts'
+              : _creatingSlot || _shortcuts[editingSlot] == null
               ? 'Create SOS Shortcut'
               : 'Chỉnh sửa SOS Shortcut',
         ),
@@ -91,6 +105,7 @@ class _SosShortcutManagementScreenState
         child: editingSlot == null
             ? _ShortcutSlotsView(
                 shortcuts: _shortcuts,
+                createMode: widget.createShortcut,
                 onEdit: _editSlot,
                 onDelete: _deleteSlot,
                 onSave: _finish,
@@ -98,7 +113,7 @@ class _SosShortcutManagementScreenState
             : _ShortcutEditor(
                 key: ValueKey('shortcut-editor-$editingSlot'),
                 slotIndex: editingSlot,
-                initialValue: _shortcuts[editingSlot],
+                initialValue: _creatingSlot ? null : _shortcuts[editingSlot],
                 onSave: _saveShortcut,
               ),
       ),
@@ -109,12 +124,14 @@ class _SosShortcutManagementScreenState
 class _ShortcutSlotsView extends StatelessWidget {
   const _ShortcutSlotsView({
     required this.shortcuts,
+    required this.createMode,
     required this.onEdit,
     required this.onDelete,
     required this.onSave,
   });
 
   final List<SosShortcutItem?> shortcuts;
+  final bool createMode;
   final ValueChanged<int> onEdit;
   final ValueChanged<int> onDelete;
   final VoidCallback onSave;
@@ -168,6 +185,10 @@ class _ShortcutSlotsView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 20),
+        if (createMode && usedCount == 4) ...[
+          const Text('Chọn một vị trí để thay thế bằng shortcut mới.'),
+          const SizedBox(height: 12),
+        ],
         const Text(
           '4 VỊ TRÍ SHORTCUT',
           style: TextStyle(
@@ -192,6 +213,7 @@ class _ShortcutSlotsView extends StatelessWidget {
             key: ValueKey('shortcut-slot-$index'),
             index: index,
             shortcut: shortcuts[index],
+            createMode: createMode,
             onEdit: () => onEdit(index),
             onDelete: () => onDelete(index),
           ),
@@ -217,12 +239,14 @@ class _ShortcutSlotCard extends StatelessWidget {
     super.key,
     required this.index,
     required this.shortcut,
+    required this.createMode,
     required this.onEdit,
     required this.onDelete,
   });
 
   final int index;
   final SosShortcutItem? shortcut;
+  final bool createMode;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -366,8 +390,11 @@ class _ShortcutSlotCard extends StatelessWidget {
             child: OutlinedButton.icon(
               key: ValueKey('replace-shortcut-$index'),
               onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined, size: 18),
-              label: const Text('Chỉnh sửa'),
+              icon: Icon(
+                createMode ? Icons.add_rounded : Icons.edit_outlined,
+                size: 18,
+              ),
+              label: Text(createMode ? 'Tạo mới' : 'Chỉnh sửa'),
             ),
           ),
         ],

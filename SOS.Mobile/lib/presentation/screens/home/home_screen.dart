@@ -1,67 +1,55 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
 import '../../../models/checkpoint_model.dart';
-import '../../../models/sos_shortcut_model.dart';
 import '../../../providers/map_provider.dart';
-import '../../../providers/sos_provider.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_tabs.dart';
 import '../../components/notification_bell.dart';
 import '../evidence/evidence_management_screen.dart';
-import '../sos/sos_shortcut_management_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<SosProvider>(
-      builder: (context, sos, _) {
-        return Scaffold(
-          appBar: const _HomeHeader(),
-          body: SafeArea(
-            top: false,
-            bottom: false,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _SafetyHero(onOpenCircle: () => _openTab(context, 3)),
-                      const SizedBox(height: 16),
-                      const _EmergencyNumbersSection(),
-                      const SizedBox(height: 16),
-                      _QuickActionsSection(
-                        onEvidence: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const EvidenceManagementScreen(),
-                          ),
-                        ),
-                        onRescue: () =>
-                            Navigator.pushNamed(context, AppRoutes.rescue),
+    return Scaffold(
+      appBar: const _HomeHeader(),
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _SafetyHero(onOpenCircle: () => _openTab(context, 3)),
+                  const SizedBox(height: 16),
+                  const _EmergencyNumbersSection(),
+                  const SizedBox(height: 16),
+                  _QuickActionsSection(
+                    onEvidence: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const EvidenceManagementScreen(),
                       ),
-                      const SizedBox(height: 12),
-                      _NearbyDangerCard(onTap: () => _openTab(context, 2)),
-                    ],
+                    ),
+                    onRescue: () =>
+                        Navigator.pushNamed(context, AppRoutes.rescue),
                   ),
-                ),
+                  const SizedBox(height: 12),
+                  _NearbyDangerCard(onTap: () => _openTab(context, 2)),
+                ],
               ),
             ),
           ),
-          bottomNavigationBar: MainBottomNavigation(
-            selectedIndex: 0,
-            centerAction: _HomeSosButton(provider: sos),
-          ),
-        );
-      },
+        ),
+      ),
+      bottomNavigationBar: const MainBottomNavigation(selectedIndex: 0),
     );
   }
 
@@ -724,346 +712,6 @@ class _HomePanel extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           child,
-        ],
-      ),
-    );
-  }
-}
-
-class _HomeSosButton extends StatefulWidget {
-  const _HomeSosButton({required this.provider});
-
-  final SosProvider provider;
-
-  @override
-  State<_HomeSosButton> createState() => _HomeSosButtonState();
-}
-
-class _HomeSosButtonState extends State<_HomeSosButton> {
-  static const _shortcutHoldDuration = Duration(milliseconds: 280);
-  static const _manageSelection = 4;
-  static const _shortcutDirections = <int, Offset>{
-    0: Offset(0, -1),
-    1: Offset(-.72, -.69),
-    2: Offset(.72, -.69),
-    3: Offset(-.97, -.24),
-    _manageSelection: Offset(.97, -.24),
-  };
-
-  final _buttonKey = GlobalKey();
-  OverlayEntry? _shortcutOverlay;
-  int? _hoveredSelection;
-
-  SosProvider get provider => widget.provider;
-
-  void _openShortcutMenu(LongPressStartDetails details) {
-    if (_shortcutOverlay != null) return;
-    final box = _buttonKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null) return;
-
-    final origin = box.localToGlobal(box.size.center(Offset.zero));
-    _shortcutOverlay = OverlayEntry(
-      builder: (_) => _HomeShortcutOverlay(
-        origin: origin,
-        shortcuts: provider.shortcuts,
-        selected: _hoveredSelection,
-      ),
-    );
-    Overlay.of(context, rootOverlay: true).insert(_shortcutOverlay!);
-    HapticFeedback.mediumImpact();
-  }
-
-  void _updateShortcutSelection(LongPressMoveUpdateDetails details) {
-    if (_shortcutOverlay == null) return;
-    final nextSelection = _selectionFromDrag(details.offsetFromOrigin);
-    if (nextSelection == _hoveredSelection) return;
-    _hoveredSelection = nextSelection;
-    _shortcutOverlay?.markNeedsBuild();
-    if (nextSelection != null) HapticFeedback.selectionClick();
-  }
-
-  void _finishShortcutGesture(LongPressEndDetails details) {
-    final selection = _hoveredSelection;
-    _closeShortcutMenu();
-    if (selection == null) return;
-
-    HapticFeedback.heavyImpact();
-    if (selection == _manageSelection) {
-      _openShortcutManagement();
-      return;
-    }
-
-    final shortcut = selection < provider.shortcuts.length
-        ? provider.shortcuts[selection]
-        : null;
-    if (shortcut == null) {
-      _openShortcutManagement(initialSlot: selection);
-      return;
-    }
-    provider.startTrigger(
-      shortcut: shortcut.name,
-      notifyContacts: shortcut.notifyContacts,
-      notifySafetyCircle: shortcut.notifySafetyCircle,
-      useContactSettings: shortcut.useContactSettings,
-      autoRecordEvidence: shortcut.autoRecordEvidence,
-    );
-  }
-
-  int? _selectionFromDrag(Offset dragOffset) {
-    if (dragOffset.distance < 38) return null;
-
-    final normalized = dragOffset / dragOffset.distance;
-    int? closest;
-    var bestScore = -double.infinity;
-    for (final entry in _shortcutDirections.entries) {
-      final direction = entry.value / entry.value.distance;
-      final score = normalized.dx * direction.dx + normalized.dy * direction.dy;
-      if (score > bestScore) {
-        bestScore = score;
-        closest = entry.key;
-      }
-    }
-    return bestScore >= .72 ? closest : null;
-  }
-
-  void _closeShortcutMenu() {
-    _shortcutOverlay?.remove();
-    _shortcutOverlay = null;
-    _hoveredSelection = null;
-  }
-
-  Future<void> _openShortcutManagement({int? initialSlot}) async {
-    final updatedShortcuts = await Navigator.of(context)
-        .push<List<SosShortcutItem?>>(
-          MaterialPageRoute(
-            builder: (_) => SosShortcutManagementScreen(
-              initialShortcuts: provider.shortcuts,
-              initialSlot: initialSlot,
-            ),
-          ),
-        );
-    if (!mounted || updatedShortcuts == null) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Shortcut saved on this device.')),
-    );
-  }
-
-  @override
-  void dispose() {
-    _closeShortcutMenu();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final canCancel = provider.canCancel;
-    final active = provider.isSosActive;
-    final busy =
-        provider.triggerState == SosTriggerState.saving ||
-        provider.isStoppingSos;
-    final label = busy
-        ? '...'
-        : canCancel
-        ? '${provider.countdown}'
-        : active
-        ? 'STOP'
-        : 'SOS';
-
-    VoidCallback? action;
-    if (!busy) {
-      action = canCancel
-          ? provider.cancelCountdown
-          : active
-          ? provider.stopActiveSos
-          : provider.startTrigger;
-    }
-
-    return Semantics(
-      button: true,
-      label: active
-          ? 'Stop SOS'
-          : canCancel
-          ? 'Cancel the SOS countdown'
-          : 'Activate SOS',
-      hint: active
-          ? 'Tap to stop SOS'
-          : canCancel
-          ? 'Tap to cancel SOS'
-          : 'Tap to send SOS or hold for 0.3 seconds to choose a shortcut',
-      child: RawGestureDetector(
-        behavior: HitTestBehavior.opaque,
-        gestures: <Type, GestureRecognizerFactory>{
-          TapGestureRecognizer:
-              GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
-                () => TapGestureRecognizer(debugOwner: this),
-                (recognizer) => recognizer.onTap = action,
-              ),
-          if (!busy && !active && !canCancel)
-            LongPressGestureRecognizer:
-                GestureRecognizerFactoryWithHandlers<
-                  LongPressGestureRecognizer
-                >(
-                  () => LongPressGestureRecognizer(
-                    duration: _shortcutHoldDuration,
-                    debugOwner: this,
-                  ),
-                  (recognizer) {
-                    recognizer.onLongPressStart = _openShortcutMenu;
-                    recognizer.onLongPressMoveUpdate = _updateShortcutSelection;
-                    recognizer.onLongPressEnd = _finishShortcutGesture;
-                    recognizer.onLongPressCancel = _closeShortcutMenu;
-                  },
-                ),
-        },
-        child: KeyedSubtree(
-          key: _buttonKey,
-          child: MainSosActionVisual(label: label, active: active),
-        ),
-      ),
-    );
-  }
-}
-
-class _HomeShortcutOverlay extends StatelessWidget {
-  const _HomeShortcutOverlay({
-    required this.origin,
-    required this.shortcuts,
-    required this.selected,
-  });
-
-  static const _offsets = <Offset>[
-    Offset(0, -170),
-    Offset(-90, -126),
-    Offset(90, -126),
-    Offset(-124, -62),
-    Offset(124, -62),
-  ];
-
-  final Offset origin;
-  final List<SosShortcutItem?> shortcuts;
-  final int? selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
-    final items = <Widget>[];
-    for (var index = 0; index < _offsets.length; index++) {
-      final shortcut = index < 4 && index < shortcuts.length
-          ? shortcuts[index]
-          : null;
-      final isManage = index == _HomeSosButtonState._manageSelection;
-      final target = origin + _offsets[index];
-      final left = (target.dx - _HomeShortcutBubble.width / 2).clamp(
-        6.0,
-        screen.width - _HomeShortcutBubble.width - 6,
-      );
-      final top = (target.dy - _HomeShortcutBubble.height / 2).clamp(
-        8.0,
-        screen.height - _HomeShortcutBubble.height - 8,
-      );
-      items.add(
-        Positioned(
-          left: left,
-          top: top,
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: 1),
-            duration: Duration(milliseconds: 180 + index * 28),
-            curve: Curves.easeOutBack,
-            builder: (context, value, child) => Transform.scale(
-              scale: value,
-              child: Opacity(opacity: value.clamp(0, 1), child: child),
-            ),
-            child: _HomeShortcutBubble(
-              key: ValueKey(
-                isManage ? 'home-manage-shortcuts' : 'home-shortcut-$index',
-              ),
-              label: isManage ? 'Edit' : shortcut?.name ?? 'Empty',
-              icon: isManage
-                  ? Icons.tune_rounded
-                  : shortcut?.icon ?? Icons.add_rounded,
-              color: isManage
-                  ? AppPalette.primaryDark
-                  : shortcut?.color ?? AppPalette.textMuted,
-              selected: selected == index,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return IgnorePointer(
-      child: Material(
-        color: Colors.black.withValues(alpha: .08),
-        child: Stack(children: items),
-      ),
-    );
-  }
-}
-
-class _HomeShortcutBubble extends StatelessWidget {
-  const _HomeShortcutBubble({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.color,
-    required this.selected,
-  });
-
-  final String label;
-  final IconData icon;
-  final Color color;
-  final bool selected;
-
-  static const width = 76.0;
-  static const height = 80.0;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: width,
-      height: height,
-      child: Column(
-        children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            width: selected ? 52 : 46,
-            height: selected ? 52 : 46,
-            decoration: BoxDecoration(
-              color: selected ? color : AppPalette.surface,
-              shape: BoxShape.circle,
-              border: Border.all(color: color, width: selected ? 3 : 2),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x24000000),
-                  blurRadius: 14,
-                  offset: Offset(0, 5),
-                ),
-              ],
-            ),
-            child: Icon(icon, color: selected ? Colors.white : color, size: 23),
-          ),
-          const SizedBox(height: 3),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: AppPalette.surface.withValues(alpha: .94),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AppPalette.text,
-                  fontSize: 10,
-                  height: 1.2,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
         ],
       ),
     );

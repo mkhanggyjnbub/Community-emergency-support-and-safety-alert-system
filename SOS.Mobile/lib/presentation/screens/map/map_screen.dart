@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../config/api_config.dart';
 import '../../../models/checkpoint_model.dart';
 import '../../../models/dangerous_route_model.dart';
@@ -1895,33 +1896,61 @@ class _MapScreenState extends State<MapScreen> {
                     right: 12,
                     child: _buildSearch(provider),
                   ),
-                  Positioned(
-                    top: 82,
-                    right: 12,
-                    child: Card(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                  if (provider.selectedCheckpoint == null &&
+                      provider.selectedDangerousRoute == null &&
+                      !_isSelectingCheckpointLocation &&
+                      !_isSelectingDangerousRoute)
+                    Positioned(
+                      top: 82,
+                      right: 12,
+                      child: Column(
                         children: [
-                          const Padding(
-                            padding: EdgeInsets.only(left: 12),
-                            child: Text('Safety Circle Locations'),
+                          FloatingActionButton.small(
+                            key: const ValueKey('map-create-item-button'),
+                            heroTag: 'map-create-item',
+                            tooltip: 'Create map item',
+                            backgroundColor: AppPalette.primary,
+                            foregroundColor: AppPalette.primaryDark,
+                            onPressed:
+                                provider.viewStatus == MapViewStatus.ready &&
+                                    !provider.isCreatingCheckpoint &&
+                                    !provider.isLocating
+                                ? () => unawaited(
+                                    _showCreateMapItemMenu(provider),
+                                  )
+                                : null,
+                            child: provider.isCreatingCheckpoint
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.add_outlined),
                           ),
-                          Switch(
-                            value: provider.circleLocationsEnabled,
-                            onChanged: (enabled) {
-                              if (enabled) unawaited(circles.load());
-                              unawaited(
-                                provider.setCircleLocationsEnabled(enabled),
-                              );
-                            },
+                          const SizedBox(height: 12),
+                          FloatingActionButton.small(
+                            key: const ValueKey('map-current-location-button'),
+                            heroTag: 'map-current-location',
+                            tooltip: 'Show my current location',
+                            onPressed: provider.isLocating
+                                ? null
+                                : () => _locateCurrentUser(provider),
+                            child: provider.isLocating
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.my_location),
                           ),
                         ],
                       ),
                     ),
-                  ),
                   if (provider.circleLocationsError != null)
                     Positioned(
-                      top: 140,
+                      top: 190,
                       left: 12,
                       right: 12,
                       child: _MessageCard(
@@ -1931,35 +1960,14 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   if (provider.checkpointError case final error?)
                     Positioned(
-                      top: provider.circleLocationsError == null ? 140 : 206,
+                      top: provider.circleLocationsError == null ? 190 : 256,
                       left: 12,
                       right: 12,
                       child: _MessageCard(message: error, isError: true),
                     ),
-                  if (provider.selectedCheckpoint == null &&
-                      !_isSelectingCheckpointLocation)
-                    Positioned(
-                      right: 12,
-                      bottom: 86,
-                      child: FloatingActionButton.small(
-                        heroTag: 'map-current-location',
-                        tooltip: 'Show my current location',
-                        onPressed: provider.isLocating
-                            ? null
-                            : () => _locateCurrentUser(provider),
-                        child: provider.isLocating
-                            ? const SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.my_location),
-                      ),
-                    ),
                   if (provider.suggestions.isNotEmpty)
                     Positioned(
-                      top: 145,
+                      top: 190,
                       left: 12,
                       right: 12,
                       child: _SearchResults(
@@ -1969,7 +1977,7 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   if (provider.searchError case final error?)
                     Positioned(
-                      top: 145,
+                      top: 190,
                       left: 12,
                       right: 12,
                       child: _MessageCard(message: error, isError: true),
@@ -1978,7 +1986,7 @@ class _MapScreenState extends State<MapScreen> {
                       provider.suggestions.isEmpty &&
                       provider.selectedLocation == null)
                     const Positioned(
-                      top: 145,
+                      top: 190,
                       left: 12,
                       right: 12,
                       child: _MessageCard(message: 'No matching places found.'),
@@ -2153,29 +2161,6 @@ class _MapScreenState extends State<MapScreen> {
             },
           );
         },
-      ),
-      floatingActionButton: Consumer<MapProvider>(
-        builder: (context, provider, _) =>
-            provider.selectedCheckpoint != null ||
-                provider.selectedDangerousRoute != null ||
-                _isSelectingCheckpointLocation ||
-                _isSelectingDangerousRoute
-            ? const SizedBox.shrink()
-            : FloatingActionButton.extended(
-                onPressed:
-                    provider.viewStatus == MapViewStatus.ready &&
-                        !provider.isCreatingCheckpoint &&
-                        !provider.isLocating
-                    ? () => unawaited(_showCreateMapItemMenu(provider))
-                    : null,
-                icon: provider.isCreatingCheckpoint
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.add_outlined),
-                label: const Text('Create map item'),
-              ),
       ),
       bottomNavigationBar: const MainBottomNavigation(selectedIndex: 2),
     );
@@ -2528,9 +2513,7 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
               ),
               Wrap(
                 spacing: 8,
-                children: [
-                  Chip(label: Text('${zone.riskLevel} risk')),
-                ],
+                children: [Chip(label: Text('${zone.riskLevel} risk'))],
               ),
               if (zone.description?.isNotEmpty == true) ...[
                 const SizedBox(height: 8),

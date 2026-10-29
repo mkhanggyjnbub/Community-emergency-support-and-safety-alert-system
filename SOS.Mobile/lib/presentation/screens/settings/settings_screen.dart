@@ -21,6 +21,7 @@ import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
 import '../../components/display_skeleton.dart';
 import '../evidence/evidence_management_screen.dart';
+import 'personal_information_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -82,6 +83,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!mounted) return;
     setState(() => _profileData = _loadProfile());
     await _loadContactSummary();
+  }
+
+  Future<void> _openPersonalInformation(UserModel user) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => PersonalInformationScreen(user: user)),
+    );
+    if (!mounted) return;
+    await context.read<SessionProvider>().refreshProfile();
   }
 
   Future<void> _changeEvidenceAccess(
@@ -269,8 +278,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   else
                     ProfileIdentityCard(
                       user: user,
-                      onEdit: () =>
-                          Navigator.pushNamed(context, AppRoutes.editProfile),
+                      onTap: () => _openPersonalInformation(user),
                     ),
                   if (profileProvider.error != null)
                     Text(profileProvider.error!),
@@ -282,31 +290,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   const SizedBox(height: 24),
-                  _UserInfoSection(user: user),
-                  const SizedBox(height: 24),
                   const ProfileSectionTitle(
-                    title: 'Community',
-                    icon: Icons.volunteer_activism_outlined,
-                  ),
-                  const SizedBox(height: 10),
-                  ProfileActionTile(
-                    icon: Icons.verified_user_outlined,
-                    title: 'Credibility & performance',
-                    subtitle:
-                        user?.userType == 'Supporter' ||
-                            (user?.supportPoints != null &&
-                                user!.supportPoints! > 0)
-                        ? 'Credibility: ${user?.credibilityScore ?? 0} · Support points: ${user?.supportPoints ?? 0}'
-                        : 'Credibility: ${user?.credibilityScore ?? 0} / 100 · View details',
-                    onTap: () =>
-                        Navigator.pushNamed(context, AppRoutes.credibility),
-                  ),
-                  const SizedBox(height: 24),
-                  const ProfileSectionTitle(
-                    title: 'Security & authentication',
+                    title: 'SETTING',
                     icon: Icons.shield_outlined,
                   ),
                   const SizedBox(height: 10),
+                  if (user != null && data.evidenceAccess != null) ...[
+                    _EvidenceSettingsCard(
+                      access: data.evidenceAccess!,
+                      changing: _changingEvidenceAccess,
+                      onTap: () => _openEvidence(data.evidenceAccess!),
+                      onChanged: (value) => _changeEvidenceAccess(
+                        user,
+                        data.evidenceAccess!,
+                        value,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  ProfileActionTile(
+                    icon: Icons.emergency_share_outlined,
+                    title: 'SOS settings',
+                    subtitle: 'Manage your SOS message, recording and alerts.',
+                    onTap: _openSosSettings,
+                  ),
+                  const SizedBox(height: 10),
+                  ProfileActionTile(
+                    icon: Icons.sms_outlined,
+                    title: 'Emergency contacts',
+                    subtitle: contactSubtitle,
+                    onTap: _openContactSettings,
+                  ),
+                  const SizedBox(height: 24),
                   FutureBuilder<PasswordStatus>(
                     future: _passwordStatus,
                     builder: (context, snapshot) {
@@ -360,53 +375,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onTap: () => _changeEvidencePin(user),
                     ),
                   ],
-                  const SizedBox(height: 24),
-                  const ProfileSectionTitle(
-                    title: 'Safety & preferences',
-                    icon: Icons.tune_rounded,
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Make your emergency tools work for you.',
-                    style: TextStyle(color: AppPalette.textMuted),
-                  ),
-                  const SizedBox(height: 10),
-                  if (user != null && data.evidenceAccess != null) ...[
-                    _EvidenceSettingsCard(
-                      access: data.evidenceAccess!,
-                      changing: _changingEvidenceAccess,
-                      onTap: () => _openEvidence(data.evidenceAccess!),
-                      onChanged: (value) => _changeEvidenceAccess(
-                        user,
-                        data.evidenceAccess!,
-                        value,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  ProfileActionTile(
-                    icon: Icons.emergency_share_outlined,
-                    title: 'SOS settings',
-                    subtitle: 'Manage your SOS message, recording and alerts.',
-                    onTap: _openSosSettings,
-                  ),
                   const SizedBox(height: 10),
                   ProfileActionTile(
-                    icon: Icons.sms_outlined,
-                    title: 'Emergency contacts',
-                    subtitle: contactSubtitle,
-                    onTap: _openContactSettings,
-                  ),
-                  const SizedBox(height: 10),
-                  ProfileActionTile(
-                    icon: Icons.notifications_outlined,
-                    title: 'Notifications',
-                    subtitle: 'View alerts and notification details.',
-                    onTap: () =>
-                        Navigator.pushNamed(context, AppRoutes.notifications),
-                  ),
-                  const SizedBox(height: 10),
-                  ProfileActionTile(
+                    key: const ValueKey('profile-logout-tile'),
                     icon: Icons.logout_rounded,
                     title: 'Log out',
                     subtitle: 'Sign out of your account.',
@@ -924,149 +895,4 @@ class _ProfileData {
 
   final UserModel? user;
   final EvidenceAccessStatus? evidenceAccess;
-}
-
-class _UserInfoSection extends StatelessWidget {
-  const _UserInfoSection({required this.user});
-  final UserModel? user;
-
-  @override
-  Widget build(BuildContext context) {
-    if (user == null) return const SizedBox();
-    return Card(
-      elevation: 0,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: const BorderSide(color: AppPalette.border),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Column(
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(18, 6, 18, 14),
-              child: ProfileSectionTitle(
-                title: 'Personal information',
-                icon: Icons.badge_outlined,
-              ),
-            ),
-            _InfoRow(
-              icon: Icons.email_outlined,
-              label: 'Email',
-              value: user!.email,
-            ),
-            const Divider(height: 1, indent: 56),
-            _InfoRow(
-              icon: Icons.phone_outlined,
-              label: 'Phone',
-              value: user!.phoneNumber ?? 'Not provided',
-            ),
-            const Divider(height: 1, indent: 56),
-            _InfoRow(
-              icon: Icons.person_outline,
-              label: 'Account Type',
-              value: user!.userType,
-            ),
-            const Divider(height: 1, indent: 56),
-            _InfoRow(
-              icon: Icons.star_outline,
-              label: 'Credibility Score',
-              value: '${user!.credibilityScore} pts',
-              trailing: IconButton(
-                icon: const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppPalette.text,
-                ),
-                onPressed: () =>
-                    Navigator.pushNamed(context, AppRoutes.credibility),
-              ),
-            ),
-            if (user!.userType == 'Supporter' ||
-                (user!.supportPoints != null && user!.supportPoints! > 0)) ...[
-              const Divider(height: 1, indent: 56),
-              _InfoRow(
-                icon: Icons.volunteer_activism_outlined,
-                label: 'Support Points',
-                value: '${user!.supportPoints ?? 0} pts',
-                trailing: IconButton(
-                  icon: const Icon(
-                    Icons.chevron_right_rounded,
-                    color: Color(0xFF0284C7),
-                  ),
-                  onPressed: () =>
-                      Navigator.pushNamed(context, AppRoutes.credibility),
-                ),
-              ),
-            ],
-            if (user!.userType == 'Customer') ...[
-              const Divider(height: 1, indent: 56),
-              _InfoRow(
-                icon: Icons.transgender_outlined,
-                label: 'Gender',
-                value: user!.gender ?? 'Not provided',
-              ),
-              const Divider(height: 1, indent: 56),
-              _InfoRow(
-                icon: Icons.calendar_today_outlined,
-                label: 'Date of Birth',
-                value: user!.dateOfBirth != null
-                    ? user!.dateOfBirth!.split('T')[0]
-                    : 'Not provided',
-              ),
-              const Divider(height: 1, indent: 56),
-              _InfoRow(
-                icon: Icons.home_outlined,
-                label: 'Address',
-                value: user!.address ?? 'Not provided',
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.trailing,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      dense: true,
-      leading: Container(
-        width: 34,
-        height: 34,
-        decoration: BoxDecoration(
-          color: AppPalette.primarySoft,
-          borderRadius: BorderRadius.circular(11),
-        ),
-        child: Icon(icon, size: 18, color: const Color(0xFF6F8C38)),
-      ),
-      title: Text(
-        label,
-        style: const TextStyle(color: AppPalette.textMuted, fontSize: 12),
-      ),
-      subtitle: Text(
-        value,
-        style: const TextStyle(
-          color: AppPalette.text,
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      trailing: trailing,
-    );
-  }
 }

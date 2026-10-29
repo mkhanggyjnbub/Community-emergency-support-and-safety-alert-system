@@ -89,7 +89,7 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
     });
     if (shortcut == _manageShortcutsAction) {
       HapticFeedback.heavyImpact();
-      unawaited(_openShortcutManagement());
+      unawaited(_openShortcutManagement(createShortcut: true));
     } else if (shortcut != null) {
       final slotIndex = _slotActions.indexOf(shortcut);
       final shortcuts = context.read<SosProvider>().shortcuts;
@@ -109,7 +109,10 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
     }
   }
 
-  Future<void> _openShortcutManagement({int? initialSlot}) async {
+  Future<void> _openShortcutManagement({
+    int? initialSlot,
+    bool createShortcut = false,
+  }) async {
     final provider = context.read<SosProvider>();
     final updatedShortcuts = await Navigator.of(context)
         .push<List<SosShortcutItem?>>(
@@ -117,6 +120,7 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
             builder: (_) => SosShortcutManagementScreen(
               initialShortcuts: provider.shortcuts,
               initialSlot: initialSlot,
+              createShortcut: createShortcut,
             ),
           ),
         );
@@ -258,7 +262,7 @@ class _EmergencyDial extends StatelessWidget {
           SosShortcutItem? shortcut,
           bool manageAction = false,
         }) {
-          final label = manageAction ? 'Add' : shortcut?.name ?? 'Trống';
+          final label = manageAction ? 'Create' : shortcut?.name ?? 'Trống';
           final icon = manageAction
               ? Icons.add_rounded
               : shortcut?.icon ?? Icons.add_circle_outline_rounded;

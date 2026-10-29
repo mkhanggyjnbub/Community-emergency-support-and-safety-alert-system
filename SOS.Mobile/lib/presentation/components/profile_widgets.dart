@@ -27,13 +27,9 @@ class ProfileEntrance extends StatelessWidget {
 }
 
 class ProfileIdentityCard extends StatelessWidget {
-  const ProfileIdentityCard({
-    required this.user,
-    required this.onEdit,
-    super.key,
-  });
+  const ProfileIdentityCard({required this.user, this.onTap, super.key});
   final UserModel user;
-  final VoidCallback onEdit;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -45,181 +41,135 @@ class ProfileIdentityCard extends StatelessWidget {
             uri.host.isNotEmpty
         ? NetworkImage(uri.toString())
         : null;
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: const Color(0xFFDDE8C9)),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFE8FFC1), Color(0xFFF5FAED), Colors.white],
-          stops: [0, 0.55, 1],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppPalette.text.withValues(alpha: 0.05),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -36,
-            top: -46,
-            child: ExcludeSemantics(
-              child: Container(
-                width: 160,
-                height: 160,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: AppPalette.primary.withValues(alpha: 0.45),
-                    width: 24,
-                  ),
-                ),
-              ),
+    return Semantics(
+      button: onTap != null,
+      label: onTap == null ? null : 'Open personal information',
+      child: GestureDetector(
+        key: const ValueKey('profile-identity-card'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: const Color(0xFFDDE8C9)),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFFE8FFC1), Color(0xFFF5FAED), Colors.white],
+              stops: [0, 0.55, 1],
             ),
+            boxShadow: [
+              BoxShadow(
+                color: AppPalette.text.withValues(alpha: 0.05),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Your community profile',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppPalette.textMuted,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Center(
+          child: Stack(
+            children: [
+              Positioned(
+                right: -36,
+                top: -46,
+                child: ExcludeSemantics(
                   child: Container(
-                    padding: const EdgeInsets.all(5),
+                    width: 160,
+                    height: 160,
                     decoration: BoxDecoration(
-                      color: Colors.white,
                       shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppPalette.text.withValues(alpha: 0.08),
-                          blurRadius: 16,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: CircleAvatar(
-                      radius: 44,
-                      backgroundColor: const Color(0xFFE5EDD8),
-                      foregroundImage: avatar,
-                      // Failed image loading leaves the initial visible.
-                      onForegroundImageError: avatar == null ? null : (_, _) {},
-                      child: Text(
-                        name.trim().isEmpty
-                            ? 'S'
-                            : name.trim().characters.first.toUpperCase(),
-                        style: const TextStyle(
-                          fontSize: 34,
-                          fontWeight: FontWeight.w800,
-                          color: AppPalette.text,
-                        ),
+                      border: Border.all(
+                        color: AppPalette.primary.withValues(alpha: 0.45),
+                        width: 24,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  name,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    height: 1.2,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5,
-                    color: AppPalette.text,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 8,
-                  runSpacing: 8,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _IdentityBadge(
-                      icon: Icons.person_outline_rounded,
-                      label: user.userType,
+                    const Text(
+                      'Your community profile',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppPalette.textMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                    _IdentityBadge(
-                      icon: Icons.star_rounded,
-                      label: '${user.credibilityScore} pts',
+                    const SizedBox(height: 18),
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppPalette.text.withValues(alpha: 0.08),
+                              blurRadius: 16,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: CircleAvatar(
+                          radius: 44,
+                          backgroundColor: const Color(0xFFE5EDD8),
+                          foregroundImage: avatar,
+                          // Failed image loading leaves the initial visible.
+                          onForegroundImageError: avatar == null
+                              ? null
+                              : (_, _) {},
+                          child: Text(
+                            name.trim().isEmpty
+                                ? 'S'
+                                : name.trim().characters.first.toUpperCase(),
+                            style: const TextStyle(
+                              fontSize: 34,
+                              fontWeight: FontWeight.w800,
+                              color: AppPalette.text,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      name,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 24,
+                        height: 1.2,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                        color: AppPalette.text,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      user.email,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
+                        color: AppPalette.textMuted,
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('Edit Profile'),
-                  style: FilledButton.styleFrom(
-                    textStyle: const TextStyle(
-                      fontFamily: 'DM Sans',
-                      fontWeight: FontWeight.w700,
-                    ),
-                    backgroundColor: AppPalette.text,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(0, 48),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 14,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
-}
-
-class _IdentityBadge extends StatelessWidget {
-  const _IdentityBadge({required this.icon, required this.label});
-  final IconData icon;
-  final String label;
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-    decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: 0.85),
-      borderRadius: BorderRadius.circular(40),
-      border: Border.all(color: AppPalette.border),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: const Color(0xFF6F8C38)),
-        const SizedBox(width: 5),
-        Flexible(
-          child: Text(
-            label,
-            style: const TextStyle(
-              color: AppPalette.text,
-              fontWeight: FontWeight.w700,
-              fontSize: 12,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 class ProfileSectionTitle extends StatelessWidget {
@@ -277,24 +227,21 @@ class ProfileActionTile extends StatelessWidget {
     final accent = isDestructive ? const Color(0xFFDC2626) : AppPalette.text;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(22),
-      side: BorderSide(
-        color: isDestructive ? accent : AppPalette.border,
-        width: isDestructive ? 2 : 1,
-      ),
+      side: const BorderSide(color: AppPalette.border),
     );
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
           BoxShadow(
-            color: accent.withValues(alpha: 0.035),
+            color: AppPalette.text.withValues(alpha: 0.035),
             blurRadius: 14,
             offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Material(
-        color: isDestructive ? accent.withValues(alpha: 0.2) : Colors.white,
+        color: Colors.white,
         shape: shape,
         clipBehavior: Clip.antiAlias,
         child: InkWell(

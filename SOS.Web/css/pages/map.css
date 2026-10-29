@@ -1291,6 +1291,22 @@
     "content";
 }
 
+.map-fullscreen-page .app-shell[data-layout="staff"] {
+  grid-template-columns: 17.5rem minmax(0, 1fr);
+  grid-template-areas:
+    "navbar navbar"
+    "sidebar content";
+}
+
+@media (max-width: 48rem) {
+  .map-fullscreen-page .app-shell[data-layout="staff"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "navbar"
+      "content";
+  }
+}
+
 .map-fullscreen-page [data-component="footer"] {
   display: none;
 }
