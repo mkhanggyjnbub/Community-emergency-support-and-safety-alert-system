@@ -20,6 +20,9 @@ Device integrations are represented by dedicated services for GPS, Firebase Clou
 Start the backend on port 5080. From `SOS.Mobile/`, run:
 
 ```powershell
+# Default debug connection: automatically forward port 5080 over ADB.
+flutter run
+
 # Automatically use USB when the selected phone is USB-connected, otherwise LAN.
 ./tools/run_android.ps1
 
@@ -45,8 +48,15 @@ not change Google OAuth configuration, pending SOS records or retry policies.
 Use `-DryRun` to inspect the selected device and URLs without forwarding or
 launching. When multiple phones are connected, supply `-DeviceId`.
 
-The default API host is `10.0.2.2` on an Android emulator and `localhost` on
-an iOS simulator. Override it for a physical device or another environment
+Android debug builds default to `127.0.0.1`; the debug Gradle assembly forwards
+port 5080 on connected, authorized devices (including emulators). Keep the USB
+connection and backend running. Reconnecting requires another `flutter run` to
+restore forwarding. Offline/unauthorized devices still require authorization;
+this configuration cannot bypass Android USB permissions. With multiple Flutter
+targets, select Android when prompted or use `flutter run -d DEVICE_ID`.
+LAN mode remains available through the script above. Android non-debug builds
+retain the previous `10.0.2.2` default; configure a reachable backend for deployment.
+The default on an iOS simulator is `localhost`. Override another environment
 with `--dart-define=API_BASE_URL=...` and
 `--dart-define=SIGNALR_HUB_URL=...`.
 
