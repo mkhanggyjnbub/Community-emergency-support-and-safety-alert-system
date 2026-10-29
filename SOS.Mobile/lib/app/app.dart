@@ -182,6 +182,7 @@ class _SosAppState extends State<SosApp> {
     _mapRepository = RemoteMapRepository(MapApi(_apiClient));
     _mapProvider = MapProvider(
       _mapRepository,
+      dangerousRouteRepository: _mapRepository,
       safetyCircles: _safetyCircleRepository,
       sosRepository: _sosRepository,
       realtime: SignalRService(
@@ -228,6 +229,7 @@ class _SosAppState extends State<SosApp> {
         );
       }
       _mapProvider.clearViewport();
+      unawaited(_mapProvider.resetForAccount());
       unawaited(_mapProvider.setCircleLocationsEnabled(false));
       _mapProvider.clearActiveSos();
       _notificationProvider.clearSession();

@@ -13,6 +13,7 @@ const routes = Object.freeze({
   rescue: new URL("pages/rescue/rescue-management.html", webRoot).href,
   map: new URL("pages/map/map.html", webRoot).href,
   mapModeration: new URL("pages/map/checkpoint-moderation.html", webRoot).href,
+  dangerousRouteModeration: new URL("pages/map/dangerous-route-moderation.html", webRoot).href,
   notifications: new URL("pages/notification/notification.html", webRoot).href,
   users: new URL("pages/user/user-management.html", webRoot).href,
   profile: new URL("pages/profile/profile.html", webRoot).href,
@@ -107,10 +108,14 @@ async function startNotificationRealtime() {
       realtimeClient.onCheckpointChanged((change) => {
         document.dispatchEvent(new CustomEvent("sos:checkpoint-changed", { detail: change }));
       });
+      realtimeClient.onDangerousRouteChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:dangerous-route-changed", { detail: change }));
+      });
       realtimeClient.onReconnected(() => {
         document.dispatchEvent(new Event("sos:notification-sync"));
         document.dispatchEvent(new Event("sos:location-sync"));
         document.dispatchEvent(new Event("sos:checkpoint-sync"));
+        document.dispatchEvent(new Event("sos:dangerous-route-sync"));
       });
       realtimeClient.onClosed(retryNotificationRealtime);
     }
@@ -118,6 +123,7 @@ async function startNotificationRealtime() {
     document.dispatchEvent(new Event("sos:notification-sync"));
     document.dispatchEvent(new Event("sos:location-sync"));
     document.dispatchEvent(new Event("sos:checkpoint-sync"));
+    document.dispatchEvent(new Event("sos:dangerous-route-sync"));
   })().catch(() => {
     // REST remains authoritative while realtime is unavailable.
     retryNotificationRealtime();
@@ -136,6 +142,7 @@ async function bootstrap() {
       routes.sos,
       routes.map,
       routes.mapModeration,
+      routes.dangerousRouteModeration,
       routes.violationBehaviors,
     ].includes(window.location.href);
     activeLoginType = staffPage ? "STAFF" : "USER";
@@ -228,7 +235,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261021.6");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261029.6");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
@@ -237,8 +244,17 @@ async function bootstrap() {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261021.5");
+    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261029.2");
     await mountCheckpointModeration(checkpointModerationPage);
+  }
+  const dangerousRouteModerationPage = document.querySelector('[data-feature="dangerous-route-moderation"]');
+  if (dangerousRouteModerationPage) {
+    if (session?.role !== "MapModerator") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountDangerousRouteModeration } = await import("./pages/dangerousRouteModerationPage.js?v=20261029.2");
+    await mountDangerousRouteModeration(dangerousRouteModerationPage);
   }
   const settingsHome = document.querySelector('[data-feature="settings-home"]');
   const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');

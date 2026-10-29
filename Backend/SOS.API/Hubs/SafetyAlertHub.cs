@@ -8,8 +8,10 @@ namespace SOS.API.Hubs;
 [Authorize]
 public sealed class SafetyAlertHub : Hub
 {
-    public const string CheckpointViewersGroup = "checkpoint:viewers";
-    public const string CheckpointManagersGroup = "checkpoint:managers";
+    public const string MapViewersGroup = "map:viewers";
+    public const string MapManagersGroup = "map:managers";
+    public const string CheckpointViewersGroup = MapViewersGroup;
+    public const string CheckpointManagersGroup = MapManagersGroup;
 
     public static string UserGroup(Guid userId) => $"user:{userId:D}";
 
@@ -31,10 +33,10 @@ public sealed class SafetyAlertHub : Hub
             ? UserGroup(actorId)
             : StaffGroup(actorId);
         await Groups.AddToGroupAsync(Context.ConnectionId, group);
-        await Groups.AddToGroupAsync(Context.ConnectionId, CheckpointViewersGroup);
+        await Groups.AddToGroupAsync(Context.ConnectionId, MapViewersGroup);
         if (Context.User?.IsInRole("MapModerator") == true)
         {
-            await Groups.AddToGroupAsync(Context.ConnectionId, CheckpointManagersGroup);
+            await Groups.AddToGroupAsync(Context.ConnectionId, MapManagersGroup);
         }
         await base.OnConnectedAsync();
     }

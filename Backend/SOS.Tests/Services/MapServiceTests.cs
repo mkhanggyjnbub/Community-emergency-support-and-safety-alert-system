@@ -3,6 +3,8 @@ using SOS.BLL.DTOs.Map;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Models;
+using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.Tests.Services;
 
@@ -154,6 +156,73 @@ public sealed class MapServiceTests
         StringAssert.Contains(exception.Message, "200 metres");
     }
 
+    [TestMethod]
+    public async Task GetDangerZonesAsync_PublicView_ExcludesUnapprovedZones()
+    {
+        var repository = new DangerZoneRepositoryStub();
+        var service = new MapService(
+            new MapProviderConfigurationStub(),
+            new MapPlacesClientStub(),
+            dangerZoneRepository: repository);
+
+        await service.GetDangerZonesAsync();
+
+        Assert.IsFalse(repository.LastIncludeUnapproved);
+    }
+
+    [TestMethod]
+    public async Task CreateDangerZoneAsync_OpenBoundary_IsClosedAndDefaultsToPending()
+    {
+        var repository = new DangerZoneRepositoryStub();
+        var service = new MapService(
+            new MapProviderConfigurationStub(),
+            new MapPlacesClientStub(),
+            dangerZoneRepository: repository);
+
+        var result = await service.CreateDangerZoneAsync(
+            Guid.NewGuid(),
+            new CreateDangerZoneRequest(
+                "Flood area",
+                "Frequently flooded road",
+                [new(10.0, 106.0), new(10.0, 106.1), new(10.1, 106.0)],
+                "high"),
+            null,
+            null,
+            null,
+            0);
+
+        Assert.AreEqual("pending", result.Status);
+        Assert.HasCount(4, result.Boundary);
+        Assert.AreEqual(result.Boundary[0], result.Boundary[^1]);
+    }
+
+    [TestMethod]
+    public async Task CreateDangerZoneAsync_WithImage_UploadsUsingZoneId()
+    {
+        var repository = new DangerZoneRepositoryStub();
+        var images = new DangerZoneImageStorageStub();
+        var service = new MapService(
+            new MapProviderConfigurationStub(),
+            new MapPlacesClientStub(),
+            dangerZoneRepository: repository,
+            dangerZoneImageStorage: images);
+
+        var result = await service.CreateDangerZoneAsync(
+            Guid.NewGuid(),
+            new CreateDangerZoneRequest(
+                "Flood area",
+                null,
+                [new(10.0, 106.0), new(10.0, 106.1), new(10.1, 106.0)],
+                "high"),
+            new MemoryStream(new byte[32]),
+            "zone.jpg",
+            "image/jpeg",
+            32);
+
+        Assert.AreEqual(result.ZoneId, images.UploadedZoneId);
+        Assert.AreEqual($"/map/danger-zones/{result.ZoneId}/image", result.ImageUrl);
+    }
+
     private static MapService CreateService(IMapPlacesClient? placesClient = null) =>
         new(
             new MapProviderConfigurationStub(),
@@ -205,5 +274,73 @@ public sealed class MapServiceTests
             if (Failure is not null) throw Failure;
             return Task.FromResult(Detail);
         }
+    }
+
+    private sealed class DangerZoneRepositoryStub : IDangerZoneRepository
+    {
+        public bool LastIncludeUnapproved { get; private set; }
+
+        public Task<IReadOnlyList<DangerZoneData>> GetVisibleAsync(
+            bool includeUnapproved,
+            CancellationToken cancellationToken = default)
+        {
+            LastIncludeUnapproved = includeUnapproved;
+            return Task.FromResult<IReadOnlyList<DangerZoneData>>([]);
+        }
+
+        public Task<DangerZoneData?> GetDetailAsync(
+            Guid zoneId,
+            bool includeUnapproved,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<DangerZoneData?>(null);
+
+        public Task<DangerZoneData> CreateAsync(
+            SaveDangerZoneData zone,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new DangerZoneData(
+                zone.ZoneId,
+                zone.ZoneName,
+                zone.Description,
+                zone.Boundary,
+                zone.RiskLevel,
+                zone.Status,
+                zone.CreatedByStaffId,
+                "Map moderator",
+                zone.UpdatedAt,
+                zone.UpdatedAt));
+
+        public Task<DangerZoneData?> UpdateAsync(
+            SaveDangerZoneData zone,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<DangerZoneData?>(null);
+
+        public Task<bool> DeleteAsync(
+            Guid zoneId,
+            CancellationToken cancellationToken = default) => Task.FromResult(false);
+    }
+
+    private sealed class DangerZoneImageStorageStub : IDangerZoneImageStorage
+    {
+        public Guid? UploadedZoneId { get; private set; }
+
+        public Task UploadAsync(
+            Guid zoneId,
+            Stream content,
+            string fileName,
+            string? contentType,
+            long fileSizeBytes,
+            CancellationToken cancellationToken = default)
+        {
+            UploadedZoneId = zoneId;
+            return Task.CompletedTask;
+        }
+
+        public Task<EvidenceFileContent?> DownloadAsync(
+            Guid zoneId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<EvidenceFileContent?>(null);
+
+        public Task DeleteAsync(Guid zoneId, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 }

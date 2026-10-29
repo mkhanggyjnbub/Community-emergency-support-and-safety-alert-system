@@ -5,7 +5,9 @@ import 'package:community_emergency_sos/data/repositories/location_repository.da
 import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/checkpoint_model.dart';
 import 'package:community_emergency_sos/models/device_location.dart';
+import 'package:community_emergency_sos/models/dangerous_route_model.dart';
 import 'package:community_emergency_sos/models/location_model.dart';
+import 'package:community_emergency_sos/models/safety_verification_model.dart';
 import 'package:community_emergency_sos/providers/map_provider.dart';
 import 'package:community_emergency_sos/services/checkpoint_photo_service.dart';
 import 'package:community_emergency_sos/services/signalr_service.dart';
@@ -192,6 +194,53 @@ void main() {
     },
   );
 
+  test('refreshes dangerous routes when SignalR reports a change', () async {
+    final routes = <DangerousRouteModel>[
+      DangerousRouteModel(
+        id: 'route-1',
+        name: 'Old route',
+        startLatitude: 10,
+        startLongitude: 106,
+        endLatitude: 10.1,
+        endLongitude: 106.1,
+        riskLevel: 'high',
+        status: 'approved',
+        createdAt: DateTime.utc(2026, 10, 27),
+      ),
+    ];
+    final repository = _FakeMapRepository(
+      configuration: configuration,
+      suggestions: const [],
+      detail: detail,
+      dangerousRoutes: routes,
+    );
+    final realtime = _FakeSignalRService();
+    final provider = MapProvider(repository, realtime: realtime);
+    addTearDown(provider.dispose);
+
+    await provider.initialize();
+    routes
+      ..clear()
+      ..add(
+        DangerousRouteModel(
+          id: 'route-2',
+          name: 'New route',
+          startLatitude: 11,
+          startLongitude: 107,
+          endLatitude: 11.1,
+          endLongitude: 107.1,
+          riskLevel: 'critical',
+          status: 'approved',
+          createdAt: DateTime.utc(2026, 10, 27, 1),
+        ),
+      );
+
+    realtime.emitDangerousRouteChanged();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(provider.dangerousRoutes.single.id, 'route-2');
+  });
+
   test('reports checkpoint refresh failures and keeps loaded data', () async {
     final checkpoint = CheckpointModel(
       id: 'checkpoint-1',
@@ -330,6 +379,127 @@ void main() {
     expect(provider.checkpoints, [same(created)]);
     expect(provider.selectedCheckpoint, same(created));
   });
+
+  test(
+    'creates a dangerous route from two points without requesting device location',
+    () async {
+      final created = DangerousRouteModel(
+        id: 'pending-route',
+        name: 'Flooded road',
+        startLatitude: 10,
+        startLongitude: 106,
+        endLatitude: 21,
+        endLongitude: 105,
+        riskLevel: 'high',
+        status: 'pending',
+        createdAt: DateTime.utc(2026, 10, 27),
+      );
+      final locationRepository = _FakeLocationRepository(
+        DeviceLocation(
+          latitude: 0,
+          longitude: 0,
+          accuracy: 5,
+          timestamp: DateTime.utc(2026, 10, 27),
+        ),
+      );
+      final repository = _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+        createdDangerousRoute: created,
+      );
+      final provider = MapProvider(
+        repository,
+        locationRepository: locationRepository,
+        photoService: _FakeCheckpointPhotoService(),
+      );
+      addTearDown(provider.dispose);
+      addTearDown(locationRepository.close);
+
+      final result = await provider.createDangerousRoute(
+        name: created.name,
+        description: '',
+        riskLevel: created.riskLevel,
+        startLatitude: created.startLatitude,
+        startLongitude: created.startLongitude,
+        endLatitude: created.endLatitude,
+        endLongitude: created.endLongitude,
+      );
+
+      expect(result, isTrue);
+      expect(locationRepository.authorizedCallCount, 0);
+      expect(locationRepository.permissionRequestCallCount, 0);
+      expect(provider.dangerousRoutes, [same(created)]);
+      expect(provider.selectedDangerousRoute, same(created));
+    },
+  );
+
+  test('submits a nearby safety verification through the repository', () async {
+    final repository = _FakeMapRepository(
+      configuration: configuration,
+      suggestions: const [],
+      detail: detail,
+      safetyVerificationResult: const SafetyVerificationResult(
+        id: 'verification-1',
+        targetType: 'checkpoint',
+        targetId: 'checkpoint-1',
+        answer: 'safe',
+        dangerousCount: 0,
+        safeCount: 1,
+        unknownCount: 0,
+        assessment: 'inconclusive',
+        targetArchived: false,
+      ),
+    );
+    final provider = MapProvider(repository);
+    final location = DeviceLocation(
+      latitude: 10.7,
+      longitude: 106.7,
+      accuracy: 5,
+      timestamp: DateTime.utc(2026, 10, 28),
+    );
+
+    final result = await provider.submitSafetyVerification(
+      targetType: 'checkpoint',
+      targetId: 'checkpoint-1',
+      answer: SafetyVerificationAnswer.safe,
+      location: location,
+    );
+
+    expect(result?.id, 'verification-1');
+    expect(repository.lastVerificationTargetId, 'checkpoint-1');
+    expect(repository.lastVerificationAnswer, SafetyVerificationAnswer.safe);
+    expect(
+      provider.canSubmitSafetyVerification('checkpoint', 'checkpoint-1'),
+      isFalse,
+    );
+  });
+
+  test('restores targets already verified by the current account', () async {
+    final repository = _FakeMapRepository(
+      configuration: configuration,
+      suggestions: const [],
+      detail: detail,
+      submittedSafetyVerifications: const [
+        SafetyVerificationTarget(
+          targetType: 'dangerous_route',
+          targetId: 'route-1',
+        ),
+      ],
+    );
+    final provider = MapProvider(repository);
+
+    await provider.initialize();
+
+    expect(
+      provider.canSubmitSafetyVerification('dangerous_route', 'route-1'),
+      isFalse,
+    );
+    expect(
+      provider.canSubmitSafetyVerification('dangerous_route', 'route-2'),
+      isTrue,
+    );
+  });
 }
 
 class _FakeCheckpointPhotoService extends CheckpointPhotoService {
@@ -339,11 +509,17 @@ class _FakeCheckpointPhotoService extends CheckpointPhotoService {
 
 class _FakeSignalRService extends SignalRService {
   RealtimeHandler? _checkpointHandler;
+  RealtimeHandler? _dangerousRouteHandler;
   int connectCount = 0;
 
   @override
   void onCheckpointChanged(RealtimeHandler handler) {
     _checkpointHandler = handler;
+  }
+
+  @override
+  void onDangerousRouteChanged(RealtimeHandler handler) {
+    _dangerousRouteHandler = handler;
   }
 
   @override
@@ -355,6 +531,8 @@ class _FakeSignalRService extends SignalRService {
   Future<void> disconnect() async {}
 
   void emitCheckpointChanged() => _checkpointHandler?.call(const [{}]);
+
+  void emitDangerousRouteChanged() => _dangerousRouteHandler?.call(const [{}]);
 }
 
 class _FakeLocationRepository implements LocationRepository {
@@ -396,7 +574,11 @@ class _FakeLocationRepository implements LocationRepository {
   Future<void> close() => _positions.close();
 }
 
-class _FakeMapRepository implements MapRepository {
+class _FakeMapRepository
+    implements
+        MapRepository,
+        DangerousRouteRepository,
+        SafetyVerificationRepository {
   _FakeMapRepository({
     this.configuration,
     this.configurationFailure,
@@ -405,6 +587,10 @@ class _FakeMapRepository implements MapRepository {
     this.searchHandler,
     this.checkpoints = const [],
     this.createdCheckpoint,
+    this.createdDangerousRoute,
+    this.dangerousRoutes = const [],
+    this.safetyVerificationResult,
+    this.submittedSafetyVerifications = const [],
   });
 
   final MapConfiguration? configuration;
@@ -414,6 +600,12 @@ class _FakeMapRepository implements MapRepository {
   final Future<List<LocationSuggestion>> Function(String query)? searchHandler;
   final List<CheckpointModel> checkpoints;
   final CheckpointModel? createdCheckpoint;
+  final DangerousRouteModel? createdDangerousRoute;
+  final List<DangerousRouteModel> dangerousRoutes;
+  final SafetyVerificationResult? safetyVerificationResult;
+  final List<SafetyVerificationTarget> submittedSafetyVerifications;
+  String? lastVerificationTargetId;
+  SafetyVerificationAnswer? lastVerificationAnswer;
   AppFailure? checkpointFailure;
   int searchCount = 0;
 
@@ -455,4 +647,45 @@ class _FakeMapRepository implements MapRepository {
   Future<CheckpointChangeRequestModel> requestCheckpointDelete(
     String checkpointId,
   ) => throw UnimplementedError();
+
+  @override
+  Future<List<DangerousRouteModel>> getDangerousRoutes() async =>
+      List.of(dangerousRoutes);
+
+  @override
+  Future<List<DangerousRouteModel>> getOwnedDangerousRoutes() async => const [];
+
+  @override
+  Future<DangerousRouteModel> createDangerousRoute(
+    CreateDangerousRouteInput input,
+  ) async => createdDangerousRoute ?? (throw UnimplementedError());
+
+  @override
+  Future<DangerousRouteChangeRequestModel> requestDangerousRouteUpdate(
+    String routeId,
+    CreateDangerousRouteInput input,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<DangerousRouteChangeRequestModel> requestDangerousRouteDelete(
+    String routeId,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<SafetyVerificationResult> submitSafetyVerification({
+    required String clientResponseId,
+    required String targetType,
+    required String targetId,
+    required SafetyVerificationAnswer answer,
+    required double latitude,
+    required double longitude,
+  }) async {
+    lastVerificationTargetId = targetId;
+    lastVerificationAnswer = answer;
+    return safetyVerificationResult ?? (throw UnimplementedError());
+  }
+
+  @override
+  Future<List<SafetyVerificationTarget>>
+  getSubmittedSafetyVerifications() async => submittedSafetyVerifications;
 }

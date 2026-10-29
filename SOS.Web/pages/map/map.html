@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/map.css?v=20261021.6">
+  <link rel="stylesheet" href="../../css/pages/map.css?v=20261029.2">
   <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
 <body class="map-fullscreen-page">
@@ -24,12 +24,14 @@
               type="search"
               name="query"
               autocomplete="off"
-              placeholder="Search for an address or place in Vietnam..."
+              placeholder="Search on the emergency map"
               data-map-search-input
             >
-            <button class="map-button" type="submit" data-map-search-button>Search</button>
-            <button class="map-button map-button--secondary" type="button" data-map-clear-search hidden>
-              Clear
+            <button class="map-search__icon-button" type="submit" data-map-search-button aria-label="Search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+            </button>
+            <button class="map-search__clear" type="button" data-map-clear-search hidden aria-label="Clear search">
+              &times;
             </button>
           </div>
           <p class="map-search__status" data-map-search-status aria-live="polite"></p>
@@ -39,14 +41,23 @@
         <div class="map-layout">
           <div class="map-canvas-wrap">
             <div class="map-checkpoint-tools" data-checkpoint-tools hidden>
-              <button class="map-button map-checkpoint-tools__add" type="button" data-checkpoint-pick>
+              <button class="map-button map-checkpoint-tools__add" type="button" data-map-create-menu aria-expanded="false">
                 <span aria-hidden="true">+</span>
-                Add checkpoint
+                Create map item
               </button>
+              <div class="map-create-menu" data-map-create-options hidden>
+                <button type="button" data-checkpoint-pick>Create checkpoint</button>
+                <button type="button" data-dangerous-route-pick>Create dangerous route</button>
+                <button type="button" data-danger-zone-pick>Create danger zone</button>
+              </div>
             </div>
             <div class="map-pick-hint" data-checkpoint-pick-hint role="status" hidden>
               <span>Click a location on the map to place the new checkpoint.</span>
               <button type="button" data-checkpoint-pick-cancel>Cancel</button>
+            </div>
+            <div class="map-pick-hint" data-dangerous-route-pick-hint role="status" hidden>
+              <span data-dangerous-route-pick-message>Click the first point of the dangerous route.</span>
+              <button type="button" data-dangerous-route-pick-cancel>Cancel</button>
             </div>
             <label class="map-circle-overlay" data-circle-overlay-control hidden>
               <input type="checkbox" data-circle-overlay>
@@ -120,8 +131,8 @@
                     </div>
                   </div>
                   <div class="checkpoint-form__row" data-checkpoint-manager-field>
-                    <label>Latitude <input name="latitude" type="number" min="-90" max="90" step="any" required></label>
-                    <label>Longitude <input name="longitude" type="number" min="-180" max="180" step="any" required></label>
+                    <input name="latitude" type="hidden" required>
+                    <input name="longitude" type="hidden" required>
                     <label>Risk
                       <select name="riskLevel">
                         <option value="unknown">Unknown</option><option value="low">Low</option>
@@ -143,6 +154,94 @@
                 </form>
               </div>
             </div>
+            <div class="checkpoint-dialog" data-dangerous-route-dialog role="dialog" aria-modal="true" aria-labelledby="dangerous-route-dialog-title" hidden>
+              <div class="checkpoint-dialog__card">
+                <header class="checkpoint-dialog__header">
+                  <div>
+                    <p class="map-detail-card__eyebrow">Dangerous route management</p>
+                    <h2 id="dangerous-route-dialog-title" data-dangerous-route-dialog-title>New dangerous route</h2>
+                  </div>
+                  <button class="checkpoint-dialog__close" type="button" data-dangerous-route-dialog-close aria-label="Close dangerous route form">&times;</button>
+                </header>
+                <p class="checkpoint-dialog__location" data-dangerous-route-dialog-location></p>
+                <p class="checkpoint-dialog__status" data-dangerous-route-form-status role="alert"></p>
+                <form class="checkpoint-form" data-dangerous-route-form>
+                  <input type="hidden" name="routeId">
+                  <label>Name <input name="routeName" maxlength="150" required></label>
+                  <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
+                  <label class="checkpoint-form__file" data-dangerous-route-manager-field>
+                    Photo from computer (optional)
+                    <input name="image" type="file" accept="image/jpeg,image/png,image/webp">
+                    <span data-dangerous-route-image-note>Select a JPG, PNG, or WebP image up to 10 MB.</span>
+                  </label>
+                  <div class="checkpoint-form__row">
+                    <input name="startLatitude" type="hidden" required>
+                    <input name="startLongitude" type="hidden" required>
+                    <input name="endLatitude" type="hidden" required>
+                    <input name="endLongitude" type="hidden" required>
+                    <label>Risk
+                      <select name="riskLevel"><option value="unknown">Unknown</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select>
+                    </label>
+                    <label data-dangerous-route-manager-field>Status
+                      <select name="status"><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="archived">Archived</option></select>
+                    </label>
+                  </div>
+                  <div class="checkpoint-form__actions">
+                    <button class="map-button" type="submit">Save dangerous route</button>
+                    <button class="map-button map-button--secondary" type="button" data-dangerous-route-cancel>Cancel</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+            <div class="checkpoint-dialog" data-danger-zone-dialog role="dialog" aria-modal="true" aria-labelledby="danger-zone-dialog-title" hidden>
+              <div class="checkpoint-dialog__card">
+                <header class="checkpoint-dialog__header">
+                  <div>
+                    <p class="map-detail-card__eyebrow">Danger zone management</p>
+                    <h2 id="danger-zone-dialog-title" data-danger-zone-dialog-title>New danger zone</h2>
+                  </div>
+                  <button class="checkpoint-dialog__close" type="button" data-danger-zone-dialog-close aria-label="Close danger zone form">&times;</button>
+                </header>
+                <p class="checkpoint-dialog__location" data-danger-zone-boundary-summary></p>
+                <p class="checkpoint-dialog__status" data-danger-zone-form-status role="alert"></p>
+                <form class="checkpoint-form" data-danger-zone-form>
+                  <input type="hidden" name="zoneId">
+                  <label>Name <input name="zoneName" maxlength="150" required></label>
+                  <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
+                  <label class="checkpoint-image-field">
+                    <span>Danger zone image</span>
+                    <input name="image" type="file" accept="image/jpeg,image/png,image/webp" data-danger-zone-image>
+                    <small>Optional. JPG, PNG or WebP, maximum 10 MB. A new image replaces the current image.</small>
+                  </label>
+                  <div class="checkpoint-image-preview" data-danger-zone-image-preview hidden>
+                    <img data-danger-zone-image-preview-img alt="Danger zone image preview">
+                    <div><strong data-danger-zone-image-name></strong></div>
+                  </div>
+                  <fieldset class="danger-zone-circle-fields">
+                    <legend>Circle size</legend>
+                    <input name="centerLatitude" type="hidden" required>
+                    <input name="centerLongitude" type="hidden" required>
+                    <label>Radius: <output data-danger-zone-radius-output>500 m</output>
+                      <input name="radiusMeters" type="range" min="100" max="10000" step="100" value="500" data-danger-zone-radius>
+                    </label>
+                    <small>Click the map or drag the center marker to reposition the circle.</small>
+                  </fieldset>
+                  <div class="checkpoint-form__row">
+                    <label>Risk
+                      <select name="riskLevel"><option value="unknown">Unknown</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select>
+                    </label>
+                    <label>Status
+                      <select name="status"><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="archived">Archived</option></select>
+                    </label>
+                  </div>
+                  <div class="checkpoint-form__actions">
+                    <button class="map-button map-button--secondary" type="button" data-danger-zone-redraw>Reset circle</button>
+                    <button class="map-button" type="submit">Save danger zone</button>
+                    <button class="map-button map-button--secondary" type="button" data-danger-zone-cancel>Cancel</button>
+                  </div>
+                </form>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -150,6 +249,6 @@
     </main>
   </div>
 
-  <script type="module" src="../../js/app.js?v=20261021.6"></script>
+  <script type="module" src="../../js/app.js?v=20261029.6"></script>
 </body>
 </html>

@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
         services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
         services.AddSingleton<ICheckpointRealtimePublisher, CheckpointRealtimePublisher>();
+        services.AddSingleton<IDangerousRouteRealtimePublisher, DangerousRouteRealtimePublisher>();
 
         var jwtOptions = JwtConfiguration.ReadOptions(configuration);
         services.AddSingleton<IOptions<JwtOptions>>(Options.Create(jwtOptions));

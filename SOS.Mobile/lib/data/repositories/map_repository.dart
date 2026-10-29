@@ -3,7 +3,10 @@ import 'dart:io';
 
 import '../../models/app_failure.dart';
 import '../../models/checkpoint_model.dart';
+import '../../models/dangerous_route_model.dart';
+import '../../models/danger_zone_model.dart';
 import '../../models/location_model.dart';
+import '../../models/safety_verification_model.dart';
 import '../remote/api_client.dart';
 import '../remote/map_api.dart';
 
@@ -30,7 +33,44 @@ abstract interface class MapRepository {
   );
 }
 
-class RemoteMapRepository implements MapRepository {
+abstract interface class SafetyVerificationRepository {
+  Future<List<SafetyVerificationTarget>> getSubmittedSafetyVerifications();
+
+  Future<SafetyVerificationResult> submitSafetyVerification({
+    required String clientResponseId,
+    required String targetType,
+    required String targetId,
+    required SafetyVerificationAnswer answer,
+    required double latitude,
+    required double longitude,
+  });
+}
+
+abstract interface class DangerousRouteRepository {
+  Future<List<DangerousRouteModel>> getDangerousRoutes();
+  Future<List<DangerousRouteModel>> getOwnedDangerousRoutes();
+  Future<DangerousRouteModel> createDangerousRoute(
+    CreateDangerousRouteInput input,
+  );
+  Future<DangerousRouteChangeRequestModel> requestDangerousRouteUpdate(
+    String routeId,
+    CreateDangerousRouteInput input,
+  );
+  Future<DangerousRouteChangeRequestModel> requestDangerousRouteDelete(
+    String routeId,
+  );
+}
+
+abstract interface class DangerZoneRepository {
+  Future<List<DangerZoneModel>> getDangerZones();
+}
+
+class RemoteMapRepository
+    implements
+        MapRepository,
+        DangerousRouteRepository,
+        DangerZoneRepository,
+        SafetyVerificationRepository {
   const RemoteMapRepository(this._api);
 
   final MapApi _api;
@@ -67,6 +107,57 @@ class RemoteMapRepository implements MapRepository {
   Future<CheckpointChangeRequestModel> requestCheckpointDelete(
     String checkpointId,
   ) => _guard(() => _api.requestCheckpointDelete(checkpointId));
+
+  @override
+  Future<SafetyVerificationResult> submitSafetyVerification({
+    required String clientResponseId,
+    required String targetType,
+    required String targetId,
+    required SafetyVerificationAnswer answer,
+    required double latitude,
+    required double longitude,
+  }) => _guard(
+    () => _api.submitSafetyVerification(
+      clientResponseId: clientResponseId,
+      targetType: targetType,
+      targetId: targetId,
+      answer: answer,
+      latitude: latitude,
+      longitude: longitude,
+    ),
+  );
+
+  @override
+  Future<List<SafetyVerificationTarget>> getSubmittedSafetyVerifications() =>
+      _guard(_api.getSubmittedSafetyVerifications);
+
+  @override
+  Future<List<DangerousRouteModel>> getDangerousRoutes() =>
+      _guard(_api.getDangerousRoutes);
+
+  @override
+  Future<List<DangerZoneModel>> getDangerZones() =>
+      _guard(_api.getDangerZones);
+
+  @override
+  Future<List<DangerousRouteModel>> getOwnedDangerousRoutes() =>
+      _guard(_api.getOwnedDangerousRoutes);
+
+  @override
+  Future<DangerousRouteModel> createDangerousRoute(
+    CreateDangerousRouteInput input,
+  ) => _guard(() => _api.createDangerousRoute(input));
+
+  @override
+  Future<DangerousRouteChangeRequestModel> requestDangerousRouteUpdate(
+    String routeId,
+    CreateDangerousRouteInput input,
+  ) => _guard(() => _api.requestDangerousRouteUpdate(routeId, input));
+
+  @override
+  Future<DangerousRouteChangeRequestModel> requestDangerousRouteDelete(
+    String routeId,
+  ) => _guard(() => _api.requestDangerousRouteDelete(routeId));
 
   Future<T> _guard<T>(Future<T> Function() request) async {
     try {
