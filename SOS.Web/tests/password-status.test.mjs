@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 globalThis.window = { localStorage: { getItem: () => null, setItem() {}, removeItem() {} } };
 const { authService } = await import('../js/services/authService.js');

@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
@@ -7,6 +7,7 @@ globalThis.window = { location: { hostname: 'localhost', search: '' }, localStor
 const { accountPageLink, accountPageParameters } = await import('../js/utils/accountNavigation.js');
 const { accountService } = await import('../js/services/accountService.js');
 const { authService } = await import('../js/services/authService.js');
+const { accountApi } = await import('../js/api/accountApi.js');
 globalThis.document = { getElementById: () => null, createElement: tag => new Element(tag) };
 const { renderAccountRows, mountAccountManagement } = await import('../js/pages/user-management.js');
 class Element {
@@ -22,7 +23,9 @@ class Element {
   get textContent() { return this.text ?? ''; }
 }
 
-test('account search sends quotes as data and uses the paged contract', async () => {
+afterEach(() => vi.restoreAllMocks());
+
+test('UT079-01 fetchAccounts sends filters as data and returns the paged contract', async () => {
   let url;
   globalThis.fetch = async value => { url = value; return new Response(JSON.stringify({ success: true, data: { items: [], totalCount: 0, page: 2, pageSize: 20 } }), { status: 200 }); };
   const result = await accountService.fetchAccounts('user', { search: "O'Connor & other", ekyc: false, page: 2 });
@@ -33,20 +36,98 @@ test('account search sends quotes as data and uses the paged contract', async ()
   assert.equal(parsed.searchParams.has('$filter'), false);
   assert.deepEqual(result.items, []);
 });
-test('all staff roles manage accounts but only admin can create', async () => {
-  const original = authService.getSession;
-  try {
-    for (const role of ['Administrator', 'Dispatcher', 'MapModerator']) {
-      authService.getSession = async () => ({ role, loginType: 'STAFF' });
-      assert.equal((await accountService.requireAccess()).role, role);
-      if (role === 'Administrator') await accountService.requireAccess({ create: true });
-      else await assert.rejects(accountService.requireAccess({ create: true }), error => error.status === 403);
-    }
-    authService.getSession = async () => ({ role: 'Administrator', loginType: 'USER' });
-    await assert.rejects(accountService.requireAccess(), error => error.status === 403);
-    authService.getSession = async () => null;
-    await assert.rejects(accountService.requireAccess(), error => error.status === 401);
-  } finally { authService.getSession = original; }
+for (const [id, role] of [
+  ['UT078-01', 'Administrator'],
+  ['UT078-02', 'Dispatcher'],
+  ['UT078-03', 'MapModerator'],
+]) {
+  test(`${id} requireAccess allows ${role} to manage accounts`, async () => {
+    vi.spyOn(authService, 'getSession').mockResolvedValue({ role, loginType: 'STAFF' });
+    assert.deepEqual(await accountService.requireAccess(), { role, loginType: 'STAFF' });
+  });
+}
+
+test('UT078-04 requireAccess allows an Administrator to create accounts', async () => {
+  vi.spyOn(authService, 'getSession').mockResolvedValue({ role: 'Administrator', loginType: 'STAFF' });
+  assert.equal((await accountService.requireAccess({ create: true })).role, 'Administrator');
+});
+
+for (const [id, role] of [
+  ['UT078-05', 'Dispatcher'],
+  ['UT078-06', 'MapModerator'],
+]) {
+  test(`${id} requireAccess rejects account creation by ${role}`, async () => {
+    vi.spyOn(authService, 'getSession').mockResolvedValue({ role, loginType: 'STAFF' });
+    await assert.rejects(
+      accountService.requireAccess({ create: true }),
+      error => error.status === 403 && error.message === 'You do not have permission to manage these accounts.',
+    );
+  });
+}
+
+test('UT078-07 requireAccess rejects a USER login even with an Administrator role', async () => {
+  vi.spyOn(authService, 'getSession').mockResolvedValue({ role: 'Administrator', loginType: 'USER' });
+  await assert.rejects(
+    accountService.requireAccess(),
+    error => error.status === 403 && error.message === 'You do not have permission to manage these accounts.',
+  );
+});
+
+test('UT078-08 requireAccess rejects an absent session as unauthenticated', async () => {
+  vi.spyOn(authService, 'getSession').mockResolvedValue(null);
+  await assert.rejects(
+    accountService.requireAccess(),
+    error => error.status === 401 && error.message === 'You do not have permission to manage these accounts.',
+  );
+});
+
+test('UT078-09 requireAccess rejects an unsupported STAFF role', async () => {
+  vi.spyOn(authService, 'getSession').mockResolvedValue({ role: 'Customer', loginType: 'STAFF' });
+  await assert.rejects(
+    accountService.requireAccess(),
+    error => error.status === 403 && error.message === 'You do not have permission to manage these accounts.',
+  );
+});
+
+test('UT079-02 fetchAccounts rejects a missing response envelope', async () => {
+  vi.spyOn(accountApi, 'getAccounts').mockResolvedValue(null);
+  await assert.rejects(accountService.fetchAccounts('user'), error => error.message === 'Invalid account list response.');
+});
+
+test('UT079-03 fetchAccounts rejects an unsuccessful response envelope', async () => {
+  vi.spyOn(accountApi, 'getAccounts').mockResolvedValue({ success: false, data: { items: [], totalCount: 0 } });
+  await assert.rejects(accountService.fetchAccounts('user'), error => error.message === 'Invalid account list response.');
+});
+
+test('UT079-04 fetchAccounts rejects a non-array items value', async () => {
+  vi.spyOn(accountApi, 'getAccounts').mockResolvedValue({ success: true, data: { items: null, totalCount: 0 } });
+  await assert.rejects(accountService.fetchAccounts('user'), error => error.message === 'Invalid account list response.');
+});
+
+test('UT079-05 fetchAccounts rejects a non-integer total count', async () => {
+  vi.spyOn(accountApi, 'getAccounts').mockResolvedValue({ success: true, data: { items: [], totalCount: 1.5 } });
+  await assert.rejects(accountService.fetchAccounts('user'), error => error.message === 'Invalid account list response.');
+});
+
+test('UT079-06 fetchAccounts forwards filters and cancellation options unchanged', async () => {
+  const controller = new AbortController();
+  const getAccounts = vi.spyOn(accountApi, 'getAccounts').mockResolvedValue({
+    success: true,
+    data: { items: [], totalCount: 0 },
+  });
+
+  await accountService.fetchAccounts('staff', { page: 2 }, { signal: controller.signal });
+  assert.deepEqual(getAccounts.mock.calls[0], [
+    'staff',
+    { page: 2 },
+    { signal: controller.signal },
+  ]);
+});
+
+test('UT079-07 fetchAccounts propagates an API rejection unchanged', async () => {
+  const failure = Object.assign(new Error('Network unavailable'), { status: 503 });
+  vi.spyOn(accountApi, 'getAccounts').mockRejectedValue(failure);
+  await assert.rejects(accountService.fetchAccounts('user'), error => error === failure);
 });
 test('account table renders untrusted fields as text and encodes detail links', () => {
   const body = new Element();

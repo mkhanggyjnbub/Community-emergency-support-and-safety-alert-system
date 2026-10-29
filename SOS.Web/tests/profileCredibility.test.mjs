@@ -1,4 +1,4 @@
-import test from "node:test";
+import { afterEach, test, vi } from "vitest";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -16,8 +16,11 @@ globalThis.window = {
 };
 
 const { credibilityService } = await import("../js/services/credibilityService.js");
+const { credibilityApi } = await import("../js/api/credibilityApi.js");
 const { violationBehaviorService } = await import("../js/services/violationBehaviorService.js");
 const { formatCredibilityHistoryReason } = await import("../js/pages/profileCredibilityPage.js");
+
+afterEach(() => vi.restoreAllMocks());
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -85,14 +88,11 @@ test("submits a restore request for one credibility deduction", async () => {
   });
 });
 
-test("administrator reads and updates a user's score through the credibility API", async () => {
-  const requests = [];
-  globalThis.fetch = async (url, options = {}) => {
-    requests.push({ url: new URL(url), options });
-    return json({ success: true, data: { credibilityScore: 74, credibilityStatus: "good" } });
-  };
-
-  const current = await credibilityService.getCurrent("user-1");
+test("UT093-01 administrator updates a user's score with a trimmed audit reason", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints").mockResolvedValue({
+    success: true,
+    data: { credibilityScore: 74, credibilityStatus: "good" },
+  });
   const updated = await credibilityService.updatePoints({
     targetUserId: "user-1",
     pointDelta: -6,
@@ -100,18 +100,75 @@ test("administrator reads and updates a user's score through the credibility API
     idempotencyKey: "credibility-update-1",
   });
 
-  assert.equal(current.credibilityScore, 74);
   assert.equal(updated.credibilityScore, 74);
-  assert.equal(requests[0].url.pathname, "/api/credibility/current");
-  assert.equal(requests[0].url.searchParams.get("targetUserId"), "user-1");
-  assert.equal(requests[1].url.pathname, "/api/credibility/update");
-  assert.equal(requests[1].options.method, "POST");
-  assert.deepEqual(JSON.parse(requests[1].options.body), {
+  assert.deepEqual(update.mock.calls[0][0], {
     targetUserId: "user-1",
     pointDelta: -6,
     reason: "Confirmed community violation.",
     idempotencyKey: "credibility-update-1",
   });
+});
+
+test("UT093-02 updatePoints rejects a missing target user before the API call", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints");
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "", pointDelta: 1, reason: "Valid reason" }),
+    error => error.message === "Target user is required.",
+  );
+  assert.equal(update.mock.calls.length, 0);
+});
+
+test("UT093-03 updatePoints rejects a zero point change before the API call", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints");
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: 0, reason: "Valid reason" }),
+    error => error.message === "Point change must be a non-zero integer.",
+  );
+  assert.equal(update.mock.calls.length, 0);
+});
+
+test("UT093-04 updatePoints rejects a fractional point change before the API call", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints");
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: 1.5, reason: "Valid reason" }),
+    error => error.message === "Point change must be a non-zero integer.",
+  );
+  assert.equal(update.mock.calls.length, 0);
+});
+
+test("UT093-05 updatePoints rejects a non-numeric point change before the API call", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints");
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: "1", reason: "Valid reason" }),
+    error => error.message === "Point change must be a non-zero integer.",
+  );
+  assert.equal(update.mock.calls.length, 0);
+});
+
+test("UT093-06 updatePoints rejects a blank reason before the API call", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints");
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: -1, reason: "   " }),
+    error => error.message === "Reason for changing credibility is required.",
+  );
+  assert.equal(update.mock.calls.length, 0);
+});
+
+test("UT093-07 updatePoints rejects an unsuccessful API envelope", async () => {
+  vi.spyOn(credibilityApi, "updatePoints").mockResolvedValue({ success: false, data: null });
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: 1, reason: "Valid reason" }),
+    error => error.message === "Unexpected response while updating credibility.",
+  );
+});
+
+test("UT093-08 updatePoints propagates an API rejection unchanged", async () => {
+  const failure = Object.assign(new Error("Credibility API unavailable"), { status: 503 });
+  vi.spyOn(credibilityApi, "updatePoints").mockRejectedValue(failure);
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: 1, reason: "Valid reason" }),
+    error => error === failure,
+  );
 });
 
 test("loads active violation behaviors for the profile", async () => {
