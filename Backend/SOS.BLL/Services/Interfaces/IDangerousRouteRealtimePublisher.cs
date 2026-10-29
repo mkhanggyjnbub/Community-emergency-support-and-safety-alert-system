@@ -7,6 +7,7 @@ public interface IDangerousRouteRealtimePublisher
     Task PublishChangedAsync(
         DangerousRouteResponse route,
         bool wasPublic,
+        Guid? ownerUserId,
         CancellationToken cancellationToken = default);
 
     Task PublishDeletedAsync(

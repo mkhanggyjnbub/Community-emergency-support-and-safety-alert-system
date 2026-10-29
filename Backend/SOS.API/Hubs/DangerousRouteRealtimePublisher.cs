@@ -22,13 +22,17 @@ public sealed class DangerousRouteRealtimePublisher : IDangerousRouteRealtimePub
     public Task PublishChangedAsync(
         DangerousRouteResponse route,
         bool wasPublic,
+        Guid? ownerUserId,
         CancellationToken cancellationToken = default)
     {
         var audience = IsPublic(route.Status) || wasPublic
             ? SafetyAlertHub.MapViewersGroup
             : SafetyAlertHub.MapManagersGroup;
+        var audiences = IsPublic(route.Status) || wasPublic || ownerUserId is null
+            ? [audience]
+            : new[] { audience, SafetyAlertHub.UserGroup(ownerUserId.Value) };
         return SendAsync(
-            audience,
+            audiences,
             new DangerousRouteRealtimeChange(route.RouteId, "upserted", route.Status),
             route.RouteId,
             cancellationToken);
@@ -39,20 +43,20 @@ public sealed class DangerousRouteRealtimePublisher : IDangerousRouteRealtimePub
         bool wasPublic,
         CancellationToken cancellationToken = default) =>
         SendAsync(
-            wasPublic ? SafetyAlertHub.MapViewersGroup : SafetyAlertHub.MapManagersGroup,
+            [wasPublic ? SafetyAlertHub.MapViewersGroup : SafetyAlertHub.MapManagersGroup],
             new DangerousRouteRealtimeChange(routeId, "deleted", null),
             routeId,
             cancellationToken);
 
     private async Task SendAsync(
-        string audience,
+        IReadOnlyList<string> audiences,
         DangerousRouteRealtimeChange change,
         Guid routeId,
         CancellationToken cancellationToken)
     {
         try
         {
-            await _hub.Clients.Group(audience)
+            await _hub.Clients.Groups(audiences)
                 .SendAsync(ChangedEvent, change, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

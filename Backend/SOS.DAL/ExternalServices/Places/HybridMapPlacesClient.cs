@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Globalization;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Models;
@@ -36,6 +38,7 @@ public sealed class HybridMapPlacesClient : IMapPlacesClient
         return successfulAttempts
             .SelectMany(attempt => attempt.Results)
             .DistinctBy(result => Normalize(result.Display), StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(result => RelevanceScore(result, query))
             .Take(ResultLimit)
             .ToArray();
     }
@@ -97,6 +100,39 @@ public sealed class HybridMapPlacesClient : IMapPlacesClient
 
     private static string Normalize(string value) =>
         string.Join(' ', value.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim();
+
+    private static int RelevanceScore(MapPlaceSuggestionData result, string query)
+    {
+        var normalizedQuery = NormalizeForSearch(query);
+        var normalizedName = NormalizeForSearch(result.Name);
+        var normalizedDisplay = NormalizeForSearch(result.Display);
+        if (normalizedName == normalizedQuery) return 10_000;
+
+        var queryTokens = normalizedQuery.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (queryTokens.Length == 0) return 0;
+        var nameTokens = normalizedName.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+        var displayTokens = normalizedDisplay.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+        var nameMatches = queryTokens.Count(nameTokens.Contains);
+        var displayMatches = queryTokens.Count(displayTokens.Contains);
+        var score = nameMatches * 100 + displayMatches * 20;
+        if (normalizedName.Contains(normalizedQuery, StringComparison.Ordinal)) score += 2_000;
+        if (normalizedDisplay.Contains(normalizedQuery, StringComparison.Ordinal)) score += 1_000;
+        return score;
+    }
+
+    private static string NormalizeForSearch(string value)
+    {
+        var decomposed = Normalize(value).ToLowerInvariant().Normalize(NormalizationForm.FormD);
+        var builder = new StringBuilder(decomposed.Length);
+        foreach (var character in decomposed)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
+            {
+                builder.Append(char.IsLetterOrDigit(character) ? character : ' ');
+            }
+        }
+        return Normalize(builder.ToString());
+    }
 
     private sealed record SearchAttempt(
         bool Succeeded,
