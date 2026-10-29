@@ -1,3 +1,6 @@
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -43,4 +46,49 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// A plain `flutter run` uses localhost in debug mode. Recreate forwarding on
+// every assembly, including incremental builds, because reconnecting loses it.
+val debugAdb = androidComponents.sdkComponents.adb
+val forwardDebugBackend by tasks.registering {
+    doLast {
+        val adb = debugAdb.get().asFile.absolutePath
+        fun adbCommand(vararg arguments: String): Pair<Int, String> {
+            val process = ProcessBuilder(listOf(adb) + arguments)
+                .redirectErrorStream(true).start()
+            if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                return -1 to "ADB timed out"
+            }
+            return process.exitValue() to process.inputStream.bufferedReader().use { it.readText() }
+        }
+        try {
+            val (status, output) = adbCommand("devices")
+            if (status != 0) {
+                logger.warn("Could not prepare local backend forwarding: $output")
+            } else {
+                val devices = output.lineSequence().mapNotNull {
+                    Regex("^(\\S+)\\s+device(?:\\s|$)").find(it)?.groupValues?.get(1)
+                }.toList()
+                if (devices.isEmpty()) {
+                    logger.warn("No authorized Android device: backend forwarding skipped. Connect and authorize USB debugging before flutter run.")
+                }
+                devices.forEach { serial ->
+                    val (result, message) = adbCommand("-s", serial, "reverse", "tcp:5080", "tcp:5080")
+                    if (result == 0) {
+                        logger.lifecycle("Local backend forwarding ready on $serial (port 5080)")
+                    } else {
+                        logger.warn("Backend forwarding failed on $serial: $message")
+                    }
+                }
+            }
+        } catch (error: IOException) {
+            logger.warn("Could not run ADB for local backend forwarding: ${error.message}")
+        }
+    }
+}
+
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+    finalizedBy(forwardDebugBackend)
 }
