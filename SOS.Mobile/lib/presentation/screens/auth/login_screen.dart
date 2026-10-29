@@ -95,14 +95,14 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 20),
                         Text(
-                          'Đăng nhập Community SOS',
+                          'Sign in to Community SOS',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.headlineSmall
                               ?.copyWith(fontWeight: FontWeight.w800),
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'SOS sẽ được gắn với tài khoản đã xác thực của bạn.',
+                          'Your SOS requests will be linked to your verified account.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: Color(0xFF64748B)),
                         ),
@@ -121,11 +121,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           validator: (value) {
                             final email = value?.trim() ?? '';
-                            if (email.isEmpty) return 'Vui lòng nhập email.';
+                            if (email.isEmpty) return 'Email is required.';
                             if (!RegExp(
                               r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
                             ).hasMatch(email)) {
-                              return 'Email không hợp lệ.';
+                              return 'Email is not valid.';
                             }
                             return null;
                           },
@@ -139,12 +139,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           autofillHints: const [AutofillHints.password],
                           onFieldSubmitted: (_) => _submit(),
                           decoration: InputDecoration(
-                            labelText: 'Mật khẩu',
+                            labelText: 'Password',
                             prefixIcon: const Icon(Icons.lock_outline),
                             suffixIcon: IconButton(
                               tooltip: _hidePassword
-                                  ? 'Hiện mật khẩu'
-                                  : 'Ẩn mật khẩu',
+                                  ? 'Show password'
+                                  : 'Hide password',
                               onPressed: () => setState(
                                 () => _hidePassword = !_hidePassword,
                               ),
@@ -158,7 +158,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           validator: (value) => value?.isNotEmpty == true
                               ? null
-                              : 'Vui lòng nhập mật khẩu.',
+                              : 'Password is required.',
                         ),
                         Align(
                           alignment: Alignment.centerRight,
@@ -167,7 +167,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               context,
                               AppRoutes.forgotPassword,
                             ),
-                            child: const Text('Quên mật khẩu?'),
+                            child: const Text('Forgot password?'),
                           ),
                         ),
                         Consumer<AuthProvider>(
@@ -191,7 +191,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                             color: Colors.white,
                                           ),
                                         )
-                                      : const Text('Đăng nhập'),
+                                      : const Text('Sign in'),
                                 ),
                               ),
                               const SizedBox(height: 12),
@@ -273,13 +273,13 @@ class _LoginScreenState extends State<LoginScreen> {
                           alignment: WrapAlignment.center,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            const Text('Chưa có tài khoản?'),
+                            const Text('Do not have an account?'),
                             TextButton(
                               onPressed: () => Navigator.pushNamed(
                                 context,
                                 AppRoutes.register,
                               ),
-                              child: const Text('Đăng ký'),
+                              child: const Text('Register'),
                             ),
                           ],
                         ),

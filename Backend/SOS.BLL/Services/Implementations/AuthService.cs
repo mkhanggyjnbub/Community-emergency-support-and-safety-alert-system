@@ -219,7 +219,7 @@ public sealed class AuthService(
             if (user is not null)
             {
                 if (user.GoogleSub is not null && user.PasswordHash is null)
-                    throw new ConflictException("Email này đã được đăng nhập bằng Google. Vui lòng đăng nhập bằng Google và bổ sung mật khẩu trong hồ sơ (Profile).");
+                    throw new ConflictException("This email is linked to a Google account. Please sign in with Google and add a password using Change Password in Profile.");
                 if (user.Status != AuthConstants.PendingStatus || user.EmailVerifiedAt != null)
                     throw new ConflictException("Email is already registered.");
                 // Bind the new submitted profile/password to a fresh challenge; old challenge IDs cannot activate it.

@@ -26,7 +26,7 @@ const VIETNAM_MARITIME_LABELS = Object.freeze({
     {
       type: "Feature",
       properties: {
-        label: "Paracel Islands (Vietnam)",
+        label: "Quần đảo Hoàng Sa (Việt Nam)",
         kind: "archipelago",
       },
       // Anchor the overview label on an actual island so wheel-zoom stays on land.
@@ -35,7 +35,7 @@ const VIETNAM_MARITIME_LABELS = Object.freeze({
     {
       type: "Feature",
       properties: {
-        label: "Spratly Islands (Vietnam)",
+        label: "Quần đảo Trường Sa (Việt Nam)",
         kind: "archipelago",
       },
       // Nam Yet is used as the overview anchor for the dispersed archipelago.
@@ -48,52 +48,52 @@ const VIETNAM_MARITIME_LABELS = Object.freeze({
     },
     {
       type: "Feature",
-      properties: { label: "Hoang Sa Island", kind: "island", group: "Paracel Islands" },
+      properties: { label: "Đảo Hoàng Sa", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [111.617, 16.54] },
     },
     {
       type: "Feature",
-      properties: { label: "Phu Lam Island", kind: "island", group: "Paracel Islands" },
+      properties: { label: "Đảo Phú Lâm", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [112.339, 16.833] },
     },
     {
       type: "Feature",
-      properties: { label: "Linh Con Island", kind: "island", group: "Paracel Islands" },
+      properties: { label: "Đảo Linh Côn", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [112.733, 16.667] },
     },
     {
       type: "Feature",
-      properties: { label: "Tri Ton Island", kind: "island", group: "Paracel Islands" },
+      properties: { label: "Đảo Tri Tôn", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [111.2, 15.783] },
     },
     {
       type: "Feature",
-      properties: { label: "Song Tu Tay Island", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Đảo Song Tử Tây", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.329, 11.429] },
     },
     {
       type: "Feature",
-      properties: { label: "Son Ca Island", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Đảo Sơn Ca", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.478, 10.375] },
     },
     {
       type: "Feature",
-      properties: { label: "Nam Yet Island", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Đảo Nam Yết", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.367, 10.183] },
     },
     {
       type: "Feature",
-      properties: { label: "Sinh Ton Island", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Đảo Sinh Tồn", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.33, 9.88] },
     },
     {
       type: "Feature",
-      properties: { label: "Truong Sa Island", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Đảo Trường Sa", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [111.917, 8.644] },
     },
     {
       type: "Feature",
-      properties: { label: "An Bang Island", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Đảo An Bang", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [112.918, 7.887] },
     },
   ],

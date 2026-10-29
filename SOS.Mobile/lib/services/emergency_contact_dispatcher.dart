@@ -20,13 +20,19 @@ class EmergencyContactDispatchResult {
   final bool supported;
 
   String? get userMessage {
-    if (!supported) return 'Tự động SMS và gọi chỉ hỗ trợ trên Android.';
+    if (!supported) {
+      return 'Automatic SMS and calling are only supported on Android.';
+    }
     final parts = <String>[];
-    if (smsSent > 0) parts.add('Đã gửi SMS tới $smsSent liên hệ.');
-    if (smsFailed > 0) parts.add('$smsFailed SMS gửi thất bại.');
-    if (smsPermissionDenied) parts.add('Chưa cấp quyền gửi SMS.');
-    if (callPermissionDenied) parts.add('Chưa cấp quyền gọi điện.');
-    if (callStarted) parts.add('Đã bắt đầu gọi liên hệ ưu tiên.');
+    if (smsSent > 0) parts.add('SMS sent to $smsSent contacts.');
+    if (smsFailed > 0) parts.add('Failed to send $smsFailed SMS messages.');
+    if (smsPermissionDenied) parts.add('SMS permission has not been granted.');
+    if (callPermissionDenied) {
+      parts.add('Phone call permission has not been granted.');
+    }
+    if (callStarted) {
+      parts.add('A call to the highest-priority contact has started.');
+    }
     return parts.isEmpty ? null : parts.join(' ');
   }
 }
@@ -146,7 +152,7 @@ class DeviceEmergencyContactDispatcher implements EmergencyContactDispatcher {
   String _withLocation(String message, double latitude, double longitude) {
     final coordinates =
         '${latitude.toStringAsFixed(6)},${longitude.toStringAsFixed(6)}';
-    return '${message.trim()}\n\nVị trí hiện tại:\n'
+    return '${message.trim()}\n\nCurrent location:\n'
         'https://www.google.com/maps/search/?api=1&query=$coordinates';
   }
 }

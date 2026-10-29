@@ -490,7 +490,7 @@ abstract final class LocalDatabaseSchema {
         knownUsers.add(ownerId);
         await database.insert(AppUserCacheTable.name, {
           'user_id': ownerId,
-          'full_name': row['reporter_name_snapshot'] ?? 'Người dùng SOS',
+          'full_name': row['reporter_name_snapshot'] ?? 'SOS user',
           'email': 'offline-${ownerId.substring(0, 8)}@local.invalid',
           'phone_number': row['reporter_phone_snapshot'],
           'user_type': 'Customer',

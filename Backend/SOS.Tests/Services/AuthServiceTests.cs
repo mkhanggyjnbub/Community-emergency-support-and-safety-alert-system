@@ -2452,7 +2452,7 @@ public sealed class AuthServiceTests
         Assert.IsNull(users.Added!.PasswordHash);
         var error = await Assert.ThrowsExactlyAsync<ConflictException>(() => service.InitiateRegistrationAsync(new()
         { Email = "new@gmail.com", FullName = "New User", Phone = "0901234567", Password = "StrongPass1!" }));
-        StringAssert.Contains(error.Message, "Google");
+        Assert.AreEqual("This email is linked to a Google account. Please sign in with Google and add a password using Change Password in Profile.", error.Message);
         Assert.IsNull(users.Added.PasswordHash);
         Assert.AreEqual(0, tokens.Tokens.Count);
         Assert.IsNull(sender.LastBody);

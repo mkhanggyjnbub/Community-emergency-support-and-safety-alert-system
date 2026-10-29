@@ -289,13 +289,13 @@ public sealed class NotificationService : INotificationService
         if (appUserRecipientIds.Count == 0 && staffRecipientIds.Count == 0) return;
 
         var displayName = string.IsNullOrWhiteSpace(requesterName)
-            ? "Không xác định"
+            ? "Unknown"
             : requesterName.Trim();
         var displayPhoneNumber = string.IsNullOrWhiteSpace(requesterPhoneNumber)
-            ? "Không có"
+            ? "Not provided"
             : requesterPhoneNumber.Trim();
         var displayContent = string.IsNullOrWhiteSpace(sosContent)
-            ? "Không có nội dung"
+            ? "No content provided"
             : sosContent.Trim();
         var notification = new Notification
         {
@@ -303,8 +303,8 @@ public sealed class NotificationService : INotificationService
             NotificationId = sosRequestId,
             CreatedByAppUserId = requesterId,
             NotificationType = NotificationConstants.SosAlertType,
-            Title = $"Tên: {displayName}",
-            Content = $"SĐT: {displayPhoneNumber}\nNội dung: {displayContent}",
+            Title = $"Name: {displayName}",
+            Content = $"Phone: {displayPhoneNumber}\nContent: {displayContent}",
             TargetType = NotificationConstants.SosRequestTarget,
             TargetId = sosRequestId,
             CreatedAt = DateTime.UtcNow,

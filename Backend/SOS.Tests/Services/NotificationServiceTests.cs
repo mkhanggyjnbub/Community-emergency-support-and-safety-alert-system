@@ -286,8 +286,8 @@ public sealed class NotificationServiceTests
         Assert.AreEqual(sosRequestId, notificationRepository.Added.NotificationId);
         Assert.AreEqual(NotificationConstants.SosAlertType,
             notificationRepository.Added.NotificationType);
-        Assert.AreEqual("Tên: Test User", notificationRepository.Added.Title);
-        Assert.AreEqual("SĐT: 0901234567\nNội dung: Cần giúp đỡ",
+        Assert.AreEqual("Name: Test User", notificationRepository.Added.Title);
+        Assert.AreEqual("Phone: 0901234567\nContent: Cần giúp đỡ",
             notificationRepository.Added.Content);
         Assert.HasCount(1, notificationRepository.Added.NotificationRecipients);
         Assert.AreEqual(acceptedMemberId,

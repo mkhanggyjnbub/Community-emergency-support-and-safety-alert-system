@@ -482,8 +482,8 @@ class _MapScreenState extends State<MapScreen> {
       return null;
     }
     return LocationDetail(
-      display: 'Vị trí khi kích hoạt SOS',
-      name: 'Vị trí SOS',
+      display: 'Location when SOS was activated',
+      name: 'SOS location',
       address: '',
       street: '',
       ward: '',
@@ -503,7 +503,7 @@ class _MapScreenState extends State<MapScreen> {
       ActiveSosMapItem(
         id: localId,
         requesterUserId: '',
-        requesterName: 'Bạn',
+        requesterName: 'You',
         latitude: local.latitude,
         longitude: local.longitude,
         locationCapturedAt: DateTime.now().toUtc(),
@@ -1593,7 +1593,7 @@ class _MapScreenState extends State<MapScreen> {
     image.dispose();
     picture.dispose();
     if (bytes == null) {
-      throw StateError('Không thể tạo biểu tượng vị trí SOS.');
+      throw StateError('Unable to display the SOS location marker.');
     }
     return _sosMarkerImage = bytes.buffer.asUint8List();
   }
@@ -1840,7 +1840,7 @@ class _MapScreenState extends State<MapScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: MainPageHeader(
-        title: 'Bản đồ',
+        title: 'Map',
         leading: BackButton(
           onPressed: () {
             final tabs = MainTabScope.maybeOf(context);

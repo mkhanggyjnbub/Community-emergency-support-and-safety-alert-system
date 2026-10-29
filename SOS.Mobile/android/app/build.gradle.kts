@@ -1,4 +1,5 @@
 import java.io.IOException
+import java.util.Properties
 import java.util.concurrent.TimeUnit
 
 plugins {
@@ -6,6 +7,24 @@ plugins {
     id("org.jetbrains.kotlin.android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val releaseKeyFile = rootProject.file("key.properties")
+val releaseKeys = Properties().apply {
+    if (releaseKeyFile.isFile) releaseKeyFile.inputStream().use { load(it) }
+}
+
+val checkReleaseKey by tasks.registering {
+    doLast {
+        val required = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        check(releaseKeyFile.isFile && required.all {
+            val value = releaseKeys.getProperty(it)
+            !value.isNullOrBlank() && !value.startsWith("REPLACE_WITH_")
+        }) { "Configure android/key.properties with your local release signing settings." }
+        check(rootProject.file(releaseKeys.getProperty("storeFile")).isFile) {
+            "Release keystore does not exist at the configured storeFile path."
+        }
+    }
 }
 
 android {
@@ -29,13 +48,24 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+    signingConfigs {
+        create("release") {
+            keyAlias = releaseKeys.getProperty("keyAlias")
+            keyPassword = releaseKeys.getProperty("keyPassword")
+            storePassword = releaseKeys.getProperty("storePassword")
+            storeFile = releaseKeys.getProperty("storeFile")?.let { rootProject.file(it) }
         }
     }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+}
+
+tasks.matching { it.name == "validateSigningRelease" }.configureEach {
+    dependsOn(checkReleaseKey)
 }
 
 kotlin {

@@ -18,7 +18,9 @@ class NotificationBell extends StatelessWidget {
       children: [
         const PersonalQrButton(),
         IconButton(
-          tooltip: unread == 0 ? 'Thông báo' : '$unread thông báo chưa đọc',
+          tooltip: unread == 0
+              ? 'Notifications'
+              : '$unread unread notifications',
           onPressed: () =>
               Navigator.pushNamed(context, AppRoutes.notifications),
           icon: Stack(

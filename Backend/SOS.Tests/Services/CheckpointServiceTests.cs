@@ -41,6 +41,7 @@ public sealed class CheckpointServiceTests
         Assert.IsNotNull(result.ImageUrl);
         Assert.AreEqual(result.CheckpointId, realtime.LastChanged?.CheckpointId);
         Assert.IsFalse(realtime.LastWasPublic);
+        Assert.AreEqual(UserId, realtime.LastOwnerUserId);
     }
 
     [TestMethod]
@@ -869,14 +870,17 @@ public sealed class CheckpointServiceTests
         public CheckpointResponse? LastChanged { get; private set; }
         public Guid? LastDeletedId { get; private set; }
         public bool LastWasPublic { get; private set; }
+        public Guid? LastOwnerUserId { get; private set; }
 
         public Task PublishChangedAsync(
             CheckpointResponse checkpoint,
             bool wasPublic,
+            Guid? ownerUserId,
             CancellationToken cancellationToken = default)
         {
             LastChanged = checkpoint;
             LastWasPublic = wasPublic;
+            LastOwnerUserId = ownerUserId;
             return Task.CompletedTask;
         }
 
