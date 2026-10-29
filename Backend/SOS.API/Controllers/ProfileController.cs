@@ -30,6 +30,7 @@ public sealed class ProfileController(IProfileService profileService) : Controll
         await using var stream = form.Avatar?.OpenReadStream();
         var result = await profileService.UpdateProfileAsync(userId, type, new UpdateProfileRequest
         {
+            ClearPhoneNumber = form.ClearPhoneNumber, ClearAddress = form.ClearAddress, ClearDateOfBirth = form.ClearDateOfBirth,
             FullName = form.FullName, PhoneNumber = form.PhoneNumber, Gender = form.Gender,
             DateOfBirth = form.DateOfBirth, Address = form.Address, Avatar = stream,
             AvatarFileName = form.Avatar?.FileName, AvatarSizeBytes = form.Avatar?.Length ?? 0,

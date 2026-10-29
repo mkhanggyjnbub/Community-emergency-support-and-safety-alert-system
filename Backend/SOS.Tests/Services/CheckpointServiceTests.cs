@@ -70,6 +70,96 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    public async Task CreateCheckpointAsync_WithImageAtMaximumSize_CreatesCheckpoint()
+    {
+        var repository = new CheckpointRepositoryStub();
+        var storage = new FileStorageStub();
+
+        var result = await CreateService(repository, storage).CreateCheckpointAsync(
+            UserId, CreateUserRequest(Guid.NewGuid()), CreateImage(),
+            "maximum.jpg", "image/jpeg", 10 * 1024 * 1024);
+
+        Assert.AreEqual("pending", result.Status);
+        Assert.AreEqual(1, storage.UploadCount);
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task CreateCheckpointAsync_ClientRequestOwnedByAnotherUser_RejectsBeforeUpload()
+    {
+        var requestId = Guid.NewGuid();
+        var existing = CreateEntity("pending", requestId) with
+        {
+            CreatedByAppUserId = Guid.NewGuid()
+        };
+        var repository = new CheckpointRepositoryStub(existing);
+        var storage = new FileStorageStub();
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            CreateService(repository, storage).CreateCheckpointAsync(
+                UserId, CreateUserRequest(requestId), CreateImage(),
+                "safe-point.jpg", "image/jpeg", 32));
+
+        Assert.AreEqual("The client request id is already in use.", exception.Message);
+        Assert.AreEqual(0, storage.UploadCount);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task CreateCheckpointAsync_WhenRepositoryCreateFails_DeletesUploadedImageAndDoesNotPublish()
+    {
+        var failure = new InvalidOperationException("Checkpoint persistence failed.");
+        var repository = new CheckpointRepositoryStub { CreateFailure = failure };
+        var storage = new FileStorageStub();
+        var realtime = new CheckpointRealtimePublisherStub();
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            CreateService(repository, storage, realtime).CreateCheckpointAsync(
+                UserId, CreateUserRequest(Guid.NewGuid()), CreateImage(),
+                "safe-point.jpg", "image/jpeg", 32));
+
+        Assert.AreSame(failure, exception);
+        Assert.AreEqual(1, storage.UploadCount);
+        Assert.AreEqual(1, storage.DeleteCount);
+        Assert.AreEqual("stored-image.jpg", storage.LastDeletedFileName);
+        Assert.IsFalse(storage.LastDeleteCancellationToken.CanBeCanceled);
+        Assert.IsNull(realtime.LastChanged);
+    }
+
+    [TestMethod]
+    public async Task CreateCheckpointAsync_WhenUploadIsNotImage_DeletesUploadAndRejectsBeforeCreate()
+    {
+        var repository = new CheckpointRepositoryStub();
+        var storage = new FileStorageStub { UploadedMediaType = "video" };
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(repository, storage).CreateCheckpointAsync(
+                UserId, CreateUserRequest(Guid.NewGuid()), CreateImage(),
+                "checkpoint.mp4", "video/mp4", 32));
+
+        StringAssert.Contains(exception.Message, "must be an image");
+        Assert.AreEqual(1, storage.UploadCount);
+        Assert.AreEqual(1, storage.DeleteCount);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task CreateCheckpointAsync_WithImageAboveMaximumSize_RejectsBeforeLookupOrUpload()
+    {
+        var repository = new CheckpointRepositoryStub();
+        var storage = new FileStorageStub();
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(repository, storage).CreateCheckpointAsync(
+                UserId, CreateUserRequest(Guid.NewGuid()), CreateImage(),
+                "too-large.jpg", "image/jpeg", 10 * 1024 * 1024 + 1));
+
+        Assert.AreEqual(0, repository.ClientRequestLookupCount);
+        Assert.AreEqual(0, storage.UploadCount);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
     public async Task GetCheckpointsAsync_PublicView_ReturnsOnlyApprovedCheckpoints()
     {
         var repository = new CheckpointRepositoryStub(
@@ -265,6 +355,63 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    public async Task UpdateCheckpointAsync_WithNameAtMaximumLength_UpdatesCheckpoint()
+    {
+        var checkpoint = CreateEntity(status: "pending");
+        var repository = new CheckpointRepositoryStub(checkpoint);
+        var name = new string('C', 150);
+
+        var result = await CreateService(repository, new FileStorageStub()).UpdateCheckpointAsync(
+            checkpoint.CheckpointId, ModeratorId,
+            new UpdateCheckpointRequest(name, null, 10.77, 106.70, "low", "approved"),
+            null, null, null, 0);
+
+        Assert.AreEqual(name, result.CheckpointName);
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task UpdateCheckpointAsync_MissingCheckpointAfterUpload_DeletesReplacementAndDoesNotPublish()
+    {
+        var repository = new CheckpointRepositoryStub();
+        var storage = new FileStorageStub();
+        var realtime = new CheckpointRealtimePublisherStub();
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            CreateService(repository, storage, realtime).UpdateCheckpointAsync(
+                Guid.NewGuid(), ModeratorId,
+                new UpdateCheckpointRequest(
+                    "Missing checkpoint", null, 10.77, 106.70, "low", "approved"),
+                CreateImage(), "replacement.jpg", "image/jpeg", 32));
+
+        Assert.AreEqual(1, storage.UploadCount);
+        Assert.AreEqual(1, storage.DeleteCount);
+        Assert.AreEqual("stored-image.jpg", storage.LastDeletedFileName);
+        Assert.IsFalse(storage.LastDeleteCancellationToken.CanBeCanceled);
+        Assert.IsNull(realtime.LastChanged);
+    }
+
+    [TestMethod]
+    public async Task UpdateCheckpointAsync_WithInvalidStatus_RejectsBeforeUploadOrUpdate()
+    {
+        var checkpoint = CreateEntity("pending");
+        var repository = new CheckpointRepositoryStub(checkpoint);
+        var storage = new FileStorageStub();
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(repository, storage).UpdateCheckpointAsync(
+                checkpoint.CheckpointId, ModeratorId,
+                new UpdateCheckpointRequest(
+                    "Valid name", null, 10.77, 106.70, "low", "invalid"),
+                CreateImage(), "replacement.jpg", "image/jpeg", 32));
+
+        Assert.AreEqual("Checkpoint status is invalid. (Parameter 'value')", exception.Message);
+        Assert.AreEqual(0, storage.UploadCount);
+        Assert.AreEqual(0, repository.UpdateCallCount);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
     public async Task DeleteCheckpointAsync_ExistingCheckpoint_DeletesRecordAndImage()
     {
         var checkpoint = CreateEntity(status: "approved");
@@ -298,6 +445,44 @@ public sealed class CheckpointServiceTests
         Assert.IsFalse(deleted);
         Assert.AreEqual(0, repository.SaveCount);
         Assert.AreEqual(0, storage.DeleteCount);
+    }
+
+    [TestMethod]
+    public async Task DeleteCheckpointAsync_CheckpointWithoutImage_DeletesWithoutStorageCall()
+    {
+        var checkpoint = CreateEntity(status: "pending");
+        var repository = new CheckpointRepositoryStub(checkpoint);
+        var storage = new FileStorageStub();
+
+        var deleted = await CreateService(repository, storage)
+            .DeleteCheckpointAsync(checkpoint.CheckpointId);
+
+        Assert.IsTrue(deleted);
+        Assert.AreEqual(1, repository.SaveCount);
+        Assert.AreEqual(0, storage.DeleteCount);
+    }
+
+    [TestMethod]
+    public async Task DeleteCheckpointAsync_WhenStorageDeleteFails_PropagatesAfterRepositoryDeleteWithoutPublishing()
+    {
+        var checkpoint = CreateEntity("approved") with
+        {
+            ImageOwnerId = UserId,
+            ImageFileName = "stored-image.jpg"
+        };
+        var repository = new CheckpointRepositoryStub(checkpoint);
+        var failure = new InvalidOperationException("Storage delete failed.");
+        var storage = new FileStorageStub { DeleteFailure = failure };
+        var realtime = new CheckpointRealtimePublisherStub();
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            CreateService(repository, storage, realtime).DeleteCheckpointAsync(checkpoint.CheckpointId));
+
+        Assert.AreSame(failure, exception);
+        Assert.HasCount(0, repository.Items);
+        Assert.AreEqual(1, repository.SaveCount);
+        Assert.AreEqual(1, storage.DeleteCount);
+        Assert.IsNull(realtime.LastDeletedId);
     }
 
     [TestMethod]
@@ -423,6 +608,9 @@ public sealed class CheckpointServiceTests
         public List<CheckpointData> Items { get; } = [.. checkpoints];
         public List<CheckpointChangeRequestData> Changes { get; } = [];
         public int SaveCount { get; private set; }
+        public int ClientRequestLookupCount { get; private set; }
+        public int UpdateCallCount { get; private set; }
+        public Exception? CreateFailure { get; init; }
 
         public Task<IReadOnlyList<CheckpointData>> GetVisibleAsync(
             bool includeUnapproved,
@@ -443,8 +631,11 @@ public sealed class CheckpointServiceTests
 
         public Task<CheckpointData?> GetByClientRequestIdAsync(
             Guid clientRequestId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(Items.FirstOrDefault(item => item.ClientRequestId == clientRequestId));
+            CancellationToken cancellationToken = default)
+        {
+            ClientRequestLookupCount++;
+            return Task.FromResult(Items.FirstOrDefault(item => item.ClientRequestId == clientRequestId));
+        }
 
         public Task<IReadOnlyList<CheckpointData>> GetOwnedByUserAsync(
             Guid userId,
@@ -456,6 +647,7 @@ public sealed class CheckpointServiceTests
             CreateCheckpointData checkpoint,
             CancellationToken cancellationToken = default)
         {
+            if (CreateFailure is not null) throw CreateFailure;
             var data = new CheckpointData(
                 checkpoint.CheckpointId,
                 checkpoint.ClientRequestId,
@@ -484,6 +676,7 @@ public sealed class CheckpointServiceTests
             UpdateCheckpointData checkpoint,
             CancellationToken cancellationToken = default)
         {
+            UpdateCallCount++;
             var index = Items.FindIndex(item => item.CheckpointId == checkpoint.CheckpointId);
             if (index < 0) return Task.FromResult<CheckpointUpdateResult?>(null);
             var current = Items[index];
@@ -631,6 +824,9 @@ public sealed class CheckpointServiceTests
         public int UploadCount { get; private set; }
         public int DeleteCount { get; private set; }
         public string? LastDeletedFileName { get; private set; }
+        public CancellationToken LastDeleteCancellationToken { get; private set; }
+        public string UploadedMediaType { get; init; } = "image";
+        public Exception? DeleteFailure { get; init; }
 
         public Task<EvidenceStoredFile> UploadAsync(
             Guid userId,
@@ -644,7 +840,7 @@ public sealed class CheckpointServiceTests
             return Task.FromResult(new EvidenceStoredFile(
                 "stored-image.jpg",
                 fileSizeBytes,
-                "image"));
+                UploadedMediaType));
         }
 
         public Task<EvidenceFileContent?> DownloadAsync(
@@ -662,6 +858,8 @@ public sealed class CheckpointServiceTests
         {
             DeleteCount++;
             LastDeletedFileName = fileName;
+            LastDeleteCancellationToken = cancellationToken;
+            if (DeleteFailure is not null) throw DeleteFailure;
             return Task.CompletedTask;
         }
     }

@@ -1,7 +1,10 @@
 import '../../models/login_result.dart';
+import '../../models/password_status.dart';
 
 abstract interface class AuthRepository {
+  Future<PasswordStatus> getPasswordStatus();
   Future<LoginResult> login(String email, String password);
+  Future<LoginResult?> loginWithGoogle([String? existingPassword]);
   Future<void> logout(String token);
   Future<LoginResult> refreshToken(String refreshToken);
   Future<void> register(

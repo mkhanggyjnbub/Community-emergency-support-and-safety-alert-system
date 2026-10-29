@@ -43,8 +43,8 @@ public static class AuthMappings
     public static AppUser ToNewCustomer(
         string fullName,
         string email,
-        string phone,
-        string passwordHash,
+        string? phone,
+        string? passwordHash,
         DateTime now) =>
         new()
         {

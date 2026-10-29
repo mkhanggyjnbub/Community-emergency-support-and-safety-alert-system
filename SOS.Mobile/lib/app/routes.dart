@@ -12,6 +12,7 @@ import '../presentation/screens/settings/settings_screen.dart';
 import '../presentation/screens/settings/edit_profile_screen.dart';
 import '../presentation/screens/rescue/rescue_screen.dart';
 import '../presentation/screens/safety_circle/safety_circle_screen.dart';
+import '../presentation/screens/safety_circle/safety_circle_join_screen.dart';
 import '../presentation/screens/sos/sos_detail_screen.dart';
 import '../presentation/screens/sos/sos_history_screen.dart';
 import '../presentation/screens/sos/sos_screen.dart';
@@ -28,6 +29,7 @@ abstract final class AppRoutes {
   static const sosSettings = '/sos/settings';
   static const rescue = '/rescue';
   static const safetyCircle = '/safety-circle';
+  static const safetyCircleJoin = '/safety-circle/join';
   static const contacts = '/contacts';
   static const credibility = '/credibility';
   static const contactSettings = '/settings/contacts';
@@ -48,6 +50,9 @@ abstract final class AppRoutes {
     sosSettings: (_) => const SosSettingsScreen(),
     rescue: (_) => const RescueScreen(),
     safetyCircle: (_) => const SafetyCircleScreen(),
+    safetyCircleJoin: (context) => SafetyCircleJoinScreen(
+      scanOnOpen: ModalRoute.of(context)?.settings.arguments == true,
+    ),
     contactSettings: (_) => const ContactSettingsScreen(),
     contacts: (_) => const ContactSettingsScreen(),
     credibility: (_) => const CredibilityScreen(),

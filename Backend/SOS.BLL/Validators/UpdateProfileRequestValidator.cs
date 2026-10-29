@@ -9,6 +9,9 @@ public sealed class UpdateProfileRequestValidator : RequestValidator<UpdateProfi
     public const int MaxAvatarBytes = 5 * 1024 * 1024;
     protected override void Validate(UpdateProfileRequest request, List<string> errors)
     {
+        if (request.ClearPhoneNumber && !string.IsNullOrWhiteSpace(request.PhoneNumber)) errors.Add("Do not provide a phone number when clearing it.");
+        if (request.ClearAddress && !string.IsNullOrWhiteSpace(request.Address)) errors.Add("Do not provide an address when clearing it.");
+        if (request.ClearDateOfBirth && request.DateOfBirth is not null) errors.Add("Do not provide a date of birth when clearing it.");
         if (request.FullName?.Trim().Length > 150) errors.Add("Full name must not exceed 150 characters.");
         if (!string.IsNullOrWhiteSpace(request.PhoneNumber) && (request.PhoneNumber.Length > 20 || !Regex.IsMatch(request.PhoneNumber.Trim(), @"^\+?[0-9][0-9 ]{7,18}[0-9]$"))) errors.Add("Phone number is not valid.");
         if (!string.IsNullOrWhiteSpace(request.Gender) && !new[] { "Male", "Female", "Other" }.Contains(request.Gender.Trim(), StringComparer.OrdinalIgnoreCase)) errors.Add("Gender must be Male, Female or Other.");

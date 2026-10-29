@@ -21,7 +21,7 @@ public interface IAccountService
         string code,
         string accountType,
         UpdateAccountStatusRequest request,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, Guid? actorId = null);
 
     Task<AccountDetailResponse> CreateAccountAsync(
         CreateAccountRequest request,

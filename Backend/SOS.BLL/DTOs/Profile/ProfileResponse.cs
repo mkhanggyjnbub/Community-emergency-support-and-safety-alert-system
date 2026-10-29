@@ -15,6 +15,8 @@ public abstract record ProfileResponse
     public string? Status { get; init; }
     public DateTime? EmailVerifiedAt { get; init; }
     public string Type { get; init; } = string.Empty;
+    public bool HasPassword { get; init; }
+    public bool IsGoogleLinked { get; init; }
 }
 
 public sealed record UserProfileResponse : ProfileResponse

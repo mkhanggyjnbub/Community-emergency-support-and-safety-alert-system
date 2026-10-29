@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/local/dao/sos_dao.dart';
+import '../data/local/dao/safety_circle_cache_dao.dart';
+import '../data/repositories/cached_safety_circle_repository.dart';
 import '../data/local/dao/sos_shortcut_dao.dart';
 import '../data/local/dao/evidence_dao.dart';
 import '../data/local/dao/contact_dao.dart';
@@ -29,7 +31,6 @@ import '../data/repositories/sos_shortcut_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
 import '../data/repositories/map_repository.dart';
 import '../data/repositories/notification_repository.dart';
-import '../data/repositories/safety_circle_repository.dart';
 import '../data/repositories/remote_auth_repository.dart';
 import '../data/repositories/session_repository.dart';
 import '../data/repositories/profile_repository.dart';
@@ -90,7 +91,8 @@ class _SosAppState extends State<SosApp> {
   late final MapProvider _mapProvider;
   late final RemoteProfileRepository _profileRepository;
   late final CachedContactRepository _contactRepository;
-  late final RemoteSafetyCircleRepository _safetyCircleRepository;
+  late final CachedSafetyCircleRepository _safetyCircleRepository;
+  int? _boundSessionVersion;
   late final LiveLocationSharingService _liveSharing;
   late final SafetyCircleProvider _safetyCircleProvider;
   late final NotificationProvider _notificationProvider;
@@ -123,8 +125,12 @@ class _SosAppState extends State<SosApp> {
         secureStorageService: _secureStorageService,
       ),
     );
-    _safetyCircleRepository = RemoteSafetyCircleRepository(
+    _safetyCircleRepository = CachedSafetyCircleRepository(
       SafetyCircleApi(_apiClient),
+      SafetyCircleCacheDao(LocalDatabase.shared),
+      currentOwner: () => _sessionProvider.hasAuthenticatedSession
+          ? _sessionProvider.currentUser?.id
+          : null,
     );
     _liveSharing = LiveLocationSharingService(
       _safetyCircleRepository,
@@ -203,8 +209,25 @@ class _SosAppState extends State<SosApp> {
         ? _sessionProvider.currentUser?.id
         : null;
 
-    if (boundUserId != _boundSessionUserId) {
+    if (boundUserId != _boundSessionUserId ||
+        _boundSessionVersion != _sessionProvider.sessionVersion) {
+      final previousOwner = _boundSessionUserId;
+      _boundSessionVersion = _sessionProvider.sessionVersion;
+      _apiClient.cancelBackgroundReads();
+      _apiClient.setBackgroundPaused(false);
       _boundSessionUserId = boundUserId;
+      if (previousOwner != null) {
+        unawaited(
+          _safetyCircleRepository.clearOwner(previousOwner).catchError((
+            Object _,
+          ) {
+            // Owner partitioning still prevents access if local cleanup fails.
+            debugPrint(
+              'Unable to clear the previous Safety Circle display cache.',
+            );
+          }),
+        );
+      }
       _mapProvider.clearViewport();
       unawaited(_mapProvider.resetForAccount());
       unawaited(_mapProvider.setCircleLocationsEnabled(false));
@@ -288,6 +311,7 @@ class _SosAppState extends State<SosApp> {
                     SosShortcutDao(LocalDatabase.shared),
                   )
                 : null,
+            _apiClient.setBackgroundPaused,
           ),
         ),
         ChangeNotifierProxyProvider<SessionProvider, ProfileProvider>(

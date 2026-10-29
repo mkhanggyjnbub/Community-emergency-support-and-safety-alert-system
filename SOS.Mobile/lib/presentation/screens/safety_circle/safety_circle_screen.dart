@@ -8,6 +8,7 @@ import '../../../services/live_location_sharing_service.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
+import '../../components/display_skeleton.dart';
 import 'safety_circle_detail_screen.dart';
 import 'safety_circle_join_screen.dart';
 
@@ -87,8 +88,9 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
       ),
       body: Consumer2<SafetyCircleProvider, LiveLocationSharingService>(
         builder: (context, circles, sharing, _) => RefreshIndicator(
-          onRefresh: circles.load,
+          onRefresh: () => circles.load(force: true),
           child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
             children: [
               FilledButton.icon(
@@ -107,13 +109,13 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
+              if (circles.ownCircle != null && !circles.verified)
+                Text(
+                  'Saved list · updated ${circles.fetchedAt?.toLocal() ?? 'unknown'}\n'
+                  'Membership and sharing permissions await verification.',
+                ),
               if (circles.loading && circles.ownCircle == null)
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: CircularProgressIndicator(),
-                  ),
-                )
+                const DisplaySkeleton()
               else if (circles.ownCircle case final circle?)
                 _ownCard(circle, sharing)
               else
@@ -250,7 +252,10 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Share location with this circle'),
                 value: membership.consent,
-                onChanged: circles.consentPending(membership.id)
+                onChanged:
+                    !circles.verified ||
+                        circles.busy ||
+                        circles.consentPending(membership.id)
                     ? null
                     : (value) => circles.changeConsent(membership.id, value),
               ),

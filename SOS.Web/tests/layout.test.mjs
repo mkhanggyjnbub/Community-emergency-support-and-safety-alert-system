@@ -118,6 +118,7 @@ for (const [role, loginType, staff, rescue, moderation, accounts] of [
     assert.equal(!!header.querySelector("[data-map-moderator-only]"), moderation);
     assert.equal(!!header.querySelector("[data-account-management]"), accounts);
     assert.equal(!!header.querySelector("[data-user-only]"), !staff);
+    assert.equal(header.querySelector('[data-personal-qr]').hidden, staff);
   });
 }
 
@@ -131,6 +132,7 @@ test("public layout keeps sign-in and hides protected account actions", async ()
   assert.deepEqual(root.children.map((element) => element.tag), ["header", "main", "footer"]);
   assert.equal(root.querySelector("[data-profile-link]").hidden, true);
   assert.equal(root.querySelector("[data-notification-link]").hidden, true);
+  assert.equal(root.querySelector('[data-personal-qr]').hidden, true);
   assert.equal(root.querySelector("[data-auth-link]").textContent, "Log in");
   assert.equal(root.querySelector("[data-staff-only]"), null);
 });
@@ -156,4 +158,17 @@ test("only the profile page enables the sidebar and app pages use the shared ent
     assert.doesNotMatch(source, /<header data-component="navbar"/, file);
   }
   assert.ok(shells > 0);
+});
+
+
+test("authenticated navigation exposes Profile and no logout action", async () => {
+  for (const [role, loginType] of [["Customer", "USER"], ["Supporter", "USER"], ["Administrator", "STAFF"]]) {
+    const root = setup();
+    await mountLayout(root, { role, loginType });
+    const navbar = root.querySelector('[data-component="navbar"]');
+    assert.equal(navbar.querySelectorAll('[data-logout]').length, 0);
+    assert.equal(navbar.querySelector('[data-auth-link]').hidden, true);
+    assert.notEqual(navbar.querySelector('[data-profile-link]').hidden, true);
+    assert.match(navbar.querySelector('[data-profile-link]').href, /pages\/profile\/profile.html$/);
+  }
 });

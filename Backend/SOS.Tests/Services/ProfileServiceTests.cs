@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.BLL.DTOs.Profile;
@@ -17,19 +18,107 @@ public sealed class ProfileServiceTests
 {
     private readonly AppUser _user = new() { AppUserId = Guid.NewGuid(), FullName = "Old", Email = "u@example.test", PhoneNumber = "0912345678", Address = "Old address", Gender = "Other", DateOfBirth = new DateOnly(2000,1,1), AvatarUrl = "https://example.test/old.png" };
     private readonly AvatarStore _storage = new();
+    private RepositoryProxy<AppUser>? _lastUserRepository;
+    private RepositoryProxy<Staff>? _lastStaffRepository;
     private static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC3sAAAAASUVORK5CYII=");
-    private ProfileService Service(Exception? saveFailure = null, bool exists = true, bool duplicatePhone = false)
+    private ProfileService Service(Exception? saveFailure = null, bool exists = true, bool duplicatePhone = false,
+        Staff? staffProfile = null, bool userPageReturnsEmpty = false,
+        ILogger<ProfileService>? logger = null)
     {
         var users = DispatchProxy.Create<IUserRepository, RepositoryProxy<AppUser>>();
         var proxy = (RepositoryProxy<AppUser>)(object)users;
+        _lastUserRepository = proxy;
         if (exists) proxy.Items.Add(_user);
         if (duplicatePhone) proxy.Items.Add(new AppUser { AppUserId = Guid.NewGuid(), PhoneNumber = "0987654321" });
+        if (userPageReturnsEmpty) proxy.PageItemsOverride = [];
         proxy.SaveFailure = saveFailure;
         var staff = DispatchProxy.Create<IStaffRepository, RepositoryProxy<Staff>>();
-        return new(users, staff, _storage, new UpdateProfileRequestValidator(), NullLogger<ProfileService>.Instance);
+        _lastStaffRepository = (RepositoryProxy<Staff>)(object)staff;
+        if (staffProfile is not null) _lastStaffRepository.Items.Add(staffProfile);
+        return new(users, staff, _storage, new UpdateProfileRequestValidator(),
+            logger ?? NullLogger<ProfileService>.Instance, new Work());
+    }
+    private sealed class Work : IAuthUnitOfWork
+    {
+        public Task<T> ExecuteAsync<T>(string key, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
+            => operation(cancellationToken);
+    }
+    [TestMethod]
+    public async Task ExplicitClearFlags_RemoveOptionalFieldsButKeepIdentity()
+    {
+        _user.PasswordHash = "private-hash"; _user.Status = "active";
+        await Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true, ClearAddress = true, ClearDateOfBirth = true });
+        Assert.IsNull(_user.PhoneNumber); Assert.IsNull(_user.Address); Assert.IsNull(_user.DateOfBirth);
+        Assert.AreEqual("private-hash", _user.PasswordHash); Assert.AreEqual("active", _user.Status);
+    }
+    [TestMethod]
+    public async Task ConflictingClearAndReplacement_IsRejected()
+    {
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true, PhoneNumber = "0912345678" }));
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearAddress = true, Address = "Address" }));
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearDateOfBirth = true, DateOfBirth = new DateOnly(2000,1,1) }));
+        Assert.AreEqual("Old address", _user.Address);
     }
     private static UpdateProfileRequest Photo(byte[]? content = null, string name = "photo.png", long? declared = null) => new()
     { Avatar = new MemoryStream(content ?? Png), AvatarFileName = name, AvatarSizeBytes = declared ?? (content ?? Png).Length, AvatarContentType = "application/octet-stream" };
+    [TestMethod]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    [DataRow(true, false)]
+    public async Task OwnProfileIncludesPasswordAndGoogleFlagsWithoutCredentials(bool hasPassword, bool googleLinked)
+    {
+        _user.PasswordHash = hasPassword ? "private-password-hash" : null;
+        _user.GoogleSub = googleLinked ? "private-google-subject" : null;
+        var response = await Service().GetProfileAsync(_user.AppUserId, "USER");
+        Assert.AreEqual(hasPassword, response.HasPassword);
+        Assert.AreEqual(googleLinked, response.IsGoogleLinked);
+        var json = System.Text.Json.JsonSerializer.Serialize(response);
+        Assert.IsFalse(json.Contains("private-password-hash"));
+        Assert.IsFalse(json.Contains("private-google-subject"));
+    }
+    [TestMethod]
+    public async Task GetProfileAsync_ForStaff_ReturnsStaffProfile()
+    {
+        var employee = new Staff
+        {
+            StaffId = Guid.NewGuid(), FullName = "Dispatcher", Email = "staff@example.test",
+            Position = "Dispatcher", Status = "active"
+        };
+
+        var result = await Service(staffProfile: employee).GetProfileAsync(employee.StaffId, "STAFF");
+
+        Assert.AreEqual(employee.StaffId, result.Id);
+        Assert.AreEqual("Dispatcher", result.FullName);
+    }
+    [TestMethod]
+    public async Task GetProfileAsync_WithUnsupportedLoginType_ThrowsValidationException()
+    {
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            Service().GetProfileAsync(_user.AppUserId, "UNKNOWN"));
+
+        Assert.AreEqual("Unsupported login type.", exception.Message);
+    }
+    [TestMethod]
+    public async Task GetProfileAsync_WhenProfileDoesNotExist_ThrowsKeyNotFound()
+    {
+        var exception = await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            Service(exists: false).GetProfileAsync(_user.AppUserId, "USER"));
+
+        Assert.AreEqual("Profile not found.", exception.Message);
+    }
+    [TestMethod]
+    public async Task GetProfileAsync_WhenPagedLookupIsEmpty_UsesFallbackLookup()
+    {
+        _user.PasswordHash = "password-hash";
+        _user.GoogleSub = "google-subject";
+
+        var result = await Service(userPageReturnsEmpty: true)
+            .GetProfileAsync(_user.AppUserId, "USER");
+
+        Assert.AreEqual(_user.AppUserId, result.Id);
+        Assert.IsTrue(result.HasPassword);
+        Assert.IsTrue(result.IsGoogleLinked);
+    }
     [TestMethod]
     public async Task InvalidProfile_IsRejectedBeforeUpload()
     {
@@ -93,14 +182,73 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("https://example.test/old.png", _user.AvatarUrl);
         CollectionAssert.AreEqual(_storage.Uploaded, _storage.Deleted);
     }
+    [TestMethod]
+    public async Task UpdateProfileAsync_ForStaff_UpdatesFieldsAndSavesStaffRepository()
+    {
+        var employee = new Staff
+        {
+            StaffId = Guid.NewGuid(),
+            FullName = "Old staff",
+            PhoneNumber = "0900000000",
+            Status = "active"
+        };
+
+        var result = await Service(staffProfile: employee).UpdateProfileAsync(
+            employee.StaffId,
+            "STAFF",
+            new UpdateProfileRequest
+            {
+                FullName = "  Updated staff  ",
+                PhoneNumber = "098 765 4321"
+            });
+
+        Assert.AreEqual("Updated staff", result.FullName);
+        Assert.AreEqual("0987654321", result.PhoneNumber);
+        Assert.AreEqual("Updated staff", employee.FullName);
+        Assert.AreEqual("0987654321", employee.PhoneNumber);
+        Assert.AreEqual(1, _lastStaffRepository!.Saves);
+    }
+
+    [TestMethod]
+    public async Task UpdateProfileAsync_WhenSaveAndCleanupFail_PropagatesSaveFailureAndLogsCleanupWarning()
+    {
+        var saveFailure = new InvalidOperationException("Database save failed.");
+        var logger = new LoggerStub<ProfileService>();
+        _storage.DeleteFail = true;
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Service(saveFailure: saveFailure, logger: logger).UpdateProfileAsync(
+                _user.AppUserId, "USER", Photo()));
+
+        Assert.AreSame(saveFailure, exception);
+        Assert.HasCount(1, _storage.Uploaded);
+        Assert.HasCount(1, _storage.Deleted);
+        Assert.IsTrue(logger.Messages.Any(message =>
+            message.Contains("Could not clean up", StringComparison.Ordinal)));
+    }
     private sealed class AvatarStore : IAvatarStorage
     {
         public List<string> Uploaded { get; } = [];
         public List<string> Deleted { get; } = [];
         public string? Mime { get; private set; }
         public bool Fail { get; set; }
+        public bool DeleteFail { get; set; }
         public Task<string> UploadAsync(string id, Stream content, string name, string? mime, long size, CancellationToken ct = default)
         { Uploaded.Add(id); Mime = mime; if (Fail) throw new AvatarStorageException(); return Task.FromResult("https://example.test/new.png"); }
-        public Task DeleteAsync(string id, CancellationToken ct = default) { Deleted.Add(id); return Task.CompletedTask; }
+        public Task DeleteAsync(string id, CancellationToken ct = default)
+        {
+            Deleted.Add(id);
+            if (DeleteFail) throw new InvalidOperationException("Avatar cleanup failed.");
+            return Task.CompletedTask;
+        }
+    }
+    private sealed class LoggerStub<T> : ILogger<T>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
     }
 }

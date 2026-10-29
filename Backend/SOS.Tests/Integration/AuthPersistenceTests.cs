@@ -205,6 +205,28 @@ public sealed class AuthPersistenceTests
         Assert.AreEqual(1, await Context().Staff.CountAsync());
     }
 
+    [TestMethod]
+    public async Task ConcurrentUserAndStaffCreation_ReservesEmailAcrossDomains()
+    {
+        async Task<bool> RegisterUser()
+        {
+            try { await Service().InitiateRegistrationAsync(Register()); return true; }
+            catch (ConflictException) { return false; }
+        }
+        async Task<bool> CreateStaff()
+        {
+            try
+            {
+                await Accounts().CreateAccountAsync(new SOS.BLL.DTOs.Account.CreateAccountRequest
+                { AccountType = "staff", Role = "Dispatcher", Email = " USER@EXAMPLE.TEST ", FullName = "Staff", PhoneNumber = "0912345678", Password = "123456" });
+                return true;
+            }
+            catch (ConflictException) { return false; }
+        }
+        Assert.AreEqual(1, (await Task.WhenAll(RegisterUser(), CreateStaff())).Count(result => result));
+        Assert.AreEqual(1, await Context().AppUsers.CountAsync() + await Context().Staff.CountAsync());
+    }
+
     private AccountService Accounts()
     {
         var context = Context();

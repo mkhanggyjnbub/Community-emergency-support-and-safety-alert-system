@@ -43,6 +43,60 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    public async Task GetCurrentCredibilityAsync_WhenTargetDoesNotExist_ThrowsKeyNotFound()
+    {
+        var userId = Guid.NewGuid();
+        var service = new CredibilityService(new CredibilityRepositoryStub(null));
+
+        var exception = await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.GetCurrentCredibilityAsync(userId, "Customer", new CredibilityRequestDto(null)));
+
+        Assert.AreEqual($"User with ID '{userId}' was not found.", exception.Message);
+    }
+
+    [TestMethod]
+    public async Task GetCurrentCredibilityAsync_WithScoreAtExcellentBoundary_ReturnsExcellent()
+    {
+        var user = Requester();
+        user.CredibilityScore = 100;
+        var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
+
+        var result = await service.GetCurrentCredibilityAsync(
+            user.AppUserId, "Customer", new CredibilityRequestDto(null));
+
+        Assert.AreEqual(100, result.CredibilityScore);
+        Assert.AreEqual("Excellent", result.CredibilityStatus);
+    }
+
+    [TestMethod]
+    public async Task GetCurrentCredibilityAsync_WithScoreImmediatelyBelowExcellent_ReturnsGood()
+    {
+        var user = Requester();
+        user.CredibilityScore = 99;
+        var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
+
+        var result = await service.GetCurrentCredibilityAsync(
+            user.AppUserId, "Customer", new CredibilityRequestDto(null));
+
+        Assert.AreEqual(99, result.CredibilityScore);
+        Assert.AreEqual("Good", result.CredibilityStatus);
+    }
+
+    [TestMethod]
+    public async Task GetCurrentCredibilityAsync_WithZeroScore_ReturnsBanned()
+    {
+        var user = Requester();
+        user.CredibilityScore = 0;
+        var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
+
+        var result = await service.GetCurrentCredibilityAsync(
+            user.AppUserId, "Customer", new CredibilityRequestDto(null));
+
+        Assert.AreEqual(0, result.CredibilityScore);
+        Assert.AreEqual("Banned", result.CredibilityStatus);
+    }
+
+    [TestMethod]
     [DataRow("Customer")]
     [DataRow("Supporter")]
     public async Task CreateRestoreRequestAsync_ForEligibleOwner_CreatesPendingRequest(string role)
@@ -192,6 +246,57 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    public async Task CreateRestoreRequestAsync_WithMinimumContentLength_CreatesRequest()
+    {
+        var userId = Guid.NewGuid();
+        var history = Deduction(userId);
+        var repository = new CredibilityRepositoryStub(history);
+        var service = new CredibilityService(repository);
+
+        var result = await service.CreateRestoreRequestAsync(
+            userId, "Customer",
+            new CreateCredibilityRestoreRequestDto(history.HistoryId, "1234567890"));
+
+        Assert.AreEqual("1234567890", result.RequestContent);
+        Assert.AreEqual("pending", result.Status);
+        Assert.IsNotNull(repository.CreatedRequest);
+    }
+
+    [TestMethod]
+    public async Task CreateRestoreRequestAsync_WithMaximumContentLength_CreatesRequest()
+    {
+        var userId = Guid.NewGuid();
+        var history = Deduction(userId);
+        var repository = new CredibilityRepositoryStub(history);
+        var service = new CredibilityService(repository);
+        var content = new string('R', 2000);
+
+        var result = await service.CreateRestoreRequestAsync(
+            userId, "Supporter",
+            new CreateCredibilityRestoreRequestDto(history.HistoryId, content));
+
+        Assert.AreEqual(2000, result.RequestContent.Length);
+        Assert.AreEqual(content, repository.CreatedRequest!.RequestContent);
+    }
+
+    [TestMethod]
+    public async Task CreateRestoreRequestAsync_WhenHistoryDoesNotExist_ThrowsWithoutCreatingRequest()
+    {
+        var userId = Guid.NewGuid();
+        var historyId = Guid.NewGuid();
+        var repository = new CredibilityRepositoryStub(null);
+        var service = new CredibilityService(repository);
+
+        var exception = await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.CreateRestoreRequestAsync(
+                userId, "Customer",
+                new CreateCredibilityRestoreRequestDto(historyId, "Please review this deduction.")));
+
+        StringAssert.Contains(exception.Message, historyId.ToString());
+        Assert.IsNull(repository.CreatedRequest);
+    }
+
+    [TestMethod]
     public async Task GetRestoreRequestsAsync_ForAdministrator_ReturnsMappedRequests()
     {
         var requester = new AppUser
@@ -247,6 +352,41 @@ public sealed class CredibilityServiceTests
             service.GetRestoreRequestsAsync(
                 "Administrator",
                 new CredibilityRestoreRequestListRequestDto(Status: "closed")));
+    }
+
+    [TestMethod]
+    public async Task GetRestoreRequestsAsync_WithMaximumPageSize_PassesThroughAndCalculatesPages()
+    {
+        var repository = new CredibilityRepositoryStub(null)
+        {
+            RestoreTotalCountOverride = 101
+        };
+        var service = new CredibilityService(repository);
+
+        var result = await service.GetRestoreRequestsAsync(
+            "Administrator",
+            new CredibilityRestoreRequestListRequestDto(PageNumber: 1, PageSize: 100));
+
+        Assert.AreEqual(1, repository.LastRestorePageNumber);
+        Assert.AreEqual(100, repository.LastRestorePageSize);
+        Assert.AreEqual(100, result.PageSize);
+        Assert.AreEqual(2, result.TotalPages);
+    }
+
+    [TestMethod]
+    public async Task GetRestoreRequestsAsync_WithOutOfRangePaging_ResetsToDefaults()
+    {
+        var repository = new CredibilityRepositoryStub(null);
+        var service = new CredibilityService(repository);
+
+        var result = await service.GetRestoreRequestsAsync(
+            "Admin",
+            new CredibilityRestoreRequestListRequestDto(PageNumber: 0, PageSize: 101));
+
+        Assert.AreEqual(1, repository.LastRestorePageNumber);
+        Assert.AreEqual(10, repository.LastRestorePageSize);
+        Assert.AreEqual(1, result.PageNumber);
+        Assert.AreEqual(10, result.PageSize);
     }
 
     [TestMethod]
@@ -329,6 +469,65 @@ public sealed class CredibilityServiceTests
                 new ReviewCredibilityRestoreRequestDto("approved", "Attempt to review again.")));
     }
 
+    [TestMethod]
+    public async Task ReviewRestoreRequestAsync_ForNonAdministrator_RejectsBeforeLookup()
+    {
+        var repository = new CredibilityRepositoryStub(null);
+        var service = new CredibilityService(repository);
+
+        var exception = await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+            service.ReviewRestoreRequestAsync(
+                Guid.NewGuid(), "Customer", Guid.NewGuid(),
+                new ReviewCredibilityRestoreRequestDto("approved", "Valid review note.")));
+
+        Assert.AreEqual("Only administrators can review credibility restore requests.", exception.Message);
+        Assert.AreEqual(0, repository.GetRestoreRequestCallCount);
+        Assert.AreEqual(0, repository.ReviewCallCount);
+    }
+
+    [TestMethod]
+    public async Task ReviewRestoreRequestAsync_WithMinimumRestoredPoints_PersistsOnePoint()
+    {
+        var requester = Requester();
+        var restoreRequest = PendingRestoreRequest(requester, -10);
+        var repository = new CredibilityRepositoryStub(
+            restoreRequest.CredibilityHistory, restoreRequests: [restoreRequest]);
+        var service = new CredibilityService(repository);
+
+        var result = await service.ReviewRestoreRequestAsync(
+            Guid.NewGuid(), "Administrator", restoreRequest.RestoreRequestId,
+            new ReviewCredibilityRestoreRequestDto("approved", "Valid review note.", 1));
+
+        Assert.AreEqual(1, result.RestoredPoints);
+        Assert.AreEqual(1, repository.LastRestoredPoints);
+        Assert.AreEqual(1, repository.ReviewCallCount);
+    }
+
+    [TestMethod]
+    public async Task ReviewRestoreRequestAsync_WhenHistoryIsMissing_RejectsBeforeReviewWrite()
+    {
+        var requester = Requester();
+        var restoreRequest = new PointRestoreRequest
+        {
+            RestoreRequestId = Guid.NewGuid(),
+            RequesterUserId = requester.AppUserId,
+            RequesterUser = requester,
+            RequestContent = "Please review this deduction.",
+            Status = "pending",
+            CreatedAt = DateTime.UtcNow
+        };
+        var repository = new CredibilityRepositoryStub(null, restoreRequests: [restoreRequest]);
+        var service = new CredibilityService(repository);
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.ReviewRestoreRequestAsync(
+                Guid.NewGuid(), "Administrator", restoreRequest.RestoreRequestId,
+                new ReviewCredibilityRestoreRequestDto("approved", "Valid review note.")));
+
+        Assert.AreEqual("The restore request is missing its credibility history entry.", exception.Message);
+        Assert.AreEqual(0, repository.ReviewCallCount);
+    }
+
     private static CredibilityHistory Deduction(Guid userId) => new()
     {
         HistoryId = Guid.NewGuid(),
@@ -374,6 +573,11 @@ public sealed class CredibilityServiceTests
         public PointRestoreRequest? CreatedRequest { get; private set; }
         public int? LastRestoredPoints { get; private set; }
         public string? LastHistoryReason { get; private set; }
+        public int LastRestorePageNumber { get; private set; }
+        public int LastRestorePageSize { get; private set; }
+        public int? RestoreTotalCountOverride { get; init; }
+        public int GetRestoreRequestCallCount { get; private set; }
+        public int ReviewCallCount { get; private set; }
 
         public Task<CredibilityHistory?> GetCredibilityHistoryByIdAsync(
             Guid historyId,
@@ -400,18 +604,23 @@ public sealed class CredibilityServiceTests
             int pageSize,
             CancellationToken cancellationToken = default)
         {
+            LastRestorePageNumber = pageNumber;
+            LastRestorePageSize = pageSize;
             var filtered = (restoreRequests ?? [])
                 .Where(request => !requesterUserId.HasValue || request.RequesterUserId == requesterUserId.Value)
                 .Where(request => string.IsNullOrWhiteSpace(status) || request.Status == status)
                 .ToList();
-            return Task.FromResult((filtered, filtered.Count));
+            return Task.FromResult((filtered, RestoreTotalCountOverride ?? filtered.Count));
         }
 
         public Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(
             Guid restoreRequestId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult((restoreRequests ?? []).FirstOrDefault(
+            CancellationToken cancellationToken = default)
+        {
+            GetRestoreRequestCallCount++;
+            return Task.FromResult((restoreRequests ?? []).FirstOrDefault(
                 request => request.RestoreRequestId == restoreRequestId));
+        }
 
         public Task<PointRestoreRequest> ReviewRestoreRequestAsync(
             Guid restoreRequestId,
@@ -423,6 +632,7 @@ public sealed class CredibilityServiceTests
             DateTime reviewedAt,
             CancellationToken cancellationToken = default)
         {
+            ReviewCallCount++;
             var request = (restoreRequests ?? []).Single(item => item.RestoreRequestId == restoreRequestId);
             LastRestoredPoints = restoredPoints;
             LastHistoryReason = historyReason;

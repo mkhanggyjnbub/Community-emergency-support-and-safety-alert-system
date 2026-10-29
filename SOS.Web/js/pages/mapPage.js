@@ -1,5 +1,6 @@
 import { mapService } from "../services/mapService.js?v=20261029.1";
 import { sosService } from "../services/sosService.js";
+import { openSosUserProfile } from '../components/sosUserProfile.js';
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
@@ -203,22 +204,20 @@ function renderActiveSosMarkers(state, requests) {
       element.textContent = "SOS";
       element.title = `SOS - ${request.requesterName || "User"}`;
       element.setAttribute("aria-label", element.title);
-      const popup = new window.mapboxgl.Popup({ offset: 28 }).setHTML(
-        `<strong>${escapeHtml(request.requesterName || "User")}</strong>` +
-          `<br>SOS ${escapeHtml(request.status || "active")}` +
-          `<br>${Number(request.latitude).toFixed(6)}, ${Number(request.longitude).toFixed(6)}`,
-      );
+      const popupContent = document.createElement('div');
+      const name = document.createElement('button');
+      name.type = 'button'; name.className = 'sos-profile-trigger';
+      name.textContent = request.requesterName || 'User';
+      name.addEventListener('click', () => openSosUserProfile(request.sosRequestId, null, name));
+      const description = document.createElement('p');
+      description.textContent = `SOS ${request.status || 'active'} · ${Number(request.latitude).toFixed(6)}, ${Number(request.longitude).toFixed(6)}`;
+      popupContent.append(name, description);
+      const popup = new window.mapboxgl.Popup({ offset: 28 }).setDOMContent(popupContent);
       return new window.mapboxgl.Marker({ element, anchor: "center" })
         .setLngLat([Number(request.longitude), Number(request.latitude)])
         .setPopup(popup)
         .addTo(state.map);
     });
-}
-
-function escapeHtml(value) {
-  const span = document.createElement("span");
-  span.textContent = String(value);
-  return span.innerHTML;
 }
 
 function getElements(root) {

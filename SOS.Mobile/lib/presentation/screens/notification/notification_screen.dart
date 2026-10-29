@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../providers/notification_provider.dart';
+import '../../components/sos_user_profile_popup.dart';
 
 class NotificationScreen extends StatefulWidget {
   const NotificationScreen({super.key});
@@ -33,6 +34,15 @@ class _NotificationScreenState extends State<NotificationScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (detail.type == 'sos_alert' &&
+                    detail.targetType == 'sos_request' &&
+                    detail.targetId != null &&
+                    !detail.isExpired)
+                  SosUserProfilePopup(
+                    sosId: detail.targetId!,
+                    notificationId: id,
+                    compact: true,
+                  ),
                 if (detail.type != 'sos_alert') ...[
                   Text('${detail.type} · ${detail.createdAt.toLocal()}'),
                   if (detail.isExpired) const Text('Expired'),

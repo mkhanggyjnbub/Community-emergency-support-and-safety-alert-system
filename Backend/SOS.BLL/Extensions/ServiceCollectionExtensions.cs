@@ -45,6 +45,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISystemHealthService, SystemHealthService>();
         services.AddSingleton<IRequestValidator<SOS.BLL.DTOs.Profile.UpdateProfileRequest>, UpdateProfileRequestValidator>();
         services.AddScoped<IProfileService, ProfileService>();
+        services.AddScoped<ISosProfileService, SosProfileService>();
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
 
         return services;

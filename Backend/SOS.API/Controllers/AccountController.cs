@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SOS.BLL.DTOs.Account;
@@ -43,6 +44,7 @@ public sealed class AccountController : ControllerBase
     }
 
     [HttpPut("{code}/basic-info")]
+    [Authorize(Roles = "Administrator")]
     public async Task<ActionResult<ApiResponse<bool>>> UpdateAccountBasicInfo(
         [FromRoute] string code,
         [FromQuery] string type,
@@ -58,13 +60,16 @@ public sealed class AccountController : ControllerBase
     }
 
     [HttpPut("{code}/status")]
+    [Authorize(Roles = "Administrator")]
     public async Task<ActionResult<ApiResponse<bool>>> UpdateAccountStatus(
         [FromRoute] string code,
         [FromQuery] string type,
         [FromBody] UpdateAccountStatusRequest request,
         CancellationToken cancellationToken = default)
     {
-        var success = await _accountService.UpdateAccountStatusAsync(code, type, request, cancellationToken);
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var actorId))
+            return Unauthorized(ApiResponse<bool>.Fail("Invalid token claims."));
+        var success = await _accountService.UpdateAccountStatusAsync(code, type, request, cancellationToken, actorId);
         if (!success)
         {
             return NotFound(ApiResponse<bool>.Fail("Account not found or update failed."));

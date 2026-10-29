@@ -154,3 +154,15 @@ test('opening detail without an account shows an inline message and does not cal
     assert.equal(loading.children[1].href, 'user-management.html');
   } finally { globalThis.document = originalDocument; accountService.requireAccess = originalAccess; accountService.getAccountDetail = originalDetail; }
 });
+
+
+test('account mutations are hidden from read-only staff and the current administrator', () => {
+  const body = new Element();
+  const account = { id: 'self', code: 'ADMIN', fullName: 'Admin', role: 'Administrator', status: 'active' };
+  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Dispatcher', userId: 'other' });
+  assert.equal(body.children[0].children.at(-1).children.length, 1);
+  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Administrator', userId: 'self' });
+  assert.equal(body.children[0].children.at(-1).children.length, 1);
+  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Administrator', userId: 'other' });
+  assert.equal(body.children[0].children.at(-1).children.length, 2);
+});

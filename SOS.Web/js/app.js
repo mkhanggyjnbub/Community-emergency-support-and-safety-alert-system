@@ -4,6 +4,7 @@ import { notificationService } from "./services/notificationService.js";
 import { createSignalRClient } from "./realtime/signalrClient.js";
 import { API_CONFIG } from "../config/apiConfig.js";
 import { liveLocationSharingService } from "./services/liveLocationSharingService.js";
+import { confirmLogout } from "./components/logoutConfirmation.js";
 
 const webRoot = new URL("../", import.meta.url);
 const routes = Object.freeze({
@@ -183,14 +184,16 @@ async function bootstrap() {
     document.querySelectorAll("[data-violation-viewer]").forEach((link) => link.remove());
   }
 
-  document.querySelectorAll("[data-auth-link]").forEach((link) => {
-    link.textContent = "Log out";
-    link.href = loginPage(activeLoginType);
-    link.dataset.logout = "";
-  });
   document.querySelectorAll("[data-logout]").forEach((link) => {
     link.addEventListener("click", async (event) => {
       event.preventDefault();
+      if (link.disabled) return;
+      link.disabled = true;
+      if (!await confirmLogout()) {
+        link.disabled = false;
+        link.focus();
+        return;
+      }
       try {
         if (session && ["Customer", "Supporter"].includes(session.role)) {
           try { await liveLocationSharingService.stop(); }
