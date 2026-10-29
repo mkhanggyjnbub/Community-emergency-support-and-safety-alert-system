@@ -8,11 +8,16 @@ import '../models/notification_model.dart';
 import '../services/signalr_service.dart';
 
 class NotificationProvider extends ChangeNotifier {
-  NotificationProvider(this.repository, {SignalRService? realtime})
-    : _realtime = realtime;
+  NotificationProvider(
+    this.repository, {
+    SignalRService? realtime,
+    ValueChanged<NotificationModel>? onRealtimeNotification,
+  }) : _realtime = realtime,
+       _onRealtimeNotification = onRealtimeNotification;
 
   final NotificationRepository repository;
   final SignalRService? _realtime;
+  final ValueChanged<NotificationModel>? _onRealtimeNotification;
   List<NotificationModel> notifications = const [];
   bool loading = false;
   bool busy = false;
@@ -42,6 +47,7 @@ class NotificationProvider extends ChangeNotifier {
       ...notifications.where((item) => item.id != notification.id),
     ];
     notifyListeners();
+    _onRealtimeNotification?.call(notification);
   }
 
   Future<void> load() async {

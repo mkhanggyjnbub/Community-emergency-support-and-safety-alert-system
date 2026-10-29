@@ -153,6 +153,11 @@ class _SosAppState extends State<SosApp> {
     _notificationProvider = NotificationProvider(
       RemoteNotificationRepository(NotificationApi(_apiClient)),
       realtime: _notificationRealtime,
+      onRealtimeNotification: (notification) {
+        if (notification.type.startsWith('safety_circle_')) {
+          unawaited(_safetyCircleProvider.refreshFromRealtime());
+        }
+      },
     );
     _authProvider = AuthProvider(
       repository: RemoteAuthRepository(

@@ -132,7 +132,78 @@ public sealed class NotificationService : INotificationService
         return notification.ToQueuedResponse();
     }
 
-    public async Task PublishSafetyCircleRequestAsync(
+    public async Task<IReadOnlyList<UserNotificationDelivery>> QueueSafetyCircleMemberJoinedAsync(
+        Guid ownerUserId, Guid memberUserId, Guid circleMemberId,
+        string memberName, string circleName,
+        CancellationToken cancellationToken = default)
+    {
+        if (ownerUserId == Guid.Empty || memberUserId == Guid.Empty ||
+            circleMemberId == Guid.Empty || string.IsNullOrWhiteSpace(memberName) ||
+            string.IsNullOrWhiteSpace(circleName))
+        {
+            throw new ArgumentException("Notification context is invalid.");
+        }
+
+        var createdAt = DateTime.UtcNow;
+        var ownerNotification = CreateSafetyCircleMemberJoinedNotification(
+            memberUserId,
+            ownerUserId,
+            circleMemberId,
+            "New Safety Circle member",
+            $"{memberName.Trim()} joined your Safety Circle.",
+            createdAt);
+        var memberNotification = CreateSafetyCircleMemberJoinedNotification(
+            ownerUserId,
+            memberUserId,
+            circleMemberId,
+            "You joined a Safety Circle",
+            $"You joined {circleName.Trim()}.",
+            createdAt);
+
+        await _notificationRepository.AddAsync(ownerNotification, cancellationToken);
+        await _notificationRepository.AddAsync(memberNotification, cancellationToken);
+
+        return
+        [
+            new UserNotificationDelivery(ownerUserId, ownerNotification.ToQueuedResponse()),
+            new UserNotificationDelivery(memberUserId, memberNotification.ToQueuedResponse())
+        ];
+    }
+
+    private static Notification CreateSafetyCircleMemberJoinedNotification(
+        Guid createdByUserId,
+        Guid recipientUserId,
+        Guid circleMemberId,
+        string title,
+        string content,
+        DateTime createdAt)
+    {
+        var notificationId = Guid.CreateVersion7();
+        return new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByAppUserId = createdByUserId,
+            NotificationType = NotificationConstants.SafetyCircleMemberJoinedType,
+            Title = title,
+            Content = content,
+            TargetType = NotificationConstants.SafetyCircleMembershipTarget,
+            TargetId = circleMemberId,
+            CreatedAt = createdAt,
+            NotificationRecipients =
+            [
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    AppUserId = recipientUserId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                }
+            ]
+        };
+    }
+
+    public async Task PublishUserNotificationAsync(
         Guid recipientUserId, NotificationResponse notification,
         CancellationToken cancellationToken = default)
     {

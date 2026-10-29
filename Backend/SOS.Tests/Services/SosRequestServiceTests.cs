@@ -591,7 +591,13 @@ public sealed class SosRequestServiceTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task PublishSafetyCircleRequestAsync(
+        public Task<IReadOnlyList<UserNotificationDelivery>> QueueSafetyCircleMemberJoinedAsync(
+            Guid ownerUserId, Guid memberUserId, Guid circleMemberId,
+            string memberName, string circleName,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task PublishUserNotificationAsync(
             Guid recipientUserId, NotificationResponse notification,
             CancellationToken cancellationToken = default) => Task.CompletedTask;
 

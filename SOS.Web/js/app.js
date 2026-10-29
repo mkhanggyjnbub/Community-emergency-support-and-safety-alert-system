@@ -91,8 +91,10 @@ async function startNotificationRealtime() {
     if (realtimeStopped) return;
     if (!realtimeClient) {
       realtimeClient = createSignalRClient();
-      realtimeClient.onNotificationReceived(() => {
-        document.dispatchEvent(new Event("sos:notification-received"));
+      realtimeClient.onNotificationReceived((notification) => {
+        document.dispatchEvent(new CustomEvent("sos:notification-received", {
+          detail: notification,
+        }));
       });
       realtimeClient.onLocationSharingStarted((location) => {
         document.dispatchEvent(new CustomEvent("sos:location-updated", { detail: location }));
