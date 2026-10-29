@@ -166,7 +166,27 @@ The registered Android OAuth client ID is
 It identifies the package/signing certificate in Google Cloud and is not passed
 as `serverClientId` in the application.
 Use the Web client ID as `GOOGLE_SERVER_CLIENT_ID`, not the Android client ID.
-Other computers and release builds must register their own signing certificates.
+Other computers using a different debug certificate must register its SHA-1.
+Release APKs signed with the same release certificate share one Android OAuth
+registration across devices and build computers.
+
+### Android release signing
+
+Create ignored `android/key.properties` locally with `storeFile`, `storePassword`,
+`keyAlias`, and `keyPassword`. Use forward slashes for Windows paths. Keep the
+keystore outside the repository and back it up securely. Release builds read
+these settings; they no longer fall back to the debug signing key. Missing or
+placeholder settings fail release signing, while debug builds remain available.
+`flutter run` still uses the debug key; the release key is used by
+`flutter build apk --release` or `flutter run --release`.
+
+Supply reachable `API_BASE_URL` and `SIGNALR_HUB_URL` defines when building a
+release APK. The debug-only ADB forwarding hook and cleartext HTTP permission
+do not apply to release builds. Use HTTPS for deployment; local HTTP release
+testing needs a deliberate network-security configuration before installation.
+Changing from a debug certificate to release cannot update an already installed
+APK with a different signing certificate. Plan installation to preserve any
+unsent local SOS data; do not automatically uninstall the existing application.
 For iOS, also configure the iOS OAuth client ID and required URL scheme.
 
 If the OAuth consent screen is in testing mode, add the signing-in Google
