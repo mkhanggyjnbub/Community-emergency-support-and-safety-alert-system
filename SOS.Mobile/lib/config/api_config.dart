@@ -15,7 +15,7 @@ abstract final class ApiConfig {
   static String get _host {
     if (_lanHost.isNotEmpty) return _lanHost;
     return !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-        ? '10.0.2.2'
+        ? (kDebugMode ? '127.0.0.1' : '10.0.2.2')
         : 'localhost';
   }
 
