@@ -23,7 +23,10 @@ void main() {
     await tester.tap(find.byKey(const Key('submit-restore-request')));
     await tester.pump();
 
-    expect(find.text('Lý do phải có ít nhất 10 ký tự.'), findsOneWidget);
+    expect(
+      find.text('The reason must contain at least 10 characters.'),
+      findsOneWidget,
+    );
     expect(repository.createCallCount, 0);
   });
 }
@@ -60,7 +63,7 @@ class _FakeCredibilityRepository implements CredibilityRepository {
       throw UnimplementedError();
 
   @override
-  Future<List<CredibilityHistoryModel>> getCredibilityHistory({
+  Future<CredibilityHistoryPageModel> getCredibilityHistory({
     String? targetUserId,
     int pageNumber = 1,
     int pageSize = 10,

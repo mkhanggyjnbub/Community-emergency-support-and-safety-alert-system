@@ -7,6 +7,7 @@ public interface IViolationBehaviorRepository
     Task<(IReadOnlyList<ViolationBehavior> Items, int TotalCount)> GetPagedAsync(
         string? search,
         string? severity,
+        string? audience,
         bool? isActive,
         int pageNumber,
         int pageSize,

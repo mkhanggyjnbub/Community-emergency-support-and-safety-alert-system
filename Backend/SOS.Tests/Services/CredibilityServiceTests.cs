@@ -12,7 +12,6 @@ public sealed class CredibilityServiceTests
     [TestMethod]
     [DataRow("Administrator")]
     [DataRow("Dispatcher")]
-    [DataRow("MapModerator")]
     public async Task GetCurrentCredibilityAsync_ForAuthorizedStaff_CanViewAnotherUser(string role)
     {
         var staffId = Guid.NewGuid();
@@ -27,6 +26,51 @@ public sealed class CredibilityServiceTests
 
         Assert.AreEqual(user.AppUserId, result.UserId);
         Assert.AreEqual(74, result.CredibilityScore);
+    }
+
+    [TestMethod]
+    public async Task GetCurrentCredibilityAsync_ForMapModerator_CannotViewAnotherUser()
+    {
+        var user = Requester();
+        var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
+
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+            service.GetCurrentCredibilityAsync(
+                Guid.NewGuid(),
+                "MapModerator",
+                new CredibilityRequestDto(user.AppUserId)));
+    }
+
+    [TestMethod]
+    public async Task UpdateCredibilityPointAsync_ForAdministrator_ForwardsAuditFields()
+    {
+        var user = Requester();
+        var ruleId = Guid.NewGuid();
+        var idempotencyKey = Guid.NewGuid().ToString("N");
+        var repository = new CredibilityRepositoryStub(null, user: user);
+        var service = new CredibilityService(repository);
+
+        await service.UpdateCredibilityPointAsync(
+            Guid.NewGuid(),
+            "Administrator",
+            new UpdateCredibilityRequestDto(user.AppUserId, -5, "  Verified violation  ", ruleId, idempotencyKey));
+
+        Assert.AreEqual(ruleId, repository.LastRuleId);
+        Assert.AreEqual(idempotencyKey, repository.LastIdempotencyKey);
+        Assert.AreEqual("Verified violation", repository.LastUpdateReason);
+    }
+
+    [TestMethod]
+    public async Task UpdateCredibilityPointAsync_ForStaff_IsForbidden()
+    {
+        var user = Requester();
+        var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
+
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+            service.UpdateCredibilityPointAsync(
+                Guid.NewGuid(),
+                "Staff",
+                new UpdateCredibilityRequestDto(user.AppUserId, -5, "Verified violation")));
     }
 
     [TestMethod]
@@ -409,7 +453,7 @@ public sealed class CredibilityServiceTests
         Assert.AreEqual(12, result.RestoredPoints);
         Assert.AreEqual(12, repository.LastRestoredPoints);
         Assert.AreEqual(
-            "Khôi phục điểm uy tín: The deduction was incorrect.",
+            "Credibility points restored: The deduction was incorrect.",
             repository.LastHistoryReason);
     }
 
@@ -573,6 +617,9 @@ public sealed class CredibilityServiceTests
         public PointRestoreRequest? CreatedRequest { get; private set; }
         public int? LastRestoredPoints { get; private set; }
         public string? LastHistoryReason { get; private set; }
+        public Guid? LastRuleId { get; private set; }
+        public string? LastIdempotencyKey { get; private set; }
+        public string? LastUpdateReason { get; private set; }
         public int LastRestorePageNumber { get; private set; }
         public int LastRestorePageSize { get; private set; }
         public int? RestoreTotalCountOverride { get; init; }
@@ -674,6 +721,12 @@ public sealed class CredibilityServiceTests
             string reason,
             Guid? ruleId = null,
             string? idempotencyKey = null,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            LastRuleId = ruleId;
+            LastIdempotencyKey = idempotencyKey;
+            LastUpdateReason = reason;
+            return Task.FromResult(user ?? throw new KeyNotFoundException());
+        }
     }
 }

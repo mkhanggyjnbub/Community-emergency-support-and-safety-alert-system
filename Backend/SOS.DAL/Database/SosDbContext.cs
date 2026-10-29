@@ -1069,6 +1069,10 @@ public partial class SosDbContext : DbContext
                 .IsUnique()
                 .HasFilter("status = 'pending' AND credibility_history_id IS NOT NULL");
 
+            entity.HasIndex(e => new { e.RequesterUserId, e.SupportPointHistoryId }, "ux_restore_request_pending_support_history")
+                .IsUnique()
+                .HasFilter("status = 'pending' AND support_point_history_id IS NOT NULL");
+
             entity.Property(e => e.RestoreRequestId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("restore_request_id");

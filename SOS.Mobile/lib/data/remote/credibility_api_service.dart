@@ -19,7 +19,7 @@ class CredibilityApiService {
     return CredibilityModel.fromJson(_dataMap(response));
   }
 
-  Future<List<CredibilityHistoryModel>> fetchCredibilityHistory({
+  Future<CredibilityHistoryPageModel> fetchCredibilityHistory({
     String? targetUserId,
     int pageNumber = 1,
     int pageSize = 10,
@@ -39,11 +39,24 @@ class CredibilityApiService {
     );
     final data = _dataMap(response);
     final items = data['items'] ?? data['Items'];
-    if (items is! List) return const [];
-    return items
-        .whereType<Map<String, dynamic>>()
-        .map(CredibilityHistoryModel.fromJson)
-        .toList(growable: false);
+    final histories = items is List
+        ? items
+              .whereType<Map<String, dynamic>>()
+              .map(CredibilityHistoryModel.fromJson)
+              .toList(growable: false)
+        : const <CredibilityHistoryModel>[];
+    final parsedTotalPages =
+        ((data['totalPages'] ?? data['TotalPages']) as num?)?.toInt() ?? 1;
+    return CredibilityHistoryPageModel(
+      items: histories,
+      pageNumber:
+          ((data['pageNumber'] ?? data['PageNumber']) as num?)?.toInt() ??
+          pageNumber,
+      totalPages: parsedTotalPages < 1 ? 1 : parsedTotalPages,
+      totalItems:
+          ((data['totalItems'] ?? data['TotalItems']) as num?)?.toInt() ??
+          histories.length,
+    );
   }
 
   Future<CredibilityRestoreRequestModel> createRestoreRequest({

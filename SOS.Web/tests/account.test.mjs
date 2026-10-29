@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
 const values = new Map();
 globalThis.window = { location: { hostname: 'localhost', search: '' }, localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) }, addEventListener() {} };
@@ -155,6 +156,45 @@ test('opening detail without an account shows an inline message and does not cal
   } finally { globalThis.document = originalDocument; accountService.requireAccess = originalAccess; accountService.getAccountDetail = originalDetail; }
 });
 
+test('user detail credibility panels follow staff permissions', async () => {
+  const originalDocument = globalThis.document;
+  try {
+    globalThis.document = { getElementById: () => null, querySelectorAll: () => [] };
+    const { credibilityAccessForRole } = await import('../js/pages/user-detail.js?credibility-access');
+    assert.deepEqual(credibilityAccessForRole('Administrator'), {
+      canViewHistory: true,
+      canManageRestoreRequests: true
+    });
+    assert.deepEqual(credibilityAccessForRole('Dispatcher'), {
+      canViewHistory: true,
+      canManageRestoreRequests: false
+    });
+    assert.deepEqual(credibilityAccessForRole(' dispatcher '), {
+      canViewHistory: true,
+      canManageRestoreRequests: false
+    });
+    assert.deepEqual(credibilityAccessForRole('MapModerator'), {
+      canViewHistory: false,
+      canManageRestoreRequests: false
+    });
+  } finally { globalThis.document = originalDocument; }
+});
+
+test('credibility detail sections stay in the main column', async () => {
+  const css = await readFile(new URL('../css/pages/user-detail.css', import.meta.url), 'utf8');
+  assert.match(css, /\.account-page \.credibility-section\s*\{[^}]*grid-column:2/);
+  assert.match(css, /@media\(max-width:800px\)[^{]*\{[^}]*\.account-page \.detail-container[^}]*\}[^}]*\.account-page \.profile-header-card[^}]*\}[^}]*\.account-page \.credibility-section\s*\{[^}]*grid-column:1/);
+});
+
+test('supporter account detail groups both point histories in one section', async () => {
+  const html = await readFile(new URL('../pages/user/user-detail.html', import.meta.url), 'utf8');
+  assert.match(html, /data-account-point-history="credibility"/);
+  assert.match(html, /data-account-point-history="support"/);
+  assert.match(html, /id="accountCredibilityHistoryPanel"/);
+  assert.match(html, /id="accountSupportHistoryPanel"/);
+  assert.match(html, /Cumulative points · No maximum/);
+  assert.match(html, />Point History</);
+});
 
 test('account mutations are hidden from read-only staff and the current administrator', () => {
   const body = new Element();

@@ -27,9 +27,7 @@ public sealed class CredibilityService : ICredibilityService
     {
         var canViewOtherUsers = string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
                                 string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(currentUserRole, "Staff", StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(currentUserRole, "Dispatcher", StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(currentUserRole, "MapModerator", StringComparison.OrdinalIgnoreCase);
+                                string.Equals(currentUserRole, "Dispatcher", StringComparison.OrdinalIgnoreCase);
 
         var targetUserId = currentUserId;
 
@@ -77,7 +75,6 @@ public sealed class CredibilityService : ICredibilityService
     {
         var isElevatedRole = string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(currentUserRole, "Staff", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(currentUserRole, "Dispatcher", StringComparison.OrdinalIgnoreCase);
 
         var targetUserId = currentUserId;
@@ -86,7 +83,7 @@ public sealed class CredibilityService : ICredibilityService
         {
             if (!isElevatedRole)
             {
-                throw new UnauthorizedAccessException("Only Administrators, Staff, or Dispatchers can view credibility history of other users.");
+                throw new UnauthorizedAccessException("Only Administrators or Dispatchers can view credibility history of other users.");
             }
             targetUserId = request.TargetUserId.Value;
         }
@@ -133,13 +130,12 @@ public sealed class CredibilityService : ICredibilityService
         UpdateCredibilityRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        var isAdminOrStaff = string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(currentUserRole, "Staff", StringComparison.OrdinalIgnoreCase);
+        var isAdministrator = string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase);
 
-        if (!isAdminOrStaff)
+        if (!isAdministrator)
         {
-            throw new UnauthorizedAccessException("Only Administrators or Staff can update user credibility points.");
+            throw new UnauthorizedAccessException("Only Administrators can update user credibility points.");
         }
 
         if (request.TargetUserId == Guid.Empty)
@@ -161,6 +157,8 @@ public sealed class CredibilityService : ICredibilityService
             request.TargetUserId,
             request.PointDelta,
             request.Reason.Trim(),
+            request.RuleId,
+            request.IdempotencyKey,
             cancellationToken: cancellationToken);
 
         if (updatedUser is null)
@@ -380,7 +378,7 @@ public sealed class CredibilityService : ICredibilityService
             decision,
             restoredPoints,
             reviewNote,
-            $"Khôi phục điểm uy tín: {reviewNote}",
+            $"Credibility points restored: {reviewNote}",
             DateTime.UtcNow,
             cancellationToken);
 

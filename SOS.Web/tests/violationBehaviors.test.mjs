@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 const values = new Map([["accessToken", "admin-token"]]);
 globalThis.window = {
@@ -22,6 +23,15 @@ function json(body, status = 200) {
   });
 }
 
+test("administrator page uses audience tabs without search or filters", async () => {
+  const page = await readFile(
+    new URL("../pages/admin/violation-behaviors.html", import.meta.url),
+    "utf8",
+  );
+  assert.equal((page.match(/data-audience=/g) ?? []).length, 2);
+  assert.doesNotMatch(page, /data-filter-form|type="search"|>Filters</);
+});
+
 test("lists violation behaviors with filters and administrator token", async () => {
   let request;
   globalThis.fetch = async (url, options) => {
@@ -41,6 +51,7 @@ test("lists violation behaviors with filters and administrator token", async () 
   const result = await violationBehaviorService.list({
     search: "false",
     severity: "high",
+    audience: "customer",
     isActive: false,
     pageNumber: 2,
     pageSize: 10,
@@ -50,6 +61,7 @@ test("lists violation behaviors with filters and administrator token", async () 
   assert.equal(url.pathname, "/api/violation-behaviors");
   assert.equal(url.searchParams.get("search"), "false");
   assert.equal(url.searchParams.get("severity"), "high");
+  assert.equal(url.searchParams.get("audience"), "customer");
   assert.equal(url.searchParams.get("isActive"), "false");
   assert.equal(url.searchParams.get("pageNumber"), "2");
   assert.equal(request.options.method, "GET");

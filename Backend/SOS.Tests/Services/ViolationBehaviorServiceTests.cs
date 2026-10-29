@@ -98,6 +98,7 @@ public sealed class ViolationBehaviorServiceTests
             new ViolationBehaviorQueryDto(
                 Search: " report ",
                 Severity: " HIGH ",
+                Audience: " CUSTOMER ",
                 IsActive: true,
                 PageNumber: 0,
                 PageSize: 500),
@@ -107,6 +108,7 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(100, repository.RequestedPageSize);
         Assert.AreEqual("report", repository.RequestedSearch);
         Assert.AreEqual("high", repository.RequestedSeverity);
+        Assert.AreEqual("customer", repository.RequestedAudience);
         Assert.HasCount(1, result.Items);
         Assert.AreEqual(1, result.TotalPages);
     }
@@ -350,6 +352,7 @@ public sealed class ViolationBehaviorServiceTests
         public int SaveCount { get; private set; }
         public string? RequestedSearch { get; private set; }
         public string? RequestedSeverity { get; private set; }
+        public string? RequestedAudience { get; private set; }
         public int RequestedPageNumber { get; private set; }
         public int RequestedPageSize { get; private set; }
         public bool? RequestedIsActive { get; private set; }
@@ -362,6 +365,7 @@ public sealed class ViolationBehaviorServiceTests
         public Task<(IReadOnlyList<ViolationBehavior> Items, int TotalCount)> GetPagedAsync(
             string? search,
             string? severity,
+            string? audience,
             bool? isActive,
             int pageNumber,
             int pageSize,
@@ -370,6 +374,7 @@ public sealed class ViolationBehaviorServiceTests
             GetPagedCallCount++;
             RequestedSearch = search;
             RequestedSeverity = severity;
+            RequestedAudience = audience;
             RequestedPageNumber = pageNumber;
             RequestedPageSize = pageSize;
             RequestedIsActive = isActive;

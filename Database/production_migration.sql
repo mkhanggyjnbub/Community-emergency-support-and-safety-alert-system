@@ -696,6 +696,9 @@ CREATE INDEX ix_restore_request_status ON point_restore_request (status, created
 CREATE UNIQUE INDEX ux_restore_request_pending_cred_history
     ON point_restore_request(requester_user_id, credibility_history_id)
     WHERE status = 'pending' AND credibility_history_id IS NOT NULL;
+CREATE UNIQUE INDEX ux_restore_request_pending_support_history
+    ON point_restore_request(requester_user_id, support_point_history_id)
+    WHERE status = 'pending' AND support_point_history_id IS NOT NULL;
 CREATE INDEX ix_ai_chat_user_session ON ai_chat_log (user_id, session_key, created_at);
 CREATE INDEX ix_ai_analysis_review_status ON ai_analysis_result (review_status, created_at);
 CREATE INDEX ix_activity_entity ON system_activity_log (entity_type, entity_id, created_at DESC);

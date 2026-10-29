@@ -27,44 +27,16 @@
 
         <p class="behavior-feedback" data-feedback role="alert" tabindex="-1" hidden></p>
 
-        <section class="behavior-filters" aria-labelledby="filter-title">
-          <h2 id="filter-title">Filters</h2>
-          <form data-filter-form>
-            <label>
-              Search
-              <input name="search" type="search" placeholder="Code, name, or description">
-            </label>
-            <label>
-              Severity
-              <select name="severity">
-                <option value="">All severities</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="critical">Critical</option>
-              </select>
-            </label>
-            <label>
-              Status
-              <select name="isActive">
-                <option value="">All statuses</option>
-                <option value="true">Active</option>
-                <option value="false">Inactive</option>
-              </select>
-            </label>
-            <div class="behavior-filters__actions">
-              <button type="submit" class="btn btn-primary">Apply filters</button>
-              <button type="button" class="btn btn-secondary" data-filter-reset>Reset</button>
-              <button type="button" class="btn btn-secondary" data-retry>Retry</button>
-            </div>
-          </form>
-        </section>
+        <div class="behavior-audience-tabs" role="tablist" aria-label="Violation behavior audience">
+          <button type="button" role="tab" aria-selected="true" data-audience="customer">Customer</button>
+          <button type="button" role="tab" aria-selected="false" data-audience="supporter">Supporter</button>
+        </div>
 
         <section class="behavior-table-card" aria-labelledby="list-title">
           <div class="behavior-table-card__header">
             <div>
               <h2 id="list-title">Configured behaviors</h2>
-              <p>Definitions used by the system when applying community rules.</p>
+              <p data-list-description>Definitions applicable to customers.</p>
             </div>
           </div>
           <div class="behavior-table-wrap">

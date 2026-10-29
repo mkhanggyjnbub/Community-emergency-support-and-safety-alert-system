@@ -30,14 +30,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Nguyen Van A'), findsOneWidget);
-    expect(find.text('Điểm tin cậy'), findsOneWidget);
-    expect(find.text('Ưu tiên cao'), findsOneWidget);
-    expect(find.text('Thang điểm uy tín (0 - 100)'), findsOneWidget);
-    expect(find.text('Lịch sử biến động điểm'), findsOneWidget);
-    expect(find.text('Quy định & Hành vi vi phạm'), findsOneWidget);
+    expect(find.text('Credibility'), findsOneWidget);
+    expect(find.text('High priority'), findsOneWidget);
+    expect(find.text('Credibility score (0 - 100)'), findsOneWidget);
+    expect(find.text('Point History'), findsOneWidget);
+    expect(find.text('Violation Behaviors'), findsOneWidget);
   });
 
-  testWidgets('renders supporter credibility view with support metrics', (
+  testWidgets('renders supporter credibility summary and performance action', (
     tester,
   ) async {
     final supporterData = CredibilityModel(
@@ -64,12 +64,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Le Thi Supporter'), findsOneWidget);
-    expect(find.text('Điểm cống hiến'), findsOneWidget);
+    expect(find.text('Support Points'), findsOneWidget);
+    expect(find.text('Cumulative points · No maximum'), findsOneWidget);
     expect(find.text('45'), findsOneWidget);
-    expect(find.text('Nhiệm vụ đã kết thúc'), findsOneWidget);
-    expect(find.text('6'), findsNWidgets(2)); // tasksDone and tasksResolved
-    expect(find.text('Phản hồi TB'), findsOneWidget);
-    expect(find.text('2m 30s'), findsOneWidget);
+    expect(find.text('Assigned'), findsNothing);
+    expect(find.text('Completed'), findsNothing);
+    expect(find.text('Average response'), findsNothing);
+    expect(find.text('Supporter Performance'), findsOneWidget);
     expect(find.text('Overall Credibility Score'), findsOneWidget);
     expect(find.text('92 / 100'), findsOneWidget);
   });
@@ -85,14 +86,17 @@ class _FakeCredibilityRepo implements CredibilityRepository {
   }
 
   @override
-  Future<List<CredibilityHistoryModel>> getCredibilityHistory({
+  Future<CredibilityHistoryPageModel> getCredibilityHistory({
     String? targetUserId,
     int pageNumber = 1,
     int pageSize = 10,
     String? searchReason,
-  }) async {
-    return [];
-  }
+  }) async => CredibilityHistoryPageModel(
+    items: const [],
+    pageNumber: pageNumber,
+    totalPages: 1,
+    totalItems: 0,
+  );
 
   @override
   Future<CredibilityRestoreRequestModel> createRestoreRequest({

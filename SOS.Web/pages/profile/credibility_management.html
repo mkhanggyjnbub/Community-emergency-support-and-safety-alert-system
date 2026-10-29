@@ -197,7 +197,7 @@
         <table>
           <thead>
             <tr>
-              <th>Time</th>
+              <th>Date & Time</th>
               <th>Reason</th>
               <th>Change</th>
               <th>Balance</th>
@@ -219,21 +219,21 @@
         <button class="close-btn" id="btnCloseTask">&times;</button>
       </div>
       <div class="modal-body">
-        <p style="color: var(--text-muted);">Complete the tasks below to improve your account's credibility score:</p>
+        <p style="color: var(--text-muted);">Complete the tasks below to improve your account credibility:</p>
         <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 16px;">
           <div style="background: var(--card-inner); padding: 16px; border-radius: 10px; border: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
             <div>
               <div style="font-weight: 600; color: #fff;">Verify Your Identity with eKYC</div>
-              <div style="font-size: 13px; color: var(--text-muted);">Improve the reliability of your personal information</div>
+              <div style="font-size: 13px; color: var(--text-muted);">Increase the reliability of your personal information</div>
             </div>
             <span style="color: #4ade80; font-weight: 700;">+20 Points</span>
           </div>
           <div style="background: var(--card-inner); padding: 16px; border-radius: 10px; border: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
             <div>
-              <div style="font-weight: 600; color: #fff;">Successfully Complete an Emergency Rescue</div>
-              <div style="font-size: 13px; color: var(--text-muted);">For Supporters after successful assistance is confirmed</div>
+              <div style="font-weight: 600; color: #fff;">Successfully Complete Emergency Support</div>
+              <div style="font-size: 13px; color: var(--text-muted);">Available to Supporters after successful support is confirmed</div>
             </div>
-            <span style="color: #4ade80; font-weight: 700;">+10 Points / rescue</span>
+            <span style="color: #4ade80; font-weight: 700;">+10 Points / task</span>
           </div>
         </div>
       </div>
@@ -271,7 +271,7 @@
         if (data.recentHistories && data.recentHistories.length > 0) {
           renderHistoryTable(data.recentHistories);
         } else {
-          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No credibility history yet.</td></tr>`;
+          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No credibility history found.</td></tr>`;
         }
       } catch (err) {
         scoreValue.textContent = "0";
@@ -281,20 +281,26 @@
     }
 
     function renderHistoryTable(histories) {
-      historyTableBody.innerHTML = histories.map(h => {
+      const rows = histories.map(h => {
         const deltaClass = h.pointDelta >= 0 ? "positive-delta" : "negative-delta";
         const deltaSign = h.pointDelta >= 0 ? "+" : "";
         const dateStr = new Date(h.createdAt).toLocaleString("en-US");
-
-        return `
-          <tr>
-            <td>${dateStr}</td>
-            <td>${h.reason || 'Credibility score updated'}</td>
-            <td class="${deltaClass}">${deltaSign}${h.pointDelta}</td>
-            <td>${h.balanceAfter}</td>
-          </tr>
-        `;
-      }).join("");
+        const row = document.createElement("tr");
+        const values = [
+          dateStr,
+          h.reason || "Credibility score update",
+          `${deltaSign}${h.pointDelta}`,
+          h.balanceAfter,
+        ];
+        values.forEach((value, index) => {
+          const cell = document.createElement("td");
+          cell.textContent = String(value);
+          if (index === 2) cell.className = deltaClass;
+          row.appendChild(cell);
+        });
+        return row;
+      });
+      historyTableBody.replaceChildren(...rows);
     }
 
     btnOpenHistory.addEventListener("click", () => {

@@ -399,14 +399,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 10),
                   ProfileActionTile(
-                    icon: Icons.verified_user_outlined,
-                    title: 'Credibility',
-                    subtitle: 'View your credibility score and history.',
-                    onTap: () =>
-                        Navigator.pushNamed(context, AppRoutes.credibility),
-                  ),
-                  const SizedBox(height: 10),
-                  ProfileActionTile(
                     icon: Icons.notifications_outlined,
                     title: 'Notifications',
                     subtitle: 'View alerts and notification details.',

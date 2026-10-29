@@ -7,7 +7,11 @@ import '../remote/api_client.dart';
 import '../remote/violation_behavior_api.dart';
 
 abstract interface class ViolationBehaviorRepository {
-  Future<ViolationBehaviorListModel> list({String? search, String? severity});
+  Future<ViolationBehaviorListModel> list({
+    String? search,
+    String? severity,
+    String? audience,
+  });
 }
 
 class RemoteViolationBehaviorRepository implements ViolationBehaviorRepository {
@@ -19,9 +23,14 @@ class RemoteViolationBehaviorRepository implements ViolationBehaviorRepository {
   Future<ViolationBehaviorListModel> list({
     String? search,
     String? severity,
+    String? audience,
   }) async {
     try {
-      return await _api.list(search: search, severity: severity);
+      return await _api.list(
+        search: search,
+        severity: severity,
+        audience: audience,
+      );
     } on ApiException catch (error) {
       throw AppFailure(
         _kind(error.statusCode),
@@ -31,22 +40,22 @@ class RemoteViolationBehaviorRepository implements ViolationBehaviorRepository {
     } on TimeoutException {
       throw const AppFailure(
         FailureKind.network,
-        'Máy chủ phản hồi quá lâu. Vui lòng thử lại.',
+        'The server took too long to respond. Please try again.',
       );
     } on SocketException {
       throw const AppFailure(
         FailureKind.network,
-        'Không thể kết nối đến máy chủ. Hãy kiểm tra mạng của bạn.',
+        'Unable to connect to the server. Check your network connection.',
       );
     } on FormatException {
       throw const AppFailure(
         FailureKind.server,
-        'Máy chủ trả về dữ liệu quy định không hợp lệ.',
+        'The server returned invalid violation behavior data.',
       );
     } on Exception {
       throw const AppFailure(
         FailureKind.network,
-        'Không thể tải danh sách hành vi vi phạm.',
+        'Unable to load violation behaviors.',
       );
     }
   }
@@ -60,10 +69,10 @@ class RemoteViolationBehaviorRepository implements ViolationBehaviorRepository {
   };
 
   static String _message(int statusCode) => switch (statusCode) {
-    400 => 'Bộ lọc hành vi vi phạm không hợp lệ.',
-    401 => 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-    403 => 'Tài khoản của bạn không được phép xem nội dung này.',
-    >= 500 => 'Máy chủ đang gặp sự cố. Vui lòng thử lại sau.',
-    _ => 'Không thể tải danh sách hành vi vi phạm.',
+    400 => 'The violation behavior request is invalid.',
+    401 => 'Your session has expired. Please sign in again.',
+    403 => 'Your account is not allowed to view this content.',
+    >= 500 => 'The server is currently unavailable. Please try again later.',
+    _ => 'Unable to load violation behaviors.',
   };
 }

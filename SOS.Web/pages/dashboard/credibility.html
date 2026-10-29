@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Credibility Management and Lookup - SOS System Dashboard</title>
+  <title>Credibility Management - SOS System Dashboard</title>
   <link rel="stylesheet" href="../../css/pages/dashboard.css" />
   <style>
     :root {
@@ -102,24 +102,24 @@
 </head>
 <body>
   <div class="container">
-    <h2>Credibility Management and Lookup (Admin Dashboard)</h2>
+    <h2>Credibility Management (Admin Dashboard)</h2>
 
     <div class="card">
-      <h3>Simulated User List (No Login / User Management Required)</h3>
-      <p style="color: var(--text-muted); font-size: 14px;">Select a user below to simulate clicking <strong>"View Credibility Score"</strong> from Account Management:</p>
+      <h3>Sample User List (No Login / User Management)</h3>
+      <p style="color: var(--text-muted); font-size: 14px;">Select a user below to simulate choosing <strong>"View Credibility"</strong> from User Management:</p>
       <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px;">
         <button class="btn-search btn-user-sim" data-id="0199a001-0000-7000-8000-000000000001" style="background: #059669;">
-          👤 Demo User A (Neon ID: 0199a001...)
+          👤 Sample User A (Neon ID: 0199a001...)
         </button>
         <button class="btn-search btn-user-sim" data-id="0199a001-0000-7000-8000-000000000002" style="background: #4f46e5;">
-          👤 Demo User B (Neon ID: 0199a002...)
+          👤 Sample User B (Neon ID: 0199a002...)
         </button>
       </div>
 
       <h3 style="margin-top: 24px;">Or Look Up a Specific User ID (GUID)</h3>
       <div class="search-box">
-        <input type="text" id="targetUserIdInput" class="input-field" placeholder="Enter target user ID (GUID), for example: 0199a001-0000-7000-8000-000000000001" value="0199a001-0000-7000-8000-000000000001" />
-        <button id="btnSearch" class="btn-search">Search</button>
+        <input type="text" id="targetUserIdInput" class="input-field" placeholder="Enter a target user ID (GUID), e.g. 0199a001-0000-7000-8000-000000000001" value="0199a001-0000-7000-8000-000000000001" />
+        <button id="btnSearch" class="btn-search">Look Up</button>
       </div>
     </div>
 
@@ -135,7 +135,7 @@
       <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-top: 16px; flex-wrap: wrap; gap: 16px;">
         <div>
           <div class="score-display" id="scoreValue">0</div>
-          <div style="color: var(--text-muted); font-size: 14px;">Current Credibility Score</div>
+          <div style="color: var(--text-muted); font-size: 14px;">Current credibility score</div>
         </div>
 
         <!-- Update Credibility Panel -->
@@ -143,7 +143,7 @@
           <h4 style="margin: 0 0 12px 0; color: #38bdf8;">✏️ Update Credibility Score (Admin / Staff)</h4>
           <div style="display: flex; gap: 10px; margin-bottom: 10px;">
             <input type="number" id="pointDeltaInput" class="input-field" placeholder="Points (+10 or -5)..." style="width: 140px; flex: none;" />
-            <input type="text" id="reasonInput" class="input-field" placeholder="Reason for adjustment (required)..." />
+            <input type="text" id="reasonInput" class="input-field" placeholder="Adjustment reason (required)..." />
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <button id="btnSubmitUpdate" class="btn-search" style="background: #0284c7;">
@@ -158,7 +158,7 @@
       <table>
         <thead>
           <tr>
-            <th>Time</th>
+            <th>Date & Time</th>
             <th>Reason</th>
             <th>Change</th>
             <th>Balance</th>
@@ -207,27 +207,40 @@
         statusBadge.className = `badge ${credibilityService.getStatusBadgeClass(data.credibilityStatus)}`;
 
         if (!data.recentHistories || data.recentHistories.length === 0) {
-          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No credibility history yet.</td></tr>`;
+          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No credibility history found.</td></tr>`;
           return;
         }
 
-        historyTableBody.innerHTML = data.recentHistories.map(h => {
+        const rows = data.recentHistories.map(h => {
           const deltaClass = h.pointDelta >= 0 ? "positive-delta" : "negative-delta";
           const deltaSign = h.pointDelta >= 0 ? "+" : "";
           const dateStr = new Date(h.createdAt).toLocaleString("en-US");
-
-          return `
-            <tr>
-              <td>${dateStr}</td>
-              <td>${h.reason || 'Credibility score updated'}</td>
-              <td class="${deltaClass}">${deltaSign}${h.pointDelta}</td>
-              <td>${h.balanceAfter}</td>
-            </tr>
-          `;
-        }).join("");
+          const row = document.createElement("tr");
+          const values = [
+            dateStr,
+            h.reason || "Credibility score update",
+            `${deltaSign}${h.pointDelta}`,
+            h.balanceAfter,
+          ];
+          values.forEach((value, index) => {
+            const cell = document.createElement("td");
+            cell.textContent = String(value);
+            if (index === 2) cell.className = deltaClass;
+            row.appendChild(cell);
+          });
+          return row;
+        });
+        historyTableBody.replaceChildren(...rows);
 
       } catch (err) {
-        historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #f87171;">Could not load data: ${err.message}</td></tr>`;
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+        cell.colSpan = 4;
+        cell.style.textAlign = "center";
+        cell.style.color = "#f87171";
+        cell.textContent = `Unable to load data: ${err.message || "Unknown error"}`;
+        row.appendChild(cell);
+        historyTableBody.replaceChildren(row);
       }
     }
 
@@ -238,30 +251,31 @@
 
       if (isNaN(deltaVal) || deltaVal === 0) {
         updateStatusMsg.style.color = "#f87171";
-        updateStatusMsg.textContent = "Enter a valid positive (+) or negative (-) point value.";
+        updateStatusMsg.textContent = "Enter a valid number of points to add (+) or deduct (-).";
         return;
       }
 
       if (!reasonVal) {
         updateStatusMsg.style.color = "#f87171";
-        updateStatusMsg.textContent = "Enter a reason for the adjustment.";
+        updateStatusMsg.textContent = "Enter an adjustment reason.";
         return;
       }
 
       try {
         btnSubmitUpdate.disabled = true;
         updateStatusMsg.style.color = "#fbbf24";
-        updateStatusMsg.textContent = "Updating...";
+        updateStatusMsg.textContent = "Updating credibility score...";
 
         const token = localStorage.getItem("accessToken") || "";
         await credibilityService.updateCredibilityPoint({
           targetUserId: targetId,
           pointDelta: deltaVal,
-          reason: reasonVal
+          reason: reasonVal,
+          idempotencyKey: crypto.randomUUID()
         }, token);
 
         updateStatusMsg.style.color = "#4ade80";
-        updateStatusMsg.textContent = "✅ Score updated successfully.";
+        updateStatusMsg.textContent = "✅ Credibility score updated successfully!";
         pointDeltaInput.value = "";
         reasonInput.value = "";
 

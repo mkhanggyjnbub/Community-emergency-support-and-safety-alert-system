@@ -1,0 +1,78 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using SOS.BLL.DTOs.SupporterPerformance;
+using SOS.BLL.Services.Interfaces;
+using SOS.Shared.Responses;
+
+namespace SOS.API.Controllers;
+
+[ApiController]
+[Route("api/supporter-performance")]
+public sealed class SupporterPerformanceController(ISupporterPerformanceService service) : ControllerBase
+{
+    [HttpGet("points")]
+    [Authorize(Roles = "Supporter,Dispatcher,Administrator")]
+    public Task<IActionResult> GetSupportPoints([FromQuery] Guid? targetUserId, CancellationToken cancellationToken) =>
+        ExecuteAsync((id, role) => service.GetSupportPointsAsync(id, role, targetUserId, cancellationToken));
+
+    [HttpGet]
+    [Authorize(Roles = "Customer,Supporter,MapModerator,Dispatcher,Administrator")]
+    public Task<IActionResult> GetPerformance([FromQuery] Guid? targetUserId, CancellationToken cancellationToken) =>
+        ExecuteAsync((id, role) => service.GetPerformanceAsync(id, role, targetUserId, cancellationToken));
+
+    [HttpGet("history")]
+    [Authorize(Roles = "Supporter,Dispatcher,Administrator")]
+    public Task<IActionResult> GetHistory(
+        [FromQuery] Guid? targetUserId,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync((id, role) => service.GetHistoryAsync(id, role, targetUserId, pageNumber, pageSize, cancellationToken));
+
+    [HttpPost("points")]
+    [Authorize(Roles = "Administrator")]
+    public Task<IActionResult> UpdateSupportPoints(
+        [FromBody] UpdateSupportPointsRequestDto request,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync((id, role) => service.UpdatePointsAsync(id, role, request, cancellationToken));
+
+    [HttpPost("restore-requests")]
+    [Authorize(Roles = "Supporter")]
+    public Task<IActionResult> CreateRestoreRequest(
+        [FromBody] CreateSupportPointRestoreRequestDto request,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync((id, role) => service.CreateRestoreRequestAsync(id, role, request, cancellationToken), created: true);
+
+    private async Task<IActionResult> ExecuteAsync<T>(
+        Func<Guid, string, Task<T>> operation,
+        bool created = false)
+    {
+        var idValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
+        if (!Guid.TryParse(idValue, out var actorId) || actorId == Guid.Empty || string.IsNullOrWhiteSpace(role))
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
+        try
+        {
+            var result = await operation(actorId, role);
+            var response = ApiResponse<T>.Ok(result, "Supporter performance request completed successfully.");
+            return created ? StatusCode(StatusCodes.Status201Created, response) : Ok(response);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+}

@@ -8,39 +8,54 @@ class CredibilityProvider extends ChangeNotifier {
   CredibilityProvider(this._repository);
 
   final CredibilityRepository _repository;
-
+  int _currentRequestId = 0;
+  int _historyRequestId = 0;
+  bool _disposed = false;
   bool _isLoading = false;
   bool _isHistoryLoading = false;
   bool _isSubmittingRestore = false;
-  String? _errorMessage;
+  String? _currentErrorMessage;
+  String? _historyErrorMessage;
   String? _restoreErrorMessage;
   CredibilityModel? _credibilityData;
   CredibilityRestoreRequestModel? _lastRestoreRequest;
   List<CredibilityHistoryModel> _historyItems = [];
+  int _historyPageNumber = 1;
+  int _historyTotalPages = 1;
 
   bool get isLoading => _isLoading;
   bool get isHistoryLoading => _isHistoryLoading;
   bool get isSubmittingRestore => _isSubmittingRestore;
-  String? get errorMessage => _errorMessage;
+  String? get currentErrorMessage => _currentErrorMessage;
+  String? get historyErrorMessage => _historyErrorMessage;
+  String? get errorMessage => _currentErrorMessage ?? _historyErrorMessage;
   String? get restoreErrorMessage => _restoreErrorMessage;
   CredibilityModel? get credibilityData => _credibilityData;
   CredibilityRestoreRequestModel? get lastRestoreRequest => _lastRestoreRequest;
   List<CredibilityHistoryModel> get historyItems => _historyItems;
+  int get historyPageNumber => _historyPageNumber;
+  int get historyTotalPages => _historyTotalPages;
 
   Future<void> fetchCurrentCredibility({String? targetUserId}) async {
+    final requestId = ++_currentRequestId;
     _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+    _currentErrorMessage = null;
+    _notify();
 
     try {
-      _credibilityData = await _repository.getCurrentCredibility(
+      final data = await _repository.getCurrentCredibility(
         targetUserId: targetUserId,
       );
+      if (!_isCurrentRequest(requestId)) return;
+      _credibilityData = data;
     } catch (error) {
-      _errorMessage = _message(error);
+      if (!_isCurrentRequest(requestId)) return;
+      _currentErrorMessage = _message(error);
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (_isCurrentRequest(requestId)) {
+        _isLoading = false;
+        _notify();
+      }
     }
   }
 
@@ -50,22 +65,30 @@ class CredibilityProvider extends ChangeNotifier {
     int pageSize = 10,
     String? searchReason,
   }) async {
+    final requestId = ++_historyRequestId;
     _isHistoryLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+    _historyErrorMessage = null;
+    _notify();
 
     try {
-      _historyItems = await _repository.getCredibilityHistory(
+      final page = await _repository.getCredibilityHistory(
         targetUserId: targetUserId,
         pageNumber: pageNumber,
         pageSize: pageSize,
         searchReason: searchReason,
       );
+      if (!_isCurrentHistoryRequest(requestId)) return;
+      _historyItems = page.items;
+      _historyPageNumber = page.pageNumber;
+      _historyTotalPages = page.totalPages;
     } catch (error) {
-      _errorMessage = _message(error);
+      if (!_isCurrentHistoryRequest(requestId)) return;
+      _historyErrorMessage = _message(error);
     } finally {
-      _isHistoryLoading = false;
-      notifyListeners();
+      if (_isCurrentHistoryRequest(requestId)) {
+        _isHistoryLoading = false;
+        _notify();
+      }
     }
   }
 
@@ -73,25 +96,30 @@ class CredibilityProvider extends ChangeNotifier {
     required String credibilityHistoryId,
     required String requestContent,
   }) async {
-    if (_isSubmittingRestore) return false;
+    if (_isSubmittingRestore || _disposed) return false;
 
     _isSubmittingRestore = true;
     _restoreErrorMessage = null;
     _lastRestoreRequest = null;
-    notifyListeners();
+    _notify();
 
     try {
-      _lastRestoreRequest = await _repository.createRestoreRequest(
+      final request = await _repository.createRestoreRequest(
         credibilityHistoryId: credibilityHistoryId,
         requestContent: requestContent.trim(),
       );
+      if (_disposed) return false;
+      _lastRestoreRequest = request;
       return true;
     } catch (error) {
+      if (_disposed) return false;
       _restoreErrorMessage = _message(error);
       return false;
     } finally {
-      _isSubmittingRestore = false;
-      notifyListeners();
+      if (!_disposed) {
+        _isSubmittingRestore = false;
+        _notify();
+      }
     }
   }
 
@@ -100,8 +128,26 @@ class CredibilityProvider extends ChangeNotifier {
     _lastRestoreRequest = null;
   }
 
+  bool _isCurrentRequest(int requestId) =>
+      !_disposed && requestId == _currentRequestId;
+
+  bool _isCurrentHistoryRequest(int requestId) =>
+      !_disposed && requestId == _historyRequestId;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
   static String _message(Object error) {
     if (error is AppFailure) return error.message;
-    return 'Đã xảy ra lỗi. Vui lòng thử lại.';
+    return 'An error occurred. Please try again.';
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _currentRequestId++;
+    _historyRequestId++;
+    super.dispose();
   }
 }

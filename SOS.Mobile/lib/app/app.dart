@@ -19,6 +19,8 @@ import '../data/remote/evidence_api.dart';
 import '../data/remote/credibility_api_service.dart';
 import '../data/remote/map_api.dart';
 import '../data/remote/notification_api.dart';
+import '../data/remote/penalty_api.dart';
+import '../data/remote/supporter_performance_api.dart';
 import '../data/remote/profile_api.dart';
 import '../data/remote/sos_api.dart';
 import '../data/remote/safety_circle_api.dart';
@@ -31,6 +33,9 @@ import '../data/repositories/sos_shortcut_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
 import '../data/repositories/map_repository.dart';
 import '../data/repositories/notification_repository.dart';
+import '../data/repositories/penalty_repository.dart';
+import '../data/repositories/supporter_performance_repository.dart';
+import '../data/repositories/safety_circle_repository.dart';
 import '../data/repositories/remote_auth_repository.dart';
 import '../data/repositories/session_repository.dart';
 import '../data/repositories/profile_repository.dart';
@@ -40,6 +45,8 @@ import '../providers/credibility_provider.dart';
 import '../providers/evidence_provider.dart';
 import '../providers/map_provider.dart';
 import '../providers/notification_provider.dart';
+import '../providers/penalty_provider.dart';
+import '../providers/supporter_performance_provider.dart';
 import '../providers/contact_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/profile_provider.dart';
@@ -281,11 +288,22 @@ class _SosAppState extends State<SosApp> {
             RemoteCredibilityRepository(CredibilityApiService(_apiClient)),
           ),
         ),
+        ChangeNotifierProvider(
+          create: (_) => SupporterPerformanceProvider(
+            RemoteSupporterPerformanceRepository(
+              SupporterPerformanceApi(_apiClient),
+            ),
+          ),
+        ),
         ChangeNotifierProvider(create: (_) => UserProvider()),
         ChangeNotifierProvider(
           create: (_) => ViolationBehaviorProvider(
             RemoteViolationBehaviorRepository(ViolationBehaviorApi(_apiClient)),
           ),
+        ),
+        ChangeNotifierProvider(
+          create: (_) =>
+              PenaltyProvider(RemotePenaltyRepository(PenaltyApi(_apiClient))),
         ),
         ChangeNotifierProvider(
           create: (context) => ContactProvider(

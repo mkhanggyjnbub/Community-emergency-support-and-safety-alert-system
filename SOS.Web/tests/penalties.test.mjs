@@ -1,0 +1,106 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const values = new Map([["accessToken", "admin-token"]]);
+globalThis.window = {
+  location: new URL("http://localhost:8080/"),
+  localStorage: {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  },
+};
+
+const { penaltyService } = await import("../js/services/penaltyService.js");
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+test("administrator page uses audience tabs without search or filters", async () => {
+  const page = await readFile(
+    new URL("../pages/admin/penalties.html", import.meta.url),
+    "utf8",
+  );
+  assert.equal((page.match(/data-audience=/g) ?? []).length, 2);
+  assert.doesNotMatch(page, /data-filter-form|type="search"|>Filters</);
+});
+
+test("lists penalties with filters", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return json({
+      success: true,
+      data: { totalItems: 1, pageNumber: 1, pageSize: 10, totalPages: 1,
+        items: [{ penaltyId: "penalty-1", penaltyName: "Warning" }] },
+    });
+  };
+
+  const result = await penaltyService.list({
+    search: "warning",
+    behaviorId: "behavior-1",
+    audience: "supporter",
+    isActive: false,
+  });
+
+  const url = new URL(request.url);
+  assert.equal(url.pathname, "/api/penalties");
+  assert.equal(url.searchParams.get("behaviorId"), "behavior-1");
+  assert.equal(url.searchParams.get("audience"), "supporter");
+  assert.equal(url.searchParams.get("isActive"), "false");
+  assert.equal(request.options.headers.Authorization, "Bearer admin-token");
+  assert.equal(result.items[0].penaltyId, "penalty-1");
+});
+
+test("creates a normalized penalty", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return json({ success: true, data: { penaltyId: "penalty-1" } }, 201);
+  };
+
+  await penaltyService.create({
+    behaviorId: "behavior-1",
+    penaltyName: " Warning penalty ",
+    credibilityDeduction: "10",
+    suspensionMinutes: "60",
+    isActive: true,
+  });
+
+  assert.equal(request.url, "http://localhost:5080/api/penalties");
+  assert.deepEqual(JSON.parse(request.options.body), {
+    behaviorId: "behavior-1",
+    penaltyName: "Warning penalty",
+    credibilityDeduction: 10,
+    suspensionMinutes: 60,
+    isActive: true,
+  });
+});
+
+test("updates and deletes the selected penalty", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return options.method === "DELETE"
+      ? new Response(null, { status: 204 })
+      : json({ success: true, data: { penaltyId: "penalty/1" } });
+  };
+
+  await penaltyService.update("penalty/1", {
+    behaviorId: "behavior-1",
+    penaltyName: "Warning",
+    credibilityDeduction: 5,
+    suspensionMinutes: 0,
+    isActive: false,
+  });
+  await penaltyService.delete("penalty/1");
+
+  assert.equal(requests[0].url, "http://localhost:5080/api/penalties/penalty%2F1");
+  assert.equal(requests[0].options.method, "PUT");
+  assert.equal(requests[1].options.method, "DELETE");
+});

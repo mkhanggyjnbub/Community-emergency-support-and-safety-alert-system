@@ -30,10 +30,12 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
         var pageSize = Math.Clamp(query.PageSize, 1, 100);
         var severity = NormalizeOptionalSeverity(query.Severity);
         var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
+        var audience = NormalizeAudience(query.Audience);
 
         var (items, totalCount) = await _repository.GetPagedAsync(
             search,
             severity,
+            audience,
             includeInactive ? query.IsActive : true,
             pageNumber,
             pageSize,
@@ -198,6 +200,17 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
         if (!AllowedSeverities.Contains(normalized))
         {
             throw new ArgumentException("Severity must be low, medium, high, or critical.");
+        }
+        return normalized;
+    }
+
+    private static string? NormalizeAudience(string? audience)
+    {
+        if (string.IsNullOrWhiteSpace(audience)) return null;
+        var normalized = audience.Trim().ToLowerInvariant();
+        if (normalized is not ("customer" or "supporter"))
+        {
+            throw new ArgumentException("Audience must be customer or supporter.");
         }
         return normalized;
     }

@@ -7,6 +7,7 @@ export const violationBehaviorApi = {
     const query = new URLSearchParams();
     if (params.search) query.set("search", params.search);
     if (params.severity) query.set("severity", params.severity);
+    if (params.audience) query.set("audience", params.audience);
     if (params.isActive !== undefined && params.isActive !== null && params.isActive !== "") {
       query.set("isActive", String(params.isActive));
     }

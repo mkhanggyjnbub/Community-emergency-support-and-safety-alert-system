@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Account Details - Credibility Management (Admin Portal)</title>
+  <title>User Details - Credibility Management (Admin Portal)</title>
   <link rel="stylesheet" href="../../css/pages/dashboard.css" />
   <style>
     :root {
@@ -156,7 +156,7 @@
 <body>
   <div class="container">
     <div class="nav-breadcrumb">
-      <a href="#">Account Management</a> &gt; <span>Account Details</span>
+      <a href="#">Account Management</a> &gt; <span>User Details</span>
     </div>
 
     <!-- Simulator Bar (Allows switching users when coming from Account Management) -->
@@ -190,10 +190,10 @@
       <!-- Action Buttons inside User Detail as requested -->
       <div style="display: flex; gap: 16px; flex-wrap: wrap;">
         <button id="btnOpenCredibility" class="btn-action" style="background: #0284c7; flex: 1; min-width: 240px; justify-content: center; padding: 16px;">
-          <span>⭐ View and Update Credibility Score</span>
+          <span>⭐ View & Update Credibility</span>
         </button>
         <button id="btnOpenHistory" class="btn-action" style="background: #4f46e5; flex: 1; min-width: 240px; justify-content: center; padding: 16px;">
-          <span>📜 View Credibility History</span>
+          <span>📜 View Point History</span>
         </button>
       </div>
     </div>
@@ -203,13 +203,13 @@
   <div id="modalCredibility" class="modal-overlay">
     <div class="modal-content">
       <div class="modal-header">
-        <h3 style="margin: 0;">⭐ Credibility Score and Update (Admin / Staff)</h3>
+        <h3 style="margin: 0;">⭐ Credibility & Update (Admin / Staff)</h3>
         <button class="close-btn" id="btnCloseCredibility">&times;</button>
       </div>
       <div class="modal-body">
         <!-- Current Score Display -->
         <div style="background: var(--card-inner); padding: 20px; border-radius: 12px; border: 1px solid var(--border-color); text-align: center; margin-bottom: 24px;">
-          <div style="color: var(--text-muted); font-size: 14px;">Current Credibility Score</div>
+          <div style="color: var(--text-muted); font-size: 14px;">Current credibility score</div>
           <div class="score-display" id="modalScoreValue">0</div>
           <span id="modalStatusBadge" class="badge badge-good">-</span>
         </div>
@@ -219,18 +219,18 @@
           <h4 style="margin: 0 0 16px 0; color: #38bdf8;">✏️ Update Credibility Point</h4>
 
           <div style="margin-bottom: 14px;">
-            <label style="display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 6px;">Points to add (+) or subtract (-):</label>
-            <input type="number" id="pointDeltaInput" class="input-field" placeholder="For example: +10 or -5" />
+            <label style="display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 6px;">Points to add (+) or deduct (-):</label>
+            <input type="number" id="pointDeltaInput" class="input-field" placeholder="Example: +10 or -5" />
           </div>
 
           <div style="margin-bottom: 18px;">
-            <label style="display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 6px;">Reason for adjustment (required):</label>
-            <input type="text" id="reasonInput" class="input-field" placeholder="Enter the reason for adding or subtracting points..." />
+            <label style="display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 6px;">Adjustment reason (required):</label>
+            <input type="text" id="reasonInput" class="input-field" placeholder="Enter the reason for adding or deducting points..." />
           </div>
 
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <button id="btnSubmitUpdate" class="btn-action" style="background: #0284c7; width: 100%; justify-content: center; padding: 14px;">
-              💾 Confirm Score Update
+              💾 Confirm Point Update
             </button>
           </div>
           <div id="updateStatusMsg" style="margin-top: 12px; font-size: 14px; text-align: center; font-weight: 500;"></div>
@@ -250,7 +250,7 @@
         <table style="width: 100%;">
           <thead>
             <tr>
-              <th>Time</th>
+              <th>Date & Time</th>
               <th>Reason</th>
               <th>Change</th>
               <th>Balance</th>
@@ -314,29 +314,35 @@
         if (data.recentHistories && data.recentHistories.length > 0) {
           renderHistoryTable(data.recentHistories);
         } else {
-          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No credibility history yet.</td></tr>`;
+          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No credibility history found.</td></tr>`;
         }
       } catch (err) {
-        userName.textContent = "Could not load account information";
+        userName.textContent = "Unable to load user information";
         userEmailRole.textContent = err.message;
       }
     }
 
     function renderHistoryTable(histories) {
-      historyTableBody.innerHTML = histories.map(h => {
+      const rows = histories.map(h => {
         const deltaClass = h.pointDelta >= 0 ? "positive-delta" : "negative-delta";
         const deltaSign = h.pointDelta >= 0 ? "+" : "";
         const dateStr = new Date(h.createdAt).toLocaleString("en-US");
-
-        return `
-          <tr>
-            <td>${dateStr}</td>
-            <td>${h.reason || 'Credibility score updated'}</td>
-            <td class="${deltaClass}">${deltaSign}${h.pointDelta}</td>
-            <td>${h.balanceAfter}</td>
-          </tr>
-        `;
-      }).join("");
+        const row = document.createElement("tr");
+        const values = [
+          dateStr,
+          h.reason || "Credibility score update",
+          `${deltaSign}${h.pointDelta}`,
+          h.balanceAfter,
+        ];
+        values.forEach((value, index) => {
+          const cell = document.createElement("td");
+          cell.textContent = String(value);
+          if (index === 2) cell.className = deltaClass;
+          row.appendChild(cell);
+        });
+        return row;
+      });
+      historyTableBody.replaceChildren(...rows);
     }
 
     btnSubmitUpdate.addEventListener("click", async () => {
@@ -345,13 +351,13 @@
 
       if (isNaN(deltaVal) || deltaVal === 0) {
         updateStatusMsg.style.color = "#f87171";
-        updateStatusMsg.textContent = "Enter a valid positive (+) or negative (-) point value.";
+        updateStatusMsg.textContent = "Enter a valid number of points to add (+) or deduct (-).";
         return;
       }
 
       if (!reasonVal) {
         updateStatusMsg.style.color = "#f87171";
-        updateStatusMsg.textContent = "Enter a reason for the adjustment.";
+        updateStatusMsg.textContent = "Enter an adjustment reason.";
         return;
       }
 
@@ -364,11 +370,12 @@
         await credibilityService.updateCredibilityPoint({
           targetUserId: currentUserId,
           pointDelta: deltaVal,
-          reason: reasonVal
+          reason: reasonVal,
+          idempotencyKey: crypto.randomUUID()
         }, token);
 
         updateStatusMsg.style.color = "#4ade80";
-        updateStatusMsg.textContent = "✅ Score updated successfully.";
+        updateStatusMsg.textContent = "✅ Credibility score updated successfully!";
         pointDeltaInput.value = "";
         reasonInput.value = "";
 

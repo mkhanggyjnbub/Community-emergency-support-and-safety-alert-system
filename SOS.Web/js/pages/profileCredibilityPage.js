@@ -1,5 +1,7 @@
 import { credibilityService } from "../services/credibilityService.js";
+import { penaltyService } from "../services/penaltyService.js";
 import { violationBehaviorService } from "../services/violationBehaviorService.js";
+import { supporterPerformanceService } from "../services/supporterPerformanceService.js";
 
 export function formatCredibilityHistoryReason(reason) {
   const value = String(reason || "");
@@ -8,8 +10,8 @@ export function formatCredibilityHistoryReason(reason) {
 
   const reviewNote = value.replace(legacyPrefix, "").trim();
   return reviewNote
-    ? `Credibility score restored: ${reviewNote}`
-    : "Credibility score restored";
+    ? `Credibility points restored: ${reviewNote}`
+    : "Credibility points restored";
 }
 
 function textCell(row, value, className = "", label = "") {
@@ -72,6 +74,10 @@ export async function mountProfileCredibility(root = document) {
   const historyFeedback = root.getElementById("credibilityHistoryFeedback");
   const violationList = root.getElementById("profileViolationBehaviorList");
   const violationFeedback = root.getElementById("violationBehaviorFeedback");
+  const violationAudienceTabs = [...panel.querySelectorAll("[data-violation-audience]")];
+  const penaltyList = root.getElementById("profilePenaltyList");
+  const penaltyFeedback = root.getElementById("penaltyFeedback");
+  const penaltyAudienceTabs = [...panel.querySelectorAll("[data-penalty-audience]")];
   const restoreOptionsBody = root.getElementById("profileCredibilityRestoreBody");
   const restoreOptionsFeedback = root.getElementById("credibilityRestoreOptionsFeedback");
   const previous = root.getElementById("credibilityHistoryPrevious");
@@ -84,13 +90,69 @@ export async function mountProfileCredibility(root = document) {
   const restoreContent = root.getElementById("restoreRequestContent");
   const restoreFeedback = root.getElementById("restoreRequestFeedback");
   const restoreSubmit = root.getElementById("submitRestoreRequest");
+  const supportHistoryBody = root.getElementById("supportPointHistoryBody");
+  const supportHistoryFeedback = root.getElementById("supportPointHistoryFeedback");
+  const supportRestoreDialog = root.getElementById("supportPointRestoreDialog");
+  const supportRestoreForm = root.getElementById("supportPointRestoreForm");
+  const supportHistoryId = root.getElementById("supportPointHistoryId");
+  const supportRestoreContext = root.getElementById("supportPointRestoreContext");
+  const supportRestoreContent = root.getElementById("supportPointRestoreContent");
+  const supportRestoreFeedback = root.getElementById("supportPointRestoreFeedback");
+  const supportRestoreSubmit = root.getElementById("submitSupportPointRestore");
+  const performanceTab = root.getElementById("credibilityTabPerformance");
+  const supportHistoryTab = root.getElementById("supportPointHistoryTab");
+  const pointHistoryTabs = [...panel.querySelectorAll("[data-point-history]")];
+  const credibilityPointHistoryPanel = root.getElementById("credibilityPointHistoryPanel");
+  const supportPointHistoryPanel = root.getElementById("supportPointHistoryPanel");
   let pageNumber = 1;
   let totalPages = 1;
+  let currentAudience = null;
+  let selectedViolationAudience = null;
+  let selectedPenaltyAudience = null;
+  let currentDataRequest = null;
+  let violationLoadSequence = 0;
+  let penaltyLoadSequence = 0;
+
+  function selectRuleAudience(tabs, audience) {
+    for (const tab of tabs) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.violationAudience === audience
+        || tab.dataset.penaltyAudience === audience));
+    }
+  }
+
+  async function getCurrentData() {
+    if (!currentDataRequest) {
+      currentDataRequest = credibilityService.getCurrent()
+        .then((data) => {
+          const isSupporter = data.userType === "Supporter"
+            || (data.supportPoints !== undefined && data.supportPoints !== null);
+          currentAudience = isSupporter ? "supporter" : "customer";
+          performanceTab.hidden = !isSupporter;
+          supportHistoryTab.hidden = !isSupporter;
+          if (!selectedViolationAudience) {
+            selectedViolationAudience = currentAudience;
+            selectRuleAudience(violationAudienceTabs, currentAudience);
+          }
+          if (!selectedPenaltyAudience) {
+            selectedPenaltyAudience = currentAudience;
+            selectRuleAudience(penaltyAudienceTabs, currentAudience);
+          }
+          return data;
+        })
+        .finally(() => { currentDataRequest = null; });
+    }
+    return currentDataRequest;
+  }
+
+  async function getCurrentAudience() {
+    if (!currentAudience) await getCurrentData();
+    return currentAudience;
+  }
 
   async function loadCurrent() {
-    summaryFeedback.textContent = "Loading credibility score...";
+    summaryFeedback.textContent = "Loading credibility...";
     try {
-      const data = await credibilityService.getCurrent();
+      const data = await getCurrentData();
       score.textContent = String(data.credibilityScore);
       status.textContent = data.credibilityStatus || "Unknown";
       status.dataset.status = (data.credibilityStatus || "unknown").toLowerCase();
@@ -104,24 +166,11 @@ export async function mountProfileCredibility(root = document) {
         if (supporterView) supporterView.style.display = "block";
 
         const statPoints = root.getElementById("supporterStatPoints");
-        const statTasks = root.getElementById("supporterStatTasksDone");
-        const statResolved = root.getElementById("supporterStatResolved");
-        const statResponse = root.getElementById("supporterStatResponse");
         const statScore = root.getElementById("supporterStatScore");
         const scoreBar = root.getElementById("supporterScoreBar");
         const badge = root.getElementById("supporterStatusBadge");
 
         if (statPoints) statPoints.textContent = String(data.supportPoints ?? 0);
-        if (statTasks) statTasks.textContent = String(data.tasksDone ?? 0);
-        if (statResolved) statResolved.textContent = String(data.tasksResolved ?? 0);
-
-        if (statResponse) {
-          const avgSec = data.avgResponseSeconds || 0;
-          const min = Math.floor(avgSec / 60);
-          const sec = Math.floor(avgSec % 60);
-          statResponse.textContent = `${min}m ${sec}s`;
-        }
-
         const credScore = data.credibilityScore || 0;
         if (statScore) statScore.textContent = String(credScore);
         if (scoreBar) {
@@ -159,7 +208,7 @@ export async function mountProfileCredibility(root = document) {
               priorityVal.style.color = "#dc2626";
             }
             if (scoreHint) {
-              scoreHint.innerHTML = "⚠️ Your credibility score is low. Submit a restoration request if points were deducted incorrectly.";
+              scoreHint.innerHTML = "⚠️ Your credibility score is low. Submit a restore request if you believe points were deducted incorrectly.";
             }
           } else if (credScore < 80) {
             scoreBar.style.background = "#eab308";
@@ -172,7 +221,7 @@ export async function mountProfileCredibility(root = document) {
               priorityVal.style.color = "#d97706";
             }
             if (scoreHint) {
-              scoreHint.innerHTML = "💡 Keep your credibility score at <strong>80 or higher</strong> so emergency rescue requests receive the fastest automatic priority.";
+              scoreHint.innerHTML = "💡 Keep your credibility score at <strong>80 or above</strong> so emergency requests can receive higher priority.";
             }
           } else {
             scoreBar.style.background = "#10b981";
@@ -185,7 +234,7 @@ export async function mountProfileCredibility(root = document) {
               priorityVal.style.color = "#16a34a";
             }
             if (scoreHint) {
-              scoreHint.innerHTML = "✨ Excellent credibility score! The system will prioritize connecting your SOS alert with rescue volunteers as quickly as possible.";
+              scoreHint.innerHTML = "✨ Excellent credibility! Your account receives priority matching with available rescuers when you send an SOS.";
             }
           }
         }
@@ -193,7 +242,69 @@ export async function mountProfileCredibility(root = document) {
 
       summaryFeedback.textContent = "";
     } catch (error) {
-      summaryFeedback.textContent = error.message || "Could not load the credibility score.";
+      summaryFeedback.textContent = error.message || "Unable to load credibility.";
+    }
+  }
+
+  function openSupportPointRestore(item) {
+    supportHistoryId.value = item.supportPointHistoryId;
+    supportRestoreContext.textContent = `${item.pointDelta} points · ${item.reason}`;
+    supportRestoreContent.value = "";
+    supportRestoreFeedback.textContent = "";
+    supportRestoreDialog.showModal();
+    supportRestoreContent.focus();
+  }
+
+  async function loadSupporterPerformance() {
+    const feedback = root.getElementById("supporterPerformanceFeedback");
+    feedback.textContent = "Loading performance...";
+    try {
+      const performance = await supporterPerformanceService.getPerformance();
+      root.getElementById("performanceAssigned").textContent = String(performance.assignedTasks ?? 0);
+      root.getElementById("performanceCompleted").textContent = String(performance.completedTasks ?? 0);
+      root.getElementById("performanceCancelled").textContent = String(performance.cancelledTasks ?? 0);
+      root.getElementById("performanceDeclined").textContent = String(performance.declinedTasks ?? 0);
+      root.getElementById("performanceSuccess").textContent = `${Number(performance.successRate ?? 0).toFixed(1)}%`;
+      const seconds = Number(performance.averageResponseSeconds ?? 0);
+      root.getElementById("performanceResponse").textContent = `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`;
+      feedback.textContent = "";
+    } catch (error) {
+      feedback.textContent = error.message || "Unable to load Supporter performance.";
+    }
+  }
+
+  async function loadSupportPointHistory() {
+    supportHistoryFeedback.textContent = "Loading Support Point history...";
+    try {
+      const history = await supporterPerformanceService.getHistory({ pageNumber: 1, pageSize: 50 });
+      supportHistoryBody.replaceChildren();
+      if (!history.items.length) showMessage(supportHistoryBody, 5, "No support point history found.");
+      for (const item of history.items) {
+        const row = document.createElement("tr");
+        textCell(row, new Date(item.createdAt).toLocaleString(), "", "Date");
+        textCell(row, item.reason, "", "Reason");
+        textCell(row, item.pointDelta > 0 ? `+${item.pointDelta}` : String(item.pointDelta), item.pointDelta >= 0 ? "point-positive" : "point-negative", "Change");
+        textCell(row, String(item.balanceAfter), "", "Balance");
+        const action = document.createElement("td");
+        action.dataset.label = "Restore";
+        if (item.pointDelta < 0) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "btn-outline profile-credibility__restore";
+          button.textContent = item.restoreRequestStatus === "pending" ? "Pending" : "Request restore";
+          button.disabled = item.restoreRequestStatus === "pending";
+          button.addEventListener("click", () => openSupportPointRestore(item));
+          action.append(button);
+        } else {
+          action.textContent = "—";
+        }
+        row.append(action);
+        supportHistoryBody.append(row);
+      }
+      supportHistoryFeedback.textContent = "";
+    } catch (error) {
+      showMessage(supportHistoryBody, 5, "Could not load support point history.");
+      supportHistoryFeedback.textContent = error.message || "Please try again.";
     }
   }
 
@@ -220,30 +331,36 @@ export async function mountProfileCredibility(root = document) {
       next.disabled = pageNumber >= totalPages;
       historyBody.replaceChildren();
       if (data.items.length === 0) {
-        showMessage(historyBody, 5, "No credibility history yet.");
+        showMessage(historyBody, 5, "No point history found.");
         return;
       }
       for (const item of data.items) {
         const row = document.createElement("tr");
-        textCell(row, new Date(item.createdAt).toLocaleString("en-US"), "", "Time");
+        textCell(row, new Date(item.createdAt).toLocaleString("en-US"), "", "Date");
         textCell(row, formatCredibilityHistoryReason(item.reason), "", "Reason");
         textCell(row, item.pointDelta > 0 ? `+${item.pointDelta}` : String(item.pointDelta), item.pointDelta >= 0 ? "point-positive" : "point-negative", "Change");
         textCell(row, String(item.balanceAfter), "", "Balance");
-        appendRestoreStatus(textCell(row, "", "", "Restoration"), item);
+        appendRestoreStatus(textCell(row, "", "", "Restore"), item);
         historyBody.append(row);
       }
     } catch (error) {
-      showMessage(historyBody, 5, "Could not load credibility history.");
+      showMessage(historyBody, 5, "Unable to load point history.");
       historyFeedback.textContent = error.message || "Please try again.";
     }
   }
 
   async function loadViolations() {
+    const sequence = ++violationLoadSequence;
     violationFeedback.textContent = "Loading violation behaviors...";
     violationList.replaceChildren();
     try {
-      const items = await violationBehaviorService.listActive();
-      violationFeedback.textContent = items.length ? "" : "No violation behaviors are currently active.";
+      const audience = selectedViolationAudience ?? await getCurrentAudience();
+      if (sequence !== violationLoadSequence) return;
+      selectedViolationAudience = audience;
+      selectRuleAudience(violationAudienceTabs, audience);
+      const items = await violationBehaviorService.listActive({ audience });
+      if (sequence !== violationLoadSequence) return;
+      violationFeedback.textContent = items.length ? "" : "No active violation behaviors found.";
       for (const item of items) {
         const article = document.createElement("article");
         article.className = "profile-violation";
@@ -262,24 +379,74 @@ export async function mountProfileCredibility(root = document) {
         violationList.append(article);
       }
     } catch (error) {
-      violationFeedback.textContent = error.message || "Could not load violation behaviors.";
+      if (sequence !== violationLoadSequence) return;
+      violationFeedback.textContent = error.message || "Unable to load violation behaviors.";
+    }
+  }
+
+  function formatSuspension(minutes) {
+    if (minutes === 0) return "No suspension";
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor((minutes % 1440) / 60);
+    const remaining = minutes % 60;
+    const duration = [
+      days && `${days} day${days === 1 ? "" : "s"}`,
+      hours && `${hours} hour${hours === 1 ? "" : "s"}`,
+      remaining && `${remaining} minute${remaining === 1 ? "" : "s"}`,
+    ].filter(Boolean).join(" ");
+    return `Suspended for ${duration}`;
+  }
+
+  async function loadPenalties() {
+    const sequence = ++penaltyLoadSequence;
+    penaltyFeedback.textContent = "Loading penalties...";
+    penaltyList.replaceChildren();
+    try {
+      const audience = selectedPenaltyAudience ?? await getCurrentAudience();
+      if (sequence !== penaltyLoadSequence) return;
+      selectedPenaltyAudience = audience;
+      selectRuleAudience(penaltyAudienceTabs, audience);
+      const items = await penaltyService.listActive({ audience });
+      if (sequence !== penaltyLoadSequence) return;
+      penaltyFeedback.textContent = items.length ? "" : "No active penalties found.";
+      for (const item of items) {
+        const article = document.createElement("article");
+        article.className = "profile-violation";
+        const heading = document.createElement("div");
+        heading.className = "profile-violation__heading";
+        const name = document.createElement("strong");
+        name.textContent = item.penaltyName;
+        const deduction = document.createElement("span");
+        deduction.className = "profile-violation__severity";
+        deduction.textContent = `-${item.credibilityDeduction} points`;
+        heading.append(name, deduction);
+        const behavior = document.createElement("p");
+        behavior.textContent = `${item.behaviorCode} — ${item.behaviorName}`;
+        const suspension = document.createElement("p");
+        suspension.textContent = formatSuspension(item.suspensionMinutes);
+        article.append(heading, behavior, suspension);
+        penaltyList.append(article);
+      }
+    } catch (error) {
+      if (sequence !== penaltyLoadSequence) return;
+      penaltyFeedback.textContent = error.message || "Unable to load penalties.";
     }
   }
 
   async function loadRestoreOptions() {
-    showMessage(restoreOptionsBody, 4, "Loading point deductions...");
+    showMessage(restoreOptionsBody, 4, "Loading deductions...");
     restoreOptionsFeedback.textContent = "";
     try {
       const data = await credibilityService.getHistory({ pageNumber: 1, pageSize: 100 });
       const deductions = data.items.filter((item) => item.pointDelta < 0);
       restoreOptionsBody.replaceChildren();
       if (deductions.length === 0) {
-        showMessage(restoreOptionsBody, 4, "There are no point deductions eligible for restoration.");
+        showMessage(restoreOptionsBody, 4, "No deductions are eligible for a restore request.");
         return;
       }
       for (const item of deductions) {
         const row = document.createElement("tr");
-        textCell(row, new Date(item.createdAt).toLocaleString("en-US"), "", "Time");
+        textCell(row, new Date(item.createdAt).toLocaleString("en-US"), "", "Date");
         textCell(row, item.reason, "", "Reason");
         textCell(row, String(item.pointDelta), "point-negative", "Points deducted");
         const action = textCell(row, "", "", "Action");
@@ -299,7 +466,7 @@ export async function mountProfileCredibility(root = document) {
         restoreOptionsBody.append(row);
       }
     } catch (error) {
-      showMessage(restoreOptionsBody, 4, "Could not load point deductions.");
+      showMessage(restoreOptionsBody, 4, "Unable to load deductions.");
       restoreOptionsFeedback.textContent = error.message || "Please try again.";
     }
   }
@@ -308,7 +475,9 @@ export async function mountProfileCredibility(root = document) {
     const loaders = {
       currentCredibility: loadCurrent,
       credibilityHistory: loadHistory,
+      supporterPerformance: loadSupporterPerformance,
       violationBehaviors: loadViolations,
+      penalties: loadPenalties,
       credibilityRestoreRequests: loadRestoreOptions,
     };
     await loaders[panelId]?.();
@@ -350,6 +519,30 @@ export async function mountProfileCredibility(root = document) {
       activateTab(tabs[index].dataset.credibilityTab, true);
     });
   }
+  for (const tab of pointHistoryTabs) {
+    tab.addEventListener("click", () => {
+      const support = tab.dataset.pointHistory === "support";
+      for (const item of pointHistoryTabs) item.setAttribute("aria-pressed", String(item === tab));
+      credibilityPointHistoryPanel.hidden = support;
+      supportPointHistoryPanel.hidden = !support;
+      if (support) void loadSupportPointHistory();
+      else void loadHistory();
+    });
+  }
+  for (const tab of violationAudienceTabs) {
+    tab.addEventListener("click", () => {
+      selectedViolationAudience = tab.dataset.violationAudience;
+      selectRuleAudience(violationAudienceTabs, selectedViolationAudience);
+      void loadViolations();
+    });
+  }
+  for (const tab of penaltyAudienceTabs) {
+    tab.addEventListener("click", () => {
+      selectedPenaltyAudience = tab.dataset.penaltyAudience;
+      selectRuleAudience(penaltyAudienceTabs, selectedPenaltyAudience);
+      void loadPenalties();
+    });
+  }
   openCredibilityDialog.addEventListener("click", () => {
     credibilityDialog.showModal();
     activateTab("currentCredibility");
@@ -375,14 +568,33 @@ export async function mountProfileCredibility(root = document) {
       const historyId = restoreHistoryId.value;
       await credibilityService.requestRestore(historyId, restoreContent.value);
       restoreDialog.close();
-      restoreOptionsFeedback.textContent = "Your restoration request was submitted and is pending review.";
+      restoreOptionsFeedback.textContent = "Restore request submitted and pending review.";
       await loadRestoreOptions();
     } catch (error) {
-      restoreFeedback.textContent = error.message || "Could not submit the restoration request.";
+      restoreFeedback.textContent = error.message || "Unable to submit the restore request.";
     } finally {
       restoreSubmit.disabled = false;
     }
   });
+
+  if (supportRestoreDialog) {
+    root.getElementById("cancelSupportPointRestore").addEventListener("click", () => supportRestoreDialog.close());
+    supportRestoreForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (supportRestoreSubmit.disabled || !supportRestoreForm.reportValidity()) return;
+      supportRestoreSubmit.disabled = true;
+      supportRestoreFeedback.textContent = "Sending request...";
+      try {
+        await supporterPerformanceService.requestRestore(supportHistoryId.value, supportRestoreContent.value);
+        supportRestoreDialog.close();
+        await loadSupportPointHistory();
+      } catch (error) {
+        supportRestoreFeedback.textContent = error.message || "Could not send the restore request.";
+      } finally {
+        supportRestoreSubmit.disabled = false;
+      }
+    });
+  }
 
   activateTab("currentCredibility");
 }

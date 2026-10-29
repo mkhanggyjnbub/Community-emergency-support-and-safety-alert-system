@@ -17,6 +17,7 @@ public sealed class ViolationBehaviorRepository : IViolationBehaviorRepository
     public async Task<(IReadOnlyList<ViolationBehavior> Items, int TotalCount)> GetPagedAsync(
         string? search,
         string? severity,
+        string? audience,
         bool? isActive,
         int pageNumber,
         int pageSize,
@@ -36,6 +37,19 @@ public sealed class ViolationBehaviorRepository : IViolationBehaviorRepository
         if (!string.IsNullOrWhiteSpace(severity))
         {
             query = query.Where(behavior => behavior.Severity == severity);
+        }
+
+        if (audience == "customer")
+        {
+            query = query.Where(behavior =>
+                behavior.BehaviorCode.StartsWith("CUSTOMER_") ||
+                behavior.BehaviorCode.StartsWith("GENERAL_"));
+        }
+        else if (audience == "supporter")
+        {
+            query = query.Where(behavior =>
+                behavior.BehaviorCode.StartsWith("SUPPORTER_") ||
+                behavior.BehaviorCode.StartsWith("GENERAL_"));
         }
 
         if (isActive.HasValue)

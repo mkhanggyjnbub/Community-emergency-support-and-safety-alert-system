@@ -299,7 +299,16 @@ public sealed class CredibilityRepository : ICredibilityRepository
 
         try
         {
-            user.CredibilityScore = Math.Max(0, user.CredibilityScore + pointDelta);
+            var previousScore = user.CredibilityScore;
+            user.CredibilityScore = (int)Math.Clamp(
+                (long)previousScore + pointDelta,
+                0,
+                int.MaxValue);
+            var appliedDelta = user.CredibilityScore - previousScore;
+            if (appliedDelta == 0)
+            {
+                throw new InvalidOperationException("The update does not change the current credibility score.");
+            }
             user.UpdatedAt = DateTime.UtcNow;
 
             var historyEntry = new CredibilityHistory
@@ -307,7 +316,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
                 HistoryId = Guid.NewGuid(),
                 UserId = targetUserId,
                 RuleId = ruleId,
-                PointDelta = pointDelta,
+                PointDelta = appliedDelta,
                 BalanceAfter = user.CredibilityScore,
                 Reason = reason,
                 IdempotencyKey = effectiveKey,
