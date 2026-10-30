@@ -42,7 +42,11 @@ public sealed class SafetyCircleServiceTests
     public async Task AddMemberByProfileCodeCreatesOwnerScopedMembershipWithoutLocationConsent()
     {
         var repository = new CircleRepositoryStub();
-        var service = CreateService(repository);
+        var notifications = new NotificationStub
+        {
+            OnPublish = () => Assert.AreEqual(1, repository.TransactionCommitCount)
+        };
+        var service = CreateService(repository, notifications);
 
         var preview = await service.PreviewMemberByCodeAsync(repository.OwnerId, " member ");
         var added = await service.AddMemberByCodeAsync(repository.OwnerId, preview.ConnectionCode);
@@ -52,6 +56,10 @@ public sealed class SafetyCircleServiceTests
         Assert.AreEqual("accepted", added.Status);
         Assert.IsFalse(repository.Member!.LocationSharingConsent);
         Assert.AreEqual(repository.CircleId, repository.Member.CircleId);
+        Assert.AreEqual(1, notifications.JoinedQueued);
+        CollectionAssert.AreEquivalent(
+            new[] { repository.OwnerId, repository.MemberId },
+            notifications.PublishedRecipientIds);
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             service.AddMemberByCodeAsync(repository.OwnerId, "MEMBER"));
     }
@@ -304,7 +312,7 @@ public sealed class SafetyCircleServiceTests
     [TestMethod]
     [DataRow(true, "accepted")]
     [DataRow(false, "declined")]
-    public async Task ReviewJoinRequest_NotifiesRequesterAfterSavingDecision(
+    public async Task ReviewJoinRequest_NotifiesAffectedUsersAfterSavingDecision(
         bool approve, string expectedStatus)
     {
         var repository = new CircleRepositoryStub();
@@ -319,12 +327,23 @@ public sealed class SafetyCircleServiceTests
             repository.OwnerId, repository.Member.CircleMemberId, approve);
 
         Assert.AreEqual(expectedStatus, repository.Member.Status);
-        Assert.AreEqual(1, notifications.ResultQueued);
-        Assert.AreEqual(repository.OwnerId, notifications.ResultOwnerUserId);
-        Assert.AreEqual(repository.MemberId, notifications.ResultRequesterId);
-        Assert.AreEqual(repository.Member.CircleMemberId, notifications.ResultCircleMemberId);
-        Assert.AreEqual(approve, notifications.ResultApproved);
-        Assert.AreEqual(repository.MemberId, notifications.PublishedRecipientId);
+        Assert.AreEqual(approve ? 0 : 1, notifications.ResultQueued);
+        Assert.AreEqual(approve ? 1 : 0, notifications.JoinedQueued);
+        if (approve)
+        {
+            CollectionAssert.AreEquivalent(
+                new[] { repository.OwnerId, repository.MemberId },
+                notifications.PublishedRecipientIds);
+        }
+        else
+        {
+            Assert.AreEqual(repository.OwnerId, notifications.ResultOwnerUserId);
+            Assert.AreEqual(repository.MemberId, notifications.ResultRequesterId);
+            Assert.AreEqual(repository.Member.CircleMemberId, notifications.ResultCircleMemberId);
+            Assert.IsFalse(notifications.ResultApproved);
+            CollectionAssert.AreEqual(
+                new[] { repository.MemberId }, notifications.PublishedRecipientIds);
+        }
     }
 
     [TestMethod]
@@ -417,7 +436,8 @@ public sealed class SafetyCircleServiceTests
                 repository.OwnerId, repository.Member.CircleMemberId, true));
 
         Assert.AreEqual("save failed", exception.Message);
-        Assert.AreEqual(1, notifications.ResultQueued);
+        Assert.AreEqual(1, notifications.JoinedQueued);
+        Assert.AreEqual(0, notifications.ResultQueued);
         Assert.AreEqual(0, notifications.PublishCount);
         Assert.IsFalse(repository.Saved);
     }
@@ -458,11 +478,12 @@ public sealed class SafetyCircleServiceTests
     {
         public int Queued { get; private set; }
         public int ResultQueued { get; private set; }
+        public int JoinedQueued { get; private set; }
         public Guid ResultOwnerUserId { get; private set; }
         public Guid ResultRequesterId { get; private set; }
         public Guid ResultCircleMemberId { get; private set; }
         public bool ResultApproved { get; private set; }
-        public Guid PublishedRecipientId { get; private set; }
+        public List<Guid> PublishedRecipientIds { get; } = [];
         public int PublishCount { get; private set; }
         public Action? OnPublish { get; init; }
 
@@ -502,13 +523,36 @@ public sealed class SafetyCircleServiceTests
             });
         }
 
-        public Task PublishSafetyCircleRequestAsync(
+        public Task<IReadOnlyList<UserNotificationDelivery>> QueueSafetyCircleMemberJoinedAsync(
+            Guid ownerUserId, Guid memberUserId, Guid circleMemberId,
+            string memberName, string circleName,
+            CancellationToken cancellationToken = default)
+        {
+            JoinedQueued++;
+            return Task.FromResult<IReadOnlyList<UserNotificationDelivery>>(
+            [
+                new(ownerUserId, NewNotification("member_joined")),
+                new(memberUserId, NewNotification("member_joined"))
+            ]);
+        }
+
+        private static NotificationResponse NewNotification(string type) => new()
+        {
+            NotificationId = Guid.NewGuid(),
+            NotificationType = type,
+            Title = "Safety Circle updated",
+            Summary = "Safety Circle updated",
+            CreatedAt = DateTime.UtcNow,
+            IsRead = false
+        };
+
+        public Task PublishUserNotificationAsync(
             Guid recipientUserId, NotificationResponse notification,
             CancellationToken cancellationToken = default)
         {
             OnPublish?.Invoke();
             PublishCount++;
-            PublishedRecipientId = recipientUserId;
+            PublishedRecipientIds.Add(recipientUserId);
             return Task.CompletedTask;
         }
 

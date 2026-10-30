@@ -11,6 +11,10 @@ public sealed class NotificationResponse
     public DateTime? ReadAt { get; init; }
 }
 
+public sealed record UserNotificationDelivery(
+    Guid RecipientUserId,
+    NotificationResponse Notification);
+
 public sealed class NotificationDetailResponse
 {
     public required Guid NotificationId { get; init; }

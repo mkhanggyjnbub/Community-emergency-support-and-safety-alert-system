@@ -45,6 +45,14 @@ class SafetyCircleProvider extends ChangeNotifier {
     });
   }
 
+  Future<void> refreshFromRealtime() async {
+    if (_disposed) return;
+    final currentLoad = _loadFuture;
+    if (currentLoad != null) await currentLoad;
+    if (_disposed || busy) return;
+    await load(force: true);
+  }
+
   Future<void> _load() async {
     final revision = _revision;
     loading = true;

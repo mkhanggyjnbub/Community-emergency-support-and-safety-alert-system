@@ -73,13 +73,15 @@ export function mountSafetyCircle(root, session) {
   const membershipsLoading = root.querySelector("[data-memberships-loading]");
   const membershipsError = root.querySelector("[data-memberships-error]");
   const membershipsEmpty = root.querySelector("[data-memberships-empty]");
-  const membershipsRefresh = root.querySelector("[data-memberships-refresh]");
   const membershipsRetry = root.querySelector("[data-memberships-retry]");
   const ownerLiveControl = root.querySelector("[data-owner-live-control]");
   heading.tabIndex = -1;
   let owner = null;
   let members = [];
   let isLoading = false;
+  let overviewRefreshPending = false;
+  let membershipsAreLoading = false;
+  let membershipsRefreshPending = false;
   let ownLiveStatus = liveLocationSharingService.getStatus();
   const shareControls = new Map();
   let freshnessTimer = null;
@@ -539,8 +541,8 @@ export function mountSafetyCircle(root, session) {
   }
 
   async function loadMemberships() {
-    if (membershipsRefresh.disabled) return;
-    membershipsRefresh.disabled = true;
+    if (membershipsAreLoading) return;
+    membershipsAreLoading = true;
     membershipsLoading.hidden = false;
     membershipsError.hidden = true;
     try {
@@ -551,8 +553,21 @@ export function mountSafetyCircle(root, session) {
       membershipsError.hidden = false;
     } finally {
       membershipsLoading.hidden = true;
-      membershipsRefresh.disabled = false;
+      membershipsAreLoading = false;
+      if (membershipsRefreshPending) {
+        membershipsRefreshPending = false;
+        void loadMemberships();
+      }
     }
+  }
+
+  function syncSafetyCircleFromNotification(event) {
+    const notificationType = event?.detail?.notificationType;
+    if (notificationType && !notificationType.startsWith("safety_circle_")) return;
+    if (isLoading) overviewRefreshPending = true;
+    else void loadOverview();
+    if (membershipsAreLoading) membershipsRefreshPending = true;
+    else void loadMemberships();
   }
 
   async function loadOverview() {
@@ -587,11 +602,14 @@ export function mountSafetyCircle(root, session) {
       isLoading = false;
       setLoading(loading, false);
       scene.setAttribute("aria-busy", "false");
+      if (overviewRefreshPending) {
+        overviewRefreshPending = false;
+        void loadOverview();
+      }
     }
   }
 
   retry.addEventListener("click", loadOverview);
-  membershipsRefresh.addEventListener("click", loadMemberships);
   membershipsRetry.addEventListener("click", loadMemberships);
   addMember.addEventListener("click", () => openAddMember(addMember));
   compactOrbit.addEventListener("change", () => { if (owner) render(); });
@@ -606,6 +624,8 @@ export function mountSafetyCircle(root, session) {
   document.addEventListener("sos:location-access-revoked", (event) => {
     void loadMemberships();
   });
+  document.addEventListener("sos:notification-received", syncSafetyCircleFromNotification);
+  document.addEventListener("sos:notification-sync", syncSafetyCircleFromNotification);
   loadOverview();
   void loadMemberships();
 }
