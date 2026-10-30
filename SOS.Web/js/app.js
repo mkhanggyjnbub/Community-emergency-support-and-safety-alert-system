@@ -1,10 +1,10 @@
 import { mountLayout } from "./components/layout.js";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
-import { notificationService } from "./services/notificationService.js";
 import { createSignalRClient } from "./realtime/signalrClient.js";
 import { API_CONFIG } from "../config/apiConfig.js";
 import { liveLocationSharingService } from "./services/liveLocationSharingService.js";
 import { confirmLogout } from "./components/logoutConfirmation.js";
+import { mountUnreadNotificationBadge } from "./components/unreadNotificationBadge.js";
 
 const webRoot = new URL("../", import.meta.url);
 const routes = Object.freeze({
@@ -56,31 +56,6 @@ function loadSignalRLibrary() {
     });
   }
   return signalRLibraryPromise;
-}
-
-function mountUnreadBadge() {
-  const badge = document.querySelector("[data-unread-badge]");
-  if (!badge) return;
-  const bell = badge.closest("[data-notification-link]");
-  let loadSequence = 0;
-  async function refresh() {
-    const sequence = ++loadSequence;
-    try {
-      const notifications = await notificationService.listNotifications();
-      if (sequence !== loadSequence || !Array.isArray(notifications)) return;
-      const unread = notifications.filter((item) => !item.isRead).length;
-      badge.textContent = unread > 99 ? "99+" : String(unread);
-      badge.hidden = unread === 0;
-      bell?.setAttribute("aria-label", unread === 0
-        ? "Notifications" : `Notifications, ${unread} unread`);
-    } catch {
-      // Keep the last confirmed count until REST can synchronize again.
-    }
-  }
-  document.addEventListener("sos:notification-received", refresh);
-  document.addEventListener("sos:notification-read", refresh);
-  document.addEventListener("sos:notification-sync", refresh);
-  void refresh();
 }
 
 async function startNotificationRealtime() {
@@ -219,7 +194,7 @@ async function bootstrap() {
       realtimeRetryTimer = null;
       void realtimeClient?.stop();
     }, { once: true });
-    mountUnreadBadge();
+    mountUnreadNotificationBadge();
     void startNotificationRealtime();
   }
   const notificationPage = document.querySelector('[data-feature="notifications"]');

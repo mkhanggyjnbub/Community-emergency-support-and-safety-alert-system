@@ -67,6 +67,7 @@ helpDialog.addEventListener("click", (event) => {
 });
 
 let disposeMotion;
+let disposeUnreadBadge;
 let leavingPage = false;
 void mountHomeMotion().then((dispose) => {
   if (leavingPage) dispose();
@@ -80,6 +81,7 @@ window.addEventListener("pagehide", (event) => {
   if (event.persisted) return;
   leavingPage = true;
   disposeMotion?.();
+  disposeUnreadBadge?.();
 }, { once: true });
 let sessionRequest = false;
 async function personalizeHome() {
@@ -97,6 +99,9 @@ async function personalizeHome() {
     const session = await authService.getSession();
     if (!session || storage.get("authSessionId") !== sessionId || !storage.get("accessToken")) return;
     await mountLayout(document, session);
+    disposeUnreadBadge?.();
+    const { mountUnreadNotificationBadge } = await import("../components/unreadNotificationBadge.js");
+    disposeUnreadBadge = mountUnreadNotificationBadge();
     const destination = roleDestination(session);
     const customer = session.loginType === "USER" && ["Customer", "Supporter"].includes(session.role);
     document.querySelectorAll("[data-account-link]").forEach((link) => {
