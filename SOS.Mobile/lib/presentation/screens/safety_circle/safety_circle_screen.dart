@@ -107,10 +107,13 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
-                  if (circles.ownCircle != null && !circles.verified)
-                    Text(
-                      'Saved list · updated ${circles.fetchedAt?.toLocal() ?? 'unknown'}\n'
-                      'Membership and sharing permissions await verification.',
+                  if (circles.ownCircle case final ownCircle?)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Show members on map'),
+                      value: map.isCircleVisible(ownCircle.id),
+                      onChanged: (value) =>
+                          map.setCircleVisible(ownCircle.id, value),
                     ),
                   if (circles.loading && circles.ownCircle == null)
                     const DisplaySkeleton()

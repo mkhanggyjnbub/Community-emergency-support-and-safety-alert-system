@@ -73,6 +73,7 @@ export function mountSafetyCircle(root, session) {
   const membershipsEmpty = root.querySelector("[data-memberships-empty]");
   const membershipsRetry = root.querySelector("[data-memberships-retry]");
   const ownerLiveControl = root.querySelector("[data-owner-live-control]");
+  const ownerMapToggle = root.querySelector("[data-owner-map-toggle]");
   heading.tabIndex = -1;
   let owner = null;
   let members = [];
@@ -81,11 +82,20 @@ export function mountSafetyCircle(root, session) {
   let membershipsAreLoading = false;
   let membershipsRefreshPending = false;
   let ownLiveStatus = liveLocationSharingService.getStatus();
+  let ownCircleId = null;
   const shareControls = new Map();
   let freshnessTimer = null;
   const consentPending = new Set();
   const shareBusy = new Set();
   const compactOrbit = window.matchMedia("(max-width: 22rem)");
+
+  ownerMapToggle.addEventListener("change", () => {
+    if (!ownCircleId) return;
+    setSafetyCircleVisible(session.userId, ownCircleId, ownerMapToggle.checked);
+    showFeedback(ownerMapToggle.checked
+      ? "Your Safety Circle members will be shown on the map."
+      : "Your Safety Circle members were hidden from the map.");
+  });
 
   function showFeedback(message, isError = false) {
     feedback.textContent = message;
@@ -641,6 +651,8 @@ export function mountSafetyCircle(root, session) {
       const result = await safetyCircleService.getOverview();
       owner = result.owner;
       members = result.members;
+      ownCircleId = result.circleId;
+      ownerMapToggle.checked = isSafetyCircleVisible(session.userId, result.circleId);
       render();
       addShareControl(ownerLiveControl, result.circleId);
       void syncOwnLocations();
