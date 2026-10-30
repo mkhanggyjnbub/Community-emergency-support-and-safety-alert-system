@@ -33,30 +33,16 @@ public sealed class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
-    [HttpPost("login_user")]
+    [HttpPost("login")]
     [ProducesResponseType<ApiResponse<LoginResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status403Forbidden)]
-    public async Task<ActionResult<ApiResponse<LoginResponse>>> UserLogin(
-        [FromBody] UserLoginRequest request,
+    public async Task<ActionResult<ApiResponse<LoginResponse>>> Login(
+        [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
     {
-        var response = await _authService.UserLoginAsync(request, cancellationToken);
-        return Ok(ApiResponse<LoginResponse>.Ok(response));
-    }
-
-    [AllowAnonymous]
-    [HttpPost("login_staff")]
-    [ProducesResponseType<ApiResponse<LoginResponse>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status403Forbidden)]
-    public async Task<ActionResult<ApiResponse<LoginResponse>>> StaffLogin(
-        [FromBody] StaffLoginRequest request,
-        CancellationToken cancellationToken)
-    {
-        var response = await _authService.StaffLoginAsync(request, cancellationToken);
+        var response = await _authService.LoginAsync(request, cancellationToken);
         return Ok(ApiResponse<LoginResponse>.Ok(response));
     }
 

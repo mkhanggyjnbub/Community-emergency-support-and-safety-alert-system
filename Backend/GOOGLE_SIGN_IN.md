@@ -39,8 +39,11 @@ If another computer has old GoogleAuth values, update those overrides as well.
 
 ### Client configuration
 
-4. Copy `SOS.Web/config/runtimeConfig.example.js` to the ignored
-   `runtimeConfig.local.js` and set `googleClientId` to that Web client ID.
+4. SOS.Web defaults to this project's public Web client ID in `config/apiConfig.js`.
+   Fresh checkouts do not require `runtimeConfig.local.js` for Google sign-in.
+   For another project, copy `SOS.Web/config/runtimeConfig.example.js` to the
+   ignored `runtimeConfig.local.js` and override `googleClientId` with that Web
+   client ID. Register the exact frontend origin in Google's Authorized JavaScript origins.
 5. Android: create an Android OAuth client for the actual application ID and signing
    certificate SHA-1 (configure both debug and release certificates when needed).
    Run Flutter with `--dart-define=GOOGLE_SERVER_CLIENT_ID=<web-client-id>`.
@@ -58,8 +61,15 @@ not supported by this button. Use SOS.Web for browser sign-in.
 ## API and account behavior
 
 `POST /api/auth/google` accepts `idToken`, `deviceIdentifier`, `deviceName`, `platform`
-(`web`, `android`, `ios`), and optional `existingPassword`.
-It returns the same login envelope as `/api/auth/login_user` and `/api/auth/login_staff`.
+(`web`, `android`, `ios`), optional `existingPassword`, and `loginType` (`USER` by
+default, or `STAFF`). Both account domains use `GoogleLoginRequest` and the shared
+`GoogleLoginAsync` entry point. Password login similarly uses `POST /api/auth/login`
+with `LoginRequest.LoginType`. Web supplies its page's account domain; Mobile uses
+`USER`. The split `login_user`, `login_staff`, `google_user`, and `google_staff`
+routes have been removed. Rebuild clients when updating Backend.
+Staff Google login only links/signs in existing active Staff accounts, preserves
+their stored role, and never creates a User or Staff account.
+It returns the same login envelope as `/api/auth/login`.
 
 - Look up the Google subject first, so an already linked account keeps its user ID.
 - Otherwise match the normalized email to an existing active account and link it.

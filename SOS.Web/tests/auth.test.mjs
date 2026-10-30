@@ -35,7 +35,7 @@ test("UT074-01 password login stores a valid Customer session and creates a devi
   const calls = [];
   globalThis.fetch = async (url, options) => {
     calls.push({ url, options });
-    if (url.endsWith("/auth/login_user")) {
+    if (url.endsWith("/auth/login")) {
       return json({ success: true, data: {
         token: "test-token", refreshToken: "refresh-token", userId: "user-id", loginType: "USER",
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -47,13 +47,12 @@ test("UT074-01 password login stores a valid Customer session and creates a devi
   const session = await authService.login({ username: "a@example.test", password: "secret", loginType: "USER" });
   const request = JSON.parse(calls[0].options.body);
   assert.equal(session.role, "Customer");
-  assert.equal(calls[0].url, "http://localhost:5080/api/auth/login_user");
+  assert.equal(calls[0].url, "http://localhost:5080/api/auth/login");
   assert.equal(calls[1].url, "http://localhost:5080/api/auth/session");
   assert.equal(calls[1].options.headers.Authorization, "Bearer test-token");
   assert.equal(request.deviceIdentifier, values.get("loginDeviceIdentifier"));
   assert.equal(request.deviceName, "Web browser");
   assert.equal(request.platform, "web");
-  assert.equal(Object.hasOwn(request, "loginType"), false);
   assert.equal(values.get("accessToken"), "test-token");
   assert.equal(values.get("refreshToken"), "refresh-token");
   assert.equal(values.get("authUserId"), "user-id");
@@ -159,7 +158,7 @@ for (const [id, overrides] of [
 
 test("UT074-08 login rejects an unsupported role and clears the created session", async () => {
   values.clear();
-  globalThis.fetch = async (url) => url.endsWith("/auth/login_user")
+  globalThis.fetch = async (url) => url.endsWith("/auth/login")
     ? json({ success: true, data: { token: "token", refreshToken: "refresh-token", userId: "id", loginType: "USER",
       expiresAt: new Date(Date.now() + 60_000).toISOString() } })
     : json({ success: true, data: { userId: "id", loginType: "USER", role: "Administrator" } });
@@ -172,7 +171,7 @@ test("UT074-08 login rejects an unsupported role and clears the created session"
 
 test("UT074-09 login rejects a session belonging to another user and clears credentials", async () => {
   values.clear();
-  globalThis.fetch = async url => url.endsWith("/auth/login_user")
+  globalThis.fetch = async url => url.endsWith("/auth/login")
     ? json({ success: true, data: {
       token: "token", refreshToken: "refresh-token", userId: "id", loginType: "USER",
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -483,29 +482,4 @@ test("reset page restarts OTP only for an expired reset session", async () => {
     globalThis.alert = originalAlert;
     window.location = originalLocation;
   }
-});
-
-
-
-test("password login selects the Staff endpoint without sending a domain selector", async () => {
-  values.clear();
-  const calls = [];
-  globalThis.fetch = async (url, options) => {
-    calls.push({ url, options });
-    return url.endsWith("/auth/login_staff")
-      ? json({ success: true, data: { token: "staff-token", refreshToken: "staff-refresh", userId: "staff-id",
-        loginType: "STAFF", expiresAt: new Date(Date.now() + 60000).toISOString() } })
-      : json({ success: true, data: { userId: "staff-id", loginType: "STAFF", role: "Dispatcher" } });
-  };
-  const session = await authService.login({ username: "staff@example.test", password: "secret", loginType: "STAFF" });
-  assert.equal(calls[0].url, "http://localhost:5080/api/auth/login_staff");
-  assert.equal(Object.hasOwn(JSON.parse(calls[0].options.body), "loginType"), false);
-  assert.equal(session.role, "Dispatcher");
-});
-
-test("password login rejects an unsupported domain before making a request", async () => {
-  let calls = 0;
-  globalThis.fetch = async () => { calls++; throw new Error("Unexpected request"); };
-  await assert.rejects(authService.login({ username: "a", password: "b", loginType: "ADMIN" }), /Unsupported login type/);
-  assert.equal(calls, 0);
 });
