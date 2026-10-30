@@ -21,7 +21,7 @@ public sealed class AuthServiceTests
     private static readonly DateTimeOffset Now = new(2026, 9, 29, 1, 0, 0, TimeSpan.Zero);
 
     [TestMethod]
-    public async Task LoginAsync_WithValidUser_IssuesAndPersistsHashedToken()
+    public async Task UserLoginAsync_WithValidUser_IssuesAndPersistsHashedToken()
     {
         var user = new AppUser
         {
@@ -45,11 +45,10 @@ public sealed class AuthServiceTests
             new PasswordHasherStub(verifyResult: true),
             new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
 
-        var response = await service.LoginAsync(new LoginRequest
+        var response = await service.UserLoginAsync(new UserLoginRequest
         {
             Username = user.Email,
-            Password = "correct-password",
-            LoginType = "user"
+            Password = "correct-password"
         });
 
         Assert.AreEqual("signed-token", response.Token);
@@ -67,7 +66,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    public async Task LoginAsync_WithInvalidPassword_DoesNotIssueToken()
+    public async Task UserLoginAsync_WithInvalidPassword_DoesNotIssueToken()
     {
         var user = new AppUser
         {
@@ -88,11 +87,10 @@ public sealed class AuthServiceTests
             tokenProvider);
 
         await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() =>
-            service.LoginAsync(new LoginRequest
+            service.UserLoginAsync(new UserLoginRequest
             {
                 Username = user.Email,
-                Password = "wrong-password",
-                LoginType = AuthConstants.UserLoginType
+                Password = "wrong-password"
             }));
 
         Assert.AreEqual(0, tokenProvider.CreateCallCount);
@@ -399,7 +397,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    public async Task LoginAsync_WithSuspendedAccount_ThrowsAccountDisabled()
+    public async Task UserLoginAsync_WithSuspendedAccount_ThrowsAccountDisabled()
     {
         var user = new AppUser
         {
@@ -418,16 +416,15 @@ public sealed class AuthServiceTests
             new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
 
         await Assert.ThrowsExactlyAsync<AccountDisabledException>(() =>
-            service.LoginAsync(new LoginRequest
+            service.UserLoginAsync(new UserLoginRequest
             {
                 Username = user.Email,
-                Password = "correct-password",
-                LoginType = AuthConstants.UserLoginType
+                Password = "correct-password"
             }));
     }
 
     [TestMethod]
-    public async Task LoginAsync_WithMissingPassword_ThrowsValidationBeforeLookup()
+    public async Task UserLoginAsync_WithMissingPassword_ThrowsValidationBeforeLookup()
     {
         var service = CreateService(
             new UserRepositoryStub(null),
@@ -437,11 +434,10 @@ public sealed class AuthServiceTests
             new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
 
         var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
-            service.LoginAsync(new LoginRequest
+            service.UserLoginAsync(new UserLoginRequest
             {
                 Username = "user@example.com",
-                Password = "",
-                LoginType = "user"
+                Password = ""
             }));
 
         CollectionAssert.Contains(exception.Errors.ToArray(), "Password is required.");
@@ -743,10 +739,10 @@ public sealed class AuthServiceTests
         var provider = new AccessTokenProviderStub("access", Now.AddDays(1));
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
             new PasswordHasherStub(true), provider, devices: devices);
-        var request = new LoginRequest { Username = user.Email, Password = "password", LoginType = "USER", Platform = "android", DeviceIdentifier = "phone-A" };
-        var first = await service.LoginAsync(request);
+        var request = new UserLoginRequest { Username = user.Email, Password = "password", Platform = "android", DeviceIdentifier = "phone-A" };
+        var first = await service.UserLoginAsync(request);
         var firstSession = provider.LastSessionId;
-        var second = await service.LoginAsync(request);
+        var second = await service.UserLoginAsync(request);
         var rotated = await service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = first.RefreshToken });
         Assert.AreEqual(firstSession, provider.LastSessionId);
         await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() => service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = first.RefreshToken }));
@@ -833,9 +829,9 @@ public sealed class AuthServiceTests
         var devices = new LoginDeviceRepositoryStub();
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
             new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
-        var login = new LoginRequest { Username = user.Email, Password = "password", LoginType = "USER" };
-        var first = await service.LoginAsync(login);
-        await service.LoginAsync(login);
+        var login = new UserLoginRequest { Username = user.Email, Password = "password",};
+        var first = await service.UserLoginAsync(login);
+        await service.UserLoginAsync(login);
         await service.ChangePasswordAsync(user.AppUserId, "USER", new ChangePasswordRequest
         { OldPassword = "password", NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass" });
         Assert.IsTrue(devices.Devices.All(d => d.RevokedAt != null));
@@ -849,10 +845,10 @@ public sealed class AuthServiceTests
         var user = EnabledUser();
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
             new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)));
-        var request = new LoginRequest { Username = " User@EXAMPLE.com ", Password = "password", LoginType = "USER" };
+        var request = new UserLoginRequest { Username = " User@EXAMPLE.com ", Password = "password",};
         for (var attempt = 0; attempt < 10; attempt++)
-            Assert.AreEqual(user.AppUserId, (await service.LoginAsync(request)).UserId);
-        var error = await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => service.LoginAsync(request));
+            Assert.AreEqual(user.AppUserId, (await service.UserLoginAsync(request)).UserId);
+        var error = await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => service.UserLoginAsync(request));
         Assert.AreEqual(60, error.RetryAfterSeconds);
     }
 
@@ -1629,7 +1625,7 @@ public sealed class AuthServiceTests
         var tokens = new AuthTokenRepositoryStub();
         var devices = new LoginDeviceRepositoryStub();
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender, devices: devices);
-        await service.LoginAsync(new LoginRequest { Username = user.Email, Password = "password", LoginType = "USER" });
+        await service.UserLoginAsync(new UserLoginRequest { Username = user.Email, Password = "password" });
         await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = "USER" });
         var otpRequest = new VerifyForgotPasswordOtpRequest { Email = user.Email, LoginType = "USER", Otp = sender.LastOtp };
         var otpRecord = tokens.Tokens.Single(t => t.Purpose == AuthConstants.OtpPurpose);
@@ -2147,7 +2143,7 @@ public sealed class AuthServiceTests
         var provider = new AccessTokenProviderStub("jwt", Now.AddMinutes(15));
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
             new AuthTokenRepositoryStub(), new PasswordHasherStub(true), provider, devices: devices);
-        var login = await service.LoginAsync(new LoginRequest { Username = user.Email, Password = "password", LoginType = "USER" });
+        var login = await service.UserLoginAsync(new UserLoginRequest { Username = user.Email, Password = "password" });
         var device = devices.Devices.Single();
         var originalHash = device.RefreshTokenHash;
         var originalExpiry = device.ExpiresAt;
@@ -2178,7 +2174,7 @@ public sealed class AuthServiceTests
         var sender = new EmailSenderStub();
         var passwordHasher = new PasswordHasherStub(true);
         var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), tokens, passwordHasher, new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender, devices: devices);
-        await service.LoginAsync(new LoginRequest { Username = staff.Email, Password = "password", LoginType = "STAFF" });
+        await service.StaffLoginAsync(new StaffLoginRequest { Username = staff.Email, Password = "password" });
         var staffSession = devices.Devices.Single();
         var foreignUserSession = new LoginDevice
         {
@@ -2378,7 +2374,7 @@ public sealed class AuthServiceTests
         var sender = new EmailSenderStub();
         var tokens = new AuthTokenRepositoryStub();
         var service = CreateService(new UserRepositoryStub(type == "USER" ? user : null), new StaffRepositoryStub(type == "STAFF" ? staff : null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
-        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.LoginAsync(new LoginRequest { Username = user.Email, Password = "temporary", LoginType = type }));
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => (type == "USER" ? service.UserLoginAsync(new UserLoginRequest { Username = user.Email, Password = "temporary" }) : service.StaffLoginAsync(new StaffLoginRequest { Username = user.Email, Password = "temporary" })));
         await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = type });
         Assert.AreEqual(6, sender.LastOtp.Length);
         var reset = await service.VerifyForgotPasswordOtpAsync(new VerifyForgotPasswordOtpRequest { Email = user.Email, LoginType = type, Otp = sender.LastOtp });
@@ -2409,7 +2405,7 @@ public sealed class AuthServiceTests
             timeProvider ?? new TestTimeProvider(Now),
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
             emailSender ?? new EmailSenderStub(),
-            new LoginRequestValidator(),
+            new UserLoginRequestValidator(), new StaffLoginRequestValidator(),
             new RegisterRequestValidator(),
             new VerifyOtpRequestValidator(),
             new ChangePasswordRequestValidator(),
@@ -2647,6 +2643,95 @@ public sealed class AuthServiceTests
         var response = await service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token" });
         Assert.AreEqual(staff.StaffId, response.UserId); Assert.AreEqual("original@example.com", staff.Email);
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.GoogleLoginAsync(new() { LoginType = "ADMIN", IdToken = "token" }));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task PasswordLogin_OnlyQueriesTheEndpointAccountDomain(bool staffLogin)
+    {
+        var user = EnabledUser();
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = user.Email,
+            FullName = "Dispatcher", Position = "Dispatcher", Status = "active", PasswordHash = "staff-hash" };
+        var users = new UserRepositoryStub(user);
+        var staffs = new StaffRepositoryStub(staff);
+        var devices = new LoginDeviceRepositoryStub();
+        var service = CreateService(users, staffs, new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), devices: devices);
+
+        var response = staffLogin
+            ? await service.StaffLoginAsync(new StaffLoginRequest { Username = user.Email, Password = "password" })
+            : await service.UserLoginAsync(new UserLoginRequest { Username = user.Email, Password = "password" });
+
+        Assert.AreEqual(staffLogin ? staff.StaffId : user.AppUserId, response.UserId);
+        Assert.AreEqual(staffLogin ? "STAFF" : "USER", response.LoginType);
+        Assert.AreEqual(staffLogin ? 0 : 2, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(staffLogin ? 2 : 0, staffs.FirstOrDefaultCallCount);
+        var device = devices.Devices.Single();
+        Assert.AreEqual(staffLogin ? (Guid?)null : user.AppUserId, device.AppUserId);
+        Assert.AreEqual(staffLogin ? staff.StaffId : (Guid?)null, device.StaffId);
+        Assert.IsNotNull(device.RefreshTokenHash);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task PasswordLogin_NeverFallsBackToTheOtherAccountDomain(bool staffLogin)
+    {
+        var user = EnabledUser();
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = user.Email,
+            FullName = "Dispatcher", Position = "Dispatcher", Status = "active", PasswordHash = "staff-hash" };
+        var users = new UserRepositoryStub(staffLogin ? user : null);
+        var staffs = new StaffRepositoryStub(staffLogin ? null : staff);
+        var devices = new LoginDeviceRepositoryStub();
+        var service = CreateService(users, staffs, new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), devices: devices);
+
+        await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() => staffLogin
+            ? service.StaffLoginAsync(new StaffLoginRequest { Username = user.Email, Password = "password" })
+            : service.UserLoginAsync(new UserLoginRequest { Username = user.Email, Password = "password" }));
+
+        Assert.AreEqual(staffLogin ? 0 : 1, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(staffLogin ? 1 : 0, staffs.FirstOrDefaultCallCount);
+        Assert.HasCount(0, devices.Devices);
+    }
+
+    [TestMethod]
+    public async Task PasswordLogin_PreservesSeparateUserAndStaffAttemptLimits()
+    {
+        var user = EnabledUser();
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = user.Email,
+            FullName = "Dispatcher", Position = "Dispatcher", Status = "active", PasswordHash = "staff-hash" };
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(staff),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)));
+        var request = new UserLoginRequest { Username = user.Email, Password = "password" };
+        for (var attempt = 0; attempt < 10; attempt++) await service.UserLoginAsync(request);
+        await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => service.UserLoginAsync(request));
+
+        var response = await service.StaffLoginAsync(new StaffLoginRequest { Username = user.Email, Password = "password" });
+        Assert.AreEqual("STAFF", response.LoginType);
+        Assert.AreEqual(staff.StaffId, response.UserId);
+    }
+
+    [TestMethod]
+    [DataRow(false, "active")]
+    [DataRow(true, "suspended")]
+    [DataRow(true, "deleted")]
+    public async Task StaffLogin_RejectsInvalidPasswordOrDisabledAccountBeforeCreatingSession(bool validPassword, string status)
+    {
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@example.test",
+            FullName = "Dispatcher", Position = "Dispatcher", Status = status, PasswordHash = "staff-hash" };
+        var devices = new LoginDeviceRepositoryStub();
+        var issuer = new AccessTokenProviderStub("jwt", Now.AddMinutes(15));
+        var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(validPassword), issuer, devices: devices);
+        var request = new StaffLoginRequest { Username = staff.Email, Password = "password" };
+        if (validPassword)
+            await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.StaffLoginAsync(request));
+        else
+            await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() => service.StaffLoginAsync(request));
+        Assert.HasCount(0, devices.Devices);
+        Assert.AreEqual(0, issuer.CreateCallCount);
     }
 
     private sealed class UserRepositoryStub(AppUser? entity)

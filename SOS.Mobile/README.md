@@ -181,9 +181,9 @@ placeholder settings fail release signing, while debug builds remain available.
 `flutter build apk --release` or `flutter run --release`.
 
 Supply reachable `API_BASE_URL` and `SIGNALR_HUB_URL` defines when building a
-release APK. The debug-only ADB forwarding hook and cleartext HTTP permission
-do not apply to release builds. Use HTTPS for deployment; local HTTP release
-testing needs a deliberate network-security configuration before installation.
+release APK. The automatic Gradle ADB forwarding hook is debug-only. Release builds allow
+cleartext HTTP only to 127.0.0.1 for USB demos; other hosts require HTTPS.
+Use the USB release workflow below instead of the emulator address default.
 Changing from a debug certificate to release cannot update an already installed
 APK with a different signing certificate. Plan installation to preserve any
 unsent local SOS data; do not automatically uninstall the existing application.
@@ -194,6 +194,52 @@ account to the project's test users. Desktop sign-in requires Internet access
 to Google and a reachable SOS backend. Device platform metadata retains the
 existing backend-compatible values; Windows currently uses the existing `web`
 fallback, while the desktop device identifier remains stable in secure storage.
+
+### Distribute one signed release APK for USB demos
+
+Build centrally using the existing registered release keystore. Recipients install
+this APK; they do not rebuild it with Flutter and do not need a signing key.
+Every copy of the same APK has the same signing certificate, regardless of the
+phone or the computer running Backend. Google Cloud must register this package
+and the release SHA-1 printed by the build script.
+
+From SOS.Mobile on the build computer:
+
+```powershell
+./tools/build_release_apk.ps1 -BuildNumber 2
+```
+
+The script builds a universal release APK with API and SignalR URLs on
+127.0.0.1:5080, verifies the signature against the registered release fingerprint,
+and writes the APK plus a checksum/configuration manifest to build/distribution/.
+Increase BuildNumber for later releases. Use -DryRun to inspect the build command.
+
+On each demo computer, start the current Backend on port 5080, connect the phone
+through USB and authorize USB debugging, then run:
+
+```powershell
+# Configure forwarding for an already installed release APK.
+./tools/connect_release_usb.ps1
+
+# Optionally install or update the release APK without deleting app data.
+./tools/connect_release_usb.ps1 -ApkPath ./build/distribution/community-sos-usb-build2.apk
+```
+
+The connection script needs ADB/Android Platform-Tools, not Flutter. It never
+runs flutter run or automatically uninstalls an app. With multiple phones, pass
+-DeviceId. Reconnect forwarding after changing computers or reconnecting USB.
+Each computer must run Backend with the current login_user/login_staff endpoints
+and the project's accepted Google Web client ID. The phone still needs Internet
+access for Google account selection.
+
+A debug installation signed with a different certificate cannot be updated in
+place by this release APK. Preserve any pending SOS/evidence before deciding how
+to replace that debug installation; neither script deletes it. Later APK updates
+using the same release key can retain the installation and its data.
+
+This APK uses USB forwarding for Backend connectivity. It is not an Internet or
+Wi-Fi deployment. For those deployments build with reachable HTTPS API and
+SignalR URLs; the release network policy does not allow arbitrary HTTP hosts.
 
 ### General
 

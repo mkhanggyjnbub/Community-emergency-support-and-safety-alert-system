@@ -83,7 +83,8 @@ void main() {
       final body = jsonDecode(request.body) as Map<String, Object?>;
       expect(body['username'], 'real.user@example.com');
       expect(body['password'], 'secret-password');
-      expect(body['loginType'], 'USER');
+      expect(body.containsKey('loginType'), isFalse);
+      expect(request.url.path, '/api/auth/login_user');
       return http.Response(
         jsonEncode({
           'success': true,

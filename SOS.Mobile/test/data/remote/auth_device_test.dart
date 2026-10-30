@@ -49,6 +49,7 @@ void main() {
     Map<String, dynamic>? sent;
     final client = ApiClient(
       client: MockClient((request) async {
+        expect(request.url.path, '/api/auth/login_user');
         sent = jsonDecode(request.body) as Map<String, dynamic>;
         return http.Response(
           jsonEncode({
@@ -80,7 +81,6 @@ void main() {
       'platform': 'android',
       'username': 'user@example.com',
       'password': 'password',
-      'loginType': 'USER',
     });
   });
 

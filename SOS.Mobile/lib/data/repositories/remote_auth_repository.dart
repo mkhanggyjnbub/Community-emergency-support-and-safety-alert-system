@@ -69,11 +69,10 @@ class RemoteAuthRepository implements AuthRepository {
   Future<LoginResult> login(String email, String password) async {
     final deviceInfo = await deviceInfoProvider?.call() ?? <String, Object?>{};
     return _authenticate(
-      () => _api.login({
+      () => _api.loginUser({
         ...deviceInfo,
         'username': email.trim(),
         'password': password,
-        'loginType': 'USER',
       }),
       fallbackEmail: email.trim(),
     );
