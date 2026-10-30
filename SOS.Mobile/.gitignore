@@ -48,3 +48,5 @@ app.*.map.json
 /config/google_auth.local.json
 
 /android/keystore.properties
+
+/key.properties
