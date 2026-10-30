@@ -359,6 +359,13 @@
   font-weight: 750;
 }
 
+.safety-circle__overview-map-toggle {
+  width: 100%;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
 .safety-circle__joined {
   margin-top: 2rem;
   padding-top: 1.5rem;
