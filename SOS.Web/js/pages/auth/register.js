@@ -12,7 +12,10 @@ const ruleElements = {
 function renderPasswordRules(value) {
   const rules = validator.passwordRules(value);
   for (const [rule, id] of Object.entries(ruleElements)) {
-    document.getElementById(id)?.classList.toggle("invalid", !rules[rule]);
+    const element = document.getElementById(id);
+    if (!element) continue;
+    element.classList.toggle("invalid", !rules[rule]);
+    element.setAttribute("aria-label", `${rules[rule] ? "Met" : "Not met"}: ${element.textContent.trim()}`);
   }
 }
 
@@ -20,13 +23,49 @@ export function mountRegister(form) {
   const button = form.querySelector('button[type="submit"]');
   const feedback = form.querySelector("[data-form-error]");
   const passwordInput = form.elements.password;
+  const originalButtonText = button.innerHTML;
+  const cooldownKey = "registration_retry_until";
+  let timerId;
+  let submitting = false;
+  let retryUntil = Number(sessionStorage.getItem(cooldownKey)) || 0;
 
+  function renderCooldown() {
+    const remaining = Math.max(0, Math.ceil((retryUntil - Date.now()) / 1000));
+    button.disabled = submitting || remaining > 0;
+    if (remaining) button.textContent = `Try again in ${remaining}s`;
+    else {
+      clearInterval(timerId);
+      sessionStorage.removeItem(cooldownKey);
+      button.innerHTML = originalButtonText;
+    }
+  }
+
+  function startCooldown(seconds) {
+    if (!Number.isFinite(seconds) || seconds <= 0) return;
+    retryUntil = Date.now() + Math.ceil(seconds) * 1000;
+    sessionStorage.setItem(cooldownKey, String(retryUntil));
+    clearInterval(timerId);
+    renderCooldown();
+    timerId = setInterval(renderCooldown, 1000);
+  }
+
+  if (retryUntil > Date.now()) startCooldown((retryUntil - Date.now()) / 1000);
+  else renderCooldown();
+  window.addEventListener("pagehide", () => clearInterval(timerId));
+  window.addEventListener("pageshow", () => {
+    clearInterval(timerId);
+    renderCooldown();
+    if (retryUntil > Date.now()) timerId = setInterval(renderCooldown, 1000);
+  });
+
+  renderPasswordRules(passwordInput.value);
   passwordInput.addEventListener("input", () => renderPasswordRules(passwordInput.value));
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (button.disabled) return;
+    if (submitting || button.disabled) return;
     feedback.hidden = true;
+    submitting = true;
     button.disabled = true;
     try {
       const email = form.elements.email.value.trim();
@@ -44,8 +83,12 @@ export function mountRegister(form) {
       feedback.textContent = error.message || "Could not create the account. Please try again.";
       feedback.hidden = false;
       feedback.focus();
+      const retryAfter = Number(error.retryAfter);
+      if (retryAfter > 0) startCooldown(retryAfter);
+      else if (error.status === 429) startCooldown(60);
     } finally {
-      button.disabled = false;
+      submitting = false;
+      renderCooldown();
     }
   });
 }

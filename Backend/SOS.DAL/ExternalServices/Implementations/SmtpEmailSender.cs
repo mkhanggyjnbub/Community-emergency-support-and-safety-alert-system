@@ -20,6 +20,10 @@ public sealed class SmtpEmailSender : IEmailSender
 
     public async Task SendEmailAsync(string to, string subject, string body, CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(_options.Host) || _options.Port is < 1 or > 65535
+            || string.IsNullOrWhiteSpace(_options.Username) || string.IsNullOrWhiteSpace(_options.Password))
+            throw new InvalidOperationException("SMTP is not configured. Set Smtp:Host, Smtp:Port, Smtp:Username and Smtp:Password.");
+
         try
         {
             using var client = new SmtpClient(_options.Host, _options.Port)
@@ -28,7 +32,7 @@ public sealed class SmtpEmailSender : IEmailSender
                 EnableSsl = _options.EnableSsl
             };
 
-            var mailMessage = new MailMessage
+            using var mailMessage = new MailMessage
             {
                 From = new MailAddress(_options.Username, _options.SenderName),
                 Subject = subject,
@@ -38,11 +42,12 @@ public sealed class SmtpEmailSender : IEmailSender
             mailMessage.To.Add(to);
 
             await client.SendMailAsync(mailMessage, cancellationToken);
-            _logger.LogInformation("Email sent successfully to {To}", to);
+            _logger.LogInformation("Email sent successfully.");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to send email to {To}", to);
+            _logger.LogError(ex, "Email delivery failed.");
             // Re-throw so caller knows email failed
             throw new InvalidOperationException("Failed to send email.", ex);
         }

@@ -242,7 +242,7 @@ public sealed class AuthService(
             }
             return await StoreOtpAsync(user.AppUserId, false, AuthConstants.EmailVerificationPurpose, otp, ct);
         }, cancellationToken);
-        await SendOtpAsync(email, otp, false, cancellationToken);
+        await SendRegistrationOtpAsync(email, otp, cancellationToken);
         return new RegistrationChallengeResponse(challengeId);
     }
 
@@ -270,7 +270,7 @@ public sealed class AuthService(
             previous.AttemptCount = 0;
             return previous.TokenId;
         }, cancellationToken);
-        await SendOtpAsync(email, otp, false, cancellationToken);
+        await SendRegistrationOtpAsync(email, otp, cancellationToken);
         return new RegistrationChallengeResponse(challengeId);
     }
 
@@ -457,6 +457,17 @@ public sealed class AuthService(
         var latest = await tokens.FindLatestAsync(ownerId, isStaff, purpose, ct);
         if (latest is not null && latest.CreatedAt.AddSeconds(60) > Now)
             throw new AuthRateLimitException(Math.Max(1, (int)Math.Ceiling((latest.CreatedAt.AddSeconds(60) - Now).TotalSeconds)));
+    }
+
+    private async Task SendRegistrationOtpAsync(string email, string otp, CancellationToken ct)
+    {
+        try { await SendOtpAsync(email, otp, false, ct); }
+        catch (InvalidOperationException exception)
+        {
+            // The pending account/challenge was committed before delivery. Keep it
+            // pending and retain the cooldown; delivery failure is not activation.
+            throw new RegistrationEmailUnavailableException(exception);
+        }
     }
 
     private Task SendOtpAsync(string email, string otp, bool reset, CancellationToken ct) => emails.SendEmailAsync(email,
