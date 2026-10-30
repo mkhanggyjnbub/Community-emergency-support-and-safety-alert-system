@@ -13,5 +13,6 @@ public interface ICheckpointRealtimePublisher
     Task PublishDeletedAsync(
         Guid checkpointId,
         bool wasPublic,
+        Guid? ownerUserId,
         CancellationToken cancellationToken = default);
 }

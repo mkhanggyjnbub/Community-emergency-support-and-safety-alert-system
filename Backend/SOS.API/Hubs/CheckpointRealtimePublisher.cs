@@ -41,13 +41,17 @@ public sealed class CheckpointRealtimePublisher : ICheckpointRealtimePublisher
     public async Task PublishDeletedAsync(
         Guid checkpointId,
         bool wasPublic,
+        Guid? ownerUserId,
         CancellationToken cancellationToken = default)
     {
         var audience = wasPublic
             ? SafetyAlertHub.CheckpointViewersGroup
             : SafetyAlertHub.CheckpointManagersGroup;
+        var audiences = wasPublic || ownerUserId is null
+            ? [audience]
+            : new[] { audience, SafetyAlertHub.UserGroup(ownerUserId.Value) };
         var change = new CheckpointRealtimeChange(checkpointId, "deleted", null);
-        await SendAsync([audience], change, checkpointId, cancellationToken);
+        await SendAsync(audiences, change, checkpointId, cancellationToken);
     }
 
     private async Task SendAsync(
