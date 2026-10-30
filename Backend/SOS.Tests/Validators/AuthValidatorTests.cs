@@ -43,27 +43,28 @@ public sealed class AuthValidatorTests
     }
 
     [TestMethod]
-    public void PasswordLoginValidators_AcceptCredentialsWithoutLoginType()
-    {
-        new UserLoginRequestValidator().ValidateAndThrow(new UserLoginRequest
-        { Username = "a@example.com", Password = "secret" });
-        new StaffLoginRequestValidator().ValidateAndThrow(new StaffLoginRequest
-        { Username = "a@example.com", Password = "secret" });
-        Assert.IsNull(typeof(UserLoginRequest).GetProperty("LoginType"));
-        Assert.IsNull(typeof(StaffLoginRequest).GetProperty("LoginType"));
-    }
+    [DataRow("user")]
+    [DataRow("STAFF")]
+    public void LoginValidator_WithSupportedLoginType_Passes(string loginType) =>
+        new LoginRequestValidator().ValidateAndThrow(new LoginRequest
+        {
+            Username = "a@example.com",
+            Password = "secret",
+            LoginType = loginType
+        });
 
     [TestMethod]
-    public void PasswordLoginValidators_RejectMissingCredentialsAndInvalidDeviceData()
+    public void LoginValidator_WithUnsupportedLoginType_Fails()
     {
-        var userError = Assert.ThrowsExactly<RequestValidationException>(() =>
-            new UserLoginRequestValidator().ValidateAndThrow(new UserLoginRequest
-            { Username = "", Password = "", Platform = "unsupported", DeviceIdentifier = new string('x', 201) }));
-        var staffError = Assert.ThrowsExactly<RequestValidationException>(() =>
-            new StaffLoginRequestValidator().ValidateAndThrow(new StaffLoginRequest
-            { Username = "", Password = "", Platform = "unsupported", DeviceIdentifier = new string('x', 201) }));
-        CollectionAssert.AreEquivalent(userError.Errors.ToArray(), staffError.Errors.ToArray());
-        Assert.HasCount(4, userError.Errors);
+        var exception = Assert.ThrowsExactly<RequestValidationException>(() =>
+            new LoginRequestValidator().ValidateAndThrow(new LoginRequest
+            {
+                Username = "a@example.com",
+                Password = "secret",
+                LoginType = "ADMIN"
+            }));
+
+        CollectionAssert.Contains(exception.Errors.ToArray(), "LoginType must be USER or STAFF.");
     }
 
     [TestMethod]

@@ -24,6 +24,17 @@ Open `http://localhost:3000`. REST and SignalR use `http://localhost:5080` by de
 
 For phone or tunnel development, copy `config/runtimeConfig.example.js` to `config/runtimeConfig.local.js` and set `apiBaseUrl` to the API tunnel origin. The local file is ignored by Git. Add the Web tunnel origin to the backend's `Cors:AllowedOrigins` with an environment variable such as `Cors__AllowedOrigins__2`; keep the two committed localhost origins. Do not commit tunnel addresses.
 
+User and Staff Google Login use the project's shared public Web OAuth client ID
+from `config/apiConfig.js`, including on fresh checkouts without a local config.
+An omitted or blank local `googleClientId` uses that shared default; set a nonempty
+value only when using another Google Cloud project. Client IDs are public
+configuration; do not put a client secret in Web source.
+
+Serve Web over HTTP and ensure its exact origin (scheme, hostname and port) is in
+the Web OAuth client's Authorized JavaScript origins in Google Cloud. Google sign-in
+also requires access to `https://accounts.google.com/gsi/client`. For example,
+`http://localhost:3000` and `http://127.0.0.1:3000` are different origins.
+
 ## Shared layout
 
 Header, footer and the profile sidebar live in `components/layout/`, with their behavior in `js/components/`. Edit these shared templates once to update all pages.
