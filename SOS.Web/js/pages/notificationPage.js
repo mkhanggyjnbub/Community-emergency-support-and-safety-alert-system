@@ -1,4 +1,5 @@
 import { notificationService } from "../services/notificationService.js";
+import { safetyCircleService } from "../services/safetyCircleService.js";
 import { createModal } from "../components/modal.js";
 import { formatter } from "../utils/formatter.js";
 import { createSosProfileTrigger } from '../components/sosUserProfile.js';
@@ -8,6 +9,14 @@ function makeElement(tag, className, text) {
   if (className) element.className = className;
   if (text !== undefined) element.textContent = text;
   return element;
+}
+
+function safetyCircleUrl() {
+  return new URL("../../pages/safety-circle/safety-circle.html", import.meta.url).href;
+}
+
+function displayValue(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : "Not provided";
 }
 
 export function mountNotificationPage(root, loginUrl) {
@@ -100,12 +109,97 @@ export function mountNotificationPage(root, loginUrl) {
         if (!dialog.isConnected) return;
         content.prepend(victim);
       }
-      if (detail.targetType === "safety_circle_member" && detail.targetId && !detail.isExpired) {
+      if (detail.safetyCircleRequest) {
+        const request = detail.safetyCircleRequest;
+        const profile = makeElement("section", "notification-detail__profile");
+        const identity = makeElement("div", "notification-detail__identity");
+        if (request.avatarUrl) {
+          const avatar = makeElement("img", "notification-detail__avatar");
+          avatar.src = request.avatarUrl;
+          avatar.alt = "";
+          identity.append(avatar);
+        } else {
+          identity.append(makeElement("span", "notification-detail__avatar notification-detail__avatar--fallback", "👤"));
+        }
+        identity.append(makeElement("strong", "", request.fullName));
+        const facts = makeElement("dl", "notification-detail__facts");
+        for (const [label, value] of [
+          ["Gender", displayValue(request.gender)],
+          ["Age", request.age ?? "Not provided"],
+          ["Phone", displayValue(request.phoneNumber)],
+          ["Status", request.status],
+        ]) {
+          facts.append(makeElement("dt", "", label), makeElement("dd", "", String(value)));
+        }
+        profile.append(identity, facts);
+        content.append(profile);
+
+        if (request.canReview) {
+          const validation = makeElement("p", "notification-detail__error");
+          validation.hidden = true;
+          validation.setAttribute("role", "alert");
+          const actions = makeElement("div", "notification-detail__actions");
+          const decline = makeElement("button", "btn-outline", "Decline");
+          const approve = makeElement("button", "", "Approve");
+          decline.type = approve.type = "button";
+          async function review(accepted) {
+            decline.disabled = approve.disabled = true;
+            validation.hidden = true;
+            try {
+              if (accepted) await safetyCircleService.approveJoinRequest(request.circleMemberId);
+              else await safetyCircleService.declineJoinRequest(request.circleMemberId);
+              content.replaceChildren(makeElement("p", "notification-detail__content",
+                accepted
+                  ? `${request.fullName} was approved and joined your Safety Circle.`
+                  : `${request.fullName}'s request was declined.`));
+              const circleLink = makeElement("a", "", "Go to Safety Circle");
+              circleLink.href = safetyCircleUrl();
+              content.append(circleLink);
+              void load();
+            } catch (reviewError) {
+              validation.textContent = reviewError?.status === 404
+                ? "This request has already been reviewed."
+                : "Unable to review this request. Please try again.";
+              validation.hidden = false;
+              decline.disabled = approve.disabled = false;
+            }
+          }
+          decline.addEventListener("click", () => review(false));
+          approve.addEventListener("click", () => review(true));
+          actions.append(decline, approve);
+          content.append(validation, actions);
+        }
+      }
+      if (detail.safetyCircleRemoval) {
+        const removal = detail.safetyCircleRemoval;
+        const profile = makeElement("section", "notification-detail__profile");
+        profile.append(makeElement("p", "notification-item__meta", "Removed by"));
+        const identity = makeElement("div", "notification-detail__identity");
+        if (removal.avatarUrl) {
+          const avatar = makeElement("img", "notification-detail__avatar");
+          avatar.src = removal.avatarUrl;
+          avatar.alt = "";
+          identity.append(avatar);
+        } else {
+          identity.append(makeElement("span", "notification-detail__avatar notification-detail__avatar--fallback", "👤"));
+        }
+        identity.append(makeElement("strong", "", removal.fullName));
+        const facts = makeElement("dl", "notification-detail__facts");
+        for (const [label, value] of [
+          ["Gender", displayValue(removal.gender)],
+          ["Age", removal.age ?? "Not provided"],
+          ["Phone", displayValue(removal.phoneNumber)],
+          ["Removed at", formatter.dateTime(removal.removedAt)],
+        ]) {
+          facts.append(makeElement("dt", "", label), makeElement("dd", "", String(value)));
+        }
+        profile.append(identity, facts);
+        content.append(profile);
+      }
+      if (["safety_circle_request_result", "safety_circle_member_joined"].includes(detail.notificationType)) {
         const actions = makeElement("div", "notification-detail__actions");
-        const link = makeElement("a", "", "Review in Safety Circle");
-        const target = new URL("../../pages/safety-circle/safety-circle.html", import.meta.url);
-        target.searchParams.set("requestId", detail.targetId);
-        link.href = target.href;
+        const link = makeElement("a", "", "Go to Safety Circle");
+        link.href = safetyCircleUrl();
         actions.append(link);
         content.append(actions);
       }

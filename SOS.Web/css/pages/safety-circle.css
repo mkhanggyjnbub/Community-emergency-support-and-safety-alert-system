@@ -785,6 +785,23 @@
   margin: 1.5rem 0;
 }
 
+.safety-circle__join-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.safety-circle__scanner {
+  width: min(100% - 2rem, 28rem);
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.safety-circle__scanner::backdrop {
+  background: rgb(23 32 42 / 55%);
+}
+
 .safety-circle__scanner video {
   display: block;
   width: min(100%, 22rem);

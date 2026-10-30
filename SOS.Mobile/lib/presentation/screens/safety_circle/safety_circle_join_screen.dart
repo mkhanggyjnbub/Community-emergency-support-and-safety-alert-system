@@ -17,7 +17,7 @@ class SafetyCircleJoinScreen extends StatefulWidget {
 
 class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
   final _code = TextEditingController();
-  SafetyCircleMemberPreview? _preview;
+  SafetyCircleJoinPreview? _preview;
   bool _busy = false;
   String? _error;
 
@@ -60,7 +60,7 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
       _error = null;
     });
     try {
-      final preview = await context.read<SafetyCircleProvider>().previewCode(
+      final preview = await context.read<SafetyCircleProvider>().getJoinPreview(
         value,
       );
       if (mounted) setState(() => _preview = preview);
@@ -71,7 +71,7 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
     }
   }
 
-  Future<void> _addMember() async {
+  Future<void> _requestToJoin() async {
     final preview = _preview;
     if (preview == null || _busy) return;
     setState(() {
@@ -79,11 +79,13 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
       _error = null;
     });
     try {
-      await context.read<SafetyCircleProvider>().addMemberByCode(preview.code);
+      await context.read<SafetyCircleProvider>().requestToJoin(preview.code);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('${preview.fullName} was added to your Safety Circle.'),
+          content: Text(
+            'Your request to join ${preview.circleName} was sent for approval.',
+          ),
         ),
       );
       Navigator.pop(context);
@@ -109,14 +111,14 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Add Safety Circle member'),
+      title: const Text('Join a Safety Circle'),
       actions: const [NotificationBell()],
     ),
     body: ListView(
       padding: const EdgeInsets.all(20),
       children: [
         const Text(
-          'Scan a Profile QR or enter its connection code. Both use the same account identity.',
+          'Scan the Circle owner’s Profile QR or enter their connection code. The owner must approve your request before you join.',
         ),
         const SizedBox(height: 16),
         TextField(
@@ -168,16 +170,16 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    preview.fullName,
+                    preview.circleName,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  const Text(
-                    'Active account · location sharing off until consent is enabled',
+                  Text(
+                    'Owned by ${preview.ownerName}',
                   ),
                   const SizedBox(height: 12),
                   FilledButton(
-                    onPressed: _busy ? null : _addMember,
-                    child: const Text('Add member'),
+                    onPressed: _busy ? null : _requestToJoin,
+                    child: const Text('Request to join'),
                   ),
                 ],
               ),

@@ -536,6 +536,12 @@ public sealed class SafetyCircleServiceTests
             ]);
         }
 
+        public Task<NotificationResponse> QueueSafetyCircleMemberRemovedAsync(
+            Guid ownerUserId, Guid removedUserId, Guid circleMemberId,
+            string ownerName, string circleName, DateTime removedAt,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(NewNotification("member_removed"));
+
         private static NotificationResponse NewNotification(string type) => new()
         {
             NotificationId = Guid.NewGuid(),

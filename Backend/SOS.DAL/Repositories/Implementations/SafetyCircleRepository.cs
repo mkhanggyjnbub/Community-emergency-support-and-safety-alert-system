@@ -127,6 +127,8 @@ public sealed class SafetyCircleRepository : GenericRepository<SafetyCircleMembe
     {
         return Entities
             .Include(member => member.MemberUser)
+            .Include(member => member.Circle)
+                .ThenInclude(circle => circle.OwnerUser)
             .FirstOrDefaultAsync(member =>
                 member.CircleMemberId == memberId &&
                 member.Circle.OwnerUserId == ownerUserId &&

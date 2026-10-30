@@ -77,6 +77,25 @@ class SafetyCircleMemberPreview {
       );
 }
 
+class SafetyCircleJoinPreview {
+  const SafetyCircleJoinPreview({
+    required this.code,
+    required this.circleName,
+    required this.ownerName,
+  });
+
+  final String code;
+  final String circleName;
+  final String ownerName;
+
+  factory SafetyCircleJoinPreview.fromJson(Map<String, dynamic> json) =>
+      SafetyCircleJoinPreview(
+        code: _circleString(json['connectionCode']),
+        circleName: _circleString(json['circleName']),
+        ownerName: _circleString(json['ownerName']),
+      );
+}
+
 class OwnSafetyCircle {
   const OwnSafetyCircle({
     required this.id,
