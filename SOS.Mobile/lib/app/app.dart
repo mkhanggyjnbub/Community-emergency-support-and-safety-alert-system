@@ -17,6 +17,7 @@ import '../data/remote/api_client.dart';
 import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
 import '../data/remote/credibility_api_service.dart';
+import '../data/remote/contact_api.dart';
 import '../data/remote/map_api.dart';
 import '../data/remote/notification_api.dart';
 import '../data/remote/penalty_api.dart';
@@ -204,6 +205,7 @@ class _SosAppState extends State<SosApp> {
     _profileRepository = RemoteProfileRepository(ProfileApi(_apiClient));
     _contactRepository = CachedContactRepository(
       ContactDao(LocalDatabase.shared),
+      ContactApi(_apiClient),
     );
     _emergencyCommunication = const AndroidEmergencyCommunicationService();
     _emergencyContactDispatcher = DeviceEmergencyContactDispatcher(
