@@ -51,9 +51,11 @@ test('429 honors Retry-After, blocks repeat submissions and unlocks without auto
   register.mockRejectedValue(Object.assign(new Error('Too many attempts.'), { status: 429, retryAfter: 3 }));
   mountRegister(form); await submit();
   assert.equal(button.disabled, true); assert.equal(button.textContent, 'Try again in 3s');
+  assert.match(feedback.textContent, /wait 3 seconds/);
   await submit(); assert.equal(register.mock.calls.length, 1);
   vi.advanceTimersByTime(2000); assert.equal(button.textContent, 'Try again in 1s');
   vi.advanceTimersByTime(1000); assert.equal(button.disabled, false);
+  assert.equal(feedback.textContent, 'You can try registering again now.');
   assert.match(button.textContent, /Create Account/); assert.equal(register.mock.calls.length, 1);
   assert.equal(sessionStorage.getItem('registration_retry_until'), null);
 });

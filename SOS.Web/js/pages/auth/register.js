@@ -27,11 +27,17 @@ export function mountRegister(form) {
   const cooldownKey = "registration_retry_until";
   let timerId;
   let submitting = false;
+  let rateLimitFeedback = false;
   let retryUntil = Number(sessionStorage.getItem(cooldownKey)) || 0;
 
   function renderCooldown() {
     const remaining = Math.max(0, Math.ceil((retryUntil - Date.now()) / 1000));
     button.disabled = submitting || remaining > 0;
+    if (rateLimitFeedback) {
+      feedback.textContent = remaining
+        ? `Please wait ${remaining} seconds before requesting another verification email.`
+        : "You can try registering again now.";
+    }
     if (remaining) button.textContent = `Try again in ${remaining}s`;
     else {
       clearInterval(timerId);
@@ -65,6 +71,7 @@ export function mountRegister(form) {
     event.preventDefault();
     if (submitting || button.disabled) return;
     feedback.hidden = true;
+    rateLimitFeedback = false;
     submitting = true;
     button.disabled = true;
     try {
@@ -83,6 +90,7 @@ export function mountRegister(form) {
       feedback.textContent = error.message || "Could not create the account. Please try again.";
       feedback.hidden = false;
       feedback.focus();
+      rateLimitFeedback = error.status === 429;
       const retryAfter = Number(error.retryAfter);
       if (retryAfter > 0) startCooldown(retryAfter);
       else if (error.status === 429) startCooldown(60);

@@ -516,6 +516,9 @@ public sealed class AuthServiceTests
             service.InitiateRegistrationAsync(ValidRegisterRequest("new.user@example.com")));
 
         Assert.AreEqual("Email is already registered.", exception.Message);
+        var retry = await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.InitiateRegistrationAsync(ValidRegisterRequest("new.user@example.com")));
+        Assert.AreEqual("Email is already registered.", retry.Message);
         Assert.IsNull(users.Added);
         Assert.AreEqual(0, passwordHasher.HashCallCount);
         Assert.AreEqual(0, tokens.Tokens.Count);
@@ -1431,6 +1434,13 @@ public sealed class AuthServiceTests
         Assert.AreEqual(1, sender.SendAttemptCount);
         Assert.AreEqual(1, sender.SendCallCount);
         Assert.AreEqual(originalBody, sender.LastBody);
+        // A rejected retry at second 59 must not create another 60-second window.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await restarted.ResendRegistrationOtpAsync(new ResendRegistrationOtpRequest
+        {
+            ChallengeId = challenge.ChallengeId, Email = "new@example.com"
+        });
+        Assert.AreEqual(2, sender.SendCallCount);
     }
 
     // UT006-06 (Abnormal): an empty challenge is rejected before any repository or email dependency is used.
