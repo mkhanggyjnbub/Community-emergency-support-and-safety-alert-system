@@ -219,6 +219,23 @@ void main() {
     expect(sosPosition.height, 92);
   });
 
+  testWidgets('profile exposes Community Credibility after navigation', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+
+    await tester.tap(find.text('Profile'));
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('community-credibility-tile')),
+      findsOneWidget,
+    );
+    expect(find.text('Community Credibility'), findsOneWidget);
+  });
+
   testWidgets('keeps countdown green and uses red only for active SOS', (
     tester,
   ) async {
