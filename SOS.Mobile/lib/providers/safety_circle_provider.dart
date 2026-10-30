@@ -175,6 +175,10 @@ class SafetyCircleProvider extends ChangeNotifier {
       _repository.previewCode(code);
   Future<void> addMemberByCode(String code) =>
       _mutate(() => _repository.addMemberByCode(code));
+  Future<SafetyCircleJoinPreview> getJoinPreview(String code) =>
+      _repository.getJoinPreview(code);
+  Future<void> requestToJoin(String code) =>
+      _mutate(() => _repository.requestToJoin(code));
   Future<void> updateName(String memberId, String name) => _mutate(
     () => _repository.updateName(memberId, name),
     apply: (_) {

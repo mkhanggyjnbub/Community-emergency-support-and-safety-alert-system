@@ -101,7 +101,7 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                   ),
                 ),
                 icon: const Icon(Icons.qr_code_scanner),
-                label: const Text('Scan Profile QR or enter code'),
+                label: const Text('Join a Circle by QR or code'),
               ),
               const SizedBox(height: 16),
               const Text(

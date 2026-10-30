@@ -7,7 +7,9 @@ internal static class NotificationMappings
 {
     public static NotificationDetailResponse ToDetailResponse(
         this NotificationRecipient recipient,
-        DateTime utcNow)
+        DateTime utcNow,
+        SafetyCircleJoinRequestDetailResponse? safetyCircleRequest = null,
+        SafetyCircleRemovalDetailResponse? safetyCircleRemoval = null)
     {
         var notification = recipient.Notification;
         return new NotificationDetailResponse
@@ -22,7 +24,9 @@ internal static class NotificationMappings
             TargetType = notification.TargetType,
             TargetId = notification.TargetId,
             ExpiresAt = notification.ExpiresAt,
-            IsExpired = notification.ExpiresAt <= utcNow
+            IsExpired = notification.ExpiresAt <= utcNow,
+            SafetyCircleRequest = safetyCircleRequest,
+            SafetyCircleRemoval = safetyCircleRemoval
         };
     }
 

@@ -3,7 +3,6 @@ using SOS.BLL.Mappings;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.BLL.DTOs.Notifications;
 using SOS.BLL.DTOs.SafetyCircles;
 
 namespace SOS.BLL.Services.Implementations;
@@ -131,9 +130,21 @@ public sealed class SafetyCircleService : ISafetyCircleService
             throw new KeyNotFoundException();
         }
 
+        var removedAt = DateTime.UtcNow;
         member.Status = "removed";
         member.LocationSharingConsent = false;
+        member.UpdatedAt = removedAt;
+        var notification = await _notificationService.QueueSafetyCircleMemberRemovedAsync(
+            userId,
+            member.MemberUserId,
+            member.CircleMemberId,
+            member.Circle.OwnerUser.FullName,
+            member.Circle.CircleName,
+            removedAt,
+            cancellationToken);
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
+        await _notificationService.PublishUserNotificationAsync(
+            member.MemberUserId, notification, cancellationToken);
         if (_liveLocations is not null)
             await _liveLocations.RevokeMemberAsync(member.CircleId, member.MemberUserId, true, cancellationToken);
     }
@@ -302,38 +313,12 @@ public sealed class SafetyCircleService : ISafetyCircleService
         member.Status = approve ? "accepted" : "declined";
         member.LocationSharingConsent = false;
         member.JoinedAt = approve ? DateTime.UtcNow : null;
-        IReadOnlyList<UserNotificationDelivery>? joinedNotifications = null;
-        NotificationResponse? resultNotification = null;
-        if (approve)
-        {
-            joinedNotifications = await _notificationService.QueueSafetyCircleMemberJoinedAsync(
-                ownerUserId,
-                member.MemberUserId,
-                member.CircleMemberId,
-                member.MemberUser.FullName,
-                member.Circle.CircleName,
-                cancellationToken);
-        }
-        else
-        {
-            resultNotification = await _notificationService.QueueSafetyCircleRequestResultAsync(
-                ownerUserId, member.MemberUserId, member.CircleMemberId, false,
-                cancellationToken);
-        }
+        var resultNotification = await _notificationService.QueueSafetyCircleRequestResultAsync(
+            ownerUserId, member.MemberUserId, member.CircleMemberId, approve,
+            cancellationToken);
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
-        if (joinedNotifications is not null)
-        {
-            foreach (var delivery in joinedNotifications)
-            {
-                await _notificationService.PublishUserNotificationAsync(
-                    delivery.RecipientUserId, delivery.Notification, cancellationToken);
-            }
-        }
-        else
-        {
-            await _notificationService.PublishUserNotificationAsync(
-                member.MemberUserId, resultNotification!, cancellationToken);
-        }
+        await _notificationService.PublishUserNotificationAsync(
+            member.MemberUserId, resultNotification, cancellationToken);
     }
 
     private async Task<SafetyCircle> ResolveCircleAsync(Guid requesterId, string code,

@@ -60,7 +60,49 @@ public sealed class NotificationService : INotificationService
             await _notificationRepository.SaveChangesAsync(cancellationToken);
         }
 
-        return recipient.ToDetailResponse(DateTime.UtcNow);
+        SafetyCircleJoinRequestDetailResponse? safetyCircleRequest = null;
+        SafetyCircleRemovalDetailResponse? safetyCircleRemoval = null;
+        var notification = recipient.Notification;
+        if (!isStaff &&
+            notification.NotificationType == NotificationConstants.SafetyCircleRequestType &&
+            notification.TargetType == NotificationConstants.SafetyCircleMemberTarget &&
+            notification.TargetId is Guid circleMemberId)
+        {
+            var member = await _safetyCircleRepository.GetPendingRequestAsync(
+                actorId, circleMemberId, cancellationToken);
+            if (member is not null)
+            {
+                safetyCircleRequest = new SafetyCircleJoinRequestDetailResponse
+                {
+                    CircleMemberId = member.CircleMemberId,
+                    FullName = member.MemberUser.FullName,
+                    Gender = member.MemberUser.Gender,
+                    Age = CalculateAge(member.MemberUser.DateOfBirth, DateOnly.FromDateTime(DateTime.UtcNow)),
+                    PhoneNumber = member.MemberUser.PhoneNumber,
+                    AvatarUrl = member.MemberUser.AvatarUrl,
+                    Status = member.Status,
+                    CanReview = member.Status == "invited"
+                };
+            }
+        }
+
+        if (!isStaff &&
+            notification.NotificationType == NotificationConstants.SafetyCircleMemberRemovedType &&
+            notification.CreatedByAppUser is AppUser remover)
+        {
+            safetyCircleRemoval = new SafetyCircleRemovalDetailResponse
+            {
+                FullName = remover.FullName,
+                Gender = remover.Gender,
+                Age = CalculateAge(remover.DateOfBirth, DateOnly.FromDateTime(notification.CreatedAt)),
+                PhoneNumber = remover.PhoneNumber,
+                AvatarUrl = remover.AvatarUrl,
+                RemovedAt = notification.CreatedAt
+            };
+        }
+
+        return recipient.ToDetailResponse(
+            DateTime.UtcNow, safetyCircleRequest, safetyCircleRemoval);
     }
 
     public async Task<NotificationResponse> QueueSafetyCircleRequestAsync(
@@ -201,6 +243,49 @@ public sealed class NotificationService : INotificationService
                 }
             ]
         };
+    }
+
+    public async Task<NotificationResponse> QueueSafetyCircleMemberRemovedAsync(
+        Guid ownerUserId,
+        Guid removedUserId,
+        Guid circleMemberId,
+        string ownerName,
+        string circleName,
+        DateTime removedAt,
+        CancellationToken cancellationToken = default)
+    {
+        if (ownerUserId == Guid.Empty || removedUserId == Guid.Empty ||
+            circleMemberId == Guid.Empty || string.IsNullOrWhiteSpace(ownerName) ||
+            string.IsNullOrWhiteSpace(circleName))
+        {
+            throw new ArgumentException("Notification context is invalid.");
+        }
+
+        var notificationId = Guid.CreateVersion7();
+        var notification = new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByAppUserId = ownerUserId,
+            NotificationType = NotificationConstants.SafetyCircleMemberRemovedType,
+            Title = "Removed from Safety Circle",
+            Content = $"{ownerName.Trim()} removed you from {circleName.Trim()}.",
+            TargetType = NotificationConstants.SafetyCircleMembershipTarget,
+            TargetId = circleMemberId,
+            CreatedAt = removedAt,
+            NotificationRecipients =
+            [
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    AppUserId = removedUserId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                }
+            ]
+        };
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        return notification.ToQueuedResponse();
     }
 
     public async Task PublishUserNotificationAsync(
@@ -372,6 +457,14 @@ public sealed class NotificationService : INotificationService
             AuthConstants.StaffLoginType => true,
             _ => throw new ArgumentException(null, nameof(loginType))
         };
+    }
+
+    private static int? CalculateAge(DateOnly? dateOfBirth, DateOnly today)
+    {
+        if (dateOfBirth is null) return null;
+        var age = today.Year - dateOfBirth.Value.Year;
+        if (dateOfBirth.Value > today.AddYears(-age)) age--;
+        return Math.Max(age, 0);
     }
 
 }
