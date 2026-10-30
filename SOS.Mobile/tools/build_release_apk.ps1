@@ -1,0 +1,121 @@
+param(
+    [ValidateRange(1, 65535)]
+    [int]$Port = 5080,
+    [ValidateRange(1, 2147483647)]
+    [int]$BuildNumber = 2,
+    [string]$ExpectedSigningSha1 = 'A9:3A:75:4A:9D:B5:D9:1D:B2:BA:54:B6:B0:DC:7B:82:26:C4:49:CB',
+    [switch]$DryRun
+)
+
+$ErrorActionPreference = 'Stop'
+$mobileRoot = Split-Path -Parent $PSScriptRoot
+$flutterCommand = Get-Command flutter -ErrorAction SilentlyContinue
+if (!$flutterCommand) { throw 'Flutter was not found. Add Flutter/bin to PATH.' }
+if (!(Test-Path -LiteralPath (Join-Path $mobileRoot 'android/key.properties'))) {
+    throw 'Configure android/key.properties on the build computer. Do not distribute signing keys with the APK.'
+}
+$expectedSha = ($ExpectedSigningSha1 -replace ':', '').ToLowerInvariant()
+if ($expectedSha -notmatch '^[0-9a-f]{40}$') { throw 'ExpectedSigningSha1 must be a certificate SHA-1 fingerprint.' }
+$apiUrl = "http://127.0.0.1:$Port/api"
+$hubUrl = "http://127.0.0.1:$Port/hubs/safety-alerts"
+$arguments = @('build', 'apk', '--release', "--build-number=$BuildNumber",
+    "--dart-define=API_BASE_URL=$apiUrl", "--dart-define=SIGNALR_HUB_URL=$hubUrl")
+Write-Output "Release APK for USB demos | Build: $BuildNumber"
+Write-Output "API: $apiUrl"
+Write-Output "SignalR: $hubUrl"
+Write-Output "Expected signing certificate SHA-1: $ExpectedSigningSha1"
+if ($DryRun) {
+    Write-Output ('Flutter arguments: ' + ($arguments -join ' '))
+    Write-Output 'Dry run: no build, installation, or USB configuration performed.'
+    return
+}
+
+$sdkRoots = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, (Join-Path $env:LOCALAPPDATA 'Android/sdk'))
+$buildTools = $null
+foreach ($sdkRoot in $sdkRoots) {
+    if (!$sdkRoot -or !(Test-Path -LiteralPath (Join-Path $sdkRoot 'build-tools'))) { continue }
+    $buildTools = Get-ChildItem -LiteralPath (Join-Path $sdkRoot 'build-tools') -Directory |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' -and
+            (Test-Path -LiteralPath (Join-Path $_.FullName 'lib/apksigner.jar')) -and
+            (Test-Path -LiteralPath (Join-Path $_.FullName 'aapt2.exe')) } |
+        Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+    if ($buildTools) { break }
+}
+if (!$buildTools) { throw 'Android SDK Build-Tools were not found. Set ANDROID_HOME.' }
+$javaExe = $null
+$javaHomes = @((Join-Path $env:ProgramFiles 'Android/Android Studio/jbr'), $env:JAVA_HOME)
+foreach ($javaHome in $javaHomes) {
+    if ($javaHome -and (Test-Path -LiteralPath (Join-Path $javaHome 'bin/java.exe'))) {
+        $javaExe = Join-Path $javaHome 'bin/java.exe'
+        break
+    }
+}
+if (!$javaExe) { throw 'A Java 17+ runtime is required. Set JAVA_HOME or install Android Studio.' }
+
+Push-Location $mobileRoot
+try {
+    & $flutterCommand.Source @arguments
+    if ($LASTEXITCODE -ne 0) { throw 'Flutter release build failed.' }
+    $apk = Join-Path $mobileRoot 'build/app/outputs/flutter-apk/app-release.apk'
+    if (!(Test-Path -LiteralPath $apk)) { throw 'The release APK was not produced.' }
+    $certificate = @(& $javaExe -jar (Join-Path $buildTools.FullName 'lib/apksigner.jar') verify --print-certs $apk)
+    if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
+    $shaLines = @($certificate | Where-Object { $_ -match 'certificate SHA-1 digest:\s*([0-9a-fA-F]+)' })
+    if ($shaLines.Count -ne 1) {
+        throw 'Expected exactly one APK signing certificate.'
+    }
+    $shaMatch = [regex]::Match($shaLines[0], 'certificate SHA-1 digest:\s*([0-9a-fA-F]+)')
+    if (!$shaMatch.Success -or $shaMatch.Groups[1].Value.ToLowerInvariant() -ne $expectedSha) {
+        throw 'The APK signing certificate differs from the registered release certificate. APK not packaged for distribution.'
+    }
+    $badging = @(& (Join-Path $buildTools.FullName 'aapt2.exe') dump badging $apk)
+    if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the release APK package.' }
+    $packageLine = $badging | Where-Object { $_ -match '^package:' } | Select-Object -First 1
+    if ($packageLine -notmatch "name='com\.example\.community_emergency_sos'") {
+        throw 'Unexpected application ID in the release APK.'
+    }
+    if ($badging -match '^application-debuggable') { throw 'The release APK is unexpectedly debuggable.' }
+    $distribution = Join-Path $mobileRoot 'build/distribution'
+    New-Item -ItemType Directory -Force -Path $distribution | Out-Null
+    $output = Join-Path $distribution "community-sos-usb-build$BuildNumber.apk"
+    Copy-Item -LiteralPath $apk -Destination $output
+    $hash = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash
+    [ordered]@{
+        file = Split-Path -Leaf $output
+        applicationId = 'com.example.community_emergency_sos'
+        buildNumber = $BuildNumber
+        apiBaseUrl = $apiUrl
+        signalRHubUrl = $hubUrl
+        signingCertificateSha1 = $ExpectedSigningSha1
+        apkSha256 = $hash
+    } | ConvertTo-Json | Set-Content -Encoding UTF8 -LiteralPath ($output + '.json')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'connect_release_usb.ps1') -Destination $distribution
+    $apkName = Split-Path -Leaf $output
+    @"
+Community SOS release APK for USB demos
+
+APK: $apkName
+Certificate SHA-1: $ExpectedSigningSha1
+
+1. Start the current Backend on this computer, port $Port.
+2. Connect the Android phone with USB and authorize USB debugging.
+3. To install/update this APK and forward the Backend port, run:
+   .\connect_release_usb.ps1 -ApkPath .\$apkName -Port $Port
+4. For an already installed APK, run:
+   .\connect_release_usb.ps1 -Port $Port
+5. Open the app. Internet is still required for Google account selection.
+
+The demo computer needs Android Platform-Tools/ADB. Recipients do not need
+Flutter or a signing keystore. Do not use flutter run to launch this release.
+Keep the cable connected; reconnect forwarding when changing computers.
+
+A debug APK signed with a different key cannot be updated in place by this APK.
+Preserve pending SOS/evidence before deciding how to replace a debug installation.
+The connection script never automatically uninstalls an existing app.
+"@ | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $distribution 'README.txt')
+    Write-Output "Verified release APK: $output"
+    Write-Output "APK SHA-256: $hash"
+    Write-Output 'Distribute the APK only. The recipient does not need Flutter or the signing keystore.'
+} finally {
+    Pop-Location
+}

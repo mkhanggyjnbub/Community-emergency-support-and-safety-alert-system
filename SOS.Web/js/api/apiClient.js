@@ -39,7 +39,7 @@ class ApiClient {
     const token = storage.get("accessToken");
     const generation = authGeneration;
     const sessionId = storage.get("authSessionId");
-    const publicAuth = /^\/auth\/(google|login|register|refresh|verify-email|resend-registration-otp|forgot-password|verify-forgot-password-otp|reset-password)$/.test(path);
+    const publicAuth = /^\/auth\/(google|login_user|login_staff|register|refresh|verify-email|resend-registration-otp|forgot-password|verify-forgot-password-otp|reset-password)$/.test(path);
     const ensureCurrentSession = () => {
       if (!publicAuth && (generation !== authGeneration || sessionId !== storage.get("authSessionId"))) {
         const error = new Error("Session changed. Please try again.");

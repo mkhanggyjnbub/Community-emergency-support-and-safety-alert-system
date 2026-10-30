@@ -59,7 +59,7 @@ not supported by this button. Use SOS.Web for browser sign-in.
 
 `POST /api/auth/google` accepts `idToken`, `deviceIdentifier`, `deviceName`, `platform`
 (`web`, `android`, `ios`), and optional `existingPassword`.
-It returns the same login envelope as `/api/auth/login`.
+It returns the same login envelope as `/api/auth/login_user` and `/api/auth/login_staff`.
 
 - Look up the Google subject first, so an already linked account keeps its user ID.
 - Otherwise match the normalized email to an existing active account and link it.

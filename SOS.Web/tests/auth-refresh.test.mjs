@@ -197,3 +197,17 @@ test("resend registration uses the API and logout clears both tokens on failure"
   await assert.rejects(authService.logout());
   assert.equal(values.size, 0);
 });
+
+
+for (const path of ["/auth/login_user", "/auth/login_staff"]) {
+  test(`${path} treats invalid credentials as a public authentication failure without refreshing`, async () => {
+    session();
+    const calls = [];
+    globalThis.fetch = async url => { calls.push(url); return json({ message: "Invalid credentials." }, 401); };
+    const client = new ApiClient("http://localhost:5080/api", 1000);
+    await assert.rejects(client.post(path, { username: "a", password: "wrong" }), error => error.status === 401);
+    assert.deepEqual(calls, [`http://localhost:5080/api${path}`]);
+    assert.equal(values.get("accessToken"), "expired");
+    assert.equal(values.get("refreshToken"), "refresh");
+  });
+}

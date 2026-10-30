@@ -18,7 +18,8 @@ public sealed class AuthService(
     IUserRepository users, IStaffRepository staffs, IAuthTokenRepository tokens,
     IPasswordHasher passwords, IAccessTokenProvider accessTokens, TimeProvider time,
     IMemoryCache cache, IEmailSender emails,
-    IRequestValidator<LoginRequest> loginValidator,
+    IRequestValidator<UserLoginRequest> userLoginValidator,
+    IRequestValidator<StaffLoginRequest> staffLoginValidator,
     IRequestValidator<RegisterRequest> registerValidator,
     IRequestValidator<VerifyOtpRequest> otpValidator,
     IRequestValidator<ChangePasswordRequest> changeValidator,
@@ -123,30 +124,60 @@ public sealed class AuthService(
         }, cancellationToken);
     }
 
-    public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
+    public async Task<LoginResponse> UserLoginAsync(UserLoginRequest request, CancellationToken cancellationToken = default)
     {
-        loginValidator.ValidateAndThrow(request);
-        var type = NormalizeLoginType(request.LoginType);
+        userLoginValidator.ValidateAndThrow(request);
         var email = NormalizeEmail(request.Username);
-        LimitAttempts($"LOGIN_{type}_{email}", 10, TimeSpan.FromMinutes(1));
-        var owner = await FindOwnerAsync(email, type, cancellationToken) ?? throw new AuthenticationFailedException();
-        return await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
+        LimitAttempts($"LOGIN_{AuthConstants.UserLoginType}_{email}", 10, TimeSpan.FromMinutes(1));
+        var user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, cancellationToken)
+            ?? throw new AuthenticationFailedException();
+        return await unitOfWork.ExecuteAsync(OwnerKey(user.AppUserId), async ct =>
         {
-            var current = await FindOwnerAsync(email, type, ct) ?? throw new AuthenticationFailedException();
-            if (!passwords.Verify(request.Password, current.PasswordHash)) throw new AuthenticationFailedException();
+            var current = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct)
+                ?? throw new AuthenticationFailedException();
+            if (!passwords.Verify(request.Password, current.PasswordHash ?? string.Empty))
+                throw new AuthenticationFailedException();
             EnsureEnabled(current.Status);
-            var now = Now;
-            var device = new LoginDevice
-            {
-                LoginDeviceId = Guid.NewGuid(), AppUserId = type == AuthConstants.UserLoginType ? current.Id : null,
-                StaffId = type == AuthConstants.StaffLoginType ? current.Id : null,
-                DeviceIdentifier = string.IsNullOrWhiteSpace(request.DeviceIdentifier) ? Guid.NewGuid().ToString("N") : request.DeviceIdentifier.Trim(),
-                DeviceName = request.DeviceName?.Trim(), Platform = request.Platform.Trim().ToLowerInvariant(),
-                CreatedAt = now, LastSeenAt = now, ExpiresAt = now.AddDays(90)
-            };
-            await devices.AddAsync(device, ct);
-            return IssueToken(current, type, device);
+            var device = await CreatePasswordLoginDeviceAsync(
+                current.AppUserId, null, request, ct);
+            return IssueToken(FromUser(current), AuthConstants.UserLoginType, device);
         }, cancellationToken);
+    }
+
+    public async Task<LoginResponse> StaffLoginAsync(StaffLoginRequest request, CancellationToken cancellationToken = default)
+    {
+        staffLoginValidator.ValidateAndThrow(request);
+        var email = NormalizeEmail(request.Username);
+        LimitAttempts($"LOGIN_{AuthConstants.StaffLoginType}_{email}", 10, TimeSpan.FromMinutes(1));
+        var staff = await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, cancellationToken)
+            ?? throw new AuthenticationFailedException();
+        return await unitOfWork.ExecuteAsync(OwnerKey(staff.StaffId), async ct =>
+        {
+            var current = await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, ct)
+                ?? throw new AuthenticationFailedException();
+            if (!passwords.Verify(request.Password, current.PasswordHash ?? string.Empty))
+                throw new AuthenticationFailedException();
+            EnsureEnabled(current.Status);
+            var device = await CreatePasswordLoginDeviceAsync(
+                null, current.StaffId, request, ct);
+            return IssueToken(FromStaff(current), AuthConstants.StaffLoginType, device);
+        }, cancellationToken);
+    }
+
+    private async Task<LoginDevice> CreatePasswordLoginDeviceAsync(
+        Guid? appUserId, Guid? staffId, PasswordLoginRequest request, CancellationToken cancellationToken)
+    {
+        var now = Now;
+        var device = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(), AppUserId = appUserId, StaffId = staffId,
+            DeviceIdentifier = string.IsNullOrWhiteSpace(request.DeviceIdentifier)
+                ? Guid.NewGuid().ToString("N") : request.DeviceIdentifier.Trim(),
+            DeviceName = request.DeviceName?.Trim(), Platform = request.Platform.Trim().ToLowerInvariant(),
+            CreatedAt = now, LastSeenAt = now, ExpiresAt = now.AddDays(90)
+        };
+        await devices.AddAsync(device, cancellationToken);
+        return device;
     }
 
     public async Task ChangePasswordAsync(Guid userId, string loginType, ChangePasswordRequest request,
