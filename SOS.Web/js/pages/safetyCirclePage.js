@@ -2,6 +2,7 @@ import { safetyCircleService } from "../services/safetyCircleService.js";
 import { createModal } from "../components/modal.js";
 import { setLoading } from "../components/loading.js";
 import { liveLocationSharingService } from "../services/liveLocationSharingService.js";
+import { isSafetyCircleVisible, setSafetyCircleVisible } from "../utils/safetyCircleMapPreferences.js";
 
 function errorMessage(error) {
   if (error?.status === 401) return "Your session is missing or has expired. Please sign in again.";
@@ -59,13 +60,10 @@ export function mountSafetyCircle(root, session) {
   const layout = root.querySelector("[data-layout]");
   const scene = root.querySelector("[data-scene]");
   const people = root.querySelector("[data-people]");
-  const circleName = root.querySelector("[data-circle-name]");
   const centerCount = root.querySelector("[data-center-count]");
-  const sharingSummary = root.querySelector("[data-sharing-summary]");
   const count = root.querySelector("[data-member-count]");
   const membersTotal = root.querySelector("[data-members-total]");
   const sharingCount = root.querySelector("[data-sharing-count]");
-  const overviewName = root.querySelector("[data-overview-name]");
   const feedback = root.querySelector("[data-feedback]");
   const heading = root.querySelector("#safety-circle-title");
   const addMember = root.querySelector("[data-add-member]");
@@ -200,7 +198,6 @@ export function mountSafetyCircle(root, session) {
     membersTotal.textContent = String(stats.memberCount);
     sharingCount.textContent = String(stats.sharingConsentCount);
     centerCount.textContent = countText;
-    sharingSummary.textContent = `${stats.sharingConsentCount} ${stats.sharingConsentCount === 1 ? "member" : "members"} with location sharing consent`;
     layout.hidden = false;
 
     const ownerButton = makeElement("button", "safety-circle__person safety-circle__person--owner");
@@ -210,7 +207,6 @@ export function mountSafetyCircle(root, session) {
     crown.setAttribute("aria-hidden", "true");
     ownerButton.append(crown);
     ownerButton.append(makeElement("strong", "safety-circle__name", owner.fullName || "Circle owner"));
-    ownerButton.append(makeElement("span", "safety-circle__label", "You · Circle Owner"));
     ownerButton.setAttribute("aria-label", `${owner.fullName}, you are the circle owner`);
     ownerButton.addEventListener("click", () => openOwnerDetail(owner, ownerButton));
     people.append(ownerButton);
@@ -250,9 +246,8 @@ export function mountSafetyCircle(root, session) {
       : total === 3 ? 10 + index * 80
       : -45 + index * (270 / (total - 1));
     const radians = angle * Math.PI / 180;
-    element.style.left = `${(50 + 34 * Math.cos(radians)).toFixed(2)}%`;
-    const radiusY = compactOrbit.matches ? 36 : 34;
-    element.style.top = `${(53 + radiusY * Math.sin(radians)).toFixed(2)}%`;
+    element.style.left = `${(50 + 40 * Math.cos(radians)).toFixed(2)}%`;
+    element.style.top = `${(50 + 40 * Math.sin(radians)).toFixed(2)}%`;
   }
 
   function detailHeader(person, label) {
@@ -278,21 +273,6 @@ export function mountSafetyCircle(root, session) {
     const dialog = createModal({ title: "Circle owner" });
     const content = dialog.querySelector(".modal__content");
     content.append(detailHeader(person, "You · Circle Owner"), closeAction(dialog));
-    openDialog(dialog, trigger, heading);
-  }
-
-  function openAddMember(trigger) {
-    const dialog = createModal({ title: "Add a member" });
-    const content = dialog.querySelector(".modal__content");
-    content.append(makeElement("p", "safety-circle__dialog-member", "Enter the other person's Profile connection code to add them. Profile is the only QR identity for each account."));
-    const actions = makeElement("div", "safety-circle__dialog-actions");
-    const addByCode = makeElement("a", "safety-circle__button safety-circle__button--primary", "Add by code");
-    addByCode.href = "join.html";
-    const done = makeElement("button", "safety-circle__button", "Done");
-    done.type = "button";
-    done.addEventListener("click", () => dialog.close());
-    actions.append(addByCode, done);
-    content.append(actions);
     openDialog(dialog, trigger, heading);
   }
 
@@ -479,23 +459,61 @@ export function mountSafetyCircle(root, session) {
   function renderMemberships(memberships) {
     const cards = memberships.map((membership) => {
       const card = makeElement("article", "safety-circle__joined-card");
+      const ownerName = membership.ownerName || "Circle owner";
       const status = membership.status === "accepted" ? "Member" : "Waiting for approval";
-      const title = makeElement("h3", "", membership.circleName);
-      const badge = makeElement("span", "safety-circle__joined-status", status);
+      const header = makeElement("div", "safety-circle__joined-card-header");
+      const toggle = makeElement("button", "safety-circle__joined-toggle");
+      toggle.type = "button";
+      const panelId = `joined-circle-${membership.circleId}`;
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-controls", panelId);
       const owner = makeElement("div", "safety-circle__joined-owner");
       owner.append(memberAvatar({
-        fullName: membership.ownerName,
+        fullName: ownerName,
         avatarUrl: membership.ownerAvatarUrl,
       }));
-      owner.append(makeElement("span", "", `Owned by ${membership.ownerName}`));
-      card.append(title, badge, owner);
+      const ownerText = makeElement("span", "safety-circle__joined-owner-text");
+      ownerText.append(makeElement("strong", "", ownerName));
+      ownerText.append(makeElement("span", "safety-circle__joined-status", status));
+      owner.append(ownerText);
+      const chevron = makeElement("span", "safety-circle__joined-chevron", "⌄");
+      chevron.setAttribute("aria-hidden", "true");
+      toggle.append(owner, chevron);
+      header.append(toggle);
+
+      const panel = makeElement("div", "safety-circle__joined-panel");
+      panel.id = panelId;
+      panel.hidden = true;
+      toggle.addEventListener("click", () => {
+        const expanded = toggle.getAttribute("aria-expanded") === "true";
+        toggle.setAttribute("aria-expanded", String(!expanded));
+        panel.hidden = expanded;
+      });
 
       if (membership.status === "accepted") {
-        const consentLabel = makeElement("label", "safety-circle__consent-label", "Share location with this circle");
+        const controls = makeElement("div", "safety-circle__joined-controls");
+        const mapLabel = makeElement("label", "safety-circle__switch");
+        const mapInput = document.createElement("input");
+        mapInput.type = "checkbox";
+        mapInput.setAttribute("role", "switch");
+        mapInput.checked = isSafetyCircleVisible(session.userId, membership.circleId);
+        mapLabel.append(mapInput, makeElement("span", "safety-circle__switch-track"),
+          makeElement("span", "safety-circle__switch-text", "Show members on map"));
+        mapInput.addEventListener("change", () => {
+          setSafetyCircleVisible(session.userId, membership.circleId, mapInput.checked);
+          showFeedback(mapInput.checked
+            ? `${ownerName}'s circle will be shown on the map.`
+            : `${ownerName}'s circle was hidden from the map.`);
+        });
+
+        const consentLabel = makeElement("label", "safety-circle__switch");
         const consentInput = document.createElement("input");
         consentInput.type = "checkbox";
+        consentInput.setAttribute("role", "switch");
         consentInput.checked = membership.locationSharingConsent === true;
         consentInput.disabled = consentPending.has(membership.circleId);
+        consentLabel.append(consentInput, makeElement("span", "safety-circle__switch-track"),
+          makeElement("span", "safety-circle__switch-text", "Share my location"));
         consentInput.addEventListener("change", async () => {
           const consent = consentInput.checked;
           const previousConsent = membership.locationSharingConsent === true;
@@ -504,22 +522,23 @@ export function mountSafetyCircle(root, session) {
           try {
             const result = await safetyCircleService.updateLocationConsent(membership.circleId, consent);
             membership.locationSharingConsent = result.locationSharingConsent;
-            renderMemberships(memberships);
+            consentInput.checked = result.locationSharingConsent;
             showFeedback(result.locationSharingConsent
               ? "This circle may see your live location while you share."
               : "This circle can no longer see your live location.");
           } catch (error) {
             membership.locationSharingConsent = previousConsent;
             consentInput.checked = previousConsent;
-            renderMemberships(memberships);
             showFeedback(error?.message || "Could not update consent.", true);
           } finally {
             consentPending.delete(membership.circleId);
+            consentInput.disabled = false;
             refreshShareControls();
           }
         });
-        consentLabel.prepend(consentInput);
-        card.append(consentLabel);
+        controls.append(mapLabel, consentLabel);
+        header.append(controls);
+
         const members = makeElement("div", "safety-circle__joined-members");
         members.append(makeElement("strong", "", `${membership.members.length} ${membership.members.length === 1 ? "member" : "members"}`));
         const list = makeElement("ul", "");
@@ -529,10 +548,11 @@ export function mountSafetyCircle(root, session) {
           list.append(item);
         });
         members.append(list);
-        card.append(members);
+        panel.append(members);
       } else {
-        card.append(makeElement("p", "safety-circle__joined-note", "The owner needs to approve your request before you can see members."));
+        panel.append(makeElement("p", "safety-circle__joined-note", "The owner needs to approve your request before you can see members."));
       }
+      card.append(header, panel);
       return card;
     });
     membershipsList.replaceChildren(...cards);
@@ -581,8 +601,6 @@ export function mountSafetyCircle(root, session) {
       const result = await safetyCircleService.getOverview();
       owner = result.owner;
       members = result.members;
-      circleName.textContent = result.circleName || "Safety Circle";
-      overviewName.textContent = result.circleName || "Safety Circle";
       render();
       addShareControl(ownerLiveControl, result.circleId);
       void syncOwnLocations();
@@ -611,7 +629,6 @@ export function mountSafetyCircle(root, session) {
 
   retry.addEventListener("click", loadOverview);
   membershipsRetry.addEventListener("click", loadMemberships);
-  addMember.addEventListener("click", () => openAddMember(addMember));
   compactOrbit.addEventListener("change", () => { if (owner) render(); });
   document.addEventListener("sos:location-sync", syncOwnLocations);
   document.addEventListener("sos:my-location-status", (event) => {

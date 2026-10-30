@@ -1,27 +1,17 @@
 import { safetyCircleService } from "../services/safetyCircleService.js";
+import { getVisibleSafetyCircleIds } from "../utils/safetyCircleMapPreferences.js";
 
-const OVERLAY_PREFERENCE_KEY = "sos:safety-circle-map-overlay";
 const keyFor = (state) => `${state.circleId}:${state.userId}`;
 const initialsFor = (name) => String(name || "?").trim().split(/\s+/)
   .filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("") || "?";
 
 export function mountSafetyCircleMapOverlay(root, map, userId) {
-  const control = root.querySelector("[data-circle-overlay-control]");
-  const toggle = root.querySelector("[data-circle-overlay]");
-  const count = root.querySelector("[data-circle-count]");
   const status = root.querySelector("[data-circle-overlay-status]");
   const indicators = root.querySelector("[data-circle-indicators]");
   const markers = new Map();
+  let visibleCircleIds = getVisibleSafetyCircleIds(userId);
   let requestSequence = 0;
   let pendingEvents = null;
-  control.hidden = false;
-
-  try {
-    const preference = JSON.parse(sessionStorage.getItem(OVERLAY_PREFERENCE_KEY) || "null");
-    toggle.checked = preference?.userId === userId && preference.enabled === true;
-  } catch {
-    toggle.checked = false;
-  }
 
   function clear() {
     for (const item of markers.values()) {
@@ -30,7 +20,6 @@ export function mountSafetyCircleMapOverlay(root, map, userId) {
       item.indicator.remove();
     }
     markers.clear();
-    count.textContent = "0";
   }
 
   function popupFor(location) {
@@ -72,11 +61,10 @@ export function mountSafetyCircleMapOverlay(root, map, userId) {
         item.indicator.style.top = `${Math.max(20, Math.min(height - 20, point.y))}px`;
       }
     }
-    count.textContent = String(markers.size);
   }
 
   function upsert(location) {
-    if (!toggle.checked || !location?.circleId || !location?.userId) return;
+    if (!location?.circleId || !location?.userId || !visibleCircleIds.has(String(location.circleId))) return;
     if (location.expiresAt && Date.now() >= Date.parse(location.expiresAt)) return;
     const key = keyFor(location);
     let item = markers.get(key);
@@ -137,46 +125,42 @@ export function mountSafetyCircleMapOverlay(root, map, userId) {
   }
 
   async function synchronize() {
-    if (!toggle.checked) return;
     const sequence = ++requestSequence;
+    if (visibleCircleIds.size === 0) {
+      pendingEvents = null;
+      clear();
+      status.hidden = true;
+      return;
+    }
     const queued = [];
     pendingEvents = queued;
     status.hidden = false;
     status.textContent = "Loading circle locations…";
     try {
       const locations = await safetyCircleService.getLiveLocations();
-      if (sequence !== requestSequence || !toggle.checked) return;
+      if (sequence !== requestSequence) return;
       clear();
-      for (const location of locations) upsert(location);
+      const visibleLocations = locations.filter((location) => visibleCircleIds.has(String(location.circleId)));
+      for (const location of visibleLocations) upsert(location);
       for (const event of queued) event();
       pendingEvents = null;
-      status.textContent = locations.length ? "" : "No active circle locations.";
-      status.hidden = locations.length > 0;
+      status.textContent = "";
+      status.hidden = true;
     } catch {
-      if (sequence !== requestSequence || !toggle.checked) return;
+      if (sequence !== requestSequence) return;
       clear();
       pendingEvents = null;
-      status.textContent = "Could not load circle locations. Toggle the overlay to retry.";
+      status.textContent = "Could not load the selected circle locations.";
     }
   }
 
-  toggle.addEventListener("change", () => {
-    try {
-      sessionStorage.setItem(OVERLAY_PREFERENCE_KEY,
-        JSON.stringify({ userId, enabled: toggle.checked }));
-    } catch {
-      // The overlay still works for this page if browser storage is unavailable.
-    }
-    if (toggle.checked) void synchronize();
-    else {
-      ++requestSequence;
-      pendingEvents = null;
-      clear();
-      status.hidden = true;
-    }
+  document.addEventListener("sos:circle-map-preference-changed", (event) => {
+    if (String(event.detail?.userId) !== String(userId)) return;
+    visibleCircleIds = getVisibleSafetyCircleIds(userId);
+    void synchronize();
   });
   document.addEventListener("sos:location-updated", (event) => {
-    if (!toggle.checked) return;
+    if (!visibleCircleIds.has(String(event.detail?.circleId))) return;
     if (pendingEvents) pendingEvents.push(() => upsert(event.detail));
     else upsert(event.detail);
   });
@@ -190,9 +174,8 @@ export function mountSafetyCircleMapOverlay(root, map, userId) {
   });
   document.addEventListener("sos:location-sync", synchronize);
   map.on("move", refreshMarkers);
-  if (toggle.checked) void synchronize();
+  void synchronize();
   window.setInterval(() => {
-    if (!toggle.checked) return;
     for (const [key, item] of markers) {
       if (item.location.expiresAt && Date.now() >= Date.parse(item.location.expiresAt)) {
         if (item.freshTimer) window.clearTimeout(item.freshTimer);

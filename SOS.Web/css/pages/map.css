@@ -1212,28 +1212,10 @@
     max-height: 15rem;
   }
 }
-.map-circle-overlay {
-  position: absolute;
-  z-index: 650;
-  top: 0.75rem;
-  left: 0.75rem;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--control-border);
-  border-radius: 0.5rem;
-  background: #fff;
-  box-shadow: 0 0.25rem 1rem rgb(16 24 40 / 10%);
-  font-weight: 600;
-}
-
-.map-circle-overlay[hidden] { display: none; }
-.map-circle-overlay input { accent-color: var(--primary); }
 .map-circle-overlay__status {
   position: absolute;
   z-index: 650;
-  top: 3.8rem;
+  top: 0.75rem;
   left: 0.75rem;
   max-width: 17rem;
   padding: 0.45rem 0.65rem;
@@ -1390,12 +1372,8 @@
   top: calc(100% + 2.6rem);
 }
 
-.map-fullscreen-page .map-circle-overlay {
-  top: 7.5rem;
-}
-
 .map-fullscreen-page .map-circle-overlay__status {
-  top: 10.6rem;
+  top: 7.5rem;
 }
 
 .map-retry-button {
@@ -1436,13 +1414,12 @@
     flex-basis: calc(100% - 6rem);
   }
 
-  .map-fullscreen-page .map-checkpoint-tools,
-  .map-fullscreen-page .map-circle-overlay {
+  .map-fullscreen-page .map-checkpoint-tools {
     top: 8.5rem;
   }
 
   .map-fullscreen-page .map-circle-overlay__status {
-    top: 11.6rem;
+    top: 8.5rem;
   }
 }
 
