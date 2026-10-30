@@ -5,6 +5,27 @@ globalThis.window = { location: { hostname: 'localhost' }, addEventListener() {}
 const { mountGoogleLogin } = await import('../js/pages/auth/googleLogin.js');
 const { authService } = await import('../js/services/authService.js');
 
+test('User and Staff Google buttons render without machine-local configuration', async () => {
+  delete globalThis.APP_CONFIG;
+  const clients = [];
+  let renders = 0;
+  globalThis.google = { accounts: { id: {
+    initialize(config) { clients.push(config.client_id); },
+    renderButton() { renders++; },
+  } } };
+  try {
+    for (const type of ['USER', 'STAFF']) {
+      const feedback = { hidden: true, textContent: '' };
+      await mountGoogleLogin({ clientWidth: 280, replaceChildren() {} }, feedback, type);
+      assert.equal(feedback.hidden, true);
+    }
+    assert.equal(renders, 2);
+    assert.deepEqual(clients, Array(2).fill('461970230588-ge9to4uqs3fjhve0dposoi5j004v1djh.apps.googleusercontent.com'));
+  } finally {
+    delete globalThis.google;
+  }
+});
+
 test('Google button uses generic text, fits its container and keeps the staff login flow', async () => {
   globalThis.APP_CONFIG = { googleClientId: 'test-client-id' };
   const renders = [];

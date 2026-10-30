@@ -13,6 +13,11 @@ class SafetyCircleApi {
   );
   Future<Object?> addMemberByCode(String code) =>
       _client.post('/SafetyCircle/members/by-code', body: {'code': code});
+  Future<Object?> getJoinPreview(String code) => _client.get(
+    '/SafetyCircle/join-preview?code=${Uri.encodeQueryComponent(code)}',
+  );
+  Future<Object?> requestToJoin(String code) =>
+      _client.post('/SafetyCircle/join-requests', body: {'code': code});
   Future<Object?> updateName(String memberId, String name) => _client.patch(
     '/SafetyCircle/${Uri.encodeComponent(memberId)}/name',
     body: {'newName': name},

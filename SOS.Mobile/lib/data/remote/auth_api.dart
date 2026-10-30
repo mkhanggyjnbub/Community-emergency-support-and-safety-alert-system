@@ -10,8 +10,8 @@ class AuthApi {
   Future<Object?> googleLogin(Map<String, Object?> request) =>
       _client.post('${ApiConstants.auth}/google', body: request);
 
-  Future<Object?> loginUser(Map<String, Object?> request) =>
-      _client.post('${ApiConstants.auth}/login_user', body: request);
+  Future<Object?> login(Map<String, Object?> request) =>
+      _client.post('${ApiConstants.auth}/login', body: request);
 
   Future<Object?> refreshToken(Map<String, Object?> request) =>
       _client.post('${ApiConstants.auth}/refresh', body: request);

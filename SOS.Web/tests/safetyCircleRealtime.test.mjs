@@ -20,4 +20,3 @@ test("Other Safety Circles relies on realtime sync instead of a Refresh button",
   assert.match(pageSource, /sos:notification-sync/);
   assert.match(pageSource, /notificationType\.startsWith\("safety_circle_"\)/);
 });
-

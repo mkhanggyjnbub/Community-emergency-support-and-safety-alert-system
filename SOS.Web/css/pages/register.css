@@ -1,5 +1,5 @@
     .auth-card {
-      max-width: 500px;
+      width: min(100%, 48rem);
       padding: 2rem;
     }
     .auth-header {
@@ -111,9 +111,21 @@
     .rule.invalid {
       color: var(--muted);
     }
+    .rule:not(.invalid) {
+      color: #14532d;
+      font-weight: 700;
+    }
     .rule::before {
       content: '✓';
       font-weight: bold;
+    }
+    .rule:not(.invalid)::before {
+      font-size: 1.15em;
+      font-weight: 900;
+    }
+    .rule.invalid::before {
+      content: '○';
+      font-weight: 400;
     }
     
     .terms-group {
@@ -181,7 +193,7 @@
 .register-copyright { margin-top: 1rem; font-size: .8rem; color: var(--muted); }
 .auth-header h2 { color: var(--primary); letter-spacing: -.04em; }
 .form-group { min-width: 0; }
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   .form-row { flex-direction: column; }
   .phone-input input { min-width: 0; }
   .auth-header p { font-size: .85rem; }

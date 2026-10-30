@@ -278,7 +278,7 @@ through USB and authorize USB debugging, then run:
 The connection script needs ADB/Android Platform-Tools, not Flutter. It never
 runs flutter run or automatically uninstalls an app. With multiple phones, pass
 -DeviceId. Reconnect forwarding after changing computers or reconnecting USB.
-Each computer must run Backend with the current login_user/login_staff endpoints
+Each computer must run Backend with the shared /api/auth/login and /api/auth/google endpoints
 and the project's accepted Google Web client ID. The phone still needs Internet
 access for Google account selection.
 

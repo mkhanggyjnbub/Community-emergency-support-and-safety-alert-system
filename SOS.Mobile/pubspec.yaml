@@ -67,6 +67,8 @@ dev_dependencies:
 dependency_overrides:
   # Flutter currently pins 1.17.0; explicitly select the requested annotation package.
   meta: 1.19.0
+  # flutter_test currently pins 0.7.10; keep the requested test API version explicit.
+  test_api: 0.7.11
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

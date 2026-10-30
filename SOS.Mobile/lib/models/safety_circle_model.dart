@@ -24,6 +24,11 @@ class CirclePerson {
     this.status = '',
     this.memberId,
     this.evocativeName,
+    this.userType = '',
+    this.phoneNumber,
+    this.dateOfBirth,
+    this.gender,
+    this.address,
     this.locationSharingConsent = false,
     this.avatarUrl,
   });
@@ -33,6 +38,11 @@ class CirclePerson {
   final String status;
   final String? memberId;
   final String? evocativeName;
+  final String userType;
+  final String? phoneNumber;
+  final String? dateOfBirth;
+  final String? gender;
+  final String? address;
   final bool locationSharingConsent;
   final String? avatarUrl;
   String get displayName =>
@@ -44,6 +54,7 @@ class CirclePerson {
     'status': status,
     'circleMemberId': memberId,
     'evocativeName': evocativeName,
+    'userType': userType,
     'locationSharingConsent': locationSharingConsent,
     'avatarUrl': avatarUrl,
   };
@@ -54,6 +65,11 @@ class CirclePerson {
     status: (json['status'] ?? '').toString(),
     memberId: json['circleMemberId']?.toString(),
     evocativeName: json['evocativeName']?.toString(),
+    userType: (json['userType'] ?? '').toString(),
+    phoneNumber: json['phoneNumber']?.toString(),
+    dateOfBirth: json['dateOfBirth']?.toString(),
+    gender: json['gender']?.toString(),
+    address: json['address']?.toString(),
     locationSharingConsent: json['locationSharingConsent'] == true,
     avatarUrl: json['avatarUrl']?.toString(),
   );
@@ -74,6 +90,25 @@ class SafetyCircleMemberPreview {
         code: json['connectionCode'].toString(),
         fullName: json['fullName'].toString(),
         avatarUrl: json['avatarUrl']?.toString(),
+      );
+}
+
+class SafetyCircleJoinPreview {
+  const SafetyCircleJoinPreview({
+    required this.code,
+    required this.circleName,
+    required this.ownerName,
+  });
+
+  final String code;
+  final String circleName;
+  final String ownerName;
+
+  factory SafetyCircleJoinPreview.fromJson(Map<String, dynamic> json) =>
+      SafetyCircleJoinPreview(
+        code: _circleString(json['connectionCode']),
+        circleName: _circleString(json['circleName']),
+        ownerName: _circleString(json['ownerName']),
       );
 }
 
@@ -117,6 +152,11 @@ class SafetyCircleMembership {
     required this.name,
     required this.ownerName,
     this.ownerAvatarUrl,
+    this.ownerUserType = '',
+    this.ownerPhoneNumber,
+    this.ownerDateOfBirth,
+    this.ownerGender,
+    this.ownerAddress,
     required this.status,
     required this.consent,
     required this.members,
@@ -126,6 +166,11 @@ class SafetyCircleMembership {
   final String name;
   final String ownerName;
   final String? ownerAvatarUrl;
+  final String ownerUserType;
+  final String? ownerPhoneNumber;
+  final String? ownerDateOfBirth;
+  final String? ownerGender;
+  final String? ownerAddress;
   final String status;
   final bool consent;
   final List<CirclePerson> members;
@@ -135,6 +180,11 @@ class SafetyCircleMembership {
     name: name,
     ownerName: ownerName,
     ownerAvatarUrl: ownerAvatarUrl,
+    ownerUserType: ownerUserType,
+    ownerPhoneNumber: ownerPhoneNumber,
+    ownerDateOfBirth: ownerDateOfBirth,
+    ownerGender: ownerGender,
+    ownerAddress: ownerAddress,
     status: status,
     consent: value,
     members: members,
@@ -145,6 +195,7 @@ class SafetyCircleMembership {
     'circleName': name,
     'ownerName': ownerName,
     'ownerAvatarUrl': ownerAvatarUrl,
+    'ownerUserType': ownerUserType,
     'status': status,
     'locationSharingConsent': consent,
     'members': members.map((item) => item.toJson()).toList(),
@@ -156,6 +207,11 @@ class SafetyCircleMembership {
         name: _circleString(json['circleName']),
         ownerName: _circleString(json['ownerName']),
         ownerAvatarUrl: json['ownerAvatarUrl']?.toString(),
+        ownerUserType: (json['ownerUserType'] ?? '').toString(),
+        ownerPhoneNumber: json['ownerPhoneNumber']?.toString(),
+        ownerDateOfBirth: json['ownerDateOfBirth']?.toString(),
+        ownerGender: json['ownerGender']?.toString(),
+        ownerAddress: json['ownerAddress']?.toString(),
         status: _circleString(json['status']),
         consent: json['locationSharingConsent'] == true,
         members: _circlePeople(json['members']),
@@ -193,6 +249,7 @@ class CircleLiveLocation {
     required this.name,
     required this.latitude,
     required this.longitude,
+    this.accuracy,
     required this.capturedAt,
     required this.freshUntil,
   });
@@ -202,6 +259,7 @@ class CircleLiveLocation {
   final String name;
   final double latitude;
   final double longitude;
+  final double? accuracy;
   final DateTime capturedAt;
   final DateTime freshUntil;
 
@@ -214,6 +272,7 @@ class CircleLiveLocation {
         name: (json['displayName'] ?? '').toString(),
         latitude: (json['latitude'] as num).toDouble(),
         longitude: (json['longitude'] as num).toDouble(),
+        accuracy: (json['accuracy'] as num?)?.toDouble(),
         capturedAt: DateTime.parse(json['capturedAt'].toString()),
         freshUntil: DateTime.parse(json['freshUntil'].toString()),
       );

@@ -82,7 +82,7 @@ public sealed class AuthPersistenceTests
         var pending = await inspect.AppUsers.AsNoTracking().SingleAsync();
         Assert.AreEqual("pending", pending.Status);
         Assert.IsNull(pending.EmailVerifiedAt);
-        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => Service().UserLoginAsync(Login()));
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => Service().LoginAsync(Login()));
         var wrong = new VerifyOtpRequest { Email = pending.Email, ChallengeId = challenge.ChallengeId, Otp = "000000" };
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().VerifyRegistrationOtpAsync(wrong));
         Assert.AreEqual(1, (await inspect.AuthTokens.AsNoTracking().SingleAsync()).AttemptCount);
@@ -103,7 +103,7 @@ public sealed class AuthPersistenceTests
     public async Task ConcurrentRefresh_RotatesOnlyOnceWithoutAuthTokenWrites()
     {
         await Activate();
-        var login = await Service().UserLoginAsync(Login());
+        var login = await Service().LoginAsync(Login());
         var before = await Context().LoginDevices.AsNoTracking().SingleAsync();
         async Task<LoginResponse?> Rotate()
         {
@@ -123,9 +123,9 @@ public sealed class AuthPersistenceTests
     public async Task LogoutRacingRefresh_LeavesSessionRevokedAndOtherDeviceActive()
     {
         await Activate();
-        var first = await Service().UserLoginAsync(Login());
+        var first = await Service().LoginAsync(Login());
         var firstDevice = await Context().LoginDevices.AsNoTracking().SingleAsync();
-        var second = await Service().UserLoginAsync(Login());
+        var second = await Service().LoginAsync(Login());
         LoginResponse? rotated = null;
         async Task Refresh()
         {
@@ -145,7 +145,7 @@ public sealed class AuthPersistenceTests
     public async Task FailedPasswordSave_RollsBackTokenConsumptionAndSessionRevocation()
     {
         await Activate();
-        var login = await Service().UserLoginAsync(Login());
+        var login = await Service().LoginAsync(Login());
         await Service().InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = "user@example.test", LoginType = "USER" });
         var reset = await Service().VerifyForgotPasswordOtpAsync(new VerifyForgotPasswordOtpRequest { Email = "user@example.test", LoginType = "USER", Otp = _mail.Otp });
         var request = new ResetPasswordRequest { Email = "user@example.test", LoginType = "USER", ResetToken = reset, NewPassword = "An0ther!Pass", ConfirmPassword = "An0ther!Pass" };
@@ -180,7 +180,7 @@ public sealed class AuthPersistenceTests
     public async Task AccountSuspension_RevokesRefreshAcrossContextsAndRestoreDoesNotReviveIt()
     {
         await Activate();
-        var login = await Service().UserLoginAsync(Login());
+        var login = await Service().LoginAsync(Login());
         var user = await Context().AppUsers.AsNoTracking().SingleAsync();
         await Accounts().UpdateAccountStatusAsync(user.ConnectionCode, "user", new() { Status = "suspended" });
         Assert.IsNotNull((await Context().LoginDevices.AsNoTracking().SingleAsync()).RevokedAt);
@@ -242,7 +242,7 @@ public sealed class AuthPersistenceTests
         await Service().VerifyRegistrationOtpAsync(new VerifyOtpRequest { Email = "user@example.test", Otp = _mail.Otp, ChallengeId = challenge.ChallengeId });
     }
     private static RegisterRequest Register() => new() { Email = "user@example.test", FullName = "Test User", Phone = "0918765432", Password = "Str0ng!Pass" };
-    private static UserLoginRequest Login() => new() { Username = "user@example.test", Password = "Str0ng!Pass", DeviceIdentifier = "test-device", Platform = "web" };
+    private static LoginRequest Login() => new() { Username = "user@example.test", Password = "Str0ng!Pass", LoginType = "USER", DeviceIdentifier = "test-device", Platform = "web" };
     private SosDbContext Context()
     {
         var context = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
@@ -257,7 +257,7 @@ public sealed class AuthPersistenceTests
         _caches.Add(cache);
         return new AuthService(new UserRepository(context), new StaffRepository(context), new AuthTokenRepository(context),
             passwordHasher ?? new BcryptPasswordHasher(), new JwtAccessTokenProvider(Options.Create(Jwt), TimeProvider.System),
-            TimeProvider.System, cache, _mail, new UserLoginRequestValidator(), new StaffLoginRequestValidator(), new RegisterRequestValidator(),
+            TimeProvider.System, cache, _mail, new LoginRequestValidator(), new RegisterRequestValidator(),
             new VerifyOtpRequestValidator(), new ChangePasswordRequestValidator(), new ResetPasswordRequestValidator(),
             new LoginDeviceRepository(context), new AuthUnitOfWork(context),
             new VerificationTokenHasher(Options.Create(Jwt), new ConfigurationBuilder().Build()));

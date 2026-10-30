@@ -18,8 +18,7 @@ public sealed class AuthService(
     IUserRepository users, IStaffRepository staffs, IAuthTokenRepository tokens,
     IPasswordHasher passwords, IAccessTokenProvider accessTokens, TimeProvider time,
     IMemoryCache cache, IEmailSender emails,
-    IRequestValidator<UserLoginRequest> userLoginValidator,
-    IRequestValidator<StaffLoginRequest> staffLoginValidator,
+    IRequestValidator<LoginRequest> loginValidator,
     IRequestValidator<RegisterRequest> registerValidator,
     IRequestValidator<VerifyOtpRequest> otpValidator,
     IRequestValidator<ChangePasswordRequest> changeValidator,
@@ -124,60 +123,30 @@ public sealed class AuthService(
         }, cancellationToken);
     }
 
-    public async Task<LoginResponse> UserLoginAsync(UserLoginRequest request, CancellationToken cancellationToken = default)
+    public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
-        userLoginValidator.ValidateAndThrow(request);
+        loginValidator.ValidateAndThrow(request);
+        var type = NormalizeLoginType(request.LoginType);
         var email = NormalizeEmail(request.Username);
-        LimitAttempts($"LOGIN_{AuthConstants.UserLoginType}_{email}", 10, TimeSpan.FromMinutes(1));
-        var user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, cancellationToken)
-            ?? throw new AuthenticationFailedException();
-        return await unitOfWork.ExecuteAsync(OwnerKey(user.AppUserId), async ct =>
+        LimitAttempts($"LOGIN_{type}_{email}", 10, TimeSpan.FromMinutes(1));
+        var owner = await FindOwnerAsync(email, type, cancellationToken) ?? throw new AuthenticationFailedException();
+        return await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
         {
-            var current = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct)
-                ?? throw new AuthenticationFailedException();
-            if (!passwords.Verify(request.Password, current.PasswordHash ?? string.Empty))
-                throw new AuthenticationFailedException();
+            var current = await FindOwnerAsync(email, type, ct) ?? throw new AuthenticationFailedException();
+            if (!passwords.Verify(request.Password, current.PasswordHash)) throw new AuthenticationFailedException();
             EnsureEnabled(current.Status);
-            var device = await CreatePasswordLoginDeviceAsync(
-                current.AppUserId, null, request, ct);
-            return IssueToken(FromUser(current), AuthConstants.UserLoginType, device);
+            var now = Now;
+            var device = new LoginDevice
+            {
+                LoginDeviceId = Guid.NewGuid(), AppUserId = type == AuthConstants.UserLoginType ? current.Id : null,
+                StaffId = type == AuthConstants.StaffLoginType ? current.Id : null,
+                DeviceIdentifier = string.IsNullOrWhiteSpace(request.DeviceIdentifier) ? Guid.NewGuid().ToString("N") : request.DeviceIdentifier.Trim(),
+                DeviceName = request.DeviceName?.Trim(), Platform = request.Platform.Trim().ToLowerInvariant(),
+                CreatedAt = now, LastSeenAt = now, ExpiresAt = now.AddDays(90)
+            };
+            await devices.AddAsync(device, ct);
+            return IssueToken(current, type, device);
         }, cancellationToken);
-    }
-
-    public async Task<LoginResponse> StaffLoginAsync(StaffLoginRequest request, CancellationToken cancellationToken = default)
-    {
-        staffLoginValidator.ValidateAndThrow(request);
-        var email = NormalizeEmail(request.Username);
-        LimitAttempts($"LOGIN_{AuthConstants.StaffLoginType}_{email}", 10, TimeSpan.FromMinutes(1));
-        var staff = await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, cancellationToken)
-            ?? throw new AuthenticationFailedException();
-        return await unitOfWork.ExecuteAsync(OwnerKey(staff.StaffId), async ct =>
-        {
-            var current = await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, ct)
-                ?? throw new AuthenticationFailedException();
-            if (!passwords.Verify(request.Password, current.PasswordHash ?? string.Empty))
-                throw new AuthenticationFailedException();
-            EnsureEnabled(current.Status);
-            var device = await CreatePasswordLoginDeviceAsync(
-                null, current.StaffId, request, ct);
-            return IssueToken(FromStaff(current), AuthConstants.StaffLoginType, device);
-        }, cancellationToken);
-    }
-
-    private async Task<LoginDevice> CreatePasswordLoginDeviceAsync(
-        Guid? appUserId, Guid? staffId, PasswordLoginRequest request, CancellationToken cancellationToken)
-    {
-        var now = Now;
-        var device = new LoginDevice
-        {
-            LoginDeviceId = Guid.NewGuid(), AppUserId = appUserId, StaffId = staffId,
-            DeviceIdentifier = string.IsNullOrWhiteSpace(request.DeviceIdentifier)
-                ? Guid.NewGuid().ToString("N") : request.DeviceIdentifier.Trim(),
-            DeviceName = request.DeviceName?.Trim(), Platform = request.Platform.Trim().ToLowerInvariant(),
-            CreatedAt = now, LastSeenAt = now, ExpiresAt = now.AddDays(90)
-        };
-        await devices.AddAsync(device, cancellationToken);
-        return device;
     }
 
     public async Task ChangePasswordAsync(Guid userId, string loginType, ChangePasswordRequest request,
@@ -240,7 +209,8 @@ public sealed class AuthService(
         registerValidator.ValidateAndThrow(request);
         var email = NormalizeEmail(request.Email);
         var phone = request.Phone.Replace(" ", string.Empty).Trim();
-        LimitAttempts($"SEND_REG_{email}", 1, TimeSpan.FromSeconds(60));
+        // The persisted challenge enforces cooldown inside the registration lock.
+        // A rejected request must not reserve a new in-memory send window.
         var otp = GenerateOtp();
         var challengeId = await unitOfWork.ExecuteAsync(RegistrationKey(email), async ct =>
         {
@@ -273,7 +243,7 @@ public sealed class AuthService(
             }
             return await StoreOtpAsync(user.AppUserId, false, AuthConstants.EmailVerificationPurpose, otp, ct);
         }, cancellationToken);
-        await SendOtpAsync(email, otp, false, cancellationToken);
+        await SendRegistrationOtpAsync(email, otp, cancellationToken);
         return new RegistrationChallengeResponse(challengeId);
     }
 
@@ -281,7 +251,6 @@ public sealed class AuthService(
     {
         if (request.ChallengeId == Guid.Empty) throw new RequestValidationException("Please register again to obtain a verification challenge.");
         var email = NormalizeEmail(request.Email);
-        LimitAttempts($"SEND_REG_{email}", 1, TimeSpan.FromSeconds(60));
         var otp = GenerateOtp();
         var challengeId = await unitOfWork.ExecuteAsync(RegistrationKey(email), async ct =>
         {
@@ -301,7 +270,7 @@ public sealed class AuthService(
             previous.AttemptCount = 0;
             return previous.TokenId;
         }, cancellationToken);
-        await SendOtpAsync(email, otp, false, cancellationToken);
+        await SendRegistrationOtpAsync(email, otp, cancellationToken);
         return new RegistrationChallengeResponse(challengeId);
     }
 
@@ -488,6 +457,17 @@ public sealed class AuthService(
         var latest = await tokens.FindLatestAsync(ownerId, isStaff, purpose, ct);
         if (latest is not null && latest.CreatedAt.AddSeconds(60) > Now)
             throw new AuthRateLimitException(Math.Max(1, (int)Math.Ceiling((latest.CreatedAt.AddSeconds(60) - Now).TotalSeconds)));
+    }
+
+    private async Task SendRegistrationOtpAsync(string email, string otp, CancellationToken ct)
+    {
+        try { await SendOtpAsync(email, otp, false, ct); }
+        catch (InvalidOperationException exception)
+        {
+            // The pending account/challenge was committed before delivery. Keep it
+            // pending and retain the cooldown; delivery failure is not activation.
+            throw new RegistrationEmailUnavailableException(exception);
+        }
     }
 
     private Task SendOtpAsync(string email, string otp, bool reset, CancellationToken ct) => emails.SendEmailAsync(email,

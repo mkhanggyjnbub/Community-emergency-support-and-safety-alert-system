@@ -83,7 +83,7 @@ void main() {
       return true;
     };
     await expectLater(
-      client.post('/auth/login_user', body: {}),
+      client.post('/auth/login', body: {}),
       throwsA(isA<ApiException>()),
     );
     expect(refreshCalls, 0);

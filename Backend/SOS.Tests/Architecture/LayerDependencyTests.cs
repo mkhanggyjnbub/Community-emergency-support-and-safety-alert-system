@@ -41,8 +41,8 @@ public sealed class LayerDependencyTests
         var bll = typeof(IEvidenceService).Assembly;
         var shared = typeof(SOS.Shared.Responses.ApiResponse<>).Assembly;
 
-        Assert.AreEqual(bll, typeof(SOS.BLL.DTOs.Auth.UserLoginRequest).Assembly);
-        Assert.AreEqual(bll, typeof(SOS.BLL.Validators.UserLoginRequestValidator).Assembly);
+        Assert.AreEqual(bll, typeof(SOS.BLL.DTOs.Auth.LoginRequest).Assembly);
+        Assert.AreEqual(bll, typeof(SOS.BLL.Validators.LoginRequestValidator).Assembly);
         Assert.IsFalse(shared.GetTypes().Any(type => type.Namespace == "SOS.Shared.Contracts.Auth"));
     }
 
@@ -132,7 +132,7 @@ public sealed class LayerDependencyTests
     [TestMethod]
     public void FeatureDtos_AreOwnedByBusinessLogic_NotShared()
     {
-        Assert.AreEqual("SOS.BLL", typeof(UserLoginRequest).Assembly.GetName().Name);
+        Assert.AreEqual("SOS.BLL", typeof(LoginRequest).Assembly.GetName().Name);
 
         var sharedFeatureContracts = typeof(ApiResponse<>).Assembly
             .GetTypes()

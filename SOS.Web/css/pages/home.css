@@ -23,9 +23,9 @@
 .home-page :is(h1,h2,h3) { font-weight: 800; letter-spacing: -.055em; }
 .home-page svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 .home-container { width: min(1328px, calc(100% - 80px)); margin-inline: auto; }
-.skip-link { position: fixed; top: -100px; left: 20px; z-index: 20; padding: 12px 20px; background: var(--olive); color: var(--lime) !important; }
+.skip-link { position: fixed; top: -100px; left: 20px; z-index: 1200; padding: 12px 20px; background: var(--olive); color: var(--lime) !important; }
 .skip-link:focus { top: 14px; }
-.reading-progress { position: fixed; top: 0; left: 0; right: 0; z-index: 15; height: 4px; background: #6a852f; transform: scaleX(0); transform-origin: left; pointer-events: none; }
+.reading-progress { position: fixed; top: 0; left: 0; right: 0; z-index: 1200; height: 4px; background: #6a852f; transform: scaleX(0); transform-origin: left; pointer-events: none; }
 .home-button { display: inline-flex; align-items: center; justify-content: center; gap: 28px; min-height: 56px; padding: 15px 25px; border: 0; border-radius: 99px; background: var(--olive); color: var(--paper) !important; font-size: 14px; font-weight: 600; line-height: 1.6; transition: background-color .25s, transform .3s var(--ease-out); }
 .home-button:hover { background: #43512b; transform: translateY(-3px); }
 .home-button:active { transform: scale(.97); }

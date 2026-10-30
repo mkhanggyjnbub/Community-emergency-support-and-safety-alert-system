@@ -118,12 +118,33 @@ class MapProvider extends ChangeNotifier {
   bool circleLocationsEnabled = false;
   String? circleLocationsError;
   List<CircleLiveLocation> circleLocations = const [];
+  final Set<String> _visibleCircleIds = {};
+
+  bool isCircleVisible(String circleId) => _visibleCircleIds.contains(circleId);
+
+  Future<void> setCircleVisible(String circleId, bool visible) async {
+    final changed = visible
+        ? _visibleCircleIds.add(circleId)
+        : _visibleCircleIds.remove(circleId);
+    if (!changed || _disposed) return;
+    if (!visible) {
+      circleLocations = circleLocations
+          .where((item) => item.circleId != circleId)
+          .toList();
+    }
+    if (_visibleCircleIds.isEmpty) {
+      await setCircleLocationsEnabled(false);
+      return;
+    }
+    await setCircleLocationsEnabled(true);
+  }
 
   Future<void> setCircleLocationsEnabled(bool enabled) async {
     if (circleLocationsEnabled != enabled) _circleRefreshRevision++;
     circleLocationsEnabled = enabled;
     circleLocationsError = null;
     if (!enabled) {
+      _visibleCircleIds.clear();
       _circleRefresh?.cancel();
       circleLocations = const [];
       _notify();
@@ -171,7 +192,13 @@ class MapProvider extends ChangeNotifier {
           revision != _circleRefreshRevision) {
         return;
       }
-      circleLocations = locations;
+      circleLocations = locations
+          .where(
+            (item) =>
+                _visibleCircleIds.isEmpty ||
+                _visibleCircleIds.contains(item.circleId),
+          )
+          .toList();
       circleLocationsError = null;
       _notify();
     } catch (_) {
@@ -195,6 +222,10 @@ class MapProvider extends ChangeNotifier {
       final location = CircleLiveLocation.fromJson(
         Map<String, dynamic>.from(arguments.first as Map),
       );
+      if (_visibleCircleIds.isNotEmpty &&
+          !_visibleCircleIds.contains(location.circleId)) {
+        return;
+      }
       circleLocations = [
         ...circleLocations.where((item) => item.key != location.key),
         location,
@@ -220,8 +251,15 @@ class MapProvider extends ChangeNotifier {
       return;
     }
     final value = Map<String, dynamic>.from(arguments.first as Map);
+    final circleId = value['circleId']?.toString();
+    if (circleId != null && _visibleCircleIds.remove(circleId)) {
+      if (_visibleCircleIds.isEmpty) {
+        unawaited(setCircleLocationsEnabled(false));
+        return;
+      }
+    }
     circleLocations = circleLocations
-        .where((item) => item.circleId != value['circleId'])
+        .where((item) => item.circleId != circleId)
         .toList();
     _notify();
   }
@@ -493,6 +531,11 @@ class MapProvider extends ChangeNotifier {
   }
 
   Future<void> resetForAccount() async {
+    _visibleCircleIds.clear();
+    _circleRefresh?.cancel();
+    circleLocationsEnabled = false;
+    circleLocations = const [];
+    circleLocationsError = null;
     _viewStatus = MapViewStatus.idle;
     _checkpoints = const [];
     _dangerousRoutes = const [];

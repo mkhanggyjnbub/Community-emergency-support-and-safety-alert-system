@@ -41,6 +41,9 @@ class LiveLocationSharingService extends ChangeNotifier {
         resumingHere = true;
         await _location.ensureSharingPermission();
         if (_userId != userId) return;
+        final current = await _location.getCurrentSharingPosition();
+        if (_userId != userId) return;
+        status = await _repository.update(current);
         _startStream();
         _scheduleExpiry();
       } else if (!status.active) {
@@ -49,7 +52,7 @@ class LiveLocationSharingService extends ChangeNotifier {
     } catch (failure) {
       if (_userId != userId) return;
       if (resumingHere) await stop();
-      error = failure.toString();
+      error = _failureMessage(failure);
       notifyListeners();
     }
   }
@@ -65,7 +68,7 @@ class LiveLocationSharingService extends ChangeNotifier {
     var startedOnServer = false;
     try {
       await _location.ensureSharingPermission();
-      final first = await _location.getCurrentPosition();
+      final first = await _location.getCurrentSharingPosition();
       if (_userId != userId) return;
       status = await _repository.start(first, duration);
       startedOnServer = true;
@@ -79,12 +82,13 @@ class LiveLocationSharingService extends ChangeNotifier {
       _startStream();
       _scheduleExpiry();
     } catch (failure) {
-      error = failure.toString();
+      error = _failureMessage(failure);
       if (startedOnServer) {
         try {
           await _repository.stop();
         } catch (stopFailure) {
-          error = '$error Could not confirm stop: $stopFailure';
+          error =
+              '$error Could not confirm stop: ${_failureMessage(stopFailure)}';
         }
       }
       status = const LiveLocationStatus(active: false);
@@ -100,6 +104,14 @@ class LiveLocationSharingService extends ChangeNotifier {
     _subscription = _location.watchSharingPosition().listen(
       (position) async {
         if (_sending || !status.active || generation != _generation) return;
+        try {
+          _location.validateSharingPosition(position);
+          if (!_location.isSharingPositionAccurate(position)) return;
+        } catch (failure) {
+          error = _failureMessage(failure);
+          notifyListeners();
+          return;
+        }
         _sending = true;
         try {
           final updated = await _repository.update(position);
@@ -110,7 +122,7 @@ class LiveLocationSharingService extends ChangeNotifier {
           notifyListeners();
         } catch (failure) {
           if (generation != _generation) return;
-          error = failure.toString();
+          error = _failureMessage(failure);
           if (failure is AppFailure &&
               [401, 403, 404, 409].contains(failure.statusCode)) {
             await clearLocal();
@@ -122,7 +134,7 @@ class LiveLocationSharingService extends ChangeNotifier {
         }
       },
       onError: (Object failure) async {
-        error = failure.toString();
+        error = _failureMessage(failure);
         await stop();
       },
     );
@@ -147,7 +159,7 @@ class LiveLocationSharingService extends ChangeNotifier {
       status = const LiveLocationStatus(active: false);
       error = null;
     } catch (failure) {
-      error = failure.toString();
+      error = _failureMessage(failure);
     }
     notifyListeners();
   }
@@ -168,6 +180,16 @@ class LiveLocationSharingService extends ChangeNotifier {
     await preferences.remove(_intentKey);
     status = const LiveLocationStatus(active: false);
     notifyListeners();
+  }
+
+  String _failureMessage(Object failure) {
+    if (failure is StateError) return failure.message.toString();
+    if (failure is TimeoutException) {
+      return 'Unable to get a precise GPS position. '
+          'Enable precise location and try again in an open area.';
+    }
+    if (failure is AppFailure) return failure.message;
+    return 'Unable to update live location. Please try again.';
   }
 
   @override

@@ -199,7 +199,7 @@ test("resend registration uses the API and logout clears both tokens on failure"
 });
 
 
-for (const path of ["/auth/login_user", "/auth/login_staff"]) {
+for (const path of ["/auth/login", "/auth/google"]) {
   test(`${path} treats invalid credentials as a public authentication failure without refreshing`, async () => {
     session();
     const calls = [];

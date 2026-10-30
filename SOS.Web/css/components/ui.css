@@ -94,7 +94,6 @@
 .safety-circle__avatar { outline:1px solid var(--control-border); background:var(--surface-selected); }
 .safety-circle__person--owner .safety-circle__avatar { outline:2px solid var(--primary); background:var(--accent); }
 .safety-circle__owner-crown { background:var(--surface-selected); color:var(--text); font-size:12px; }
-.safety-circle__activity-empty .ui-icon { color:var(--muted); }
 
 /* Authentication shares the same type, mark, controls and olive footer. */
 .auth-surface { display:flex; flex-direction:column; font-family:"Be Vietnam Pro",system-ui,sans-serif; background:var(--brand-ground); color:var(--text); min-height:100svh; }

@@ -200,7 +200,7 @@ test("UT072-14 apiClient.request uses the first validation error when message is
 test("UT072-15 apiClient.request does not clear credentials for a public authentication 401", async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ message: "Invalid credentials." }), { status: 401 });
   const client = new ApiClient("http://localhost:5080/api", 1_000);
-  await assert.rejects(client.post("/auth/login_user", {}), error => error.status === 401);
+  await assert.rejects(client.post("/auth/login", {}), error => error.status === 401);
   assert.equal(values.get("accessToken"), "test-token");
   assert.equal(values.get("authSessionId"), "session-1");
 });

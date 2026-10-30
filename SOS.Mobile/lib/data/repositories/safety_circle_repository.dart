@@ -9,6 +9,8 @@ abstract interface class SafetyCircleRepository {
   Future<List<SafetyCircleMembership>> getMemberships();
   Future<SafetyCircleMemberPreview> previewCode(String code);
   Future<void> addMemberByCode(String code);
+  Future<SafetyCircleJoinPreview> getJoinPreview(String code);
+  Future<void> requestToJoin(String code);
   Future<void> updateName(String memberId, String name);
   Future<void> deleteMember(String memberId);
   Future<void> reviewRequest(String memberId, bool approve);
@@ -53,6 +55,19 @@ class RemoteSafetyCircleRepository implements SafetyCircleRepository {
   @override
   Future<void> addMemberByCode(String code) async {
     await guardRemoteRequest(() => _api.addMemberByCode(code));
+  }
+
+  @override
+  Future<SafetyCircleJoinPreview> getJoinPreview(String code) async =>
+      guardRemoteRequest(
+        () async => SafetyCircleJoinPreview.fromJson(
+          _object(await _api.getJoinPreview(code)),
+        ),
+      );
+
+  @override
+  Future<void> requestToJoin(String code) async {
+    await guardRemoteRequest(() => _api.requestToJoin(code));
   }
 
   @override
