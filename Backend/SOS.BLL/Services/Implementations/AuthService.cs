@@ -209,7 +209,8 @@ public sealed class AuthService(
         registerValidator.ValidateAndThrow(request);
         var email = NormalizeEmail(request.Email);
         var phone = request.Phone.Replace(" ", string.Empty).Trim();
-        LimitAttempts($"SEND_REG_{email}", 1, TimeSpan.FromSeconds(60));
+        // The persisted challenge enforces cooldown inside the registration lock.
+        // A rejected request must not reserve a new in-memory send window.
         var otp = GenerateOtp();
         var challengeId = await unitOfWork.ExecuteAsync(RegistrationKey(email), async ct =>
         {
@@ -250,7 +251,6 @@ public sealed class AuthService(
     {
         if (request.ChallengeId == Guid.Empty) throw new RequestValidationException("Please register again to obtain a verification challenge.");
         var email = NormalizeEmail(request.Email);
-        LimitAttempts($"SEND_REG_{email}", 1, TimeSpan.FromSeconds(60));
         var otp = GenerateOtp();
         var challengeId = await unitOfWork.ExecuteAsync(RegistrationKey(email), async ct =>
         {
