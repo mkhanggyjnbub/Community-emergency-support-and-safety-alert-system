@@ -39,8 +39,11 @@ If another computer has old GoogleAuth values, update those overrides as well.
 
 ### Client configuration
 
-4. Copy `SOS.Web/config/runtimeConfig.example.js` to the ignored
-   `runtimeConfig.local.js` and set `googleClientId` to that Web client ID.
+4. SOS.Web defaults to this project's public Web client ID in `config/apiConfig.js`.
+   Fresh checkouts do not require `runtimeConfig.local.js` for Google sign-in.
+   For another project, copy `SOS.Web/config/runtimeConfig.example.js` to the
+   ignored `runtimeConfig.local.js` and override `googleClientId` with that Web
+   client ID. Register the exact frontend origin in Google's Authorized JavaScript origins.
 5. Android: create an Android OAuth client for the actual application ID and signing
    certificate SHA-1 (configure both debug and release certificates when needed).
    Run Flutter with `--dart-define=GOOGLE_SERVER_CLIENT_ID=<web-client-id>`.

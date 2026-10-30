@@ -1,8 +1,8 @@
 import { authService, roleDestination } from "../../services/authService.js";
-import "../../../config/apiConfig.js";
+import { getGoogleClientId } from "../../../config/apiConfig.js";
 
 export async function mountGoogleLogin(container, feedback, loginType = "USER") {
-  const clientId = globalThis.APP_CONFIG?.googleClientId;
+  const clientId = getGoogleClientId();
   const showError = (message) => {
     feedback.textContent = message;
     feedback.hidden = false;
