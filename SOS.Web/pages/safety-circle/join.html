@@ -16,12 +16,12 @@
     <main class="page-content">
       <section class="page-card safety-circle safety-circle__join-page" data-feature="safety-circle-join" aria-labelledby="join-title">
         <h1 id="join-title">Join a Safety Circle</h1>
-        <p>Enter the Circle owner’s Profile connection code or scan their QR. The owner must approve your request before you join.</p>
+        <p data-page-description>Enter the Circle owner’s Profile connection code or scan their QR. The owner must approve your request before you join.</p>
         <form class="safety-circle__form" data-join-form>
-          <label class="safety-circle__field-label">Safety Circle code
+          <label class="safety-circle__field-label"><span data-code-label>Safety Circle code</span>
             <input type="text" name="code" maxlength="100" autocomplete="off" required data-join-code>
           </label>
-          <p class="safety-circle__field-help">Preview the Circle before sending your request.</p>
+          <p class="safety-circle__field-help" data-code-help>Preview the Circle before sending your request.</p>
           <p class="safety-circle__validation" data-join-error role="alert" hidden></p>
           <div class="safety-circle__join-actions">
             <button class="safety-circle__button" type="button" data-scan-qr>Scan QR</button>
