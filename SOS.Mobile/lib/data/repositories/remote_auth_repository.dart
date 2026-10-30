@@ -57,7 +57,7 @@ class RemoteAuthRepository implements AuthRepository {
     if (token == null) return null;
     final deviceInfo = await deviceInfoProvider?.call() ?? <String, Object?>{};
     return _authenticate(
-      () => _api.googleLogin({
+      () => _api.googleLoginUser({
         ...deviceInfo,
         'idToken': token,
         'existingPassword': existingPassword,

@@ -41,8 +41,9 @@ void main() {
         ApiClient(
           client: MockClient((request) async {
             calls++;
-            expect(request.url.path, endsWith('/auth/google'));
+            expect(request.url.path, endsWith('/auth/google_user'));
             expect(jsonDecode(request.body)['idToken'], 'google-id-token');
+            expect(jsonDecode(request.body).containsKey('loginType'), isFalse);
             return http.Response(
               jsonEncode({
                 'success': true,

@@ -8,6 +8,25 @@ namespace SOS.Tests.Validators;
 [TestClass]
 public sealed class AuthValidatorTests
 {
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void GoogleLogin_SeparateRequestsValidateTokenAndDeviceFields(bool staffLogin)
+    {
+        void Validate(string token, string platform = "android", string? password = null)
+        {
+            if (staffLogin)
+                new GoogleStaffLoginRequestValidator().ValidateAndThrow(new() { IdToken = token, Platform = platform, ExistingPassword = password });
+            else
+                new GoogleUserLoginRequestValidator().ValidateAndThrow(new() { IdToken = token, Platform = platform, ExistingPassword = password });
+        }
+        Validate("token");
+        Assert.ThrowsExactly<RequestValidationException>(() => Validate(""));
+        Assert.ThrowsExactly<RequestValidationException>(() => Validate(new string('x', 16385)));
+        Assert.ThrowsExactly<RequestValidationException>(() => Validate("token", "invalid"));
+        Assert.ThrowsExactly<RequestValidationException>(() => Validate("token", password: new string('x', 257)));
+    }
+
     private static RegisterRequest Register(
         string fullName = "Nguyen Van An",
         string phone = "091 876 5432",

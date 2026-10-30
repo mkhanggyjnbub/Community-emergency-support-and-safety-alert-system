@@ -2425,7 +2425,7 @@ public sealed class AuthServiceTests
         var service = CreateService(users, new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
             new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("google-sub", user.Email, "Google Name", true, true)));
-        var response = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
+        var response = await service.GoogleUserLoginAsync(new() { IdToken = "verified-by-stub" });
         Assert.AreEqual(user.AppUserId, response.UserId);
         Assert.AreEqual("google-sub", user.GoogleSub);
         Assert.IsNotNull(user.PasswordHash);
@@ -2442,8 +2442,8 @@ public sealed class AuthServiceTests
         var service = CreateService(users, new StaffRepositoryStub(null), tokens,
             new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender,
             google: new GoogleVerifierStub(new("google-sub", "new@gmail.com", "New User", true, true)));
-        var first = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
-        var second = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
+        var first = await service.GoogleUserLoginAsync(new() { IdToken = "verified-by-stub" });
+        var second = await service.GoogleUserLoginAsync(new() { IdToken = "verified-by-stub" });
         Assert.AreEqual(first.UserId, second.UserId);
         Assert.IsNull(users.Added!.PasswordHash);
         var error = await Assert.ThrowsExactlyAsync<ConflictException>(() => service.InitiateRegistrationAsync(new()
@@ -2463,8 +2463,8 @@ public sealed class AuthServiceTests
             var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
                 new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
                 google: new GoogleVerifierStub(new("google-sub", user.Email, "Name", verified, false)));
-            if (verified) await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
-            else await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
+            if (verified) await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleUserLoginAsync(new() { IdToken = "token" }));
+            else await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() => service.GoogleUserLoginAsync(new() { IdToken = "token" }));
             Assert.IsNull(user.GoogleSub);
         }
     }
@@ -2477,7 +2477,7 @@ public sealed class AuthServiceTests
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
             new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("google-sub", user.Email, "Name", true, true)));
-        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.GoogleUserLoginAsync(new() { IdToken = "token" }));
         Assert.IsNull(user.GoogleSub);
     }
 
@@ -2488,7 +2488,7 @@ public sealed class AuthServiceTests
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
             new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("google-sub", user.Email, "Name", true, false)));
-        var result = await service.GoogleLoginAsync(new() { IdToken = "token", ExistingPassword = "existing-password" });
+        var result = await service.GoogleUserLoginAsync(new() { IdToken = "token", ExistingPassword = "existing-password" });
         Assert.AreEqual(user.AppUserId, result.UserId);
         Assert.AreEqual("google-sub", user.GoogleSub);
     }
@@ -2501,7 +2501,7 @@ public sealed class AuthServiceTests
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
             new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("google-sub", "changed@gmail.com", "Name", true, true)));
-        var result = await service.GoogleLoginAsync(new() { IdToken = "token" });
+        var result = await service.GoogleUserLoginAsync(new() { IdToken = "token" });
         Assert.AreEqual(user.AppUserId, result.UserId);
         Assert.AreEqual(user.Email, result.Email);
     }
@@ -2550,7 +2550,7 @@ public sealed class AuthServiceTests
         var users = new UserRepositoryStub(null); var devices = new LoginDeviceRepositoryStub();
         var service = CreateService(users, new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), devices: devices,
             google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Google Name", true, true)));
-        var result = await service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "verified-token" });
+        var result = await service.GoogleStaffLoginAsync(new() { IdToken = "verified-token" });
         Assert.AreEqual(staff.StaffId, result.UserId); Assert.AreEqual("STAFF", result.LoginType); Assert.AreEqual(role, result.Role);
         Assert.AreEqual("Stored Staff Name", staff.FullName); Assert.AreEqual("stored-hash", staff.PasswordHash); Assert.AreEqual("staff-sub", staff.GoogleSub);
         Assert.IsNull(users.Added); Assert.AreEqual(staff.StaffId, devices.Devices.Single().StaffId); Assert.IsNull(devices.Devices.Single().AppUserId);
@@ -2563,7 +2563,7 @@ public sealed class AuthServiceTests
         var users = new UserRepositoryStub(null);
         var service = CreateService(users, new StaffRepositoryStub(null), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("staff-sub", "unknown@gmail.com", "Name", true, true)));
-        await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() => service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token" }));
+        await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() => service.GoogleStaffLoginAsync(new() { IdToken = "token" }));
         Assert.IsNull(users.Added);
     }
     [TestMethod]
@@ -2575,7 +2575,7 @@ public sealed class AuthServiceTests
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Status = status };
         var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Name", true, true)));
-        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token" }));
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.GoogleStaffLoginAsync(new() { IdToken = "token" }));
         Assert.IsNull(staff.GoogleSub);
     }
     [TestMethod]
@@ -2584,12 +2584,12 @@ public sealed class AuthServiceTests
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@example.com", Position = "Dispatcher", Status = "active", PasswordHash = "hash" };
         var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Name", true, false)));
-        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token" }));
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleStaffLoginAsync(new() { IdToken = "token" }));
         Assert.IsNull(staff.GoogleSub);
-        var result = await service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token", ExistingPassword = "app-password" });
+        var result = await service.GoogleStaffLoginAsync(new() { IdToken = "token", ExistingPassword = "app-password" });
         Assert.AreEqual(staff.StaffId, result.UserId);
         staff.GoogleSub = "another-sub";
-        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token", ExistingPassword = "app-password" }));
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleStaffLoginAsync(new() { IdToken = "token", ExistingPassword = "app-password" }));
     }
     // Additional cross-domain registration coverage for an email owned by a staff account.
     [TestMethod]
@@ -2622,7 +2622,7 @@ public sealed class AuthServiceTests
             new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Name", true, true)));
 
-        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleUserLoginAsync(new() { IdToken = "token" }));
         Assert.IsNull(users.Added);
     }
     [TestMethod]
@@ -2635,14 +2635,41 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    public async Task GoogleLogin_LinkedStaffUsesStableSubjectAndRejectsInvalidDomain()
+    public async Task GoogleLogin_LinkedStaffUsesStableSubject()
     {
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "original@example.com", GoogleSub = "staff-sub", Position = "Administrator", Status = "active" };
         var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("staff-sub", "changed@gmail.com", "Name", true, true)));
-        var response = await service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token" });
+        var response = await service.GoogleStaffLoginAsync(new() { IdToken = "token" });
         Assert.AreEqual(staff.StaffId, response.UserId); Assert.AreEqual("original@example.com", staff.Email);
-        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.GoogleLoginAsync(new() { LoginType = "ADMIN", IdToken = "token" }));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task GoogleLogin_OnlyAuthenticatesTheEndpointAccountDomain(bool staffLogin)
+    {
+        var user = EnabledUser();
+        user.GoogleSub = "same-subject";
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = user.Email, GoogleSub = user.GoogleSub,
+            FullName = "Dispatcher", Position = "Dispatcher", Status = "active" };
+        var users = new UserRepositoryStub(user);
+        var staffs = new StaffRepositoryStub(staff);
+        var devices = new LoginDeviceRepositoryStub();
+        var service = CreateService(users, staffs, new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), devices: devices,
+            google: new GoogleVerifierStub(new(user.GoogleSub, user.Email, "Google Name", true, true)));
+
+        var response = staffLogin
+            ? await service.GoogleStaffLoginAsync(new() { IdToken = "verified-token" })
+            : await service.GoogleUserLoginAsync(new() { IdToken = "verified-token" });
+
+        Assert.AreEqual(staffLogin ? staff.StaffId : user.AppUserId, response.UserId);
+        Assert.AreEqual(staffLogin ? "STAFF" : "USER", response.LoginType);
+        Assert.AreEqual(staffLogin ? 0 : 2, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(staffLogin ? 2 : 0, staffs.FirstOrDefaultCallCount);
+        Assert.AreEqual(staffLogin ? staff.StaffId : (Guid?)null, devices.Devices.Single().StaffId);
+        Assert.AreEqual(staffLogin ? (Guid?)null : user.AppUserId, devices.Devices.Single().AppUserId);
     }
 
     [TestMethod]

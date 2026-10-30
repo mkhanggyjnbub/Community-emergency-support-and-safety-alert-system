@@ -57,8 +57,14 @@ not supported by this button. Use SOS.Web for browser sign-in.
 
 ## API and account behavior
 
-`POST /api/auth/google` accepts `idToken`, `deviceIdentifier`, `deviceName`, `platform`
+`POST /api/auth/google_user` and `POST /api/auth/google_staff` accept `idToken`, `deviceIdentifier`, `deviceName`, `platform`
 (`web`, `android`, `ios`), and optional `existingPassword`.
+Each endpoint has its own request DTO and service method. Requests do not include
+`loginType`; the endpoint fixes the identity domain. The old `/api/auth/google`
+endpoint has been removed. Web selects the endpoint for its User/Staff login page;
+Mobile uses `/api/auth/google_user`. Rebuild clients when updating Backend.
+Staff Google login only links/signs in existing active Staff accounts, preserves
+their stored role, and never creates a User or Staff account.
 It returns the same login envelope as `/api/auth/login_user` and `/api/auth/login_staff`.
 
 - Look up the Google subject first, so an already linked account keeps its user ID.

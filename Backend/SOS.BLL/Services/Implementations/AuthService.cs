@@ -32,19 +32,22 @@ public sealed class AuthService(
     private static string RegistrationKey(string email) => $"auth:registration:{email}";
     private static string GenerateOtp() => RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
-    public async Task<LoginResponse> GoogleLoginAsync(GoogleLoginRequest request, CancellationToken cancellationToken = default)
+    private async Task<GoogleIdentity> VerifyGoogleIdentityAsync(GoogleLoginRequest request, CancellationToken cancellationToken)
     {
-        new GoogleLoginRequestValidator().ValidateAndThrow(request);
         if (googleIdentity is null) throw new InvalidOperationException("Google sign-in is not configured.");
         GoogleIdentity identity;
         try { identity = await googleIdentity.VerifyAsync(request.IdToken, cancellationToken); }
         catch (Google.Apis.Auth.InvalidJwtException) { throw new AuthenticationFailedException(); }
         if (!identity.EmailVerified || string.IsNullOrWhiteSpace(identity.Subject)) throw new AuthenticationFailedException();
-        var email = NormalizeEmail(identity.Email);
-        var type = NormalizeLoginType(request.LoginType);
         LimitAttempts($"GOOGLE_{identity.Subject}", 10, TimeSpan.FromMinutes(1));
-        if (type == AuthConstants.StaffLoginType)
-            return await GoogleStaffLoginAsync(request, identity, email, cancellationToken);
+        return identity;
+    }
+
+    public async Task<LoginResponse> GoogleUserLoginAsync(GoogleUserLoginRequest request, CancellationToken cancellationToken = default)
+    {
+        new GoogleUserLoginRequestValidator().ValidateAndThrow(request);
+        var identity = await VerifyGoogleIdentityAsync(request, cancellationToken);
+        var email = NormalizeEmail(identity.Email);
         var discovered = await users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Subject, cancellationToken)
             ?? await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, cancellationToken);
         var lockKey = discovered is null ? RegistrationKey(email) : OwnerKey(discovered.AppUserId);
@@ -90,8 +93,11 @@ public sealed class AuthService(
         }, cancellationToken);
     }
 
-    private async Task<LoginResponse> GoogleStaffLoginAsync(GoogleLoginRequest request, GoogleIdentity identity, string email, CancellationToken cancellationToken)
+    public async Task<LoginResponse> GoogleStaffLoginAsync(GoogleStaffLoginRequest request, CancellationToken cancellationToken = default)
     {
+        new GoogleStaffLoginRequestValidator().ValidateAndThrow(request);
+        var identity = await VerifyGoogleIdentityAsync(request, cancellationToken);
+        var email = NormalizeEmail(identity.Email);
         var discovered = await staffs.FirstOrDefaultAsync(s => s.GoogleSub == identity.Subject, cancellationToken)
             ?? await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, cancellationToken)
             ?? throw new AuthenticationFailedException();

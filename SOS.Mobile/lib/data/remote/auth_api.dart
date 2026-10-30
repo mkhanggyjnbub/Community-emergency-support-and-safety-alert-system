@@ -7,8 +7,8 @@ class AuthApi {
   final ApiClient _client;
   Future<Object?> passwordStatus() => _client.get(ApiConstants.profile);
 
-  Future<Object?> googleLogin(Map<String, Object?> request) =>
-      _client.post('${ApiConstants.auth}/google', body: request);
+  Future<Object?> googleLoginUser(Map<String, Object?> request) =>
+      _client.post('${ApiConstants.auth}/google_user', body: request);
 
   Future<Object?> loginUser(Map<String, Object?> request) =>
       _client.post('${ApiConstants.auth}/login_user', body: request);

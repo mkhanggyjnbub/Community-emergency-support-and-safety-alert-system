@@ -49,12 +49,14 @@ export const authService = {
       storage.set("loginDeviceIdentifier", deviceIdentifier);
     }
     const request = { ...credentials, deviceIdentifier, deviceName: "Web browser", platform: "web" };
-    const { loginType, ...passwordRequest } = request;
+    const { loginType, ...loginRequest } = request;
     const response = await (credentials.idToken
-      ? authApi.googleLogin(request)
+      ? loginType === "USER"
+        ? authApi.googleLoginUser(loginRequest)
+        : authApi.googleLoginStaff(loginRequest)
       : loginType === "USER"
-        ? authApi.loginUser(passwordRequest)
-        : authApi.loginStaff(passwordRequest));
+        ? authApi.loginUser(loginRequest)
+        : authApi.loginStaff(loginRequest));
     const result = response?.data;
     const expiresAt = Date.parse(result?.expiresAt);
     if (response?.success !== true || !result?.token || !result.refreshToken || result.loginType !== credentials.loginType

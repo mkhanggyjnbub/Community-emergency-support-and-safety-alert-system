@@ -24,11 +24,20 @@ public sealed class AuthController : ControllerBase
 
 
     [AllowAnonymous]
-    [HttpPost("google")]
-    public async Task<ActionResult<ApiResponse<LoginResponse>>> GoogleLogin(
-        [FromBody] GoogleLoginRequest request, CancellationToken cancellationToken)
+    [HttpPost("google_user")]
+    public async Task<ActionResult<ApiResponse<LoginResponse>>> GoogleUserLogin(
+        [FromBody] GoogleUserLoginRequest request, CancellationToken cancellationToken)
     {
-        var response = await _authService.GoogleLoginAsync(request, cancellationToken);
+        var response = await _authService.GoogleUserLoginAsync(request, cancellationToken);
+        return Ok(ApiResponse<LoginResponse>.Ok(response));
+    }
+
+    [AllowAnonymous]
+    [HttpPost("google_staff")]
+    public async Task<ActionResult<ApiResponse<LoginResponse>>> GoogleStaffLogin(
+        [FromBody] GoogleStaffLoginRequest request, CancellationToken cancellationToken)
+    {
+        var response = await _authService.GoogleStaffLoginAsync(request, cancellationToken);
         return Ok(ApiResponse<LoginResponse>.Ok(response));
     }
 

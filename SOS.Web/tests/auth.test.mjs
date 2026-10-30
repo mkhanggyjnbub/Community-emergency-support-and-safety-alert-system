@@ -67,22 +67,55 @@ test("UT074-02 Google login reuses the device identifier and stores the existing
   const calls = [];
   globalThis.fetch = async (url, options) => {
     calls.push({ url, options });
-    return url.endsWith("/auth/google")
+    return url.endsWith("/auth/google_user")
       ? json({ success: true, data: { token: "google-session", refreshToken: "refresh", userId: "existing-user", loginType: "USER", expiresAt: new Date(Date.now() + 60000).toISOString() } })
       : json({ success: true, data: { userId: "existing-user", loginType: "USER", role: "Customer" } });
   };
   const result = await authService.googleLogin("google-id-token");
   assert.equal(result.userId, "existing-user");
-  assert.equal(calls[0].url, "http://localhost:5080/api/auth/google");
+  assert.equal(calls[0].url, "http://localhost:5080/api/auth/google_user");
   assert.deepEqual(JSON.parse(calls[0].options.body), {
     idToken: "google-id-token",
-    loginType: "USER",
     deviceIdentifier: "known-device",
     deviceName: "Web browser",
     platform: "web",
   });
   assert.equal(values.get("authUserId"), "existing-user");
 });
+
+test("staff Google login uses its own endpoint without a loginType request field", async () => {
+  values.clear();
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return url.endsWith("/auth/google_staff")
+      ? json({ success: true, data: { token: "staff-token", refreshToken: "refresh", userId: "staff-id", loginType: "STAFF", expiresAt: new Date(Date.now() + 60000).toISOString() } })
+      : json({ success: true, data: { userId: "staff-id", loginType: "STAFF", role: "Dispatcher" } });
+  };
+  const result = await authService.googleLogin("staff-google-token", "existing-password", "STAFF");
+  assert.equal(result.role, "Dispatcher");
+  assert.equal(calls[0].url, "http://localhost:5080/api/auth/google_staff");
+  const body = JSON.parse(calls[0].options.body);
+  assert.equal(body.idToken, "staff-google-token");
+  assert.equal(body.existingPassword, "existing-password");
+  assert.equal(Object.hasOwn(body, "loginType"), false);
+});
+
+for (const loginType of ["USER", "STAFF"]) {
+  test(`${loginType} Google login failure never refreshes an existing session`, async () => {
+    values.clear();
+    values.set("accessToken", "old-token");
+    values.set("refreshToken", "old-refresh");
+    const calls = [];
+    globalThis.fetch = async (url) => {
+      calls.push(url);
+      return json({ success: false, message: "Invalid Google identity." }, 401);
+    };
+    await assert.rejects(authService.googleLogin("bad-token", undefined, loginType), /Invalid Google identity/);
+    assert.deepEqual(calls, [`http://localhost:5080/api/auth/google_${loginType.toLowerCase()}`]);
+    assert.equal(values.has("accessToken"), false);
+  });
+}
 
 test("loginPage resolves user and staff login paths at both Web roots", () => {
   for (const base of ["http://localhost:8080/", "http://localhost:8080/SOS.Web/"]) {
