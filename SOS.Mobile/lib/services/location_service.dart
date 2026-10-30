@@ -114,20 +114,21 @@ class LocationService {
   LocationSettings _initialSharingSettings() {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return android.AndroidSettings(
-        accuracy: LocationAccuracy.high,
+        accuracy: LocationAccuracy.bestForNavigation,
         distanceFilter: 0,
         intervalDuration: const Duration(seconds: 5),
+        forceLocationManager: true,
       );
     }
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       return apple.AppleSettings(
-        accuracy: LocationAccuracy.high,
+        accuracy: LocationAccuracy.bestForNavigation,
         distanceFilter: 0,
         pauseLocationUpdatesAutomatically: false,
       );
     }
     return const LocationSettings(
-      accuracy: LocationAccuracy.high,
+      accuracy: LocationAccuracy.bestForNavigation,
       distanceFilter: 0,
     );
   }
@@ -135,9 +136,10 @@ class LocationService {
   LocationSettings _sharingSettings() {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return android.AndroidSettings(
-        accuracy: LocationAccuracy.high,
+        accuracy: LocationAccuracy.bestForNavigation,
         distanceFilter: 0,
         intervalDuration: const Duration(seconds: 5),
+        forceLocationManager: true,
         foregroundNotificationConfig:
             const android.ForegroundNotificationConfig(
               notificationTitle: 'Safety Circle location sharing',
@@ -150,7 +152,7 @@ class LocationService {
     }
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       return apple.AppleSettings(
-        accuracy: LocationAccuracy.high,
+        accuracy: LocationAccuracy.bestForNavigation,
         distanceFilter: 0,
         pauseLocationUpdatesAutomatically: false,
         showBackgroundLocationIndicator: true,
@@ -158,7 +160,7 @@ class LocationService {
       );
     }
     return const LocationSettings(
-      accuracy: LocationAccuracy.high,
+      accuracy: LocationAccuracy.bestForNavigation,
       distanceFilter: 0,
     );
   }
