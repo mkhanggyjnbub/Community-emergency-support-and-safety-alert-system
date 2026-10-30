@@ -2142,6 +2142,7 @@ class _MapScreenState extends State<MapScreen> {
                           subtitle: Text(
                             '${selectedCircle.latitude.toStringAsFixed(6)}, '
                             '${selectedCircle.longitude.toStringAsFixed(6)}\n'
+                            '${selectedCircle.accuracy == null ? '' : 'Accuracy ±${selectedCircle.accuracy!.round()} m\n'}'
                             'Updated ${selectedCircle.capturedAt.toLocal()}',
                           ),
                           isThreeLine: true,
