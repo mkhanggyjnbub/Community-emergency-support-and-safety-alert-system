@@ -195,6 +195,56 @@ to Google and a reachable SOS backend. Device platform metadata retains the
 existing backend-compatible values; Windows currently uses the existing `web`
 fallback, while the desktop device identifier remains stable in secure storage.
 
+### Run release mode on a physical Android phone over USB
+
+Start the Backend in one terminal, from the repository root:
+
+```powershell
+cd Backend/SOS.API
+dotnet run
+```
+
+The current launch profile listens on `http://0.0.0.0:5080`. Connect the phone,
+accept USB debugging, then run in a second terminal from the repository root:
+
+```powershell
+cd SOS.Mobile
+./run_release.ps1
+
+# Choose explicitly when more than one authorized phone is connected.
+./run_release.ps1 -DeviceId YOUR_DEVICE_ID
+
+# Inspect the selected phone, URLs and Flutter command without launching.
+powershell -ExecutionPolicy Bypass -File ./run_release.ps1 -DryRun
+```
+
+The script selects only a physical Android phone, checks the Backend TCP port,
+sets up `adb reverse` and runs interactive `flutter run --release` with
+`API_BASE_URL=http://127.0.0.1:5080/api` and
+`SIGNALR_HUB_URL=http://127.0.0.1:5080/hubs/safety-alerts`. Press `q` to quit Flutter.
+Run it again after reconnecting USB. Use `-Port` if Backend listens on another
+port. DryRun requires an authorized phone but does not require a running Backend;
+it does not build, install, change ADB reverse or launch Flutter.
+
+This is a build-computer workflow: Flutter, Android SDK and the registered release
+keystore configured in local `android/key.properties` are required. The release
+certificate SHA-1 is `A9:3A:75:4A:9D:B5:D9:1D:B2:BA:54:B6:B0:DC:7B:82:26:C4:49:CB`.
+Keep `GOOGLE_SERVER_CLIENT_ID` as the Web OAuth client ID. Plain `flutter run`
+still uses debug mode and that computer's debug signing certificate. Emulator
+defaults are unchanged; the script supplies the physical-phone URLs explicitly.
+
+A release APK cannot update a debug APK signed with a different certificate.
+Preserve all pending SOS/evidence before deciding to uninstall the debug app;
+this script never uninstalls it automatically. Google still requires Internet
+access, while the SOS Backend connection uses the USB cable.
+
+To check script device selection, DryRun, forwarding failures and Flutter exit
+codes using isolated mocks (no connected phone or app installation):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ./tools/test_run_release.ps1
+```
+
 ### Distribute one signed release APK for USB demos
 
 Build centrally using the existing registered release keystore. Recipients install
