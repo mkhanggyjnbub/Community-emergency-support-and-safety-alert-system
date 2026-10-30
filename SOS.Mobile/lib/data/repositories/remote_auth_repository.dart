@@ -57,7 +57,7 @@ class RemoteAuthRepository implements AuthRepository {
     if (token == null) return null;
     final deviceInfo = await deviceInfoProvider?.call() ?? <String, Object?>{};
     return _authenticate(
-      () => _api.googleLoginUser({
+      () => _api.googleLogin({
         ...deviceInfo,
         'idToken': token,
         'existingPassword': existingPassword,
@@ -69,10 +69,11 @@ class RemoteAuthRepository implements AuthRepository {
   Future<LoginResult> login(String email, String password) async {
     final deviceInfo = await deviceInfoProvider?.call() ?? <String, Object?>{};
     return _authenticate(
-      () => _api.loginUser({
+      () => _api.login({
         ...deviceInfo,
         'username': email.trim(),
         'password': password,
+        'loginType': 'USER',
       }),
       fallbackEmail: email.trim(),
     );

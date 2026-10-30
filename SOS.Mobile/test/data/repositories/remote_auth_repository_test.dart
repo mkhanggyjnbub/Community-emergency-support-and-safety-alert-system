@@ -41,9 +41,8 @@ void main() {
         ApiClient(
           client: MockClient((request) async {
             calls++;
-            expect(request.url.path, endsWith('/auth/google_user'));
+            expect(request.url.path, endsWith('/auth/google'));
             expect(jsonDecode(request.body)['idToken'], 'google-id-token');
-            expect(jsonDecode(request.body).containsKey('loginType'), isFalse);
             return http.Response(
               jsonEncode({
                 'success': true,
@@ -84,8 +83,7 @@ void main() {
       final body = jsonDecode(request.body) as Map<String, Object?>;
       expect(body['username'], 'real.user@example.com');
       expect(body['password'], 'secret-password');
-      expect(body.containsKey('loginType'), isFalse);
-      expect(request.url.path, '/api/auth/login_user');
+      expect(body['loginType'], 'USER');
       return http.Response(
         jsonEncode({
           'success': true,

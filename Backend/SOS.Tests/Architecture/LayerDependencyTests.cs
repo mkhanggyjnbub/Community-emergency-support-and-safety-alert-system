@@ -12,25 +12,6 @@ namespace SOS.Tests.Architecture;
 public sealed class LayerDependencyTests
 {
     [TestMethod]
-    public void GoogleLoginEndpoints_HaveSeparateTypedAnonymousActions()
-    {
-        var routes = typeof(AuthController).GetMethods()
-            .SelectMany(method => method.GetCustomAttributes(typeof(Microsoft.AspNetCore.Mvc.HttpPostAttribute), true)
-                .Cast<Microsoft.AspNetCore.Mvc.HttpPostAttribute>().Select(route => (Method: method, route.Template)))
-            .ToDictionary(item => item.Template!, item => item.Method);
-        Assert.IsFalse(routes.ContainsKey("google"));
-        foreach (var (route, dto) in new[] {
-            ("google_user", typeof(GoogleUserLoginRequest)),
-            ("google_staff", typeof(GoogleStaffLoginRequest)) })
-        {
-            var method = routes[route];
-            Assert.AreEqual(dto, method.GetParameters()[0].ParameterType);
-            Assert.IsTrue(method.IsDefined(typeof(AllowAnonymousAttribute), true));
-            Assert.IsNull(dto.GetProperty("LoginType"));
-        }
-    }
-
-    [TestMethod]
     public void Api_DoesNotReferenceDalDirectly()
     {
         var references = typeof(EvidenceController).Assembly
@@ -60,8 +41,8 @@ public sealed class LayerDependencyTests
         var bll = typeof(IEvidenceService).Assembly;
         var shared = typeof(SOS.Shared.Responses.ApiResponse<>).Assembly;
 
-        Assert.AreEqual(bll, typeof(SOS.BLL.DTOs.Auth.UserLoginRequest).Assembly);
-        Assert.AreEqual(bll, typeof(SOS.BLL.Validators.UserLoginRequestValidator).Assembly);
+        Assert.AreEqual(bll, typeof(SOS.BLL.DTOs.Auth.LoginRequest).Assembly);
+        Assert.AreEqual(bll, typeof(SOS.BLL.Validators.LoginRequestValidator).Assembly);
         Assert.IsFalse(shared.GetTypes().Any(type => type.Namespace == "SOS.Shared.Contracts.Auth"));
     }
 
@@ -151,7 +132,7 @@ public sealed class LayerDependencyTests
     [TestMethod]
     public void FeatureDtos_AreOwnedByBusinessLogic_NotShared()
     {
-        Assert.AreEqual("SOS.BLL", typeof(UserLoginRequest).Assembly.GetName().Name);
+        Assert.AreEqual("SOS.BLL", typeof(LoginRequest).Assembly.GetName().Name);
 
         var sharedFeatureContracts = typeof(ApiResponse<>).Assembly
             .GetTypes()

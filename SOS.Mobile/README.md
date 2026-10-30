@@ -153,7 +153,7 @@ Google returns to an ephemeral `http://127.0.0.1:<port>/oauth2/callback` URL;
 use the Desktop client type for this flow. Closing the browser without completing
 sign-in leaves the app waiting until its three-minute timeout. Denying consent
 cancels sign-in without creating an application session. The app sends the ID
-token to the existing `/api/auth/google_user` endpoint; it does not persist Google
+token to the existing `/api/auth/google` endpoint; it does not persist Google
 access or refresh tokens. The backend continues to validate Google's signature,
 issuer, audience, expiry, account status and linking rules.
 
@@ -278,7 +278,7 @@ through USB and authorize USB debugging, then run:
 The connection script needs ADB/Android Platform-Tools, not Flutter. It never
 runs flutter run or automatically uninstalls an app. With multiple phones, pass
 -DeviceId. Reconnect forwarding after changing computers or reconnecting USB.
-Each computer must run Backend with the current login_user/login_staff endpoints
+Each computer must run Backend with the shared /api/auth/login and /api/auth/google endpoints
 and the project's accepted Google Web client ID. The phone still needs Internet
 access for Google account selection.
 
