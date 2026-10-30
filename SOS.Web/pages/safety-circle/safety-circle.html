@@ -17,12 +17,10 @@
       <section class="page-card safety-circle" data-feature="safety-circle" aria-labelledby="safety-circle-title">
         <div class="safety-circle__heading">
           <div>
-            <span class="safety-circle__eyebrow">Trusted Emergency Network</span>
             <h1 id="safety-circle-title">Safety Circle</h1>
             <p>Keep your trusted people close when it matters most.</p>
           </div>
         </div>
-        <a class="safety-circle__join-link" href="join.html">Have a Profile code? Add a member</a>
         <p class="safety-circle__feedback" data-feedback role="status" hidden></p>
         <div class="loading-indicator safety-circle__state" data-loading role="status">Loading your Safety Circle…</div>
         <div class="safety-circle__state" data-error role="alert" hidden>
@@ -35,36 +33,22 @@
             <div class="safety-circle__scene" data-scene>
               <div class="safety-circle__orbit safety-circle__orbit--outer" aria-hidden="true"></div>
               <div class="safety-circle__orbit safety-circle__orbit--middle" aria-hidden="true"></div>
-              <div class="safety-circle__orbit safety-circle__orbit--inner" aria-hidden="true"></div>
               <div class="safety-circle__people" data-people></div>
               <div class="safety-circle__center">
                 <span class="safety-circle__center-icon" aria-hidden="true"><img src="../../assets/images/community-mark.svg" width="36" height="36" alt=""></span>
-                <strong data-circle-name>Safety Circle</strong>
                 <span class="safety-circle__center-count" data-center-count></span>
-                <span class="safety-circle__center-sharing" data-sharing-summary></span>
-                <button class="safety-circle__button safety-circle__button--primary" type="button" data-add-member>+ Add member</button>
+                <a class="safety-circle__button safety-circle__button--primary" href="join.html" data-add-member>+ Add member</a>
                 <div class="safety-circle__live-control" data-owner-live-control></div>
               </div>
             </div>
           </div>
           <aside class="safety-circle__panel safety-circle__panel--overview" aria-labelledby="circle-overview-title">
-            <span class="safety-circle__eyebrow">Circle overview</span>
-            <h2 id="circle-overview-title" data-overview-name>Safety Circle</h2>
-            <p>Your trusted network at a glance.</p>
+            <h2 id="circle-overview-title">Circle overview</h2>
             <dl class="safety-circle__metrics">
               <div><dt>People</dt><dd data-member-count>1</dd></div>
               <div><dt>Members</dt><dd data-members-total>0</dd></div>
               <div><dt>Sharing consent</dt><dd data-sharing-count>0</dd></div>
             </dl>
-            <p class="safety-circle__panel-hint">Select a person on the circle to see their details.</p>
-          </aside>
-          <aside class="safety-circle__panel safety-circle__panel--activity" aria-labelledby="circle-activity-title">
-            <span class="safety-circle__eyebrow">Recent circle activity</span>
-            <h2 id="circle-activity-title">Activity</h2>
-            <div class="safety-circle__activity-empty">
-              <svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#history"></use></svg>
-              <p>Activity history is not available yet.</p>
-            </div>
           </aside>
         </div>
         <section class="safety-circle__joined" aria-labelledby="joined-circles-title">
