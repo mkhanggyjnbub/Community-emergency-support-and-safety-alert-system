@@ -269,20 +269,55 @@ export function mountSafetyCircle(root, session) {
     return actions;
   }
 
+  function appendProfileFact(facts, label, value) {
+    if (!value) return;
+    facts.append(makeElement("dt", "", label), makeElement("dd", "", value));
+  }
+
+  function formatProfileDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || "");
+    if (!match) return value;
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).toLocaleDateString();
+  }
+
+  function appendBasicProfileFacts(facts, person) {
+    appendProfileFact(facts, "Full name", person.fullName || "Not available");
+    appendProfileFact(facts, "Account type", person.userType);
+    appendProfileFact(facts, "Date of birth", formatProfileDate(person.dateOfBirth) || "Not provided");
+    appendProfileFact(facts, "Phone number", person.phoneNumber || "Not provided");
+    appendProfileFact(facts, "Gender", person.gender || "Not provided");
+    appendProfileFact(facts, "Address", person.address || "Not provided");
+  }
+
   function openOwnerDetail(person, trigger) {
     const dialog = createModal({ title: "Circle owner" });
     const content = dialog.querySelector(".modal__content");
-    content.append(detailHeader(person, "You · Circle Owner"), closeAction(dialog));
+    const facts = makeElement("dl", "safety-circle__detail-facts");
+    appendBasicProfileFacts(facts, person);
+    content.append(detailHeader(person, "You · Circle Owner"), facts, closeAction(dialog));
+    openDialog(dialog, trigger, heading);
+  }
+
+  function openReadOnlyMemberProfile(member, trigger) {
+    const dialog = createModal({ title: "Member profile" });
+    const content = dialog.querySelector(".modal__content");
+    content.append(detailHeader(member, "Safety Circle member"));
+    const facts = makeElement("dl", "safety-circle__detail-facts");
+    appendBasicProfileFacts(facts, member);
+    appendProfileFact(facts, "Status", "Member");
+    content.append(facts, closeAction(dialog));
     openDialog(dialog, trigger, heading);
   }
 
   function openMemberDetail(member, trigger) {
-    const dialog = createModal({ title: "Member details" });
+    const dialog = createModal({ title: "Member profile" });
     const content = dialog.querySelector(".modal__content");
-    content.append(detailHeader(member, "Real account name"));
+    content.append(detailHeader(member, "Safety Circle member"));
     const facts = makeElement("dl", "safety-circle__detail-facts");
-    facts.append(makeElement("dt", "", "Status"), makeElement("dd", "", member.status === "accepted" ? "Member" : "Join request pending"));
-    facts.append(makeElement("dt", "", "Location sharing consent"), makeElement("dd", "", member.locationSharingConsent ? "On" : "Off"));
+    appendBasicProfileFacts(facts, member);
+    appendProfileFact(facts, "Display name", member.evocativeName?.trim());
+    appendProfileFact(facts, "Status", member.status === "accepted" ? "Member" : "Join request pending");
+    appendProfileFact(facts, "Location sharing consent", member.locationSharingConsent ? "On" : "Off");
     content.append(facts);
     if (member.status !== "accepted") {
       const validation = makeElement("p", "safety-circle__validation");
@@ -544,7 +579,12 @@ export function mountSafetyCircle(root, session) {
         const list = makeElement("ul", "");
         membership.members.forEach((member) => {
           const item = makeElement("li", "");
-          item.append(memberAvatar(member), makeElement("span", "", member.fullName));
+          const memberButton = makeElement("button", "safety-circle__joined-member-button");
+          memberButton.type = "button";
+          memberButton.append(memberAvatar(member), makeElement("span", "", member.fullName));
+          memberButton.setAttribute("aria-label", `View ${member.fullName || "member"}'s profile`);
+          memberButton.addEventListener("click", () => openReadOnlyMemberProfile(member, memberButton));
+          item.append(memberButton);
           list.append(item);
         });
         members.append(list);

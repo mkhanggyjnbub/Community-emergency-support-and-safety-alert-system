@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/routes.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../services/live_location_sharing_service.dart';
@@ -54,19 +53,12 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
   }
 
   Future<void> _openDetail({bool own = false, String? circleId}) async {
-    final showMap = await Navigator.push<bool>(
+    await Navigator.push<void>(
       context,
-      MaterialPageRoute<bool>(
+      MaterialPageRoute<void>(
         builder: (_) => SafetyCircleDetailScreen(own: own, circleId: circleId),
       ),
     );
-    if (!mounted || showMap != true) return;
-    final tabs = MainTabScope.maybeOf(context);
-    if (tabs != null) {
-      tabs.select(2);
-    } else {
-      Navigator.pushNamed(context, AppRoutes.map);
-    }
   }
 
   @override
@@ -181,12 +173,10 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
-                circle.name,
+                circle.owner.name,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
-              subtitle: Text(
-                'Owned by ${circle.owner.name} · ${circle.members.length} members',
-              ),
+              subtitle: Text('${circle.members.length} members'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openDetail(own: true),
             ),
@@ -214,10 +204,20 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                   ? null
                   : () => active ? sharing.stop() : _chooseDuration(sharing),
             ),
-            TextButton.icon(
-              onPressed: () => _openDetail(own: true),
-              icon: const Icon(Icons.person_add_alt),
-              label: const Text('Add member'),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        const SafetyCircleJoinScreen(addMember: true),
+                  ),
+                ),
+                icon: const Icon(Icons.person_add_alt),
+                label: const Text('Add member'),
+              ),
             ),
           ],
         ),
@@ -238,12 +238,10 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
-                membership.name,
+                '${membership.members.length} members',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
-              subtitle: Text(
-                'Owned by ${membership.ownerName} · ${membership.status}',
-              ),
+              subtitle: Text('Owned by ${membership.ownerName}'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openDetail(circleId: membership.id),
             ),
@@ -259,7 +257,6 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                     ? null
                     : (value) => circles.changeConsent(membership.id, value),
               ),
-            Text('${membership.members.length} members'),
           ],
         ),
       ),
