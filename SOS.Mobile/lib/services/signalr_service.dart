@@ -52,6 +52,9 @@ class SignalRService {
   void onDangerousRouteChanged(RealtimeHandler handler) =>
       connection.on('DangerousRouteChanged', handler);
 
+  void onDangerZoneChanged(RealtimeHandler handler) =>
+      connection.on('DangerZoneChanged', handler);
+
   Future<void> connect() async {
     await connection.start();
   }
