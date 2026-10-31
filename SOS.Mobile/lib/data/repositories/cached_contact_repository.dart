@@ -45,7 +45,7 @@ class CachedContactRepository
       _checkSession(isCurrentSession);
       if (local.pendingSync ||
           (local.contacts.isNotEmpty && remote.contacts.isEmpty)) {
-        return await _pushLocal(user, local, remote, isCurrentSession);
+        return await _pushLocalWithRetry(user, local, remote, isCurrentSession);
       }
       await _dao.replaceSettings(user, remote);
       _checkSession(isCurrentSession);
@@ -70,13 +70,6 @@ class CachedContactRepository
     required bool Function() isCurrentSession,
   }) async {
     final local = await _dao.changeSettings(user, (current) {
-      final expected = body['settingsUpdatedAt'];
-      if (expected != current.settingsUpdatedAt?.toUtc().toIso8601String()) {
-        throw const AppFailure(
-          FailureKind.conflict,
-          'Settings have changed. Please reload before saving.',
-        );
-      }
       final existing = {
         for (final item in current.contacts) item.contactId: item,
       };
@@ -85,13 +78,28 @@ class CachedContactRepository
       final contacts = <ContactModel>[];
       for (final value in drafts) {
         final draft = Map<String, dynamic>.from(value as Map);
-        final id = draft['contactId'] as String?;
-        final old = id == null ? null : existing[id];
+        var id = draft['contactId'] as String?;
+        var old = id == null ? null : existing[id];
         if (id != null && old == null) {
-          throw const AppFailure(
-            FailureKind.notFound,
-            'This contact no longer exists.',
-          );
+          final draftPhone = draft['phoneNumber'] as String?;
+          final normalizedDraftPhone = draftPhone == null
+              ? null
+              : DeviceContactsService.normalizePhone(draftPhone);
+          if (normalizedDraftPhone != null) {
+            for (final candidate in current.contacts) {
+              final candidatePhone = candidate.phoneNumber;
+              if (candidatePhone != null &&
+                  DeviceContactsService.normalizePhone(candidatePhone) ==
+                      normalizedDraftPhone) {
+                old = candidate;
+                id = candidate.contactId;
+                break;
+              }
+            }
+          }
+          // A server sync can replace a temporary local ID. If no matching
+          // phone remains, keep the user's draft by recreating the contact.
+          if (old == null) id = null;
         }
         final contactId = id ?? UuidV7.generate();
         if (!ids.add(contactId)) {
@@ -114,8 +122,7 @@ class CachedContactRepository
             smsEnabled: draft['smsEnabled'] as bool? ?? old?.smsEnabled ?? true,
             callEnabled:
                 draft['callEnabled'] as bool? ?? old?.callEnabled ?? false,
-            shareLocation:
-                draft['shareLocation'] as bool? ?? old?.shareLocation ?? false,
+            shareLocation: true,
             priorityOrder:
                 draft['priorityOrder'] as int? ??
                 old?.priorityOrder ??
@@ -127,13 +134,14 @@ class CachedContactRepository
       return _validate(
         contacts,
         body['smsContent'] as String? ?? current.smsContent,
+        normalize: true,
       );
     }, isCurrentSession: isCurrentSession);
     final api = _api;
     if (api == null) return local;
     try {
       final remote = await _getRemoteSettings(api);
-      return await _pushLocal(user, local, remote, isCurrentSession);
+      return await _pushLocalWithRetry(user, local, remote, isCurrentSession);
     } on AppFailure catch (failure) {
       if (!_canDeferSync(failure)) rethrow;
       return local;
@@ -141,8 +149,7 @@ class CachedContactRepository
   }
 
   bool _canDeferSync(AppFailure failure) =>
-      failure.kind == FailureKind.network ||
-      failure.kind == FailureKind.server;
+      failure.kind == FailureKind.network || failure.kind == FailureKind.server;
 
   Future<ContactSettings> _getRemoteSettings(ContactApi api) =>
       guardRemoteRequest(
@@ -168,17 +175,18 @@ class CachedContactRepository
                     .toIso8601String(),
                 'smsContent': local.smsContent,
                 'contacts': [
-                  for (final contact in local.contacts)
+                  for (var index = 0; index < local.contacts.length; index++)
                     {
-                      'contactId': remoteIds.contains(contact.contactId)
-                          ? contact.contactId
+                      'contactId':
+                          remoteIds.contains(local.contacts[index].contactId)
+                          ? local.contacts[index].contactId
                           : null,
-                      'contactName': contact.contactName,
-                      'phoneNumber': contact.phoneNumber,
-                      'smsEnabled': contact.smsEnabled,
-                      'callEnabled': contact.callEnabled,
-                      'shareLocation': contact.shareLocation,
-                      'priorityOrder': contact.priorityOrder,
+                      'contactName': local.contacts[index].contactName,
+                      'phoneNumber': local.contacts[index].phoneNumber,
+                      'smsEnabled': local.contacts[index].smsEnabled,
+                      'callEnabled': local.contacts[index].callEnabled,
+                      'shareLocation': true,
+                      'priorityOrder': index + 1,
                     },
                 ],
               })
@@ -190,6 +198,22 @@ class CachedContactRepository
     await _dao.replaceSettings(user, saved);
     _checkSession(isCurrentSession);
     return saved;
+  }
+
+  Future<ContactSettings> _pushLocalWithRetry(
+    UserModel user,
+    ContactSettings local,
+    ContactSettings remote,
+    bool Function() isCurrentSession,
+  ) async {
+    try {
+      return await _pushLocal(user, local, remote, isCurrentSession);
+    } on AppFailure catch (failure) {
+      if (failure.kind != FailureKind.conflict) rethrow;
+      final latest = await _getRemoteSettings(_api!);
+      _checkSession(isCurrentSession);
+      return _pushLocal(user, local, latest, isCurrentSession);
+    }
   }
 
   @override
@@ -210,6 +234,7 @@ class CachedContactRepository
             contactName: name.trim(),
             phoneNumber: phone,
             notifyOnSos: true,
+            shareLocation: true,
             smsEnabled: true,
             priorityOrder: current.contacts.length + 1,
             updatedAt: DateTime.now().toUtc(),
@@ -246,7 +271,7 @@ class CachedContactRepository
                       notifyOnSos: item.notifyOnSos,
                       smsEnabled: item.smsEnabled,
                       callEnabled: item.callEnabled,
-                      shareLocation: item.shareLocation,
+                      shareLocation: true,
                       priorityOrder: item.priorityOrder,
                       updatedAt: item.updatedAt,
                     ),
@@ -323,7 +348,20 @@ class CachedContactRepository
           'Contact priorities must be positive and unique.',
         );
       }
-      result.add(item.copyWith(priorityOrder: priority));
+      result.add(
+        ContactModel(
+          contactId: item.contactId,
+          contactName: item.contactName,
+          phoneNumber: item.phoneNumber,
+          email: item.email,
+          notifyOnSos: item.notifyOnSos,
+          shareLocation: true,
+          smsEnabled: item.smsEnabled,
+          callEnabled: item.callEnabled,
+          priorityOrder: priority,
+          updatedAt: item.updatedAt,
+        ),
+      );
     }
     return ContactSettings(result, content, null);
   }

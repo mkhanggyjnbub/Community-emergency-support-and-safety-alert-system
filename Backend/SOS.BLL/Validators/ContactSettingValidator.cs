@@ -50,8 +50,7 @@ internal static partial class ContactSettingValidator
                 PriorityOrder = item.PriorityOrder
             });
         }
-        var priorities = result.Where(item => item.CallEnabled)
-            .Select(item => item.PriorityOrder).Order().ToArray();
+        var priorities = result.Select(item => item.PriorityOrder).Order().ToArray();
         if (!priorities.SequenceEqual(Enumerable.Range(1, priorities.Length)))
             throw new ArgumentException("Contact priorities must be consecutive and unique.");
         return result;

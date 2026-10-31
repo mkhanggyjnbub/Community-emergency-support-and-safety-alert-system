@@ -25,7 +25,7 @@ internal static class ContactMappings
         ShareLocation = contact.ShareLocation,
         SmsEnabled = contact.SmsEnabled,
         CallEnabled = contact.CallEnabled,
-        PriorityOrder = contact.CallEnabled ? contact.PriorityOrder : 0,
+        PriorityOrder = contact.PriorityOrder,
         UpdatedAt = contact.UpdatedAt
     };
 }
