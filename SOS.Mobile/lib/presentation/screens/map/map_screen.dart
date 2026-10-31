@@ -173,6 +173,7 @@ class _MapScreenState extends State<MapScreen> {
   MapboxMap? _map;
   CircleAnnotationManager? _searchMarkerManager;
   PointAnnotationManager? _checkpointMarkerManager;
+  Future<void> _checkpointRenderQueue = Future<void>.value();
   PolygonAnnotationManager? _checkpointRadiusManager;
   CircleAnnotationManager? _checkpointDraftMarkerManager;
   PolylineAnnotationManager? _dangerousRouteManager;
@@ -927,7 +928,7 @@ class _MapScreenState extends State<MapScreen> {
         if (zone != null) _provider?.selectDangerZone(zone);
       },
     );
-    await _renderCheckpoints(_provider?.checkpoints ?? const []);
+    await _renderCheckpointsSafely(_provider?.checkpoints ?? const []);
     await _renderDangerousRoutes(_provider?.dangerousRoutes ?? const []);
     await _renderDangerZones(_provider?.dangerZones ?? const []);
     final selected = _provider?.selectedLocation;
@@ -1623,6 +1624,10 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _renderCheckpointsSafely(
     List<CheckpointModel> checkpoints,
   ) async {
+    final previousRender = _checkpointRenderQueue;
+    final renderCompleted = Completer<void>();
+    _checkpointRenderQueue = renderCompleted.future;
+    await previousRender;
     try {
       await _renderCheckpoints(checkpoints);
     } catch (_) {
@@ -1630,6 +1635,8 @@ class _MapScreenState extends State<MapScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Unable to display checkpoint markers.')),
       );
+    } finally {
+      renderCompleted.complete();
     }
   }
 

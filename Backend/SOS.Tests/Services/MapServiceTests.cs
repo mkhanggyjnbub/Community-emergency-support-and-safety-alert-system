@@ -1,6 +1,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.BLL.DTOs.Map;
 using SOS.BLL.Services.Implementations;
+using SOS.BLL.Services.Interfaces;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Models;
 using SOS.DAL.Repositories.Interfaces;
@@ -223,6 +224,34 @@ public sealed class MapServiceTests
         Assert.AreEqual($"/map/danger-zones/{result.ZoneId}/image", result.ImageUrl);
     }
 
+    [TestMethod]
+    public async Task CreateDangerZoneAsync_PublishesRealtimeChangeAfterPersistence()
+    {
+        var repository = new DangerZoneRepositoryStub();
+        var realtime = new DangerZoneRealtimePublisherStub();
+        var service = new MapService(
+            new MapProviderConfigurationStub(),
+            new MapPlacesClientStub(),
+            dangerZoneRepository: repository,
+            dangerZoneRealtimePublisher: realtime);
+
+        var result = await service.CreateDangerZoneAsync(
+            Guid.NewGuid(),
+            new CreateDangerZoneRequest(
+                "Flood area",
+                null,
+                [new(10.0, 106.0), new(10.0, 106.1), new(10.1, 106.0)],
+                "high",
+                "approved"),
+            null,
+            null,
+            null,
+            0);
+
+        Assert.AreSame(result, realtime.LastChanged);
+        Assert.IsFalse(realtime.LastWasPublic);
+    }
+
     private static MapService CreateService(IMapPlacesClient? placesClient = null) =>
         new(
             new MapProviderConfigurationStub(),
@@ -342,5 +371,26 @@ public sealed class MapServiceTests
 
         public Task DeleteAsync(Guid zoneId, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+    }
+
+    private sealed class DangerZoneRealtimePublisherStub : IDangerZoneRealtimePublisher
+    {
+        public DangerZoneResponse? LastChanged { get; private set; }
+        public bool LastWasPublic { get; private set; }
+
+        public Task PublishChangedAsync(
+            DangerZoneResponse zone,
+            bool wasPublic,
+            CancellationToken cancellationToken = default)
+        {
+            LastChanged = zone;
+            LastWasPublic = wasPublic;
+            return Task.CompletedTask;
+        }
+
+        public Task PublishDeletedAsync(
+            Guid zoneId,
+            bool wasPublic,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

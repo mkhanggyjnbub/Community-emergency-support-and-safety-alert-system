@@ -58,6 +58,7 @@ public sealed record CheckpointUpdateResult(
 
 public sealed record CheckpointDeleteResult(
     bool WasPublic,
+    Guid? OwnerUserId,
     string? ImageFileName,
     Guid? ImageOwnerId);
 
