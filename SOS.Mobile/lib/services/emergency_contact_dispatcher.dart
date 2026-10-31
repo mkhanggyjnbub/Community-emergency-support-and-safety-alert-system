@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 import '../data/repositories/contact_repository.dart';
 import '../models/contact_model.dart';
 import 'emergency_communication_service.dart';
@@ -6,6 +8,8 @@ class EmergencyContactDispatchResult {
   const EmergencyContactDispatchResult({
     required this.smsSent,
     required this.smsFailed,
+    this.smsUnconfirmed = 0,
+    this.smsNeedsDefaultSim = false,
     required this.callStarted,
     required this.smsPermissionDenied,
     required this.callPermissionDenied,
@@ -14,6 +18,8 @@ class EmergencyContactDispatchResult {
 
   final int smsSent;
   final int smsFailed;
+  final int smsUnconfirmed;
+  final bool smsNeedsDefaultSim;
   final bool callStarted;
   final bool smsPermissionDenied;
   final bool callPermissionDenied;
@@ -22,8 +28,18 @@ class EmergencyContactDispatchResult {
   String? get userMessage {
     if (!supported) return 'Tự động SMS và gọi chỉ hỗ trợ trên Android.';
     final parts = <String>[];
-    if (smsSent > 0) parts.add('Đã gửi SMS tới $smsSent liên hệ.');
+    if (smsSent > 0) {
+      parts.add('Android xác nhận đã gửi SMS tới $smsSent liên hệ.');
+    }
     if (smsFailed > 0) parts.add('$smsFailed SMS gửi thất bại.');
+    if (smsNeedsDefaultSim) {
+      parts.add('Hãy chọn SIM mặc định để gửi SMS trong cài đặt điện thoại.');
+    }
+    if (smsUnconfirmed > 0) {
+      parts.add(
+        '$smsUnconfirmed SMS chưa xác nhận được trạng thái gửi. Kiểm tra ứng dụng Tin nhắn.',
+      );
+    }
     if (smsPermissionDenied) parts.add('Chưa cấp quyền gửi SMS.');
     if (callPermissionDenied) parts.add('Chưa cấp quyền gọi điện.');
     if (callStarted) parts.add('Đã bắt đầu gọi liên hệ ưu tiên.');
@@ -90,22 +106,44 @@ class DeviceEmergencyContactDispatcher implements EmergencyContactDispatcher {
       );
     }
 
-    final smsMessage = _withLocation(message, latitude, longitude);
+    final smsMessages = _smsMessages(message, latitude, longitude);
     var smsSent = 0;
     var smsFailed = 0;
+    var smsUnconfirmed = 0;
+    var smsNeedsDefaultSim = false;
     var callStarted = false;
 
     final smsFuture = permissions.smsGranted
         ? Future.wait(
             smsContacts.map((contact) async {
-              try {
-                await _gateway.sendSms(
-                  phone: contact.phoneNumber!,
-                  message: smsMessage,
-                );
-                smsSent++;
-              } catch (_) {
+              var failed = false;
+              var unconfirmed = false;
+              for (final smsMessage in smsMessages) {
+                try {
+                  await _gateway.sendSms(
+                    phone: contact.phoneNumber!,
+                    message: smsMessage,
+                  );
+                } on PlatformException catch (error) {
+                  if (error.code == 'sms_status_unknown') {
+                    unconfirmed = true;
+                  } else {
+                    failed = true;
+                    if (error.code == 'sms_no_default_sim') {
+                      smsNeedsDefaultSim = true;
+                      break;
+                    }
+                  }
+                } catch (_) {
+                  failed = true;
+                }
+              }
+              if (failed) {
                 smsFailed++;
+              } else if (unconfirmed) {
+                smsUnconfirmed++;
+              } else {
+                smsSent++;
               }
             }),
           )
@@ -121,6 +159,8 @@ class DeviceEmergencyContactDispatcher implements EmergencyContactDispatcher {
     return EmergencyContactDispatchResult(
       smsSent: smsSent,
       smsFailed: smsFailed,
+      smsUnconfirmed: smsUnconfirmed,
+      smsNeedsDefaultSim: smsNeedsDefaultSim,
       callStarted: callStarted,
       smsPermissionDenied: smsContacts.isNotEmpty && !permissions.smsGranted,
       callPermissionDenied: callContacts.isNotEmpty && !permissions.callGranted,
@@ -143,10 +183,16 @@ class DeviceEmergencyContactDispatcher implements EmergencyContactDispatcher {
   bool _hasPhone(ContactModel contact) =>
       contact.phoneNumber != null && contact.phoneNumber!.trim().isNotEmpty;
 
-  String _withLocation(String message, double latitude, double longitude) {
+  List<String> _smsMessages(String message, double latitude, double longitude) {
     final coordinates =
-        '${latitude.toStringAsFixed(6)},${longitude.toStringAsFixed(6)}';
-    return '${message.trim()}\n\nVị trí hiện tại:\n'
-        'https://www.google.com/maps/search/?api=1&query=$coordinates';
+        '${latitude.toStringAsFixed(5)},${longitude.toStringAsFixed(5)}';
+    final location =
+        'Vị trí hiện tại:\nhttps://maps.google.com/?q=$coordinates';
+    final body = message.trim();
+    final combined = '$body\n$location';
+    if (combined.length <= 70) return [combined];
+
+    // Keep the location in one Unicode SMS when the combined text would be multipart.
+    return ['SOS\n$location', body];
   }
 }
