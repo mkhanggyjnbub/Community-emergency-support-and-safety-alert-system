@@ -111,10 +111,12 @@ class MapProvider extends ChangeNotifier {
   bool _circleHandlersAdded = false;
   bool _checkpointHandlerAdded = false;
   bool _dangerousRouteHandlerAdded = false;
+  bool _dangerZoneHandlerAdded = false;
   bool _realtimeConnected = false;
   Future<void>? _realtimeStart;
   bool _checkpointRefreshInFlight = false;
   bool _checkpointRefreshQueued = false;
+  final Set<String> _realtimeDeletedCheckpointIds = <String>{};
   bool circleLocationsEnabled = false;
   String? circleLocationsError;
   List<CircleLiveLocation> circleLocations = const [];
@@ -490,7 +492,7 @@ class MapProvider extends ChangeNotifier {
       return Future<void>.value();
     }
     if (!_checkpointHandlerAdded) {
-      realtime.onCheckpointChanged((_) => unawaited(refreshCheckpoints()));
+      realtime.onCheckpointChanged(_handleCheckpointChanged);
       _checkpointHandlerAdded = true;
     }
     if (!_dangerousRouteHandlerAdded) {
@@ -498,6 +500,10 @@ class MapProvider extends ChangeNotifier {
         (_) => unawaited(refreshDangerousRoutes()),
       );
       _dangerousRouteHandlerAdded = true;
+    }
+    if (!_dangerZoneHandlerAdded) {
+      realtime.onDangerZoneChanged((_) => unawaited(refreshDangerZones()));
+      _dangerZoneHandlerAdded = true;
     }
     return _realtimeStart ??= (() async {
       await realtime.connect();
@@ -508,6 +514,7 @@ class MapProvider extends ChangeNotifier {
       _realtimeConnected = true;
       await refreshCheckpoints();
       await refreshDangerousRoutes();
+      await refreshDangerZones();
     })().whenComplete(() => _realtimeStart = null);
   }
 
@@ -543,6 +550,7 @@ class MapProvider extends ChangeNotifier {
     _selectedCheckpoint = null;
     _selectedDangerousRoute = null;
     _selectedDangerZone = null;
+    _realtimeDeletedCheckpointIds.clear();
     _submittedSafetyVerificationTargets = const {};
     _submittedSafetyVerificationsLoaded = false;
     _notify();
@@ -560,8 +568,18 @@ class MapProvider extends ChangeNotifier {
         _repository.getCheckpoints(),
         _repository.getOwnedCheckpoints(),
       ]);
-      final checkpoints = _mergeCheckpoints(results[0], results[1]);
+      final mergedCheckpoints = _mergeCheckpoints(results[0], results[1]);
+      final checkpoints = mergedCheckpoints
+          .where(
+            (checkpoint) =>
+                !_realtimeDeletedCheckpointIds.contains(checkpoint.id),
+          )
+          .toList(growable: false);
       if (_disposed) return;
+      _realtimeDeletedCheckpointIds.removeWhere(
+        (deletedId) =>
+            !mergedCheckpoints.any((checkpoint) => checkpoint.id == deletedId),
+      );
       _checkpoints = checkpoints;
       _checkpointRefreshError = null;
       final selectedId = _selectedCheckpoint?.id;
@@ -589,6 +607,31 @@ class MapProvider extends ChangeNotifier {
     }
   }
 
+  void _handleCheckpointChanged(List<Object?>? arguments) {
+    final change = arguments?.firstOrNull;
+    if (change is Map) {
+      final changeType = change['changeType']?.toString().toLowerCase();
+      final checkpointId = change['checkpointId']?.toString();
+      if (checkpointId != null && checkpointId.isNotEmpty) {
+        if (changeType == 'deleted') {
+          _realtimeDeletedCheckpointIds.add(checkpointId);
+          final previousLength = _checkpoints.length;
+          _checkpoints = _checkpoints
+              .where((checkpoint) => checkpoint.id != checkpointId)
+              .toList(growable: false);
+          final selectionWasDeleted = _selectedCheckpoint?.id == checkpointId;
+          if (selectionWasDeleted) _selectedCheckpoint = null;
+          if (previousLength != _checkpoints.length || selectionWasDeleted) {
+            _notify();
+          }
+        } else {
+          _realtimeDeletedCheckpointIds.remove(checkpointId);
+        }
+      }
+    }
+    unawaited(refreshCheckpoints());
+  }
+
   Future<void> refreshDangerousRoutes() async {
     final repository = _dangerousRouteRepository;
     if (repository == null || _disposed) return;
@@ -608,6 +651,25 @@ class MapProvider extends ChangeNotifier {
       _notify();
     } catch (_) {
       // Keep the last confirmed route list while REST synchronization is unavailable.
+    }
+  }
+
+  Future<void> refreshDangerZones() async {
+    final repository = _dangerZoneRepository;
+    if (repository == null || _disposed) return;
+    try {
+      final zones = await repository.getDangerZones();
+      if (_disposed) return;
+      _dangerZones = zones;
+      final selectedId = _selectedDangerZone?.id;
+      if (selectedId != null) {
+        _selectedDangerZone = zones
+            .where((item) => item.id == selectedId)
+            .firstOrNull;
+      }
+      _notify();
+    } catch (_) {
+      // Keep the last confirmed danger zone list while REST synchronization is unavailable.
     }
   }
 

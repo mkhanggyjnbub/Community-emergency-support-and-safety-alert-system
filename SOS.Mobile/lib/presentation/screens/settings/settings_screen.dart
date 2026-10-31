@@ -291,6 +291,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   const SizedBox(height: 24),
                   const ProfileSectionTitle(
+                    title: 'COMMUNITY CREDIBILITY',
+                    icon: Icons.verified_user_outlined,
+                  ),
+                  const SizedBox(height: 10),
+                  ProfileActionTile(
+                    key: const ValueKey('community-credibility-tile'),
+                    icon: Icons.verified_user_outlined,
+                    title: 'Community Credibility',
+                    subtitle:
+                        user?.userType.toLowerCase() == 'supporter' ||
+                            user?.supportPoints != null
+                        ? 'Credibility: ${user?.credibilityScore ?? 0} / 100 · Support Points: ${user?.supportPoints ?? 0}'
+                        : 'Credibility: ${user?.credibilityScore ?? 0} / 100 · View details',
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.credibility),
+                  ),
+                  const SizedBox(height: 24),
+                  const ProfileSectionTitle(
                     title: 'SETTING',
                     icon: Icons.shield_outlined,
                   ),

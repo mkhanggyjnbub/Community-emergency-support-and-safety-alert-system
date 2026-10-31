@@ -451,16 +451,23 @@ public sealed class CheckpointServiceTests
     [TestMethod]
     public async Task DeleteCheckpointAsync_CheckpointWithoutImage_DeletesWithoutStorageCall()
     {
-        var checkpoint = CreateEntity(status: "pending");
+        var checkpoint = CreateEntity(status: "pending") with
+        {
+            CreatedByAppUserId = UserId
+        };
         var repository = new CheckpointRepositoryStub(checkpoint);
         var storage = new FileStorageStub();
+        var realtime = new CheckpointRealtimePublisherStub();
 
-        var deleted = await CreateService(repository, storage)
+        var deleted = await CreateService(repository, storage, realtime)
             .DeleteCheckpointAsync(checkpoint.CheckpointId);
 
         Assert.IsTrue(deleted);
         Assert.AreEqual(1, repository.SaveCount);
         Assert.AreEqual(0, storage.DeleteCount);
+        Assert.AreEqual(checkpoint.CheckpointId, realtime.LastDeletedId);
+        Assert.IsFalse(realtime.LastWasPublic);
+        Assert.AreEqual(UserId, realtime.LastOwnerUserId);
     }
 
     [TestMethod]
@@ -713,6 +720,7 @@ public sealed class CheckpointServiceTests
             SaveCount++;
             return Task.FromResult<CheckpointDeleteResult?>(new CheckpointDeleteResult(
                 checkpoint.Status == "approved",
+                checkpoint.CreatedByAppUserId,
                 checkpoint.ImageFileName,
                 checkpoint.ImageOwnerId));
         }
@@ -887,10 +895,12 @@ public sealed class CheckpointServiceTests
         public Task PublishDeletedAsync(
             Guid checkpointId,
             bool wasPublic,
+            Guid? ownerUserId,
             CancellationToken cancellationToken = default)
         {
             LastDeletedId = checkpointId;
             LastWasPublic = wasPublic;
+            LastOwnerUserId = ownerUserId;
             return Task.CompletedTask;
         }
     }
