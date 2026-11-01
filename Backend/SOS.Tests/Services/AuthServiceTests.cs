@@ -516,6 +516,9 @@ public sealed class AuthServiceTests
             service.InitiateRegistrationAsync(ValidRegisterRequest("new.user@example.com")));
 
         Assert.AreEqual("Email is already registered.", exception.Message);
+        var retry = await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.InitiateRegistrationAsync(ValidRegisterRequest("new.user@example.com")));
+        Assert.AreEqual("Email is already registered.", retry.Message);
         Assert.IsNull(users.Added);
         Assert.AreEqual(0, passwordHasher.HashCallCount);
         Assert.AreEqual(0, tokens.Tokens.Count);
@@ -1431,6 +1434,13 @@ public sealed class AuthServiceTests
         Assert.AreEqual(1, sender.SendAttemptCount);
         Assert.AreEqual(1, sender.SendCallCount);
         Assert.AreEqual(originalBody, sender.LastBody);
+        // A rejected retry at second 59 must not create another 60-second window.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await restarted.ResendRegistrationOtpAsync(new ResendRegistrationOtpRequest
+        {
+            ChallengeId = challenge.ChallengeId, Email = "new@example.com"
+        });
+        Assert.AreEqual(2, sender.SendCallCount);
     }
 
     // UT006-06 (Abnormal): an empty challenge is rejected before any repository or email dependency is used.
@@ -1527,10 +1537,12 @@ public sealed class AuthServiceTests
         var service = CreateService(users, new StaffRepositoryStub(null), tokens,
             new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender, clock);
 
-        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.ResendRegistrationOtpAsync(
+        var exception = await Assert.ThrowsExactlyAsync<RegistrationEmailUnavailableException>(() => service.ResendRegistrationOtpAsync(
             new ResendRegistrationOtpRequest { ChallengeId = challengeId, Email = user.Email }));
 
-        Assert.AreEqual("Failed to send email.", exception.Message);
+        Assert.AreEqual("We couldn't send your verification email. Please try again shortly.", exception.Message);
+        Assert.AreEqual(60, exception.RetryAfterSeconds);
+        Assert.IsInstanceOfType<InvalidOperationException>(exception.InnerException);
         Assert.AreNotEqual("original-hash", token.TokenHash);
         Assert.AreEqual(64, token.TokenHash.Length);
         Assert.AreEqual(Now.UtcDateTime, token.CreatedAt);
@@ -1572,6 +1584,30 @@ public sealed class AuthServiceTests
         Assert.AreEqual("new@example.com", sender.LastTo);
         Assert.AreEqual("SOS SAFETY - Verification Code", sender.LastSubject);
         Assert.AreEqual(6, sender.LastOtp.Length);
+    }
+
+    [TestMethod]
+    public async Task InitiateRegistration_DeliveryFailureKeepsAccountPendingAndRetainsCooldown()
+    {
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub { FailDelivery = true };
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
+        var request = ValidRegisterRequest("new@example.com");
+
+        var error = await Assert.ThrowsExactlyAsync<RegistrationEmailUnavailableException>(() => service.InitiateRegistrationAsync(request));
+        Assert.AreEqual(60, error.RetryAfterSeconds);
+        Assert.AreEqual(AuthConstants.PendingStatus, users.Added!.Status);
+        Assert.IsNull(users.Added.EmailVerifiedAt);
+        Assert.AreEqual(1, tokens.Tokens.Count);
+        Assert.AreEqual(1, sender.SendAttemptCount);
+        Assert.AreEqual(0, sender.SendCallCount);
+        Assert.IsNull(sender.LastBody);
+        var retry = await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => service.InitiateRegistrationAsync(request));
+        Assert.AreEqual(60, retry.RetryAfterSeconds);
+        Assert.AreEqual(1, sender.SendAttemptCount);
+        Assert.AreEqual(1, tokens.Tokens.Count);
     }
 
     // UT007-06 (Abnormal): an activated account cannot verify the consumed registration challenge again.
@@ -2452,7 +2488,7 @@ public sealed class AuthServiceTests
         Assert.IsNull(users.Added!.PasswordHash);
         var error = await Assert.ThrowsExactlyAsync<ConflictException>(() => service.InitiateRegistrationAsync(new()
         { Email = "new@gmail.com", FullName = "New User", Phone = "0901234567", Password = "StrongPass1!" }));
-        StringAssert.Contains(error.Message, "Google");
+        Assert.AreEqual("This email is linked to a Google account. Please sign in with Google and add a password using Change Password in Profile.", error.Message);
         Assert.IsNull(users.Added.PasswordHash);
         Assert.AreEqual(0, tokens.Tokens.Count);
         Assert.IsNull(sender.LastBody);

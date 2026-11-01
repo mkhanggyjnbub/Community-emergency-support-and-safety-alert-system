@@ -1,6 +1,6 @@
 const registrationValues = new Map();
 globalThis.sessionStorage = { getItem: key => registrationValues.get(key) ?? null, setItem: (key, value) => registrationValues.set(key, value), removeItem: key => registrationValues.delete(key) };
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
 const values = new Map();
@@ -24,7 +24,7 @@ const refreshed = () => json({ success: true, data: {
   expiresAt: new Date(Date.now() + 60_000).toISOString(),
 } });
 
-test("concurrent protected requests share one refresh and replay their original payload once", async () => {
+test("UT073-01 concurrent protected requests share one refresh and replay their original payload once", async () => {
   session();
   const client = new ApiClient("http://api.test");
   let refreshCalls = 0;
@@ -45,7 +45,7 @@ test("concurrent protected requests share one refresh and replay their original 
   assert.equal(values.get("refreshToken"), "new-refresh");
 });
 
-test("rejected refresh clears credentials and never loops", async () => {
+test("UT073-02 rejected refresh clears credentials and never loops", async () => {
   session();
   let calls = 0;
   globalThis.fetch = async () => { calls++; return json({ message: "Invalid token" }, 401); };
@@ -54,14 +54,14 @@ test("rejected refresh clears credentials and never loops", async () => {
   assert.equal(values.size, 0);
 });
 
-test("a transient refresh error preserves the token for a later attempt", async () => {
+test("UT073-03 a transient refresh error preserves the token for a later attempt", async () => {
   session();
   globalThis.fetch = async url => json({}, url.endsWith("/auth/refresh") ? 503 : 401);
   await assert.rejects(new ApiClient("http://api.test").get("/contacts"), error => error.status === 503);
   assert.equal(values.get("refreshToken"), "refresh");
 });
 
-test("a refresh finishing after logout cannot restore the session", async () => {
+test("UT073-04 a refresh finishing after logout cannot restore the session", async () => {
   session();
   let finish;
   let began;
@@ -81,13 +81,83 @@ test("a refresh finishing after logout cannot restore the session", async () => 
   assert.equal(values.size, 0);
 });
 
-test("a retried request returning 401 stops after one refresh", async () => {
+test("UT072-06 a retried request returning 401 stops after one refresh", async () => {
   session();
   let calls = 0;
   globalThis.fetch = async url => { calls++; return url.endsWith("/auth/refresh") ? refreshed() : json({}, 401); };
   await assert.rejects(new ApiClient("http://api.test").get("/contacts"));
   assert.equal(calls, 3);
   assert.equal(values.size, 0);
+});
+
+test("UT073-05 refreshSession rejects a response for another user and clears credentials", async () => {
+  session();
+  globalThis.fetch = async () => json({ success: true, data: {
+    token: "new-access",
+    refreshToken: "new-refresh",
+    userId: "another-user",
+    loginType: "USER",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  } });
+  await assert.rejects(new ApiClient("http://api.test").refreshSession(), /refresh response is invalid/i);
+  assert.equal(values.size, 0);
+});
+
+test("UT073-06 refreshSession rejects before fetch when no refresh token exists", async () => {
+  values.clear();
+  let called = false;
+  globalThis.fetch = async () => { called = true; return refreshed(); };
+  await assert.rejects(new ApiClient("http://api.test").refreshSession(), /Please sign in again/);
+  assert.equal(called, false);
+});
+
+for (const [id, overrides] of [
+  ["UT073-07", { token: "" }],
+  ["UT073-08", { loginType: "STAFF" }],
+  ["UT073-09", { expiresAt: new Date(Date.now() - 1).toISOString() }],
+]) {
+  test(`${id} refreshSession rejects an invalid refresh response and clears credentials`, async () => {
+    session();
+    globalThis.fetch = async () => json({ success: true, data: {
+      token: "new-access",
+      refreshToken: "new-refresh",
+      userId: "user",
+      loginType: "USER",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      ...overrides,
+    } });
+    await assert.rejects(new ApiClient("http://api.test").refreshSession(), /refresh response is invalid/i);
+    assert.equal(values.size, 0);
+  });
+}
+
+test("UT073-10 refreshSession skips the request when another context already rotated the token", async () => {
+  session();
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  let releaseLock;
+  let fetchCalled = false;
+  try {
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: { locks: { request: async (_name, callback) => {
+        await new Promise(resolve => { releaseLock = resolve; });
+        return callback();
+      } } },
+    });
+    globalThis.fetch = async () => {
+      fetchCalled = true;
+      return refreshed();
+    };
+    const pending = new ApiClient("http://api.test").refreshSession();
+    values.set("refreshToken", "already-rotated");
+    releaseLock();
+    await pending;
+    assert.equal(fetchCalled, false);
+    assert.equal(values.get("refreshToken"), "already-rotated");
+  } finally {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, "navigator", navigatorDescriptor);
+    else delete globalThis.navigator;
+  }
 });
 
 test("rate limiting exposes Retry-After without retrying", async () => {
@@ -127,3 +197,17 @@ test("resend registration uses the API and logout clears both tokens on failure"
   await assert.rejects(authService.logout());
   assert.equal(values.size, 0);
 });
+
+
+for (const path of ["/auth/login", "/auth/google"]) {
+  test(`${path} treats invalid credentials as a public authentication failure without refreshing`, async () => {
+    session();
+    const calls = [];
+    globalThis.fetch = async url => { calls.push(url); return json({ message: "Invalid credentials." }, 401); };
+    const client = new ApiClient("http://localhost:5080/api", 1000);
+    await assert.rejects(client.post(path, { username: "a", password: "wrong" }), error => error.status === 401);
+    assert.deepEqual(calls, [`http://localhost:5080/api${path}`]);
+    assert.equal(values.get("accessToken"), "expired");
+    assert.equal(values.get("refreshToken"), "refresh");
+  });
+}

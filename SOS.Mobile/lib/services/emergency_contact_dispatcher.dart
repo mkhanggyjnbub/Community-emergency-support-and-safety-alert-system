@@ -26,23 +26,29 @@ class EmergencyContactDispatchResult {
   final bool supported;
 
   String? get userMessage {
-    if (!supported) return 'Tự động SMS và gọi chỉ hỗ trợ trên Android.';
+    if (!supported) {
+      return 'Automatic SMS and calling are only supported on Android.';
+    }
     final parts = <String>[];
     if (smsSent > 0) {
-      parts.add('Android xác nhận đã gửi SMS tới $smsSent liên hệ.');
+      parts.add('Android confirmed SMS was sent to $smsSent contacts.');
     }
-    if (smsFailed > 0) parts.add('$smsFailed SMS gửi thất bại.');
+    if (smsFailed > 0) parts.add('Failed to send SMS to $smsFailed contacts.');
     if (smsNeedsDefaultSim) {
-      parts.add('Hãy chọn SIM mặc định để gửi SMS trong cài đặt điện thoại.');
+      parts.add('Select a default SMS SIM in your phone settings.');
     }
     if (smsUnconfirmed > 0) {
       parts.add(
-        '$smsUnconfirmed SMS chưa xác nhận được trạng thái gửi. Kiểm tra ứng dụng Tin nhắn.',
+        'SMS status is unconfirmed for $smsUnconfirmed contacts. Check your Messages app.',
       );
     }
-    if (smsPermissionDenied) parts.add('Chưa cấp quyền gửi SMS.');
-    if (callPermissionDenied) parts.add('Chưa cấp quyền gọi điện.');
-    if (callStarted) parts.add('Đã bắt đầu gọi liên hệ ưu tiên.');
+    if (smsPermissionDenied) parts.add('SMS permission has not been granted.');
+    if (callPermissionDenied) {
+      parts.add('Phone call permission has not been granted.');
+    }
+    if (callStarted) {
+      parts.add('A call to the highest-priority contact has started.');
+    }
     return parts.isEmpty ? null : parts.join(' ');
   }
 }

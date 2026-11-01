@@ -45,6 +45,14 @@ class SafetyCircleProvider extends ChangeNotifier {
     });
   }
 
+  Future<void> refreshFromRealtime() async {
+    if (_disposed) return;
+    final currentLoad = _loadFuture;
+    if (currentLoad != null) await currentLoad;
+    if (_disposed || busy) return;
+    await load(force: true);
+  }
+
   Future<void> _load() async {
     final revision = _revision;
     loading = true;
@@ -167,6 +175,10 @@ class SafetyCircleProvider extends ChangeNotifier {
       _repository.previewCode(code);
   Future<void> addMemberByCode(String code) =>
       _mutate(() => _repository.addMemberByCode(code));
+  Future<SafetyCircleJoinPreview> getJoinPreview(String code) =>
+      _repository.getJoinPreview(code);
+  Future<void> requestToJoin(String code) =>
+      _mutate(() => _repository.requestToJoin(code));
   Future<void> updateName(String memberId, String name) => _mutate(
     () => _repository.updateName(memberId, name),
     apply: (_) {
@@ -180,6 +192,11 @@ class SafetyCircleProvider extends ChangeNotifier {
                       name: person.name,
                       memberId: person.memberId,
                       evocativeName: name,
+                      userType: person.userType,
+                      phoneNumber: person.phoneNumber,
+                      dateOfBirth: person.dateOfBirth,
+                      gender: person.gender,
+                      address: person.address,
                       status: person.status,
                       locationSharingConsent: person.locationSharingConsent,
                       avatarUrl: person.avatarUrl,

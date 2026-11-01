@@ -1,0 +1,128 @@
+---
+config:
+  theme: base
+  look: classic
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    textColor: "#000000"
+  themeCSS: ".classGroup rect{fill:#fff!important;stroke:#000!important}.classGroup text{fill:#000!important}.relation{stroke:#000!important}.edgeLabel{color:#000!important;background:#fff!important}"
+---
+%% Manual and automatic SOS Evidence creation. Both enqueue a pending local record.
+%% Remote creation is shown in sos-evidence-update-class.mmd.
+%% Sources: evidence_management_screen.dart, evidence_form_screen.dart,
+%% evidence_provider.dart, sos_provider.dart, sos_evidence_recorder.dart,
+%% local_first_evidence_repository.dart, evidence_file_outbox.dart, evidence_dao.dart.
+%% Only members used by these flows are shown.
+classDiagram
+    direction TB
+
+    class EvidenceManagementScreen {
+        <<boundary>>
+        +createState()
+    }
+    class _EvidenceManagementScreenState {
+        <<boundary>>
+        -_create() Future~void~
+    }
+    class EvidenceFormScreen {
+        <<boundary>>
+        +EvidenceModel? initial
+    }
+    class _EvidenceFormScreenState {
+        <<boundary>>
+        -GlobalKey~FormState~ _formKey
+        -_submit() Future~void~
+    }
+    class EvidenceMediaProvider {
+        <<provider>>
+        +List~String~ selectedImagePaths
+        +String? recordedAudioPath
+        +pickFromGallery() Future~int~
+        +takePhoto() Future~int~
+        +startRecording() Future~bool~
+    }
+    class EvidenceProvider {
+        <<provider>>
+        -EvidenceRepository _repository
+        +save(EvidenceDraft draft) Future~EvidenceModel~
+    }
+    class SosProvider {
+        <<provider>>
+        -SosEvidenceRecorder? _evidenceRecorder
+        +startTrigger() Future~void~
+        +stopActiveSos() Future~void~
+    }
+    class SosEvidenceRecorder {
+        <<interface>>
+        +start() Future~bool~
+        +stopAndSave() Future~void~
+    }
+    class LocalSosEvidenceRecorder {
+        <<service>>
+        -EvidenceRepository _evidenceRepository
+        +start() Future~bool~
+        +stopAndSave() Future~void~
+    }
+    class EvidenceDraft {
+        <<model>>
+        +String title
+        +List~String~ localFilePaths
+        +String? sosRequestId
+        +EvidenceModel? initial
+    }
+    class EvidenceModel {
+        <<model>>
+        +String evidenceGroupId
+        +String syncStatus
+    }
+    class EvidenceRepository {
+        <<interface>>
+        +save(String userId, EvidenceDraft draft) Future~EvidenceModel~
+    }
+    class LocalFirstEvidenceRepository {
+        <<repository>>
+        -EvidenceDao _dao
+        -EvidenceFileOutbox _outbox
+        +save(String userId, EvidenceDraft draft) Future~EvidenceModel~
+    }
+    class EvidenceFileOutbox {
+        <<service>>
+        +persist(String sourcePath, String fileName) Future~OutboxFile~
+    }
+    class EvidenceDao {
+        <<DAO>>
+        +LocalDatabase database
+        +enqueue() Future~EvidenceModel~
+    }
+    class LocalDatabase {
+        <<database>>
+        +instance Future~Database~
+    }
+
+    EvidenceManagementScreen *-- _EvidenceManagementScreenState
+    _EvidenceManagementScreenState --> EvidenceFormScreen
+    EvidenceFormScreen *-- _EvidenceFormScreenState
+    _EvidenceFormScreenState --> EvidenceMediaProvider
+    _EvidenceFormScreenState --> EvidenceProvider
+    _EvidenceFormScreenState ..> EvidenceDraft
+    SosProvider --> SosEvidenceRecorder
+    LocalSosEvidenceRecorder ..|> SosEvidenceRecorder
+    LocalSosEvidenceRecorder --> EvidenceRepository
+    LocalSosEvidenceRecorder ..> EvidenceDraft
+    EvidenceProvider --> EvidenceRepository
+    LocalFirstEvidenceRepository ..|> EvidenceRepository
+    LocalFirstEvidenceRepository --> EvidenceFileOutbox
+    LocalFirstEvidenceRepository --> EvidenceDao
+    EvidenceDao --> LocalDatabase
+    EvidenceDao ..> EvidenceModel

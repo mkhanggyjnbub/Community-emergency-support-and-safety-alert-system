@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/routes.dart';
 import '../../../models/safety_circle_model.dart';
+import '../../../providers/map_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../services/live_location_sharing_service.dart';
 import '../../components/main_bottom_navigation.dart';
@@ -54,19 +54,12 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
   }
 
   Future<void> _openDetail({bool own = false, String? circleId}) async {
-    final showMap = await Navigator.push<bool>(
+    await Navigator.push<void>(
       context,
-      MaterialPageRoute<bool>(
+      MaterialPageRoute<void>(
         builder: (_) => SafetyCircleDetailScreen(own: own, circleId: circleId),
       ),
     );
-    if (!mounted || showMap != true) return;
-    final tabs = MainTabScope.maybeOf(context);
-    if (tabs != null) {
-      tabs.select(2);
-    } else {
-      Navigator.pushNamed(context, AppRoutes.map);
-    }
   }
 
   @override
@@ -74,7 +67,7 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF6F9F8),
       appBar: MainPageHeader(
-        title: 'Vòng an toàn',
+        title: 'Safety Circle',
         leading: BackButton(
           onPressed: () {
             final tabs = MainTabScope.maybeOf(context);
@@ -86,86 +79,97 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
           },
         ),
       ),
-      body: Consumer2<SafetyCircleProvider, LiveLocationSharingService>(
-        builder: (context, circles, sharing, _) => RefreshIndicator(
-          onRefresh: () => circles.load(force: true),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            children: [
-              FilledButton.icon(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => const SafetyCircleJoinScreen(),
-                  ),
-                ),
-                icon: const Icon(Icons.qr_code_scanner),
-                label: const Text('Scan Profile QR or enter code'),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'MY SAFETY CIRCLE',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              if (circles.ownCircle != null && !circles.verified)
-                Text(
-                  'Saved list · updated ${circles.fetchedAt?.toLocal() ?? 'unknown'}\n'
-                  'Membership and sharing permissions await verification.',
-                ),
-              if (circles.loading && circles.ownCircle == null)
-                const DisplaySkeleton()
-              else if (circles.ownCircle case final circle?)
-                _ownCard(circle, sharing)
-              else
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          circles.error ?? 'Your Safety Circle is unavailable.',
-                        ),
-                        if (circles.error != null)
-                          TextButton(
-                            onPressed: circles.load,
-                            child: const Text('Try again'),
-                          ),
-                      ],
+      body:
+          Consumer3<
+            SafetyCircleProvider,
+            LiveLocationSharingService,
+            MapProvider
+          >(
+            builder: (context, circles, sharing, map, _) => RefreshIndicator(
+              onRefresh: () => circles.load(force: true),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SafetyCircleJoinScreen(),
+                      ),
                     ),
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('Join a Circle by QR or code'),
                   ),
-                ),
-              const SizedBox(height: 22),
-              const Text(
-                'OTHER SAFETY CIRCLES',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'MY SAFETY CIRCLE',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  if (circles.ownCircle case final ownCircle?)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Show members on map'),
+                      value: map.isCircleVisible(ownCircle.id),
+                      onChanged: (value) =>
+                          map.setCircleVisible(ownCircle.id, value),
+                    ),
+                  if (circles.loading && circles.ownCircle == null)
+                    const DisplaySkeleton()
+                  else if (circles.ownCircle case final circle?)
+                    _ownCard(circle, sharing)
+                  else
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              circles.error ??
+                                  'Your Safety Circle is unavailable.',
+                            ),
+                            if (circles.error != null)
+                              TextButton(
+                                onPressed: circles.load,
+                                child: const Text('Try again'),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 22),
+                  const Text(
+                    'OTHER SAFETY CIRCLES',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  if (circles.memberships.isEmpty &&
+                      !circles.loading &&
+                      circles.error == null)
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                          'You have not joined another Safety Circle.',
+                        ),
+                      ),
+                    ),
+                  for (final membership in circles.memberships)
+                    _memberCard(circles, map, membership),
+                  if (circles.ownCircle != null && circles.error != null)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(
+                        circles.error!,
+                        style: const TextStyle(color: Colors.redAccent),
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(height: 8),
-              if (circles.memberships.isEmpty &&
-                  !circles.loading &&
-                  circles.error == null)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text('You have not joined another Safety Circle.'),
-                  ),
-                ),
-              for (final membership in circles.memberships)
-                _memberCard(circles, membership),
-              if (circles.ownCircle != null && circles.error != null)
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Text(
-                    circles.error!,
-                    style: const TextStyle(color: Colors.redAccent),
-                  ),
-                ),
-            ],
+            ),
           ),
-        ),
-      ),
       bottomNavigationBar: const MainBottomNavigation(selectedIndex: 3),
     );
   }
@@ -181,12 +185,10 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
-                circle.name,
+                circle.owner.name,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
-              subtitle: Text(
-                'Owned by ${circle.owner.name} · ${circle.members.length} members',
-              ),
+              subtitle: Text('${circle.members.length} members'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openDetail(own: true),
             ),
@@ -199,25 +201,38 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
             if (sharing.error case final message?)
               Text(message, style: const TextStyle(color: Colors.redAccent)),
             const SizedBox(height: 12),
-            FilledButton.icon(
-              icon: Icon(
-                active ? Icons.stop_circle_outlined : Icons.my_location,
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                icon: Icon(
+                  active ? Icons.stop_circle_outlined : Icons.my_location,
+                ),
+                label: Text(
+                  sharing.busy
+                      ? 'Please wait…'
+                      : active
+                      ? 'Stop sharing'
+                      : 'Share my location',
+                ),
+                onPressed: sharing.busy
+                    ? null
+                    : () => active ? sharing.stop() : _chooseDuration(sharing),
               ),
-              label: Text(
-                sharing.busy
-                    ? 'Please wait…'
-                    : active
-                    ? 'Stop sharing'
-                    : 'Share my location',
-              ),
-              onPressed: sharing.busy
-                  ? null
-                  : () => active ? sharing.stop() : _chooseDuration(sharing),
             ),
-            TextButton.icon(
-              onPressed: () => _openDetail(own: true),
-              icon: const Icon(Icons.person_add_alt),
-              label: const Text('Add member'),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        const SafetyCircleJoinScreen(addMember: true),
+                  ),
+                ),
+                icon: const Icon(Icons.person_add_alt),
+                label: const Text('Add member'),
+              ),
             ),
           ],
         ),
@@ -227,6 +242,7 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
 
   Widget _memberCard(
     SafetyCircleProvider circles,
+    MapProvider map,
     SafetyCircleMembership membership,
   ) {
     return Card(
@@ -238,28 +254,37 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
-                membership.name,
+                '${membership.members.length} members',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
-              subtitle: Text(
-                'Owned by ${membership.ownerName} · ${membership.status}',
-              ),
+              subtitle: Text('Owned by ${membership.ownerName}'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openDetail(circleId: membership.id),
             ),
             if (membership.status == 'accepted')
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Share location with this circle'),
-                value: membership.consent,
-                onChanged:
-                    !circles.verified ||
-                        circles.busy ||
-                        circles.consentPending(membership.id)
-                    ? null
-                    : (value) => circles.changeConsent(membership.id, value),
+              Column(
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Share location with this circle'),
+                    value: membership.consent,
+                    onChanged:
+                        !circles.verified ||
+                            circles.busy ||
+                            circles.consentPending(membership.id)
+                        ? null
+                        : (value) =>
+                              circles.changeConsent(membership.id, value),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Show members on map'),
+                    value: map.isCircleVisible(membership.id),
+                    onChanged: (value) =>
+                        map.setCircleVisible(membership.id, value),
+                  ),
+                ],
               ),
-            Text('${membership.members.length} members'),
           ],
         ),
       ),

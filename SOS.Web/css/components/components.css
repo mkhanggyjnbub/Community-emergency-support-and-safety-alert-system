@@ -1,23 +1,24 @@
 /* Shared navigation and footer. Used by both the public site and every app shell. */
-.navbar__content { display:flex; align-items:center; gap:24px; min-height:88px; max-width:1440px; margin-inline:auto; padding:18px 40px; background:var(--surface); }
-[data-component="navbar"] { background:var(--surface); }
+.navbar__content { display:flex; align-items:center; gap:0; min-height:76px; max-width:1440px; margin-inline:auto; padding:12px 40px; background:var(--surface); }
+[data-component="navbar"] { position:sticky; z-index:1100; top:0; border-bottom:1px solid var(--border); background:var(--surface); }
 .navbar__content a { color:var(--text); text-decoration:none; }
 .navbar__identity { display:flex; align-items:center; flex:none; }
 .navbar__brand { display:inline-flex; align-items:center; gap:10px; font-size:18px; letter-spacing:-.7px; font-weight:800; white-space:nowrap; }
 .navbar__brand img { display:block; width:40px; height:40px; }
-.navbar__primary { display:flex; align-items:center; justify-content:center; gap:clamp(14px,1.6vw,25px); margin-inline:auto; }
-.navbar__primary a { position:relative; display:inline-flex; align-items:center; min-height:44px; color:var(--muted); font-size:13px; font-weight:600; white-space:nowrap; transition:color var(--t-hover); }
-.navbar__primary a::after { content:""; position:absolute; left:0; right:0; bottom:3px; height:2px; background:var(--text); transform:scaleX(0); transform-origin:left; transition:transform var(--t-ui) var(--ease-out); }
+.navbar__primary { display:flex; flex:1 1 auto; align-items:center; justify-content:stretch; gap:0; min-width:0; margin-inline:0; }
+.navbar__primary a { display:inline-flex; flex:1 1 0; align-items:center; justify-content:center; min-width:0; min-height:44px; padding-inline:10px; color:var(--muted); font-size:13px; font-weight:600; white-space:nowrap; transition:color var(--t-hover); }
+.navbar__primary a > span { position:relative; display:inline-flex; align-items:center; min-height:44px; }
+.navbar__primary a > span::after { content:""; position:absolute; left:0; right:0; bottom:3px; height:2px; background:var(--text); transform:scaleX(0); transform-origin:left; transition:transform var(--t-ui) var(--ease-out); }
 .navbar__primary a:hover, .navbar__primary a[aria-current="page"] { color:var(--text); }
-.navbar__primary a:hover::after, .navbar__primary a[aria-current="page"]::after { transform:scaleX(1); }
-.navbar__actions { display:flex; align-items:center; gap:12px; margin-left:auto; }
-.navbar__account { display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:4px 10px 4px 4px; border-radius:99px; font-size:13px; font-weight:600; }
+.navbar__primary a:hover > span::after, .navbar__primary a[aria-current="page"] > span::after { transform:scaleX(1); }
+.navbar__actions { display:flex; align-items:center; gap:12px; margin-left:0; }
+.navbar__account { display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 10px 0 0; border-radius:99px; font-size:13px; font-weight:600; }
 .navbar__notification { position:relative; display:grid; place-items:center; width:44px; height:44px; border-radius:50%; color:var(--text); background:var(--surface-soft); }
 .navbar__notification svg { width:20px; height:20px; }
 .navbar__notification, .navbar__account { transition:background var(--t-hover); }
 .navbar__notification:hover, .navbar__account:hover { background:var(--surface-selected); }
 .navbar__badge { position:absolute; top:0; right:-3px; min-width:18px; padding:1px 4px; border:2px solid var(--surface); border-radius:99px; background:var(--danger); color:var(--surface); font-size:11px; font-weight:600; text-align:center; }
-.navbar__avatar { display:grid; place-items:center; width:34px; height:34px; border-radius:50%; background:var(--surface-selected); color:var(--text); font-size:13px; font-weight:600; }
+.navbar__avatar { display:grid; place-items:center; width:44px; height:44px; border-radius:50%; background:var(--surface-selected); color:var(--text); font-size:13px; font-weight:600; }
 .navbar__content .navbar__auth { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:10px 18px; border-radius:99px; color:var(--surface); background:var(--primary); font-size:13px; font-weight:600; white-space:nowrap; transition:background var(--t-hover),transform var(--t-hover); }
 .navbar__content .navbar__auth:hover { background:var(--primary-hover); }
 .navbar__auth:active { transform:scale(.97); }

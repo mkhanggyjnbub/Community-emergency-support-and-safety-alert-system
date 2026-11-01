@@ -28,6 +28,7 @@
   .app-shell[data-layout="staff"][data-navigation-open] > [data-component="sidebar"] { display: block; }
   .app-shell[data-layout="staff"] .navbar__menu-toggle { display: grid; }
   .app-shell[data-layout="staff"] .sidebar__nav--staff { grid-template-columns: minmax(0, 1fr); padding: 16px; border-right: 0; }
+  .app-shell[data-layout="staff"] > [data-component="sidebar"] > .sidebar__nav--staff { position: static; max-height: none; overflow-y: visible; }
   .app-shell[data-layout="staff"] .sidebar__nav--staff a { min-height: 48px; }
   .page-content { padding: 1rem; }
   .sidebar__nav {
@@ -47,7 +48,7 @@
 }
 
 @media (max-width: 75rem) {
-  .navbar__content { position: relative; flex-wrap: wrap; padding: .8rem 1rem; min-height: 70px; gap: 12px; }
+  .navbar__content { position: relative; flex-wrap: wrap; padding: .6rem 1rem; min-height: 64px; gap: 12px; }
   .navbar__brand { font-size: 16px; }
   .navbar__brand img { width: 30px; height: 30px; }
   .navbar__actions { gap: 8px; margin-left: auto; }
@@ -56,7 +57,7 @@
   .navbar__menu-toggle svg { width: 22px; height: 22px; }
   .navbar__primary { display: none; order: 4; flex: 1 0 100%; justify-content: flex-start; flex-wrap: wrap; gap: 0 1.4rem; padding: .6rem; border-radius: 12px; background: #f5f7ed; }
   [data-component="navbar"][data-navigation-open] .navbar__primary { display: flex; }
-  .navbar__primary a { min-height: 42px; }
+  .navbar__primary a { flex: 1 1 8rem; min-width: 0; min-height: 52px; padding-inline: 12px; }
 }
 
 @media (max-width: 380px) {

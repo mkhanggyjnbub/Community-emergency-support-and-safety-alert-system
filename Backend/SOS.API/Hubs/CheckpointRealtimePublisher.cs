@@ -22,39 +22,47 @@ public sealed class CheckpointRealtimePublisher : ICheckpointRealtimePublisher
     public async Task PublishChangedAsync(
         CheckpointResponse checkpoint,
         bool wasPublic,
+        Guid? ownerUserId,
         CancellationToken cancellationToken = default)
     {
         var audience = IsPublic(checkpoint.Status) || wasPublic
             ? SafetyAlertHub.CheckpointViewersGroup
             : SafetyAlertHub.CheckpointManagersGroup;
+        var audiences = IsPublic(checkpoint.Status) || wasPublic || ownerUserId is null
+            ? [audience]
+            : new[] { audience, SafetyAlertHub.UserGroup(ownerUserId.Value) };
         var change = new CheckpointRealtimeChange(
             checkpoint.CheckpointId,
             "upserted",
             checkpoint.Status);
-        await SendAsync(audience, change, checkpoint.CheckpointId, cancellationToken);
+        await SendAsync(audiences, change, checkpoint.CheckpointId, cancellationToken);
     }
 
     public async Task PublishDeletedAsync(
         Guid checkpointId,
         bool wasPublic,
+        Guid? ownerUserId,
         CancellationToken cancellationToken = default)
     {
         var audience = wasPublic
             ? SafetyAlertHub.CheckpointViewersGroup
             : SafetyAlertHub.CheckpointManagersGroup;
+        var audiences = wasPublic || ownerUserId is null
+            ? [audience]
+            : new[] { audience, SafetyAlertHub.UserGroup(ownerUserId.Value) };
         var change = new CheckpointRealtimeChange(checkpointId, "deleted", null);
-        await SendAsync(audience, change, checkpointId, cancellationToken);
+        await SendAsync(audiences, change, checkpointId, cancellationToken);
     }
 
     private async Task SendAsync(
-        string audience,
+        IReadOnlyList<string> audiences,
         CheckpointRealtimeChange change,
         Guid checkpointId,
         CancellationToken cancellationToken)
     {
         try
         {
-            await _hub.Clients.Group(audience)
+            await _hub.Clients.Groups(audiences)
                 .SendAsync(ChangedEvent, change, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

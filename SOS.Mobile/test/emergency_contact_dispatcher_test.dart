@@ -21,7 +21,7 @@ void main() {
 
       final result = await dispatcher.dispatch(
         ownerUserId: 'user-1',
-        message: 'Tôi đang gặp nguy hiểm',
+        message: 'I am in danger. Please help me!',
         latitude: 10.7769,
         longitude: 106.7009,
       );
@@ -35,7 +35,9 @@ void main() {
       expect(gateway.sentMessages.first, contains('10.77690,106.70090'));
       expect(gateway.sentMessages.first.length, lessThanOrEqualTo(70));
       expect(
-        gateway.sentMessages.where((item) => item == 'Tôi đang gặp nguy hiểm'),
+        gateway.sentMessages.where(
+          (item) => item == 'I am in danger. Please help me!',
+        ),
         hasLength(2),
       );
     },
@@ -132,7 +134,7 @@ void main() {
       expect(result.smsSent, 0);
       expect(result.smsFailed, 1);
       expect(result.smsUnconfirmed, 1);
-      expect(result.userMessage, contains('chưa xác nhận'));
+      expect(result.userMessage, contains('unconfirmed'));
     },
   );
 
@@ -154,7 +156,7 @@ void main() {
         );
 
     expect(result.smsNeedsDefaultSim, isTrue);
-    expect(result.userMessage, contains('SIM mặc định'));
+    expect(result.userMessage, contains('default SMS SIM'));
   });
 }
 

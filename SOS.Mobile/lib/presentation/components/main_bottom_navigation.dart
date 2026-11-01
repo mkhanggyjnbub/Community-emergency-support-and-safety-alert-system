@@ -58,9 +58,9 @@ class MainBottomNavigation extends StatelessWidget {
                     const SizedBox(width: 88),
                     Expanded(
                       child: _NavigationItem(
-                        label: 'Circle',
-                        icon: Icons.people_outline_rounded,
-                        selectedIcon: Icons.people_rounded,
+                        label: 'Timer',
+                        icon: Icons.timer_outlined,
+                        selectedIcon: Icons.timer_rounded,
                         selected: selectedIndex == 3,
                         onTap: () => _navigate(context, 3),
                       ),
@@ -100,7 +100,7 @@ class MainBottomNavigation extends StatelessWidget {
       case 2:
         Navigator.pushNamed(context, AppRoutes.map);
       case 3:
-        Navigator.pushNamed(context, AppRoutes.safetyCircle);
+        Navigator.pushNamed(context, AppRoutes.sosCountdown);
       case 4:
         Navigator.pushNamed(context, AppRoutes.settings);
     }

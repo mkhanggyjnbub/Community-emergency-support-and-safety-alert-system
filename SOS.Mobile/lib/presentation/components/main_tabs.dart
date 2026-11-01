@@ -8,8 +8,8 @@ import '../../providers/sos_provider.dart';
 
 import '../screens/home/home_screen.dart';
 import '../screens/map/map_screen.dart';
-import '../screens/safety_circle/safety_circle_screen.dart';
 import '../screens/settings/settings_screen.dart';
+import '../screens/sos/sos_countdown_timer_screen.dart';
 
 class MainTabScope extends InheritedWidget {
   const MainTabScope({required this.select, required super.child, super.key});
@@ -106,7 +106,6 @@ class _MainTabsState extends State<MainTabs> {
     if (_visited.contains(index)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (index == 3) context.read<SafetyCircleProvider>().load();
         if (index == 4) context.read<ProfileProvider>().fetchProfile();
       });
     }
@@ -117,11 +116,10 @@ class _MainTabsState extends State<MainTabs> {
   }
 
   @override
-  Widget build(BuildContext context) => WillPopScope(
-    onWillPop: () async {
-      if (_selectedIndex == 0) return true;
-      _select(0);
-      return false;
+  Widget build(BuildContext context) => PopScope(
+    canPop: _selectedIndex == 0,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _select(0);
     },
     child: MainTabScope(
       select: _select,
@@ -133,7 +131,7 @@ class _MainTabsState extends State<MainTabs> {
           // Create each tab on first visit, then retain its widget and state.
           _visited.contains(2) ? const MapScreen() : const SizedBox.shrink(),
           _visited.contains(3)
-              ? const SafetyCircleScreen()
+              ? const SosCountdownTimerScreen()
               : const SizedBox.shrink(),
           _visited.contains(4)
               ? const SettingsScreen()

@@ -58,7 +58,7 @@ public static class AuthMappings
             ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
             CreatedAt = now,
             UpdatedAt = now,
-            ContentTemplate = "Tôi đang gặp nguy hiểm, xin hãy giúp đỡ!",
+            ContentTemplate = "I am in danger. Please help me!",
             CountdownSeconds = 5,
             AutoRecordEvidence = false,
             NotifyContacts = true,

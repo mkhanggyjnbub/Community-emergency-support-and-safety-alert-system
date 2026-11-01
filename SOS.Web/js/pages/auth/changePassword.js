@@ -20,7 +20,7 @@ export async function mountChangePassword(form) {
       group.hidden = !status.hasPassword;
       oldPassword.required = status.hasPassword;
       oldPassword.disabled = !status.hasPassword;
-      feedback.textContent = status.hasPassword ? '' : 'Tài khoản chưa có mật khẩu. Nhập mật khẩu mới và xác nhận để bổ sung.';
+      feedback.textContent = status.hasPassword ? '' : 'Your account does not have a password. Enter and confirm a new password to add one.';
       submit.disabled = false;
     } catch (error) {
       feedback.textContent = error.message;

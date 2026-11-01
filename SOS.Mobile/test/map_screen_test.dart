@@ -292,6 +292,11 @@ class _FakeSafetyCircleRepository implements SafetyCircleRepository {
   @override
   Future<void> addMemberByCode(String code) => throw UnimplementedError();
   @override
+  Future<SafetyCircleJoinPreview> getJoinPreview(String code) =>
+      throw UnimplementedError();
+  @override
+  Future<void> requestToJoin(String code) => throw UnimplementedError();
+  @override
   Future<void> deleteMember(String memberId) => throw UnimplementedError();
   @override
   Future<SafetyCircleMemberPreview> previewCode(String code) =>

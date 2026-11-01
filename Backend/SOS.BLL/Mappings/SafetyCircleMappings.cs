@@ -15,6 +15,10 @@ internal static class SafetyCircleMappings
             ConnectionCode = circle.OwnerUser.ConnectionCode,
             FullName = circle.OwnerUser.FullName,
             UserType = circle.OwnerUser.UserType,
+            PhoneNumber = circle.OwnerUser.PhoneNumber,
+            DateOfBirth = circle.OwnerUser.DateOfBirth,
+            Gender = circle.OwnerUser.Gender,
+            Address = circle.OwnerUser.Address,
             AvatarUrl = circle.OwnerUser.AvatarUrl
         },
         Members = circle.SafetyCircleMembers
@@ -28,6 +32,10 @@ internal static class SafetyCircleMappings
                 FullName = member.MemberUser.FullName,
                 EvocativeName = member.EvocativeName,
                 UserType = member.MemberUser.UserType,
+                PhoneNumber = member.MemberUser.PhoneNumber,
+                DateOfBirth = member.MemberUser.DateOfBirth,
+                Gender = member.MemberUser.Gender,
+                Address = member.MemberUser.Address,
                 Status = member.Status,
                 LocationSharingConsent = member.LocationSharingConsent,
                 AvatarUrl = member.MemberUser.AvatarUrl
@@ -41,6 +49,11 @@ internal static class SafetyCircleMappings
         CircleId = member.CircleId,
         CircleName = member.Circle.CircleName,
         OwnerName = member.Circle.OwnerUser.FullName,
+        OwnerUserType = member.Circle.OwnerUser.UserType,
+        OwnerPhoneNumber = member.Circle.OwnerUser.PhoneNumber,
+        OwnerDateOfBirth = member.Circle.OwnerUser.DateOfBirth,
+        OwnerGender = member.Circle.OwnerUser.Gender,
+        OwnerAddress = member.Circle.OwnerUser.Address,
         OwnerAvatarUrl = member.Circle.OwnerUser.AvatarUrl,
         Status = member.Status,
         JoinedAt = member.JoinedAt,
@@ -53,6 +66,11 @@ internal static class SafetyCircleMappings
                 {
                     UserId = other.MemberUserId,
                     FullName = other.MemberUser.FullName,
+                    UserType = other.MemberUser.UserType,
+                    PhoneNumber = other.MemberUser.PhoneNumber,
+                    DateOfBirth = other.MemberUser.DateOfBirth,
+                    Gender = other.MemberUser.Gender,
+                    Address = other.MemberUser.Address,
                     AvatarUrl = other.MemberUser.AvatarUrl
                 })
                 .ToList()

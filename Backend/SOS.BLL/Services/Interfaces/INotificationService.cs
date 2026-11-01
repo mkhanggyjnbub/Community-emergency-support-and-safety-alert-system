@@ -19,7 +19,17 @@ public interface INotificationService
         Guid ownerUserId, Guid requesterId, Guid circleMemberId, bool approved,
         CancellationToken cancellationToken = default);
 
-    Task PublishSafetyCircleRequestAsync(
+    Task<IReadOnlyList<UserNotificationDelivery>> QueueSafetyCircleMemberJoinedAsync(
+        Guid ownerUserId, Guid memberUserId, Guid circleMemberId,
+        string memberName, string circleName,
+        CancellationToken cancellationToken = default);
+
+    Task<NotificationResponse> QueueSafetyCircleMemberRemovedAsync(
+        Guid ownerUserId, Guid removedUserId, Guid circleMemberId,
+        string ownerName, string circleName, DateTime removedAt,
+        CancellationToken cancellationToken = default);
+
+    Task PublishUserNotificationAsync(
         Guid recipientUserId, NotificationResponse notification,
         CancellationToken cancellationToken = default);
 

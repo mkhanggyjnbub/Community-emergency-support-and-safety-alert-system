@@ -139,6 +139,7 @@ public sealed class CheckpointRepository : ICheckpointRepository
 
         var result = new CheckpointDeleteResult(
             IsPublic(entity),
+            entity.CreatedByAppUserId,
             entity.ImageFileName,
             entity.ImageOwnerId);
         _dbContext.Checkpoints.Remove(entity);

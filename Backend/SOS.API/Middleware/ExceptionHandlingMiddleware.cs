@@ -38,6 +38,7 @@ public sealed class ExceptionHandlingMiddleware(
             var retryAfterSeconds = exception switch
             {
                 AuthRateLimitException rateLimit => rateLimit.RetryAfterSeconds,
+                RegistrationEmailUnavailableException delivery => delivery.RetryAfterSeconds,
                 EvidenceRateLimitException rateLimit => rateLimit.RetryAfterSeconds,
                 _ => (int?)null
             };
@@ -51,6 +52,9 @@ public sealed class ExceptionHandlingMiddleware(
     internal static (int StatusCode, ApiResponse<object> Response) Map(Exception exception) =>
         exception switch
         {
+            RegistrationEmailUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
             AuthRateLimitException => (
                 StatusCodes.Status429TooManyRequests,
                 ApiResponse<object>.Fail(exception.Message)),

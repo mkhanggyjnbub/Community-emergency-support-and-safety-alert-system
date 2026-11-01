@@ -60,7 +60,49 @@ public sealed class NotificationService : INotificationService
             await _notificationRepository.SaveChangesAsync(cancellationToken);
         }
 
-        return recipient.ToDetailResponse(DateTime.UtcNow);
+        SafetyCircleJoinRequestDetailResponse? safetyCircleRequest = null;
+        SafetyCircleRemovalDetailResponse? safetyCircleRemoval = null;
+        var notification = recipient.Notification;
+        if (!isStaff &&
+            notification.NotificationType == NotificationConstants.SafetyCircleRequestType &&
+            notification.TargetType == NotificationConstants.SafetyCircleMemberTarget &&
+            notification.TargetId is Guid circleMemberId)
+        {
+            var member = await _safetyCircleRepository.GetPendingRequestAsync(
+                actorId, circleMemberId, cancellationToken);
+            if (member is not null)
+            {
+                safetyCircleRequest = new SafetyCircleJoinRequestDetailResponse
+                {
+                    CircleMemberId = member.CircleMemberId,
+                    FullName = member.MemberUser.FullName,
+                    Gender = member.MemberUser.Gender,
+                    Age = CalculateAge(member.MemberUser.DateOfBirth, DateOnly.FromDateTime(DateTime.UtcNow)),
+                    PhoneNumber = member.MemberUser.PhoneNumber,
+                    AvatarUrl = member.MemberUser.AvatarUrl,
+                    Status = member.Status,
+                    CanReview = member.Status == "invited"
+                };
+            }
+        }
+
+        if (!isStaff &&
+            notification.NotificationType == NotificationConstants.SafetyCircleMemberRemovedType &&
+            notification.CreatedByAppUser is AppUser remover)
+        {
+            safetyCircleRemoval = new SafetyCircleRemovalDetailResponse
+            {
+                FullName = remover.FullName,
+                Gender = remover.Gender,
+                Age = CalculateAge(remover.DateOfBirth, DateOnly.FromDateTime(notification.CreatedAt)),
+                PhoneNumber = remover.PhoneNumber,
+                AvatarUrl = remover.AvatarUrl,
+                RemovedAt = notification.CreatedAt
+            };
+        }
+
+        return recipient.ToDetailResponse(
+            DateTime.UtcNow, safetyCircleRequest, safetyCircleRemoval);
     }
 
     public async Task<NotificationResponse> QueueSafetyCircleRequestAsync(
@@ -132,7 +174,121 @@ public sealed class NotificationService : INotificationService
         return notification.ToQueuedResponse();
     }
 
-    public async Task PublishSafetyCircleRequestAsync(
+    public async Task<IReadOnlyList<UserNotificationDelivery>> QueueSafetyCircleMemberJoinedAsync(
+        Guid ownerUserId, Guid memberUserId, Guid circleMemberId,
+        string memberName, string circleName,
+        CancellationToken cancellationToken = default)
+    {
+        if (ownerUserId == Guid.Empty || memberUserId == Guid.Empty ||
+            circleMemberId == Guid.Empty || string.IsNullOrWhiteSpace(memberName) ||
+            string.IsNullOrWhiteSpace(circleName))
+        {
+            throw new ArgumentException("Notification context is invalid.");
+        }
+
+        var createdAt = DateTime.UtcNow;
+        var ownerNotification = CreateSafetyCircleMemberJoinedNotification(
+            memberUserId,
+            ownerUserId,
+            circleMemberId,
+            "New Safety Circle member",
+            $"{memberName.Trim()} joined your Safety Circle.",
+            createdAt);
+        var memberNotification = CreateSafetyCircleMemberJoinedNotification(
+            ownerUserId,
+            memberUserId,
+            circleMemberId,
+            "You joined a Safety Circle",
+            $"You joined {circleName.Trim()}.",
+            createdAt);
+
+        await _notificationRepository.AddAsync(ownerNotification, cancellationToken);
+        await _notificationRepository.AddAsync(memberNotification, cancellationToken);
+
+        return
+        [
+            new UserNotificationDelivery(ownerUserId, ownerNotification.ToQueuedResponse()),
+            new UserNotificationDelivery(memberUserId, memberNotification.ToQueuedResponse())
+        ];
+    }
+
+    private static Notification CreateSafetyCircleMemberJoinedNotification(
+        Guid createdByUserId,
+        Guid recipientUserId,
+        Guid circleMemberId,
+        string title,
+        string content,
+        DateTime createdAt)
+    {
+        var notificationId = Guid.CreateVersion7();
+        return new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByAppUserId = createdByUserId,
+            NotificationType = NotificationConstants.SafetyCircleMemberJoinedType,
+            Title = title,
+            Content = content,
+            TargetType = NotificationConstants.SafetyCircleMembershipTarget,
+            TargetId = circleMemberId,
+            CreatedAt = createdAt,
+            NotificationRecipients =
+            [
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    AppUserId = recipientUserId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                }
+            ]
+        };
+    }
+
+    public async Task<NotificationResponse> QueueSafetyCircleMemberRemovedAsync(
+        Guid ownerUserId,
+        Guid removedUserId,
+        Guid circleMemberId,
+        string ownerName,
+        string circleName,
+        DateTime removedAt,
+        CancellationToken cancellationToken = default)
+    {
+        if (ownerUserId == Guid.Empty || removedUserId == Guid.Empty ||
+            circleMemberId == Guid.Empty || string.IsNullOrWhiteSpace(ownerName) ||
+            string.IsNullOrWhiteSpace(circleName))
+        {
+            throw new ArgumentException("Notification context is invalid.");
+        }
+
+        var notificationId = Guid.CreateVersion7();
+        var notification = new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByAppUserId = ownerUserId,
+            NotificationType = NotificationConstants.SafetyCircleMemberRemovedType,
+            Title = "Removed from Safety Circle",
+            Content = $"{ownerName.Trim()} removed you from {circleName.Trim()}.",
+            TargetType = NotificationConstants.SafetyCircleMembershipTarget,
+            TargetId = circleMemberId,
+            CreatedAt = removedAt,
+            NotificationRecipients =
+            [
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    AppUserId = removedUserId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                }
+            ]
+        };
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        return notification.ToQueuedResponse();
+    }
+
+    public async Task PublishUserNotificationAsync(
         Guid recipientUserId, NotificationResponse notification,
         CancellationToken cancellationToken = default)
     {
@@ -218,13 +374,13 @@ public sealed class NotificationService : INotificationService
         if (appUserRecipientIds.Count == 0 && staffRecipientIds.Count == 0) return;
 
         var displayName = string.IsNullOrWhiteSpace(requesterName)
-            ? "Không xác định"
+            ? "Unknown"
             : requesterName.Trim();
         var displayPhoneNumber = string.IsNullOrWhiteSpace(requesterPhoneNumber)
-            ? "Không có"
+            ? "Not provided"
             : requesterPhoneNumber.Trim();
         var displayContent = string.IsNullOrWhiteSpace(sosContent)
-            ? "Không có nội dung"
+            ? "No content provided"
             : sosContent.Trim();
         var notification = new Notification
         {
@@ -232,8 +388,8 @@ public sealed class NotificationService : INotificationService
             NotificationId = sosRequestId,
             CreatedByAppUserId = requesterId,
             NotificationType = NotificationConstants.SosAlertType,
-            Title = $"Tên: {displayName}",
-            Content = $"SĐT: {displayPhoneNumber}\nNội dung: {displayContent}",
+            Title = $"Name: {displayName}",
+            Content = $"Phone: {displayPhoneNumber}\nContent: {displayContent}",
             TargetType = NotificationConstants.SosRequestTarget,
             TargetId = sosRequestId,
             CreatedAt = DateTime.UtcNow,
@@ -301,6 +457,14 @@ public sealed class NotificationService : INotificationService
             AuthConstants.StaffLoginType => true,
             _ => throw new ArgumentException(null, nameof(loginType))
         };
+    }
+
+    private static int? CalculateAge(DateOnly? dateOfBirth, DateOnly today)
+    {
+        if (dateOfBirth is null) return null;
+        var age = today.Year - dateOfBirth.Value.Year;
+        if (dateOfBirth.Value > today.AddYears(-age)) age--;
+        return Math.Max(age, 0);
     }
 
 }

@@ -44,6 +44,8 @@ class NotificationDetail {
     required this.isExpired,
     this.targetId,
     this.targetType,
+    this.safetyCircleRequest,
+    this.safetyCircleRemoval,
   });
 
   final String title;
@@ -52,6 +54,8 @@ class NotificationDetail {
   final String type;
   final bool isExpired;
   final String? targetId, targetType;
+  final SafetyCircleJoinRequestDetail? safetyCircleRequest;
+  final SafetyCircleRemovalDetail? safetyCircleRemoval;
 
   factory NotificationDetail.fromJson(Map<String, dynamic> json) =>
       NotificationDetail(
@@ -62,5 +66,77 @@ class NotificationDetail {
         isExpired: json['isExpired'] == true,
         targetId: json['targetId'] as String?,
         targetType: json['targetType'] as String?,
+        safetyCircleRequest: json['safetyCircleRequest'] is Map
+            ? SafetyCircleJoinRequestDetail.fromJson(
+                Map<String, dynamic>.from(json['safetyCircleRequest'] as Map),
+              )
+            : null,
+        safetyCircleRemoval: json['safetyCircleRemoval'] is Map
+            ? SafetyCircleRemovalDetail.fromJson(
+                Map<String, dynamic>.from(json['safetyCircleRemoval'] as Map),
+              )
+            : null,
+      );
+}
+
+class SafetyCircleRemovalDetail {
+  const SafetyCircleRemovalDetail({
+    required this.fullName,
+    required this.removedAt,
+    this.gender,
+    this.age,
+    this.phoneNumber,
+    this.avatarUrl,
+  });
+
+  final String fullName;
+  final DateTime removedAt;
+  final String? gender;
+  final int? age;
+  final String? phoneNumber;
+  final String? avatarUrl;
+
+  factory SafetyCircleRemovalDetail.fromJson(Map<String, dynamic> json) =>
+      SafetyCircleRemovalDetail(
+        fullName: (json['fullName'] ?? '').toString(),
+        removedAt: DateTime.parse(json['removedAt'].toString()),
+        gender: json['gender']?.toString(),
+        age: (json['age'] as num?)?.toInt(),
+        phoneNumber: json['phoneNumber']?.toString(),
+        avatarUrl: json['avatarUrl']?.toString(),
+      );
+}
+
+class SafetyCircleJoinRequestDetail {
+  const SafetyCircleJoinRequestDetail({
+    required this.circleMemberId,
+    required this.fullName,
+    required this.status,
+    required this.canReview,
+    this.gender,
+    this.age,
+    this.phoneNumber,
+    this.avatarUrl,
+  });
+
+  final String circleMemberId;
+  final String fullName;
+  final String status;
+  final bool canReview;
+  final String? gender;
+  final int? age;
+  final String? phoneNumber;
+  final String? avatarUrl;
+
+  factory SafetyCircleJoinRequestDetail.fromJson(Map<String, dynamic> json) =>
+      SafetyCircleJoinRequestDetail(
+        circleMemberId: json['circleMemberId'].toString(),
+        fullName: (json['fullName'] ?? '').toString(),
+        status: (json['status'] ?? '').toString(),
+        canReview: json['canReview'] == true,
+        gender: json['gender']?.toString(),
+        age: (json['age'] as num?)?.toInt(),
+        phoneNumber: json['phoneNumber']?.toString(),
+        avatarUrl: json['avatarUrl']?.toString(),
       );
 }

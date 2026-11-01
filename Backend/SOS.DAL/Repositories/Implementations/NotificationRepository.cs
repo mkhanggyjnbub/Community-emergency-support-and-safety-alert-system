@@ -31,6 +31,7 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
     {
         return DbContext.NotificationRecipients
             .Include(recipient => recipient.Notification)
+                .ThenInclude(notification => notification.CreatedByAppUser)
             .FirstOrDefaultAsync(recipient =>
                 recipient.NotificationId == notificationId &&
                 !recipient.IsHidden &&

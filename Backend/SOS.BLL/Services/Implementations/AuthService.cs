@@ -209,7 +209,8 @@ public sealed class AuthService(
         registerValidator.ValidateAndThrow(request);
         var email = NormalizeEmail(request.Email);
         var phone = request.Phone.Replace(" ", string.Empty).Trim();
-        LimitAttempts($"SEND_REG_{email}", 1, TimeSpan.FromSeconds(60));
+        // The persisted challenge enforces cooldown inside the registration lock.
+        // A rejected request must not reserve a new in-memory send window.
         var otp = GenerateOtp();
         var challengeId = await unitOfWork.ExecuteAsync(RegistrationKey(email), async ct =>
         {
@@ -219,7 +220,7 @@ public sealed class AuthService(
             if (user is not null)
             {
                 if (user.GoogleSub is not null && user.PasswordHash is null)
-                    throw new ConflictException("Email này đã được đăng nhập bằng Google. Vui lòng đăng nhập bằng Google và bổ sung mật khẩu trong hồ sơ (Profile).");
+                    throw new ConflictException("This email is linked to a Google account. Please sign in with Google and add a password using Change Password in Profile.");
                 if (user.Status != AuthConstants.PendingStatus || user.EmailVerifiedAt != null)
                     throw new ConflictException("Email is already registered.");
                 // Bind the new submitted profile/password to a fresh challenge; old challenge IDs cannot activate it.
@@ -242,7 +243,7 @@ public sealed class AuthService(
             }
             return await StoreOtpAsync(user.AppUserId, false, AuthConstants.EmailVerificationPurpose, otp, ct);
         }, cancellationToken);
-        await SendOtpAsync(email, otp, false, cancellationToken);
+        await SendRegistrationOtpAsync(email, otp, cancellationToken);
         return new RegistrationChallengeResponse(challengeId);
     }
 
@@ -250,7 +251,6 @@ public sealed class AuthService(
     {
         if (request.ChallengeId == Guid.Empty) throw new RequestValidationException("Please register again to obtain a verification challenge.");
         var email = NormalizeEmail(request.Email);
-        LimitAttempts($"SEND_REG_{email}", 1, TimeSpan.FromSeconds(60));
         var otp = GenerateOtp();
         var challengeId = await unitOfWork.ExecuteAsync(RegistrationKey(email), async ct =>
         {
@@ -270,7 +270,7 @@ public sealed class AuthService(
             previous.AttemptCount = 0;
             return previous.TokenId;
         }, cancellationToken);
-        await SendOtpAsync(email, otp, false, cancellationToken);
+        await SendRegistrationOtpAsync(email, otp, cancellationToken);
         return new RegistrationChallengeResponse(challengeId);
     }
 
@@ -457,6 +457,17 @@ public sealed class AuthService(
         var latest = await tokens.FindLatestAsync(ownerId, isStaff, purpose, ct);
         if (latest is not null && latest.CreatedAt.AddSeconds(60) > Now)
             throw new AuthRateLimitException(Math.Max(1, (int)Math.Ceiling((latest.CreatedAt.AddSeconds(60) - Now).TotalSeconds)));
+    }
+
+    private async Task SendRegistrationOtpAsync(string email, string otp, CancellationToken ct)
+    {
+        try { await SendOtpAsync(email, otp, false, ct); }
+        catch (InvalidOperationException exception)
+        {
+            // The pending account/challenge was committed before delivery. Keep it
+            // pending and retain the cooldown; delivery failure is not activation.
+            throw new RegistrationEmailUnavailableException(exception);
+        }
     }
 
     private Task SendOtpAsync(string email, string otp, bool reset, CancellationToken ct) => emails.SendEmailAsync(email,

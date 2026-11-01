@@ -130,9 +130,21 @@ public sealed class SafetyCircleService : ISafetyCircleService
             throw new KeyNotFoundException();
         }
 
+        var removedAt = DateTime.UtcNow;
         member.Status = "removed";
         member.LocationSharingConsent = false;
+        member.UpdatedAt = removedAt;
+        var notification = await _notificationService.QueueSafetyCircleMemberRemovedAsync(
+            userId,
+            member.MemberUserId,
+            member.CircleMemberId,
+            member.Circle.OwnerUser.FullName,
+            member.Circle.CircleName,
+            removedAt,
+            cancellationToken);
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
+        await _notificationService.PublishUserNotificationAsync(
+            member.MemberUserId, notification, cancellationToken);
         if (_liveLocations is not null)
             await _liveLocations.RevokeMemberAsync(member.CircleId, member.MemberUserId, true, cancellationToken);
     }
@@ -187,9 +199,21 @@ public sealed class SafetyCircleService : ISafetyCircleService
             member.JoinedAt = now;
             member.UpdatedAt = now;
         }
+        var notifications = await _notificationService.QueueSafetyCircleMemberJoinedAsync(
+            ownerUserId,
+            target.AppUserId,
+            member.CircleMemberId,
+            target.FullName,
+            circle.CircleName,
+            cancellationToken);
         await _safetyCircleRepository.SaveJoinRequestAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         member.MemberUser = target;
+        foreach (var delivery in notifications)
+        {
+            await _notificationService.PublishUserNotificationAsync(
+                delivery.RecipientUserId, delivery.Notification, cancellationToken);
+        }
         return member.ToResponse();
     }
 
@@ -268,7 +292,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
             userId, circle.OwnerUserId, member.CircleMemberId, cancellationToken);
         await _safetyCircleRepository.SaveJoinRequestAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        await _notificationService.PublishSafetyCircleRequestAsync(
+        await _notificationService.PublishUserNotificationAsync(
             circle.OwnerUserId, notification, cancellationToken);
         return circle.ToJoinRequestResponse(member);
     }
@@ -289,12 +313,12 @@ public sealed class SafetyCircleService : ISafetyCircleService
         member.Status = approve ? "accepted" : "declined";
         member.LocationSharingConsent = false;
         member.JoinedAt = approve ? DateTime.UtcNow : null;
-        var notification = await _notificationService.QueueSafetyCircleRequestResultAsync(
+        var resultNotification = await _notificationService.QueueSafetyCircleRequestResultAsync(
             ownerUserId, member.MemberUserId, member.CircleMemberId, approve,
             cancellationToken);
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
-        await _notificationService.PublishSafetyCircleRequestAsync(
-            member.MemberUserId, notification, cancellationToken);
+        await _notificationService.PublishUserNotificationAsync(
+            member.MemberUserId, resultNotification, cancellationToken);
     }
 
     private async Task<SafetyCircle> ResolveCircleAsync(Guid requesterId, string code,

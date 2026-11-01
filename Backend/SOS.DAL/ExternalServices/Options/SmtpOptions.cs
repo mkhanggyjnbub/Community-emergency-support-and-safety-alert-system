@@ -10,4 +10,5 @@ public sealed class SmtpOptions
     public string Username { get; init; } = string.Empty;
     public string Password { get; init; } = string.Empty;
     public string SenderName { get; init; } = string.Empty;
+    public int SendTimeoutSeconds { get; init; } = 10;
 }

@@ -211,7 +211,9 @@ class SosProvider extends ChangeNotifier {
     if (_initializedOwnerUserId == null) {
       _initializedOwnerUserId = currentUser.id;
     } else if (_initializedOwnerUserId != currentUser.id) {
-      throw StateError('Phiên đăng nhập đã thay đổi.');
+      throw StateError(
+        'Your sign-in session has changed. Please sign in again.',
+      );
     }
     shortcutErrorMessage = null;
     try {
@@ -237,6 +239,7 @@ class SosProvider extends ChangeNotifier {
     bool? notifySafetyCircle,
     bool? useContactSettings,
     bool? autoRecordEvidence,
+    int? countdownSecondsOverride,
   }) async {
     if (triggerState == SosTriggerState.countingDown ||
         triggerState == SosTriggerState.saving ||
@@ -263,11 +266,12 @@ class SosProvider extends ChangeNotifier {
       if (attempt != _attemptSerial || _disposed) return;
       if (profile == null) {
         throw StateError(
-          'Không tìm thấy hồ sơ local. Vui lòng đăng nhập lại trước khi gửi SOS.',
+          'No profile was found on this device. Please sign in again before sending an SOS.',
         );
       }
 
-      final configuredCountdown = profile.countdownSeconds.clamp(0, 30);
+      final configuredCountdown =
+          (countdownSecondsOverride ?? profile.countdownSeconds).clamp(0, 30);
       final shouldRecordEvidence =
           autoRecordEvidence ?? profile.autoRecordEvidence;
       final shouldNotifyContacts = notifyContacts ?? profile.notifyContacts;
@@ -301,12 +305,12 @@ class SosProvider extends ChangeNotifier {
           isRecordingEvidence = await _evidenceRecorder.start();
           if (!isRecordingEvidence) {
             recordingErrorMessage =
-                'Không có quyền microphone nên SOS vẫn chạy nhưng không ghi âm.';
+                'Microphone permission was denied. SOS remains active without audio recording.';
           }
         } catch (_) {
           isRecordingEvidence = false;
           recordingErrorMessage =
-              'Không thể bắt đầu ghi âm. SOS vẫn tiếp tục hoạt động.';
+              'Unable to start recording. SOS remains active.';
         }
         _notify();
       }
@@ -318,7 +322,7 @@ class SosProvider extends ChangeNotifier {
       final position = _preferPosition(freshLocation, lastLocation);
       if (position == null) {
         throw StateError(
-          'Không lấy được vị trí để tạo SOS. Vui lòng bật quyền vị trí.',
+          'Unable to determine your location for SOS. Please enable location permission.',
         );
       }
       final now = DateTime.now().toUtc();
@@ -409,7 +413,7 @@ class SosProvider extends ChangeNotifier {
     } catch (_) {
       if (_disposed || lastSosId != sosId) return;
       emergencyContactMessage =
-          'Không thể tự động gửi SMS hoặc bắt đầu cuộc gọi.';
+          'Unable to send SMS messages or start a call automatically.';
     }
     _notify();
   }
@@ -430,7 +434,7 @@ class SosProvider extends ChangeNotifier {
       recordingErrorMessage = null;
     } catch (error) {
       recordingErrorMessage =
-          'SOS đã dừng nhưng không thể lưu bản ghi âm: ${error.toString().replaceFirst('Bad state: ', '')}';
+          'SOS stopped, but the audio recording could not be saved: ${error.toString().replaceFirst('Bad state: ', '')}';
     } finally {
       try {
         if (sosId != null) {

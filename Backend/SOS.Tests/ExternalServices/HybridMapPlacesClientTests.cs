@@ -27,6 +27,24 @@ public sealed class HybridMapPlacesClientTests
     }
 
     [TestMethod]
+    public async Task SearchAsync_RanksExactPoiAboveGenericAdministrativeResults()
+    {
+        var client = CreateClient(
+            new ProviderStub(
+                "Mapbox",
+                false,
+                [CreateSuggestion("city.1", "Cần Thơ, Việt Nam")]),
+            new ProviderStub(
+                "Nominatim",
+                true,
+                [CreateSuggestion("osm:W1157134865", "Trường Đại học FPT Cần Thơ, Việt Nam")]));
+
+        var results = await client.SearchAsync("đại học fpt cần thơ");
+
+        Assert.AreEqual("osm:W1157134865", results[0].RefId);
+    }
+
+    [TestMethod]
     public async Task SearchAsync_OneProviderFails_ReturnsOtherProviderResults()
     {
         var client = CreateClient(

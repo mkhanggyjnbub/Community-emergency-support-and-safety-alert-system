@@ -61,6 +61,40 @@ void main() {
   );
 
   test(
+    'realtime refresh follows an in-flight snapshot with a fresh read',
+    () async {
+      final initial = provider.load();
+      await Future<void>.delayed(Duration.zero);
+      final firstOverview = repository.overview;
+      final firstMembers = repository.members;
+      repository.overview = Completer<OwnSafetyCircle>();
+      repository.members = Completer<List<SafetyCircleMembership>>();
+
+      final realtimeRefresh = provider.refreshFromRealtime();
+      firstOverview.complete(own);
+      firstMembers.complete(const []);
+      await initial;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(repository.reads, 2);
+      repository.overview.complete(
+        const OwnSafetyCircle(
+          id: 'circle',
+          name: 'Realtime circle',
+          owner: CirclePerson(id: 'A', name: 'Owner'),
+          connectionCode: 'code',
+          members: [],
+        ),
+      );
+      repository.members.complete([joined]);
+      await realtimeRefresh;
+
+      expect(provider.ownCircle?.name, 'Realtime circle');
+      expect(provider.memberships, [joined]);
+    },
+  );
+
+  test(
     'offline/API failure keeps valid cache without replacing it with empty',
     () async {
       repository.snapshot = SafetyCircleSnapshot(own, [joined], DateTime.now());

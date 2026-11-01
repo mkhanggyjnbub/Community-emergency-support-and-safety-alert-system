@@ -1,0 +1,43 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { mapApi } from "../js/api/mapApi.js";
+import { mapService } from "../js/services/mapService.js";
+
+describe("UT092 mapService.searchPlaces", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test("UT092-01 trims a non-empty query and returns the API places", async () => {
+    const places = [{ refId: "place-1", name: "Central Hospital" }];
+    const search = vi.spyOn(mapApi, "searchPlaces").mockResolvedValue(places);
+
+    await expect(mapService.searchPlaces("  Central Hospital  ")).resolves.toEqual(places);
+    expect(search).toHaveBeenCalledOnce();
+    expect(search).toHaveBeenCalledWith("Central Hospital");
+  });
+
+  test("UT092-02 skips the API for a whitespace-only query", async () => {
+    const search = vi.spyOn(mapApi, "searchPlaces");
+
+    await expect(mapService.searchPlaces(" \t ")).resolves.toEqual([]);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  test("UT092-03 normalizes a non-array API payload to an empty list", async () => {
+    vi.spyOn(mapApi, "searchPlaces").mockResolvedValue({ items: [] });
+
+    await expect(mapService.searchPlaces("hospital")).resolves.toEqual([]);
+  });
+
+  test("UT092-04 propagates an API failure without replacing it", async () => {
+    const failure = Object.assign(new Error("Map service unavailable."), { status: 503 });
+    vi.spyOn(mapApi, "searchPlaces").mockRejectedValue(failure);
+
+    await expect(mapService.searchPlaces("hospital")).rejects.toBe(failure);
+  });
+
+  test("UT092-05 rejects a null query before calling the API", async () => {
+    const search = vi.spyOn(mapApi, "searchPlaces");
+
+    await expect(mapService.searchPlaces(null)).rejects.toBeInstanceOf(TypeError);
+    expect(search).not.toHaveBeenCalled();
+  });
+});

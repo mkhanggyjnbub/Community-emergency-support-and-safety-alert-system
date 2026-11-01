@@ -11,6 +11,10 @@ public sealed class NotificationResponse
     public DateTime? ReadAt { get; init; }
 }
 
+public sealed record UserNotificationDelivery(
+    Guid RecipientUserId,
+    NotificationResponse Notification);
+
 public sealed class NotificationDetailResponse
 {
     public required Guid NotificationId { get; init; }
@@ -24,4 +28,28 @@ public sealed class NotificationDetailResponse
     public Guid? TargetId { get; init; }
     public DateTime? ExpiresAt { get; init; }
     public required bool IsExpired { get; init; }
+    public SafetyCircleJoinRequestDetailResponse? SafetyCircleRequest { get; init; }
+    public SafetyCircleRemovalDetailResponse? SafetyCircleRemoval { get; init; }
+}
+
+public sealed class SafetyCircleRemovalDetailResponse
+{
+    public required string FullName { get; init; }
+    public string? Gender { get; init; }
+    public int? Age { get; init; }
+    public string? PhoneNumber { get; init; }
+    public string? AvatarUrl { get; init; }
+    public required DateTime RemovedAt { get; init; }
+}
+
+public sealed class SafetyCircleJoinRequestDetailResponse
+{
+    public required Guid CircleMemberId { get; init; }
+    public required string FullName { get; init; }
+    public string? Gender { get; init; }
+    public int? Age { get; init; }
+    public string? PhoneNumber { get; init; }
+    public string? AvatarUrl { get; init; }
+    public required string Status { get; init; }
+    public required bool CanReview { get; init; }
 }

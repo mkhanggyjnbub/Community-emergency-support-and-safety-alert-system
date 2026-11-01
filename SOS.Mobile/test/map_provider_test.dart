@@ -6,6 +6,7 @@ import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/checkpoint_model.dart';
 import 'package:community_emergency_sos/models/device_location.dart';
 import 'package:community_emergency_sos/models/dangerous_route_model.dart';
+import 'package:community_emergency_sos/models/danger_zone_model.dart';
 import 'package:community_emergency_sos/models/location_model.dart';
 import 'package:community_emergency_sos/models/safety_verification_model.dart';
 import 'package:community_emergency_sos/providers/map_provider.dart';
@@ -194,6 +195,39 @@ void main() {
     },
   );
 
+  test(
+    'keeps a realtime-deleted checkpoint hidden when REST is stale',
+    () async {
+      final checkpoint = CheckpointModel(
+        id: 'checkpoint-1',
+        name: 'Deleted checkpoint',
+        latitude: 10.77,
+        longitude: 106.70,
+        riskLevel: 'high',
+        status: 'approved',
+        createdAt: DateTime.utc(2026, 10, 30),
+      );
+      final repository = _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+        checkpoints: [checkpoint],
+      );
+      final realtime = _FakeSignalRService();
+      final provider = MapProvider(repository, realtime: realtime);
+      addTearDown(provider.dispose);
+
+      await provider.initialize();
+      provider.selectCheckpoint(checkpoint);
+
+      realtime.emitCheckpointDeleted(checkpoint.id);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(provider.checkpoints, isEmpty);
+      expect(provider.selectedCheckpoint, isNull);
+    },
+  );
+
   test('refreshes dangerous routes when SignalR reports a change', () async {
     final routes = <DangerousRouteModel>[
       DangerousRouteModel(
@@ -239,6 +273,57 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(provider.dangerousRoutes.single.id, 'route-2');
+  });
+
+  test('refreshes danger zones when SignalR reports a change', () async {
+    final zones = <DangerZoneModel>[
+      DangerZoneModel(
+        id: 'zone-1',
+        name: 'Old flood zone',
+        boundary: const [
+          DangerZonePoint(latitude: 10, longitude: 106),
+          DangerZonePoint(latitude: 10, longitude: 106.1),
+          DangerZonePoint(latitude: 10.1, longitude: 106),
+          DangerZonePoint(latitude: 10, longitude: 106),
+        ],
+        riskLevel: 'high',
+        status: 'approved',
+        updatedAt: DateTime.utc(2026, 10, 27),
+      ),
+    ];
+    final repository = _FakeMapRepository(
+      configuration: configuration,
+      suggestions: const [],
+      detail: detail,
+      dangerZones: zones,
+    );
+    final realtime = _FakeSignalRService();
+    final provider = MapProvider(repository, realtime: realtime);
+    addTearDown(provider.dispose);
+
+    await provider.initialize();
+    zones
+      ..clear()
+      ..add(
+        DangerZoneModel(
+          id: 'zone-2',
+          name: 'New flood zone',
+          boundary: const [
+            DangerZonePoint(latitude: 11, longitude: 107),
+            DangerZonePoint(latitude: 11, longitude: 107.1),
+            DangerZonePoint(latitude: 11.1, longitude: 107),
+            DangerZonePoint(latitude: 11, longitude: 107),
+          ],
+          riskLevel: 'critical',
+          status: 'approved',
+          updatedAt: DateTime.utc(2026, 10, 27, 1),
+        ),
+      );
+
+    realtime.emitDangerZoneChanged();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(provider.dangerZones.single.id, 'zone-2');
   });
 
   test('reports checkpoint refresh failures and keeps loaded data', () async {
@@ -510,6 +595,7 @@ class _FakeCheckpointPhotoService extends CheckpointPhotoService {
 class _FakeSignalRService extends SignalRService {
   RealtimeHandler? _checkpointHandler;
   RealtimeHandler? _dangerousRouteHandler;
+  RealtimeHandler? _dangerZoneHandler;
   int connectCount = 0;
 
   @override
@@ -523,6 +609,11 @@ class _FakeSignalRService extends SignalRService {
   }
 
   @override
+  void onDangerZoneChanged(RealtimeHandler handler) {
+    _dangerZoneHandler = handler;
+  }
+
+  @override
   Future<void> connect() async {
     connectCount++;
   }
@@ -532,7 +623,13 @@ class _FakeSignalRService extends SignalRService {
 
   void emitCheckpointChanged() => _checkpointHandler?.call(const [{}]);
 
+  void emitCheckpointDeleted(String checkpointId) => _checkpointHandler?.call([
+    {'checkpointId': checkpointId, 'changeType': 'deleted'},
+  ]);
+
   void emitDangerousRouteChanged() => _dangerousRouteHandler?.call(const [{}]);
+
+  void emitDangerZoneChanged() => _dangerZoneHandler?.call(const [{}]);
 }
 
 class _FakeLocationRepository implements LocationRepository {
@@ -578,6 +675,7 @@ class _FakeMapRepository
     implements
         MapRepository,
         DangerousRouteRepository,
+        DangerZoneRepository,
         SafetyVerificationRepository {
   _FakeMapRepository({
     this.configuration,
@@ -589,6 +687,7 @@ class _FakeMapRepository
     this.createdCheckpoint,
     this.createdDangerousRoute,
     this.dangerousRoutes = const [],
+    this.dangerZones = const [],
     this.safetyVerificationResult,
     this.submittedSafetyVerifications = const [],
   });
@@ -602,6 +701,7 @@ class _FakeMapRepository
   final CheckpointModel? createdCheckpoint;
   final DangerousRouteModel? createdDangerousRoute;
   final List<DangerousRouteModel> dangerousRoutes;
+  final List<DangerZoneModel> dangerZones;
   final SafetyVerificationResult? safetyVerificationResult;
   final List<SafetyVerificationTarget> submittedSafetyVerifications;
   String? lastVerificationTargetId;
@@ -651,6 +751,9 @@ class _FakeMapRepository
   @override
   Future<List<DangerousRouteModel>> getDangerousRoutes() async =>
       List.of(dangerousRoutes);
+
+  @override
+  Future<List<DangerZoneModel>> getDangerZones() async => List.of(dangerZones);
 
   @override
   Future<List<DangerousRouteModel>> getOwnedDangerousRoutes() async => const [];

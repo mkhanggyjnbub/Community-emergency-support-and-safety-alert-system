@@ -21,6 +21,14 @@ public sealed class SafetyCircleOwnerResponse
 
     public required string UserType { get; init; }
 
+    public string? PhoneNumber { get; init; }
+
+    public DateOnly? DateOfBirth { get; init; }
+
+    public string? Gender { get; init; }
+
+    public string? Address { get; init; }
+
     public string? AvatarUrl { get; init; }
 }
 
@@ -37,6 +45,14 @@ public sealed class SafetyCircleOverviewMemberResponse
     public string? EvocativeName { get; init; }
 
     public required string UserType { get; init; }
+
+    public string? PhoneNumber { get; init; }
+
+    public DateOnly? DateOfBirth { get; init; }
+
+    public string? Gender { get; init; }
+
+    public string? Address { get; init; }
 
     public required string Status { get; init; }
 

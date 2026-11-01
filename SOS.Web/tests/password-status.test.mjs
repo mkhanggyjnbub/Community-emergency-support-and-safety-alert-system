@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 globalThis.window = { localStorage: { getItem: () => null, setItem() {}, removeItem() {} } };
 const { authService } = await import('../js/services/authService.js');
@@ -23,6 +23,7 @@ test('password form requires current password only when the API reports one', as
     authService.getPasswordStatus = async () => ({ hasPassword, isGoogleLinked: true });
     authService.changePassword = async value => { payload = value; };
     await mountChangePassword({ querySelector: selector => fields[selector], addEventListener: (_, handler) => { submit = handler; } });
+    assert.equal(feedback.textContent, hasPassword ? '' : 'Your account does not have a password. Enter and confirm a new password to add one.');
     assert.equal(group.hidden, !hasPassword);
     assert.equal(fields['#oldPassword'].required, hasPassword);
     await submit({ preventDefault() {} });

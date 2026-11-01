@@ -43,6 +43,7 @@ public sealed class DangerousRouteServiceTests
         Assert.AreEqual(3, result.PathCoordinates.Count);
         Assert.AreEqual($"/map/dangerous-routes/{result.RouteId}/image", result.ImageUrl);
         Assert.AreEqual(result.RouteId, realtime.LastChanged?.RouteId);
+        Assert.AreEqual(UserId, realtime.LastOwnerUserId);
     }
 
     [TestMethod]
@@ -447,13 +448,16 @@ public sealed class DangerousRouteServiceTests
     private sealed class DangerousRouteRealtimePublisherStub : IDangerousRouteRealtimePublisher
     {
         public DangerousRouteResponse? LastChanged { get; private set; }
+        public Guid? LastOwnerUserId { get; private set; }
 
         public Task PublishChangedAsync(
             DangerousRouteResponse route,
             bool wasPublic,
+            Guid? ownerUserId,
             CancellationToken cancellationToken = default)
         {
             LastChanged = route;
+            LastOwnerUserId = ownerUserId;
             return Task.CompletedTask;
         }
 

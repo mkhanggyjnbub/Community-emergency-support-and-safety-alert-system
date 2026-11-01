@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../providers/map_provider.dart';
-import '../../../providers/safety_circle_provider.dart';
 import '../../../models/safety_circle_model.dart';
-import '../../../services/live_location_sharing_service.dart';
+import '../../../providers/safety_circle_provider.dart';
 import '../../components/notification_bell.dart';
-import 'safety_circle_join_screen.dart';
 
 class SafetyCircleDetailScreen extends StatelessWidget {
   const SafetyCircleDetailScreen({required this.own, this.circleId, super.key});
@@ -28,84 +25,67 @@ class SafetyCircleDetailScreen extends StatelessWidget {
             body: Center(child: Text('Safety Circle unavailable.')),
           );
         }
+        final members = ownCircle?.members ?? membership!.members;
         return Scaffold(
           appBar: AppBar(
-            title: Text(ownCircle?.name ?? membership!.name),
+            title: Text(
+              ownCircle != null ? 'My Safety Circle' : 'Circle details',
+            ),
             actions: const [NotificationBell()],
           ),
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
+              if (membership != null) ...[
+                Card(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        ownCircle?.name ?? membership!.name,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Owned by ${ownCircle?.owner.name ?? membership!.ownerName}',
-                      ),
-                      if (ownCircle != null) ...[
-                        const SizedBox(height: 8),
-                        Consumer<LiveLocationSharingService>(
-                          builder: (_, sharing, _) => Text(
-                            sharing.status.active
-                                ? '🟢 Sharing your location'
-                                : 'Location sharing is off',
-                          ),
+                      ListTile(
+                        title: Text(
+                          '${members.length} members',
+                          style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        const SizedBox(height: 8),
-                        FilledButton.icon(
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => const SafetyCircleJoinScreen(),
-                            ),
-                          ),
-                          icon: const Icon(Icons.person_add_alt),
-                          label: const Text('Add member'),
-                        ),
-                      ] else if (membership!.status == 'accepted')
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Share location with this circle'),
-                          value: membership.consent,
-                          onChanged: circles.consentPending(membership.id)
+                      ),
+                      ListTile(
+                        leading: CircleAvatar(
+                          backgroundImage:
+                              membership.ownerAvatarUrl?.isNotEmpty == true
+                              ? NetworkImage(membership.ownerAvatarUrl!)
+                              : null,
+                          child: membership.ownerAvatarUrl?.isNotEmpty == true
                               ? null
-                              : (value) =>
-                                    circles.changeConsent(membership.id, value),
+                              : const Icon(Icons.person_outline),
                         ),
+                        title: Text(membership.ownerName),
+                        subtitle: const Text('Circle owner'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => _showMemberProfile(
+                          context,
+                          CirclePerson(
+                            id: 'owner:${membership.id}',
+                            name: membership.ownerName,
+                            status: 'owner',
+                            userType: membership.ownerUserType,
+                            phoneNumber: membership.ownerPhoneNumber,
+                            dateOfBirth: membership.ownerDateOfBirth,
+                            gender: membership.ownerGender,
+                            address: membership.ownerAddress,
+                            avatarUrl: membership.ownerAvatarUrl,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 16),
+              ],
               Text('Members', style: Theme.of(context).textTheme.titleMedium),
-              TextButton.icon(
-                onPressed: () async {
-                  await context.read<MapProvider>().setCircleLocationsEnabled(
-                    true,
-                  );
-                  if (context.mounted) Navigator.pop(context, true);
-                },
-                icon: const Icon(Icons.map_outlined),
-                label: const Text('View shared member locations'),
-              ),
-              if ((ownCircle?.members ?? membership!.members).isEmpty)
+              if (members.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(12),
                   child: Text('No members in this Circle yet.'),
                 ),
-              for (final person
-                  in ownCircle?.members ??
-                      (circles.verified
-                          ? membership!.members
-                          : <CirclePerson>[]))
+              for (final person in members)
                 ListTile(
                   leading: CircleAvatar(
                     backgroundImage: person.avatarUrl?.isNotEmpty == true
@@ -123,6 +103,7 @@ class SafetyCircleDetailScreen extends StatelessWidget {
                               ? '${person.name} · ${person.status} · location ${person.locationSharingConsent ? 'on' : 'off'}'
                               : '${person.name} · saved membership; sharing unverified',
                         ),
+                  onTap: () => _showMemberProfile(context, person),
                   trailing: ownCircle != null && person.memberId != null
                       ? PopupMenuButton<String>(
                           enabled: !circles.busy && circles.verified,
@@ -158,6 +139,122 @@ class SafetyCircleDetailScreen extends StatelessWidget {
       },
     );
   }
+
+  Future<void> _showMemberProfile(BuildContext context, CirclePerson person) =>
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (sheetContext) => SafeArea(
+          child: ListTileTheme(
+            data: const ListTileThemeData(
+              dense: true,
+              contentPadding: EdgeInsets.symmetric(horizontal: 4),
+              minVerticalPadding: 2,
+              visualDensity: VisualDensity(vertical: -3),
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              children: [
+                Text(
+                  'Member profile',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  leading: CircleAvatar(
+                    backgroundImage: person.avatarUrl?.isNotEmpty == true
+                        ? NetworkImage(person.avatarUrl!)
+                        : null,
+                    child: person.avatarUrl?.isNotEmpty == true
+                        ? null
+                        : const Icon(Icons.person_outline),
+                  ),
+                  title: Text(person.name),
+                  subtitle: Text(
+                    person.status == 'owner'
+                        ? 'Circle owner'
+                        : person.status == 'invited'
+                        ? 'Join request pending'
+                        : 'Safety Circle member',
+                  ),
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: const Text('Full name'),
+                  subtitle: Text(person.name),
+                ),
+                if (person.userType.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.account_circle_outlined),
+                    title: const Text('Account type'),
+                    subtitle: Text(person.userType),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.cake_outlined),
+                  title: const Text('Date of birth'),
+                  subtitle: Text(
+                    person.dateOfBirth?.isNotEmpty == true
+                        ? _formatDateOfBirth(person.dateOfBirth!)
+                        : 'Not provided',
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.phone_outlined),
+                  title: const Text('Phone number'),
+                  subtitle: Text(_profileValue(person.phoneNumber)),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.wc_outlined),
+                  title: const Text('Gender'),
+                  subtitle: Text(_profileValue(person.gender)),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.home_outlined),
+                  title: const Text('Address'),
+                  subtitle: Text(_profileValue(person.address)),
+                ),
+                if (person.evocativeName?.isNotEmpty == true &&
+                    person.evocativeName != person.name)
+                  ListTile(
+                    leading: const Icon(Icons.badge_outlined),
+                    title: const Text('Display name'),
+                    subtitle: Text(person.evocativeName!),
+                  ),
+                if (person.status != 'owner' && person.status.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.verified_user_outlined),
+                    title: const Text('Membership status'),
+                    subtitle: Text(
+                      person.status == 'accepted' ? 'Accepted' : person.status,
+                    ),
+                  ),
+                if (person.memberId != null && person.status == 'accepted')
+                  ListTile(
+                    leading: const Icon(Icons.location_on_outlined),
+                    title: const Text('Location sharing consent'),
+                    subtitle: Text(
+                      person.locationSharingConsent ? 'On' : 'Off',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  String _formatDateOfBirth(String value) {
+    final date = DateTime.tryParse(value);
+    if (date == null) return value;
+    final day = date.day.toString().padLeft(2, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    return '$day/$month/${date.year}';
+  }
+
+  String _profileValue(String? value) =>
+      value?.trim().isNotEmpty == true ? value!.trim() : 'Not provided';
 
   Future<void> _memberAction(
     BuildContext context,

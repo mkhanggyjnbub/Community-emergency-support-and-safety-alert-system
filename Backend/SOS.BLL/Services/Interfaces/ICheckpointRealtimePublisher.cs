@@ -7,10 +7,12 @@ public interface ICheckpointRealtimePublisher
     Task PublishChangedAsync(
         CheckpointResponse checkpoint,
         bool wasPublic,
+        Guid? ownerUserId,
         CancellationToken cancellationToken = default);
 
     Task PublishDeletedAsync(
         Guid checkpointId,
         bool wasPublic,
+        Guid? ownerUserId,
         CancellationToken cancellationToken = default);
 }

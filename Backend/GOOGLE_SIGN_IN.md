@@ -8,12 +8,42 @@ is already unique and `password_hash` / `phone_number` are nullable.
 
 1. In Google Cloud Console, configure the OAuth consent screen and create a Web OAuth client.
 2. Add the frontend origins (for example `http://localhost:8080`) to Authorized JavaScript origins.
-3. Configure the API using environment variables or .NET user secrets:
+3. The shared `SOS.API/appsettings.json` includes this project's public Web and
+   Desktop OAuth client IDs, so a fresh checkout accepts the same Google token
+   audiences on another backend computer. No Google client secret is required
+   by the API to validate ID tokens. Override for a different Google project
+   using environment variables or .NET user secrets:
    `GoogleAuth:ClientIds:0` = Web client ID. Environment variable equivalent:
    `GoogleAuth__ClientIds__0`. Add further accepted audiences by index only when required.
    An empty configuration rejects Google sign-in; it does not disable audience checks.
-4. Copy `SOS.Web/config/runtimeConfig.example.js` to the ignored
-   `runtimeConfig.local.js` and set `googleClientId` to that Web client ID.
+
+### Testing the same Android APK against another backend computer
+
+Keep the APK installed; running Flutter on the second computer would replace it
+with a build signed using that computer's signing certificate. Start the second
+backend on port 5080, authorize USB debugging on that computer, and run:
+
+```powershell
+& "$env:LOCALAPPDATA\Android\sdk\platform-tools\adb.exe" reverse tcp:5080 tcp:5080
+```
+
+For an Android debug APK using localhost, API and SignalR traffic now reaches
+that computer. Google account selection occurs before the API call: a canceled
+Google flow does not establish a backend failure. Connection errors indicate
+transport issues; an API 401 may indicate a rejected Google token or account;
+an API 500 requires checking the server log (configuration, database, or another
+dependency). Never paste ID tokens or credentials into logs or chat.
+
+Local User Secrets and environment variables override the shared configuration.
+If another computer has old GoogleAuth values, update those overrides as well.
+
+### Client configuration
+
+4. SOS.Web defaults to this project's public Web client ID in `config/apiConfig.js`.
+   Fresh checkouts do not require `runtimeConfig.local.js` for Google sign-in.
+   For another project, copy `SOS.Web/config/runtimeConfig.example.js` to the
+   ignored `runtimeConfig.local.js` and override `googleClientId` with that Web
+   client ID. Register the exact frontend origin in Google's Authorized JavaScript origins.
 5. Android: create an Android OAuth client for the actual application ID and signing
    certificate SHA-1 (configure both debug and release certificates when needed).
    Run Flutter with `--dart-define=GOOGLE_SERVER_CLIENT_ID=<web-client-id>`.
@@ -31,7 +61,14 @@ not supported by this button. Use SOS.Web for browser sign-in.
 ## API and account behavior
 
 `POST /api/auth/google` accepts `idToken`, `deviceIdentifier`, `deviceName`, `platform`
-(`web`, `android`, `ios`), and optional `existingPassword`.
+(`web`, `android`, `ios`), optional `existingPassword`, and `loginType` (`USER` by
+default, or `STAFF`). Both account domains use `GoogleLoginRequest` and the shared
+`GoogleLoginAsync` entry point. Password login similarly uses `POST /api/auth/login`
+with `LoginRequest.LoginType`. Web supplies its page's account domain; Mobile uses
+`USER`. The split `login_user`, `login_staff`, `google_user`, and `google_staff`
+routes have been removed. Rebuild clients when updating Backend.
+Staff Google login only links/signs in existing active Staff accounts, preserves
+their stored role, and never creates a User or Staff account.
 It returns the same login envelope as `/api/auth/login`.
 
 - Look up the Google subject first, so an already linked account keeps its user ID.

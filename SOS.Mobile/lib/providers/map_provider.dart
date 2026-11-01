@@ -111,19 +111,42 @@ class MapProvider extends ChangeNotifier {
   bool _circleHandlersAdded = false;
   bool _checkpointHandlerAdded = false;
   bool _dangerousRouteHandlerAdded = false;
+  bool _dangerZoneHandlerAdded = false;
   bool _realtimeConnected = false;
   Future<void>? _realtimeStart;
   bool _checkpointRefreshInFlight = false;
   bool _checkpointRefreshQueued = false;
+  final Set<String> _realtimeDeletedCheckpointIds = <String>{};
   bool circleLocationsEnabled = false;
   String? circleLocationsError;
   List<CircleLiveLocation> circleLocations = const [];
+  final Set<String> _visibleCircleIds = {};
+
+  bool isCircleVisible(String circleId) => _visibleCircleIds.contains(circleId);
+
+  Future<void> setCircleVisible(String circleId, bool visible) async {
+    final changed = visible
+        ? _visibleCircleIds.add(circleId)
+        : _visibleCircleIds.remove(circleId);
+    if (!changed || _disposed) return;
+    if (!visible) {
+      circleLocations = circleLocations
+          .where((item) => item.circleId != circleId)
+          .toList();
+    }
+    if (_visibleCircleIds.isEmpty) {
+      await setCircleLocationsEnabled(false);
+      return;
+    }
+    await setCircleLocationsEnabled(true);
+  }
 
   Future<void> setCircleLocationsEnabled(bool enabled) async {
     if (circleLocationsEnabled != enabled) _circleRefreshRevision++;
     circleLocationsEnabled = enabled;
     circleLocationsError = null;
     if (!enabled) {
+      _visibleCircleIds.clear();
       _circleRefresh?.cancel();
       circleLocations = const [];
       _notify();
@@ -171,7 +194,13 @@ class MapProvider extends ChangeNotifier {
           revision != _circleRefreshRevision) {
         return;
       }
-      circleLocations = locations;
+      circleLocations = locations
+          .where(
+            (item) =>
+                _visibleCircleIds.isEmpty ||
+                _visibleCircleIds.contains(item.circleId),
+          )
+          .toList();
       circleLocationsError = null;
       _notify();
     } catch (_) {
@@ -195,6 +224,10 @@ class MapProvider extends ChangeNotifier {
       final location = CircleLiveLocation.fromJson(
         Map<String, dynamic>.from(arguments.first as Map),
       );
+      if (_visibleCircleIds.isNotEmpty &&
+          !_visibleCircleIds.contains(location.circleId)) {
+        return;
+      }
       circleLocations = [
         ...circleLocations.where((item) => item.key != location.key),
         location,
@@ -220,8 +253,15 @@ class MapProvider extends ChangeNotifier {
       return;
     }
     final value = Map<String, dynamic>.from(arguments.first as Map);
+    final circleId = value['circleId']?.toString();
+    if (circleId != null && _visibleCircleIds.remove(circleId)) {
+      if (_visibleCircleIds.isEmpty) {
+        unawaited(setCircleLocationsEnabled(false));
+        return;
+      }
+    }
     circleLocations = circleLocations
-        .where((item) => item.circleId != value['circleId'])
+        .where((item) => item.circleId != circleId)
         .toList();
     _notify();
   }
@@ -452,7 +492,7 @@ class MapProvider extends ChangeNotifier {
       return Future<void>.value();
     }
     if (!_checkpointHandlerAdded) {
-      realtime.onCheckpointChanged((_) => unawaited(refreshCheckpoints()));
+      realtime.onCheckpointChanged(_handleCheckpointChanged);
       _checkpointHandlerAdded = true;
     }
     if (!_dangerousRouteHandlerAdded) {
@@ -460,6 +500,10 @@ class MapProvider extends ChangeNotifier {
         (_) => unawaited(refreshDangerousRoutes()),
       );
       _dangerousRouteHandlerAdded = true;
+    }
+    if (!_dangerZoneHandlerAdded) {
+      realtime.onDangerZoneChanged((_) => unawaited(refreshDangerZones()));
+      _dangerZoneHandlerAdded = true;
     }
     return _realtimeStart ??= (() async {
       await realtime.connect();
@@ -470,6 +514,7 @@ class MapProvider extends ChangeNotifier {
       _realtimeConnected = true;
       await refreshCheckpoints();
       await refreshDangerousRoutes();
+      await refreshDangerZones();
     })().whenComplete(() => _realtimeStart = null);
   }
 
@@ -493,6 +538,11 @@ class MapProvider extends ChangeNotifier {
   }
 
   Future<void> resetForAccount() async {
+    _visibleCircleIds.clear();
+    _circleRefresh?.cancel();
+    circleLocationsEnabled = false;
+    circleLocations = const [];
+    circleLocationsError = null;
     _viewStatus = MapViewStatus.idle;
     _checkpoints = const [];
     _dangerousRoutes = const [];
@@ -500,6 +550,7 @@ class MapProvider extends ChangeNotifier {
     _selectedCheckpoint = null;
     _selectedDangerousRoute = null;
     _selectedDangerZone = null;
+    _realtimeDeletedCheckpointIds.clear();
     _submittedSafetyVerificationTargets = const {};
     _submittedSafetyVerificationsLoaded = false;
     _notify();
@@ -517,8 +568,18 @@ class MapProvider extends ChangeNotifier {
         _repository.getCheckpoints(),
         _repository.getOwnedCheckpoints(),
       ]);
-      final checkpoints = _mergeCheckpoints(results[0], results[1]);
+      final mergedCheckpoints = _mergeCheckpoints(results[0], results[1]);
+      final checkpoints = mergedCheckpoints
+          .where(
+            (checkpoint) =>
+                !_realtimeDeletedCheckpointIds.contains(checkpoint.id),
+          )
+          .toList(growable: false);
       if (_disposed) return;
+      _realtimeDeletedCheckpointIds.removeWhere(
+        (deletedId) =>
+            !mergedCheckpoints.any((checkpoint) => checkpoint.id == deletedId),
+      );
       _checkpoints = checkpoints;
       _checkpointRefreshError = null;
       final selectedId = _selectedCheckpoint?.id;
@@ -546,6 +607,31 @@ class MapProvider extends ChangeNotifier {
     }
   }
 
+  void _handleCheckpointChanged(List<Object?>? arguments) {
+    final change = arguments?.firstOrNull;
+    if (change is Map) {
+      final changeType = change['changeType']?.toString().toLowerCase();
+      final checkpointId = change['checkpointId']?.toString();
+      if (checkpointId != null && checkpointId.isNotEmpty) {
+        if (changeType == 'deleted') {
+          _realtimeDeletedCheckpointIds.add(checkpointId);
+          final previousLength = _checkpoints.length;
+          _checkpoints = _checkpoints
+              .where((checkpoint) => checkpoint.id != checkpointId)
+              .toList(growable: false);
+          final selectionWasDeleted = _selectedCheckpoint?.id == checkpointId;
+          if (selectionWasDeleted) _selectedCheckpoint = null;
+          if (previousLength != _checkpoints.length || selectionWasDeleted) {
+            _notify();
+          }
+        } else {
+          _realtimeDeletedCheckpointIds.remove(checkpointId);
+        }
+      }
+    }
+    unawaited(refreshCheckpoints());
+  }
+
   Future<void> refreshDangerousRoutes() async {
     final repository = _dangerousRouteRepository;
     if (repository == null || _disposed) return;
@@ -568,6 +654,25 @@ class MapProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> refreshDangerZones() async {
+    final repository = _dangerZoneRepository;
+    if (repository == null || _disposed) return;
+    try {
+      final zones = await repository.getDangerZones();
+      if (_disposed) return;
+      _dangerZones = zones;
+      final selectedId = _selectedDangerZone?.id;
+      if (selectedId != null) {
+        _selectedDangerZone = zones
+            .where((item) => item.id == selectedId)
+            .firstOrNull;
+      }
+      _notify();
+    } catch (_) {
+      // Keep the last confirmed danger zone list while REST synchronization is unavailable.
+    }
+  }
+
   Future<void> refreshActiveSos() async {
     final repository = _sosRepository;
     if (repository == null || _sosRefreshInFlight) return;
@@ -580,7 +685,7 @@ class MapProvider extends ChangeNotifier {
       _notify();
     } catch (_) {
       if (_disposed) return;
-      activeSosError = 'Không thể cập nhật vị trí SOS lúc này.';
+      activeSosError = 'Unable to update the SOS location. Please try again.';
       _notify();
     } finally {
       _sosRefreshInFlight = false;

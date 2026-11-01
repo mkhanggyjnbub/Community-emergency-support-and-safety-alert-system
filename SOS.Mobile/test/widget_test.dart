@@ -28,7 +28,7 @@ void main() {
     provider.notifyListeners();
     await tester.pump();
     expect(
-      find.text('SOS đã lưu trên thiết bị. Đang gửi tới hệ thống.'),
+      find.text('SOS saved on this device. Sending to the server.'),
       findsNothing,
     );
     expect(find.text('STOP'), findsOneWidget);
@@ -56,12 +56,13 @@ void main() {
     expect(find.text('Community SOS'), findsOneWidget);
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Map'), findsOneWidget);
-    expect(find.text('Circle'), findsOneWidget);
+    expect(find.text('Timer'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
     expect(find.text('Emergency numbers'), findsOneWidget);
     expect(find.text('Quick actions'), findsOneWidget);
     expect(find.text('Evidence'), findsOneWidget);
     expect(find.text('Rescue'), findsOneWidget);
+    expect(find.text('Circle'), findsOneWidget);
     expect(find.text('Danger area nearby'), findsOneWidget);
     expect(find.text('Open the map to view nearby alerts'), findsOneWidget);
     expect(find.text('Stay close.\nStay safer.'), findsOneWidget);
@@ -138,10 +139,15 @@ void main() {
     final rescueAction = tester.getRect(
       find.byKey(const ValueKey('quick-action-rescue')),
     );
+    final circleAction = tester.getRect(
+      find.byKey(const ValueKey('quick-action-circle')),
+    );
     expect(evidenceAction.width, 82);
     expect(rescueAction.width, 82);
     expect(rescueAction.left - evidenceAction.right, 12);
     expect(evidenceAction.left, lessThan(rescueAction.left));
+    expect(circleAction.width, 82);
+    expect(circleAction.left - rescueAction.right, 12);
     expect(
       tester
           .widget<Icon>(
@@ -217,6 +223,38 @@ void main() {
     );
     expect(sosPosition.width, 92);
     expect(sosPosition.height, 92);
+  });
+
+  testWidgets('opens the SOS countdown from the Timer navigation item', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+
+    await tester.tap(find.text('Timer'));
+    await tester.pump();
+
+    expect(find.text('SOS countdown timer'), findsOneWidget);
+    expect(find.text('Countdown timer'), findsOneWidget);
+    expect(find.byKey(const Key('create-countdown-timer')), findsOneWidget);
+  });
+
+  testWidgets('profile exposes Community Credibility after navigation', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+
+    await tester.tap(find.text('Profile'));
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('community-credibility-tile')),
+      findsOneWidget,
+    );
+    expect(find.text('Community Credibility'), findsOneWidget);
   });
 
   testWidgets('keeps countdown green and uses red only for active SOS', (
@@ -305,9 +343,7 @@ void main() {
       const SosApp(enableConnectivitySync: false, requireAuthentication: false),
     );
 
-    // This test covers the shortcut overlay only. Drain layout exceptions from
-    // the existing Emergency numbers panel before opening the overlay.
-    while (tester.takeException() != null) {}
+    expect(tester.takeException(), isNull);
 
     final sosCenter = tester.getCenter(find.text('SOS'));
     final shortcutGesture = await tester.startGesture(sosCenter);
@@ -387,7 +423,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Create SOS Shortcut'), findsOneWidget);
     expect(
-      find.text('Chọn một vị trí để thay thế bằng shortcut mới.'),
+      find.text('Select a slot to replace with a new shortcut.'),
       findsOneWidget,
     );
     for (var index = 0; index < 4; index++) {
