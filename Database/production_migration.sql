@@ -56,6 +56,7 @@ CREATE TABLE app_user (
     gender varchar(20),
     address text,
     supporter_status varchar(30) CHECK (supporter_status IN ('pending', 'active', 'suspended', 'inactive')),
+    is_available_for_support boolean NOT NULL DEFAULT false,
     email varchar(254) NOT NULL UNIQUE,
     phone_number varchar(20) UNIQUE,
     full_name varchar(150) NOT NULL,
@@ -74,7 +75,8 @@ CREATE TABLE app_user (
     use_contact_settings boolean NOT NULL DEFAULT true,
     sos_settings_updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT ck_app_user_auth CHECK (password_hash IS NOT NULL OR google_sub IS NOT NULL),
-    CONSTRAINT ck_app_user_supporter_status CHECK (user_type = 'Supporter' OR supporter_status IS NULL)
+    CONSTRAINT ck_app_user_supporter_status CHECK (user_type = 'Supporter' OR supporter_status IS NULL),
+    CONSTRAINT ck_app_user_support_availability CHECK (user_type = 'Supporter' OR is_available_for_support = false)
 );
 
 COMMENT ON COLUMN app_user.notify_contacts IS

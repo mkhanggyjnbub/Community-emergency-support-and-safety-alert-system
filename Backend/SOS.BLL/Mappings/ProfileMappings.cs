@@ -24,7 +24,8 @@ internal static class ProfileMappings
         DateOfBirth = user.DateOfBirth,
         Gender = user.Gender,
         Address = user.Address,
-        SupporterStatus = user.SupporterStatus
+        SupporterStatus = user.SupporterStatus,
+        IsAvailableForSupport = user.IsAvailableForSupport
     };
 
     public static ProfileResponse ToProfileResponse(this Staff staff) => new StaffProfileResponse

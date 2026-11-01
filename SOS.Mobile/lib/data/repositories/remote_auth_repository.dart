@@ -330,6 +330,7 @@ class RemoteAuthRepository implements AuthRepository {
         userType: _string(data['role']) ?? 'Customer',
         credibilityScore: _integer(data['credibilityScore']),
         supporterStatus: _string(data['supporterStatus']),
+        isAvailableForSupport: data['isAvailableForSupport'] == true,
         contentTemplate: _string(data['contentTemplate']) ?? '',
         countdownSeconds: _integer(data['countdownSeconds'], fallback: 5),
         autoRecordEvidence: data['autoRecordEvidence'] == true,

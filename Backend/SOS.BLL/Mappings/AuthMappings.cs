@@ -30,6 +30,7 @@ public static class AuthMappings
             AvatarUrl = appUser?.AvatarUrl,
             CredibilityScore = appUser?.CredibilityScore ?? 0,
             SupporterStatus = appUser?.SupporterStatus,
+            IsAvailableForSupport = appUser?.IsAvailableForSupport ?? false,
             ContentTemplate = appUser?.ContentTemplate ?? string.Empty,
             CountdownSeconds = appUser?.CountdownSeconds ?? 5,
             AutoRecordEvidence = appUser?.AutoRecordEvidence ?? false,

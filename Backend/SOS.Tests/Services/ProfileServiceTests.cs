@@ -52,6 +52,34 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("private-hash", _user.PasswordHash); Assert.AreEqual("active", _user.Status);
     }
     [TestMethod]
+    public async Task ActiveSupporterCanChangeSupportAvailability()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+
+        var result = await Service().UpdateSupportAvailabilityAsync(
+            _user.AppUserId, "USER", true);
+
+        Assert.IsTrue(result.IsAvailableForSupport);
+        Assert.IsTrue(_user.IsAvailableForSupport);
+        Assert.AreEqual(1, _lastUserRepository!.Saves);
+    }
+
+    [TestMethod]
+    public async Task InactiveSupporterCannotEnableSupportAvailability()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "suspended";
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Service().UpdateSupportAvailabilityAsync(_user.AppUserId, "USER", true));
+
+        Assert.IsFalse(_user.IsAvailableForSupport);
+        Assert.AreEqual(0, _lastUserRepository!.Saves);
+    }
+    [TestMethod]
     public async Task ConflictingClearAndReplacement_IsRejected()
     {
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true, PhoneNumber = "0912345678" }));

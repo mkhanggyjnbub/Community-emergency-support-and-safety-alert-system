@@ -41,8 +41,16 @@ public sealed class SosRequestService : ISosRequestService
             loginType,
             AuthConstants.UserLoginType,
             StringComparison.OrdinalIgnoreCase);
-        var canSeeSupporterAudience =
-            (isUser && string.Equals(role, "Supporter", StringComparison.OrdinalIgnoreCase)) ||
+        var isSupporter = isUser && string.Equals(role, "Supporter", StringComparison.OrdinalIgnoreCase);
+        var supporterIsAvailable = false;
+        if (isSupporter)
+        {
+            var supporter = await _userRepository.GetByIdAsync([actorId], cancellationToken);
+            supporterIsAvailable = supporter is not null && supporter.IsAvailableForSupport &&
+                string.Equals(supporter.Status, "active", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(supporter.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase);
+        }
+        var canSeeSupporterAudience = supporterIsAvailable ||
             (string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(role, "Dispatcher", StringComparison.OrdinalIgnoreCase));
         var circleParticipants = isUser

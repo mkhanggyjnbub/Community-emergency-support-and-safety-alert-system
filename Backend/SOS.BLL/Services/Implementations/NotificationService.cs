@@ -330,7 +330,8 @@ public sealed class NotificationService : INotificationService
                 "Supporter", "active", null, null, cancellationToken);
             foreach (var supporter in supporters.Where(supporter =>
                          string.Equals(supporter.SupporterStatus, "active",
-                             StringComparison.OrdinalIgnoreCase)))
+                              StringComparison.OrdinalIgnoreCase) &&
+                         supporter.IsAvailableForSupport))
             {
                 appUserRecipientIds.Add(supporter.AppUserId);
             }

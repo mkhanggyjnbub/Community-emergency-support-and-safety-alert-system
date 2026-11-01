@@ -29,6 +29,7 @@ public sealed record UserProfileResponse : ProfileResponse
     public string? Gender { get; init; }
     public string? Address { get; init; }
     public string? SupporterStatus { get; init; }
+    public bool IsAvailableForSupport { get; init; }
 
     public UserProfileResponse()
     {

@@ -36,6 +36,7 @@ class ProfileProvider extends ChangeNotifier {
   late int _observedVersion;
   String? _error;
   bool get isLoading => _isLoading;
+  bool get isSaving => _saving;
   String? get error => _error;
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -72,6 +73,8 @@ class ProfileProvider extends ChangeNotifier {
     String? avatarPath,
   }) =>
       _run(() => _repository.updateProfile(data, avatarPath: avatarPath), true);
+  Future<void> updateSupportAvailability(bool isAvailable) =>
+      _run(() => _repository.updateSupportAvailability(isAvailable), true);
   Future<void> _run(Future<UserModel> Function() action, bool propagate) async {
     final owner = _sessionProvider.currentUser?.id;
     if (_disposed || owner == null || _saving) {
@@ -115,6 +118,7 @@ class ProfileProvider extends ChangeNotifier {
           notifySafetyCircle: user.notifySafetyCircle,
           useContactSettings: user.useContactSettings,
           sosSettingsUpdatedAt: user.sosSettingsUpdatedAt,
+          isAvailableForSupport: profile.isAvailableForSupport,
         ),
         expectedSessionVersion: version,
       );

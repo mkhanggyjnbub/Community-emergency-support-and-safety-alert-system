@@ -268,6 +268,9 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.SupporterStatus)
                 .HasMaxLength(30)
                 .HasColumnName("supporter_status");
+            entity.Property(e => e.IsAvailableForSupport)
+                .HasDefaultValue(false)
+                .HasColumnName("is_available_for_support");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("updated_at");

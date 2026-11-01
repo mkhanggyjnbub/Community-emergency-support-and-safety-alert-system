@@ -30,6 +30,25 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
         validator.ValidateAndThrow(request);
         return await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", ct => UpdateCoreAsync(userId, loginType, request, ct), cancellationToken);
     }
+    public async Task<UserProfileResponse> UpdateSupportAvailabilityAsync(Guid userId, string loginType, bool isAvailable, CancellationToken cancellationToken = default)
+    {
+        if (loginType != "USER") throw new UnauthorizedAccessException("Only Supporters can change support availability.");
+        return await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", async ct =>
+        {
+            var user = await users.FirstOrDefaultAsync(u => u.AppUserId == userId, ct)
+                ?? throw new KeyNotFoundException("Profile not found.");
+            if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
+                throw new UnauthorizedAccessException("Only Supporters can change support availability.");
+            if (isAvailable && (!string.Equals(user.Status, "active", StringComparison.OrdinalIgnoreCase) ||
+                                !string.Equals(user.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("Only active Supporters can receive support requests.");
+
+            user.IsAvailableForSupport = isAvailable;
+            user.UpdatedAt = DateTime.UtcNow;
+            await users.SaveChangesAsync(ct);
+            return (UserProfileResponse)user.ToProfileResponse();
+        }, cancellationToken);
+    }
     private async Task<ProfileResponse> UpdateCoreAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken)
     {
         var user = loginType == "USER" ? await users.FirstOrDefaultAsync(u => u.AppUserId == userId, cancellationToken) : null;

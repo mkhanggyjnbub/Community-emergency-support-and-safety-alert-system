@@ -21,6 +21,8 @@ public partial class AppUser
 
     public string? SupporterStatus { get; set; }
 
+    public bool IsAvailableForSupport { get; set; }
+
     public string Email { get; set; } = null!;
 
     public string? PhoneNumber { get; set; }

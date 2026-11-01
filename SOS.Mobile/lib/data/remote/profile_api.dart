@@ -24,4 +24,9 @@ class ProfileApi {
     filePath: avatarPath,
     fileField: 'avatar',
   );
+
+  Future<Object?> updateSupportAvailability(bool isAvailable) => _client.put(
+    '${ApiConstants.profile}/support-availability',
+    body: {'isAvailableForSupport': isAvailable},
+  );
 }

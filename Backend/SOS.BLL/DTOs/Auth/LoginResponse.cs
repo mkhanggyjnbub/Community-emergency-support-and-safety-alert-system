@@ -15,6 +15,7 @@ public sealed class LoginResponse
     public string? AvatarUrl { get; init; }
     public int CredibilityScore { get; init; }
     public string? SupporterStatus { get; init; }
+    public bool IsAvailableForSupport { get; init; }
     public string ContentTemplate { get; init; } = string.Empty;
     public int CountdownSeconds { get; init; } = 5;
     public bool AutoRecordEvidence { get; init; }
