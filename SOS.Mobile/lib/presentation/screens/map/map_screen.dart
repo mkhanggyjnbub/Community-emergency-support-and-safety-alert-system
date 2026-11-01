@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../../../app/theme.dart';
 import '../../../config/api_config.dart';
+import '../../widgets/map_comment_section.dart';
 import '../../../models/checkpoint_model.dart';
 import '../../../models/dangerous_route_model.dart';
 import '../../../models/danger_zone_model.dart';
@@ -2387,12 +2388,16 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
     elevation: 16,
     color: Theme.of(context).colorScheme.surface,
     borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           Row(
             children: [
               Expanded(
@@ -2473,7 +2478,10 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
               ],
             ),
           ],
-        ],
+          if (route.status.toLowerCase() == 'approved')
+            MapCommentSection(targetType: 'dangerous_route', targetId: route.id),
+          ],
+        ),
       ),
     ),
   );
@@ -2494,12 +2502,16 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
       child: Card(
         margin: const EdgeInsets.all(12),
         elevation: 8,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
               Row(
                 children: [
                   Icon(Icons.warning_amber_rounded, color: color),
@@ -2537,7 +2549,10 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
-            ],
+              if (zone.status.toLowerCase() == 'approved')
+                MapCommentSection(targetType: 'danger_zone', targetId: zone.id),
+              ],
+            ),
           ),
         ),
       ),
@@ -2576,7 +2591,9 @@ class _CheckpointDetailsSheet extends StatelessWidget {
       borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 430),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+        ),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
           child: Column(
@@ -2711,6 +2728,8 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ),
                 ),
               ),
+              if (checkpoint.status.toLowerCase() == 'approved')
+                MapCommentSection(targetType: 'checkpoint', targetId: checkpoint.id),
               if (checkpoint.isOwnedByCurrentUser &&
                   checkpoint.status == 'approved' &&
                   checkpoint.pendingChangeStatus != 'pending') ...[

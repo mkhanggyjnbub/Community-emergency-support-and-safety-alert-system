@@ -18,6 +18,7 @@ import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
 import '../data/remote/credibility_api_service.dart';
 import '../data/remote/contact_api.dart';
+import '../data/remote/comment_api.dart';
 import '../data/remote/map_api.dart';
 import '../data/remote/notification_api.dart';
 import '../data/remote/penalty_api.dart';
@@ -28,6 +29,7 @@ import '../data/remote/safety_circle_api.dart';
 import '../data/remote/violation_behavior_api.dart';
 import '../data/repositories/cached_contact_repository.dart';
 import '../data/repositories/connectivity_repository.dart';
+import '../data/repositories/comment_repository.dart';
 import '../data/repositories/credibility_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../data/repositories/sos_shortcut_repository.dart';
@@ -49,6 +51,7 @@ import '../providers/notification_provider.dart';
 import '../providers/penalty_provider.dart';
 import '../providers/supporter_performance_provider.dart';
 import '../providers/contact_provider.dart';
+import '../providers/comment_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/profile_provider.dart';
 import '../providers/session_provider.dart';
@@ -97,6 +100,7 @@ class _SosAppState extends State<SosApp> {
   late final EvidenceProvider _evidenceProvider;
   late final RemoteMapRepository _mapRepository;
   late final MapProvider _mapProvider;
+  late final CommentProvider _commentProvider;
   late final RemoteProfileRepository _profileRepository;
   late final CachedContactRepository _contactRepository;
   late final CachedSafetyCircleRepository _safetyCircleRepository;
@@ -105,6 +109,7 @@ class _SosAppState extends State<SosApp> {
   late final SafetyCircleProvider _safetyCircleProvider;
   late final NotificationProvider _notificationProvider;
   late final SignalRService _notificationRealtime;
+  late final SignalRService _mapRealtime;
   String? _boundSessionUserId;
   String? _liveSharingUserId;
   late final EmergencyCommunicationGateway _emergencyCommunication;
@@ -193,14 +198,21 @@ class _SosAppState extends State<SosApp> {
       ),
     );
     _mapRepository = RemoteMapRepository(MapApi(_apiClient));
+    _mapRealtime = SignalRService(
+      accessTokenProvider: _secureStorageService.readAccessToken,
+    );
+    _commentProvider = CommentProvider(
+      RemoteCommentRepository(CommentApi(_apiClient)),
+      realtime: _mapRealtime,
+      canUseRealtime: () => const {'Customer', 'Supporter', 'MapModerator'}
+          .contains(_sessionProvider.currentUser?.userType),
+    );
     _mapProvider = MapProvider(
       _mapRepository,
       dangerousRouteRepository: _mapRepository,
       safetyCircles: _safetyCircleRepository,
       sosRepository: _sosRepository,
-      realtime: SignalRService(
-        accessTokenProvider: _secureStorageService.readAccessToken,
-      ),
+      realtime: _mapRealtime,
     );
     _profileRepository = RemoteProfileRepository(ProfileApi(_apiClient));
     _contactRepository = CachedContactRepository(
@@ -244,6 +256,7 @@ class _SosAppState extends State<SosApp> {
       }
       _mapProvider.clearViewport();
       unawaited(_mapProvider.resetForAccount());
+      _commentProvider.reset();
       unawaited(_mapProvider.setCircleLocationsEnabled(false));
       _mapProvider.clearActiveSos();
       _notificationProvider.clearSession();
@@ -271,6 +284,7 @@ class _SosAppState extends State<SosApp> {
     _safetyCircleProvider.dispose();
     _notificationProvider.dispose();
     _evidenceProvider.dispose();
+    _commentProvider.dispose();
     _mapProvider.dispose();
     _liveSharing.dispose();
     _apiClient.close();
@@ -320,6 +334,7 @@ class _SosAppState extends State<SosApp> {
         ),
         ChangeNotifierProvider.value(value: _evidenceProvider),
         ChangeNotifierProvider.value(value: _mapProvider),
+        ChangeNotifierProvider.value(value: _commentProvider),
         ChangeNotifierProvider(
           create: (_) => SosProvider(
             _sosRepository,
