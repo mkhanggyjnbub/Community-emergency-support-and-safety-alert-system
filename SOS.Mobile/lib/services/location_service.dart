@@ -1,7 +1,66 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:geolocator_android/geolocator_android.dart' as android;
+import 'package:geolocator_apple/geolocator_apple.dart' as apple;
 
 class LocationService {
+  static const double maximumSharingAccuracyMeters = 100;
+
   Future<Position> getCurrentPosition() => Geolocator.getCurrentPosition();
+
+  Future<Position> getCurrentSharingPosition() async {
+    final settings = _initialSharingSettings();
+    final first = await Geolocator.getCurrentPosition(
+      locationSettings: settings,
+    ).timeout(const Duration(seconds: 15));
+    validateSharingPosition(first, requireAccuracy: false);
+    if (isSharingPositionAccurate(first)) return first;
+
+    var best = first;
+    try {
+      await for (final position in Geolocator.getPositionStream(
+        locationSettings: settings,
+      ).timeout(const Duration(seconds: 15))) {
+        validateSharingPosition(position, requireAccuracy: false);
+        if (position.accuracy < best.accuracy) best = position;
+        if (isSharingPositionAccurate(position)) return position;
+      }
+    } on TimeoutException {
+      // Report the best sample below so the user knows why sharing did not start.
+    }
+    throw StateError(
+      'Precise location is unavailable '
+      '(accuracy ±${best.accuracy.round()} m). '
+      'Enable precise location and wait for a GPS signal before sharing.',
+    );
+  }
+
+  bool isSharingPositionAccurate(Position position) =>
+      position.accuracy.isFinite &&
+      position.accuracy >= 0 &&
+      position.accuracy <= maximumSharingAccuracyMeters;
+
+  void validateSharingPosition(
+    Position position, {
+    bool requireAccuracy = true,
+  }) {
+    if (position.isMocked) {
+      throw StateError(
+        'Mock location is enabled. Disable it before sharing your location.',
+      );
+    }
+    if (!position.accuracy.isFinite || position.accuracy < 0) {
+      throw StateError('The device returned an invalid location accuracy.');
+    }
+    if (requireAccuracy && !isSharingPositionAccurate(position)) {
+      throw StateError(
+        'Waiting for a precise GPS position '
+        '(current accuracy ±${position.accuracy.round()} m).',
+      );
+    }
+  }
 
   Future<Position?> getLastKnownPositionOrNull() async {
     try {
@@ -14,9 +73,12 @@ class LocationService {
 
   Future<Position?> getCurrentPositionOrNull({
     Duration timeout = const Duration(seconds: 3),
+    bool requestIfDenied = true,
   }) async {
     try {
-      if (!await _canReadLocation(requestIfDenied: true)) return null;
+      if (!await _canReadLocation(requestIfDenied: requestIfDenied)) {
+        return null;
+      }
       return await Geolocator.getCurrentPosition().timeout(timeout);
     } catch (_) {
       return null;
@@ -24,6 +86,84 @@ class LocationService {
   }
 
   Stream<Position> watchPosition() => Geolocator.getPositionStream();
+
+  Future<void> ensureSharingPermission() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      throw StateError(
+        'Enable device location services to share your location.',
+      );
+    }
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.whileInUse) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission != LocationPermission.always) {
+      throw StateError(
+        'Allow location access all the time in device settings to share in the background.',
+      );
+    }
+  }
+
+  Stream<Position> watchSharingPosition() {
+    return Geolocator.getPositionStream(locationSettings: _sharingSettings());
+  }
+
+  LocationSettings _initialSharingSettings() {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return android.AndroidSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 0,
+        intervalDuration: const Duration(seconds: 5),
+        forceLocationManager: true,
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return apple.AppleSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 0,
+        pauseLocationUpdatesAutomatically: false,
+      );
+    }
+    return const LocationSettings(
+      accuracy: LocationAccuracy.bestForNavigation,
+      distanceFilter: 0,
+    );
+  }
+
+  LocationSettings _sharingSettings() {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return android.AndroidSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 0,
+        intervalDuration: const Duration(seconds: 5),
+        forceLocationManager: true,
+        foregroundNotificationConfig:
+            const android.ForegroundNotificationConfig(
+              notificationTitle: 'Safety Circle location sharing',
+              notificationText:
+                  'Your live location is being shared with authorized circles.',
+              enableWakeLock: true,
+              setOngoing: true,
+            ),
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return apple.AppleSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 0,
+        pauseLocationUpdatesAutomatically: false,
+        showBackgroundLocationIndicator: true,
+        allowBackgroundLocationUpdates: true,
+      );
+    }
+    return const LocationSettings(
+      accuracy: LocationAccuracy.bestForNavigation,
+      distanceFilter: 0,
+    );
+  }
 
   Future<bool> _canReadLocation({bool requestIfDenied = false}) async {
     if (!await Geolocator.isLocationServiceEnabled()) return false;

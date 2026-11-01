@@ -44,6 +44,8 @@ public partial class SosDbContext : DbContext
 
     public virtual DbSet<EvidenceAttachment> EvidenceAttachments { get; set; }
 
+    public virtual DbSet<EvidenceFileDeletion> EvidenceFileDeletions { get; set; }
+
     public virtual DbSet<EvidencePassword> EvidencePasswords { get; set; }
 
     public virtual DbSet<LoginDevice> LoginDevices { get; set; }
@@ -244,15 +246,18 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.NotifyContacts)
                 .HasDefaultValue(true)
                 .HasColumnName("notify_contacts");
+            entity.Property(e => e.NotifySafetyCircle)
+                .HasDefaultValue(false)
+                .HasColumnName("notify_safety_circle");
+            entity.Property(e => e.UseContactSettings)
+                .HasDefaultValue(true)
+                .HasColumnName("use_contact_settings");
             entity.Property(e => e.PasswordHash)
                 .HasMaxLength(60)
                 .HasColumnName("password_hash");
             entity.Property(e => e.PhoneNumber)
                 .HasMaxLength(20)
                 .HasColumnName("phone_number");
-            entity.Property(e => e.ShareLiveLocation)
-                .HasDefaultValue(true)
-                .HasColumnName("share_live_location");
             entity.Property(e => e.SosSettingsUpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("sos_settings_updated_at");
@@ -320,18 +325,27 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.Status, e.RiskLevel }, "ix_checkpoint_status_risk");
 
+            entity.HasIndex(e => e.ClientRequestId, "ux_checkpoint_client_request_id")
+                .IsUnique()
+                .HasFilter("client_request_id IS NOT NULL");
+
             entity.Property(e => e.CheckpointId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("checkpoint_id");
             entity.Property(e => e.CheckpointName)
                 .HasMaxLength(150)
                 .HasColumnName("checkpoint_name");
+            entity.Property(e => e.ClientRequestId).HasColumnName("client_request_id");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("created_at");
             entity.Property(e => e.CreatedByAppUserId).HasColumnName("created_by_app_user_id");
             entity.Property(e => e.CreatedByStaffId).HasColumnName("created_by_staff_id");
             entity.Property(e => e.Description).HasColumnName("description");
+            entity.Property(e => e.ImageFileName)
+                .HasMaxLength(255)
+                .HasColumnName("image_file_name");
+            entity.Property(e => e.ImageOwnerId).HasColumnName("image_owner_id");
             entity.Property(e => e.Location)
                 .HasColumnType("geometry(Point,4326)")
                 .HasColumnName("location");
@@ -375,6 +389,18 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.ZoneId, e.CreatedAt }, "ix_comment_zone").IsDescending(false, true);
 
+            entity.HasIndex(e => new { e.CheckpointId, e.Status, e.CreatedAt }, "ix_comment_checkpoint_published")
+                .HasFilter("checkpoint_id IS NOT NULL AND status = 'published'")
+                .IsDescending(false, false, true);
+
+            entity.HasIndex(e => new { e.RouteId, e.Status, e.CreatedAt }, "ix_comment_route_published")
+                .HasFilter("route_id IS NOT NULL AND status = 'published'")
+                .IsDescending(false, false, true);
+
+            entity.HasIndex(e => new { e.ZoneId, e.Status, e.CreatedAt }, "ix_comment_zone_published")
+                .HasFilter("zone_id IS NOT NULL AND status = 'published'")
+                .IsDescending(false, false, true);
+
             entity.Property(e => e.CommentId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("comment_id");
@@ -388,7 +414,7 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.RouteId).HasColumnName("route_id");
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
-                .HasDefaultValueSql("'pending'::character varying")
+                .HasDefaultValueSql("'published'::character varying")
                 .HasColumnName("status");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
@@ -444,6 +470,12 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.NotifyOnSos)
                 .HasDefaultValue(true)
                 .HasColumnName("notify_on_sos");
+            entity.Property(e => e.SmsEnabled)
+                .HasDefaultValue(false)
+                .HasColumnName("sms_enabled");
+            entity.Property(e => e.CallEnabled)
+                .HasDefaultValue(false)
+                .HasColumnName("call_enabled");
             entity.Property(e => e.OwnerUserId).HasColumnName("owner_user_id");
             entity.Property(e => e.PhoneNumber)
                 .HasMaxLength(20)
@@ -662,6 +694,10 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.CreatedByAppUserId).HasColumnName("created_by_app_user_id");
             entity.Property(e => e.CreatedByStaffId).HasColumnName("created_by_staff_id");
             entity.Property(e => e.Description).HasColumnName("description");
+            entity.Property(e => e.ImageFileName)
+                .HasMaxLength(255)
+                .HasColumnName("image_file_name");
+            entity.Property(e => e.ImageOwnerId).HasColumnName("image_owner_id");
             entity.Property(e => e.PathGeometry)
                 .HasColumnType("geometry(LineString,4326)")
                 .HasColumnName("path_geometry");
@@ -760,6 +796,7 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("created_at");
             entity.Property(e => e.DeletedAt).HasColumnName("deleted_at");
+            entity.Property(e => e.HiddenAt).HasColumnName("hidden_at");
             entity.Property(e => e.Description).HasColumnName("description");
             entity.Property(e => e.EvidenceTitle)
                 .HasMaxLength(150)
@@ -830,6 +867,15 @@ public partial class SosDbContext : DbContext
                 .HasForeignKey(e => e.EvidenceId)
                 .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("fk_evidence_attachment_evidence");
+        });
+
+        modelBuilder.Entity<EvidenceFileDeletion>(entity =>
+        {
+            entity.ToTable("evidence_file_deletion");
+            entity.HasKey(e => new { e.OwnerUserId, e.FileName });
+            entity.Property(e => e.OwnerUserId).HasColumnName("owner_user_id");
+            entity.Property(e => e.FileName).HasMaxLength(128).HasColumnName("file_name");
+            entity.Property(e => e.QueuedAt).HasColumnName("queued_at");
         });
 
         modelBuilder.Entity<EvidencePassword>(entity =>
@@ -1031,6 +1077,14 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.Status, e.CreatedAt }, "ix_restore_request_status");
 
+            entity.HasIndex(e => new { e.RequesterUserId, e.CredibilityHistoryId }, "ux_restore_request_pending_cred_history")
+                .IsUnique()
+                .HasFilter("status = 'pending' AND credibility_history_id IS NOT NULL");
+
+            entity.HasIndex(e => new { e.RequesterUserId, e.SupportPointHistoryId }, "ux_restore_request_pending_support_history")
+                .IsUnique()
+                .HasFilter("status = 'pending' AND support_point_history_id IS NOT NULL");
+
             entity.Property(e => e.RestoreRequestId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("restore_request_id");
@@ -1078,6 +1132,9 @@ public partial class SosDbContext : DbContext
             entity.ToTable("report");
 
             entity.HasIndex(e => new { e.Status, e.CreatedAt }, "ix_report_status");
+
+            entity.HasIndex(e => new { e.CommentId, e.Status, e.ReporterUserId }, "ix_report_comment_status")
+                .HasFilter("comment_id IS NOT NULL");
 
             entity.Property(e => e.ReportId)
                 .HasDefaultValueSql("uuidv7()")
@@ -1367,7 +1424,8 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValue(true)
                 .HasColumnName("is_enabled");
             entity.Property(e => e.NotifyContacts).HasColumnName("notify_contacts");
-            entity.Property(e => e.ShareLiveLocation).HasColumnName("share_live_location");
+            entity.Property(e => e.NotifySafetyCircle).HasColumnName("notify_safety_circle");
+            entity.Property(e => e.UseContactSettings).HasColumnName("use_contact_settings");
             entity.Property(e => e.ShortcutName)
                 .HasMaxLength(150)
                 .HasColumnName("shortcut_name");

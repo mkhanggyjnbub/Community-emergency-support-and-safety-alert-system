@@ -15,9 +15,283 @@ Device integrations are represented by dedicated services for GPS, Firebase Clou
 
 ## Configuration
 
-Backend URLs are placeholders in `lib/config/api_config.dart`. Firebase platform configuration, production API addresses, permissions, database schema creation, and feature logic must be supplied in later implementation stages.
+### Android phone over USB or LAN
+
+Start the backend on port 5080. From `SOS.Mobile/`, run:
+
+```powershell
+# Default debug connection: automatically forward port 5080 over ADB.
+flutter run
+
+# Automatically use USB when the selected phone is USB-connected, otherwise LAN.
+./tools/run_android.ps1
+
+# USB: establish adb reverse and use 127.0.0.1 for both API and SignalR.
+./tools/run_android.ps1 -Connection USB
+
+# LAN: automatically detect the computer's active LAN IPv4 address.
+./tools/run_android.ps1 -Connection LAN
+
+# Select a phone or override the backend IP when needed.
+./tools/run_android.ps1 -Connection LAN -DeviceId YOUR_DEVICE_ID -LanHost 192.168.1.10
+```
+
+The script discovers ADB even when it is not on PATH. Connect and authorize the
+phone first; wireless deployment requires Android Wireless debugging to be paired
+separately. LAN API access also works when Flutter deploys through a USB cable.
+For LAN, the phone must reach the backend computer and the firewall must allow
+port 5080. USB forwarding is re-established each time the script runs.
+
+Connection mode is chosen at launch. To change from USB to LAN after unplugging
+the cable, stop the current Flutter run and launch again in LAN mode. This does
+not change Google OAuth configuration, pending SOS records or retry policies.
+Use `-DryRun` to inspect the selected device and URLs without forwarding or
+launching. When multiple phones are connected, supply `-DeviceId`.
+
+Android debug builds default to `127.0.0.1`; the debug Gradle assembly forwards
+port 5080 on connected, authorized devices (including emulators). Keep the USB
+connection and backend running. Reconnecting requires another `flutter run` to
+restore forwarding. Offline/unauthorized devices still require authorization;
+this configuration cannot bypass Android USB permissions. With multiple Flutter
+targets, select Android when prompted or use `flutter run -d DEVICE_ID`.
+LAN mode remains available through the script above. Android non-debug builds
+retain the previous `10.0.2.2` default; configure a reachable backend for deployment.
+The default on an iOS simulator is `localhost`. Override another environment
+with `--dart-define=API_BASE_URL=...` and
+`--dart-define=SIGNALR_HUB_URL=...`.
+
+## View Map
+
+The Map screen uses the official Mapbox Flutter SDK for the base map. Mapbox
+configuration, location search and location detail follow the application
+layers instead of calling HTTP from the screen:
+
+```text
+MapScreen -> MapProvider -> MapRepository -> MapApi -> SOS.API
+```
+
+The public Mapbox token is obtained from `GET /api/map/configuration`; it is not
+stored in Mobile source code. Location search and detail also go through the
+Backend, so the Backend's Nominatim Redis cache policy applies to Mobile.
+
+For a physical phone, replace `192.168.1.10` with the development computer's
+LAN address:
+
+```sh
+flutter run --dart-define=API_BASE_URL=http://192.168.1.10:5080/api --dart-define=SIGNALR_HUB_URL=http://192.168.1.10:5080/hubs/safety-alerts
+```
 
 ## Commands
+
+### Windows desktop
+
+Install Visual Studio with the Desktop development with C++ workload and a
+Windows SDK, then run from `SOS.Mobile/`:
+
+```powershell
+flutter config --enable-windows-desktop
+flutter pub get
+flutter run -d windows
+```
+
+The Windows client uses `http://localhost:5080/api` and
+`http://localhost:5080/hubs/safety-alerts` by default. Start the Backend on
+port 5080 before using server features. SQLite uses the existing desktop FFI
+initialization. To build an executable, run `flutter build windows`.
+
+Windows Google Login uses the system browser and a temporary loopback listener,
+with authorization code + PKCE, state and nonce validation. The existing
+Google Sign-In plugin remains in use on Android/iOS. Mapbox maps, QR camera
+scanning and other mobile-only device integrations still require separate
+Windows support.
+
+### Google Login configuration
+
+The project's Web and Desktop OAuth client IDs are already configured as public
+defaults. `GOOGLE_SERVER_CLIENT_ID` uses the Web client; Windows uses
+`GOOGLE_DESKTOP_CLIENT_ID`. OAuth client IDs are not secrets. Do not place a Web
+client secret or backend credentials in this application.
+
+The development backend allowlist has also been configured locally through
+.NET User Secrets. Configure the same allowlist separately on deployed servers.
+To override the defaults or set up another environment:
+
+1. Create an OAuth client of type **Desktop app** in the same Google Cloud project.
+2. Download its OAuth JSON, then import it from `SOS.Mobile/`:
+
+   ```powershell
+   ./tools/configure_google_desktop.ps1 -OAuthJsonPath 'C:\path\to\desktop-client.json'
+   ```
+
+   This writes `GOOGLE_DESKTOP_CLIENT_ID` and `GOOGLE_DESKTOP_CLIENT_SECRET`
+   into `config/google_auth.local.json`, which is ignored by Git. Do not use a
+   Web OAuth JSON or commit the downloaded JSON. Google's token endpoint for
+   this Desktop client requires the matching Desktop client secret even with
+   PKCE. Native desktop credentials cannot be kept confidential in a compiled
+   app; PKCE remains required and the secret does not replace identity checks.
+3. Add the Desktop client ID to the backend `GoogleAuth:ClientIds` allowlist,
+   keeping the existing Web client ID. Restart the backend after changing it.
+   Desktop tokens have the Desktop client as their audience; do not disable
+   audience validation to work around a missing allowlist entry.
+4. Run:
+
+```powershell
+flutter run -d windows
+```
+
+Windows debug runs automatically read `config/google_auth.local.json` from the
+project directory, including when launched with a working directory inside the
+Windows build output. The local JSON is not bundled as an asset or tracked by
+Git. Explicit `--dart-define` credentials take precedence. Release builds do not
+search project files; build them with:
+
+```powershell
+flutter build windows --dart-define-from-file=config/google_auth.local.json
+```
+
+Google returns to an ephemeral `http://127.0.0.1:<port>/oauth2/callback` URL;
+use the Desktop client type for this flow. Closing the browser without completing
+sign-in leaves the app waiting until its three-minute timeout. Denying consent
+cancels sign-in without creating an application session. The app sends the ID
+token to the existing `/api/auth/google` endpoint; it does not persist Google
+access or refresh tokens. The backend continues to validate Google's signature,
+issuer, audience, expiry, account status and linking rules.
+
+For Android, create an OAuth client of type **Android** using application ID
+`com.example.community_emergency_sos` and the signing certificate SHA-1 of the
+installed build. The current machine's debug SHA-1 is
+`27:A0:7D:D9:7E:61:A7:09:AC:B5:84:EA:60:03:A9:67:15:5A:2C:EE`.
+The registered Android OAuth client ID is
+`461970230588-99l0bc5drpcas7u2d4tbcd06jk4sl6jt.apps.googleusercontent.com`.
+It identifies the package/signing certificate in Google Cloud and is not passed
+as `serverClientId` in the application.
+Use the Web client ID as `GOOGLE_SERVER_CLIENT_ID`, not the Android client ID.
+Other computers using a different debug certificate must register its SHA-1.
+Release APKs signed with the same release certificate share one Android OAuth
+registration across devices and build computers.
+
+### Android release signing
+
+Create ignored `android/key.properties` locally with `storeFile`, `storePassword`,
+`keyAlias`, and `keyPassword`. Use forward slashes for Windows paths. Keep the
+keystore outside the repository and back it up securely. Release builds read
+these settings; they no longer fall back to the debug signing key. Missing or
+placeholder settings fail release signing, while debug builds remain available.
+`flutter run` still uses the debug key; the release key is used by
+`flutter build apk --release` or `flutter run --release`.
+
+Supply reachable `API_BASE_URL` and `SIGNALR_HUB_URL` defines when building a
+release APK. The automatic Gradle ADB forwarding hook is debug-only. Release builds allow
+cleartext HTTP only to 127.0.0.1 for USB demos; other hosts require HTTPS.
+Use the USB release workflow below instead of the emulator address default.
+Changing from a debug certificate to release cannot update an already installed
+APK with a different signing certificate. Plan installation to preserve any
+unsent local SOS data; do not automatically uninstall the existing application.
+For iOS, also configure the iOS OAuth client ID and required URL scheme.
+
+If the OAuth consent screen is in testing mode, add the signing-in Google
+account to the project's test users. Desktop sign-in requires Internet access
+to Google and a reachable SOS backend. Device platform metadata retains the
+existing backend-compatible values; Windows currently uses the existing `web`
+fallback, while the desktop device identifier remains stable in secure storage.
+
+### Run release mode on a physical Android phone over USB
+
+Start the Backend in one terminal, from the repository root:
+
+```powershell
+cd Backend/SOS.API
+dotnet run
+```
+
+The current launch profile listens on `http://0.0.0.0:5080`. Connect the phone,
+accept USB debugging, then run in a second terminal from the repository root:
+
+```powershell
+cd SOS.Mobile
+./run_release.ps1
+
+# Choose explicitly when more than one authorized phone is connected.
+./run_release.ps1 -DeviceId YOUR_DEVICE_ID
+
+# Inspect the selected phone, URLs and Flutter command without launching.
+powershell -ExecutionPolicy Bypass -File ./run_release.ps1 -DryRun
+```
+
+The script selects only a physical Android phone, checks the Backend TCP port,
+sets up `adb reverse` and runs interactive `flutter run --release` with
+`API_BASE_URL=http://127.0.0.1:5080/api` and
+`SIGNALR_HUB_URL=http://127.0.0.1:5080/hubs/safety-alerts`. Press `q` to quit Flutter.
+Run it again after reconnecting USB. Use `-Port` if Backend listens on another
+port. DryRun requires an authorized phone but does not require a running Backend;
+it does not build, install, change ADB reverse or launch Flutter.
+
+This is a build-computer workflow: Flutter, Android SDK and the registered release
+keystore configured in local `android/key.properties` are required. The release
+certificate SHA-1 is `A9:3A:75:4A:9D:B5:D9:1D:B2:BA:54:B6:B0:DC:7B:82:26:C4:49:CB`.
+Keep `GOOGLE_SERVER_CLIENT_ID` as the Web OAuth client ID. Plain `flutter run`
+still uses debug mode and that computer's debug signing certificate. Emulator
+defaults are unchanged; the script supplies the physical-phone URLs explicitly.
+
+A release APK cannot update a debug APK signed with a different certificate.
+Preserve all pending SOS/evidence before deciding to uninstall the debug app;
+this script never uninstalls it automatically. Google still requires Internet
+access, while the SOS Backend connection uses the USB cable.
+
+To check script device selection, DryRun, forwarding failures and Flutter exit
+codes using isolated mocks (no connected phone or app installation):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ./tools/test_run_release.ps1
+```
+
+### Distribute one signed release APK for USB demos
+
+Build centrally using the existing registered release keystore. Recipients install
+this APK; they do not rebuild it with Flutter and do not need a signing key.
+Every copy of the same APK has the same signing certificate, regardless of the
+phone or the computer running Backend. Google Cloud must register this package
+and the release SHA-1 printed by the build script.
+
+From SOS.Mobile on the build computer:
+
+```powershell
+./tools/build_release_apk.ps1 -BuildNumber 2
+```
+
+The script builds a universal release APK with API and SignalR URLs on
+127.0.0.1:5080, verifies the signature against the registered release fingerprint,
+and writes the APK plus a checksum/configuration manifest to build/distribution/.
+Increase BuildNumber for later releases. Use -DryRun to inspect the build command.
+
+On each demo computer, start the current Backend on port 5080, connect the phone
+through USB and authorize USB debugging, then run:
+
+```powershell
+# Configure forwarding for an already installed release APK.
+./tools/connect_release_usb.ps1
+
+# Optionally install or update the release APK without deleting app data.
+./tools/connect_release_usb.ps1 -ApkPath ./build/distribution/community-sos-usb-build2.apk
+```
+
+The connection script needs ADB/Android Platform-Tools, not Flutter. It never
+runs flutter run or automatically uninstalls an app. With multiple phones, pass
+-DeviceId. Reconnect forwarding after changing computers or reconnecting USB.
+Each computer must run Backend with the shared /api/auth/login and /api/auth/google endpoints
+and the project's accepted Google Web client ID. The phone still needs Internet
+access for Google account selection.
+
+A debug installation signed with a different certificate cannot be updated in
+place by this release APK. Preserve any pending SOS/evidence before deciding how
+to replace that debug installation; neither script deletes it. Later APK updates
+using the same release key can retain the installation and its data.
+
+This APK uses USB forwarding for Backend connectivity. It is not an Internet or
+Wi-Fi deployment. For those deployments build with reachable HTTPS API and
+SignalR URLs; the release network policy does not allow arbitrary HTTP hosts.
+
+### General
 
 ```sh
 flutter pub get

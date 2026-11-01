@@ -1,4 +1,32 @@
 <div class="navbar__content">
-  <a class="navbar__brand" href="/index.html">Community SOS</a>
-  <a href="/pages/auth/login.html">Sign in</a>
+  <div class="navbar__identity">
+    <a class="navbar__brand" href="/index.html"><img src="/assets/images/community-mark.svg" width="36" height="36" alt=""><span>Community SOS</span></a>
+  </div>
+  <button class="navbar__menu-toggle" type="button" data-navigation-toggle aria-controls="primary-navigation" aria-expanded="false" aria-label="Open navigation"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+  <nav class="navbar__primary" id="primary-navigation" data-primary-navigation aria-label="Primary navigation">
+    <a href="/index.html" data-nav-path="/index.html"><span>Home</span></a>
+    <a href="/pages/dashboard/dashboard.html" data-nav-path="/pages/dashboard/dashboard.html" data-staff-only><span>Dashboard</span></a>
+    <a href="/pages/sos/sos-monitoring.html" data-nav-section="/pages/sos/" data-staff-only><span>SOS Monitoring</span></a>
+    <a href="/pages/rescue/rescue-management.html" data-nav-section="/pages/rescue/" data-rescue-navigation><span>Rescue</span></a>
+    <a href="/pages/map/map.html" data-nav-path="/pages/map/map.html"><span>Map</span></a>
+    <a href="/pages/map/checkpoint-moderation.html" data-nav-path="/pages/map/checkpoint-moderation.html" data-map-moderator-only><span>Checkpoint Moderation</span></a>
+    <a href="/pages/map/dangerous-route-moderation.html" data-nav-path="/pages/map/dangerous-route-moderation.html" data-map-moderator-only><span>Dangerous Route Moderation</span></a>
+    <a href="/pages/user/user-management.html" data-nav-section="/pages/user/" data-account-management><span>Account Management</span></a>
+    <a href="/pages/safety-circle/safety-circle.html" data-nav-path="/pages/safety-circle/safety-circle.html" data-user-only><span>Safety Circle</span></a>
+    <a href="/pages/evidence/evidence.html" data-nav-path="/pages/evidence/evidence.html" data-user-only><span>Evidence</span></a>
+  </nav>
+  <div class="navbar__actions">
+    <button class="navbar__notification navbar__qr" type="button" data-personal-qr aria-label="View personal QR code" title="Personal QR code" hidden>
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h2v2h-2zM19 15h2v6h-6v-2M12 3v4M3 12h4M12 10v4h-2M12 17v4" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+    </button>
+    <a class="navbar__notification" data-notification-link href="/pages/notification/notification.html" aria-label="Notifications">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="navbar__badge" data-unread-badge hidden></span>
+    </a>
+    <a class="navbar__account" data-profile-link href="/pages/profile/profile.html" aria-label="Profile">
+      <span class="navbar__avatar" data-avatar aria-hidden="true">U</span>
+      <span class="navbar__account-label">Profile</span>
+    </a>
+    <a class="navbar__auth" data-auth-link href="/pages/auth/user_login.html">Log in</a>
+  </div>
 </div>

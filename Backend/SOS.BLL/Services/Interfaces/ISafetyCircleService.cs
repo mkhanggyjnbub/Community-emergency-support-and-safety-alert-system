@@ -1,10 +1,14 @@
-using SOS.Shared.Contracts.SafetyCircles;
+using SOS.BLL.DTOs.SafetyCircles;
 
 namespace SOS.BLL.Services.Interfaces;
 
 public interface ISafetyCircleService
 {
     Task<SafetyCircleOverviewResponse?> GetOverviewAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SafetyCircleMembershipResponse>> GetMembershipsAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
 
@@ -23,13 +27,19 @@ public interface ISafetyCircleService
         Guid memberId,
         CancellationToken cancellationToken = default);
 
+    Task<SafetyCircleMemberPreviewResponse> PreviewMemberByCodeAsync(
+        Guid ownerUserId, string? code, CancellationToken cancellationToken = default);
+
+    Task<SafetyCircleMemberResponse> AddMemberByCodeAsync(
+        Guid ownerUserId, string? code, CancellationToken cancellationToken = default);
+
     Task<SafetyCircleJoinRequestResponse> RequestToJoinAsync(
         Guid userId,
         string? code,
         CancellationToken cancellationToken = default);
 
     Task<SafetyCircleJoinPreviewResponse> GetJoinPreviewAsync(
-        string? code,
+        Guid userId, string? code,
         CancellationToken cancellationToken = default);
 
     Task ReviewJoinRequestAsync(
@@ -38,7 +48,4 @@ public interface ISafetyCircleService
         bool approve,
         CancellationToken cancellationToken = default);
 
-    Task<SafetyCircleQrResponse> GetInviteQrAsync(
-        Guid userId,
-        CancellationToken cancellationToken = default);
 }

@@ -1,0 +1,185 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using SOS.DAL.Database;
+using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
+
+namespace SOS.DAL.Repositories.Implementations;
+
+public sealed class CommentRepository : ICommentRepository
+{
+    private readonly SosDbContext _dbContext;
+
+    public CommentRepository(SosDbContext dbContext)
+    {
+        _dbContext = dbContext;
+    }
+
+    public async Task<CommentTargetData?> FindTargetAsync(
+        string targetType,
+        Guid targetId,
+        CancellationToken cancellationToken)
+    {
+        if (targetType == "checkpoint")
+        {
+            return await _dbContext.Checkpoints.AsNoTracking()
+                .Where(item => item.CheckpointId == targetId)
+                .Select(item => new CommentTargetData(targetType, targetId, item.Status))
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+        if (targetType == "dangerous_route")
+        {
+            return await _dbContext.DangerousRoutes.AsNoTracking()
+                .Where(item => item.RouteId == targetId)
+                .Select(item => new CommentTargetData(targetType, targetId, item.Status))
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+        return await _dbContext.DangerZones.AsNoTracking()
+            .Where(item => item.ZoneId == targetId)
+            .Select(item => new CommentTargetData(targetType, targetId, item.Status))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<(IReadOnlyList<CommentData> Items, int TotalCount)> GetPublishedAsync(
+        string targetType,
+        Guid targetId,
+        int page,
+        int pageSize,
+        bool oldestFirst,
+        CancellationToken cancellationToken)
+    {
+        var query = TargetQuery(targetType, targetId)
+            .Where(item => item.Status == "published");
+        var totalCount = await query.CountAsync(cancellationToken);
+        query = oldestFirst
+            ? query.OrderBy(item => item.CreatedAt).ThenBy(item => item.CommentId)
+            : query.OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.CommentId);
+        var items = await Project(query)
+            .Skip(checked((page - 1) * pageSize))
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+        return (items, totalCount);
+    }
+
+    public Task<CommentData?> FindPublishedAsync(Guid commentId, CancellationToken cancellationToken) =>
+        Project(_dbContext.Comments.AsNoTracking()
+                .Where(item => item.CommentId == commentId && item.Status == "published"))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public Task<bool> ParentBelongsToTargetAsync(
+        Guid parentCommentId,
+        string targetType,
+        Guid targetId,
+        CancellationToken cancellationToken) =>
+        TargetQuery(targetType, targetId).AnyAsync(
+            item => item.CommentId == parentCommentId && item.Status == "published",
+            cancellationToken);
+
+    public Task<bool> HasRecentDuplicateAsync(
+        Guid authorUserId,
+        string targetType,
+        Guid targetId,
+        string content,
+        DateTime since,
+        CancellationToken cancellationToken) =>
+        TargetQuery(targetType, targetId).AnyAsync(
+            item => item.AuthorUserId == authorUserId
+                && item.Status == "published"
+                && item.Content == content
+                && item.CreatedAt >= since,
+            cancellationToken);
+
+    public async Task<CommentData> CreateAsync(
+        Guid authorUserId,
+        string targetType,
+        Guid targetId,
+        Guid? parentCommentId,
+        string content,
+        DateTime createdAt,
+        CancellationToken cancellationToken)
+    {
+        var comment = new Comment
+        {
+            CommentId = Guid.CreateVersion7(),
+            AuthorUserId = authorUserId,
+            CheckpointId = targetType == "checkpoint" ? targetId : null,
+            RouteId = targetType == "dangerous_route" ? targetId : null,
+            ZoneId = targetType == "danger_zone" ? targetId : null,
+            ParentCommentId = parentCommentId,
+            Content = content,
+            Status = "published",
+            CreatedAt = createdAt,
+            UpdatedAt = createdAt
+        };
+        _dbContext.Comments.Add(comment);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return await Project(_dbContext.Comments.AsNoTracking()
+                .Where(item => item.CommentId == comment.CommentId))
+            .SingleAsync(cancellationToken);
+    }
+
+    public Task<CommentDeleteData?> GetDeleteDataAsync(Guid commentId, CancellationToken cancellationToken) =>
+        _dbContext.Comments.AsNoTracking()
+            .Where(item => item.CommentId == commentId)
+            .Select(item => new CommentDeleteData(
+                item.CommentId,
+                item.AuthorUserId,
+                item.Status,
+                item.CheckpointId != null ? "checkpoint" : item.RouteId != null ? "dangerous_route" : "danger_zone",
+                item.CheckpointId ?? item.RouteId ?? item.ZoneId!.Value))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<bool> SoftDeleteAsync(
+        Guid commentId,
+        Guid? actorUserId,
+        Guid? actorStaffId,
+        string? reason,
+        DateTime deletedAt,
+        CancellationToken cancellationToken)
+    {
+        var comment = await _dbContext.Comments.SingleOrDefaultAsync(
+            item => item.CommentId == commentId && item.Status == "published",
+            cancellationToken);
+        if (comment is null) return false;
+        comment.Status = "deleted";
+        comment.UpdatedAt = deletedAt;
+        _dbContext.SystemActivityLogs.Add(new SystemActivityLog
+        {
+            ActivityLogId = Guid.CreateVersion7(),
+            ActorAppUserId = actorUserId,
+            ActorStaffId = actorStaffId,
+            ActionCode = actorStaffId is null ? "COMMENT_DELETE_OWN" : "COMMENT_MODERATION_DELETE",
+            EntityType = "comment",
+            EntityId = commentId,
+            Result = "success",
+            Metadata = JsonSerializer.Serialize(new { reason }),
+            CreatedAt = deletedAt
+        });
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    private IQueryable<Comment> TargetQuery(string targetType, Guid targetId) => targetType switch
+    {
+        "checkpoint" => _dbContext.Comments.AsNoTracking().Where(item => item.CheckpointId == targetId),
+        "dangerous_route" => _dbContext.Comments.AsNoTracking().Where(item => item.RouteId == targetId),
+        _ => _dbContext.Comments.AsNoTracking().Where(item => item.ZoneId == targetId)
+    };
+
+    private static IQueryable<CommentData> Project(IQueryable<Comment> query) => query.Select(item => new CommentData(
+        item.CommentId,
+        item.AuthorUserId,
+        item.AuthorUser.FullName,
+        item.AuthorUser.AvatarUrl,
+        item.AuthorUser.UserType,
+        item.CheckpointId,
+        item.RouteId,
+        item.ZoneId,
+        item.ParentCommentId,
+        item.Content,
+        item.Status,
+        item.CreatedAt,
+        item.UpdatedAt,
+        item.Reports.Count(report => report.Status == "pending" || report.Status == "reviewing")));
+}

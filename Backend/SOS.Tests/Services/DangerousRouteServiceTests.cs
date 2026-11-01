@@ -1,0 +1,485 @@
+using SOS.BLL.DTOs.Map;
+using SOS.BLL.Services.Implementations;
+using SOS.BLL.Services.Interfaces;
+using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.ExternalServices.Models;
+using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
+
+namespace SOS.Tests.Services;
+
+[TestClass]
+public sealed class DangerousRouteServiceTests
+{
+    private static readonly Guid UserId = Guid.Parse("0199a101-0000-7000-8000-000000000001");
+    private static readonly Guid ModeratorId = Guid.Parse("0199a102-0000-7000-8000-000000000001");
+
+    [TestMethod]
+    public async Task CreateDangerousRouteAsync_TwoValidPoints_CreatesPendingRouteWithoutDistanceRule()
+    {
+        var repository = new DangerousRouteRepositoryStub();
+        var realtime = new DangerousRouteRealtimePublisherStub();
+        var service = CreateService(repository, realtime);
+
+        var result = await service.CreateDangerousRouteAsync(
+            UserId,
+            new CreateDangerousRouteRequest(
+                "Flooded road",
+                "Avoid after heavy rain",
+                10.0,
+                106.0,
+                21.0,
+                105.0,
+                "high",
+                [new(10.0, 106.0), new(15.0, 105.5), new(21.0, 105.0)]),
+            new MemoryStream([1, 2, 3]),
+            "route.jpg",
+            "image/jpeg",
+            3);
+
+        Assert.AreEqual("pending", result.Status);
+        Assert.AreEqual(UserId, repository.Items.Single().CreatedByAppUserId);
+        Assert.AreEqual(21.0, result.EndLatitude);
+        Assert.AreEqual(3, result.PathCoordinates.Count);
+        Assert.AreEqual($"/map/dangerous-routes/{result.RouteId}/image", result.ImageUrl);
+        Assert.AreEqual(result.RouteId, realtime.LastChanged?.RouteId);
+        Assert.AreEqual(UserId, realtime.LastOwnerUserId);
+    }
+
+    [TestMethod]
+    public async Task CreateDangerousRouteAsync_IdenticalPoints_IsRejected()
+    {
+        var service = CreateService(new DangerousRouteRepositoryStub());
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.CreateDangerousRouteAsync(
+                UserId,
+                new CreateDangerousRouteRequest("Invalid route", null, 10.0, 106.0, 10.0, 106.0, "low"),
+                new MemoryStream([1]),
+                "route.jpg",
+                "image/jpeg",
+                1));
+    }
+
+    [TestMethod]
+    public async Task CreateManagedDangerousRouteAsync_WithImage_StoresManagerPhoto()
+    {
+        var repository = new DangerousRouteRepositoryStub();
+        var service = CreateService(repository);
+
+        var route = await service.CreateManagedDangerousRouteAsync(
+            ModeratorId,
+            new CreateManagedDangerousRouteRequest(
+                "Managed route", null, 10, 106, 10.1, 106.1, "high", "approved"),
+            new MemoryStream([1, 2]),
+            "managed.jpg",
+            "image/jpeg",
+            2);
+
+        Assert.IsNotNull(route.ImageUrl);
+        Assert.AreEqual(ModeratorId, repository.Items.Single().ImageOwnerId);
+    }
+
+    [TestMethod]
+    public async Task UpdateDangerousRouteAsync_WithImage_ReplacesPreviousPhoto()
+    {
+        var oldOwnerId = Guid.NewGuid();
+        var route = CreateRoute("approved") with
+        {
+            ImageFileName = "old.jpg",
+            ImageOwnerId = oldOwnerId
+        };
+        var repository = new DangerousRouteRepositoryStub(route);
+        var storage = new FileStorageStub();
+        var service = CreateService(repository, storage: storage);
+
+        var updated = await service.UpdateDangerousRouteAsync(
+            route.RouteId,
+            ModeratorId,
+            new UpdateDangerousRouteRequest(
+                route.RouteName, route.Description, route.StartLatitude, route.StartLongitude,
+                route.EndLatitude, route.EndLongitude, route.RiskLevel, route.Status,
+                route.PathCoordinates.Select(point => new DangerousRoutePoint(point.Latitude, point.Longitude)).ToArray()),
+            new MemoryStream([3, 4]),
+            "new.jpg",
+            "image/jpeg",
+            2);
+
+        Assert.IsNotNull(updated.ImageUrl);
+        Assert.AreEqual(ModeratorId, repository.Items.Single().ImageOwnerId);
+        CollectionAssert.Contains(storage.DeletedFiles, (oldOwnerId, "old.jpg"));
+    }
+
+    [TestMethod]
+    public async Task ReviewDangerousRouteChangeRequestAsync_ApproveDelete_ArchivesRoute()
+    {
+        var route = CreateRoute("approved") with { CreatedByAppUserId = UserId };
+        var repository = new DangerousRouteRepositoryStub(route);
+        var service = CreateService(repository);
+        var request = await service.CreateDangerousRouteChangeRequestAsync(
+            route.RouteId,
+            UserId,
+            new CreateDangerousRouteChangeRequest("delete", null, null, null, null, null, null, null));
+
+        await service.ReviewDangerousRouteChangeRequestAsync(
+            request.ChangeRequestId,
+            ModeratorId,
+            new ReviewDangerousRouteChangeRequest(true, "Confirmed"));
+
+        Assert.AreEqual("archived", repository.Items.Single().Status);
+    }
+
+    [TestMethod]
+    public async Task GetPendingDangerousRouteModerationRequestsAsync_ReturnsCreateUpdateAndDeleteRequests()
+    {
+        var creation = CreateRoute("pending") with { CreatedByAppUserId = UserId };
+        var updateRoute = CreateRoute("approved") with { CreatedByAppUserId = UserId };
+        var deleteRoute = CreateRoute("approved") with { CreatedByAppUserId = UserId };
+        var repository = new DangerousRouteRepositoryStub(creation, updateRoute, deleteRoute);
+        var service = CreateService(repository);
+        await service.CreateDangerousRouteChangeRequestAsync(
+            updateRoute.RouteId,
+            UserId,
+            new CreateDangerousRouteChangeRequest(
+                "update", "Updated route", null, 10, 106, 10.1, 106.1, "medium"));
+        await service.CreateDangerousRouteChangeRequestAsync(
+            deleteRoute.RouteId,
+            UserId,
+            new CreateDangerousRouteChangeRequest("delete", null, null, null, null, null, null, null));
+
+        var requests = await service.GetPendingDangerousRouteModerationRequestsAsync();
+
+        CollectionAssert.AreEquivalent(
+            new[] { "create", "update", "delete" },
+            requests.Select(item => item.RequestType).ToArray());
+        Assert.IsTrue(requests.All(item => item.Status == "pending"));
+    }
+
+    [TestMethod]
+    public async Task SubmitSafetyVerificationAsync_ThreeSafeResponses_ArchivesRoute()
+    {
+        var route = CreateRoute("approved");
+        var routes = new DangerousRouteRepositoryStub(route);
+        var verifications = new SafetyVerificationRepositoryStub(routes);
+        var realtime = new DangerousRouteRealtimePublisherStub();
+        var service = CreateService(routes, realtime, verifications);
+
+        SafetyVerificationResponse? response = null;
+        for (var index = 0; index < 3; index++)
+        {
+            response = await service.SubmitSafetyVerificationAsync(
+                Guid.NewGuid(),
+                new SubmitSafetyVerificationRequest(
+                    Guid.NewGuid(), "dangerous_route", route.RouteId, "safe", 10.05, 106.05));
+        }
+
+        Assert.IsNotNull(response);
+        Assert.IsTrue(response.TargetArchived);
+        Assert.AreEqual("safe", response.Assessment);
+        Assert.AreEqual("archived", routes.Items.Single().Status);
+        Assert.AreEqual("archived", realtime.LastChanged?.Status);
+    }
+
+    [TestMethod]
+    public async Task SubmitSafetyVerificationAsync_ExistingResponse_IsRejectedPermanently()
+    {
+        var route = CreateRoute("approved");
+        var routes = new DangerousRouteRepositoryStub(route);
+        var verifications = new SafetyVerificationRepositoryStub(routes);
+        var service = CreateService(routes, safetyVerifications: verifications);
+        var userId = Guid.NewGuid();
+        await service.SubmitSafetyVerificationAsync(
+            userId,
+            new SubmitSafetyVerificationRequest(
+                Guid.NewGuid(), "dangerous_route", route.RouteId, "dangerous", 10.05, 106.05));
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.SubmitSafetyVerificationAsync(
+                userId,
+                new SubmitSafetyVerificationRequest(
+                    Guid.NewGuid(), "dangerous_route", route.RouteId, "safe", 10.05, 106.05)));
+    }
+
+    [TestMethod]
+    public async Task SubmitSafetyVerificationAsync_TooFarFromRoute_IsRejected()
+    {
+        var route = CreateRoute("approved");
+        var routes = new DangerousRouteRepositoryStub(route);
+        var service = CreateService(
+            routes,
+            safetyVerifications: new SafetyVerificationRepositoryStub(routes));
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.SubmitSafetyVerificationAsync(
+                UserId,
+                new SubmitSafetyVerificationRequest(
+                    Guid.NewGuid(), "dangerous_route", route.RouteId, "safe", 11, 107)));
+    }
+
+    [TestMethod]
+    public async Task SubmitSafetyVerificationAsync_PendingRoute_IsNotEligible()
+    {
+        var route = CreateRoute("pending");
+        var routes = new DangerousRouteRepositoryStub(route);
+        var service = CreateService(
+            routes,
+            safetyVerifications: new SafetyVerificationRepositoryStub(routes));
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.SubmitSafetyVerificationAsync(
+                UserId,
+                new SubmitSafetyVerificationRequest(
+                    Guid.NewGuid(), "dangerous_route", route.RouteId, "safe", 10.05, 106.05)));
+    }
+
+    private static MapService CreateService(
+        IDangerousRouteRepository repository,
+        IDangerousRouteRealtimePublisher? realtime = null,
+        IMapSafetyVerificationRepository? safetyVerifications = null,
+        IEvidenceFileStorage? storage = null) => new(
+        new MapProviderConfigurationStub(),
+        new MapPlacesClientStub(),
+        fileStorage: storage ?? new FileStorageStub(),
+        dangerousRouteRepository: repository,
+        dangerousRouteRealtimePublisher: realtime,
+        safetyVerificationRepository: safetyVerifications);
+
+    private static DangerousRouteData CreateRoute(string status) => new(
+        Guid.NewGuid(), "Existing route", null, 10, 106, 10.1, 106.1,
+        [new(10, 106), new(10.1, 106.1)], "high", status,
+        null, null, null, null, null, "User", null, null, DateTime.UtcNow, DateTime.UtcNow);
+
+    private sealed class DangerousRouteRepositoryStub(params DangerousRouteData[] routes)
+        : IDangerousRouteRepository
+    {
+        public List<DangerousRouteData> Items { get; } = [.. routes];
+        public List<DangerousRouteChangeRequestData> Changes { get; } = [];
+
+        public Task<IReadOnlyList<DangerousRouteData>> GetVisibleAsync(bool includeUnapproved, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<DangerousRouteData>>(Items.Where(item => includeUnapproved || item.Status == "approved").ToArray());
+
+        public Task<DangerousRouteData?> GetDetailAsync(Guid routeId, bool includeUnapproved, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Items.FirstOrDefault(item => item.RouteId == routeId && (includeUnapproved || item.Status == "approved")));
+
+        public Task<IReadOnlyList<DangerousRouteData>> GetOwnedByUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<DangerousRouteData>>(Items.Where(item => item.CreatedByAppUserId == userId).ToArray());
+
+        public Task<DangerousRouteData> CreateAsync(CreateDangerousRouteData route, CancellationToken cancellationToken = default)
+        {
+            var created = new DangerousRouteData(
+                route.RouteId, route.RouteName, route.Description, route.StartLatitude, route.StartLongitude,
+                route.EndLatitude, route.EndLongitude, route.PathCoordinates, route.RiskLevel, route.Status,
+                route.CreatedByAppUserId,
+                route.CreatedByStaffId, route.ReviewedByStaffId, route.ImageFileName, route.ImageOwnerId,
+                "Creator", null, null, route.CreatedAt, route.UpdatedAt);
+            Items.Add(created);
+            return Task.FromResult(created);
+        }
+
+        public Task<DangerousRouteUpdateResult?> UpdateAsync(UpdateDangerousRouteData route, CancellationToken cancellationToken = default)
+        {
+            var index = Items.FindIndex(item => item.RouteId == route.RouteId);
+            if (index < 0) return Task.FromResult<DangerousRouteUpdateResult?>(null);
+            var current = Items[index];
+            var updated = current with
+            {
+                RouteName = route.RouteName,
+                Description = route.Description,
+                StartLatitude = route.StartLatitude,
+                StartLongitude = route.StartLongitude,
+                EndLatitude = route.EndLatitude,
+                EndLongitude = route.EndLongitude,
+                PathCoordinates = route.PathCoordinates,
+                RiskLevel = route.RiskLevel,
+                Status = route.Status,
+                ReviewedByStaffId = route.ReviewedByStaffId,
+                ImageFileName = route.ReplacementImageFileName ?? current.ImageFileName,
+                ImageOwnerId = route.ReplacementImageOwnerId ?? current.ImageOwnerId,
+                UpdatedAt = route.UpdatedAt
+            };
+            Items[index] = updated;
+            return Task.FromResult<DangerousRouteUpdateResult?>(new(
+                updated,
+                current.Status == "approved",
+                current.ImageFileName,
+                current.ImageOwnerId));
+        }
+
+        public Task<DangerousRouteDeleteResult?> DeleteAsync(Guid routeId, CancellationToken cancellationToken = default)
+        {
+            var route = Items.FirstOrDefault(item => item.RouteId == routeId);
+            if (route is null) return Task.FromResult<DangerousRouteDeleteResult?>(null);
+            Items.Remove(route);
+            return Task.FromResult<DangerousRouteDeleteResult?>(new(
+                route.Status == "approved", route.ImageFileName, route.ImageOwnerId));
+        }
+
+        public Task<DangerousRouteChangeRequestData?> GetPendingChangeRequestAsync(Guid routeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Changes.FirstOrDefault(item => item.RouteId == routeId && item.Status == "pending"));
+
+        public Task<IReadOnlyList<DangerousRouteChangeRequestData>> GetPendingChangeRequestsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<DangerousRouteChangeRequestData>>(Changes.Where(item => item.Status == "pending").ToArray());
+
+        public Task<DangerousRouteChangeRequestData> CreateChangeRequestAsync(CreateDangerousRouteChangeRequestData request, CancellationToken cancellationToken = default)
+        {
+            var route = Items.Single(item => item.RouteId == request.RouteId);
+            var created = new DangerousRouteChangeRequestData(
+                request.ChangeRequestId, request.RouteId, request.RequestedByAppUserId, "User", request.RequestType,
+                "pending", request.ProposedRouteName, request.ProposedDescription, request.ProposedStartLatitude,
+                request.ProposedStartLongitude, request.ProposedEndLatitude, request.ProposedEndLongitude,
+                request.ProposedPathCoordinates,
+                request.ProposedRiskLevel, null, request.CreatedAt, null, route);
+            Changes.Add(created);
+            return Task.FromResult(created);
+        }
+
+        public Task<DangerousRouteChangeReviewResult?> ReviewChangeRequestAsync(
+            Guid changeRequestId, Guid reviewerStaffId, bool approved, string? reviewNote, DateTime reviewedAt,
+            CancellationToken cancellationToken = default)
+        {
+            var index = Changes.FindIndex(item => item.ChangeRequestId == changeRequestId);
+            if (index < 0) return Task.FromResult<DangerousRouteChangeReviewResult?>(null);
+            var request = Changes[index];
+            var routeIndex = Items.FindIndex(item => item.RouteId == request.RouteId);
+            var current = Items[routeIndex];
+            var updated = approved && request.RequestType == "delete"
+                ? current with { Status = "archived", ReviewedByStaffId = reviewerStaffId, UpdatedAt = reviewedAt }
+                : current;
+            Items[routeIndex] = updated;
+            var reviewed = request with { Status = approved ? "valid" : "invalid", ReviewNote = reviewNote, ReviewedAt = reviewedAt, Route = updated };
+            Changes[index] = reviewed;
+            return Task.FromResult<DangerousRouteChangeReviewResult?>(new(reviewed, updated, current.Status == "approved"));
+        }
+    }
+
+    private sealed class FileStorageStub : IEvidenceFileStorage
+    {
+        public List<(Guid OwnerId, string FileName)> DeletedFiles { get; } = [];
+
+        public Task<EvidenceStoredFile> UploadAsync(
+            Guid userId, Stream content, string fileName, string? contentType, long fileSizeBytes,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new EvidenceStoredFile("stored-route.jpg", fileSizeBytes, "image"));
+
+        public Task<EvidenceFileContent?> DownloadAsync(
+            Guid userId, string fileName, CancellationToken cancellationToken = default) =>
+            Task.FromResult<EvidenceFileContent?>(new([1], "image/jpeg"));
+
+        public Task DeleteAsync(
+            Guid userId, string fileName, CancellationToken cancellationToken = default)
+        {
+            DeletedFiles.Add((userId, fileName));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class SafetyVerificationRepositoryStub(
+        DangerousRouteRepositoryStub routes) : IMapSafetyVerificationRepository
+    {
+        private readonly List<SafetyVerificationData> _items = [];
+
+        public Task<SafetyVerificationData?> GetByIdAsync(
+            Guid verificationId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(_items.FirstOrDefault(item => item.VerificationId == verificationId));
+
+        public Task<bool> HasResponseAsync(
+            Guid userId,
+            string targetType,
+            Guid targetId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(_items.Any(item => item.UserId == userId
+                && item.TargetType == targetType && item.TargetId == targetId));
+
+        public Task<IReadOnlyList<SafetyVerificationData>> GetByUserAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<SafetyVerificationData>>(
+                _items.Where(item => item.UserId == userId).ToArray());
+
+        public Task<SafetyVerificationData> CreateAsync(
+            CreateSafetyVerificationData verification,
+            CancellationToken cancellationToken = default)
+        {
+            var created = new SafetyVerificationData(
+                verification.VerificationId,
+                verification.UserId,
+                verification.TargetType,
+                verification.TargetId,
+                verification.Response,
+                verification.Latitude,
+                verification.Longitude,
+                verification.CreatedAt);
+            _items.Add(created);
+            return Task.FromResult(created);
+        }
+
+        public Task<SafetyVerificationSummaryData> GetSummaryAsync(
+            string targetType,
+            Guid targetId,
+            CancellationToken cancellationToken = default)
+        {
+            var responses = _items.Where(item => item.TargetType == targetType
+                && item.TargetId == targetId).ToArray();
+            return Task.FromResult(new SafetyVerificationSummaryData(
+                responses.Count(item => item.Response == "dangerous"),
+                responses.Count(item => item.Response == "safe"),
+                responses.Count(item => item.Response == "unknown")));
+        }
+
+        public Task<bool> ArchiveTargetAsync(
+            string targetType,
+            Guid targetId,
+            DateTime updatedAt,
+            CancellationToken cancellationToken = default)
+        {
+            var index = routes.Items.FindIndex(item => item.RouteId == targetId);
+            if (targetType != "dangerous_route" || index < 0)
+                return Task.FromResult(false);
+            routes.Items[index] = routes.Items[index] with
+            {
+                Status = "archived",
+                UpdatedAt = updatedAt
+            };
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class DangerousRouteRealtimePublisherStub : IDangerousRouteRealtimePublisher
+    {
+        public DangerousRouteResponse? LastChanged { get; private set; }
+        public Guid? LastOwnerUserId { get; private set; }
+
+        public Task PublishChangedAsync(
+            DangerousRouteResponse route,
+            bool wasPublic,
+            Guid? ownerUserId,
+            CancellationToken cancellationToken = default)
+        {
+            LastChanged = route;
+            LastOwnerUserId = ownerUserId;
+            return Task.CompletedTask;
+        }
+
+        public Task PublishDeletedAsync(
+            Guid routeId,
+            bool wasPublic,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class MapProviderConfigurationStub : IMapProviderConfiguration
+    {
+        public MapProviderConfigurationData GetConfiguration() => new()
+        {
+            Provider = "Mapbox", ApiKey = "test", SdkVersion = "3.30.0", StyleUrl = "mapbox://styles/mapbox/streets-v12"
+        };
+    }
+
+    private sealed class MapPlacesClientStub : IMapPlacesClient
+    {
+        public Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(string query, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<MapPlaceSuggestionData>>([]);
+        public Task<MapPlaceDetailData?> GetDetailAsync(string placeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<MapPlaceDetailData?>(null);
+    }
+}

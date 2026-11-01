@@ -1,0 +1,186 @@
+import 'dart:async';
+
+import 'package:community_emergency_sos/data/repositories/credibility_repository.dart';
+import 'package:community_emergency_sos/models/app_failure.dart';
+import 'package:community_emergency_sos/models/credibility_model.dart';
+import 'package:community_emergency_sos/providers/credibility_provider.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('CredibilityProvider.submitRestoreRequest', () {
+    test('trims content and exposes the created request', () async {
+      final repository = _FakeCredibilityRepository();
+      final provider = CredibilityProvider(repository);
+
+      final created = await provider.submitRestoreRequest(
+        credibilityHistoryId: 'history-1',
+        requestContent: '  Please review this deduction.  ',
+      );
+
+      expect(created, isTrue);
+      expect(repository.lastContent, 'Please review this deduction.');
+      expect(provider.lastRestoreRequest?.status, 'pending');
+      expect(provider.restoreErrorMessage, isNull);
+      expect(provider.isSubmittingRestore, isFalse);
+    });
+
+    test(
+      'prevents a duplicate submission while the first is running',
+      () async {
+        final completer = Completer<CredibilityRestoreRequestModel>();
+        final repository = _FakeCredibilityRepository(completer: completer);
+        final provider = CredibilityProvider(repository);
+
+        final first = provider.submitRestoreRequest(
+          credibilityHistoryId: 'history-1',
+          requestContent: 'Please review this deduction.',
+        );
+        final second = await provider.submitRestoreRequest(
+          credibilityHistoryId: 'history-1',
+          requestContent: 'Please review this deduction.',
+        );
+
+        expect(second, isFalse);
+        expect(repository.createCallCount, 1);
+
+        completer.complete(_request());
+        expect(await first, isTrue);
+      },
+    );
+
+    test('exposes repository failure message', () async {
+      final repository = _FakeCredibilityRepository(
+        failure: const AppFailure(
+          FailureKind.conflict,
+          'A restore request is already pending.',
+        ),
+      );
+      final provider = CredibilityProvider(repository);
+
+      final created = await provider.submitRestoreRequest(
+        credibilityHistoryId: 'history-1',
+        requestContent: 'Please review this deduction.',
+      );
+
+      expect(created, isFalse);
+      expect(
+        provider.restoreErrorMessage,
+        'A restore request is already pending.',
+      );
+    });
+  });
+
+  group('CredibilityProvider request lifecycle', () {
+    test('ignores an older history response', () async {
+      final repository = _DeferredCredibilityRepository();
+      final provider = CredibilityProvider(repository);
+
+      final first = provider.fetchCredibilityHistory(pageNumber: 1);
+      final second = provider.fetchCredibilityHistory(pageNumber: 2);
+      repository.completeHistory(2);
+      await second;
+      repository.completeHistory(1);
+      await first;
+
+      expect(provider.historyPageNumber, 2);
+      expect(provider.historyItems.single.reason, 'Page 2');
+    });
+
+    test('does not notify after disposal', () async {
+      final repository = _DeferredCredibilityRepository();
+      final provider = CredibilityProvider(repository);
+      final request = provider.fetchCredibilityHistory();
+
+      provider.dispose();
+      repository.completeHistory(1);
+
+      await request;
+    });
+  });
+}
+
+CredibilityRestoreRequestModel _request() => CredibilityRestoreRequestModel(
+  restoreRequestId: 'restore-1',
+  requesterUserId: 'user-1',
+  credibilityHistoryId: 'history-1',
+  requestContent: 'Please review this deduction.',
+  status: 'pending',
+  createdAt: DateTime.utc(2026, 10, 6),
+);
+
+class _FakeCredibilityRepository implements CredibilityRepository {
+  _FakeCredibilityRepository({this.completer, this.failure});
+
+  final Completer<CredibilityRestoreRequestModel>? completer;
+  final AppFailure? failure;
+  int createCallCount = 0;
+  String? lastContent;
+
+  @override
+  Future<CredibilityRestoreRequestModel> createRestoreRequest({
+    required String credibilityHistoryId,
+    required String requestContent,
+  }) {
+    createCallCount++;
+    lastContent = requestContent;
+    if (failure != null) throw failure!;
+    return completer?.future ?? Future.value(_request());
+  }
+
+  @override
+  Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CredibilityHistoryPageModel> getCredibilityHistory({
+    String? targetUserId,
+    int pageNumber = 1,
+    int pageSize = 10,
+    String? searchReason,
+  }) => throw UnimplementedError();
+}
+
+class _DeferredCredibilityRepository implements CredibilityRepository {
+  final Map<int, Completer<CredibilityHistoryPageModel>> _historyRequests = {};
+
+  void completeHistory(int pageNumber) {
+    _historyRequests[pageNumber]!.complete(
+      CredibilityHistoryPageModel(
+        items: [
+          CredibilityHistoryModel(
+            historyId: 'history-$pageNumber',
+            pointDelta: 1,
+            balanceAfter: 80,
+            reason: 'Page $pageNumber',
+            createdAt: DateTime(2026),
+          ),
+        ],
+        pageNumber: pageNumber,
+        totalPages: 3,
+        totalItems: 21,
+      ),
+    );
+  }
+
+  @override
+  Future<CredibilityHistoryPageModel> getCredibilityHistory({
+    String? targetUserId,
+    int pageNumber = 1,
+    int pageSize = 10,
+    String? searchReason,
+  }) {
+    return (_historyRequests[pageNumber] ??=
+            Completer<CredibilityHistoryPageModel>())
+        .future;
+  }
+
+  @override
+  Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CredibilityRestoreRequestModel> createRestoreRequest({
+    required String credibilityHistoryId,
+    required String requestContent,
+  }) => throw UnimplementedError();
+}

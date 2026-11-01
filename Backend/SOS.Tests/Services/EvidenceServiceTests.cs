@@ -4,7 +4,8 @@ using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.Evidence;
+using SOS.BLL.DTOs.Evidence;
+using SOS.BLL.Exceptions;
 
 namespace SOS.Tests.Services;
 
@@ -47,6 +48,204 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
+    public async Task SetPinAsync_WhenPinAlreadyExists_RejectsWithoutReplacingHash()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+        var originalHash = repository.Password!.PasswordHash;
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.SetPinAsync(new SetEvidencePinRequest(userId, "654321", "654321")));
+
+        Assert.AreEqual("An evidence PIN already exists.", exception.Message);
+        Assert.AreEqual(originalHash, repository.Password.PasswordHash);
+        Assert.AreEqual(1, repository.SaveChangesCallCount);
+    }
+
+    [TestMethod]
+    public async Task SetPinAsync_WithMismatchedConfirmation_RejectsBeforeRepositoryLookup()
+    {
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.SetPinAsync(new SetEvidencePinRequest(Guid.NewGuid(), "123456", "654321")));
+
+        Assert.AreEqual("PIN confirmation does not match.", exception.Message);
+        Assert.AreEqual(0, repository.UserExistsCallCount);
+        Assert.AreEqual(0, repository.GetPasswordCallCount);
+        Assert.AreEqual(0, repository.SaveChangesCallCount);
+    }
+
+    [TestMethod]
+    public async Task SetPinAsync_WhenUserDoesNotExist_ThrowsWithoutSaving()
+    {
+        var repository = new EvidenceRepositoryStub { UserExists = false };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.SetPinAsync(new SetEvidencePinRequest(Guid.NewGuid(), "123456", "123456")));
+
+        Assert.AreEqual(1, repository.UserExistsCallCount);
+        Assert.AreEqual(0, repository.GetPasswordCallCount);
+        Assert.IsNull(repository.Password);
+        Assert.AreEqual(0, repository.SaveChangesCallCount);
+    }
+
+    [TestMethod]
+    public async Task ChangePinAsync_WithValidCurrentPin_ReplacesTheHash()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(
+            repository,
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
+        await service.SetPinAsync(
+            new SetEvidencePinRequest(userId, "123456", "123456"));
+        var previousHash = repository.Password!.PasswordHash;
+
+        var response = await service.ChangePinAsync(
+            new ChangeEvidencePinRequest(userId, "123456", "654321", "654321"));
+
+        Assert.IsTrue(response.IsValid);
+        Assert.AreNotEqual(previousHash, repository.Password.PasswordHash);
+        Assert.IsTrue(BCrypt.Net.BCrypt.Verify("654321", repository.Password.PasswordHash));
+        Assert.IsFalse(BCrypt.Net.BCrypt.Verify("123456", repository.Password.PasswordHash));
+        Assert.AreEqual(0, repository.Password.FailedAttemptCount);
+        Assert.IsNull(repository.Password.LockedUntil);
+    }
+
+    [TestMethod]
+    public async Task ChangePinAsync_WithInvalidCurrentPin_DoesNotReplaceTheHash()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(
+            repository,
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
+        await service.SetPinAsync(
+            new SetEvidencePinRequest(userId, "123456", "123456"));
+        var previousHash = repository.Password!.PasswordHash;
+
+        var response = await service.ChangePinAsync(
+            new ChangeEvidencePinRequest(userId, "000000", "654321", "654321"));
+
+        Assert.IsFalse(response.IsValid);
+        Assert.AreEqual(previousHash, repository.Password.PasswordHash);
+        Assert.AreEqual(1, repository.Password.FailedAttemptCount);
+    }
+
+    [TestMethod]
+    public async Task ChangePinAsync_RejectsMismatchedNewPinConfirmation()
+    {
+        var service = new EvidenceService(
+            new EvidenceRepositoryStub(),
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
+        var request = new ChangeEvidencePinRequest(
+            Guid.NewGuid(),
+            "123456",
+            "654321",
+            "654320");
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => service.ChangePinAsync(request));
+
+        StringAssert.Contains(exception.Message, "confirmation");
+    }
+
+    [TestMethod]
+    public async Task ChangePinAsync_RejectsNewPinThatMatchesCurrentPin()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(
+            repository,
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
+        await service.SetPinAsync(
+            new SetEvidencePinRequest(userId, "123456", "123456"));
+        var previousHash = repository.Password!.PasswordHash;
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => service.ChangePinAsync(
+                new ChangeEvidencePinRequest(userId, "123456", "123456", "123456")));
+
+        StringAssert.Contains(exception.Message, "different");
+        Assert.AreEqual(previousHash, repository.Password.PasswordHash);
+    }
+
+    [TestMethod]
+    public async Task ChangePinAsync_OnFifthWrongAttempt_LocksForFifteenMinutes()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+        var originalHash = repository.Password!.PasswordHash;
+
+        for (var attempt = 1; attempt <= 4; attempt++)
+        {
+            var response = await service.ChangePinAsync(
+                new ChangeEvidencePinRequest(userId, "000000", "654321", "654321"));
+            Assert.IsFalse(response.IsValid);
+            Assert.IsNull(response.LockedUntil);
+        }
+
+        var before = DateTime.UtcNow.AddMinutes(15);
+        var fifth = await service.ChangePinAsync(
+            new ChangeEvidencePinRequest(userId, "000000", "654321", "654321"));
+        var after = DateTime.UtcNow.AddMinutes(15);
+
+        Assert.IsFalse(fifth.IsValid);
+        Assert.AreEqual(5, repository.Password.FailedAttemptCount);
+        Assert.IsNotNull(fifth.LockedUntil);
+        Assert.IsTrue(fifth.LockedUntil >= before && fifth.LockedUntil <= after);
+        Assert.AreEqual(originalHash, repository.Password.PasswordHash);
+    }
+
+    [TestMethod]
+    public async Task ChangePinAsync_WhileLocked_ReturnsExistingLockWithoutSavingAgain()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+        for (var attempt = 0; attempt < 5; attempt++)
+            await service.ChangePinAsync(new ChangeEvidencePinRequest(userId, "000000", "654321", "654321"));
+        var lockedUntil = repository.Password!.LockedUntil;
+        var saveCount = repository.SaveChangesCallCount;
+        var hash = repository.Password.PasswordHash;
+
+        var response = await service.ChangePinAsync(
+            new ChangeEvidencePinRequest(userId, "123456", "654321", "654321"));
+
+        Assert.IsFalse(response.IsValid);
+        Assert.AreEqual(lockedUntil, response.LockedUntil);
+        Assert.AreEqual(5, repository.Password.FailedAttemptCount);
+        Assert.AreEqual(hash, repository.Password.PasswordHash);
+        Assert.AreEqual(saveCount, repository.SaveChangesCallCount);
+    }
+
+    [TestMethod]
+    public async Task ChangePinAsync_WhenPinDoesNotExist_ThrowsWithoutSaving()
+    {
+        var repository = new EvidenceRepositoryStub();
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.ChangePinAsync(new ChangeEvidencePinRequest(
+                Guid.NewGuid(), "123456", "654321", "654321")));
+
+        Assert.AreEqual("Create an evidence PIN first.", exception.Message);
+        Assert.AreEqual(0, repository.SaveChangesCallCount);
+    }
+
+    [TestMethod]
     public async Task CreateAsync_ReturnsExistingEvidenceForRepeatedClientRequestId()
     {
         var userId = Guid.NewGuid();
@@ -78,6 +277,144 @@ public sealed class EvidenceServiceTests
         Assert.AreEqual(clientRequestId, first.EvidenceId);
         Assert.AreEqual(first.EvidenceId, repeated.EvidenceId);
         Assert.AreEqual(1, repository.AddEvidenceCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WhenQuotaExceeded_ReturnsRetryDelayWithoutSaving()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true, CreateRetryAfterSeconds = 120 };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+        var request = new CreateEvidenceRequest(Guid.NewGuid(), userId, "123456", null,
+            "New evidence", null,
+            [new EvidenceAttachmentRequest("image", "https://example.test/evidence.jpg", 42, null, 1)]);
+
+        var error = await Assert.ThrowsExactlyAsync<EvidenceRateLimitException>(
+            () => service.CreateAsync(request));
+
+        Assert.AreEqual(120, error.RetryAfterSeconds);
+        Assert.AreEqual(0, repository.AddEvidenceCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithMaximumAttachmentCount_CreatesEvidence()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+        var attachments = Enumerable.Range(1, 5).Select(index =>
+            new EvidenceAttachmentRequest("image", $"file-{index}.jpg", 42, null, index)).ToList();
+
+        var result = await service.CreateAsync(new CreateEvidenceRequest(
+            Guid.NewGuid(), userId, "123456", null, "Five attachments", null, attachments));
+
+        Assert.HasCount(5, result.Attachments);
+        Assert.AreEqual(1, repository.AddEvidenceCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithWrongPin_ThrowsBeforeEvidenceLookupOrInsert()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+            service.CreateAsync(ValidCreateRequest(userId, "000000")));
+
+        Assert.AreEqual(0, repository.GetEvidenceByIdCallCount);
+        Assert.AreEqual(0, repository.TryAddEvidenceCallCount);
+        Assert.AreEqual(0, repository.AddEvidenceCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithForeignSosRequest_RejectsWithoutInsert()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true, SosRequestOwnedByUser = false };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+        var request = ValidCreateRequest(userId);
+        request = request with { SosRequestId = Guid.NewGuid() };
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.CreateAsync(request));
+
+        Assert.AreEqual("The SOS request does not belong to this user.", exception.Message);
+        Assert.AreEqual(1, repository.SosOwnershipCallCount);
+        Assert.AreEqual(0, repository.TryAddEvidenceCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithMoreThanFiveAttachments_RejectsWithoutInsert()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+        var attachments = Enumerable.Range(1, 6)
+            .Select(index => new EvidenceAttachmentRequest("image", $"file-{index}.jpg", 42, null, index))
+            .ToList();
+        var request = new CreateEvidenceRequest(
+            Guid.NewGuid(), userId, "123456", null, "Evidence", null, attachments);
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.CreateAsync(request));
+
+        Assert.AreEqual("Evidence must contain between one and five attachments.", exception.Message);
+        Assert.AreEqual(0, repository.TryAddEvidenceCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithTwoAudioAttachments_RejectsWithoutInsert()
+    {
+        var userId = Guid.NewGuid();
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+        var request = new CreateEvidenceRequest(
+            Guid.NewGuid(), userId, "123456", null, "Evidence", null,
+            [
+                new EvidenceAttachmentRequest("audio", "audio-1.mp3", 42, null, 1),
+                new EvidenceAttachmentRequest("audio", "audio-2.mp3", 42, null, 2)
+            ]);
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.CreateAsync(request));
+
+        Assert.AreEqual("Evidence can contain at most one audio attachment.", exception.Message);
+        Assert.AreEqual(0, repository.TryAddEvidenceCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WhenConcurrentInsertReturnsExisting_ReturnsExistingEvidence()
+    {
+        var userId = Guid.NewGuid();
+        var request = ValidCreateRequest(userId);
+        var existing = new Evidence
+        {
+            EvidenceId = request.ClientRequestId,
+            EvidenceGroupId = request.ClientRequestId,
+            OwnerUserId = userId,
+            EvidenceTitle = "Concurrent evidence",
+            VersionNumber = 1,
+            VersionStatus = "ACTIVE",
+            CreatedAt = DateTime.UtcNow
+        };
+        var repository = new EvidenceRepositoryStub
+        {
+            UserExists = true,
+            ConcurrentExisting = existing
+        };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+
+        var result = await service.CreateAsync(request);
+
+        Assert.AreEqual(existing.EvidenceId, result.EvidenceId);
+        Assert.AreEqual("Concurrent evidence", result.EvidenceTitle);
+        Assert.AreEqual(1, repository.TryAddEvidenceCallCount);
+        Assert.AreEqual(0, repository.AddEvidenceCallCount);
     }
 
     [TestMethod]
@@ -124,26 +461,88 @@ public sealed class EvidenceServiceTests
         Assert.AreEqual(string.Empty, result[0].Attachments[0].FileUrl);
     }
 
+    [TestMethod]
+    public async Task GetAllAsync_WhenNoEvidenceExists_ReturnsEmptyList()
+    {
+        var repository = new EvidenceRepositoryStub();
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+
+        var result = await service.GetAllAsync(Guid.NewGuid());
+
+        Assert.HasCount(0, result);
+        Assert.AreEqual(1, repository.GetActiveCallCount);
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_WithEmptyUserId_RejectsBeforeRepositoryLookup()
+    {
+        var repository = new EvidenceRepositoryStub();
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.GetAllAsync(Guid.Empty));
+
+        Assert.AreEqual(0, repository.GetActiveCallCount);
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_WhenRepositoryFails_PropagatesFailure()
+    {
+        var repository = new EvidenceRepositoryStub
+        {
+            GetActiveFailure = new InvalidOperationException("database unavailable")
+        };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => service.GetAllAsync(Guid.NewGuid()));
+
+        Assert.AreEqual("database unavailable", exception.Message);
+        Assert.AreEqual(1, repository.GetActiveCallCount);
+    }
+
+    private static CreateEvidenceRequest ValidCreateRequest(Guid userId, string pin = "123456") => new(
+        Guid.NewGuid(), userId, pin, null, "Evidence", null,
+        [new EvidenceAttachmentRequest("image", "evidence.jpg", 42, null, 1)]);
+
     private sealed class EvidenceRepositoryStub : IEvidenceRepository
     {
         public bool UserExists { get; init; }
         public EvidencePassword? Password { get; private set; }
         public int SaveChangesCallCount { get; private set; }
         public int AddEvidenceCallCount { get; private set; }
+        public int? CreateRetryAfterSeconds { get; init; }
         public IReadOnlyList<Evidence> ActiveEvidence { get; init; } = [];
+        public int GetActiveCallCount { get; private set; }
+        public int UserExistsCallCount { get; private set; }
+        public int GetPasswordCallCount { get; private set; }
+        public int GetEvidenceByIdCallCount { get; private set; }
+        public int TryAddEvidenceCallCount { get; private set; }
+        public int SosOwnershipCallCount { get; private set; }
+        public bool SosRequestOwnedByUser { get; init; }
+        public Evidence? ConcurrentExisting { get; init; }
+        public Exception? GetActiveFailure { get; init; }
         private readonly Dictionary<Guid, Evidence> _evidence = [];
 
-        public Task<bool> UserExistsAsync(Guid userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(UserExists);
+        public Task<bool> UserExistsAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            UserExistsCallCount++;
+            return Task.FromResult(UserExists);
+        }
 
-        public Task<bool> SosRequestOwnedByUserAsync(Guid sosRequestId, Guid userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(false);
+        public Task<bool> SosRequestOwnedByUserAsync(Guid sosRequestId, Guid userId, CancellationToken cancellationToken = default)
+        {
+            SosOwnershipCallCount++;
+            return Task.FromResult(SosRequestOwnedByUser);
+        }
 
         public Task<bool> EvidenceFileReferencedAsync(Guid ownerUserId, string fileName, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
-        public Task<EvidencePassword?> GetPasswordAsync(Guid userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Password);
+        public Task<EvidencePassword?> GetPasswordAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            GetPasswordCallCount++;
+            return Task.FromResult(Password);
+        }
 
         public Task AddPasswordAsync(EvidencePassword password, CancellationToken cancellationToken = default)
         {
@@ -151,24 +550,36 @@ public sealed class EvidenceServiceTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<Evidence>> GetActiveAsync(Guid ownerUserId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(ActiveEvidence);
+        public Task<IReadOnlyList<Evidence>> GetActiveAsync(Guid ownerUserId, CancellationToken cancellationToken = default)
+        {
+            GetActiveCallCount++;
+            if (GetActiveFailure is not null) throw GetActiveFailure;
+            return Task.FromResult(ActiveEvidence);
+        }
 
         public Task<IReadOnlyList<Evidence>> GetGroupAsync(Guid ownerUserId, Guid evidenceGroupId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<Evidence>>([]);
 
-        public Task<Evidence?> GetByIdAsync(Guid ownerUserId, Guid evidenceId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(
+        public Task<Evidence?> GetByIdAsync(Guid ownerUserId, Guid evidenceId, CancellationToken cancellationToken = default)
+        {
+            GetEvidenceByIdCallCount++;
+            return Task.FromResult(
                 _evidence.GetValueOrDefault(evidenceId) is { } evidence
                     && evidence.OwnerUserId == ownerUserId
                     ? evidence
                     : null);
+        }
 
-        public Task AddEvidenceAsync(Evidence evidence, CancellationToken cancellationToken = default)
+        public Task<EvidenceCreateOutcome> TryAddEvidenceAsync(Evidence evidence, CancellationToken cancellationToken = default)
         {
+            TryAddEvidenceCallCount++;
+            if (ConcurrentExisting is not null)
+                return Task.FromResult(new EvidenceCreateOutcome(ConcurrentExisting, null));
+            if (CreateRetryAfterSeconds is { } retryAfterSeconds)
+                return Task.FromResult(new EvidenceCreateOutcome(null, retryAfterSeconds));
             AddEvidenceCallCount++;
             _evidence[evidence.EvidenceId] = evidence;
-            return Task.CompletedTask;
+            return Task.FromResult(new EvidenceCreateOutcome(null, null));
         }
 
         public Task<Evidence> CreateVersionAsync(Guid ownerUserId, Guid evidenceGroupId, Evidence newVersion, CancellationToken cancellationToken = default) =>
@@ -176,6 +587,9 @@ public sealed class EvidenceServiceTests
 
         public Task<bool> SoftDeleteGroupAsync(Guid ownerUserId, Guid evidenceGroupId, DateTime deletedAt, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
+
+        public Task PurgeExpiredAsync(DateTime cutoff, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
 
         public Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {

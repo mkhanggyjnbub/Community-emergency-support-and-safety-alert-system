@@ -1,8 +1,56 @@
+@import url('./components/sos-user-profile.css');
+
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/be-vietnam-pro-regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../assets/fonts/be-vietnam-pro-semibold.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("../assets/fonts/be-vietnam-pro-extrabold.ttf") format("truetype");
+}
+
 :root {
   color-scheme: light;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #17202a;
-  background: #f5f7fa;
+  font-family: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #2f3a1d;
+  background: #f5f7ed;
+  --brand-ink: #2f3a1d;
+  --brand-green: #2f3a1d;
+  --brand-lime: #cfff74;
+  --brand-ground: #f5f7ed;
+  --brand-muted: #566047;
+  --surface: #ffffff;
+  --surface-soft: #f0f3e9;
+  --surface-selected: #e6edda;
+  --border: #e1e6d8;
+  --control-border: #c3ccb6;
+  --text: #2f3a1d;
+  --muted: #606b52;
+  --primary: #2f3a1d;
+  --primary-hover: #445431;
+  --accent: #cfff74;
+  --danger: #a83032;
+  --danger-soft: #fff0ee;
+  --positive: #3e683e;
+  --positive-soft: #ecf4e7;
+  --radius-card: 20px;
+  --radius-control: 12px;
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --t-hover: 180ms;
+  --t-ui: 260ms;
 }
 
 * {
@@ -11,10 +59,19 @@
 
 body {
   margin: 0;
+  -webkit-font-smoothing: antialiased;
+  line-height: 1.6;
 }
 
+::selection { background: var(--accent); color: var(--text); }
+[hidden] { display: none !important; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+input, select, textarea { accent-color: var(--primary); }
+img { max-width: 100%; }
+
 a {
-  color: #b42318;
+  color: #2f3a1d;
 }
 
 button,
@@ -25,8 +82,13 @@ textarea {
 }
 
 .page-card {
-  padding: 1.5rem;
-  border: 1px solid #dde2e7;
-  border-radius: 0.75rem;
+  padding: 1.75rem;
+  border: 1px solid #e3e8d8;
+  border-radius: 1rem;
   background: #fff;
+}
+
+:is(a, button, summary, input, select, textarea):focus-visible {
+  outline: 3px solid #6e873e;
+  outline-offset: 3px;
 }

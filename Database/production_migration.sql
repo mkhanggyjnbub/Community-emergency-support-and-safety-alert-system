@@ -69,12 +69,20 @@ CREATE TABLE app_user (
     content_template text NOT NULL DEFAULT '',
     countdown_seconds integer NOT NULL DEFAULT 5 CHECK (countdown_seconds >= 0),
     auto_record_evidence boolean NOT NULL DEFAULT false,
-    notify_contacts boolean NOT NULL DEFAULT true,
-    share_live_location boolean NOT NULL DEFAULT true,
+    notify_contacts boolean NOT NULL DEFAULT false,
+    notify_safety_circle boolean NOT NULL DEFAULT false,
+    use_contact_settings boolean NOT NULL DEFAULT true,
     sos_settings_updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT ck_app_user_auth CHECK (password_hash IS NOT NULL OR google_sub IS NOT NULL),
     CONSTRAINT ck_app_user_supporter_status CHECK (user_type = 'Supporter' OR supporter_status IS NULL)
 );
+
+COMMENT ON COLUMN app_user.notify_contacts IS
+    'Whether the main SOS flow publishes notifications to active Supporters and Dispatchers.';
+COMMENT ON COLUMN app_user.notify_safety_circle IS
+    'Whether the main SOS flow notifies accepted Safety Circle participants.';
+COMMENT ON COLUMN app_user.use_contact_settings IS
+    'Whether the main SOS flow uses SMS and call channels configured in Contact Setting.';
 
 CREATE TABLE staff (
     staff_id uuid PRIMARY KEY DEFAULT uuidv7(),
@@ -167,6 +175,8 @@ CREATE TABLE contact (
     phone_number varchar(20),
     email varchar(254),
     notify_on_sos boolean NOT NULL DEFAULT true,
+    sms_enabled boolean NOT NULL DEFAULT false,
+    call_enabled boolean NOT NULL DEFAULT false,
     share_location boolean NOT NULL DEFAULT true,
     priority_order integer NOT NULL DEFAULT 0 CHECK (priority_order >= 0),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -182,11 +192,19 @@ CREATE TABLE sos_shortcut (
     countdown_seconds integer CHECK (countdown_seconds >= 0),
     auto_record_evidence boolean,
     notify_contacts boolean,
-    share_live_location boolean,
+    notify_safety_circle boolean,
+    use_contact_settings boolean,
     is_enabled boolean NOT NULL DEFAULT true,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
+COMMENT ON COLUMN sos_shortcut.notify_contacts IS
+    'Whether this shortcut publishes an SOS notification to active Supporters and Dispatchers; NULL inherits the main SOS setting.';
+COMMENT ON COLUMN sos_shortcut.notify_safety_circle IS
+    'Whether this shortcut notifies accepted Safety Circle participants; NULL inherits the main SOS setting.';
+COMMENT ON COLUMN sos_shortcut.use_contact_settings IS
+    'Whether this shortcut uses SMS and call channels configured in Contact Setting; NULL inherits the main SOS setting.';
 
 CREATE TABLE sos_extension_device (
     extension_device_id uuid PRIMARY KEY DEFAULT uuidv7(),
@@ -250,7 +268,15 @@ CREATE TABLE evidence (
     description text,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     deleted_at timestamptz,
+    hidden_at timestamptz,
     CONSTRAINT uq_evidence_group_version UNIQUE (evidence_group_id, version_number)
+);
+
+CREATE TABLE evidence_file_deletion (
+    owner_user_id uuid NOT NULL,
+    file_name varchar(128) NOT NULL,
+    queued_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (owner_user_id, file_name)
 );
 
 CREATE TABLE evidence_attachment (
@@ -275,6 +301,9 @@ CREATE TABLE checkpoint (
     location geometry(Point, 4326) NOT NULL,
     risk_level varchar(30) NOT NULL CHECK (risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'archived')),
+    client_request_id uuid,
+    image_file_name varchar(255),
+    image_owner_id uuid,
     created_by_app_user_id uuid,
     created_by_staff_id uuid,
     reviewed_by_staff_id uuid,
@@ -290,6 +319,8 @@ CREATE TABLE dangerous_route (
     path_geometry geometry(LineString, 4326) NOT NULL,
     risk_level varchar(30) NOT NULL CHECK (risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'archived')),
+    image_file_name varchar(255),
+    image_owner_id uuid,
     created_by_app_user_id uuid,
     created_by_staff_id uuid,
     reviewed_by_staff_id uuid,
@@ -637,10 +668,16 @@ CREATE INDEX ix_rescue_supporter_status ON rescue_request (supporter_user_id, st
 CREATE INDEX ix_evidence_owner ON evidence (owner_user_id, created_at DESC);
 CREATE INDEX ix_evidence_sos ON evidence (sos_request_id);
 CREATE UNIQUE INDEX uq_evidence_one_active_version ON evidence (evidence_group_id) WHERE version_status = 'ACTIVE';
+CREATE INDEX ix_evidence_hidden_retention ON evidence (hidden_at)
+    WHERE version_status = 'HIDDEN' AND deleted_at IS NULL;
+CREATE INDEX ix_evidence_deleted_retention ON evidence (deleted_at)
+    WHERE deleted_at IS NOT NULL;
 CREATE INDEX ix_evidence_attachment_evidence ON evidence_attachment (evidence_id, sort_order);
 CREATE UNIQUE INDEX uq_evidence_attachment_one_audio ON evidence_attachment (evidence_id) WHERE media_type = 'audio';
 CREATE INDEX ix_checkpoint_location ON checkpoint USING gist (location);
 CREATE INDEX ix_checkpoint_status_risk ON checkpoint (status, risk_level);
+CREATE UNIQUE INDEX ux_checkpoint_client_request_id ON checkpoint (client_request_id)
+    WHERE client_request_id IS NOT NULL;
 CREATE INDEX ix_route_geometry ON dangerous_route USING gist (path_geometry);
 CREATE INDEX ix_route_status_risk ON dangerous_route (status, risk_level);
 CREATE INDEX ix_zone_geometry ON danger_zone USING gist (boundary_geometry);
@@ -656,6 +693,12 @@ CREATE INDEX ix_violation_user_status ON violation_record (user_id, status);
 CREATE INDEX ix_cred_history_user_created ON credibility_history (user_id, created_at DESC);
 CREATE INDEX ix_support_history_user_created ON support_point_history (supporter_user_id, created_at DESC);
 CREATE INDEX ix_restore_request_status ON point_restore_request (status, created_at);
+CREATE UNIQUE INDEX ux_restore_request_pending_cred_history
+    ON point_restore_request(requester_user_id, credibility_history_id)
+    WHERE status = 'pending' AND credibility_history_id IS NOT NULL;
+CREATE UNIQUE INDEX ux_restore_request_pending_support_history
+    ON point_restore_request(requester_user_id, support_point_history_id)
+    WHERE status = 'pending' AND support_point_history_id IS NOT NULL;
 CREATE INDEX ix_ai_chat_user_session ON ai_chat_log (user_id, session_key, created_at);
 CREATE INDEX ix_ai_analysis_review_status ON ai_analysis_result (review_status, created_at);
 CREATE INDEX ix_activity_entity ON system_activity_log (entity_type, entity_id, created_at DESC);

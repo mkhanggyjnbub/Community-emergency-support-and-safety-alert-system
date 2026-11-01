@@ -1,0 +1,61 @@
+import { test } from "vitest";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const values = new Map([["accessToken", "test-token"]]);
+globalThis.window = {
+  location: new URL("http://localhost:8080/"),
+  localStorage: {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  },
+};
+
+const { safetyCircleService } = await import("../js/services/safetyCircleService.js");
+const { profileService } = await import("../js/services/profileService.js");
+
+test("code preview and add use the same Profile connection identity", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return new Response(JSON.stringify(requests.length === 1
+      ? { connectionCode: "ABC12345", fullName: "Neighbor", userType: "Customer" }
+      : { circleMemberId: "member-id", memberUserId: "user-id", fullName: "Neighbor", status: "accepted" }));
+  };
+
+  const preview = await safetyCircleService.previewMemberByCode("ABC12345");
+  const added = await safetyCircleService.addMemberByCode(preview.connectionCode);
+
+  assert.equal(requests[0].url, "http://localhost:5080/api/SafetyCircle/member-preview?code=ABC12345");
+  assert.equal(requests[1].url, "http://localhost:5080/api/SafetyCircle/members/by-code");
+  assert.equal(requests[1].options.method, "POST");
+  assert.equal(JSON.parse(requests[1].options.body).code, "ABC12345");
+  assert.equal(requests[1].options.headers.Authorization, "Bearer test-token");
+  assert.equal(added.status, "accepted");
+});
+
+test("web code entry has no camera scanner", async () => {
+  const html = await readFile(new URL("../pages/safety-circle/join.html", import.meta.url), "utf8");
+  assert.match(html, /data-join-code/);
+  assert.doesNotMatch(html, /data-scan-qr|data-scan-video/);
+});
+
+test("Profile updates send multipart data through the shared API client", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(JSON.stringify({ success: true, data: { fullName: "Neighbor" } }));
+  };
+  const form = new FormData();
+  form.append("fullName", "Neighbor");
+
+  const profile = await profileService.updateProfile(form);
+
+  assert.equal(request.url, "http://localhost:5080/api/profile");
+  assert.equal(request.options.method, "PUT");
+  assert.equal(request.options.headers.Authorization, "Bearer test-token");
+  assert.equal(request.options.headers["Content-Type"], undefined);
+  assert.equal(request.options.body.get("fullName"), "Neighbor");
+  assert.equal(profile.fullName, "Neighbor");
+});

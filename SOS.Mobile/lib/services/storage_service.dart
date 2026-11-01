@@ -16,30 +16,35 @@ class StorageService {
     await updateCurrentUserSosSettings(
       message: message,
       autoRecordEvidence: currentUser?.autoRecordEvidence ?? false,
+      notifyContacts: currentUser?.notifyContacts ?? false,
+      notifySafetyCircle: currentUser?.notifySafetyCircle ?? false,
+      useContactSettings: currentUser?.useContactSettings ?? true,
     );
   }
 
   Future<void> updateCurrentUserSosSettings({
     required String message,
     required bool autoRecordEvidence,
+    required bool notifyContacts,
+    required bool notifySafetyCircle,
+    required bool useContactSettings,
   }) async {
     final normalizedMessage = message.trim();
     if (normalizedMessage.isEmpty) {
-      throw ArgumentError.value(
-        message,
-        'message',
-        'Nội dung không được trống',
-      );
+      throw ArgumentError.value(message, 'message', 'SOS content is required.');
     }
 
     final currentUser = await readCurrentUser();
     if (currentUser == null) {
-      throw StateError('Không tìm thấy hồ sơ local.');
+      throw StateError('No profile was found on this device.');
     }
     await writeCurrentUser(
       currentUser.copyWith(
         contentTemplate: normalizedMessage,
         autoRecordEvidence: autoRecordEvidence,
+        notifyContacts: notifyContacts,
+        notifySafetyCircle: notifySafetyCircle,
+        useContactSettings: useContactSettings,
         sosSettingsUpdatedAt: DateTime.now().toUtc(),
       ),
     );

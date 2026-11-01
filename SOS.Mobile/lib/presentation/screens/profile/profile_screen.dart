@@ -1,16 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 
 import '../../../app/routes.dart';
-import '../../../models/app_failure.dart';
-import '../../../models/evidence_model.dart';
 import '../../../models/user_model.dart';
-import '../../../providers/evidence_provider.dart';
-import '../../../providers/connectivity_provider.dart';
+import 'package:provider/provider.dart';
 import '../../../providers/session_provider.dart';
+import '../../../providers/profile_provider.dart';
+import '../../components/display_skeleton.dart';
 import '../../components/main_bottom_navigation.dart';
-import '../evidence/evidence_management_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -20,113 +16,26 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  late Future<_ProfileData> _profileData;
-  bool _changingEvidenceAccess = false;
-
   @override
   void initState() {
     super.initState();
-    _profileData = _loadProfile();
-  }
-
-  Future<_ProfileData> _loadProfile() async {
-    final user = context.read<SessionProvider>().currentUser;
-    EvidenceAccessStatus? evidenceAccess;
-    if (user != null) {
-      try {
-        final evidence = context.read<EvidenceProvider>();
-        await evidence.loadAccess(user.id);
-        evidenceAccess = evidence.accessStatus;
-      } on AppFailure {
-        evidenceAccess = null;
-      }
-    }
-    return _ProfileData(user: user, evidenceAccess: evidenceAccess);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<ProfileProvider>().fetchProfile();
+    });
   }
 
   Future<void> _openSosSettings() async {
     await Navigator.pushNamed(context, AppRoutes.sosSettings);
     if (!mounted) return;
     await context.read<SessionProvider>().refreshProfile();
-    if (!mounted) return;
-    setState(() => _profileData = _loadProfile());
-  }
-
-  Future<void> _changeEvidenceAccess(
-    UserModel user,
-    EvidenceAccessStatus access,
-    bool enabled,
-  ) async {
-    if (_changingEvidenceAccess) return;
-    if (!context.read<ConnectivityProvider>().isOnline) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Connect to the internet to change Evidence access.'),
-        ),
-      );
-      return;
-    }
-    final evidenceProvider = context.read<EvidenceProvider>();
-    String? pin;
-    String? confirmation;
-    if (enabled) {
-      final values = await _showPinDialog(confirm: !access.hasPin);
-      if (values == null) return;
-      pin = values.$1;
-      confirmation = values.$2;
-    }
-
-    setState(() => _changingEvidenceAccess = true);
-    try {
-      if (enabled && !access.hasPin) {
-        await evidenceProvider.createPin(user.id, pin!, confirmation!);
-      } else {
-        await evidenceProvider.setAccess(user.id, enabled, pin: pin);
-      }
-      if (!mounted) return;
-      setState(() => _profileData = _loadProfile());
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_evidenceAccessError(error, enabling: enabled))),
-      );
-    } finally {
-      if (mounted) setState(() => _changingEvidenceAccess = false);
-    }
-  }
-
-  String _evidenceAccessError(Object error, {required bool enabling}) {
-    if (error is AppFailure) return error.message;
-    return enabling
-        ? 'Cannot connect to the Evidence API. Make sure the backend is running on port 5080.'
-        : 'Unable to disable Evidence: $error';
-  }
-
-  Future<(String, String?)?> _showPinDialog({required bool confirm}) async {
-    return showDialog<(String, String?)>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _EvidencePinDialog(confirm: confirm),
-    );
-  }
-
-  Future<void> _openEvidence(EvidenceAccessStatus access) async {
-    if (!access.isEnabled) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Turn Evidence on before opening it.')),
-      );
-      return;
-    }
-    final evidenceProvider = context.read<EvidenceProvider>();
-    evidenceProvider.lock();
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const EvidenceManagementScreen()),
-    );
-    evidenceProvider.lock();
   }
 
   @override
   Widget build(BuildContext context) {
+    final data = _ProfileData(
+      user: context.watch<SessionProvider>().currentUser,
+    );
+    final profile = context.watch<ProfileProvider>();
     return Scaffold(
       backgroundColor: const Color(0xFFF6F9F8),
       appBar: AppBar(
@@ -134,413 +43,254 @@ class _ProfileScreenState extends State<ProfileScreen> {
         backgroundColor: const Color(0xFFF6F9F8),
         surfaceTintColor: Colors.transparent,
       ),
-      body: FutureBuilder<_ProfileData>(
-        future: _profileData,
-        builder: (context, snapshot) {
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final data = snapshot.data!;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-            children: [
+      body: RefreshIndicator(
+        onRefresh: () => profile.fetchProfile(force: true),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          children: [
+            if (data.user == null)
+              const DisplaySkeleton()
+            else
               _ProfileHeader(user: data.user),
-              const SizedBox(height: 24),
-              const Text(
-                'EMERGENCY SETTINGS',
-                style: TextStyle(
-                  color: Color(0xFF64748B),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.1,
-                ),
+            if (profile.error != null) Text(profile.error!),
+            const SizedBox(height: 24),
+            const Text(
+              'EMERGENCY SETTINGS',
+              style: TextStyle(
+                color: Color(0xFF64748B),
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.1,
               ),
-              const SizedBox(height: 10),
-              if (data.user != null && data.evidenceAccess != null) ...[
-                _EvidenceSettingsCard(
-                  access: data.evidenceAccess!,
-                  changing: _changingEvidenceAccess,
-                  onTap: () => _openEvidence(data.evidenceAccess!),
-                  onChanged: (value) => _changeEvidenceAccess(
-                    data.user!,
-                    data.evidenceAccess!,
-                    value,
+            ),
+            const SizedBox(height: 10),
+            Card(
+              elevation: 0,
+              color: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Color(0xFFDDE9E5)),
+              ),
+              child: ListTile(
+                contentPadding: const EdgeInsets.all(16),
+                onTap: _openSosSettings,
+                leading: Container(
+                  width: 48,
+                  height: 48,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFD9FAED),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.emergency_share_outlined,
+                    color: Color(0xFF0FAD7E),
                   ),
                 ),
-                const SizedBox(height: 10),
-              ],
-              _SosSettingsCard(user: data.user, onTap: _openSosSettings),
-            ],
-          );
-        },
-      ),
-      bottomNavigationBar: const MainBottomNavigation(selectedIndex: 3),
-    );
-  }
-}
-
-class _EvidencePinDialog extends StatefulWidget {
-  const _EvidencePinDialog({required this.confirm});
-
-  final bool confirm;
-
-  @override
-  State<_EvidencePinDialog> createState() => _EvidencePinDialogState();
-}
-
-class _EvidencePinDialogState extends State<_EvidencePinDialog> {
-  final _pinController = TextEditingController();
-  final _confirmController = TextEditingController();
-  String? _error;
-  bool _hidePin = true;
-  bool _hideConfirmation = true;
-
-  @override
-  void dispose() {
-    _pinController.dispose();
-    _confirmController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final pin = _pinController.text;
-    final confirmation = _confirmController.text;
-    if (!RegExp(r'^\d{6}$').hasMatch(pin)) {
-      setState(() => _error = 'PIN must contain exactly 6 digits.');
-      return;
-    }
-    if (widget.confirm && pin != confirmation) {
-      setState(() => _error = 'The two PIN values do not match.');
-      return;
-    }
-    Navigator.pop(context, (pin, widget.confirm ? confirmation : null));
-  }
-
-  @override
-  Widget build(BuildContext context) => Dialog(
-    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 400),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: const BoxDecoration(
-                color: Color(0xFFD9FAED),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.shield_outlined,
-                size: 36,
-                color: Color(0xFF0FAD7E),
+                title: const Text(
+                  'Setting SOS',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Text(
+                    data.user?.contentTemplate.trim().isNotEmpty == true
+                        ? data.user!.contentTemplate.trim()
+                        : 'I am in danger. Please help me!',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
               ),
             ),
-            const SizedBox(height: 18),
-            Text(
-              widget.confirm ? 'Create your Evidence PIN' : 'Enter your PIN',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: const Color(0xFF17211E),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              widget.confirm
-                  ? 'Use 6 digits you can remember. This PIN protects all your evidence.'
-                  : 'Confirm your existing PIN to turn Evidence back on.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFF64748B), height: 1.4),
-            ),
-            const SizedBox(height: 24),
-            _EvidencePinField(
-              controller: _pinController,
-              label: widget.confirm ? 'New PIN' : 'Evidence PIN',
-              autofocus: true,
-              obscureText: _hidePin,
-              textInputAction: widget.confirm
-                  ? TextInputAction.next
-                  : TextInputAction.done,
-              onVisibilityPressed: () => setState(() => _hidePin = !_hidePin),
-              onChanged: (_) => setState(() => _error = null),
-              onSubmitted: widget.confirm ? null : (_) => _submit(),
-            ),
-            if (widget.confirm) ...[
-              const SizedBox(height: 14),
-              _EvidencePinField(
-                controller: _confirmController,
-                label: 'Confirm new PIN',
-                obscureText: _hideConfirmation,
-                textInputAction: TextInputAction.done,
-                onVisibilityPressed: () =>
-                    setState(() => _hideConfirmation = !_hideConfirmation),
-                onChanged: (_) => setState(() => _error = null),
-                onSubmitted: (_) => _submit(),
-              ),
-            ],
             const SizedBox(height: 12),
-            _PinLengthIndicator(length: _pinController.text.length),
-            if (_error != null) ...[
-              const SizedBox(height: 14),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFECEA),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
+            if (data.user != null) ...[
+              if (data.user!.userType.toLowerCase() == 'supporter' ||
+                  (data.user!.supportPoints != null &&
+                      data.user!.supportPoints! > 0)) ...[
+                Row(
                   children: [
-                    const Icon(
-                      Icons.error_outline,
-                      size: 19,
-                      color: Color(0xFFBA1A1A),
-                    ),
-                    const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        _error!,
-                        style: const TextStyle(
-                          color: Color(0xFFBA1A1A),
-                          fontSize: 13,
+                      child: Card(
+                        elevation: 0,
+                        color: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                          side: const BorderSide(color: Color(0xFFDDE9E5)),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => Navigator.pushNamed(
+                            context,
+                            AppRoutes.credibility,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text(
+                                      'Credibility score',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.verified_user_outlined,
+                                      size: 18,
+                                      color: data.user!.credibilityScore >= 80
+                                          ? const Color(0xFF10B981)
+                                          : const Color(0xFFEAB308),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  '${data.user!.credibilityScore} / 100',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: data.user!.credibilityScore >= 80
+                                        ? const Color(0xFF10B981)
+                                        : (data.user!.credibilityScore >= 50
+                                              ? const Color(0xFFEAB308)
+                                              : const Color(0xFFEF4444)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Card(
+                        elevation: 0,
+                        color: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                          side: const BorderSide(color: Color(0xFFDDE9E5)),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => Navigator.pushNamed(
+                            context,
+                            AppRoutes.credibility,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Support points',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.volunteer_activism_outlined,
+                                      size: 18,
+                                      color: Color(0xFF0284C7),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  '${data.user!.supportPoints ?? 0} pts',
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF0284C7),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: FilledButton.icon(
-                onPressed: _submit,
-                icon: const Icon(Icons.lock_open_rounded),
-                label: Text(
-                  widget.confirm ? 'Create PIN & enable' : 'Verify & enable',
+              ] else ...[
+                Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: const BorderSide(color: Color(0xFFDDE9E5)),
+                  ),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.all(16),
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.credibility),
+                    leading: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFD9FAED),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.verified_user_outlined,
+                        color: Color(0xFF0FAD7E),
+                      ),
+                    ),
+                    title: Row(
+                      children: [
+                        const Text(
+                          'Trust score',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${data.user!.credibilityScore} / 100',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: data.user!.credibilityScore >= 80
+                                ? const Color(0xFF10B981)
+                                : (data.user!.credibilityScore >= 50
+                                      ? const Color(0xFFEAB308)
+                                      : const Color(0xFFEF4444)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Text(
+                        data.user!.credibilityScore >= 80
+                            ? 'Highest priority for rescue coordination'
+                            : (data.user!.credibilityScore >= 50
+                                  ? 'Standard response priority'
+                                  : 'Verification required before dispatch'),
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
+              ],
+            ],
           ],
         ),
       ),
-    ),
-  );
-}
-
-class _EvidencePinField extends StatelessWidget {
-  const _EvidencePinField({
-    required this.controller,
-    required this.label,
-    required this.obscureText,
-    required this.textInputAction,
-    required this.onVisibilityPressed,
-    required this.onChanged,
-    this.autofocus = false,
-    this.onSubmitted,
-  });
-
-  final TextEditingController controller;
-  final String label;
-  final bool obscureText;
-  final bool autofocus;
-  final TextInputAction textInputAction;
-  final VoidCallback onVisibilityPressed;
-  final ValueChanged<String> onChanged;
-  final ValueChanged<String>? onSubmitted;
-
-  @override
-  Widget build(BuildContext context) => TextField(
-    controller: controller,
-    autofocus: autofocus,
-    obscureText: obscureText,
-    obscuringCharacter: '•',
-    keyboardType: TextInputType.number,
-    textInputAction: textInputAction,
-    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-    maxLength: 6,
-    textAlign: TextAlign.center,
-    style: const TextStyle(
-      fontSize: 24,
-      fontWeight: FontWeight.w700,
-      letterSpacing: 10,
-    ),
-    onChanged: onChanged,
-    onSubmitted: onSubmitted,
-    decoration: InputDecoration(
-      labelText: label,
-      counterText: '',
-      filled: true,
-      fillColor: const Color(0xFFF6F9F8),
-      prefixIcon: const Icon(Icons.pin_outlined),
-      suffixIcon: IconButton(
-        tooltip: obscureText ? 'Show PIN' : 'Hide PIN',
-        onPressed: onVisibilityPressed,
-        icon: Icon(
-          obscureText
-              ? Icons.visibility_outlined
-              : Icons.visibility_off_outlined,
-        ),
-      ),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide.none,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: Color(0xFFDDE9E5)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: Color(0xFF0FAD7E), width: 2),
-      ),
-    ),
-  );
-}
-
-class _PinLengthIndicator extends StatelessWidget {
-  const _PinLengthIndicator({required this.length});
-
-  final int length;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisAlignment: MainAxisAlignment.center,
-    children: List.generate(
-      6,
-      (index) => AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        width: index < length ? 22 : 8,
-        height: 6,
-        margin: const EdgeInsets.symmetric(horizontal: 3),
-        decoration: BoxDecoration(
-          color: index < length
-              ? const Color(0xFF0FAD7E)
-              : const Color(0xFFDDE9E5),
-          borderRadius: BorderRadius.circular(20),
-        ),
-      ),
-    ),
-  );
-}
-
-class _EvidenceSettingsCard extends StatelessWidget {
-  const _EvidenceSettingsCard({
-    required this.access,
-    required this.changing,
-    required this.onTap,
-    required this.onChanged,
-  });
-
-  final EvidenceAccessStatus access;
-  final bool changing;
-  final VoidCallback onTap;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    elevation: 0,
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: Color(0xFFDDE9E5)),
-    ),
-    child: ListTile(
-      contentPadding: const EdgeInsets.all(16),
-      onTap: onTap,
-      leading: Container(
-        width: 48,
-        height: 48,
-        decoration: const BoxDecoration(
-          color: Color(0xFFFFF3D6),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(
-          access.isEnabled
-              ? Icons.folder_special_outlined
-              : Icons.folder_off_outlined,
-          color: const Color(0xFFF59E0B),
-        ),
-      ),
-      title: const Text(
-        'Evidence Management',
-        style: TextStyle(fontWeight: FontWeight.w800),
-      ),
-      subtitle: Text(
-        access.isEnabled
-            ? 'ON · PIN required to open'
-            : 'OFF · Evidence remains safely stored',
-      ),
-      trailing: changing
-          ? const SizedBox.square(
-              dimension: 24,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Switch(value: access.isEnabled, onChanged: onChanged),
-    ),
-  );
-}
-
-class _SosSettingsCard extends StatelessWidget {
-  const _SosSettingsCard({required this.user, required this.onTap});
-
-  final UserModel? user;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    elevation: 0,
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: Color(0xFFDDE9E5)),
-    ),
-    child: ListTile(
-      contentPadding: const EdgeInsets.all(16),
-      onTap: onTap,
-      leading: Container(
-        width: 48,
-        height: 48,
-        decoration: const BoxDecoration(
-          color: Color(0xFFD9FAED),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.emergency_share_outlined,
-          color: Color(0xFF0FAD7E),
-        ),
-      ),
-      title: const Text(
-        'SOS Setting',
-        style: TextStyle(fontWeight: FontWeight.w800),
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 5),
-        child: Text(
-          user?.contentTemplate.trim().isNotEmpty == true
-              ? user!.contentTemplate.trim()
-              : 'I am in danger and need help',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-      trailing: const Icon(Icons.chevron_right_rounded),
-    ),
-  );
+      bottomNavigationBar: const MainBottomNavigation(selectedIndex: 3),
+    );
+  }
 }
 
 class _ProfileHeader extends StatelessWidget {
@@ -583,8 +333,7 @@ class _ProfileHeader extends StatelessWidget {
 }
 
 class _ProfileData {
-  const _ProfileData({required this.user, required this.evidenceAccess});
+  const _ProfileData({required this.user});
 
   final UserModel? user;
-  final EvidenceAccessStatus? evidenceAccess;
 }

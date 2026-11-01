@@ -31,15 +31,26 @@ class LocalFirstSosRepository implements SosRepository {
       _dao.enqueueClose(sosId, closedAt);
 
   @override
-  Future<List<SosModel>> getActiveRequests() => _dao.getActiveRequests();
+  Future<List<SosModel>> getActiveRequests() async {
+    final currentUser = await _storageService.readCurrentUser();
+    return currentUser == null
+        ? const []
+        : _dao.getActiveRequests(currentUser.id);
+  }
+
+  @override
+  Future<List<ActiveSosMapItem>> getVisibleActiveRequests() => _api.getActive();
 
   @override
   Future<bool> hasPermanentFailure(String sosId) =>
       _dao.hasPermanentFailure(sosId);
 
   @override
-  Future<bool> hasRetryablePendingRequests() =>
-      _dao.hasRetryablePendingRequests();
+  Future<bool> hasRetryablePendingRequests() async {
+    final currentUser = await _storageService.readCurrentUser();
+    return currentUser != null &&
+        await _dao.hasRetryablePendingRequests(currentUser.id);
+  }
 
   @override
   Future<String?> getLastSyncError(String sosId) {
@@ -92,9 +103,9 @@ class LocalFirstSosRepository implements SosRepository {
       sos = await _dao.getById(sosId);
       if (sos?.serverSosId == null) return false;
     }
-    final close = (await _dao.getReadySosCloses())
-        .where((item) => item.sosId == sosId)
-        .firstOrNull;
+    final close = (await _dao.getReadySosCloses(
+      currentUser.id,
+    )).where((item) => item.sosId == sosId).firstOrNull;
     if (close == null || !await _dao.claimCloseForSync(sosId)) return false;
     try {
       await _api.close(sos!, close.closedAt);
@@ -112,14 +123,14 @@ class LocalFirstSosRepository implements SosRepository {
       return 0;
     }
     await _dao.resumeAuthPausedForOwner(currentUser.id);
-    final ids = await _dao.getReadySosIds();
+    final ids = await _dao.getReadySosIds(currentUser.id);
     var successCount = 0;
     for (final id in ids) {
       if (await trySyncRequest(id)) {
         successCount++;
       }
     }
-    final closes = await _dao.getReadySosCloses();
+    final closes = await _dao.getReadySosCloses(currentUser.id);
     for (final close in closes) {
       if (await trySyncClose(close.sosId)) successCount++;
     }

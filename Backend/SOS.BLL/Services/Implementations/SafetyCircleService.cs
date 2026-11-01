@@ -1,22 +1,26 @@
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Mappings;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.SafetyCircles;
+using SOS.BLL.DTOs.SafetyCircles;
 
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class SafetyCircleService : ISafetyCircleService
 {
     private readonly ISafetyCircleRepository _safetyCircleRepository;
-    private readonly IQrCodeGenerator _qrCodeGenerator;
+    private readonly INotificationService _notificationService;
+    private readonly ILiveLocationService? _liveLocations;
 
     public SafetyCircleService(
         ISafetyCircleRepository safetyCircleRepository,
-        IQrCodeGenerator qrCodeGenerator)
+        INotificationService notificationService,
+        ILiveLocationService? liveLocations = null)
     {
         _safetyCircleRepository = safetyCircleRepository;
-        _qrCodeGenerator = qrCodeGenerator;
+        _notificationService = notificationService;
+        _liveLocations = liveLocations;
     }
 
     public async Task<SafetyCircleOverviewResponse?> GetOverviewAsync(
@@ -28,38 +32,25 @@ public sealed class SafetyCircleService : ISafetyCircleService
             throw new ArgumentException(null, nameof(userId));
         }
 
-        var circle = await _safetyCircleRepository.GetOverviewByOwnerAsync(userId, cancellationToken);
+        var circle = await _safetyCircleRepository.GetOrCreateOverviewByOwnerAsync(userId, cancellationToken);
         if (circle is null) return null;
 
-        return new SafetyCircleOverviewResponse
-        {
-            CircleId = circle.CircleId,
-            CircleName = circle.CircleName,
-            Owner = new SafetyCircleOwnerResponse
-            {
-                UserId = circle.OwnerUserId,
-                ConnectionCode = circle.OwnerUser.ConnectionCode,
-                FullName = circle.OwnerUser.FullName,
-                UserType = circle.OwnerUser.UserType,
-                AvatarUrl = circle.OwnerUser.AvatarUrl
-            },
-            Members = circle.SafetyCircleMembers
-                .OrderBy(member => member.JoinedAt ?? member.InvitedAt)
-                .ThenBy(member => member.CircleMemberId)
-                .Select(member => new SafetyCircleOverviewMemberResponse
-                {
-                    CircleMemberId = member.CircleMemberId,
-                    UserId = member.MemberUserId,
-                    ConnectionCode = member.MemberUser.ConnectionCode,
-                    FullName = member.MemberUser.FullName,
-                    EvocativeName = member.EvocativeName,
-                    UserType = member.MemberUser.UserType,
-                    Status = member.Status,
-                    LocationSharingConsent = member.LocationSharingConsent,
-                    AvatarUrl = member.MemberUser.AvatarUrl
-                })
-                .ToList()
-        };
+        return circle.ToOverviewResponse();
+    }
+
+    public async Task<IReadOnlyList<SafetyCircleMembershipResponse>> GetMembershipsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
+
+        var memberships = await _safetyCircleRepository.GetMembershipsByUserAsync(
+            userId, cancellationToken);
+        return memberships
+            .Where(member => member.MemberUserId == userId &&
+                member.Status is "accepted" or "invited")
+            .Select(member => member.ToMembershipResponse())
+            .ToList();
     }
 
     public async Task<IReadOnlyList<SafetyCircleMemberResponse>> GetMembersAsync(
@@ -75,7 +66,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
             userId,
             cancellationToken);
 
-        return members.Select(ToResponse).ToList();
+        return members.Select(member => member.ToResponse()).ToList();
     }
 
     public async Task<SafetyCircleMemberResponse> UpdateEvocativeNameAsync(
@@ -112,7 +103,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
         member.EvocativeName = trimmedName;
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
 
-        return ToResponse(member);
+        return member.ToResponse();
     }
 
     public async Task DeleteMemberAsync(
@@ -139,28 +130,118 @@ public sealed class SafetyCircleService : ISafetyCircleService
             throw new KeyNotFoundException();
         }
 
+        var removedAt = DateTime.UtcNow;
         member.Status = "removed";
         member.LocationSharingConsent = false;
+        member.UpdatedAt = removedAt;
+        var notification = await _notificationService.QueueSafetyCircleMemberRemovedAsync(
+            userId,
+            member.MemberUserId,
+            member.CircleMemberId,
+            member.Circle.OwnerUser.FullName,
+            member.Circle.CircleName,
+            removedAt,
+            cancellationToken);
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
+        await _notificationService.PublishUserNotificationAsync(
+            member.MemberUserId, notification, cancellationToken);
+        if (_liveLocations is not null)
+            await _liveLocations.RevokeMemberAsync(member.CircleId, member.MemberUserId, true, cancellationToken);
+    }
+
+    public async Task<SafetyCircleMemberPreviewResponse> PreviewMemberByCodeAsync(
+        Guid ownerUserId, string? code, CancellationToken cancellationToken = default)
+    {
+        var target = await ResolveTargetAsync(ownerUserId, code, cancellationToken);
+        return new SafetyCircleMemberPreviewResponse
+        {
+            ConnectionCode = target.ConnectionCode,
+            FullName = target.FullName,
+            AvatarUrl = target.AvatarUrl,
+            UserType = target.UserType
+        };
+    }
+
+    public async Task<SafetyCircleMemberResponse> AddMemberByCodeAsync(
+        Guid ownerUserId, string? code, CancellationToken cancellationToken = default)
+    {
+        var target = await ResolveTargetAsync(ownerUserId, code, cancellationToken);
+        var circle = await _safetyCircleRepository.GetOrCreateOverviewByOwnerAsync(
+            ownerUserId, cancellationToken) ?? throw new KeyNotFoundException();
+        await using var transaction = await _safetyCircleRepository.BeginJoinRequestAsync(
+            circle.CircleId, cancellationToken) ?? throw new KeyNotFoundException();
+        var member = await _safetyCircleRepository.GetMemberByCircleAndUserAsync(
+            circle.CircleId, target.AppUserId, cancellationToken);
+        if (member is not null && member.Status is "accepted" or "invited")
+            throw new InvalidOperationException("This account is already a member or has a pending request.");
+        var now = DateTime.UtcNow;
+        if (member is null)
+        {
+            member = new SafetyCircleMember
+            {
+                CircleMemberId = Guid.CreateVersion7(),
+                CircleId = circle.CircleId,
+                MemberUserId = target.AppUserId,
+                Status = "accepted",
+                LocationSharingConsent = false,
+                InvitedAt = now,
+                JoinedAt = now,
+                UpdatedAt = now
+            };
+            await _safetyCircleRepository.AddAsync(member, cancellationToken);
+        }
+        else
+        {
+            member.Status = "accepted";
+            member.EvocativeName = null;
+            member.LocationSharingConsent = false;
+            member.InvitedAt = now;
+            member.JoinedAt = now;
+            member.UpdatedAt = now;
+        }
+        var notifications = await _notificationService.QueueSafetyCircleMemberJoinedAsync(
+            ownerUserId,
+            target.AppUserId,
+            member.CircleMemberId,
+            target.FullName,
+            circle.CircleName,
+            cancellationToken);
+        await _safetyCircleRepository.SaveJoinRequestAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        member.MemberUser = target;
+        foreach (var delivery in notifications)
+        {
+            await _notificationService.PublishUserNotificationAsync(
+                delivery.RecipientUserId, delivery.Notification, cancellationToken);
+        }
+        return member.ToResponse();
+    }
+
+    private async Task<AppUser> ResolveTargetAsync(Guid ownerUserId, string? code,
+        CancellationToken cancellationToken)
+    {
+        if (ownerUserId == Guid.Empty) throw new ArgumentException(null, nameof(ownerUserId));
+        var normalized = code?.Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(normalized) || normalized.Length > 100)
+            throw new ArgumentException(null, nameof(code));
+        var target = await _safetyCircleRepository.GetActiveUserByConnectionCodeAsync(
+            normalized, cancellationToken) ?? throw new KeyNotFoundException();
+        if (target.AppUserId == ownerUserId)
+            throw new InvalidOperationException("You cannot add yourself to your Safety Circle.");
+        return target;
     }
 
     public async Task<SafetyCircleJoinPreviewResponse> GetJoinPreviewAsync(
-        string? code,
+        Guid userId, string? code,
         CancellationToken cancellationToken = default)
     {
-        var trimmedCode = code?.Trim();
+        var trimmedCode = code?.Trim().ToUpperInvariant();
         if (string.IsNullOrWhiteSpace(trimmedCode) || trimmedCode.Length > 100)
             throw new ArgumentException(null, nameof(code));
 
-        var circle = await _safetyCircleRepository.GetCircleByConnectionCodeAsync(trimmedCode, cancellationToken);
-        if (circle is null) throw new KeyNotFoundException();
+        var circle = await ResolveCircleAsync(userId, trimmedCode, cancellationToken);
 
-        return new SafetyCircleJoinPreviewResponse
-        {
-            ConnectionCode = circle.OwnerUser.ConnectionCode,
-            CircleName = circle.CircleName,
-            OwnerName = circle.OwnerUser.FullName
-        };
+        return circle.ToJoinPreviewResponse();
     }
 
     public async Task<SafetyCircleJoinRequestResponse> RequestToJoinAsync(
@@ -169,14 +250,14 @@ public sealed class SafetyCircleService : ISafetyCircleService
         CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
-        var trimmedCode = code?.Trim();
+        var trimmedCode = code?.Trim().ToUpperInvariant();
         if (string.IsNullOrWhiteSpace(trimmedCode) || trimmedCode.Length > 100)
             throw new ArgumentException(null, nameof(code));
 
-        var circle = await _safetyCircleRepository.GetCircleByConnectionCodeAsync(trimmedCode, cancellationToken);
-        if (circle is null) throw new KeyNotFoundException();
-        if (circle.OwnerUserId == userId)
-            throw new InvalidOperationException("You are already the owner of this Safety Circle.");
+        var circle = await ResolveCircleAsync(userId, trimmedCode, cancellationToken);
+
+        await using var transaction = await _safetyCircleRepository.BeginJoinRequestAsync(
+            circle.CircleId, cancellationToken) ?? throw new KeyNotFoundException();
 
         var member = await _safetyCircleRepository.GetMemberByCircleAndUserAsync(
             circle.CircleId, userId, cancellationToken);
@@ -204,16 +285,16 @@ public sealed class SafetyCircleService : ISafetyCircleService
             member.LocationSharingConsent = false;
             member.InvitedAt = DateTime.UtcNow;
             member.JoinedAt = null;
+            member.UpdatedAt = DateTime.UtcNow;
         }
 
-        await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
-        return new SafetyCircleJoinRequestResponse
-        {
-            CircleMemberId = member.CircleMemberId,
-            CircleName = circle.CircleName,
-            OwnerName = circle.OwnerUser.FullName,
-            Status = member.Status
-        };
+        var notification = await _notificationService.QueueSafetyCircleRequestAsync(
+            userId, circle.OwnerUserId, member.CircleMemberId, cancellationToken);
+        await _safetyCircleRepository.SaveJoinRequestAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        await _notificationService.PublishUserNotificationAsync(
+            circle.OwnerUserId, notification, cancellationToken);
+        return circle.ToJoinRequestResponse(member);
     }
 
     public async Task ReviewJoinRequestAsync(
@@ -232,34 +313,23 @@ public sealed class SafetyCircleService : ISafetyCircleService
         member.Status = approve ? "accepted" : "declined";
         member.LocationSharingConsent = false;
         member.JoinedAt = approve ? DateTime.UtcNow : null;
+        var resultNotification = await _notificationService.QueueSafetyCircleRequestResultAsync(
+            ownerUserId, member.MemberUserId, member.CircleMemberId, approve,
+            cancellationToken);
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
+        await _notificationService.PublishUserNotificationAsync(
+            member.MemberUserId, resultNotification, cancellationToken);
     }
 
-    public async Task<SafetyCircleQrResponse> GetInviteQrAsync(
-        Guid userId,
-        CancellationToken cancellationToken = default)
+    private async Task<SafetyCircle> ResolveCircleAsync(Guid requesterId, string code,
+        CancellationToken cancellationToken)
     {
-        if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
-
-        var circle = await _safetyCircleRepository.GetOverviewByOwnerAsync(
-            userId,
-            cancellationToken) ?? throw new KeyNotFoundException();
-        return new SafetyCircleQrResponse
-        {
-            Svg = _qrCodeGenerator.GenerateSvg(circle.OwnerUser.ConnectionCode)
-        };
+        var target = await _safetyCircleRepository.GetActiveUserByConnectionCodeAsync(code, cancellationToken)
+            ?? throw new KeyNotFoundException();
+        if (target.AppUserId == requesterId)
+            throw new InvalidOperationException("You cannot join your own Safety Circle.");
+        return await _safetyCircleRepository.GetOrCreateOverviewByOwnerAsync(target.AppUserId, cancellationToken)
+            ?? throw new KeyNotFoundException();
     }
 
-    private static SafetyCircleMemberResponse ToResponse(SafetyCircleMember member)
-    {
-        return new SafetyCircleMemberResponse
-        {
-            CircleMemberId = member.CircleMemberId,
-            MemberUserId = member.MemberUserId,
-            FullName = member.MemberUser.FullName,
-            AvatarUrl = member.MemberUser.AvatarUrl,
-            EvocativeName = member.EvocativeName,
-            Status = member.Status
-        };
-    }
 }

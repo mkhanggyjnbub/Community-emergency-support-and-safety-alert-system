@@ -1,5 +1,146 @@
-import { mapApi } from "../api/mapApi.js";
+import { mapApi } from "../api/mapApi.js?v=20261029.1";
+
+function normalizePlaces(response) {
+  return Array.isArray(response) ? response : [];
+}
 
 export const mapService = {
-  loadMarkers: () => mapApi.getMarkers(),
+  loadConfiguration() {
+    return mapApi.getConfiguration();
+  },
+
+  async searchPlaces(query) {
+    const normalizedQuery = query.trim();
+    if (!normalizedQuery) return [];
+    return normalizePlaces(await mapApi.searchPlaces(normalizedQuery));
+  },
+
+  async loadPlaceDetail(refId) {
+    if (!refId) throw new Error("A place id is required.");
+    return mapApi.getPlaceDetail(refId);
+  },
+
+  async loadCheckpoints() {
+    return normalizePlaces(await mapApi.getCheckpoints());
+  },
+
+  async loadOwnedCheckpoints() {
+    return normalizePlaces(await mapApi.getOwnedCheckpoints());
+  },
+
+  async loadManagedCheckpoints() {
+    return normalizePlaces(await mapApi.getManagedCheckpoints());
+  },
+
+  async loadPendingCheckpointChangeRequests() {
+    return normalizePlaces(await mapApi.getPendingCheckpointChangeRequests());
+  },
+
+  saveCheckpoint(checkpointId, request) {
+    return checkpointId
+      ? mapApi.updateCheckpoint(checkpointId, request)
+      : mapApi.createCheckpoint(request);
+  },
+
+  deleteCheckpoint(checkpointId) {
+    if (!checkpointId) throw new Error("A checkpoint id is required.");
+    return mapApi.deleteCheckpoint(checkpointId);
+  },
+
+  reviewCheckpointChangeRequest(changeRequestId, approved, reviewNote = null) {
+    if (!changeRequestId) throw new Error("A checkpoint change request id is required.");
+    return mapApi.reviewCheckpointChangeRequest(changeRequestId, { approved, reviewNote });
+  },
+
+  loadCheckpointChangeRequestImage(changeRequestId) {
+    if (!changeRequestId) throw new Error("A checkpoint change request id is required.");
+    return mapApi.getCheckpointChangeRequestImage(changeRequestId);
+  },
+
+  loadCheckpointImage(checkpointId) {
+    if (!checkpointId) throw new Error("A checkpoint id is required.");
+    return mapApi.getCheckpointImage(checkpointId);
+  },
+
+  async loadDangerousRoutes() {
+    return normalizePlaces(await mapApi.getDangerousRoutes());
+  },
+
+  async loadOwnedDangerousRoutes() {
+    return normalizePlaces(await mapApi.getOwnedDangerousRoutes());
+  },
+
+  async loadManagedDangerousRoutes() {
+    return normalizePlaces(await mapApi.getManagedDangerousRoutes());
+  },
+
+  loadDangerousRouteImage(routeId) {
+    if (!routeId) throw new Error("A dangerous route id is required.");
+    return mapApi.getDangerousRouteImage(routeId);
+  },
+
+  async loadPendingDangerousRouteChangeRequests() {
+    return normalizePlaces(await mapApi.getPendingDangerousRouteChangeRequests());
+  },
+
+  async loadPendingDangerousRouteModerationRequests() {
+    return normalizePlaces(await mapApi.getPendingDangerousRouteModerationRequests());
+  },
+
+  saveDangerousRoute(routeId, request, managed = false) {
+    if (!managed) return mapApi.updateDangerousRoute(routeId, request);
+    const form = request instanceof FormData ? request : dangerousRouteFormData(request);
+    return routeId
+      ? mapApi.updateManagedDangerousRoute(routeId, form)
+      : mapApi.createDangerousRoute(form);
+  },
+
+  deleteDangerousRoute(routeId) {
+    if (!routeId) throw new Error("A dangerous route id is required.");
+    return mapApi.deleteDangerousRoute(routeId);
+  },
+
+  reviewDangerousRouteChangeRequest(changeRequestId, approved, reviewNote = null) {
+    if (!changeRequestId) throw new Error("A dangerous route change request id is required.");
+    return mapApi.reviewDangerousRouteChangeRequest(changeRequestId, { approved, reviewNote });
+  },
+
+  async loadDangerZones(managed = false) {
+    return normalizePlaces(await (managed
+      ? mapApi.getManagedDangerZones()
+      : mapApi.getDangerZones()));
+  },
+
+  saveDangerZone(zoneId, request) {
+    const form = new FormData();
+    form.append("zoneName", request.zoneName || "");
+    form.append("description", request.description || "");
+    form.append("boundary", JSON.stringify(request.boundary || []));
+    form.append("riskLevel", request.riskLevel || "unknown");
+    form.append("status", request.status || "pending");
+    if (request.image instanceof File && request.image.size > 0) {
+      form.append("image", request.image, request.image.name);
+    }
+    return zoneId
+      ? mapApi.updateDangerZone(zoneId, form)
+      : mapApi.createDangerZone(form);
+  },
+
+  loadDangerZoneImage(zoneId) {
+    if (!zoneId) throw new Error("A danger zone id is required.");
+    return mapApi.getDangerZoneImage(zoneId);
+  },
+
+  deleteDangerZone(zoneId) {
+    if (!zoneId) throw new Error("A danger zone id is required.");
+    return mapApi.deleteDangerZone(zoneId);
+  },
 };
+
+function dangerousRouteFormData(request) {
+  const form = new FormData();
+  Object.entries(request || {}).forEach(([key, value]) => {
+    form.append(key, key === "pathCoordinates" ? JSON.stringify(value || []) : String(value ?? ""));
+  });
+  return form;
+}

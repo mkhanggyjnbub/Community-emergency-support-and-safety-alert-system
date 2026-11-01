@@ -1,45 +1,56 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in | Community SOS</title>
-  <link rel="stylesheet" href="../../css/style.css">
-  <link rel="stylesheet" href="../../css/layout.css">
-  <link rel="stylesheet" href="../../css/pages/login.css">
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>Sign in | Community SOS</title>
+ <link rel="stylesheet" href="../../css/style.css">
+ <link rel="stylesheet" href="../../css/layout/layout.css">
+ <link rel="stylesheet" href="../../css/pages/login.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
-<body>
-  <main class="auth-layout">
-    <section class="page-card auth-card">
-      <h1>Sign in</h1>
-      <form class="auth-form" data-feature="login">
-        <label>Email <input type="email" name="email" autocomplete="email" required></label>
-        <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
-        <button type="submit">Sign in</button>
-      </form>
-      <p><a href="./forgot-password.html">Forgot password?</a></p>
-      <p><a href="../../index.html">Return home</a></p>
-    </section>
-  </main>
-  <script type="module" src="../../js/app.js"></script>
-  <script type="module">
-    document.querySelector('.auth-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const email = document.querySelector('input[name="email"]').value;
-      const password = document.querySelector('input[name="password"]').value;
-      
-      const payload = {
-        email: email,
-        password: password,
-        roleType: "USER"
-      };
-      
-      console.log('Gửi request User Login:', payload);
-      
-      // Giả lập sau khi login thành công, chuyển hướng về trang index.html
-      // Ở thực tế, bạn sẽ đợi response từ API (fetch) thành công rồi mới gọi chuyển hướng
-      window.location.href = '../../index.html';
-    });
-  </script>
+<body class="login-page auth-surface">
+  <header data-component="navbar"></header>
+ <main class="auth-layout login-layout">
+ <div class="login-shell">
+ <section class="page-card auth-card login-card" aria-labelledby="login-title">
+ <header class="login-heading">
+ <a class="login-brand" href="../../index.html" aria-label="Community SOS home"><img src="../../assets/images/community-mark.svg" width="56" height="56" alt=""></a>
+ <h1 id="login-title">Community SOS</h1><p>Community Access</p>
+ </header>
+ <form class="auth-form login-form" id="userLoginForm" data-feature="login" data-login-type="USER">
+ <div class="login-field">
+ <label for="email">Email address</label>
+ <input id="email" type="email" name="username" autocomplete="username" placeholder="you@example.com" required>
+ </div>
+ <div class="login-field">
+ <div class="login-label-row"><label for="password">Password</label><a href="./user_forgot_password.html">Forgot password?</a></div>
+ <div class="login-password">
+ <input id="password" type="password" name="password" autocomplete="current-password" placeholder="Enter your password" required>
+ <button class="login-eye" type="button" data-password-toggle aria-label="Show password" aria-controls="password" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+ </div>
+ </div>
+ <p class="login-error" data-login-error role="alert" tabindex="-1" hidden></p>
+ <button class="login-submit" type="submit"><span>Login</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+</form>
+ <div class="login-divider"><span>OR</span></div>
+ <div id="google-sign-in" aria-label="Sign in with Google"><button class="login-google" type="button" disabled><span class="google-mark" aria-hidden="true">G</span><span>Sign in with Google</span></button></div>
+ <p id="google-note" class="login-google-note" role="status" hidden></p>
+ <p class="login-register">New to Community SOS? <a href="./register.html">Create an account</a></p>
+ </section>
+ 
+ </div>
+ </main>
+ <script type="module">
+ import { mountLogin, mountPasswordToggle } from "../../js/pages/auth/login.js";
+ import { mountGoogleLogin } from "../../js/pages/auth/googleLogin.js";
+ mountGoogleLogin(document.getElementById('google-sign-in'), document.getElementById('google-note'));
+ mountLogin(document.querySelector('[data-feature="login"]'));
+ mountPasswordToggle(document.querySelector('[data-password-toggle]'), document.getElementById('password'));
+ </script>
+  <footer data-component="footer"></footer>
+  <script type="module" src="../../js/components/authLayout.js"></script>
 </body>
 </html>

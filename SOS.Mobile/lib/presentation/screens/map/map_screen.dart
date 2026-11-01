@@ -1,11 +1,3156 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
+import 'package:provider/provider.dart';
 
-import '../../components/feature_placeholder.dart';
+import '../../../app/theme.dart';
+import '../../../config/api_config.dart';
+import '../../widgets/map_comment_section.dart';
+import '../../../models/checkpoint_model.dart';
+import '../../../models/dangerous_route_model.dart';
+import '../../../models/danger_zone_model.dart';
+import '../../../models/device_location.dart';
+import '../../../models/location_model.dart';
+import '../../../models/safety_circle_model.dart';
+import '../../../models/sos_model.dart';
+import '../../../models/safety_verification_model.dart';
+import '../../../providers/map_provider.dart';
+import '../../../providers/safety_circle_provider.dart';
+import '../../../providers/session_provider.dart';
+import '../../../providers/sos_provider.dart';
+import '../../components/main_bottom_navigation.dart';
+import '../../components/main_page_header.dart';
+import '../../components/main_tabs.dart';
+import 'checkpoint_form_sheet.dart';
+import 'dangerous_route_form_sheet.dart';
 
-class MapScreen extends StatelessWidget {
+class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      const FeaturePlaceholder(title: 'Emergency map');
+  State<MapScreen> createState() => _MapScreenState();
+}
+
+class _MapScreenState extends State<MapScreen> {
+  static const _checkpointVerificationRadiusMeters = 250.0;
+  static const _dangerousRouteVerificationRadiusMeters = 150.0;
+  static const _maritimeSourceId = 'vietnam-maritime-labels';
+  static const _eastSeaLayerId = 'east-sea-label';
+  static const _archipelagoLayerId = 'vietnam-archipelago-labels';
+  static const _islandPointsLayerId = 'vietnam-island-points';
+  static const _islandLabelsLayerId = 'vietnam-island-labels';
+  static const _maritimeFeatures = {
+    'type': 'FeatureCollection',
+    'features': [
+      {
+        'type': 'Feature',
+        'properties': {
+          'label': 'Quần đảo Hoàng Sa (Việt Nam)',
+          'kind': 'archipelago',
+        },
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [111.617, 16.54],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {
+          'label': 'Quần đảo Trường Sa (Việt Nam)',
+          'kind': 'archipelago',
+        },
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [114.367, 10.183],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {'label': 'BIỂN ĐÔNG', 'kind': 'sea'},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [113.3, 13.5],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {'label': 'Đảo Hoàng Sa', 'kind': 'island'},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [111.617, 16.54],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {'label': 'Đảo Phú Lâm', 'kind': 'island'},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [112.339, 16.833],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {'label': 'Đảo Linh Côn', 'kind': 'island'},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [112.733, 16.667],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {'label': 'Đảo Tri Tôn', 'kind': 'island'},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [111.2, 15.783],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {'label': 'Đảo Song Tử Tây', 'kind': 'island'},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [114.329, 11.429],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {'label': 'Đảo Sơn Ca', 'kind': 'island'},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [114.478, 10.375],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {'label': 'Đảo Nam Yết', 'kind': 'island'},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [114.367, 10.183],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {'label': 'Đảo Sinh Tồn', 'kind': 'island'},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [114.33, 9.88],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {'label': 'Đảo Trường Sa', 'kind': 'island'},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [111.917, 8.644],
+        },
+      },
+      {
+        'type': 'Feature',
+        'properties': {'label': 'Đảo An Bang', 'kind': 'island'},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [112.918, 7.887],
+        },
+      },
+    ],
+  };
+  static final Point _vietnamCenter = Point(
+    coordinates: Position(108.2772, 14.0583),
+  );
+  static const double _sharedLocationFocusZoom = 16.0;
+
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  late final CameraViewportState _initialViewport = _cameraViewport(
+    _provider?.lastViewport,
+  );
+  MapProvider? _provider;
+  SosProvider? _sosProvider;
+  MapboxMap? _map;
+  CircleAnnotationManager? _searchMarkerManager;
+  PointAnnotationManager? _checkpointMarkerManager;
+  Future<void> _checkpointRenderQueue = Future<void>.value();
+  PolygonAnnotationManager? _checkpointRadiusManager;
+  CircleAnnotationManager? _checkpointDraftMarkerManager;
+  PolylineAnnotationManager? _dangerousRouteManager;
+  CircleAnnotationManager? _dangerousRouteEndpointManager;
+  PolylineAnnotationManager? _dangerousRouteDraftManager;
+  PolygonAnnotationManager? _dangerZoneManager;
+  CircleAnnotationManager? _currentLocationMarkerManager;
+  CircleAnnotationManager? _sosPulseManager;
+  PointAnnotationManager? _sosIconManager;
+  List<CircleAnnotation> _sosPulseAnnotations = const [];
+  Timer? _sosPulseTimer;
+  Uint8List? _sosMarkerImage;
+  final Map<int, Uint8List> _checkpointMarkerImages = {};
+  DateTime? _sosPulseStartedAt;
+  bool _pulseUpdatePending = false;
+  Cancelable? _checkpointTapListener;
+  Cancelable? _dangerousRouteTapListener;
+  Cancelable? _dangerZoneTapListener;
+  final Map<String, CheckpointModel> _checkpointByAnnotationId = {};
+  final Map<String, DangerousRouteModel> _dangerousRouteByAnnotationId = {};
+  final Map<String, DangerZoneModel> _dangerZoneByAnnotationId = {};
+  Map<String, _ProjectedCircleLocation> _projectedCircleLocations = const {};
+  ui.Size _mapSize = ui.Size.zero;
+  String? _selectedCircleKey;
+  bool _projectingLocations = false;
+  bool _projectionQueued = false;
+  bool _cameraReady = false;
+  Object? _renderedCircleLocations;
+  LocationDetail? _renderedLocation;
+  DeviceLocation? _renderedCurrentLocation;
+  List<CheckpointModel>? _renderedCheckpoints;
+  List<DangerousRouteModel>? _renderedDangerousRoutes;
+  List<DangerZoneModel>? _renderedDangerZones;
+  List<ActiveSosMapItem>? _renderedActiveSosRequests;
+  String? _configuredToken;
+  bool _hasAutoFocusedCurrentLocation = false;
+  bool _isSelectingCheckpointLocation = false;
+  bool _isOpeningCheckpointSheet = false;
+  bool _isSelectingDangerousRoute = false;
+  final List<Position> _dangerousRouteDraftPoints = [];
+  final Set<String> _promptedSafetyTargets = {};
+  bool _verificationPromptOpen = false;
+  DateTime? _lastVerificationPromptAt;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final provider = context.read<MapProvider>();
+    if (!identical(provider, _provider)) {
+      _provider?.removeListener(_onProviderChanged);
+      _checkpointTapListener?.cancel();
+      _dangerousRouteTapListener?.cancel();
+      _dangerZoneTapListener?.cancel();
+      _provider = provider..addListener(_onProviderChanged);
+      _renderedLocation = provider.selectedLocation;
+      _renderedCurrentLocation = provider.currentMapLocation;
+      if (provider.viewStatus == MapViewStatus.idle) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(provider.initialize());
+        });
+      }
+      if (provider.circleLocationsEnabled) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(context.read<SafetyCircleProvider>().load());
+        });
+      }
+    }
+    final sosProvider = context.read<SosProvider?>();
+    if (!identical(sosProvider, _sosProvider)) {
+      _sosProvider?.removeListener(_onSosProviderChanged);
+      _sosProvider = sosProvider?..addListener(_onSosProviderChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _provider?.removeListener(_onProviderChanged);
+    unawaited(_provider?.stopCurrentLocationTracking() ?? Future<void>.value());
+    _sosProvider?.removeListener(_onSosProviderChanged);
+    _checkpointTapListener?.cancel();
+    _dangerousRouteTapListener?.cancel();
+    _dangerZoneTapListener?.cancel();
+    _searchDebounce?.cancel();
+    _stopSosPulse();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onProviderChanged() {
+    var shouldCheckSafetyVerification = false;
+    final circles = _provider?.circleLocations;
+    if (!identical(circles, _renderedCircleLocations)) {
+      _renderedCircleLocations = circles;
+      if (_selectedCircleKey != null &&
+          !(circles ?? const <CircleLiveLocation>[]).any(
+            (item) => item.key == _selectedCircleKey,
+          )) {
+        _selectedCircleKey = null;
+      }
+    }
+    _queueLocationProjection();
+    final location = _provider?.selectedLocation;
+    if (!identical(location, _renderedLocation)) {
+      _renderedLocation = location;
+      if (location != null && _selectedCircleKey != null) {
+        _selectedCircleKey = null;
+      }
+      if (location == null) {
+        unawaited(_searchMarkerManager?.deleteAll());
+        if (_allActiveSosLocations case final active when active.isNotEmpty) {
+          unawaited(_showActiveSosLocations(active));
+        }
+      } else {
+        _stopSosPulse();
+        unawaited(_clearSosMarkers());
+        unawaited(_showLocation(location));
+      }
+    }
+    final currentLocation = _provider?.currentMapLocation;
+    if (!identical(currentLocation, _renderedCurrentLocation)) {
+      _renderedCurrentLocation = currentLocation;
+      shouldCheckSafetyVerification = currentLocation != null;
+      if (currentLocation != null) {
+        unawaited(
+          _showCurrentLocation(
+            currentLocation,
+            focus: _provider?.isFollowingCurrentLocation == true,
+            followAnimation: true,
+          ),
+        );
+      }
+    }
+    final checkpoints = _provider?.checkpoints;
+    if (!identical(checkpoints, _renderedCheckpoints) && checkpoints != null) {
+      _renderedCheckpoints = checkpoints;
+      shouldCheckSafetyVerification = true;
+      unawaited(_renderCheckpointsSafely(checkpoints));
+    }
+    final dangerousRoutes = _provider?.dangerousRoutes;
+    if (!identical(dangerousRoutes, _renderedDangerousRoutes) &&
+        dangerousRoutes != null) {
+      _renderedDangerousRoutes = dangerousRoutes;
+      shouldCheckSafetyVerification = true;
+      unawaited(_renderDangerousRoutes(dangerousRoutes));
+    }
+    final dangerZones = _provider?.dangerZones;
+    if (!identical(dangerZones, _renderedDangerZones) && dangerZones != null) {
+      _renderedDangerZones = dangerZones;
+      unawaited(_renderDangerZones(dangerZones));
+    }
+    if (shouldCheckSafetyVerification && currentLocation != null) {
+      unawaited(_promptForNearbySafetyVerification(currentLocation));
+    }
+    final activeSosRequests = _provider?.activeSosRequests;
+    if (!identical(activeSosRequests, _renderedActiveSosRequests) &&
+        activeSosRequests != null) {
+      _renderedActiveSosRequests = activeSosRequests;
+      if (_provider?.selectedLocation == null) {
+        unawaited(_showActiveSosLocations(_allActiveSosLocations));
+      }
+    }
+  }
+
+  Future<void> _promptForNearbySafetyVerification(
+    DeviceLocation location,
+  ) async {
+    if (!mounted || _verificationPromptOpen) return;
+    final userType = context.read<SessionProvider>().currentUser?.userType;
+    if (userType != 'Customer' && userType != 'Supporter') return;
+    final lastPromptAt = _lastVerificationPromptAt;
+    if (lastPromptAt != null &&
+        DateTime.now().difference(lastPromptAt) < const Duration(minutes: 1)) {
+      return;
+    }
+
+    String? targetType;
+    String? targetId;
+    String? targetName;
+    var nearestDistance = double.infinity;
+    final provider = _provider;
+    if (provider == null) return;
+    for (final checkpoint in provider.checkpoints) {
+      final key = 'checkpoint:${checkpoint.id}';
+      if (checkpoint.status != 'approved' ||
+          !provider.canSubmitSafetyVerification('checkpoint', checkpoint.id) ||
+          _promptedSafetyTargets.contains(key)) {
+        continue;
+      }
+      final distance = provider.distanceFromCurrent(
+        checkpoint.latitude,
+        checkpoint.longitude,
+      );
+      if (distance != null &&
+          distance <= _checkpointVerificationRadiusMeters &&
+          distance < nearestDistance) {
+        nearestDistance = distance;
+        targetType = 'checkpoint';
+        targetId = checkpoint.id;
+        targetName = checkpoint.name;
+      }
+    }
+    for (final route in provider.dangerousRoutes) {
+      final key = 'dangerous_route:${route.id}';
+      if (route.status != 'approved' ||
+          !provider.canSubmitSafetyVerification('dangerous_route', route.id) ||
+          _promptedSafetyTargets.contains(key)) {
+        continue;
+      }
+      final distance = route.distanceTo(location.latitude, location.longitude);
+      if (distance <= _dangerousRouteVerificationRadiusMeters &&
+          distance < nearestDistance) {
+        nearestDistance = distance;
+        targetType = 'dangerous_route';
+        targetId = route.id;
+        targetName = route.name;
+      }
+    }
+    if (targetType == null || targetId == null) return;
+
+    final targetKey = '$targetType:$targetId';
+    _promptedSafetyTargets.add(targetKey);
+    _verificationPromptOpen = true;
+    _lastVerificationPromptAt = DateTime.now();
+    final answer = await showDialog<SafetyVerificationAnswer>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Is this location still dangerous?'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(targetName ?? 'Nearby warning'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(
+              dialogContext,
+              SafetyVerificationAnswer.dangerous,
+            ),
+            child: const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.warning_amber_rounded, color: Colors.red),
+              title: Text('Still dangerous'),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () =>
+                Navigator.pop(dialogContext, SafetyVerificationAnswer.safe),
+            child: const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.verified_outlined, color: Colors.green),
+              title: Text('Now safe'),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () =>
+                Navigator.pop(dialogContext, SafetyVerificationAnswer.unknown),
+            child: const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.help_outline),
+              title: Text('Not sure'),
+            ),
+          ),
+        ],
+      ),
+    );
+    _verificationPromptOpen = false;
+    if (!mounted || answer == null) return;
+    final result = await provider.submitSafetyVerification(
+      targetType: targetType,
+      targetId: targetId,
+      answer: answer,
+      location: location,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result == null
+              ? provider.viewError ?? 'Unable to submit your verification.'
+              : result.targetArchived
+              ? 'Thank you. This warning is now marked as safe.'
+              : 'Thank you. Your verification has been recorded.',
+        ),
+      ),
+    );
+  }
+
+  void _onSosProviderChanged() {
+    if (mounted) setState(() {});
+    if (_provider?.selectedLocation != null) return;
+    final active = _allActiveSosLocations;
+    if (active.isEmpty) {
+      _stopSosPulse();
+      unawaited(_clearSosMarkers());
+    } else {
+      unawaited(_showActiveSosLocations(active, focus: true));
+    }
+  }
+
+  LocationDetail? get _activeSosLocation {
+    final provider = _sosProvider;
+    final latitude = provider?.activeLatitude;
+    final longitude = provider?.activeLongitude;
+    if (provider == null ||
+        !provider.isSosActive ||
+        latitude == null ||
+        longitude == null) {
+      return null;
+    }
+    return LocationDetail(
+      display: 'Location when SOS was activated',
+      name: 'SOS location',
+      address: '',
+      street: '',
+      ward: '',
+      district: '',
+      city: '',
+      latitude: latitude,
+      longitude: longitude,
+    );
+  }
+
+  List<ActiveSosMapItem> get _allActiveSosLocations {
+    final remote = _provider?.activeSosRequests ?? const <ActiveSosMapItem>[];
+    final local = _activeSosLocation;
+    final localId = _sosProvider?.lastSosId;
+    if (local == null || localId == null) return remote;
+    return [
+      ActiveSosMapItem(
+        id: localId,
+        requesterUserId: '',
+        requesterName: 'You',
+        latitude: local.latitude,
+        longitude: local.longitude,
+        locationCapturedAt: DateTime.now().toUtc(),
+        dangerLevel: 'high',
+        status: 'active',
+        triggeredAt: DateTime.now().toUtc(),
+      ),
+      ...remote.where((request) => request.id != localId),
+    ];
+  }
+
+  void _onMapCreated(MapboxMap map) {
+    _map = map;
+    _cameraReady = false;
+    _hasAutoFocusedCurrentLocation = false;
+    unawaited(_initializeMap(map));
+  }
+
+  Future<void> _initializeMap(MapboxMap map) async {
+    await _restoreCamera(map);
+    await _prepareMarkerManager();
+    if (!mounted || !identical(map, _map)) return;
+    await _focusCurrentLocationOnOpen();
+  }
+
+  Future<void> _focusCurrentLocationOnOpen() async {
+    if (_hasAutoFocusedCurrentLocation) return;
+    _hasAutoFocusedCurrentLocation = true;
+    final provider = _provider;
+    if (provider == null) return;
+    final location = await provider.startCurrentLocationTracking(
+      requestPermissionIfDenied: true,
+    );
+    if (!mounted || location == null) return;
+    await _showCurrentLocation(location);
+  }
+
+  Future<void> _addVietnamMaritimeLayers() async {
+    final map = _map;
+    if (map == null) return;
+    try {
+      await map.style.addSource(
+        GeoJsonSource(
+          id: _maritimeSourceId,
+          data: jsonEncode(_maritimeFeatures),
+        ),
+      );
+      await map.style.addLayer(
+        SymbolLayer(
+          id: _eastSeaLayerId,
+          sourceId: _maritimeSourceId,
+          minZoom: 3,
+          maxZoom: 9,
+          filter: const [
+            '==',
+            ['get', 'kind'],
+            'sea',
+          ],
+          textFieldExpression: const ['get', 'label'],
+          textSizeExpression: const [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            3,
+            14,
+            7,
+            22,
+          ],
+          textLetterSpacing: 0.15,
+          textAllowOverlap: true,
+          textIgnorePlacement: true,
+          textColor: 0xFF356B8C,
+          textHaloColor: 0xE6FFFFFF,
+          textHaloWidth: 1.5,
+        ),
+      );
+      await map.style.addLayer(
+        SymbolLayer(
+          id: _archipelagoLayerId,
+          sourceId: _maritimeSourceId,
+          minZoom: 3,
+          maxZoom: 8,
+          filter: const [
+            '==',
+            ['get', 'kind'],
+            'archipelago',
+          ],
+          textFieldExpression: const ['get', 'label'],
+          textSizeExpression: const [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            3,
+            11,
+            7,
+            16,
+          ],
+          textMaxWidth: 14,
+          textAllowOverlap: true,
+          textIgnorePlacement: true,
+          textColor: 0xFF8A2D1D,
+          textHaloColor: 0xF2FFFFFF,
+          textHaloWidth: 1.5,
+        ),
+      );
+      await map.style.addLayer(
+        CircleLayer(
+          id: _islandPointsLayerId,
+          sourceId: _maritimeSourceId,
+          minZoom: 6,
+          filter: const [
+            '==',
+            ['get', 'kind'],
+            'island',
+          ],
+          circleRadiusExpression: const [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            6,
+            3,
+            12,
+            7,
+            18,
+            10,
+          ],
+          circleColor: 0xFFD63C2F,
+          circleStrokeColor: 0xFFFFFFFF,
+          circleStrokeWidth: 2,
+        ),
+      );
+      await map.style.addLayer(
+        SymbolLayer(
+          id: _islandLabelsLayerId,
+          sourceId: _maritimeSourceId,
+          minZoom: 6,
+          filter: const [
+            '==',
+            ['get', 'kind'],
+            'island',
+          ],
+          textFieldExpression: const ['get', 'label'],
+          textSizeExpression: const [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            6,
+            11,
+            12,
+            15,
+          ],
+          textAnchor: TextAnchor.LEFT,
+          textOffset: const [0.8, 0],
+          textMaxWidth: 12,
+          textAllowOverlap: true,
+          textIgnorePlacement: true,
+          textColor: 0xFF641D14,
+          textHaloColor: 0xFAFFFFFF,
+          textHaloWidth: 2,
+        ),
+      );
+    } catch (_) {
+      // The base map remains usable if a custom label layer cannot be added.
+    }
+  }
+
+  CameraViewportState _cameraViewport(MapViewport? viewport) =>
+      CameraViewportState(
+        center: viewport == null
+            ? _vietnamCenter
+            : Point(
+                coordinates: Position(viewport.longitude, viewport.latitude),
+              ),
+        zoom: viewport?.zoom ?? 4.6,
+        bearing: viewport?.bearing,
+        pitch: viewport?.pitch,
+        padding: viewport == null
+            ? null
+            : EdgeInsets.fromLTRB(
+                viewport.paddingLeft,
+                viewport.paddingTop,
+                viewport.paddingRight,
+                viewport.paddingBottom,
+              ),
+      );
+
+  Future<void> _restoreCamera(MapboxMap map) async {
+    final viewport = _provider?.lastViewport;
+    try {
+      await map.setCamera(
+        CameraOptions(
+          center: viewport == null
+              ? _vietnamCenter
+              : Point(
+                  coordinates: Position(viewport.longitude, viewport.latitude),
+                ),
+          zoom: viewport?.zoom ?? 4.6,
+          bearing: viewport?.bearing ?? 0,
+          pitch: viewport?.pitch ?? 0,
+          padding: MbxEdgeInsets(
+            top: viewport?.paddingTop ?? 0,
+            left: viewport?.paddingLeft ?? 0,
+            bottom: viewport?.paddingBottom ?? 0,
+            right: viewport?.paddingRight ?? 0,
+          ),
+        ),
+      );
+    } catch (_) {
+      // MapWidget's initial viewport remains the fallback if restoration fails.
+    }
+    if (!mounted || !identical(map, _map)) return;
+    _cameraReady = true;
+    _queueLocationProjection();
+  }
+
+  void _onCameraChanged(CameraChangedEventData event) {
+    if (!_cameraReady || ModalRoute.of(context)?.isCurrent != true) return;
+    final camera = event.cameraState;
+    _provider?.rememberViewport(
+      MapViewport(
+        latitude: camera.center.coordinates.lat.toDouble(),
+        longitude: camera.center.coordinates.lng.toDouble(),
+        zoom: camera.zoom,
+        bearing: camera.bearing,
+        pitch: camera.pitch,
+        paddingTop: camera.padding.top,
+        paddingLeft: camera.padding.left,
+        paddingBottom: camera.padding.bottom,
+        paddingRight: camera.padding.right,
+      ),
+    );
+    _queueLocationProjection();
+  }
+
+  Future<void> _focusCircleLocation(CircleLiveLocation location) async {
+    setState(() => _selectedCircleKey = location.key);
+    _provider?.clearSelection();
+    await _map?.flyTo(
+      CameraOptions(
+        center: Point(
+          coordinates: Position(location.longitude, location.latitude),
+        ),
+        zoom: _sharedLocationFocusZoom,
+        padding: MbxEdgeInsets(top: 150, left: 24, bottom: 180, right: 24),
+      ),
+      MapAnimationOptions(duration: 900),
+    );
+    _queueLocationProjection();
+  }
+
+  void _queueLocationProjection() {
+    if (_projectingLocations) {
+      _projectionQueued = true;
+      return;
+    }
+    unawaited(_updateProjectedLocations());
+  }
+
+  Future<void> _updateProjectedLocations() async {
+    _projectingLocations = true;
+    try {
+      do {
+        _projectionQueued = false;
+        await _projectCurrentLocations();
+      } while (_projectionQueued && mounted);
+    } finally {
+      _projectingLocations = false;
+    }
+  }
+
+  Future<void> _projectCurrentLocations() async {
+    final map = _map;
+    final provider = _provider;
+    final size = _mapSize;
+    if (map == null ||
+        provider == null ||
+        !_cameraReady ||
+        !provider.circleLocationsEnabled ||
+        size.isEmpty) {
+      if (mounted && _projectedCircleLocations.isNotEmpty) {
+        setState(() => _projectedCircleLocations = const {});
+      }
+      return;
+    }
+    final next = <String, _ProjectedCircleLocation>{};
+    // The usable top edge starts below the search field and Circle toggle.
+    // Keep the avatar clear of the member card and map controls at the bottom.
+    const sideInset = 30.0;
+    const topInset = 166.0;
+    final bottomInset =
+        _selectedCircleKey != null || provider.selectedLocation != null
+        ? 165.0
+        : 55.0;
+    final edgeRect = ui.Rect.fromLTRB(
+      sideInset,
+      math.min(topInset, size.height - bottomInset - 1),
+      size.width - sideInset,
+      size.height - bottomInset,
+    );
+    final viewportRect = Offset.zero & size;
+    final origin = Offset(size.width / 2, size.height / 2);
+    for (final location in provider.circleLocations) {
+      try {
+        final pixel = await map.pixelForCoordinate(
+          Point(coordinates: Position(location.longitude, location.latitude)),
+        );
+        if (!mounted || !identical(map, _map)) return;
+        final target = Offset(pixel.x, pixel.y);
+        if (!target.dx.isFinite || !target.dy.isFinite) continue;
+        if (viewportRect.contains(target)) {
+          next[location.key] = _ProjectedCircleLocation(target, false);
+          continue;
+        }
+        final direction = target - origin;
+        final scale = math.min(
+          direction.dx > 0
+              ? (edgeRect.right - origin.dx) / direction.dx
+              : direction.dx < 0
+              ? (edgeRect.left - origin.dx) / direction.dx
+              : double.infinity,
+          direction.dy > 0
+              ? (edgeRect.bottom - origin.dy) / direction.dy
+              : direction.dy < 0
+              ? (edgeRect.top - origin.dy) / direction.dy
+              : double.infinity,
+        );
+        next[location.key] = _ProjectedCircleLocation(
+          origin + direction * scale,
+          true,
+        );
+      } catch (_) {
+        // One invalid coordinate must not hide the other members.
+      }
+    }
+    if (mounted && identical(map, _map) && provider.circleLocationsEnabled) {
+      setState(() => _projectedCircleLocations = next);
+    }
+  }
+
+  String? _avatarUrlFor(
+    CircleLiveLocation location,
+    SafetyCircleProvider circles,
+  ) {
+    final own = circles.ownCircle;
+    if (own?.id == location.circleId) {
+      for (final person in [own!.owner, ...own.members]) {
+        if (person.id == location.userId) return person.avatarUrl;
+      }
+    }
+    for (final membership in circles.memberships) {
+      if (membership.id != location.circleId) continue;
+      for (final person in membership.members) {
+        if (person.id == location.userId) return person.avatarUrl;
+      }
+      if (membership.ownerName == location.name) {
+        return membership.ownerAvatarUrl;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _prepareMarkerManager() async {
+    final map = _map;
+    if (map == null) return;
+    final checkpointRadiusManager = await map.annotations
+        .createPolygonAnnotationManager();
+    final currentLocationManager = await map.annotations
+        .createCircleAnnotationManager();
+    final searchManager = await map.annotations.createCircleAnnotationManager();
+    final checkpointManager = await map.annotations
+        .createPointAnnotationManager();
+    final checkpointDraftMarkerManager = await map.annotations
+        .createCircleAnnotationManager();
+    final dangerousRouteManager = await map.annotations
+        .createPolylineAnnotationManager();
+    final dangerousRouteEndpointManager = await map.annotations
+        .createCircleAnnotationManager();
+    final dangerousRouteDraftManager = await map.annotations
+        .createPolylineAnnotationManager();
+    final dangerZoneManager = await map.annotations
+        .createPolygonAnnotationManager();
+    final sosPulseManager = await map.annotations
+        .createCircleAnnotationManager();
+    final sosIconManager = await map.annotations.createPointAnnotationManager();
+    if (!mounted || !identical(map, _map)) return;
+    _searchMarkerManager = searchManager;
+    _checkpointMarkerManager = checkpointManager;
+    _checkpointRadiusManager = checkpointRadiusManager;
+    _checkpointDraftMarkerManager = checkpointDraftMarkerManager;
+    _dangerousRouteManager = dangerousRouteManager;
+    _dangerousRouteEndpointManager = dangerousRouteEndpointManager;
+    _dangerousRouteDraftManager = dangerousRouteDraftManager;
+    _dangerZoneManager = dangerZoneManager;
+    _currentLocationMarkerManager = currentLocationManager;
+    _sosPulseManager = sosPulseManager;
+    _sosIconManager = sosIconManager;
+    await checkpointManager.setIconAllowOverlap(true);
+    await checkpointManager.setIconIgnorePlacement(true);
+    await sosIconManager.setIconAllowOverlap(true);
+    await sosIconManager.setIconIgnorePlacement(true);
+    _checkpointTapListener = checkpointManager.tapEvents(
+      onTap: (annotation) {
+        final checkpoint = _checkpointByAnnotationId[annotation.id];
+        if (checkpoint != null) {
+          if (_selectedCircleKey != null && mounted) {
+            setState(() => _selectedCircleKey = null);
+          }
+          unawaited(_openCheckpoint(checkpoint));
+        }
+      },
+    );
+    _dangerousRouteTapListener = dangerousRouteManager.tapEvents(
+      onTap: (annotation) {
+        final route = _dangerousRouteByAnnotationId[annotation.id];
+        if (route != null) unawaited(_openDangerousRoute(route));
+      },
+    );
+    _dangerZoneTapListener = dangerZoneManager.tapEvents(
+      onTap: (annotation) {
+        final zone = _dangerZoneByAnnotationId[annotation.id];
+        if (zone != null) _provider?.selectDangerZone(zone);
+      },
+    );
+    await _renderCheckpointsSafely(_provider?.checkpoints ?? const []);
+    await _renderDangerousRoutes(_provider?.dangerousRoutes ?? const []);
+    await _renderDangerZones(_provider?.dangerZones ?? const []);
+    final selected = _provider?.selectedLocation;
+    if (selected != null) {
+      await _showLocation(selected, focus: false);
+    } else if (_allActiveSosLocations case final active
+        when active.isNotEmpty) {
+      await _showActiveSosLocations(active);
+    }
+    final current = _provider?.currentMapLocation;
+    if (current != null) await _showCurrentLocation(current, focus: false);
+  }
+
+  Future<void> _openDangerousRoute(DangerousRouteModel selected) async {
+    final provider = _provider;
+    if (provider == null || !mounted) return;
+    final overlapping = provider.dangerousRoutes
+        .where((route) => selected.overlaps(route))
+        .toList(growable: false);
+    if (overlapping.length <= 1) {
+      provider.selectDangerousRoute(selected);
+      return;
+    }
+    final route = await showModalBottomSheet<DangerousRouteModel>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            child: Text(
+              '${overlapping.length} dangerous routes overlap here',
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ),
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: true,
+              itemCount: overlapping.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final item = overlapping[index];
+                return ListTile(
+                  leading: Icon(
+                    Icons.route_outlined,
+                    color: Color(_riskColor(item.riskLevel)),
+                  ),
+                  title: Text(item.name),
+                  subtitle: Text(
+                    '${item.riskLevel} risk · ${item.status}'
+                    '${item.description?.isNotEmpty == true ? '\n${item.description}' : ''}',
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  isThreeLine: item.description?.isNotEmpty == true,
+                  onTap: () => Navigator.pop(context, item),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+    if (route != null && mounted) provider.selectDangerousRoute(route);
+  }
+
+  Future<void> _showCurrentLocation(
+    DeviceLocation location, {
+    bool focus = true,
+    bool followAnimation = false,
+  }) async {
+    final map = _map;
+    final manager = _currentLocationMarkerManager;
+    if (map == null || manager == null) return;
+    await manager.deleteAll();
+    await manager.create(
+      CircleAnnotationOptions(
+        geometry: Point(
+          coordinates: Position(location.longitude, location.latitude),
+        ),
+        circleColor: 0xFF1A73E8,
+        circleRadius: 10,
+        circleStrokeColor: 0xFFFFFFFF,
+        circleStrokeWidth: 4,
+      ),
+    );
+    if (!focus) return;
+    final camera = CameraOptions(
+      center: Point(
+        coordinates: Position(location.longitude, location.latitude),
+      ),
+      zoom: 16,
+      padding: MbxEdgeInsets(top: 130, left: 24, bottom: 170, right: 24),
+    );
+    if (followAnimation) {
+      await map.easeTo(camera, MapAnimationOptions(duration: 350));
+      return;
+    }
+    await map.flyTo(camera, MapAnimationOptions(duration: 750));
+  }
+
+  Future<void> _locateCurrentUser(MapProvider provider) async {
+    final location = await provider.startCurrentLocationTracking(
+      requestPermissionIfDenied: true,
+    );
+    if (!mounted) return;
+    if (location == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            provider.locationError ?? 'Unable to determine your location.',
+          ),
+        ),
+      );
+      return;
+    }
+    await _showCurrentLocation(location);
+  }
+
+  void _stopFollowingCurrentLocation(MapContentGestureContext gesture) {
+    if (gesture.gestureState != GestureState.started) return;
+    _provider?.setFollowingCurrentLocation(false);
+  }
+
+  Future<void> _startCheckpointLocationSelection(MapProvider provider) async {
+    final current = await provider.locateCurrentPosition();
+    if (!mounted) return;
+    if (current == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            provider.locationError ??
+                'Current location is required to add a checkpoint.',
+          ),
+        ),
+      );
+      return;
+    }
+    provider.setFollowingCurrentLocation(false);
+    setState(() => _isSelectingCheckpointLocation = true);
+    await Future.wait([
+      _showCurrentLocation(current),
+      _renderCheckpointSelectionRadius(current),
+    ]);
+  }
+
+  Future<void> _renderCheckpointSelectionRadius(DeviceLocation origin) async {
+    final manager = _checkpointRadiusManager;
+    if (manager == null) return;
+    await manager.deleteAll();
+    await manager.create(
+      PolygonAnnotationOptions(
+        geometry: Polygon(
+          coordinates: [
+            _circleCoordinates(origin.latitude, origin.longitude, 200),
+          ],
+        ),
+        fillColor: 0xFF2563EB,
+        fillOpacity: .14,
+        fillOutlineColor: 0xFF2563EB,
+      ),
+    );
+  }
+
+  static List<Position> _circleCoordinates(
+    double latitude,
+    double longitude,
+    double radiusMeters,
+  ) {
+    const earthRadiusMeters = 6371000.0;
+    const pointCount = 72;
+    final angularDistance = radiusMeters / earthRadiusMeters;
+    final latitudeRadians = latitude * math.pi / 180;
+    final longitudeRadians = longitude * math.pi / 180;
+    return [
+      for (var index = 0; index <= pointCount; index++)
+        (() {
+          final bearing = 2 * math.pi * index / pointCount;
+          final targetLatitude = math.asin(
+            math.sin(latitudeRadians) * math.cos(angularDistance) +
+                math.cos(latitudeRadians) *
+                    math.sin(angularDistance) *
+                    math.cos(bearing),
+          );
+          final targetLongitude =
+              longitudeRadians +
+              math.atan2(
+                math.sin(bearing) *
+                    math.sin(angularDistance) *
+                    math.cos(latitudeRadians),
+                math.cos(angularDistance) -
+                    math.sin(latitudeRadians) * math.sin(targetLatitude),
+              );
+          return Position(
+            targetLongitude * 180 / math.pi,
+            targetLatitude * 180 / math.pi,
+          );
+        })(),
+    ];
+  }
+
+  Future<void> _selectCheckpointLocation(
+    MapProvider provider,
+    double latitude,
+    double longitude,
+  ) async {
+    if (!_isSelectingCheckpointLocation || _isOpeningCheckpointSheet) return;
+    final distance = provider.distanceFromCurrent(latitude, longitude);
+    if (distance == null || distance > 200) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Choose a checkpoint location inside the 200 m area.'),
+        ),
+      );
+      return;
+    }
+
+    _isOpeningCheckpointSheet = true;
+    setState(() => _isSelectingCheckpointLocation = false);
+    await _showCheckpointDraftMarker(latitude, longitude);
+    if (!mounted) return;
+    await _showCreateCheckpointSheet(
+      provider,
+      latitude: latitude,
+      longitude: longitude,
+      distanceMeters: distance,
+    );
+    _isOpeningCheckpointSheet = false;
+    await _clearCheckpointSelection();
+  }
+
+  Future<void> _showCheckpointDraftMarker(
+    double latitude,
+    double longitude,
+  ) async {
+    final manager = _checkpointDraftMarkerManager;
+    if (manager == null) return;
+    await manager.deleteAll();
+    await manager.create(
+      CircleAnnotationOptions(
+        geometry: Point(coordinates: Position(longitude, latitude)),
+        circleColor: 0xFF2563EB,
+        circleRadius: 16,
+        circleStrokeColor: 0xFFFFFFFF,
+        circleStrokeWidth: 5,
+      ),
+    );
+  }
+
+  Future<void> _clearCheckpointSelection() async {
+    if (mounted && _isSelectingCheckpointLocation) {
+      setState(() => _isSelectingCheckpointLocation = false);
+    }
+    await Future.wait([
+      if (_checkpointRadiusManager case final manager?) manager.deleteAll(),
+      if (_checkpointDraftMarkerManager case final manager?)
+        manager.deleteAll(),
+    ]);
+  }
+
+  void _startDangerousRouteSelection() {
+    _provider?.clearSelection();
+    _dangerousRouteDraftPoints.clear();
+    setState(() => _isSelectingDangerousRoute = true);
+  }
+
+  Future<void> _selectDangerousRoutePoint(
+    MapProvider provider,
+    Position position,
+  ) async {
+    if (!_isSelectingDangerousRoute) return;
+    _dangerousRouteDraftPoints.add(position);
+    if (_dangerousRouteDraftPoints.length == 1) {
+      if (mounted) setState(() {});
+      return;
+    }
+    final selectedStart = _dangerousRouteDraftPoints.first;
+    final selectedEnd = _dangerousRouteDraftPoints.last;
+    final roadPath = await provider.resolveDangerousRoutePath(
+      startLatitude: selectedStart.lat.toDouble(),
+      startLongitude: selectedStart.lng.toDouble(),
+      endLatitude: selectedEnd.lat.toDouble(),
+      endLongitude: selectedEnd.lng.toDouble(),
+    );
+    if (roadPath == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(provider.viewError ?? 'No road route found.')),
+        );
+      }
+      await _clearDangerousRouteSelection();
+      return;
+    }
+    _dangerousRouteDraftPoints
+      ..clear()
+      ..addAll(
+        roadPath.map((point) => Position(point.longitude, point.latitude)),
+      );
+    await _renderDangerousRouteDraft();
+    if (!mounted) return;
+    setState(() => _isSelectingDangerousRoute = false);
+    final draft = await showModalBottomSheet<DangerousRouteDraft>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const CreateDangerousRouteSheet(),
+    );
+    if (draft != null && mounted) {
+      final start = _dangerousRouteDraftPoints[0];
+      final end = _dangerousRouteDraftPoints.last;
+      final created = await provider.createDangerousRoute(
+        name: draft.name,
+        description: draft.description,
+        riskLevel: draft.riskLevel,
+        startLatitude: start.lat.toDouble(),
+        startLongitude: start.lng.toDouble(),
+        endLatitude: end.lat.toDouble(),
+        endLongitude: end.lng.toDouble(),
+        pathCoordinates: roadPath,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              created
+                  ? 'Dangerous route submitted and waiting for moderator approval.'
+                  : provider.viewError ?? 'Unable to create dangerous route.',
+            ),
+          ),
+        );
+      }
+    }
+    await _clearDangerousRouteSelection();
+  }
+
+  Future<void> _clearDangerousRouteSelection() async {
+    if (mounted && _isSelectingDangerousRoute) {
+      setState(() => _isSelectingDangerousRoute = false);
+    }
+    _dangerousRouteDraftPoints.clear();
+    await _dangerousRouteDraftManager?.deleteAll();
+  }
+
+  Future<void> _showCreateMapItemMenu(MapProvider provider) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.add_location_alt_outlined),
+              title: const Text('Create checkpoint'),
+              subtitle: const Text(
+                'Choose a point within 200 m and take a photo.',
+              ),
+              onTap: () => Navigator.pop(context, 'checkpoint'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.route_outlined),
+              title: const Text('Create dangerous route'),
+              subtitle: const Text(
+                'Tap two points and take a photo; no 200 m restriction.',
+              ),
+              onTap: () => Navigator.pop(context, 'route'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'checkpoint') {
+      await _startCheckpointLocationSelection(provider);
+    } else if (choice == 'route') {
+      _startDangerousRouteSelection();
+    }
+  }
+
+  Future<void> _showEditDangerousRouteSheet(
+    MapProvider provider,
+    DangerousRouteModel route,
+  ) async {
+    final draft = await showModalBottomSheet<DangerousRouteDraft>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => CreateDangerousRouteSheet(
+        initialName: route.name,
+        initialDescription: route.description ?? '',
+        initialRiskLevel: route.riskLevel,
+        isUpdate: true,
+      ),
+    );
+    if (draft == null || !mounted) return;
+    final success = await provider.requestDangerousRouteUpdate(
+      route: route,
+      name: draft.name,
+      description: draft.description,
+      riskLevel: draft.riskLevel,
+      startLatitude: route.startLatitude,
+      startLongitude: route.startLongitude,
+      endLatitude: route.endLatitude,
+      endLongitude: route.endLongitude,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Dangerous route update submitted for moderator approval.'
+              : provider.viewError ?? 'Unable to submit the route update.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDangerousRouteDeletion(
+    MapProvider provider,
+    DangerousRouteModel route,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Request dangerous route deletion?'),
+        content: const Text(
+          'The route remains visible until a map moderator approves the deletion.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Request deletion'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final success = await provider.requestDangerousRouteDelete(route);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Dangerous route deletion submitted for moderator approval.'
+              : provider.viewError ?? 'Unable to submit the route deletion.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showLocation(
+    LocationDetail location, {
+    bool focus = true,
+  }) async {
+    final map = _map;
+    final manager = _searchMarkerManager;
+    if (map == null || manager == null) return;
+
+    await manager.deleteAll();
+    await manager.create(
+      CircleAnnotationOptions(
+        geometry: Point(
+          coordinates: Position(location.longitude, location.latitude),
+        ),
+        circleColor: 0xFF8A2D1D,
+        circleRadius: 9,
+        circleStrokeColor: 0xFFFFFFFF,
+        circleStrokeWidth: 3,
+      ),
+    );
+    if (!focus) return;
+    await map.flyTo(
+      CameraOptions(
+        center: Point(
+          coordinates: Position(location.longitude, location.latitude),
+        ),
+        zoom: 15,
+        padding: MbxEdgeInsets(top: 150, left: 24, bottom: 230, right: 24),
+      ),
+      MapAnimationOptions(duration: 900),
+    );
+  }
+
+  Future<void> _showActiveSosLocations(
+    List<ActiveSosMapItem> locations, {
+    bool focus = false,
+  }) async {
+    final map = _map;
+    final pulseManager = _sosPulseManager;
+    final iconManager = _sosIconManager;
+    if (map == null || pulseManager == null || iconManager == null) return;
+
+    _stopSosPulse();
+    await _clearSosMarkers();
+    final markerImage = await _createSosMarkerImage();
+    final pulses = <CircleAnnotation>[];
+    for (final location in locations) {
+      final point = Point(
+        coordinates: Position(location.longitude, location.latitude),
+      );
+      pulses.add(
+        await pulseManager.create(
+          CircleAnnotationOptions(
+            geometry: point,
+            circleColor: 0xFFEF4444,
+            circleOpacity: .38,
+            circleRadius: 28,
+            circleStrokeColor: 0xFFDC2626,
+            circleStrokeOpacity: .48,
+            circleStrokeWidth: 2,
+          ),
+        ),
+      );
+      await iconManager.create(
+        PointAnnotationOptions(
+          geometry: point,
+          image: markerImage,
+          iconAnchor: IconAnchor.BOTTOM,
+          iconSize: .68,
+        ),
+      );
+    }
+    _sosPulseAnnotations = pulses;
+    _startSosPulse();
+    if (!focus || locations.isEmpty) return;
+    final first = locations.first;
+    final point = Point(coordinates: Position(first.longitude, first.latitude));
+    await map.flyTo(
+      CameraOptions(
+        center: point,
+        zoom: 15,
+        padding: MbxEdgeInsets(top: 150, left: 24, bottom: 230, right: 24),
+      ),
+      MapAnimationOptions(duration: 900),
+    );
+  }
+
+  Future<void> _clearSosMarkers() async {
+    await Future.wait([
+      if (_sosPulseManager case final manager?) manager.deleteAll(),
+      if (_sosIconManager case final manager?) manager.deleteAll(),
+    ]);
+    _sosPulseAnnotations = const [];
+  }
+
+  void _startSosPulse() {
+    _sosPulseStartedAt = DateTime.now();
+    _sosPulseTimer = Timer.periodic(
+      const Duration(milliseconds: 80),
+      (_) => unawaited(_updateSosPulse()),
+    );
+  }
+
+  void _stopSosPulse() {
+    _sosPulseTimer?.cancel();
+    _sosPulseTimer = null;
+    _sosPulseStartedAt = null;
+  }
+
+  Future<void> _updateSosPulse() async {
+    final annotations = _sosPulseAnnotations;
+    final manager = _sosPulseManager;
+    final startedAt = _sosPulseStartedAt;
+    if (!mounted ||
+        annotations.isEmpty ||
+        manager == null ||
+        startedAt == null ||
+        _pulseUpdatePending) {
+      return;
+    }
+    _pulseUpdatePending = true;
+    final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
+    final progress = (elapsed % 1500) / 1500;
+    try {
+      for (final annotation in annotations) {
+        annotation
+          ..circleRadius = 28 + (progress * 22)
+          ..circleOpacity = .38 * (1 - progress)
+          ..circleStrokeOpacity = .48 * (1 - progress);
+        await manager.update(annotation);
+      }
+    } catch (_) {
+      if (identical(annotations, _sosPulseAnnotations)) _stopSosPulse();
+    } finally {
+      _pulseUpdatePending = false;
+    }
+  }
+
+  Future<Uint8List> _createSosMarkerImage() async {
+    final cached = _sosMarkerImage;
+    if (cached != null) return cached;
+
+    // SOS uses a labelled marker so it remains recognizable near checkpoint pins.
+    const width = 120.0;
+    const height = 96.0;
+    const markerColor = Color(0xFFB42318);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+
+    final outerTail = Path()
+      ..moveTo(43, 65)
+      ..lineTo(width / 2, 94)
+      ..lineTo(77, 65)
+      ..close();
+    canvas.drawShadow(outerTail, const Color(0x66000000), 5, true);
+    canvas.drawPath(outerTail, Paint()..color = Colors.white);
+
+    final innerTail = Path()
+      ..moveTo(49, 64)
+      ..lineTo(width / 2, 86)
+      ..lineTo(71, 64)
+      ..close();
+    canvas.drawPath(innerTail, Paint()..color = markerColor);
+
+    final outerBadge = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(7, 7, 106, 66),
+      const Radius.circular(20),
+    );
+    canvas.drawRRect(
+      outerBadge.shift(const Offset(0, 4)),
+      Paint()
+        ..color = const Color(0x55000000)
+        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 5),
+    );
+    canvas.drawRRect(outerBadge, Paint()..color = Colors.white);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(12, 12, 96, 56),
+        const Radius.circular(16),
+      ),
+      Paint()..color = markerColor,
+    );
+
+    final textPainter = TextPainter(
+      text: const TextSpan(
+        text: 'SOS',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 29,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 2.2,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    textPainter.paint(
+      canvas,
+      Offset((width - textPainter.width) / 2, 40 - (textPainter.height / 2)),
+    );
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(width.toInt(), height.toInt());
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    picture.dispose();
+    if (bytes == null) {
+      throw StateError('Unable to display the SOS location marker.');
+    }
+    return _sosMarkerImage = bytes.buffer.asUint8List();
+  }
+
+  Future<void> _renderCheckpoints(List<CheckpointModel> checkpoints) async {
+    final manager = _checkpointMarkerManager;
+    if (manager == null) return;
+    await manager.deleteAll();
+    _checkpointByAnnotationId.clear();
+    for (final checkpoint in checkpoints) {
+      if (!checkpoint.hasValidCoordinates) continue;
+      final markerImage = await _createCheckpointMarkerImage(checkpoint);
+      final annotation = await manager.create(
+        PointAnnotationOptions(
+          geometry: Point(
+            coordinates: Position(checkpoint.longitude, checkpoint.latitude),
+          ),
+          image: markerImage,
+          iconAnchor: IconAnchor.BOTTOM,
+          iconSize: 1,
+        ),
+      );
+      _checkpointByAnnotationId[annotation.id] = checkpoint;
+    }
+  }
+
+  Future<void> _renderCheckpointsSafely(
+    List<CheckpointModel> checkpoints,
+  ) async {
+    final previousRender = _checkpointRenderQueue;
+    final renderCompleted = Completer<void>();
+    _checkpointRenderQueue = renderCompleted.future;
+    await previousRender;
+    try {
+      await _renderCheckpoints(checkpoints);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to display checkpoint markers.')),
+      );
+    } finally {
+      renderCompleted.complete();
+    }
+  }
+
+  Future<void> _renderDangerousRoutes(List<DangerousRouteModel> routes) async {
+    final manager = _dangerousRouteManager;
+    final endpointManager = _dangerousRouteEndpointManager;
+    if (manager == null || endpointManager == null) return;
+    await manager.deleteAll();
+    await endpointManager.deleteAll();
+    _dangerousRouteByAnnotationId.clear();
+    for (final route in routes) {
+      if (!route.hasValidCoordinates) continue;
+      final annotation = await manager.create(
+        PolylineAnnotationOptions(
+          geometry: LineString(
+            coordinates: route.displayPath
+                .map((point) => Position(point.longitude, point.latitude))
+                .toList(growable: false),
+          ),
+          lineColor: route.status == 'approved'
+              ? _riskColor(route.riskLevel)
+              : 0xFF667085,
+          lineWidth: 7,
+          lineOpacity: route.status == 'approved' ? .85 : .55,
+          lineBorderColor: 0xFFFFFFFF,
+          lineBorderWidth: 2,
+        ),
+      );
+      _dangerousRouteByAnnotationId[annotation.id] = route;
+      final endpointColor = route.status == 'approved'
+          ? _riskColor(route.riskLevel)
+          : 0xFF667085;
+      for (final point in [route.displayPath.first, route.displayPath.last]) {
+        await endpointManager.create(
+          CircleAnnotationOptions(
+            geometry: Point(
+              coordinates: Position(point.longitude, point.latitude),
+            ),
+            circleColor: endpointColor,
+            circleRadius: 8,
+            circleStrokeColor: 0xFFFFFFFF,
+            circleStrokeWidth: 3,
+            circleOpacity: route.status == 'approved' ? 1 : .72,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _renderDangerZones(List<DangerZoneModel> zones) async {
+    final manager = _dangerZoneManager;
+    if (manager == null) return;
+    await manager.deleteAll();
+    _dangerZoneByAnnotationId.clear();
+    for (final zone in zones) {
+      if (!zone.hasValidBoundary) continue;
+      final color = _riskColor(zone.riskLevel);
+      final annotation = await manager.create(
+        PolygonAnnotationOptions(
+          geometry: Polygon(
+            coordinates: [
+              zone.boundary
+                  .map((point) => Position(point.longitude, point.latitude))
+                  .toList(growable: false),
+            ],
+          ),
+          fillColor: color,
+          fillOpacity: .24,
+          fillOutlineColor: color,
+        ),
+      );
+      _dangerZoneByAnnotationId[annotation.id] = zone;
+    }
+  }
+
+  Future<void> _renderDangerousRouteDraft() async {
+    final manager = _dangerousRouteDraftManager;
+    if (manager == null) return;
+    await manager.deleteAll();
+    if (_dangerousRouteDraftPoints.length < 2) return;
+    await manager.create(
+      PolylineAnnotationOptions(
+        geometry: LineString(coordinates: List.of(_dangerousRouteDraftPoints)),
+        lineColor: 0xFFDC2626,
+        lineWidth: 7,
+        lineOpacity: .9,
+        lineBorderColor: 0xFFFFFFFF,
+        lineBorderWidth: 2,
+      ),
+    );
+  }
+
+  Future<Uint8List> _createCheckpointMarkerImage(
+    CheckpointModel checkpoint,
+  ) async {
+    final markerColor = _checkpointColor(checkpoint);
+    final cached = _checkpointMarkerImages[markerColor];
+    if (cached != null) return cached;
+
+    const width = 48.0;
+    const height = 56.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final pin = Path()
+      ..moveTo(24, 2)
+      ..cubicTo(12, 2, 4, 11, 4, 23)
+      ..cubicTo(4, 36, 17, 49, 22.6, 54)
+      ..cubicTo(23.4, 54.8, 24.6, 54.8, 25.4, 54)
+      ..cubicTo(31, 49, 44, 36, 44, 23)
+      ..cubicTo(44, 11, 36, 2, 24, 2)
+      ..close();
+    canvas.drawShadow(pin, const Color(0x66000000), 4, true);
+    canvas.drawPath(
+      pin,
+      Paint()
+        ..color = Color(markerColor)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawPath(
+      pin,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+    canvas.drawCircle(const Offset(24, 22), 5, Paint()..color = Colors.white);
+
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(width.toInt(), height.toInt());
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    picture.dispose();
+    if (bytes == null) {
+      throw StateError('Unable to create the checkpoint marker icon.');
+    }
+    final marker = bytes.buffer.asUint8List();
+    _checkpointMarkerImages[markerColor] = marker;
+    return marker;
+  }
+
+  static int _checkpointColor(CheckpointModel checkpoint) =>
+      switch (checkpoint.status) {
+        'pending' => 0xFF667085,
+        'rejected' || 'archived' => 0xFF98A2B3,
+        _ => _riskColor(checkpoint.riskLevel),
+      };
+
+  static int _riskColor(String riskLevel) => switch (riskLevel) {
+    'critical' => 0xFF912018,
+    'high' => 0xFFD92D20,
+    'medium' => 0xFFDC6803,
+    'low' => 0xFF157F4B,
+    _ => 0xFF475467,
+  };
+
+  Future<void> _openCheckpoint(CheckpointModel checkpoint) async {
+    _provider?.selectCheckpoint(checkpoint);
+    await _map?.flyTo(
+      CameraOptions(
+        center: Point(
+          coordinates: Position(checkpoint.longitude, checkpoint.latitude),
+        ),
+        zoom: 15,
+        padding: MbxEdgeInsets(top: 100, left: 24, bottom: 380, right: 24),
+      ),
+      MapAnimationOptions(duration: 750),
+    );
+  }
+
+  Future<void> _clearSearch() async {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    _provider?.clearSelection();
+    await _searchMarkerManager?.deleteAll();
+    if (_allActiveSosLocations case final active when active.isNotEmpty) {
+      await _showActiveSosLocations(active, focus: true);
+      return;
+    }
+    await _map?.flyTo(
+      CameraOptions(center: _vietnamCenter, zoom: 4.6),
+      MapAnimationOptions(duration: 700),
+    );
+  }
+
+  void _search([String? value]) {
+    _searchDebounce?.cancel();
+    FocusScope.of(context).unfocus();
+    unawaited(_provider?.search(value ?? _searchController.text));
+  }
+
+  void _onSearchChanged(String value) {
+    setState(() {});
+    _searchDebounce?.cancel();
+    final query = value.trim();
+    if (query.isEmpty) {
+      _provider?.clearSelection();
+      return;
+    }
+    if (query.length < 2) return;
+    _searchDebounce = Timer(const Duration(milliseconds: 450), () {
+      if (mounted && _searchController.text.trim() == query) {
+        unawaited(_provider?.search(query));
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: MainPageHeader(
+        title: 'Map',
+        leading: BackButton(
+          onPressed: () {
+            final tabs = MainTabScope.maybeOf(context);
+            if (tabs != null) {
+              tabs.select(0);
+            } else {
+              Navigator.maybePop(context);
+            }
+          },
+        ),
+      ),
+      body: Consumer2<MapProvider, SafetyCircleProvider>(
+        builder: (context, provider, circles, _) {
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final size = ui.Size(constraints.maxWidth, constraints.maxHeight);
+              if (size != _mapSize) {
+                _mapSize = size;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _queueLocationProjection();
+                });
+              }
+              final circleLocations = provider.circleLocationsEnabled
+                  ? <String, CircleLiveLocation>{
+                      for (final location in provider.circleLocations)
+                        location.key: location,
+                    }.values.toList()
+                  : const <CircleLiveLocation>[];
+              final selectedCircle = circleLocations
+                  .where((location) => location.key == _selectedCircleKey)
+                  .firstOrNull;
+              return Stack(
+                children: [
+                  Positioned.fill(child: _buildMap(provider)),
+                  for (final location in circleLocations)
+                    if (_projectedCircleLocations[location.key]
+                        case final projected?)
+                      Positioned(
+                        key: ValueKey(location.key),
+                        left: projected.position.dx - 22,
+                        top: projected.position.dy - 22,
+                        child: _CircleMemberAvatar(
+                          name: location.name,
+                          avatarUrl: _avatarUrlFor(location, circles),
+                          fresh: DateTime.now().isBefore(location.freshUntil),
+                          edge: projected.isEdge,
+                          onTap: () => _focusCircleLocation(location),
+                        ),
+                      ),
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    right: 12,
+                    child: _buildSearch(provider),
+                  ),
+                  if (provider.selectedCheckpoint == null &&
+                      provider.selectedDangerousRoute == null &&
+                      !_isSelectingCheckpointLocation &&
+                      !_isSelectingDangerousRoute)
+                    Positioned(
+                      top: 82,
+                      right: 12,
+                      child: Column(
+                        children: [
+                          FloatingActionButton.small(
+                            key: const ValueKey('map-create-item-button'),
+                            heroTag: 'map-create-item',
+                            tooltip: 'Create map item',
+                            backgroundColor: AppPalette.primary,
+                            foregroundColor: AppPalette.primaryDark,
+                            onPressed:
+                                provider.viewStatus == MapViewStatus.ready &&
+                                    !provider.isCreatingCheckpoint &&
+                                    !provider.isLocating
+                                ? () => unawaited(
+                                    _showCreateMapItemMenu(provider),
+                                  )
+                                : null,
+                            child: provider.isCreatingCheckpoint
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.add_outlined),
+                          ),
+                          const SizedBox(height: 12),
+                          FloatingActionButton.small(
+                            key: const ValueKey('map-current-location-button'),
+                            heroTag: 'map-current-location',
+                            tooltip: 'Show my current location',
+                            onPressed: provider.isLocating
+                                ? null
+                                : () => _locateCurrentUser(provider),
+                            child: provider.isLocating
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.my_location),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (provider.circleLocationsError != null)
+                    Positioned(
+                      top: 190,
+                      left: 12,
+                      right: 12,
+                      child: _MessageCard(
+                        message: provider.circleLocationsError!,
+                        isError: true,
+                      ),
+                    ),
+                  if (provider.checkpointError case final error?)
+                    Positioned(
+                      top: provider.circleLocationsError == null ? 190 : 256,
+                      left: 12,
+                      right: 12,
+                      child: _MessageCard(message: error, isError: true),
+                    ),
+                  if (provider.suggestions.isNotEmpty)
+                    Positioned(
+                      top: 190,
+                      left: 12,
+                      right: 12,
+                      child: _SearchResults(
+                        suggestions: provider.suggestions,
+                        onSelected: provider.selectLocation,
+                      ),
+                    ),
+                  if (provider.searchError case final error?)
+                    Positioned(
+                      top: 190,
+                      left: 12,
+                      right: 12,
+                      child: _MessageCard(message: error, isError: true),
+                    )
+                  else if (provider.searchStatus == MapSearchStatus.success &&
+                      provider.suggestions.isEmpty &&
+                      provider.selectedLocation == null)
+                    const Positioned(
+                      top: 190,
+                      left: 12,
+                      right: 12,
+                      child: _MessageCard(message: 'No matching places found.'),
+                    ),
+                  if (provider.selectedLocation case final location?)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: _LocationPopup(
+                        location: location,
+                        onClose: _clearSearch,
+                      ),
+                    ),
+                  if (provider.selectedCheckpoint case final checkpoint?)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _CheckpointDetailsSheet(
+                        checkpoint: checkpoint,
+                        onClose: provider.closeCheckpointDetails,
+                        onRecenter: () => _openCheckpoint(checkpoint),
+                        onEdit: provider.isChangingCheckpoint
+                            ? null
+                            : () => unawaited(
+                                _showEditCheckpointSheet(provider, checkpoint),
+                              ),
+                        onDelete: provider.isChangingCheckpoint
+                            ? null
+                            : () => unawaited(
+                                _confirmCheckpointDeletion(
+                                  provider,
+                                  checkpoint,
+                                ),
+                              ),
+                      ),
+                    )
+                  else if (provider.selectedDangerousRoute case final route?)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _DangerousRouteDetailsSheet(
+                        route: route,
+                        onClose: provider.closeDangerousRouteDetails,
+                        onEdit:
+                            provider.isChangingDangerousRoute ||
+                                !route.isOwnedByCurrentUser ||
+                                route.status != 'approved' ||
+                                route.pendingChangeStatus == 'pending'
+                            ? null
+                            : () => unawaited(
+                                _showEditDangerousRouteSheet(provider, route),
+                              ),
+                        onDelete:
+                            provider.isChangingDangerousRoute ||
+                                !route.isOwnedByCurrentUser ||
+                                route.status != 'approved' ||
+                                route.pendingChangeStatus == 'pending'
+                            ? null
+                            : () => unawaited(
+                                _confirmDangerousRouteDeletion(provider, route),
+                              ),
+                      ),
+                    )
+                  else if (provider.selectedDangerZone case final zone?)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _DangerZoneDetailsSheet(
+                        zone: zone,
+                        onClose: provider.closeDangerZoneDetails,
+                      ),
+                    )
+                  else if (_isSelectingCheckpointLocation)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: Card(
+                        elevation: 7,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.touch_app_outlined),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Text(
+                                  'Tap a position inside the blue 200 m area to place the checkpoint.',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    unawaited(_clearCheckpointSelection()),
+                                child: const Text('Cancel'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (_isSelectingDangerousRoute)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: Card(
+                        elevation: 7,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.route_outlined),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  _dangerousRouteDraftPoints.isEmpty
+                                      ? 'Tap the first point of the dangerous route.'
+                                      : 'Tap the second point to connect the route.',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    unawaited(_clearDangerousRouteSelection()),
+                                child: const Text('Cancel'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (selectedCircle != null)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: Card(
+                        elevation: 7,
+                        child: ListTile(
+                          leading: const Icon(Icons.location_on),
+                          title: Text(
+                            selectedCircle.name.isEmpty
+                                ? 'Safety Circle member'
+                                : selectedCircle.name,
+                          ),
+                          subtitle: Text(
+                            '${selectedCircle.latitude.toStringAsFixed(6)}, '
+                            '${selectedCircle.longitude.toStringAsFixed(6)}\n'
+                            '${selectedCircle.accuracy == null ? '' : 'Accuracy ±${selectedCircle.accuracy!.round()} m\n'}'
+                            'Updated ${selectedCircle.capturedAt.toLocal()}',
+                          ),
+                          isThreeLine: true,
+                          trailing: IconButton(
+                            tooltip: 'Close member location',
+                            onPressed: () {
+                              setState(() => _selectedCircleKey = null);
+                              _queueLocationProjection();
+                            },
+                            icon: const Icon(Icons.close),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          );
+        },
+      ),
+      bottomNavigationBar: const MainBottomNavigation(selectedIndex: 2),
+    );
+  }
+
+  Widget _buildMap(MapProvider provider) {
+    if (provider.viewStatus == MapViewStatus.loading ||
+        provider.viewStatus == MapViewStatus.idle) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (provider.viewStatus == MapViewStatus.error) {
+      return _MapError(
+        message: provider.viewError ?? 'Unable to load the map.',
+        onRetry: provider.initialize,
+      );
+    }
+
+    final configuration = provider.configuration!;
+    if (_configuredToken != configuration.apiKey) {
+      MapboxOptions.setAccessToken(configuration.apiKey);
+      _configuredToken = configuration.apiKey;
+    }
+    return MapWidget(
+      key: const ValueKey('view-map'),
+      styleUri: configuration.styleUrl,
+      viewport: _initialViewport,
+      onMapCreated: _onMapCreated,
+      onStyleLoadedListener: (_) => unawaited(_addVietnamMaritimeLayers()),
+      onTapListener: (gesture) {
+        if (gesture.gestureState != GestureState.ended) return;
+        final coordinate = gesture.point.coordinates;
+        if (_isSelectingDangerousRoute) {
+          unawaited(_selectDangerousRoutePoint(provider, coordinate));
+          return;
+        }
+        if (!_isSelectingCheckpointLocation) return;
+        unawaited(
+          _selectCheckpointLocation(
+            provider,
+            coordinate.lat.toDouble(),
+            coordinate.lng.toDouble(),
+          ),
+        );
+      },
+      onCameraChangeListener: _onCameraChanged,
+      onMapIdleListener: (_) => _queueLocationProjection(),
+      onScrollListener: _stopFollowingCurrentLocation,
+      onZoomListener: _stopFollowingCurrentLocation,
+    );
+  }
+
+  Widget _buildSearch(MapProvider provider) {
+    return Material(
+      elevation: 4,
+      borderRadius: BorderRadius.circular(16),
+      color: Colors.white,
+      child: TextField(
+        key: const ValueKey('map-search-field'),
+        controller: _searchController,
+        enabled: provider.viewStatus == MapViewStatus.ready,
+        textInputAction: TextInputAction.search,
+        onSubmitted: _search,
+        decoration: InputDecoration(
+          hintText: 'Search locations in Vietnam',
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: provider.isSearching
+              ? const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_searchController.text.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Clear',
+                        onPressed: _clearSearch,
+                        icon: const Icon(Icons.close),
+                      ),
+                    IconButton(
+                      tooltip: 'Search',
+                      onPressed: _search,
+                      icon: const Icon(Icons.search),
+                    ),
+                  ],
+                ),
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(vertical: 16),
+        ),
+        onChanged: _onSearchChanged,
+      ),
+    );
+  }
+
+  Future<void> _showCreateCheckpointSheet(
+    MapProvider provider, {
+    required double latitude,
+    required double longitude,
+    required double distanceMeters,
+  }) async {
+    final draft = await showModalBottomSheet<CreateCheckpointDraft>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => CreateCheckpointSheet(distanceMeters: distanceMeters),
+    );
+    if (draft == null || !mounted) return;
+    await _clearCheckpointSelection();
+    if (!mounted) return;
+    final created = await provider.createCheckpoint(
+      name: draft.name,
+      description: draft.description,
+      riskLevel: draft.riskLevel,
+      latitude: latitude,
+      longitude: longitude,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          created
+              ? 'Checkpoint submitted and waiting for moderator approval.'
+              : provider.viewError ?? 'Unable to create checkpoint.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showEditCheckpointSheet(
+    MapProvider provider,
+    CheckpointModel checkpoint,
+  ) async {
+    final draft = await showModalBottomSheet<UpdateCheckpointDraft>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => UpdateCheckpointSheet(
+        initialName: checkpoint.name,
+        initialDescription: checkpoint.description ?? '',
+      ),
+    );
+    if (draft == null || !mounted) return;
+    final success = await provider.requestCheckpointUpdate(
+      checkpoint: checkpoint,
+      name: draft.name,
+      description: draft.description,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Update request submitted for moderator approval.'
+              : provider.viewError ?? 'Unable to submit the update request.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmCheckpointDeletion(
+    MapProvider provider,
+    CheckpointModel checkpoint,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Request checkpoint deletion?'),
+        content: const Text(
+          'The checkpoint remains visible until a map moderator approves the deletion.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Submit request'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final success = await provider.requestCheckpointDelete(checkpoint);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Deletion request submitted for moderator approval.'
+              : provider.viewError ?? 'Unable to submit the deletion request.',
+        ),
+      ),
+    );
+  }
+}
+
+class _DangerousRouteDetailsSheet extends StatelessWidget {
+  const _DangerousRouteDetailsSheet({
+    required this.route,
+    required this.onClose,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final DangerousRouteModel route;
+  final VoidCallback onClose;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    elevation: 16,
+    color: Theme.of(context).colorScheme.surface,
+    borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  route.name,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ),
+              IconButton(
+                onPressed: onClose,
+                icon: const Icon(Icons.close),
+                tooltip: 'Close route details',
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              _DetailChip(
+                icon: Icons.warning_amber_rounded,
+                label: '${route.riskLevel} risk',
+                color: Color(_MapScreenState._riskColor(route.riskLevel)),
+              ),
+              _DetailChip(
+                icon: Icons.fact_check_outlined,
+                label: route.status,
+                color: const Color(0xFF356B8C),
+              ),
+            ],
+          ),
+          if (route.imageUrl case final imageUrl?) ...[
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.network(
+                imageUrl.startsWith('http')
+                    ? imageUrl
+                    : '${ApiConfig.baseUrl}$imageUrl',
+                height: 180,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(
+                  height: 96,
+                  alignment: Alignment.center,
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  child: const Text('Route photo unavailable'),
+                ),
+              ),
+            ),
+          ],
+          if (route.description?.isNotEmpty == true) ...[
+            const SizedBox(height: 14),
+            Text(route.description!),
+          ],
+          if (route.pendingChangeStatus == 'pending')
+            const Text('A route change is waiting for moderator approval.'),
+          if (onEdit != null || onDelete != null) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onEdit,
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onDelete,
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Delete'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (route.status.toLowerCase() == 'approved')
+            MapCommentSection(targetType: 'dangerous_route', targetId: route.id),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _DangerZoneDetailsSheet extends StatelessWidget {
+  const _DangerZoneDetailsSheet({required this.zone, required this.onClose});
+
+  final DangerZoneModel zone;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(_MapScreenState._riskColor(zone.riskLevel));
+    final updated = zone.updatedAt?.toLocal();
+    return SafeArea(
+      top: false,
+      child: Card(
+        margin: const EdgeInsets.all(12),
+        elevation: 8,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+              Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: color),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      zone.name,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: onClose,
+                    tooltip: 'Close danger zone details',
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                children: [Chip(label: Text('${zone.riskLevel} risk'))],
+              ),
+              if (zone.description?.isNotEmpty == true) ...[
+                const SizedBox(height: 8),
+                Text(zone.description!),
+              ],
+              if (updated != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Updated ${updated.day.toString().padLeft(2, '0')}/'
+                  '${updated.month.toString().padLeft(2, '0')}/${updated.year} '
+                  '${updated.hour.toString().padLeft(2, '0')}:'
+                  '${updated.minute.toString().padLeft(2, '0')}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+              if (zone.status.toLowerCase() == 'approved')
+                MapCommentSection(targetType: 'danger_zone', targetId: zone.id),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CheckpointDetailsSheet extends StatelessWidget {
+  const _CheckpointDetailsSheet({
+    required this.checkpoint,
+    required this.onClose,
+    required this.onRecenter,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final CheckpointModel checkpoint;
+  final VoidCallback onClose;
+  final VoidCallback onRecenter;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final imageUrl = checkpoint.imageUrl;
+    final resolvedImageUrl = imageUrl == null
+        ? null
+        : imageUrl.startsWith('http')
+        ? imageUrl
+        : '${ApiConfig.baseUrl}$imageUrl';
+    final riskColor = Color(_MapScreenState._riskColor(checkpoint.riskLevel));
+    final theme = Theme.of(context);
+    return Material(
+      elevation: 16,
+      color: theme.colorScheme.surface,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.onSurfaceVariant.withValues(
+                      alpha: 0.3,
+                    ),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (resolvedImageUrl != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Stack(
+                    children: [
+                      Image.network(
+                        resolvedImageUrl,
+                        height: 170,
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            const _CheckpointImageFallback(),
+                      ),
+                      Positioned(
+                        top: 10,
+                        right: 10,
+                        child: _RoundMapButton(
+                          tooltip: 'Close checkpoint details',
+                          icon: Icons.close,
+                          onPressed: onClose,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          checkpoint.name,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            height: 1.15,
+                          ),
+                        ),
+                        const SizedBox(height: 9),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _DetailChip(
+                              icon: Icons.warning_amber_rounded,
+                              label: _riskLabel(checkpoint.riskLevel),
+                              color: riskColor,
+                            ),
+                            _DetailChip(
+                              icon: Icons.verified_outlined,
+                              label: _statusLabel(checkpoint.status),
+                              color: const Color(0xFF356B8C),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (resolvedImageUrl == null)
+                    _RoundMapButton(
+                      tooltip: 'Close checkpoint details',
+                      icon: Icons.close,
+                      onPressed: onClose,
+                    ),
+                ],
+              ),
+              if (checkpoint.description?.isNotEmpty == true) ...[
+                const SizedBox(height: 14),
+                Text(
+                  checkpoint.description!,
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+                ),
+              ],
+              const SizedBox(height: 16),
+              if (checkpoint.createdBy?.isNotEmpty == true)
+                _DetailRow(
+                  icon: Icons.person_outline,
+                  title: 'Created by',
+                  value: checkpoint.createdBy!,
+                ),
+              _DetailRow(
+                icon: Icons.schedule_outlined,
+                title: 'Reported',
+                value: _formatDate(checkpoint.createdAt),
+              ),
+              const SizedBox(height: 12),
+              if (checkpoint.pendingChangeStatus == 'pending') ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    checkpoint.pendingChangeType == 'delete'
+                        ? 'Deletion request pending moderator approval.'
+                        : 'Update request pending moderator approval.',
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: onRecenter,
+                  icon: const Icon(Icons.my_location),
+                  label: const Text('Center on map'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+              if (checkpoint.status.toLowerCase() == 'approved')
+                MapCommentSection(targetType: 'checkpoint', targetId: checkpoint.id),
+              if (checkpoint.isOwnedByCurrentUser &&
+                  checkpoint.status == 'approved' &&
+                  checkpoint.pendingChangeStatus != 'pending') ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: onEdit,
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Edit'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: onDelete,
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Delete'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _riskLabel(String value) => switch (value.toLowerCase()) {
+    'critical' => 'Critical risk',
+    'high' => 'High risk',
+    'medium' => 'Medium risk',
+    'low' => 'Low risk',
+    _ => 'Risk unverified',
+  };
+
+  static String _statusLabel(String value) => switch (value.toLowerCase()) {
+    'approved' => 'Verified checkpoint',
+    'pending' => 'Pending review',
+    'rejected' => 'Rejected',
+    'archived' => 'Archived',
+    _ => 'Checkpoint',
+  };
+
+  static String _formatDate(DateTime value) {
+    final local = value.toLocal();
+    String two(int number) => number.toString().padLeft(2, '0');
+    return '${two(local.hour)}:${two(local.minute)} · '
+        '${two(local.day)}/${two(local.month)}/${local.year}';
+  }
+}
+
+class _DetailChip extends StatelessWidget {
+  const _DetailChip({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(99),
+      border: Border.all(color: color.withValues(alpha: 0.24)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            color: color,
+            fontWeight: FontWeight.w700,
+            fontSize: 12,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.icon,
+    required this.title,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String title;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 21, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(value, style: Theme.of(context).textTheme.bodyMedium),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _RoundMapButton extends StatelessWidget {
+  const _RoundMapButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.94),
+    shape: const CircleBorder(),
+    elevation: 2,
+    child: IconButton(tooltip: tooltip, onPressed: onPressed, icon: Icon(icon)),
+  );
+}
+
+class _CheckpointImageFallback extends StatelessWidget {
+  const _CheckpointImageFallback();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 170,
+    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+    alignment: Alignment.center,
+    child: const Icon(Icons.broken_image_outlined, size: 42),
+  );
+}
+
+class _ProjectedCircleLocation {
+  const _ProjectedCircleLocation(this.position, this.isEdge);
+
+  final Offset position;
+  final bool isEdge;
+}
+
+class _CircleMemberAvatar extends StatelessWidget {
+  const _CircleMemberAvatar({
+    required this.name,
+    required this.avatarUrl,
+    required this.fresh,
+    required this.edge,
+    required this.onTap,
+  });
+
+  final String name;
+  final String? avatarUrl;
+  final bool fresh;
+  final bool edge;
+  final VoidCallback onTap;
+
+  String get _initials {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    String first(String part) =>
+        String.fromCharCode(part.runes.first).toUpperCase();
+    return parts.length == 1
+        ? first(parts.first)
+        : '${first(parts.first)}${first(parts.last)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = CircleAvatar(
+      backgroundColor: const Color(0xFFD5F5EA),
+      child: Text(
+        _initials,
+        style: const TextStyle(
+          color: Color(0xFF0F766E),
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    final url = avatarUrl?.trim();
+    return Tooltip(
+      message: '${edge ? 'Focus' : 'View'} ${name.isEmpty ? 'member' : name}',
+      child: Material(
+        color: Colors.white,
+        elevation: edge ? 5 : 3,
+        shape: CircleBorder(
+          side: BorderSide(
+            color: fresh ? const Color(0xFF20A879) : const Color(0xFF909A97),
+            width: 2,
+          ),
+        ),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(2),
+            child: ClipOval(
+              child: SizedBox.square(
+                dimension: 36,
+                child: url == null || url.isEmpty
+                    ? fallback
+                    : Image.network(
+                        url,
+                        fit: BoxFit.cover,
+                        loadingBuilder: (_, image, progress) =>
+                            progress == null ? image : fallback,
+                        errorBuilder: (_, _, _) => fallback,
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchResults extends StatelessWidget {
+  const _SearchResults({required this.suggestions, required this.onSelected});
+
+  final List<LocationSuggestion> suggestions;
+  final ValueChanged<LocationSuggestion> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      elevation: 5,
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 300),
+        child: ListView.separated(
+          padding: EdgeInsets.zero,
+          shrinkWrap: true,
+          itemCount: suggestions.length,
+          separatorBuilder: (_, _) => const Divider(height: 1),
+          itemBuilder: (context, index) {
+            final place = suggestions[index];
+            return ListTile(
+              leading: const Icon(Icons.location_on_outlined),
+              title: Text(place.name.isEmpty ? place.display : place.name),
+              subtitle: Text(
+                place.address.isEmpty ? place.display : place.address,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () => onSelected(place),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _LocationPopup extends StatelessWidget {
+  const _LocationPopup({required this.location, required this.onClose});
+
+  final LocationDetail location;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <(String, String)>[
+      ('Street', location.street),
+      ('Ward', location.ward),
+      ('District', location.district),
+      ('City / Province', location.city),
+      (
+        'Coordinates',
+        '${location.latitude.toStringAsFixed(6)}, ${location.longitude.toStringAsFixed(6)}',
+      ),
+    ].where((row) => row.$2.trim().isNotEmpty);
+
+    return Card(
+      elevation: 7,
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 3, right: 10),
+                  child: Icon(Icons.location_on, color: Color(0xFF8A2D1D)),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        location.name.isEmpty
+                            ? 'Selected location'
+                            : location.name,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      if (location.display.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          location.display,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close location details',
+                  onPressed: onClose,
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            const Divider(),
+            ...rows.map(
+              (row) => Padding(
+                padding: const EdgeInsets.only(top: 4, right: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 108,
+                      child: Text(
+                        row.$1,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    Expanded(child: Text(row.$2)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageCard extends StatelessWidget {
+  const _MessageCard({required this.message, this.isError = false});
+
+  final String message;
+  final bool isError;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: isError
+          ? Theme.of(context).colorScheme.errorContainer
+          : Colors.white,
+      child: Padding(padding: const EdgeInsets.all(12), child: Text(message)),
+    );
+  }
+}
+
+class _MapError extends StatelessWidget {
+  const _MapError({required this.message, required this.onRetry});
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.map_outlined, size: 48),
+            const SizedBox(height: 12),
+            Text(message, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

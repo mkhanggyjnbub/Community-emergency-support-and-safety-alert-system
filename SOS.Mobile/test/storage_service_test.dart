@@ -66,9 +66,15 @@ void main() {
       await service.updateCurrentUserSosSettings(
         message: 'Emergency message',
         autoRecordEvidence: true,
+        notifyContacts: false,
+        notifySafetyCircle: true,
+        useContactSettings: false,
       );
 
       expect((await service.readCurrentUser())?.autoRecordEvidence, isTrue);
+      expect((await service.readCurrentUser())?.notifyContacts, isFalse);
+      expect((await service.readCurrentUser())?.notifySafetyCircle, isTrue);
+      expect((await service.readCurrentUser())?.useContactSettings, isFalse);
     },
   );
 }

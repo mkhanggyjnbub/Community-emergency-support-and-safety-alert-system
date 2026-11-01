@@ -1,3 +1,5 @@
+import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -8,6 +10,31 @@ class SecureStorageService {
     : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
+
+  Future<Map<String, Object?>> loginDeviceInfo() async {
+    const key = 'login_device_identifier';
+    var identifier = await _storage.read(key: key);
+    if (identifier == null || identifier.isEmpty) {
+      final random = Random.secure();
+      identifier = List.generate(
+        32,
+        (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
+      await _storage.write(key: key, value: identifier);
+    }
+    final platform = kIsWeb
+        ? 'web'
+        : switch (defaultTargetPlatform) {
+            TargetPlatform.iOS => 'ios',
+            TargetPlatform.android => 'android',
+            _ => 'web',
+          };
+    return {
+      'deviceIdentifier': identifier,
+      'deviceName': 'SOS $platform',
+      'platform': platform,
+    };
+  }
 
   Future<String?> readAccessToken() async {
     final token = await _storage.read(key: StorageConstants.accessTokenKey);
@@ -30,4 +57,16 @@ class SecureStorageService {
 
   Future<void> deleteAccessToken() =>
       _storage.delete(key: StorageConstants.accessTokenKey);
+
+  Future<String?> readRefreshToken() async {
+    final token = await _storage.read(key: StorageConstants.refreshTokenKey);
+    if (token != null && token.isNotEmpty) return token;
+    return null;
+  }
+
+  Future<void> writeRefreshToken(String token) =>
+      _storage.write(key: StorageConstants.refreshTokenKey, value: token);
+
+  Future<void> deleteRefreshToken() =>
+      _storage.delete(key: StorageConstants.refreshTokenKey);
 }

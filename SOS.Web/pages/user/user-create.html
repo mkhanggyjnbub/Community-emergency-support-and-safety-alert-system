@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create Account | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout/layout.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/user-management.css">
+  <link rel="stylesheet" href="../../css/pages/user-create.css">
+  <link rel="stylesheet" href="../../css/pages/account-management.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
+</head>
+<body class="account-page">
+  <div class="app-shell">
+    <main class="page-content">
+      <section class="account-workspace" data-feature="user-create">
+        <header class="account-heading">
+          <div><h1 id="pageTitle">Create Account</h1><p class="account-description">Set up a new account and its access role.</p></div>
+          <a class="btn-outline" href="user-management.html">← Back to Accounts</a>
+        </header>
+        <div class="account-create-layout">
+          <aside class="account-card account-preview" aria-label="Account preview">
+            <span class="preview-eyebrow">ACCOUNT PREVIEW</span>
+            <div class="preview-avatar" id="previewInitials" aria-hidden="true">NA</div>
+            <h2 id="previewName">New account</h2>
+            <div class="preview-badges"><span class="badge badge-primary" id="previewRole">Customer</span><span class="badge badge-secondary" id="previewType">User</span></div>
+            <dl class="preview-information"><div><dt>Email</dt><dd id="previewEmail">Not provided</dd></div><div><dt>Phone</dt><dd id="previewPhone">Not provided</dd></div><div><dt>Status</dt><dd><span class="preview-status">Ready to configure</span></dd></div></dl>
+            <p class="account-hint preview-note">Review the details before creating the account.</p>
+          </aside>
+          <div class="account-create-main">
+            <div id="createError" class="error-message" role="alert" tabindex="-1" style="display:none;"></div>
+            <form id="createAccountForm" class="form-container" hidden>
+              <input type="hidden" id="accountType" name="accountType" value="user">
+              <section class="account-card">
+                <div class="account-card-heading"><div><h2>Account Information</h2><p>Choose an account type and add the essential details.</p></div><span class="account-step" aria-hidden="true">01</span></div>
+                <div class="user-management-tabs" id="accountTypeTabs" aria-label="Account type">
+                  <button type="button" class="user-management-tab active" data-tab="user" aria-pressed="true">User</button>
+                  <button type="button" class="user-management-tab" data-tab="staff" aria-pressed="false">Staff</button>
+                </div>
+                <div class="form-row"><div class="form-group"><label for="fullName">Full Name <span class="required">*</span></label><input type="text" id="fullName" name="fullName" class="form-control" required maxlength="150" autocomplete="name" placeholder="Enter full name"></div><div class="form-group" id="roleContainer"><label for="role">Role <span class="required">*</span></label><select id="role" name="role" class="form-control" required></select></div></div>
+                <div class="form-row"><div class="form-group"><label for="email">Email <span class="required">*</span></label><input type="email" id="email" name="email" class="form-control" required maxlength="254" autocomplete="email" placeholder="name@example.com"></div><div class="form-group"><label for="phoneNumber">Phone Number <span class="required">*</span></label><input type="tel" id="phoneNumber" name="phoneNumber" class="form-control" required maxlength="20" autocomplete="tel" placeholder="Enter phone number"></div></div>
+              </section>
+              <section class="account-card">
+                <div class="account-card-heading"><div><h2>Security &amp; Access</h2><p>Set the initial sign-in password.</p></div><span class="account-step" aria-hidden="true">02</span></div>
+                <div class="form-group"><label for="password">Initial Password <span class="required">*</span></label><div class="password-field"><input type="password" id="password" name="password" class="form-control" required minlength="8" autocomplete="new-password" placeholder="Enter initial password" aria-describedby="passwordHint"><button type="button" id="toggleAccountPassword" aria-controls="password" aria-pressed="false">Show</button></div><p class="account-hint" id="passwordHint">At least 8 characters with uppercase, lowercase, a number and a special character. Spaces are allowed.</p></div>
+                <div class="form-actions"><a class="btn btn-secondary" href="user-management.html">Cancel</a><button type="submit" class="btn btn-primary" id="btnSubmit">Create Account</button></div>
+              </section>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="../../js/app.js"></script>
+  <script type="module" src="../../js/pages/user-create.js"></script>
+</body>
+</html>

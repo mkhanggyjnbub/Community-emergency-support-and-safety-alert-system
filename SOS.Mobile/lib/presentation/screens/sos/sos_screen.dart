@@ -1,11 +1,17 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
+import '../../../models/sos_shortcut_model.dart';
 import '../../../providers/sos_provider.dart';
 import '../../components/main_bottom_navigation.dart';
+import '../../components/main_page_header.dart';
+import 'sos_shortcut_management_screen.dart';
 
 class SosScreen extends StatefulWidget {
   const SosScreen({super.key, this.showBackButton = true});
@@ -17,17 +23,25 @@ class SosScreen extends StatefulWidget {
 }
 
 class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
+  static const _manageShortcutsAction = 'manage-shortcuts';
+  static const _slotActions = <String>[
+    'shortcut-slot-0',
+    'shortcut-slot-1',
+    'shortcut-slot-2',
+    'shortcut-slot-3',
+  ];
+
   bool _shortcutsVisible = false;
   String? _hoveredShortcut;
   late final AnimationController _shortcutRevealController;
   late final AnimationController _shortcutHintController;
 
   static const _shortcutDirections = <String, Offset>{
-    'Family': Offset(0, -1),
-    'Medical': Offset(-.78, -.62),
-    'Fire': Offset(.78, -.62),
-    'Police': Offset(-.97, .24),
-    'Add': Offset(.97, .24),
+    'shortcut-slot-0': Offset(0, -1),
+    'shortcut-slot-1': Offset(-.78, -.62),
+    'shortcut-slot-2': Offset(.78, -.62),
+    'shortcut-slot-3': Offset(-.97, .24),
+    _manageShortcutsAction: Offset(.97, .24),
   };
 
   @override
@@ -35,7 +49,7 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
     super.initState();
     _shortcutRevealController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 460),
+      duration: const Duration(milliseconds: 320),
     );
     _shortcutHintController = AnimationController(
       vsync: this,
@@ -73,10 +87,47 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
       _shortcutsVisible = false;
       _hoveredShortcut = null;
     });
-    if (shortcut != null) {
+    if (shortcut == _manageShortcutsAction) {
       HapticFeedback.heavyImpact();
-      context.read<SosProvider>().startTrigger(shortcut: shortcut);
+      unawaited(_openShortcutManagement(createShortcut: true));
+    } else if (shortcut != null) {
+      final slotIndex = _slotActions.indexOf(shortcut);
+      final shortcuts = context.read<SosProvider>().shortcuts;
+      final selectedShortcut = slotIndex < 0 ? null : shortcuts[slotIndex];
+      if (selectedShortcut == null) {
+        unawaited(_openShortcutManagement(initialSlot: slotIndex));
+        return;
+      }
+      HapticFeedback.heavyImpact();
+      context.read<SosProvider>().startTrigger(
+        shortcut: selectedShortcut.name,
+        notifyContacts: selectedShortcut.notifyContacts,
+        notifySafetyCircle: selectedShortcut.notifySafetyCircle,
+        useContactSettings: selectedShortcut.useContactSettings,
+        autoRecordEvidence: selectedShortcut.autoRecordEvidence,
+      );
     }
+  }
+
+  Future<void> _openShortcutManagement({
+    int? initialSlot,
+    bool createShortcut = false,
+  }) async {
+    final provider = context.read<SosProvider>();
+    final updatedShortcuts = await Navigator.of(context)
+        .push<List<SosShortcutItem?>>(
+          MaterialPageRoute(
+            builder: (_) => SosShortcutManagementScreen(
+              initialShortcuts: provider.shortcuts,
+              initialSlot: initialSlot,
+              createShortcut: createShortcut,
+            ),
+          ),
+        );
+    if (!mounted || updatedShortcuts == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Shortcuts saved on this device.')),
+    );
   }
 
   String? _shortcutFromDrag(Offset dragOffset) {
@@ -106,38 +157,61 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FBFA),
+      appBar: MainPageHeader(
+        title: 'Community SOS',
+        leading: widget.showBackButton ? const BackButton() : null,
+      ),
       body: SafeArea(
         bottom: false,
         child: Consumer<SosProvider>(
           builder: (context, provider, _) {
-            return Column(
-              children: [
-                _Header(showBackButton: widget.showBackButton),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-                    child: Column(
-                      children: [
-                        _EmergencyDial(
-                          provider: provider,
-                          shortcutsVisible: _shortcutsVisible,
-                          hoveredShortcut: _hoveredShortcut,
-                          shortcutRevealAnimation: _shortcutRevealController,
-                          shortcutHintAnimation: _shortcutHintController,
-                          onShortcutMenuOpened: _openShortcutMenu,
-                          onShortcutDrag: _updateShortcutSelection,
-                          onShortcutGestureEnded: _finishShortcutGesture,
-                        ),
-                        const SizedBox(height: 8),
-                        _StatusPanel(provider: provider),
-                        const SizedBox(height: 12),
-                        _ActionButtons(provider: provider),
-                      ],
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final topSpace = (constraints.maxHeight * .14).clamp(
+                  64.0,
+                  96.0,
+                );
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(height: topSpace),
+                          _EmergencyDial(
+                            provider: provider,
+                            shortcuts: provider.shortcuts,
+                            shortcutsVisible: _shortcutsVisible,
+                            hoveredShortcut: _hoveredShortcut,
+                            shortcutRevealAnimation: _shortcutRevealController,
+                            shortcutHintAnimation: _shortcutHintController,
+                            onShortcutMenuOpened: _openShortcutMenu,
+                            onShortcutDrag: _updateShortcutSelection,
+                            onShortcutGestureEnded: _finishShortcutGesture,
+                          ),
+                          Text(
+                            provider.isSosActive
+                                ? 'Tap to stop the active SOS session.'
+                                : 'Tap to send SOS · Hold to select a shortcut',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: AppPalette.textMuted),
+                          ),
+                          _SosFeedback(provider: provider),
+                          if (!provider.isSosActive &&
+                              provider.syncState ==
+                                  SosSyncState.retryPending) ...[
+                            const SizedBox(height: 16),
+                            _ActionButtons(provider: provider),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                );
+              },
             );
           },
         ),
@@ -147,59 +221,10 @@ class _SosScreenState extends State<SosScreen> with TickerProviderStateMixin {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.showBackButton});
-
-  final bool showBackButton;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 64,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          if (showBackButton)
-            Positioned(
-              left: 8,
-              child: IconButton(
-                tooltip: 'Quay lại',
-                onPressed: Navigator.of(context).pop,
-                icon: const Icon(Icons.arrow_back_ios_new_rounded),
-              ),
-            ),
-          const Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'EMERGENCY ASSISTANCE',
-                style: TextStyle(
-                  color: Color(0xFF0F766E),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.5,
-                ),
-              ),
-              SizedBox(height: 2),
-              Text(
-                'Bạn đang cần ai hỗ trợ?',
-                style: TextStyle(
-                  color: Color(0xFF334155),
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _EmergencyDial extends StatelessWidget {
   const _EmergencyDial({
     required this.provider,
+    required this.shortcuts,
     required this.shortcutsVisible,
     required this.hoveredShortcut,
     required this.shortcutRevealAnimation,
@@ -210,6 +235,7 @@ class _EmergencyDial extends StatelessWidget {
   });
 
   final SosProvider provider;
+  final List<SosShortcutItem?> shortcuts;
   final bool shortcutsVisible;
   final String? hoveredShortcut;
   final Animation<double> shortcutRevealAnimation;
@@ -232,15 +258,22 @@ class _EmergencyDial extends StatelessWidget {
           required double top,
           required double left,
           required double delay,
-          required String label,
-          required IconData icon,
-          required Color color,
+          required String action,
+          SosShortcutItem? shortcut,
+          bool manageAction = false,
         }) {
+          final label = manageAction ? 'Create' : shortcut?.name ?? 'Empty';
+          final icon = manageAction
+              ? Icons.add_rounded
+              : shortcut?.icon ?? Icons.add_circle_outline_rounded;
+          final color = manageAction
+              ? const Color(0xFF64748B)
+              : shortcut?.color ?? const Color(0xFF94A3B8);
           return Positioned(
             top: top,
             left: left,
             child: _ShortcutReveal(
-              key: ValueKey('shortcut-reveal-$label'),
+              key: ValueKey('shortcut-reveal-$action'),
               animation: shortcutRevealAnimation,
               delay: delay,
               originOffset: Offset(
@@ -251,7 +284,7 @@ class _EmergencyDial extends StatelessWidget {
                 label: label,
                 icon: icon,
                 color: color,
-                selected: hoveredShortcut == label,
+                selected: hoveredShortcut == action,
               ),
             ),
           );
@@ -259,11 +292,11 @@ class _EmergencyDial extends StatelessWidget {
 
         return SizedBox(
           width: width,
-          height: 345,
+          height: 300,
           child: Stack(
+            clipBehavior: Clip.none,
             alignment: Alignment.center,
             children: [
-              const Positioned.fill(child: _MapLikeBackground()),
               if (shortcutsVisible) ...[
                 Positioned(
                   top: 42,
@@ -274,50 +307,47 @@ class _EmergencyDial extends StatelessWidget {
                   ),
                 ),
                 animatedShortcut(
-                  top: 2,
+                  top: 10,
                   left: width / 2 - 34,
                   delay: 0,
-                  label: 'Family',
-                  icon: Icons.family_restroom_rounded,
-                  color: const Color(0xFF4F46E5),
+                  action: _SosScreenState._slotActions[0],
+                  shortcut: shortcuts[0],
                 ),
                 animatedShortcut(
                   top: 65,
                   left: 26,
                   delay: .06,
-                  label: 'Medical',
-                  icon: Icons.medical_services_outlined,
-                  color: const Color(0xFF10B981),
+                  action: _SosScreenState._slotActions[1],
+                  shortcut: shortcuts[1],
                 ),
                 animatedShortcut(
                   top: 65,
                   left: width - 26 - shortcutWidth,
                   delay: .12,
-                  label: 'Fire',
-                  icon: Icons.local_fire_department_outlined,
-                  color: const Color(0xFFEF4444),
+                  action: _SosScreenState._slotActions[2],
+                  shortcut: shortcuts[2],
                 ),
                 animatedShortcut(
                   top: 175,
                   left: 3,
                   delay: .18,
-                  label: 'Police',
-                  icon: Icons.shield_outlined,
-                  color: const Color(0xFF0EA5A4),
+                  action: _SosScreenState._slotActions[3],
+                  shortcut: shortcuts[3],
                 ),
                 animatedShortcut(
                   top: 175,
                   left: width - 3 - shortcutWidth,
                   delay: .24,
-                  label: 'Add',
-                  icon: Icons.add_rounded,
-                  color: const Color(0xFF64748B),
+                  action: _SosScreenState._manageShortcutsAction,
+                  manageAction: true,
                 ),
               ],
               Positioned(
-                top: 105,
-                left: width / 2 - 82,
+                key: const ValueKey('main-sos-position'),
+                top: 99,
+                left: width / 2 - 88,
                 child: _MainSosButton(
+                  key: const ValueKey('main-sos-button'),
                   provider: provider,
                   shortcutMenuVisible: shortcutsVisible,
                   onShortcutMenuOpened: onShortcutMenuOpened,
@@ -334,24 +364,6 @@ class _EmergencyDial extends StatelessWidget {
                     child: _SwipeUpHint(animation: shortcutHintAnimation),
                   ),
                 ),
-              Positioned(
-                bottom: 10,
-                left: 20,
-                right: 20,
-                child: Text(
-                  shortcutsVisible
-                      ? 'Giữ tay, vuốt về shortcut rồi thả để kích hoạt'
-                      : provider.canCancel
-                      ? 'Chạm Hủy SOS trước khi hết thời gian đếm ngược'
-                      : 'Chạm để gửi SOS • Giữ 0,5 giây để chọn shortcut',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Color(0xFF64748B),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
             ],
           ),
         );
@@ -434,7 +446,7 @@ class _ShortcutWavePainter extends CustomPainter {
       final radius = 84 + (phase * 58);
       final opacity = (1 - phase) * .18;
       final paint = Paint()
-        ..color = const Color(0xFF10B981).withValues(alpha: opacity)
+        ..color = AppPalette.primaryDark.withValues(alpha: opacity)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2 - phase;
       canvas.drawCircle(center, radius, paint);
@@ -472,64 +484,11 @@ class _SwipeUpHint extends StatelessWidget {
             Icons.keyboard_double_arrow_up_rounded,
             color: Colors.white,
             size: 36,
-            shadows: [Shadow(color: Color(0x66065F46), blurRadius: 8)],
           ),
         ),
       ),
     );
   }
-}
-
-class _MapLikeBackground extends StatelessWidget {
-  const _MapLikeBackground();
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(child: CustomPaint(painter: _MapLikePainter()));
-  }
-}
-
-class _MapLikePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFFE1F1ED)
-      ..strokeWidth = 1.2
-      ..style = PaintingStyle.stroke;
-    final path = Path()
-      ..moveTo(0, size.height * .25)
-      ..quadraticBezierTo(
-        size.width * .35,
-        size.height * .13,
-        size.width,
-        size.height * .27,
-      )
-      ..moveTo(0, size.height * .66)
-      ..quadraticBezierTo(
-        size.width * .45,
-        size.height * .48,
-        size.width,
-        size.height * .7,
-      )
-      ..moveTo(size.width * .18, 0)
-      ..quadraticBezierTo(
-        size.width * .32,
-        size.height * .5,
-        size.width * .22,
-        size.height,
-      )
-      ..moveTo(size.width * .82, 0)
-      ..quadraticBezierTo(
-        size.width * .65,
-        size.height * .48,
-        size.width * .84,
-        size.height,
-      );
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _ContactButton extends StatelessWidget {
@@ -566,19 +525,14 @@ class _ContactButton extends StatelessWidget {
                   color: selected ? color : Colors.white.withValues(alpha: .9),
                   shape: BoxShape.circle,
                   border: Border.all(color: color, width: selected ? 2.5 : 1.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withValues(alpha: selected ? .22 : .08),
-                      blurRadius: selected ? 12 : 5,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
                 child: Icon(icon, color: selected ? Colors.white : color),
               ),
               const SizedBox(height: 6),
               Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: const Color(0xFF334155),
                   fontSize: 11,
@@ -593,8 +547,9 @@ class _ContactButton extends StatelessWidget {
   }
 }
 
-class _MainSosButton extends StatelessWidget {
+class _MainSosButton extends StatefulWidget {
   const _MainSosButton({
+    super.key,
     required this.provider,
     required this.shortcutMenuVisible,
     required this.onShortcutMenuOpened,
@@ -609,59 +564,137 @@ class _MainSosButton extends StatelessWidget {
   final VoidCallback onShortcutGestureEnded;
 
   @override
+  State<_MainSosButton> createState() => _MainSosButtonState();
+}
+
+class _MainSosButtonState extends State<_MainSosButton> {
+  static const _shortcutHoldDuration = Duration(milliseconds: 280);
+
+  Offset? _pointerOrigin;
+
+  void _handlePointerDown(PointerDownEvent event) {
+    _pointerOrigin = event.position;
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    final origin = _pointerOrigin;
+    if (!widget.shortcutMenuVisible || origin == null) return;
+    widget.onShortcutDrag(event.position - origin);
+  }
+
+  void _handlePointerUp(PointerUpEvent event) {
+    _pointerOrigin = null;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => widget.onShortcutGestureEnded(),
+    );
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event) {
+    _pointerOrigin = null;
+    widget.onShortcutGestureEnded();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final busy =
-        provider.triggerState == SosTriggerState.countingDown ||
-        provider.triggerState == SosTriggerState.saving ||
-        provider.isSosActive;
+    final provider = widget.provider;
+    final canCancel = provider.canCancel;
+    final isActive = provider.isSosActive;
+    final isStopping = provider.isStoppingSos;
+    final isSaving = provider.triggerState == SosTriggerState.saving;
+    final blocksShortcut = canCancel || isSaving || isActive;
+    final onTap = canCancel
+        ? provider.cancelCountdown
+        : isActive
+        ? isStopping
+              ? null
+              : provider.stopActiveSos
+        : isSaving
+        ? null
+        : provider.startTrigger;
     final label = switch (provider.triggerState) {
       SosTriggerState.countingDown => '${provider.countdown}',
       SosTriggerState.saving => '...',
-      _ when provider.isSosActive => 'ON',
+      _ when isStopping => '...',
+      _ when isActive => 'STOP',
       _ => 'SOS',
     };
 
     return Listener(
-      onPointerUp: (_) => onShortcutGestureEnded(),
-      onPointerCancel: (_) => onShortcutGestureEnded(),
-      child: GestureDetector(
+      onPointerDown: _handlePointerDown,
+      onPointerMove: _handlePointerMove,
+      onPointerUp: _handlePointerUp,
+      onPointerCancel: _handlePointerCancel,
+      child: RawGestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: busy ? null : provider.startTrigger,
-        onLongPressStart: busy ? null : (_) => onShortcutMenuOpened(),
-        onLongPressMoveUpdate: busy
-            ? null
-            : (details) => onShortcutDrag(details.offsetFromOrigin),
+        gestures: <Type, GestureRecognizerFactory>{
+          TapGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                () => TapGestureRecognizer(debugOwner: this),
+                (recognizer) => recognizer.onTap = onTap,
+              ),
+          if (!blocksShortcut)
+            LongPressGestureRecognizer:
+                GestureRecognizerFactoryWithHandlers<
+                  LongPressGestureRecognizer
+                >(
+                  () => LongPressGestureRecognizer(
+                    duration: _shortcutHoldDuration,
+                    debugOwner: this,
+                  ),
+                  (recognizer) {
+                    recognizer.onLongPressStart = (_) =>
+                        widget.onShortcutMenuOpened();
+                  },
+                ),
+        },
         child: Semantics(
           button: true,
-          label: busy ? 'SOS $label' : 'Kích hoạt SOS',
-          hint: 'Chạm để gửi ngay hoặc giữ 0,5 giây để chọn shortcut',
+          label: canCancel
+              ? 'Cancel SOS countdown'
+              : isStopping
+              ? 'Stopping SOS'
+              : isActive
+              ? 'Stop SOS'
+              : isSaving
+              ? 'Saving SOS'
+              : 'Activate SOS',
+          hint: isActive
+              ? 'Tap to stop SOS now'
+              : canCancel
+              ? 'Tap again to cancel SOS'
+              : 'Tap to send now or hold for 0.3 seconds to select a shortcut',
           child: AnimatedScale(
             duration: const Duration(milliseconds: 160),
-            scale: shortcutMenuVisible ? .94 : 1,
+            scale: widget.shortcutMenuVisible ? .94 : 1,
             child: Container(
-              width: 164,
-              height: 164,
-              padding: const EdgeInsets.all(10),
+              width: 176,
+              height: 176,
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFBFEDE0).withValues(alpha: .55),
+                color: isActive
+                    ? AppPalette.emergencySoft
+                    : canCancel
+                    ? AppPalette.warningSoft
+                    : AppPalette.primarySoft,
                 shape: BoxShape.circle,
               ),
               child: DecoratedBox(
+                key: const ValueKey('main-sos-face'),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF22C997), Color(0xFF08A979)],
+                  color: isActive
+                      ? AppPalette.emergency
+                      : canCancel
+                      ? AppPalette.warning
+                      : AppPalette.primary,
+                  border: Border.all(
+                    color: isActive
+                        ? AppPalette.emergency
+                        : canCancel
+                        ? AppPalette.warning
+                        : AppPalette.primaryDark,
+                    width: 2,
                   ),
-                  border: Border.all(color: const Color(0xFF6EE7C1), width: 3),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x4D059669),
-                      blurRadius: 22,
-                      offset: Offset(0, 12),
-                    ),
-                  ],
                 ),
                 child: Material(
                   color: Colors.transparent,
@@ -672,9 +705,11 @@ class _MainSosButton extends StatelessWidget {
                       child: Text(
                         label,
                         key: ValueKey(label),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 38,
+                        style: TextStyle(
+                          color: isActive || canCancel
+                              ? Colors.white
+                              : AppPalette.primaryInk,
+                          fontSize: 34,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.5,
                         ),
@@ -691,117 +726,60 @@ class _MainSosButton extends StatelessWidget {
   }
 }
 
-class _StatusPanel extends StatelessWidget {
-  const _StatusPanel({required this.provider});
+class _SosFeedback extends StatelessWidget {
+  const _SosFeedback({required this.provider});
 
   final SosProvider provider;
 
   @override
   Widget build(BuildContext context) {
-    final (icon, color, message) = provider.isSosActive
-        ? provider.isRecordingEvidence
-              ? (
-                  Icons.mic_rounded,
-                  const Color(0xFFDC2626),
-                  provider.isStoppingSos
-                      ? 'Đang dừng SOS và lưu bản ghi âm vào Evidence...'
-                      : 'SOS đang hoạt động · Đang ghi âm',
-                )
-              : (
-                  Icons.emergency_share_outlined,
-                  const Color(0xFFDC2626),
-                  provider.recordingErrorMessage ?? 'SOS đang hoạt động',
-                )
-        : switch (provider.triggerState) {
-            SosTriggerState.idle => (
-              Icons.shield_outlined,
-              const Color(0xFF0F766E),
-              'SOS chưa được kích hoạt',
-            ),
-            SosTriggerState.countingDown => (
-              Icons.timer_outlined,
-              const Color(0xFFF59E0B),
-              'Đang chuẩn bị hồ sơ và vị trí...',
-            ),
-            SosTriggerState.saving => (
-              Icons.save_outlined,
-              const Color(0xFFF59E0B),
-              'Đang lưu SOS an toàn trên thiết bị...',
-            ),
-            SosTriggerState.error => (
-              Icons.error_outline_rounded,
-              const Color(0xFFDC2626),
-              provider.errorMessage ?? 'Không thể tạo SOS',
-            ),
-            SosTriggerState.saved => _savedStatus(provider.syncState),
-          };
+    final messages = <({String text, bool isError})>[];
+    if (provider.triggerState == SosTriggerState.error &&
+        provider.errorMessage != null) {
+      messages.add((text: provider.errorMessage!, isError: true));
+    }
+    if (provider.isSosActive) {
+      final syncMessage = switch (provider.syncState) {
+        SosSyncState.pending || SosSyncState.syncing =>
+          'SOS saved on this device. Sending to the server.',
+        SosSyncState.success => 'SOS synchronization attempt completed.',
+        SosSyncState.retryPending =>
+          'SOS saved on this device. It has not been sent to the server yet; delivery will be retried.',
+        SosSyncState.permanentFailure =>
+          'SOS saved on this device, but synchronization failed. Please check and retry.',
+        SosSyncState.idle => 'SOS saved on this device.',
+      };
+      messages.add((text: syncMessage, isError: false));
+    }
+    if (provider.recordingErrorMessage case final message?) {
+      messages.add((text: message, isError: true));
+    }
+    if (provider.emergencyContactMessage case final message?) {
+      messages.add((text: message, isError: false));
+    }
+    if (messages.isEmpty) return const SizedBox.shrink();
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: .09),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: .22)),
-      ),
-      child: Row(
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
         children: [
-          Icon(icon, color: color, size: 22),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(
-                color: Color(0xFF334155),
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+          for (final message in messages)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                message.text,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: message.isError
+                      ? const Color(0xFFB91C1C)
+                      : const Color(0xFF1F2937),
+                  fontSize: 14,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
-  }
-
-  (IconData, Color, String) _savedStatus(SosSyncState state) {
-    return switch (state) {
-      SosSyncState.success => (
-        Icons.cloud_done_outlined,
-        const Color(0xFF059669),
-        'SOS đã đồng bộ lên hệ thống',
-      ),
-      SosSyncState.syncing => (
-        Icons.cloud_upload_outlined,
-        const Color(0xFF2563EB),
-        'SOS đã lưu local, đang đồng bộ...',
-      ),
-      SosSyncState.retryPending => (
-        Icons.cloud_off_outlined,
-        const Color(0xFFF59E0B),
-        _retryMessage(provider.syncErrorMessage),
-      ),
-      SosSyncState.permanentFailure => (
-        Icons.error_outline_rounded,
-        const Color(0xFFDC2626),
-        'SOS was saved locally, but the server rejected its data.',
-      ),
-      _ => (
-        Icons.check_circle_outline_rounded,
-        const Color(0xFF059669),
-        'SOS đã được lưu an toàn trên thiết bị',
-      ),
-    };
-  }
-
-  String _retryMessage(String? error) {
-    if (error?.contains('valid location') ?? false) {
-      return 'SOS đã lưu local. Hãy bật GPS và cấp quyền vị trí để gửi.';
-    }
-    if (error?.startsWith('API ') ?? false) {
-      return 'SOS đã lưu local nhưng API từ chối yêu cầu ($error).';
-    }
-    return 'SOS đã lưu local nhưng chưa thể đồng bộ lên hệ thống.';
   }
 }
 
@@ -813,44 +791,7 @@ class _ActionButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (provider.canCancel) {
-      return SizedBox(
-        width: double.infinity,
-        child: OutlinedButton.icon(
-          onPressed: provider.cancelCountdown,
-          icon: const Icon(Icons.close_rounded),
-          label: const Text('Hủy SOS'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFFDC2626),
-            side: const BorderSide(color: Color(0xFFFCA5A5)),
-          ),
-        ),
-      );
-    }
-
-    if (provider.isSosActive) {
-      return SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
-          onPressed: provider.isStoppingSos ? null : provider.stopActiveSos,
-          icon: provider.isStoppingSos
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-              : const Icon(Icons.stop_circle_outlined),
-          label: Text(
-            provider.isStoppingSos ? 'Đang dừng và lưu...' : 'Dừng SOS',
-          ),
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFFDC2626),
-            foregroundColor: Colors.white,
-            minimumSize: const Size.fromHeight(50),
-          ),
-        ),
-      );
+      return const SizedBox.shrink();
     }
 
     if (provider.syncState == SosSyncState.retryPending) {
@@ -859,7 +800,7 @@ class _ActionButtons extends StatelessWidget {
         child: OutlinedButton.icon(
           onPressed: provider.synchronizePendingRequests,
           icon: const Icon(Icons.sync_rounded),
-          label: const Text('Thử đồng bộ lại'),
+          label: const Text('Retry synchronization'),
         ),
       );
     }

@@ -1,0 +1,68 @@
+.app-shell {
+  display: grid;
+  min-height: 100vh;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas:
+    "navbar"
+    "content"
+    "footer";
+}
+
+.app-shell[data-layout="profile"],
+.app-shell[data-layout="staff"] {
+  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-areas:
+    "navbar navbar"
+    "sidebar content"
+    "footer footer";
+}
+
+.app-shell[data-layout="staff"] {
+  grid-template-columns: 17.5rem minmax(0, 1fr);
+}
+
+.app-shell[data-layout="staff"] > [data-component="sidebar"] {
+  min-height: 0;
+  background: var(--brand-ground);
+}
+
+.app-shell[data-layout="staff"] > [data-component="sidebar"] > .sidebar__nav--staff {
+  position: sticky;
+  top: 0;
+  max-height: 100dvh;
+  overflow-y: auto;
+}
+
+.app-shell[data-layout="staff"] .navbar__menu-toggle {
+  display: none;
+}
+
+.app-shell[hidden] {
+  display: none;
+}
+
+[data-component="navbar"] {
+  grid-area: navbar;
+}
+
+[data-component="sidebar"] {
+  grid-area: sidebar;
+}
+
+[data-component="footer"] {
+  grid-area: footer;
+}
+
+.page-content {
+  grid-area: content;
+  min-width: 0;
+  padding: 2rem;
+}
+
+.auth-layout {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 1.5rem;
+}

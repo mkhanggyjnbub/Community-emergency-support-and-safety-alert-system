@@ -36,12 +36,14 @@ class SosDao {
     });
   }
 
-  Future<List<SosModel>> getActiveRequests() async {
+  Future<List<SosModel>> getActiveRequests(String ownerUserId) async {
     final db = await database.instance;
     final rows = await db.query(
       LocalSosRequestTable.name,
-      where: '${LocalSosRequestTable.lifecycleState} = ?',
-      whereArgs: ['OPEN'],
+      where:
+          '${LocalSosRequestTable.lifecycleState} = ? AND '
+          '${LocalSosRequestTable.ownerUserId} = ?',
+      whereArgs: ['OPEN', ownerUserId],
       orderBy: '${LocalSosRequestTable.createdAt} DESC',
     );
     return rows.map(SosModel.fromLocalMap).toList(growable: false);
@@ -91,12 +93,20 @@ class SosDao {
     return (count ?? 0) > 0;
   }
 
-  Future<bool> hasRetryablePendingRequests() async {
+  Future<bool> hasRetryablePendingRequests(String ownerUserId) async {
     final db = await database.instance;
     final count = Sqflite.firstIntValue(
-      await db.rawQuery('''SELECT COUNT(*) FROM ${SyncQueueTable.name}
+      await db.rawQuery(
+        '''SELECT COUNT(*) FROM ${SyncQueueTable.name}
            WHERE entity_type = 'SOS_REQUEST'
-             AND status IN ('PENDING', 'RETRY_WAIT', 'SYNCING') '''),
+             AND status IN ('PENDING', 'RETRY_WAIT', 'SYNCING')
+             AND entity_id IN (
+               SELECT local_sos_id
+               FROM ${LocalSosRequestTable.name}
+               WHERE owner_user_id = ?
+             ) ''',
+        [ownerUserId],
+      ),
     );
     return (count ?? 0) > 0;
   }
@@ -207,7 +217,7 @@ class SosDao {
         SyncQueueTable.status: 'FAILED',
         SyncQueueTable.lastErrorCode: 'AUTH_REQUIRED',
         SyncQueueTable.lastErrorMessage:
-            'Đăng nhập đúng tài khoản để tiếp tục đồng bộ.',
+            'Sign in to the account that owns these records to continue syncing.',
       },
       where:
           '${SyncQueueTable.entityType} = ? AND '
@@ -362,7 +372,7 @@ class SosDao {
     );
   }
 
-  Future<List<String>> getReadySosIds() async {
+  Future<List<String>> getReadySosIds(String ownerUserId) async {
     final db = await database.instance;
     final now = DateTime.now().toUtc();
     final staleBefore = now.subtract(const Duration(minutes: 1));
@@ -372,6 +382,11 @@ class SosDao {
       FROM sync_queue
       WHERE entity_type = 'SOS_REQUEST'
         AND operation = 'CREATE'
+        AND entity_id IN (
+          SELECT local_sos_id
+          FROM ${LocalSosRequestTable.name}
+          WHERE owner_user_id = ?
+        )
         AND (
           status = 'PENDING'
           OR (
@@ -386,14 +401,18 @@ class SosDao {
         )
       ORDER BY created_at ASC
       ''',
-      [now.millisecondsSinceEpoch, staleBefore.millisecondsSinceEpoch],
+      [
+        ownerUserId,
+        now.millisecondsSinceEpoch,
+        staleBefore.millisecondsSinceEpoch,
+      ],
     );
     return rows
         .map((row) => row[SyncQueueTable.entityId]! as String)
         .toList(growable: false);
   }
 
-  Future<List<SosCloseQueueItem>> getReadySosCloses() async {
+  Future<List<SosCloseQueueItem>> getReadySosCloses(String ownerUserId) async {
     final db = await database.instance;
     final now = DateTime.now().toUtc();
     final staleBefore = now.subtract(const Duration(minutes: 1));
@@ -403,6 +422,11 @@ class SosDao {
       FROM sync_queue
       WHERE entity_type = 'SOS_REQUEST'
         AND operation = 'UPDATE'
+        AND entity_id IN (
+          SELECT local_sos_id
+          FROM ${LocalSosRequestTable.name}
+          WHERE owner_user_id = ?
+        )
         AND (
           status = 'PENDING'
           OR (
@@ -417,7 +441,11 @@ class SosDao {
         )
       ORDER BY created_at ASC
       ''',
-      [now.millisecondsSinceEpoch, staleBefore.millisecondsSinceEpoch],
+      [
+        ownerUserId,
+        now.millisecondsSinceEpoch,
+        staleBefore.millisecondsSinceEpoch,
+      ],
     );
     return rows
         .map((row) {

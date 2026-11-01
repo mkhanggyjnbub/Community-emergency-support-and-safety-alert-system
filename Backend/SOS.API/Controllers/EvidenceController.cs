@@ -1,12 +1,14 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using SOS.BLL.Services.Interfaces;
-using SOS.Shared.Contracts.Evidence;
+using SOS.BLL.DTOs.Evidence;
 using SOS.Shared.Responses;
 
 namespace SOS.API.Controllers;
 
 [ApiController]
+[Authorize(Roles = "Customer,Supporter")]
 [Route("api/[controller]")]
 public sealed class EvidenceController : ControllerBase
 {
@@ -44,6 +46,26 @@ public sealed class EvidenceController : ControllerBase
         }
         catch (ArgumentException exception) { return Error(StatusCodes.Status400BadRequest, exception.Message); }
         catch (KeyNotFoundException) { return Error(StatusCodes.Status404NotFound, "User not found."); }
+        catch (InvalidOperationException exception) { return Error(StatusCodes.Status409Conflict, exception.Message); }
+    }
+
+    [HttpPut("pin")]
+    public async Task<ActionResult<ApiResponse<EvidencePinVerificationResponse>>> ChangePin(
+        [FromBody] ChangeEvidencePinRequest request,
+        CancellationToken cancellationToken)
+    {
+        var resolved = ResolveUserId(request.UserId);
+        if (resolved is null) return Error(StatusCodes.Status401Unauthorized, "Unauthorized.");
+        try
+        {
+            var response = await _service.ChangePinAsync(
+                request with { UserId = resolved.Value },
+                cancellationToken);
+            return response.IsValid
+                ? Ok(ApiResponse<EvidencePinVerificationResponse>.Ok(response))
+                : Unauthorized(ApiResponse<object>.Fail("Current Evidence PIN is invalid."));
+        }
+        catch (ArgumentException exception) { return Error(StatusCodes.Status400BadRequest, exception.Message); }
         catch (InvalidOperationException exception) { return Error(StatusCodes.Status409Conflict, exception.Message); }
     }
 

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Register | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout/layout.css">
+  <link rel="stylesheet" href="../../css/pages/login.css">
+  <link rel="stylesheet" href="../../css/pages/register.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
+</head>
+<body class="auth-surface">
+  <header data-component="navbar"></header>
+  <main class="auth-layout">
+    <section class="page-card auth-card">
+      <div class="auth-header">
+        <a href="../../index.html" aria-label="Community SOS home"><img src="../../assets/images/community-mark.svg" width="60" height="60" alt=""></a>
+        <h2>Community SOS</h2>
+        <p>Your trusted safety circle.</p>
+      </div>
+
+      <h1 class="register-title">Create account</h1>
+
+      <form id="registerForm">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="fullName">Full Name <span>*</span></label>
+            <input type="text" class="form-control" id="fullName" name="fullName" placeholder="Nguyen Van An" required>
+          </div>
+          <div class="form-group">
+            <label for="phone">Phone Number <span>*</span></label>
+            <div class="phone-input">
+              <div class="phone-prefix">VN +84</div>
+              <input type="tel" class="form-control" id="phone" name="phone" placeholder="091 876 5432" required>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom: 1rem;">
+          <label for="email">Email Address <span>*</span></label>
+          <input type="email" class="form-control" id="email" name="email" placeholder="nguyenvanan.cantho@gmail.com" required>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="password">Password <span>*</span></label>
+            <div class="password-wrapper">
+              <input type="password" class="form-control" id="password" name="password" required>
+              <button class="toggle-password" type="button" data-register-password-toggle aria-label="Show password" aria-controls="password" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#eye"></use></svg></button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="confirmPassword">Confirm Password <span>*</span></label>
+            <div class="password-wrapper">
+              <input type="password" class="form-control" id="confirmPassword" name="confirmPassword" required>
+              <button class="toggle-password" type="button" data-register-password-toggle aria-label="Show password" aria-controls="confirmPassword" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#eye"></use></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="password-rules">
+          <div class="rule invalid" id="rule-length">Min. 8 characters</div>
+          <div class="rule invalid" id="rule-case">Upper & lower case</div>
+          <div class="rule invalid" id="rule-number">At least 1 number</div>
+          <div class="rule invalid" id="rule-special">Special symbol (!@#$)</div>
+        </div>
+
+        <div class="terms-group">
+          <input type="checkbox" id="terms" required>
+          <label for="terms" style="text-transform: none; font-weight: normal; margin:0;">
+            I agree to the <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a>, and consent to authorized safety incident coordination.
+          </label>
+        </div>
+        <p class="form-error" data-form-error role="alert" tabindex="-1" hidden></p>
+
+        <button type="submit" class="btn-primary">
+          Create Account <span>&rarr;</span>
+        </button>
+      </form>
+
+      <div class="auth-footer">
+        Already have an account? <a href="./user_login.html">Sign In</a>
+      </div>
+
+      <div style="text-align: center;">
+        <div class="security-badge">
+          Next: verify your email to complete registration.
+        </div>
+        <p class="register-copyright">© 2026 Community SOS</p>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="../../js/pages/auth/register.js"></script>
+  <footer data-component="footer"></footer>
+  <script type="module" src="../../js/components/authLayout.js"></script>
+</body>
+</html>

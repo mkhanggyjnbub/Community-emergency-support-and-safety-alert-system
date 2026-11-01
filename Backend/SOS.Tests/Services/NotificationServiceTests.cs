@@ -1,0 +1,938 @@
+using System.Linq.Expressions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SOS.BLL.Services.Implementations;
+using SOS.BLL.Services.Interfaces;
+using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.Repositories.Interfaces;
+using SOS.Shared.Constants;
+using SOS.BLL.DTOs.Notifications;
+
+namespace SOS.Tests.Services;
+
+[TestClass]
+public sealed class NotificationServiceTests
+{
+    [TestMethod]
+    public async Task List_UsesAuthenticatedRecipientAndDoesNotMarkRead()
+    {
+        var actorId = Guid.NewGuid();
+        var notification = MakeNotification();
+        var repository = new NotificationRepositoryStub
+        {
+            Recipient = new NotificationRecipient
+            {
+                NotificationId = notification.NotificationId,
+                AppUserId = actorId,
+                Notification = notification
+            }
+        };
+        var service = CreateService(repository);
+
+        var result = await service.GetUserNotificationsAsync(actorId, AuthConstants.UserLoginType);
+
+        Assert.AreEqual(actorId, repository.LastActorId);
+        Assert.IsFalse(repository.LastIsStaff);
+        Assert.HasCount(1, result);
+        Assert.IsFalse(result[0].IsRead);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task List_UsesStaffRecipientForStaffSession()
+    {
+        var staffId = Guid.NewGuid();
+        var notification = MakeNotification();
+        var repository = new NotificationRepositoryStub
+        {
+            Recipient = new NotificationRecipient
+            {
+                NotificationId = notification.NotificationId,
+                StaffId = staffId,
+                Notification = notification
+            }
+        };
+        var service = CreateService(repository);
+
+        var result = await service.GetUserNotificationsAsync(staffId, AuthConstants.StaffLoginType);
+
+        Assert.IsTrue(repository.LastIsStaff);
+        Assert.HasCount(1, result);
+    }
+
+    [TestMethod]
+    public async Task GetUserNotificationsAsync_WithUnsupportedLoginType_RejectsRequest()
+    {
+        var repository = new NotificationRepositoryStub();
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(repository).GetUserNotificationsAsync(Guid.NewGuid(), "UNKNOWN"));
+
+        Assert.AreEqual(0, repository.ListLookupCount);
+    }
+
+    [TestMethod]
+    public async Task GetUserNotificationsAsync_WithEmptyActorId_RejectsBeforeLookup()
+    {
+        var repository = new NotificationRepositoryStub();
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(repository).GetUserNotificationsAsync(
+                Guid.Empty, AuthConstants.UserLoginType));
+
+        Assert.AreEqual(0, repository.ListLookupCount);
+    }
+
+    [TestMethod]
+    public async Task Detail_OnlyMarksTheMatchedRecipientRead()
+    {
+        var actorId = Guid.NewGuid();
+        var notification = MakeNotification();
+        var repository = new NotificationRepositoryStub
+        {
+            Recipient = new NotificationRecipient
+            {
+                NotificationId = notification.NotificationId,
+                AppUserId = actorId,
+                Notification = notification
+            }
+        };
+        var service = CreateService(repository);
+
+        var denied = await service.GetNotificationDetailAsync(
+            notification.NotificationId, Guid.NewGuid(), AuthConstants.UserLoginType);
+        var allowed = await service.GetNotificationDetailAsync(
+            notification.NotificationId, actorId, AuthConstants.UserLoginType);
+        var repeated = await service.GetNotificationDetailAsync(
+            notification.NotificationId, actorId, AuthConstants.UserLoginType);
+
+        Assert.IsNull(denied);
+        Assert.IsNotNull(allowed);
+        Assert.IsTrue(allowed.IsRead);
+        Assert.IsNotNull(repository.Recipient!.ReadAt);
+        Assert.AreEqual(1, repository.SaveCount);
+        Assert.AreEqual(allowed.ReadAt, repeated?.ReadAt);
+        Assert.AreEqual("Full content", notification.Content);
+    }
+
+    [TestMethod]
+    public async Task GetNotificationDetailAsync_WhenNotificationDoesNotExist_ReturnsNullWithoutSaving()
+    {
+        var repository = new NotificationRepositoryStub();
+
+        var result = await CreateService(repository).GetNotificationDetailAsync(
+            Guid.NewGuid(), Guid.NewGuid(), AuthConstants.UserLoginType);
+
+        Assert.IsNull(result);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task GetNotificationDetailAsync_WithEmptyNotificationId_RejectsBeforeLookup()
+    {
+        var repository = new NotificationRepositoryStub();
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(repository).GetNotificationDetailAsync(
+                Guid.Empty, Guid.NewGuid(), AuthConstants.UserLoginType));
+
+        Assert.AreEqual(0, repository.DetailLookupCount);
+    }
+
+    [TestMethod]
+    public async Task GetNotificationDetailAsync_ForDifferentRecipient_ReturnsNullWithoutSaving()
+    {
+        var notification = MakeNotification();
+        var repository = new NotificationRepositoryStub
+        {
+            Recipient = new NotificationRecipient
+            {
+                NotificationId = notification.NotificationId,
+                AppUserId = Guid.NewGuid(),
+                Notification = notification
+            }
+        };
+
+        var result = await CreateService(repository).GetNotificationDetailAsync(
+            notification.NotificationId, Guid.NewGuid(), AuthConstants.UserLoginType);
+
+        Assert.IsNull(result);
+        Assert.IsNull(repository.Recipient.ReadAt);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task QueueSafetyCircleRequest_StagesOneNotificationForOwner()
+    {
+        var ownerId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var service = CreateService(repository);
+
+        var response = await service.QueueSafetyCircleRequestAsync(
+            Guid.NewGuid(), ownerId, memberId);
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.SafetyCircleRequestType, repository.Added.NotificationType);
+        Assert.AreEqual(memberId, repository.Added.TargetId);
+        Assert.HasCount(1, repository.Added.NotificationRecipients);
+        Assert.AreEqual(ownerId, repository.Added.NotificationRecipients.Single().AppUserId);
+        Assert.AreEqual(repository.Added.NotificationId,
+            repository.Added.NotificationRecipients.Single().NotificationId);
+        Assert.AreEqual(0, repository.SaveCount);
+        Assert.AreEqual(repository.Added.NotificationId, response.NotificationId);
+    }
+
+    [TestMethod]
+    [DataRow(true, "approved")]
+    [DataRow(false, "declined")]
+    public async Task QueueSafetyCircleRequestResult_StagesOneNotificationForRequester(
+        bool approved, string expectedDecision)
+    {
+        var ownerId = Guid.NewGuid();
+        var requesterId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var service = CreateService(repository);
+
+        var response = await service.QueueSafetyCircleRequestResultAsync(
+            ownerId, requesterId, memberId, approved);
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(ownerId, repository.Added.CreatedByAppUserId);
+        Assert.AreEqual(NotificationConstants.SafetyCircleRequestResultType,
+            repository.Added.NotificationType);
+        StringAssert.Contains(repository.Added.Title, expectedDecision);
+        StringAssert.Contains(repository.Added.Content, expectedDecision);
+        Assert.AreEqual(NotificationConstants.SafetyCircleMembershipTarget,
+            repository.Added.TargetType);
+        Assert.AreEqual(memberId, repository.Added.TargetId);
+        Assert.HasCount(1, repository.Added.NotificationRecipients);
+        Assert.AreEqual(requesterId,
+            repository.Added.NotificationRecipients.Single().AppUserId);
+        Assert.AreEqual(0, repository.SaveCount);
+        Assert.AreEqual(repository.Added.NotificationId, response.NotificationId);
+    }
+
+    [TestMethod]
+    public async Task QueueSafetyCircleMemberJoined_StagesPersonalizedNotificationsForBothUsers()
+    {
+        var ownerId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var circleMemberId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var service = CreateService(repository);
+
+        var deliveries = await service.QueueSafetyCircleMemberJoinedAsync(
+            ownerId, memberId, circleMemberId, "New Member", "Family Circle");
+
+        Assert.HasCount(2, repository.AddedEntities);
+        Assert.HasCount(2, deliveries);
+        CollectionAssert.AreEquivalent(
+            new[] { ownerId, memberId },
+            deliveries.Select(delivery => delivery.RecipientUserId).ToArray());
+        Assert.IsTrue(repository.AddedEntities.All(notification =>
+            notification.NotificationType == NotificationConstants.SafetyCircleMemberJoinedType &&
+            notification.TargetType == NotificationConstants.SafetyCircleMembershipTarget &&
+            notification.TargetId == circleMemberId));
+        StringAssert.Contains(repository.AddedEntities[0].Content, "New Member");
+        StringAssert.Contains(repository.AddedEntities[1].Content, "Family Circle");
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task SosAlert_NotifiesAcceptedSafetyCircleMembersOnce()
+    {
+        var requesterId = Guid.NewGuid();
+        var acceptedMemberId = Guid.NewGuid();
+        var invitedMemberId = Guid.NewGuid();
+        var sosRequestId = Guid.NewGuid();
+        var circle = new SafetyCircle
+        {
+            CircleId = Guid.NewGuid(),
+            OwnerUserId = requesterId,
+            CircleName = "Family"
+        };
+        circle.SafetyCircleMembers.Add(new SafetyCircleMember
+        {
+            CircleId = circle.CircleId,
+            MemberUserId = acceptedMemberId,
+            Status = "accepted"
+        });
+        circle.SafetyCircleMembers.Add(new SafetyCircleMember
+        {
+            CircleId = circle.CircleId,
+            MemberUserId = invitedMemberId,
+            Status = "invited"
+        });
+        var circleRepository = new SafetyCircleRepositoryStub { Overview = circle };
+        var notificationRepository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            notificationRepository, circleRepository,
+            new UserRepositoryStub(), new StaffRepositoryStub(), publisher,
+            NullLogger<NotificationService>.Instance);
+
+        await service.NotifySosAsync(
+            requesterId, "Test User", "0901234567", "Cần giúp đỡ",
+            sosRequestId, false, true);
+        await service.NotifySosAsync(
+            requesterId, "Test User", "0901234567", "Cần giúp đỡ",
+            sosRequestId, false, true);
+
+        Assert.IsNotNull(notificationRepository.Added);
+        Assert.AreEqual(sosRequestId, notificationRepository.Added.NotificationId);
+        Assert.AreEqual(NotificationConstants.SosAlertType,
+            notificationRepository.Added.NotificationType);
+        Assert.AreEqual("Name: Test User", notificationRepository.Added.Title);
+        Assert.AreEqual("Phone: 0901234567\nContent: Cần giúp đỡ",
+            notificationRepository.Added.Content);
+        Assert.HasCount(1, notificationRepository.Added.NotificationRecipients);
+        Assert.AreEqual(acceptedMemberId,
+            notificationRepository.Added.NotificationRecipients.Single().AppUserId);
+        Assert.AreEqual(1, notificationRepository.SaveCount);
+        CollectionAssert.AreEquivalent(
+            new[] { acceptedMemberId }, publisher.PublishedRecipientIds.ToArray());
+    }
+
+    [TestMethod]
+    public async Task SosAlert_NotifiesActiveSupportersAndDispatchers()
+    {
+        var requesterId = Guid.NewGuid();
+        var supporterId = Guid.NewGuid();
+        var dispatcherId = Guid.NewGuid();
+        var sosRequestId = Guid.NewGuid();
+        var notificationRepository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            notificationRepository,
+            new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub
+            {
+                Users =
+                [
+                    new AppUser
+                    {
+                        AppUserId = supporterId,
+                        UserType = "Supporter",
+                        Status = "active",
+                        SupporterStatus = "active"
+                    }
+                ]
+            },
+            new StaffRepositoryStub
+            {
+                Staff =
+                [
+                    new Staff
+                    {
+                        StaffId = dispatcherId,
+                        Position = "Dispatcher",
+                        Status = "active"
+                    }
+                ]
+            },
+            publisher,
+            NullLogger<NotificationService>.Instance);
+
+        await service.NotifySosAsync(
+            requesterId, "Test User", "0901234567", "Cần giúp đỡ",
+            sosRequestId, true, false);
+
+        Assert.IsNotNull(notificationRepository.Added);
+        Assert.AreEqual(NotificationConstants.SosAlertType,
+            notificationRepository.Added.NotificationType);
+        Assert.HasCount(2, notificationRepository.Added.NotificationRecipients);
+        Assert.AreEqual(supporterId,
+            notificationRepository.Added.NotificationRecipients.Single(
+                recipient => recipient.AppUserId is not null).AppUserId);
+        Assert.AreEqual(dispatcherId,
+            notificationRepository.Added.NotificationRecipients.Single(
+                recipient => recipient.StaffId is not null).StaffId);
+        CollectionAssert.AreEquivalent(
+            new[] { supporterId }, publisher.PublishedRecipientIds.ToArray());
+        CollectionAssert.AreEquivalent(
+            new[] { dispatcherId }, publisher.PublishedStaffRecipientIds.ToArray());
+    }
+
+    [TestMethod]
+    public async Task NotifySosAsync_WithEmptyRequestId_RejectsWithoutCreatingNotification()
+    {
+        var repository = new NotificationRepositoryStub();
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => CreateService(repository).NotifySosAsync(
+            Guid.NewGuid(), "Requester", null, "Help", Guid.Empty, true, true));
+
+        Assert.IsNull(repository.Added);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task NotifySosAsync_WithNoEligibleAudience_DoesNotCreateNotification()
+    {
+        var repository = new NotificationRepositoryStub();
+
+        await CreateService(repository).NotifySosAsync(
+            Guid.NewGuid(), "Requester", null, "Help", Guid.NewGuid(), false, false);
+
+        Assert.IsNull(repository.Added);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task NotifySosAsync_WhenUserPublicationFails_PersistsAndLogsWarning()
+    {
+        var requesterId = Guid.NewGuid();
+        var recipientId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub
+        {
+            UserFailure = new InvalidOperationException("User publication failed.")
+        };
+        var logger = new LoggerStub<NotificationService>();
+        var circle = new SafetyCircle
+        {
+            CircleId = Guid.NewGuid(),
+            OwnerUserId = requesterId
+        };
+        circle.SafetyCircleMembers.Add(new SafetyCircleMember
+        {
+            CircleId = circle.CircleId,
+            MemberUserId = recipientId,
+            Status = "accepted"
+        });
+        var service = new NotificationService(
+            repository,
+            new SafetyCircleRepositoryStub { Overview = circle },
+            new UserRepositoryStub(), new StaffRepositoryStub(), publisher, logger);
+
+        await service.NotifySosAsync(
+            requesterId, "Requester", null, "Help", Guid.NewGuid(), false, true);
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(1, repository.SaveCount);
+        CollectionAssert.Contains(publisher.UserPublishAttempts, recipientId);
+        Assert.IsTrue(logger.Messages.Any(message =>
+            message.Contains("could not be delivered", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [TestMethod]
+    public async Task NotifySosAsync_WhenStaffPublicationFails_PersistsAndLogsWarning()
+    {
+        var dispatcherId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub
+        {
+            StaffFailure = new InvalidOperationException("Staff publication failed.")
+        };
+        var logger = new LoggerStub<NotificationService>();
+        var service = new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub
+            {
+                Staff =
+                [
+                    new Staff
+                    {
+                        StaffId = dispatcherId,
+                        Position = "Dispatcher",
+                        Status = "active"
+                    }
+                ]
+            },
+            publisher, logger);
+
+        await service.NotifySosAsync(
+            Guid.NewGuid(), "Requester", null, "Help", Guid.NewGuid(), true, false);
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(1, repository.SaveCount);
+        CollectionAssert.Contains(publisher.StaffPublishAttempts, dispatcherId);
+        Assert.IsTrue(logger.Messages.Any(message =>
+            message.Contains("could not be delivered to staff", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [TestMethod]
+    public async Task NotifySosAsync_WhenSaveFails_DoesNotPublish()
+    {
+        var requesterId = Guid.NewGuid();
+        var recipientId = Guid.NewGuid();
+        var failure = new InvalidOperationException("Notification save failed.");
+        var repository = new NotificationRepositoryStub { SaveFailure = failure };
+        var publisher = new RealtimePublisherStub();
+        var circle = new SafetyCircle
+        {
+            CircleId = Guid.NewGuid(),
+            OwnerUserId = requesterId
+        };
+        circle.SafetyCircleMembers.Add(new SafetyCircleMember
+        {
+            CircleId = circle.CircleId,
+            MemberUserId = recipientId,
+            Status = "accepted"
+        });
+        var service = new NotificationService(
+            repository,
+            new SafetyCircleRepositoryStub { Overview = circle },
+            new UserRepositoryStub(), new StaffRepositoryStub(), publisher,
+            NullLogger<NotificationService>.Instance);
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.NotifySosAsync(
+                requesterId, "Requester", null, "Help", Guid.NewGuid(), false, true));
+
+        Assert.AreSame(failure, exception);
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(1, repository.SaveCount);
+        Assert.HasCount(0, publisher.UserPublishAttempts);
+        Assert.HasCount(0, publisher.StaffPublishAttempts);
+    }
+
+    [TestMethod]
+    public async Task SafetyCircleRequest_PublishesOnlyAfterSave()
+    {
+        var circleRepository = new SafetyCircleRepositoryStub();
+        var notificationRepository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub(() => Assert.IsTrue(circleRepository.Saved));
+        var notificationService = new NotificationService(
+            notificationRepository, circleRepository,
+            new UserRepositoryStub(), new StaffRepositoryStub(), publisher,
+            NullLogger<NotificationService>.Instance);
+        var service = new SafetyCircleService(
+            circleRepository, notificationService);
+
+        await service.RequestToJoinAsync(Guid.NewGuid(), "OWNER");
+
+        Assert.IsTrue(circleRepository.Saved);
+        Assert.IsNotNull(notificationRepository.Added);
+        Assert.IsTrue(publisher.Published);
+    }
+
+    [TestMethod]
+    public async Task SafetyCircleRequest_WhenSaveFails_DoesNotPublish()
+    {
+        var circleRepository = new SafetyCircleRepositoryStub { FailSave = true };
+        var notificationRepository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub();
+        var notificationService = new NotificationService(
+            notificationRepository, circleRepository,
+            new UserRepositoryStub(), new StaffRepositoryStub(), publisher,
+            NullLogger<NotificationService>.Instance);
+        var service = new SafetyCircleService(
+            circleRepository, notificationService);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => service.RequestToJoinAsync(Guid.NewGuid(), "OWNER"));
+
+        Assert.IsNotNull(notificationRepository.Added);
+        Assert.IsFalse(publisher.Published);
+    }
+
+    [TestMethod]
+    public async Task Overview_MapsSupporterOwnedCircle()
+    {
+        var supporterId = Guid.NewGuid();
+        var circleRepository = new SafetyCircleRepositoryStub
+        {
+            Overview = new SafetyCircle
+            {
+                CircleId = Guid.NewGuid(),
+                OwnerUserId = supporterId,
+                CircleName = "My Safety Circle",
+                OwnerUser = new AppUser
+                {
+                    AppUserId = supporterId,
+                    UserType = "Supporter",
+                    FullName = "Supporter",
+                    ConnectionCode = "SUPPORTER"
+                }
+            }
+        };
+        var service = new SafetyCircleService(circleRepository,
+            CreateService(new NotificationRepositoryStub()));
+
+        var result = await service.GetOverviewAsync(supporterId);
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual(supporterId, circleRepository.LastOverviewOwnerId);
+        Assert.AreEqual("Supporter", result.Owner.UserType);
+        Assert.AreEqual("My Safety Circle", result.CircleName);
+        Assert.HasCount(0, result.Members);
+    }
+
+    [TestMethod]
+    public async Task Memberships_ShowAcceptedMembersButKeepPendingCirclePrivate()
+    {
+        var userId = Guid.NewGuid();
+        var acceptedCircle = new SafetyCircle
+        {
+            CircleId = Guid.NewGuid(),
+            CircleName = "Neighbors",
+            OwnerUser = new AppUser { FullName = "Owner A" }
+        };
+        acceptedCircle.SafetyCircleMembers.Add(new SafetyCircleMember
+        {
+            MemberUserId = userId,
+            Status = "accepted",
+            MemberUser = new AppUser { FullName = "Current user" }
+        });
+        acceptedCircle.SafetyCircleMembers.Add(new SafetyCircleMember
+        {
+            MemberUserId = Guid.NewGuid(),
+            Status = "invited",
+            MemberUser = new AppUser { FullName = "Pending user" }
+        });
+        var pendingCircle = new SafetyCircle
+        {
+            CircleId = Guid.NewGuid(),
+            CircleName = "Family",
+            OwnerUser = new AppUser { FullName = "Owner B" }
+        };
+        pendingCircle.SafetyCircleMembers.Add(new SafetyCircleMember
+        {
+            MemberUserId = Guid.NewGuid(),
+            Status = "accepted",
+            MemberUser = new AppUser { FullName = "Existing member" }
+        });
+        var repository = new SafetyCircleRepositoryStub
+        {
+            Memberships =
+            [
+                new SafetyCircleMember
+                {
+                    MemberUserId = userId,
+                    CircleId = acceptedCircle.CircleId,
+                    Status = "accepted",
+                    Circle = acceptedCircle
+                },
+                new SafetyCircleMember
+                {
+                    MemberUserId = userId,
+                    CircleId = pendingCircle.CircleId,
+                    Status = "invited",
+                    Circle = pendingCircle
+                }
+            ]
+        };
+        var service = new SafetyCircleService(repository,
+            CreateService(new NotificationRepositoryStub()));
+
+        var result = await service.GetMembershipsAsync(userId);
+
+        Assert.AreEqual(userId, repository.LastMembershipUserId);
+        Assert.HasCount(2, result);
+        Assert.AreEqual("accepted", result[0].Status);
+        Assert.HasCount(1, result[0].Members);
+        Assert.AreEqual("Current user", result[0].Members[0].FullName);
+        Assert.AreEqual("invited", result[1].Status);
+        Assert.HasCount(0, result[1].Members);
+    }
+
+    [TestMethod]
+    public async Task Memberships_RejectEmptyUserId()
+    {
+        var service = new SafetyCircleService(new SafetyCircleRepositoryStub(),
+            CreateService(new NotificationRepositoryStub()));
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => service.GetMembershipsAsync(Guid.Empty));
+    }
+
+    private static NotificationService CreateService(NotificationRepositoryStub repository) =>
+        new(repository, new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(), new StaffRepositoryStub(),
+            new RealtimePublisherStub(), NullLogger<NotificationService>.Instance);
+
+    private static Notification MakeNotification() => new()
+    {
+        NotificationId = Guid.NewGuid(),
+        NotificationType = "test",
+        Title = "Test",
+        Content = "Full content",
+        CreatedAt = DateTime.UtcNow
+    };
+
+    private sealed class RealtimePublisherStub(Action? onPublish = null) : INotificationRealtimePublisher
+    {
+        public bool Published { get; private set; }
+        public List<Guid> PublishedRecipientIds { get; } = [];
+        public List<Guid> PublishedStaffRecipientIds { get; } = [];
+        public List<Guid> UserPublishAttempts { get; } = [];
+        public List<Guid> StaffPublishAttempts { get; } = [];
+        public Exception? UserFailure { get; init; }
+        public Exception? StaffFailure { get; init; }
+
+        public Task PublishToUserAsync(
+            Guid recipientUserId, NotificationResponse notification,
+            CancellationToken cancellationToken = default)
+        {
+            onPublish?.Invoke();
+            UserPublishAttempts.Add(recipientUserId);
+            if (UserFailure is not null) throw UserFailure;
+            Published = true;
+            PublishedRecipientIds.Add(recipientUserId);
+            return Task.CompletedTask;
+        }
+
+        public Task PublishToStaffAsync(
+            Guid recipientStaffId, NotificationResponse notification,
+            CancellationToken cancellationToken = default)
+        {
+            onPublish?.Invoke();
+            StaffPublishAttempts.Add(recipientStaffId);
+            if (StaffFailure is not null) throw StaffFailure;
+            Published = true;
+            PublishedStaffRecipientIds.Add(recipientStaffId);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class LoggerStub<T> : ILogger<T>
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
+    }
+
+    private sealed class SafetyCircleRepositoryStub : ISafetyCircleRepository
+    {
+        public Task<(IReadOnlyList<SafetyCircleMember> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<SafetyCircleMember, bool>> predicate, Expression<Func<SafetyCircleMember, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<SafetyCircleMember, object>>[] includes) => throw new NotSupportedException();
+
+        public bool FailSave { get; init; }
+        public bool Saved { get; private set; }
+        public SafetyCircle? Overview { get; init; }
+        public Guid LastOverviewOwnerId { get; private set; }
+        public IReadOnlyList<SafetyCircleMember> Memberships { get; init; } = [];
+        public Guid LastMembershipUserId { get; private set; }
+
+        public Task<AppUser?> GetActiveUserByConnectionCodeAsync(
+            string connectionCode, CancellationToken cancellationToken = default) =>
+            Task.FromResult<AppUser?>(new AppUser
+            {
+                AppUserId = Overview?.OwnerUserId ?? Guid.NewGuid(),
+                ConnectionCode = connectionCode, Status = "active"
+            });
+
+        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(
+            Guid circleId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SafetyCircle?>(null);
+
+        public Task<SafetyCircleMember?> GetMemberByCircleAndUserAsync(
+            Guid circleId, Guid memberUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SafetyCircleMember?>(null);
+
+        public Task<ISafetyCircleJoinTransaction?> BeginJoinRequestAsync(
+            Guid circleId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<ISafetyCircleJoinTransaction?>(new JoinTransactionStub());
+
+        public async Task SaveJoinRequestAsync(CancellationToken cancellationToken = default) =>
+            await SaveChangesAsync(cancellationToken);
+
+        public Task AddAsync(SafetyCircleMember entity, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            if (FailSave) throw new InvalidOperationException("database unavailable");
+            Saved = true;
+            return Task.FromResult(1);
+        }
+
+        public Task<SafetyCircle?> GetOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default)
+        {
+            LastOverviewOwnerId = ownerUserId;
+            return Task.FromResult(Overview);
+        }
+
+        public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default)
+        {
+            LastOverviewOwnerId = ownerUserId;
+            return Task.FromResult<SafetyCircle?>(Overview ?? new SafetyCircle
+            {
+                CircleId = Guid.NewGuid(), OwnerUserId = ownerUserId, CircleName = "Family",
+                OwnerUser = new AppUser { AppUserId = ownerUserId, FullName = "Owner", ConnectionCode = "OWNER" }
+            });
+        }
+        public Task<IReadOnlyList<SafetyCircleMember>> GetMembershipsByUserAsync(Guid memberUserId, CancellationToken cancellationToken = default)
+        {
+            LastMembershipUserId = memberUserId;
+            return Task.FromResult(Memberships);
+        }
+        public Task<IReadOnlyList<SafetyCircleMember>> GetMembersByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SafetyCircleMember>>([]);
+        public Task<IReadOnlySet<Guid>> GetAcceptedParticipantUserIdsAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+        public Task<SafetyCircleMember?> GetMemberAsync(Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
+        public Task<SafetyCircleMember?> GetPendingRequestAsync(Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
+        public Task<SafetyCircleMember?> GetByIdAsync(object[] keyValues, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
+        public Task<IReadOnlyList<SafetyCircleMember>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SafetyCircleMember>>([]);
+        public Task<SafetyCircleMember?> FirstOrDefaultAsync(Expression<Func<SafetyCircleMember, bool>> predicate, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
+        public Task<bool> ExistsAsync(Expression<Func<SafetyCircleMember, bool>> predicate, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<int> CountAsync(Expression<Func<SafetyCircleMember, bool>>? predicate = null, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task AddRangeAsync(IEnumerable<SafetyCircleMember> entities, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Update(SafetyCircleMember entity) { }
+        public void Delete(SafetyCircleMember entity) { }
+        public void DeleteRange(IEnumerable<SafetyCircleMember> entities) { }
+    }
+
+    private sealed class JoinTransactionStub : ISafetyCircleJoinTransaction
+    {
+        public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class UserRepositoryStub
+        : GenericRepositoryStub<AppUser>, IUserRepository
+    {
+        public IReadOnlyList<AppUser> Users { get; init; } = [];
+
+        public Task<IReadOnlyList<AppUser>> GetUsersAsync(
+            string? role, string? status, string? search, bool? ekyc,
+            CancellationToken cancellationToken = default) => Task.FromResult(Users);
+
+        public IQueryable<AppUser> GetUsersQuery() => Users.AsQueryable();
+
+        public Task<AppUser?> GetDetailByCodeAsync(
+            string code, CancellationToken cancellationToken = default) =>
+            Task.FromResult<AppUser?>(null);
+    }
+
+    private sealed class StaffRepositoryStub
+        : GenericRepositoryStub<Staff>, IStaffRepository
+    {
+        public IReadOnlyList<Staff> Staff { get; init; } = [];
+
+        public Task<IReadOnlyList<Staff>> GetStaffsAsync(
+            string? role, string? status, string? search,
+            CancellationToken cancellationToken = default) => Task.FromResult(Staff);
+
+        public IQueryable<Staff> GetStaffsQuery() => Staff.AsQueryable();
+
+        public Task<Staff?> GetDetailByCodeAsync(
+            string code, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Staff?>(null);
+    }
+
+    private abstract class GenericRepositoryStub<TEntity>
+        : IGenericRepository<TEntity> where TEntity : class
+    {
+        public Task<(IReadOnlyList<TEntity> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<TEntity, bool>> predicate, Expression<Func<TEntity, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<TEntity, object>>[] includes) => throw new NotSupportedException();
+
+        public Task<TEntity?> GetByIdAsync(
+            object[] keyValues, CancellationToken cancellationToken = default) =>
+            Task.FromResult<TEntity?>(null);
+
+        public Task<IReadOnlyList<TEntity>> GetAllAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<TEntity>>([]);
+
+        public Task<TEntity?> FirstOrDefaultAsync(
+            Expression<Func<TEntity, bool>> predicate,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<TEntity?>(null);
+
+        public Task<bool> ExistsAsync(
+            Expression<Func<TEntity, bool>> predicate,
+            CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+        public Task<int> CountAsync(
+            Expression<Func<TEntity, bool>>? predicate = null,
+            CancellationToken cancellationToken = default) => Task.FromResult(0);
+
+        public Task AddAsync(
+            TEntity entity, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task AddRangeAsync(
+            IEnumerable<TEntity> entities,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<int> SaveChangesAsync(
+            CancellationToken cancellationToken = default) => Task.FromResult(0);
+
+        public void Update(TEntity entity) { }
+        public void Delete(TEntity entity) { }
+        public void DeleteRange(IEnumerable<TEntity> entities) { }
+    }
+
+    private sealed class NotificationRepositoryStub : INotificationRepository
+    {
+        public Task<(IReadOnlyList<Notification> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<Notification, bool>> predicate, Expression<Func<Notification, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<Notification, object>>[] includes) => throw new NotSupportedException();
+
+        public NotificationRecipient? Recipient { get; init; }
+        public Notification? Added { get; private set; }
+        public List<Notification> AddedEntities { get; } = [];
+        public Guid LastActorId { get; private set; }
+        public bool LastIsStaff { get; private set; }
+        public int SaveCount { get; private set; }
+        public int ListLookupCount { get; private set; }
+        public int DetailLookupCount { get; private set; }
+        public Exception? SaveFailure { get; init; }
+
+        public Task<IReadOnlyList<NotificationRecipient>> GetNotificationsByRecipientAsync(
+            Guid actorId, bool isStaff, CancellationToken cancellationToken = default)
+        {
+            ListLookupCount++;
+            LastActorId = actorId;
+            LastIsStaff = isStaff;
+            return Task.FromResult<IReadOnlyList<NotificationRecipient>>(
+                Recipient is not null &&
+                (isStaff ? Recipient.StaffId == actorId : Recipient.AppUserId == actorId)
+                    ? [Recipient] : []);
+        }
+
+        public Task<NotificationRecipient?> GetRecipientNotificationAsync(
+            Guid notificationId, Guid actorId, bool isStaff,
+            CancellationToken cancellationToken = default)
+        {
+            DetailLookupCount++;
+            return Task.FromResult(Recipient?.NotificationId == notificationId &&
+                (isStaff ? Recipient.StaffId == actorId : Recipient.AppUserId == actorId)
+                ? Recipient : null);
+        }
+
+        public Task AddAsync(Notification entity, CancellationToken cancellationToken = default)
+        {
+            Added = entity;
+            AddedEntities.Add(entity);
+            return Task.CompletedTask;
+        }
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            SaveCount++;
+            if (SaveFailure is not null) throw SaveFailure;
+            return Task.FromResult(1);
+        }
+
+        public Task<Notification?> GetByIdAsync(object[] keyValues, CancellationToken cancellationToken = default) => Task.FromResult<Notification?>(null);
+        public Task<IReadOnlyList<Notification>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Notification>>([]);
+        public Task<Notification?> FirstOrDefaultAsync(Expression<Func<Notification, bool>> predicate, CancellationToken cancellationToken = default) => Task.FromResult<Notification?>(null);
+        public Task<bool> ExistsAsync(Expression<Func<Notification, bool>> predicate, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Added is not null && predicate.Compile()(Added));
+        public Task<int> CountAsync(Expression<Func<Notification, bool>>? predicate = null, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task AddRangeAsync(IEnumerable<Notification> entities, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Update(Notification entity) { }
+        public void Delete(Notification entity) { }
+        public void DeleteRange(IEnumerable<Notification> entities) { }
+    }
+}

@@ -6,6 +6,7 @@ import '../data/repositories/evidence_repository.dart';
 import '../models/app_failure.dart';
 import '../models/evidence_draft.dart';
 import '../models/evidence_model.dart';
+import '../services/sync_service.dart';
 import 'connectivity_provider.dart';
 
 enum EvidenceLoadState { idle, loading, loaded, error }
@@ -13,12 +14,21 @@ enum EvidenceLoadState { idle, loading, loaded, error }
 enum EvidenceSyncState { idle, pending, syncing, success, error }
 
 class EvidenceProvider extends ChangeNotifier {
-  EvidenceProvider(this._repository, this._connectivity) {
+  EvidenceProvider(
+    this._repository,
+    this._connectivity, {
+    SyncService? syncService,
+  }) : _syncService = syncService ?? SyncService() {
     _connectivity.addListener(_onConnectivityChanged);
+    _syncService.start(
+      operation: _synchronizeInBackground,
+      shouldSynchronize: () => isOnline && isUnlocked,
+    );
   }
 
   final EvidenceRepository _repository;
   final ConnectivityProvider _connectivity;
+  final SyncService _syncService;
 
   EvidenceAccessStatus? accessStatus;
   EvidenceLoadState listState = EvidenceLoadState.idle;
@@ -29,40 +39,84 @@ class EvidenceProvider extends ChangeNotifier {
   String? _userId;
   String? _pin;
   String? _offlineUserId;
-  bool _syncing = false;
+  String? _sessionUserId;
+  int _sessionRevision = 0;
+  bool _sessionBound = false;
+  bool _disposed = false;
   int _listRevision = 0;
-  Timer? _retryTimer;
 
   bool get isUnlocked => _userId != null && _pin != null;
   bool get isOnline => _connectivity.isOnline;
 
+  void bindSession(String? userId) {
+    if (_sessionBound && _sessionUserId == userId) return;
+    _sessionBound = true;
+    _sessionUserId = userId;
+    _sessionRevision++;
+    _syncService.invalidate();
+    _resetSensitiveState();
+    _notify();
+  }
+
   Future<void> loadAccess(String userId) async {
+    final revision = _captureSession(userId);
     try {
-      accessStatus = await _repository.getAccess(userId);
+      final loaded = await _repository.getAccess(userId);
+      if (!_isCurrentSession(userId, revision)) return;
+      accessStatus = loaded;
       failure = null;
     } on AppFailure catch (error) {
+      if (!_isCurrentSession(userId, revision)) return;
       failure = error;
       rethrow;
     } finally {
-      notifyListeners();
+      if (_isCurrentSession(userId, revision)) _notify();
     }
   }
 
   Future<void> createPin(String userId, String pin, String confirmation) async {
+    final revision = _captureSession(userId);
     try {
-      accessStatus = await _repository.createPin(userId, pin, confirmation);
+      final created = await _repository.createPin(userId, pin, confirmation);
+      if (!_isCurrentSession(userId, revision)) return;
+      accessStatus = created;
       failure = null;
     } on AppFailure catch (error) {
+      if (!_isCurrentSession(userId, revision)) return;
       failure = error;
       rethrow;
     } finally {
-      notifyListeners();
+      if (_isCurrentSession(userId, revision)) _notify();
+    }
+  }
+
+  Future<void> changePin(
+    String userId,
+    String currentPin,
+    String newPin,
+    String confirmation,
+  ) async {
+    final revision = _captureSession(userId);
+    try {
+      _ensureOnline();
+      await _repository.changePin(userId, currentPin, newPin, confirmation);
+      if (!_isCurrentSession(userId, revision)) return;
+      lock();
+      failure = null;
+    } on AppFailure catch (error) {
+      if (!_isCurrentSession(userId, revision)) return;
+      failure = error;
+      rethrow;
+    } finally {
+      if (_isCurrentSession(userId, revision)) _notify();
     }
   }
 
   Future<void> setAccess(String userId, bool enabled, {String? pin}) async {
+    final revision = _captureSession(userId);
     try {
       await _repository.setAccess(userId, enabled, pin: pin);
+      if (!_isCurrentSession(userId, revision)) return;
       accessStatus = EvidenceAccessStatus(
         isEnabled: enabled,
         hasPin: accessStatus?.hasPin ?? enabled,
@@ -71,40 +125,48 @@ class EvidenceProvider extends ChangeNotifier {
       if (!enabled) lock();
       failure = null;
     } on AppFailure catch (error) {
+      if (!_isCurrentSession(userId, revision)) return;
       failure = error;
       rethrow;
     } finally {
-      notifyListeners();
+      if (_isCurrentSession(userId, revision)) _notify();
     }
   }
 
   Future<void> unlock(String userId, String pin) async {
+    final revision = _captureSession(userId);
     listState = EvidenceLoadState.loading;
     failure = null;
     notifyListeners();
     try {
       await unlockForDetail(userId, pin);
-      items = await _repository.getAll(userId);
+      if (!_isCurrentSession(userId, revision)) return;
+      final loaded = await _repository.getAll(userId);
+      if (!_isCurrentSession(userId, revision)) return;
+      items = loaded;
       listState = EvidenceLoadState.loaded;
-      unawaited(_synchronizeInBackground(force: true));
+      unawaited(_requestSynchronization(force: true));
     } on AppFailure catch (error) {
+      if (!_isCurrentSession(userId, revision)) return;
       failure = error;
       listState = EvidenceLoadState.error;
       rethrow;
     } finally {
-      notifyListeners();
+      if (_isCurrentSession(userId, revision)) _notify();
     }
   }
 
   Future<void> unlockForDetail(String userId, String pin) async {
+    final revision = _captureSession(userId);
     _ensureOnline();
     await _repository.verifyPin(userId, pin);
+    if (!_isCurrentSession(userId, revision)) return;
     _userId = userId;
     _pin = pin;
     _offlineUserId = userId;
     failure = null;
-    notifyListeners();
-    unawaited(_synchronizeInBackground(force: true));
+    _notify();
+    unawaited(_requestSynchronization(force: true));
   }
 
   Future<void> reload() async {
@@ -120,7 +182,7 @@ class EvidenceProvider extends ChangeNotifier {
       items = refreshed;
       failure = null;
       listState = EvidenceLoadState.loaded;
-      unawaited(_synchronizeInBackground(force: true));
+      unawaited(_requestSynchronization(force: true));
     } on AppFailure catch (error) {
       if (revision != _listRevision) return;
       failure = error;
@@ -141,7 +203,11 @@ class EvidenceProvider extends ChangeNotifier {
     try {
       final userId = _userId ?? _offlineUserId;
       if (userId == null) throw StateError('Evidence user is unavailable.');
+      final revision = _captureSession(userId);
       final saved = await _repository.save(userId, draft);
+      if (!_isCurrentSession(userId, revision)) {
+        throw StateError('Session changed.');
+      }
       _listRevision++;
       items = [
         saved,
@@ -154,7 +220,7 @@ class EvidenceProvider extends ChangeNotifier {
           : EvidenceSyncState.success;
       notifyListeners();
       if (isOnline && isUnlocked) {
-        unawaited(_synchronizeInBackground(force: true));
+        unawaited(_requestSynchronization(force: true));
       }
       return saved;
     } on AppFailure catch (error) {
@@ -177,12 +243,14 @@ class EvidenceProvider extends ChangeNotifier {
   }
 
   Future<void> delete(String groupId) async {
+    final userId = _userId ?? _offlineUserId;
+    if (userId == null) throw StateError('Evidence user is unavailable.');
+    final revision = _captureSession(userId);
     final localItem = items
         .where((item) => item.evidenceGroupId == groupId && item.isPending)
         .firstOrNull;
     if (localItem != null) {
-      final userId = _userId ?? _offlineUserId;
-      if (userId == null || localItem.localEvidenceId == null) {
+      if (localItem.localEvidenceId == null) {
         throw StateError('Local Evidence owner is unavailable.');
       }
       await _repository.discardLocal(userId, localItem.localEvidenceId!);
@@ -190,6 +258,7 @@ class EvidenceProvider extends ChangeNotifier {
       _ensureOnline();
       await _repository.delete(_requireUserId(), groupId, _requirePin());
     }
+    if (!_isCurrentSession(userId, revision)) return;
     items = items.where((item) => item.evidenceGroupId != groupId).toList();
     notifyListeners();
   }
@@ -200,16 +269,21 @@ class EvidenceProvider extends ChangeNotifier {
   }
 
   Future<void> loadOfflinePreview(String userId) async {
+    final sessionRevision = _captureSession(userId);
     final revision = ++_listRevision;
     _offlineUserId = userId;
     final cached = await _repository.getCached(userId);
-    if (revision != _listRevision) return;
+    if (revision != _listRevision ||
+        !_isCurrentSession(userId, sessionRevision)) {
+      return;
+    }
     items = cached;
     listState = EvidenceLoadState.loaded;
     notifyListeners();
   }
 
   Future<void> loadList(String userId) async {
+    final sessionRevision = _captureSession(userId);
     _ensureOnline();
     final revision = ++_listRevision;
     _offlineUserId = userId;
@@ -218,31 +292,46 @@ class EvidenceProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final loaded = await _repository.getAll(userId);
-      if (revision != _listRevision) return;
+      if (revision != _listRevision ||
+          !_isCurrentSession(userId, sessionRevision)) {
+        return;
+      }
       items = loaded;
       listState = EvidenceLoadState.loaded;
     } on AppFailure catch (error) {
-      if (revision != _listRevision) return;
+      if (revision != _listRevision ||
+          !_isCurrentSession(userId, sessionRevision)) {
+        return;
+      }
       failure = error;
       listState = EvidenceLoadState.error;
       rethrow;
     } finally {
-      if (revision == _listRevision) notifyListeners();
+      if (revision == _listRevision &&
+          _isCurrentSession(userId, sessionRevision)) {
+        _notify();
+      }
     }
   }
 
   void lock() {
+    _syncService.invalidate();
+    _resetSensitiveState();
+    _notify();
+  }
+
+  void _resetSensitiveState() {
     _listRevision++;
+    _forceNextSync = false;
     _userId = null;
     _pin = null;
     _offlineUserId = null;
-    _retryTimer?.cancel();
     items = const [];
+    accessStatus = null;
     listState = EvidenceLoadState.idle;
     syncState = EvidenceSyncState.idle;
     failure = null;
     syncFailure = null;
-    notifyListeners();
   }
 
   String _requireUserId() => _userId ?? (throw StateError('Evidence locked.'));
@@ -258,22 +347,29 @@ class EvidenceProvider extends ChangeNotifier {
   }
 
   void _onConnectivityChanged() {
-    if (isOnline && isUnlocked) {
-      unawaited(_synchronizeInBackground(force: true));
-    } else if (!isOnline && _offlineUserId != null) {
+    if (!isOnline && _offlineUserId != null) {
       unawaited(loadOfflinePreview(_offlineUserId!));
     }
-    notifyListeners();
+    _notify();
   }
 
-  Future<void> _synchronizeInBackground({bool force = false}) async {
-    if (_syncing || !isOnline || !isUnlocked) return;
-    _syncing = true;
+  Future<void> _requestSynchronization({bool force = false}) {
+    _forceNextSync = _forceNextSync || force;
+    return _syncService.synchronize();
+  }
+
+  bool _forceNextSync = false;
+
+  Future<void> _synchronizeInBackground() async {
+    if (!isOnline || !isUnlocked) return;
+    final force = _forceNextSync;
+    _forceNextSync = false;
     syncState = EvidenceSyncState.syncing;
     syncFailure = null;
     notifyListeners();
     final userId = _requireUserId();
     final pin = _requirePin();
+    final sessionRevision = _captureSession(userId);
     try {
       await _repository.synchronizePending(
         userId,
@@ -282,7 +378,11 @@ class EvidenceProvider extends ChangeNotifier {
         onProgress: () => _refreshCachedSyncState(userId),
       );
       final refreshed = await _repository.getAll(userId);
-      if (!isUnlocked || _userId != userId) return;
+      if (!isUnlocked ||
+          _userId != userId ||
+          !_isCurrentSession(userId, sessionRevision)) {
+        return;
+      }
       items = refreshed;
       failure = null;
       listState = EvidenceLoadState.loaded;
@@ -299,8 +399,16 @@ class EvidenceProvider extends ChangeNotifier {
       }
       notifyListeners();
     } catch (error) {
-      if (isUnlocked && _userId == userId) {
-        items = await _repository.getCached(userId);
+      if (isUnlocked &&
+          _userId == userId &&
+          _isCurrentSession(userId, sessionRevision)) {
+        final cached = await _repository.getCached(userId);
+        if (!isUnlocked ||
+            _userId != userId ||
+            !_isCurrentSession(userId, sessionRevision)) {
+          return;
+        }
+        items = cached;
         syncFailure = error is AppFailure
             ? error
             : const AppFailure(
@@ -311,33 +419,53 @@ class EvidenceProvider extends ChangeNotifier {
         notifyListeners();
       }
     } finally {
-      _syncing = false;
-      if (isUnlocked && _userId == userId) {
+      if (isUnlocked &&
+          _userId == userId &&
+          _isCurrentSession(userId, sessionRevision)) {
         _schedulePendingRetry();
       }
     }
   }
 
   Future<void> _refreshCachedSyncState(String userId) async {
+    final revision = _sessionRevision;
     final refreshed = await _repository.getCached(userId);
-    if (!isUnlocked || _userId != userId) return;
+    if (!isUnlocked ||
+        _userId != userId ||
+        !_isCurrentSession(userId, revision)) {
+      return;
+    }
     items = refreshed;
     notifyListeners();
   }
 
   void _schedulePendingRetry() {
-    _retryTimer?.cancel();
+    _syncService.cancelRetry();
     if (!isOnline || !items.any((item) => item.isRetryable)) return;
-    _retryTimer = Timer(
-      const Duration(seconds: 6),
-      () => unawaited(_synchronizeInBackground()),
-    );
+    _syncService.scheduleRetry();
+  }
+
+  int _captureSession(String userId) {
+    if (_sessionBound && _sessionUserId != userId) {
+      throw StateError('Evidence does not belong to the active session.');
+    }
+    return _sessionRevision;
+  }
+
+  bool _isCurrentSession(String userId, int revision) =>
+      !_disposed &&
+      revision == _sessionRevision &&
+      (!_sessionBound || _sessionUserId == userId);
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _connectivity.removeListener(_onConnectivityChanged);
-    _retryTimer?.cancel();
+    _syncService.dispose();
     super.dispose();
   }
 }

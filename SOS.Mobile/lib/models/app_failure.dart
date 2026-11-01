@@ -1,3 +1,8 @@
+/// A display-only read was deferred for SOS or invalidated by a new session.
+class BackgroundReadDeferred implements Exception {
+  const BackgroundReadDeferred();
+}
+
 enum FailureKind {
   unauthorized,
   validation,
@@ -8,11 +13,17 @@ enum FailureKind {
 }
 
 class AppFailure implements Exception {
-  const AppFailure(this.kind, this.message, {this.statusCode});
+  const AppFailure(
+    this.kind,
+    this.message, {
+    this.statusCode,
+    this.retryAfterSeconds,
+  });
 
   final FailureKind kind;
   final String message;
   final int? statusCode;
+  final int? retryAfterSeconds;
 
   @override
   String toString() => message;

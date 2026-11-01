@@ -1,0 +1,280 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:community_emergency_sos/data/repositories/auth_repository.dart';
+import 'package:community_emergency_sos/data/repositories/session_repository.dart';
+import 'package:community_emergency_sos/models/login_result.dart';
+import 'package:community_emergency_sos/models/user_model.dart';
+import 'package:community_emergency_sos/providers/session_provider.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  const user = UserModel(
+    id: 'user-1',
+    fullName: 'Test User',
+    email: 'test@example.com',
+    phoneNumber: '0900000000',
+  );
+
+  test('restores an authenticated session through repository', () async {
+    final repository = _FakeSessionRepository(user: user, token: 'token');
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+
+    await provider.initialize();
+
+    expect(provider.state, SessionState.authenticated);
+    expect(provider.currentUser, user);
+    expect(provider.errorMessage, isNull);
+  });
+
+  test('exposes repository initialization failure as error state', () async {
+    final provider = SessionProvider(_FakeSessionRepository(shouldFail: true));
+    addTearDown(provider.dispose);
+
+    await provider.initialize();
+
+    expect(provider.state, SessionState.error);
+    expect(provider.currentUser, isNull);
+    expect(provider.errorMessage, isNotEmpty);
+  });
+
+  test(
+    'restores an offline session from cached user and refresh token',
+    () async {
+      final repository = _FakeSessionRepository(
+        user: user,
+        token: _jwt(
+          user.id,
+          expiresAt: DateTime.now().subtract(const Duration(minutes: 1)),
+        ),
+        refreshToken: 'refresh',
+      );
+      final provider = SessionProvider(repository);
+      addTearDown(provider.dispose);
+
+      await provider.initialize();
+      expect(provider.state, SessionState.unauthenticated);
+
+      expect(await provider.restoreOfflineSession(), isTrue);
+      expect(provider.state, SessionState.authenticatedOffline);
+      expect(provider.currentUser, user);
+      expect(provider.accessToken, isNull);
+      expect(provider.hasAuthenticatedSession, isTrue);
+      expect(provider.canUseRemoteServices, isFalse);
+    },
+  );
+
+  test('does not restore an offline session without a refresh token', () async {
+    final repository = _FakeSessionRepository(user: user, token: null);
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+
+    await provider.initialize();
+
+    expect(await provider.restoreOfflineSession(), isFalse);
+    expect(provider.state, SessionState.unauthenticated);
+  });
+
+  test('refresh upgrades an offline session to an online session', () async {
+    final repository = _FakeSessionRepository(
+      user: user,
+      token: null,
+      refreshToken: 'refresh',
+    );
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+    await provider.initialize();
+    await provider.restoreOfflineSession();
+    final auth = _PendingRefreshRepository();
+
+    final pending = provider.attemptRefresh(auth);
+    await auth.started.future;
+    auth.result.complete(
+      LoginResult(
+        user: user,
+        accessToken: _jwt(user.id),
+        refreshToken: 'rotated',
+      ),
+    );
+
+    expect(await pending, isTrue);
+    expect(provider.state, SessionState.authenticated);
+    expect(provider.canUseRemoteServices, isTrue);
+  });
+
+  test('sign out clears the repository and provider state', () async {
+    final repository = _FakeSessionRepository(user: user, token: 'token');
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+    await provider.initialize();
+
+    await provider.signOut();
+
+    expect(repository.didClear, isTrue);
+    expect(provider.state, SessionState.unauthenticated);
+    expect(provider.currentUser, isNull);
+  });
+
+  test('updates and exposes the Safety Circle notification setting', () async {
+    final repository = _FakeSessionRepository(user: user, token: 'token');
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+    await provider.initialize();
+
+    await provider.updateSosSettings(
+      message: 'Emergency',
+      autoRecordEvidence: false,
+      notifyContacts: true,
+      notifySafetyCircle: true,
+      useContactSettings: true,
+    );
+
+    expect(provider.currentUser?.notifySafetyCircle, isTrue);
+  });
+  test('refresh completing after logout cannot restore credentials', () async {
+    final repository = _FakeSessionRepository(
+      user: user,
+      token: 'expired',
+      refreshToken: 'refresh',
+    );
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+    await provider.initialize();
+    final auth = _PendingRefreshRepository();
+    final pending = provider.attemptRefresh(auth);
+    await auth.started.future;
+    await provider.signOut();
+    auth.result.complete(
+      LoginResult(
+        user: user,
+        accessToken: _jwt(user.id),
+        refreshToken: 'rotated',
+      ),
+    );
+    expect(await pending, isFalse);
+    expect(repository.token, isNull);
+    expect(repository.refreshToken, isNull);
+    expect(provider.state, SessionState.unauthenticated);
+  });
+
+  test(
+    'concurrent refreshes share one rotation and keep the session version',
+    () async {
+      final repository = _FakeSessionRepository(
+        user: user,
+        token: 'expired',
+        refreshToken: 'refresh',
+      );
+      final provider = SessionProvider(repository);
+      addTearDown(provider.dispose);
+      await provider.initialize();
+      final version = provider.sessionVersion;
+      final auth = _PendingRefreshRepository();
+      final first = provider.attemptRefresh(auth);
+      final second = provider.attemptRefresh(auth);
+      await auth.started.future;
+      auth.result.complete(
+        LoginResult(
+          user: user,
+          accessToken: _jwt(user.id),
+          refreshToken: 'rotated',
+        ),
+      );
+      expect(await first, isTrue);
+      expect(await second, isTrue);
+      expect(auth.calls, 1);
+      expect(repository.refreshToken, 'rotated');
+      expect(provider.sessionVersion, version);
+    },
+  );
+}
+
+String _jwt(String subject, {DateTime? expiresAt}) => _jwtWithExpiry(
+  subject,
+  expiresAt ?? DateTime.now().add(const Duration(hours: 1)),
+);
+
+String _jwtWithExpiry(String subject, DateTime expiresAt) =>
+    'header.${base64Url.encode(utf8.encode(jsonEncode({'sub': subject, 'exp': expiresAt.millisecondsSinceEpoch ~/ 1000})))}.signature';
+
+class _PendingRefreshRepository implements AuthRepository {
+  final started = Completer<void>();
+  final result = Completer<LoginResult>();
+  int calls = 0;
+  @override
+  Future<LoginResult> refreshToken(String token) {
+    calls++;
+    if (!started.isCompleted) started.complete();
+    return result.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeSessionRepository
+    implements SessionRepository, RefreshTokenSessionRepository {
+  _FakeSessionRepository({
+    this.user,
+    this.token,
+    this.refreshToken,
+    this.shouldFail = false,
+  });
+
+  UserModel? user;
+  String? token;
+  String? refreshToken;
+  @override
+  Future<String?> readRefreshToken() async => refreshToken;
+  @override
+  Future<void> writeRefreshToken(String value) async {
+    refreshToken = value;
+  }
+
+  final bool shouldFail;
+  bool didClear = false;
+
+  @override
+  Future<void> clearSession() async {
+    didClear = true;
+    user = null;
+    token = null;
+    refreshToken = null;
+  }
+
+  @override
+  Future<void> establishSession(UserModel user, String accessToken) async {
+    this.user = user;
+    token = accessToken;
+  }
+
+  @override
+  Future<String?> readAccessToken() async {
+    if (shouldFail) throw StateError('Storage unavailable');
+    return token;
+  }
+
+  @override
+  Future<UserModel?> readCurrentUser() async {
+    if (shouldFail) throw StateError('Storage unavailable');
+    return user;
+  }
+
+  @override
+  Future<UserModel?> updateSosSettings({
+    required String message,
+    required bool autoRecordEvidence,
+    required bool notifyContacts,
+    required bool notifySafetyCircle,
+    required bool useContactSettings,
+  }) async {
+    user = user?.copyWith(
+      contentTemplate: message,
+      autoRecordEvidence: autoRecordEvidence,
+      notifyContacts: notifyContacts,
+      notifySafetyCircle: notifySafetyCircle,
+      useContactSettings: useContactSettings,
+    );
+    return user;
+  }
+}

@@ -4,6 +4,7 @@ import '../../models/user_model.dart';
 abstract interface class SosRepository {
   Future<UserModel?> getCurrentUser();
   Future<List<SosModel>> getActiveRequests();
+  Future<List<ActiveSosMapItem>> getVisibleActiveRequests();
   Future<void> enqueueOfflineRequest(SosModel request);
   Future<void> enqueueClose(String sosId, DateTime closedAt);
   Future<bool> trySyncRequest(String sosId);

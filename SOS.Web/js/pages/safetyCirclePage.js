@@ -1,7 +1,8 @@
 import { safetyCircleService } from "../services/safetyCircleService.js";
 import { createModal } from "../components/modal.js";
 import { setLoading } from "../components/loading.js";
-import { qrcode } from "../vendor/qrcode.mjs";
+import { liveLocationSharingService } from "../services/liveLocationSharingService.js";
+import { isSafetyCircleVisible, setSafetyCircleVisible } from "../utils/safetyCircleMapPreferences.js";
 
 function errorMessage(error) {
   if (error?.status === 401) return "Your session is missing or has expired. Please sign in again.";
@@ -50,7 +51,7 @@ function openDialog(dialog, trigger, fallbackFocus) {
   dialog.showModal();
 }
 
-export function mountSafetyCircle(root) {
+export function mountSafetyCircle(root, session) {
   const loading = root.querySelector("[data-loading]");
   const error = root.querySelector("[data-error]");
   const errorText = root.querySelector("[data-error-message]");
@@ -59,28 +60,144 @@ export function mountSafetyCircle(root) {
   const layout = root.querySelector("[data-layout]");
   const scene = root.querySelector("[data-scene]");
   const people = root.querySelector("[data-people]");
-  const circleName = root.querySelector("[data-circle-name]");
   const centerCount = root.querySelector("[data-center-count]");
-  const sharingSummary = root.querySelector("[data-sharing-summary]");
   const count = root.querySelector("[data-member-count]");
   const membersTotal = root.querySelector("[data-members-total]");
   const sharingCount = root.querySelector("[data-sharing-count]");
-  const overviewName = root.querySelector("[data-overview-name]");
   const feedback = root.querySelector("[data-feedback]");
   const heading = root.querySelector("#safety-circle-title");
   const addMember = root.querySelector("[data-add-member]");
+  const membershipsList = root.querySelector("[data-memberships-list]");
+  const membershipsLoading = root.querySelector("[data-memberships-loading]");
+  const membershipsError = root.querySelector("[data-memberships-error]");
+  const membershipsEmpty = root.querySelector("[data-memberships-empty]");
+  const membershipsRetry = root.querySelector("[data-memberships-retry]");
+  const ownerLiveControl = root.querySelector("[data-owner-live-control]");
+  const ownerMapToggle = root.querySelector("[data-owner-map-toggle]");
   heading.tabIndex = -1;
   let owner = null;
-  let ownerCode = "";
   let members = [];
   let isLoading = false;
+  let overviewRefreshPending = false;
+  let membershipsAreLoading = false;
+  let membershipsRefreshPending = false;
+  let ownLiveStatus = liveLocationSharingService.getStatus();
+  let ownCircleId = null;
+  const shareControls = new Map();
+  let freshnessTimer = null;
+  const consentPending = new Set();
+  const shareBusy = new Set();
   const compactOrbit = window.matchMedia("(max-width: 22rem)");
+
+  ownerMapToggle.addEventListener("change", () => {
+    if (!ownCircleId) return;
+    setSafetyCircleVisible(session.userId, ownCircleId, ownerMapToggle.checked);
+    showFeedback(ownerMapToggle.checked
+      ? "Your Safety Circle members will be shown on the map."
+      : "Your Safety Circle members were hidden from the map.");
+  });
 
   function showFeedback(message, isError = false) {
     feedback.textContent = message;
     feedback.hidden = !message;
     feedback.setAttribute("role", isError ? "alert" : "status");
     feedback.classList.toggle("safety-circle__feedback--error", isError);
+  }
+
+  function refreshShareControls() {
+    if (freshnessTimer !== null) window.clearTimeout(freshnessTimer);
+    freshnessTimer = null;
+    for (const [circleId, { container }] of shareControls) {
+      if (!container.isConnected) continue;
+      const state = ownLiveStatus;
+      const watching = liveLocationSharingService.isWatching();
+      const active = state.active || watching;
+      const button = container.querySelector("button");
+      const status = container.querySelector("[data-live-status]");
+      button.textContent = active ? "Stop sharing" : "Share my location";
+      button.disabled = shareBusy.has(circleId);
+      status.hidden = !active;
+      if (state.active && state.lastCapturedAt) {
+        const freshForMs = Date.parse(state.lastCapturedAt) + 30000 - Date.now();
+        status.textContent = freshForMs > 0
+          ? `Sharing live · Last update ${new Date(state.lastCapturedAt).toLocaleTimeString()}`
+          : `Waiting for fresh location · Last update ${new Date(state.lastCapturedAt).toLocaleTimeString()}`;
+        if (freshForMs > 0) {
+          freshnessTimer = window.setTimeout(refreshShareControls, freshForMs + 20);
+        }
+      } else if (watching) {
+        status.textContent = "Waiting for GPS…";
+      } else if (state.active) {
+        status.textContent = "Sharing is active on another device or tab.";
+      }
+    }
+  }
+
+  function openShareDialog(circleId, trigger) {
+    const dialog = createModal({ title: "Share my live location" });
+    const content = dialog.querySelector(".modal__content");
+    const label = makeElement("label", "safety-circle__field-label", "Sharing duration");
+    const select = document.createElement("select");
+    for (const [value, title] of [["15m", "15 minutes"], ["1h", "1 hour"],
+      ["8h", "8 hours"], ["untilStopped", "Until stopped"]]) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = title;
+      select.append(option);
+    }
+    label.append(select);
+    const actions = closeAction(dialog);
+    const confirm = makeElement("button", "safety-circle__button safety-circle__button--primary", "Start sharing");
+    confirm.type = "button";
+    confirm.addEventListener("click", () => {
+      const duration = select.value;
+      dialog.close();
+      try { liveLocationSharingService.start(duration); }
+      catch (error) { showFeedback(error?.message || "Could not share location.", true); }
+      refreshShareControls();
+    });
+    actions.append(confirm);
+    content.append(label, makeElement("p", "safety-circle__field-help",
+      "Your accepted circle members can see your current location while sharing is active."), actions);
+    openDialog(dialog, trigger, heading);
+    select.focus();
+  }
+
+  function addShareControl(container, circleId) {
+    container.replaceChildren();
+    const status = makeElement("span", "safety-circle__live-status");
+    status.dataset.liveStatus = "";
+    const button = makeElement("button", "safety-circle__button", "Share my location");
+    button.type = "button";
+    button.addEventListener("click", async () => {
+      if (!ownLiveStatus.active && !liveLocationSharingService.isWatching()) {
+        openShareDialog(circleId, button);
+        return;
+      }
+      shareBusy.add(circleId);
+      refreshShareControls();
+      try {
+        await liveLocationSharingService.stop();
+        showFeedback("Location sharing stopped.");
+      } catch (error) {
+        showFeedback(error?.message || "Could not confirm stop sharing with the server. Retry.", true);
+      } finally {
+        shareBusy.delete(circleId);
+        refreshShareControls();
+      }
+    });
+    container.append(status, button);
+    shareControls.set(circleId, { container });
+    refreshShareControls();
+  }
+
+  async function syncOwnLocations() {
+    try {
+      ownLiveStatus = await liveLocationSharingService.refreshStatus();
+      refreshShareControls();
+    } catch (error) {
+      showFeedback(error?.message || "Could not refresh live sharing status.", true);
+    }
   }
 
   function render() {
@@ -91,17 +208,15 @@ export function mountSafetyCircle(root) {
     membersTotal.textContent = String(stats.memberCount);
     sharingCount.textContent = String(stats.sharingConsentCount);
     centerCount.textContent = countText;
-    sharingSummary.textContent = `${stats.sharingConsentCount} ${stats.sharingConsentCount === 1 ? "member" : "members"} with location sharing consent`;
     layout.hidden = false;
 
     const ownerButton = makeElement("button", "safety-circle__person safety-circle__person--owner");
     ownerButton.type = "button";
     ownerButton.append(memberAvatar(owner));
-    const crown = makeElement("span", "safety-circle__owner-crown", "👑");
+    const crown = makeElement("span", "safety-circle__owner-crown", "✓");
     crown.setAttribute("aria-hidden", "true");
     ownerButton.append(crown);
     ownerButton.append(makeElement("strong", "safety-circle__name", owner.fullName || "Circle owner"));
-    ownerButton.append(makeElement("span", "safety-circle__label", "You · Circle Owner"));
     ownerButton.setAttribute("aria-label", `${owner.fullName}, you are the circle owner`);
     ownerButton.addEventListener("click", () => openOwnerDetail(owner, ownerButton));
     people.append(ownerButton);
@@ -141,9 +256,8 @@ export function mountSafetyCircle(root) {
       : total === 3 ? 10 + index * 80
       : -45 + index * (270 / (total - 1));
     const radians = angle * Math.PI / 180;
-    element.style.left = `${(50 + 34 * Math.cos(radians)).toFixed(2)}%`;
-    const radiusY = compactOrbit.matches ? 36 : 34;
-    element.style.top = `${(53 + radiusY * Math.sin(radians)).toFixed(2)}%`;
+    element.style.left = `${(50 + 40 * Math.cos(radians)).toFixed(2)}%`;
+    element.style.top = `${(50 + 40 * Math.sin(radians)).toFixed(2)}%`;
   }
 
   function detailHeader(person, label) {
@@ -165,75 +279,55 @@ export function mountSafetyCircle(root) {
     return actions;
   }
 
+  function appendProfileFact(facts, label, value) {
+    if (!value) return;
+    facts.append(makeElement("dt", "", label), makeElement("dd", "", value));
+  }
+
+  function formatProfileDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || "");
+    if (!match) return value;
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).toLocaleDateString();
+  }
+
+  function appendBasicProfileFacts(facts, person) {
+    appendProfileFact(facts, "Full name", person.fullName || "Not available");
+    appendProfileFact(facts, "Account type", person.userType);
+    appendProfileFact(facts, "Date of birth", formatProfileDate(person.dateOfBirth) || "Not provided");
+    appendProfileFact(facts, "Phone number", person.phoneNumber || "Not provided");
+    appendProfileFact(facts, "Gender", person.gender || "Not provided");
+    appendProfileFact(facts, "Address", person.address || "Not provided");
+  }
+
   function openOwnerDetail(person, trigger) {
     const dialog = createModal({ title: "Circle owner" });
     const content = dialog.querySelector(".modal__content");
-    content.append(detailHeader(person, "You · Circle Owner"), closeAction(dialog));
+    const facts = makeElement("dl", "safety-circle__detail-facts");
+    appendBasicProfileFacts(facts, person);
+    content.append(detailHeader(person, "You · Circle Owner"), facts, closeAction(dialog));
     openDialog(dialog, trigger, heading);
   }
 
-  function openAddMember(trigger) {
-    const dialog = createModal({ title: "Add a member" });
+  function openReadOnlyMemberProfile(member, trigger) {
+    const dialog = createModal({ title: "Member profile" });
     const content = dialog.querySelector(".modal__content");
-    content.append(makeElement("p", "safety-circle__dialog-member", "Invite someone you trust to join your Safety Circle."));
-    const qr = makeElement("img", "safety-circle__qr");
-    qr.alt = "Personal connection QR code";
-    qr.hidden = true;
-    const qrStatus = makeElement("p", "safety-circle__qr-status", "Generating QR code…");
-    qrStatus.setAttribute("role", "status");
-    const scanLabel = makeElement("p", "safety-circle__scan-label", "Scan to request to join");
-    const divider = makeElement("div", "safety-circle__invite-divider", "OR");
-    const codeLabel = makeElement("p", "safety-circle__code-label", "Safety Circle Code");
-    const codeRow = makeElement("div", "safety-circle__code-row");
-    const code = makeElement("strong", "safety-circle__invite-code", ownerCode);
-    const copy = makeElement("button", "safety-circle__button", "Copy");
-    copy.type = "button";
-    const copyStatus = makeElement("p", "safety-circle__field-help");
-    copyStatus.setAttribute("role", "status");
-    copy.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(ownerCode);
-        copy.textContent = "Copied";
-      } catch {
-        copyStatus.textContent = "Select and copy the code manually.";
-      }
-    });
-    codeRow.append(code, copy);
-    const trustNote = makeElement("p", "safety-circle__field-help safety-circle__trust-note", "Only share this with people you trust.");
-    const actions = makeElement("div", "safety-circle__dialog-actions");
-    const done = makeElement("button", "safety-circle__button", "Done");
-    done.type = "button";
-    done.addEventListener("click", () => dialog.close());
-    actions.append(done);
-    content.append(qr, qrStatus, scanLabel, divider, codeLabel, codeRow, copyStatus, trustNote, actions);
+    content.append(detailHeader(member, "Safety Circle member"));
+    const facts = makeElement("dl", "safety-circle__detail-facts");
+    appendBasicProfileFacts(facts, member);
+    appendProfileFact(facts, "Status", "Member");
+    content.append(facts, closeAction(dialog));
     openDialog(dialog, trigger, heading);
-    qr.addEventListener("load", () => {
-      qr.hidden = false;
-      qrStatus.hidden = true;
-    });
-    qr.addEventListener("error", () => {
-      qr.hidden = true;
-      qr.removeAttribute("src");
-      qrStatus.textContent = "QR unavailable. Share the code below instead.";
-    });
-    try {
-      if (!ownerCode) throw new Error("Missing connection code.");
-      const personalQr = qrcode(0, "M");
-      personalQr.addData(ownerCode);
-      personalQr.make();
-      qr.src = personalQr.createDataURL(6, 24);
-    } catch {
-      qrStatus.textContent = "QR unavailable. Share the code below instead.";
-    }
   }
 
   function openMemberDetail(member, trigger) {
-    const dialog = createModal({ title: "Member details" });
+    const dialog = createModal({ title: "Member profile" });
     const content = dialog.querySelector(".modal__content");
-    content.append(detailHeader(member, "Real account name"));
+    content.append(detailHeader(member, "Safety Circle member"));
     const facts = makeElement("dl", "safety-circle__detail-facts");
-    facts.append(makeElement("dt", "", "Status"), makeElement("dd", "", member.status === "accepted" ? "Member" : "Join request pending"));
-    facts.append(makeElement("dt", "", "Location sharing consent"), makeElement("dd", "", member.locationSharingConsent ? "On" : "Off"));
+    appendBasicProfileFacts(facts, member);
+    appendProfileFact(facts, "Display name", member.evocativeName?.trim());
+    appendProfileFact(facts, "Status", member.status === "accepted" ? "Member" : "Join request pending");
+    appendProfileFact(facts, "Location sharing consent", member.locationSharingConsent ? "On" : "Off");
     content.append(facts);
     if (member.status !== "accepted") {
       const validation = makeElement("p", "safety-circle__validation");
@@ -407,6 +501,145 @@ export function mountSafetyCircle(root) {
     cancel.focus();
   }
 
+  function renderMemberships(memberships) {
+    const cards = memberships.map((membership) => {
+      const card = makeElement("article", "safety-circle__joined-card");
+      const ownerName = membership.ownerName || "Circle owner";
+      const status = membership.status === "accepted" ? "Member" : "Waiting for approval";
+      const header = makeElement("div", "safety-circle__joined-card-header");
+      const toggle = makeElement("button", "safety-circle__joined-toggle");
+      toggle.type = "button";
+      const panelId = `joined-circle-${membership.circleId}`;
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-controls", panelId);
+      const owner = makeElement("div", "safety-circle__joined-owner");
+      owner.append(memberAvatar({
+        fullName: ownerName,
+        avatarUrl: membership.ownerAvatarUrl,
+      }));
+      const ownerText = makeElement("span", "safety-circle__joined-owner-text");
+      ownerText.append(makeElement("strong", "", ownerName));
+      ownerText.append(makeElement("span", "safety-circle__joined-status", status));
+      owner.append(ownerText);
+      const chevron = makeElement("span", "safety-circle__joined-chevron", "⌄");
+      chevron.setAttribute("aria-hidden", "true");
+      toggle.append(owner, chevron);
+      header.append(toggle);
+
+      const panel = makeElement("div", "safety-circle__joined-panel");
+      panel.id = panelId;
+      panel.hidden = true;
+      toggle.addEventListener("click", () => {
+        const expanded = toggle.getAttribute("aria-expanded") === "true";
+        toggle.setAttribute("aria-expanded", String(!expanded));
+        panel.hidden = expanded;
+      });
+
+      if (membership.status === "accepted") {
+        const controls = makeElement("div", "safety-circle__joined-controls");
+        const mapLabel = makeElement("label", "safety-circle__switch");
+        const mapInput = document.createElement("input");
+        mapInput.type = "checkbox";
+        mapInput.setAttribute("role", "switch");
+        mapInput.checked = isSafetyCircleVisible(session.userId, membership.circleId);
+        mapLabel.append(mapInput, makeElement("span", "safety-circle__switch-track"),
+          makeElement("span", "safety-circle__switch-text", "Show members on map"));
+        mapInput.addEventListener("change", () => {
+          setSafetyCircleVisible(session.userId, membership.circleId, mapInput.checked);
+          showFeedback(mapInput.checked
+            ? `${ownerName}'s circle will be shown on the map.`
+            : `${ownerName}'s circle was hidden from the map.`);
+        });
+
+        const consentLabel = makeElement("label", "safety-circle__switch");
+        const consentInput = document.createElement("input");
+        consentInput.type = "checkbox";
+        consentInput.setAttribute("role", "switch");
+        consentInput.checked = membership.locationSharingConsent === true;
+        consentInput.disabled = consentPending.has(membership.circleId);
+        consentLabel.append(consentInput, makeElement("span", "safety-circle__switch-track"),
+          makeElement("span", "safety-circle__switch-text", "Share my location"));
+        consentInput.addEventListener("change", async () => {
+          const consent = consentInput.checked;
+          const previousConsent = membership.locationSharingConsent === true;
+          consentInput.disabled = true;
+          consentPending.add(membership.circleId);
+          try {
+            const result = await safetyCircleService.updateLocationConsent(membership.circleId, consent);
+            membership.locationSharingConsent = result.locationSharingConsent;
+            consentInput.checked = result.locationSharingConsent;
+            showFeedback(result.locationSharingConsent
+              ? "This circle may see your live location while you share."
+              : "This circle can no longer see your live location.");
+          } catch (error) {
+            membership.locationSharingConsent = previousConsent;
+            consentInput.checked = previousConsent;
+            showFeedback(error?.message || "Could not update consent.", true);
+          } finally {
+            consentPending.delete(membership.circleId);
+            consentInput.disabled = false;
+            refreshShareControls();
+          }
+        });
+        controls.append(mapLabel, consentLabel);
+        header.append(controls);
+
+        const members = makeElement("div", "safety-circle__joined-members");
+        members.append(makeElement("strong", "", `${membership.members.length} ${membership.members.length === 1 ? "member" : "members"}`));
+        const list = makeElement("ul", "");
+        membership.members.forEach((member) => {
+          const item = makeElement("li", "");
+          const memberButton = makeElement("button", "safety-circle__joined-member-button");
+          memberButton.type = "button";
+          memberButton.append(memberAvatar(member), makeElement("span", "", member.fullName));
+          memberButton.setAttribute("aria-label", `View ${member.fullName || "member"}'s profile`);
+          memberButton.addEventListener("click", () => openReadOnlyMemberProfile(member, memberButton));
+          item.append(memberButton);
+          list.append(item);
+        });
+        members.append(list);
+        panel.append(members);
+      } else {
+        panel.append(makeElement("p", "safety-circle__joined-note", "The owner needs to approve your request before you can see members."));
+      }
+      card.append(header, panel);
+      return card;
+    });
+    membershipsList.replaceChildren(...cards);
+    refreshShareControls();
+    membershipsEmpty.hidden = memberships.length !== 0;
+  }
+
+  async function loadMemberships() {
+    if (membershipsAreLoading) return;
+    membershipsAreLoading = true;
+    membershipsLoading.hidden = false;
+    membershipsError.hidden = true;
+    try {
+      renderMemberships(await safetyCircleService.getMemberships());
+    } catch {
+      membershipsList.replaceChildren();
+      membershipsEmpty.hidden = true;
+      membershipsError.hidden = false;
+    } finally {
+      membershipsLoading.hidden = true;
+      membershipsAreLoading = false;
+      if (membershipsRefreshPending) {
+        membershipsRefreshPending = false;
+        void loadMemberships();
+      }
+    }
+  }
+
+  function syncSafetyCircleFromNotification(event) {
+    const notificationType = event?.detail?.notificationType;
+    if (notificationType && !notificationType.startsWith("safety_circle_")) return;
+    if (isLoading) overviewRefreshPending = true;
+    else void loadOverview();
+    if (membershipsAreLoading) membershipsRefreshPending = true;
+    else void loadMemberships();
+  }
+
   async function loadOverview() {
     if (isLoading) return;
     isLoading = true;
@@ -417,11 +650,17 @@ export function mountSafetyCircle(root) {
     try {
       const result = await safetyCircleService.getOverview();
       owner = result.owner;
-      ownerCode = result.owner.connectionCode;
       members = result.members;
-      circleName.textContent = result.circleName || "Safety Circle";
-      overviewName.textContent = result.circleName || "Safety Circle";
+      ownCircleId = result.circleId;
+      ownerMapToggle.checked = isSafetyCircleVisible(session.userId, result.circleId);
       render();
+      addShareControl(ownerLiveControl, result.circleId);
+      void syncOwnLocations();
+      const requestId = new URLSearchParams(window.location.search).get("requestId");
+      const requestedMember = members.find((member) => member.circleMemberId === requestId);
+      if (requestedMember?.status === "invited") {
+        openMemberDetail(requestedMember, addMember);
+      }
     } catch (requestError) {
       people.replaceChildren();
       layout.hidden = true;
@@ -433,11 +672,29 @@ export function mountSafetyCircle(root) {
       isLoading = false;
       setLoading(loading, false);
       scene.setAttribute("aria-busy", "false");
+      if (overviewRefreshPending) {
+        overviewRefreshPending = false;
+        void loadOverview();
+      }
     }
   }
 
   retry.addEventListener("click", loadOverview);
-  addMember.addEventListener("click", () => openAddMember(addMember));
+  membershipsRetry.addEventListener("click", loadMemberships);
   compactOrbit.addEventListener("change", () => { if (owner) render(); });
+  document.addEventListener("sos:location-sync", syncOwnLocations);
+  document.addEventListener("sos:my-location-status", (event) => {
+    ownLiveStatus = event.detail;
+    refreshShareControls();
+  });
+  document.addEventListener("sos:my-location-error", (event) => {
+    showFeedback(event.detail?.message || "Could not share location.", true);
+  });
+  document.addEventListener("sos:location-access-revoked", (event) => {
+    void loadMemberships();
+  });
+  document.addEventListener("sos:notification-received", syncSafetyCircleFromNotification);
+  document.addEventListener("sos:notification-sync", syncSafetyCircleFromNotification);
   loadOverview();
+  void loadMemberships();
 }

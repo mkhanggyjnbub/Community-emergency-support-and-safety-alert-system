@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 7;
+  static const version = 16;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -29,13 +29,306 @@ abstract final class LocalDatabaseSchema {
     if (oldVersion >= version) return;
     if (oldVersion < 4) {
       await _migrateToVersion4WithBackups(database);
+      await _repairContactPriorities(database);
       return;
+    }
+    if (oldVersion < 16 && newVersion >= 16) {
+      await database.execute(_createCircleSnapshotStatement);
+      for (final column in {
+        'support_points': 'INTEGER',
+        'gender': 'TEXT',
+        'date_of_birth': 'TEXT',
+        'address': 'TEXT',
+      }.entries) {
+        if (!await _columnExists(
+          database,
+          AppUserCacheTable.name,
+          column.key,
+        )) {
+          await database.execute(
+            'ALTER TABLE ${AppUserCacheTable.name} '
+            'ADD COLUMN ${column.key} ${column.value}',
+          );
+        }
+      }
     }
     if (oldVersion < 5) await _migrateEvidenceToVersion5(database);
     if (oldVersion < 6) await _migrateEvidenceAttachmentsToVersion6(database);
     if (oldVersion >= 6 && oldVersion < 7) {
       await _removeServerAttachmentId(database);
     }
+    if (oldVersion < 8 &&
+        await _tableExists(database, AppUserCacheTable.name)) {
+      if (!await _columnExists(
+        database,
+        AppUserCacheTable.name,
+        AppUserCacheTable.connectionCode,
+      )) {
+        await database.execute(
+          'ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.connectionCode} TEXT CHECK(${AppUserCacheTable.connectionCode} IS NULL OR length(${AppUserCacheTable.connectionCode}) <= 50)',
+        );
+      }
+      if (!await _columnExists(
+        database,
+        AppUserCacheTable.name,
+        AppUserCacheTable.createdAt,
+      )) {
+        await database.execute(
+          'ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN ${AppUserCacheTable.createdAt} INTEGER',
+        );
+      }
+      await database.execute(_createContactCacheStateTableStatement);
+    }
+    if (oldVersion < 10) await _migrateContactChannelsToVersion10(database);
+    if (oldVersion < 11 && newVersion >= 11) {
+      await database.execute(_createContactCacheStateTableStatement);
+      for (final column in {
+        'sms_content': 'TEXT CHECK(length(sms_content) <= 2000)',
+        'settings_updated_at': 'INTEGER',
+        'pending_sync':
+            'INTEGER NOT NULL DEFAULT 0 CHECK(pending_sync IN (0, 1))',
+      }.entries) {
+        if (!await _columnExists(
+          database,
+          ContactCacheStateTable.name,
+          column.key,
+        )) {
+          await database.execute(
+            'ALTER TABLE ${ContactCacheStateTable.name} ADD COLUMN ${column.key} ${column.value}',
+          );
+        }
+      }
+      await _repairContactPriorities(database);
+      await _migrateContactSettingToggleToVersion11(database);
+    }
+    if (oldVersion < 12 && newVersion >= 12) {
+      await _disableSupporterNotificationsToVersion12(database);
+    }
+    if (oldVersion < 13 && newVersion >= 13) {
+      // Version 13 repairs databases created before either toggle was added.
+      // Both migrations are guarded, so existing values and pending SOS data
+      // are preserved.
+      await _migrateContactSettingToggleToVersion11(database);
+      await _migrateSafetyCircleNotificationToggleToVersion13(database);
+    }
+    if (oldVersion < 14 && newVersion >= 14) {
+      await _migrateSosShortcutLayoutToVersion14(database);
+    }
+    if (oldVersion < 15 && newVersion >= 15) {
+      // Re-run the idempotent shortcut migration for development databases
+      // that opened an early version 14 before the legacy column was removed.
+      await _migrateSosShortcutLayoutToVersion14(database);
+    }
+  }
+
+  static Future<void> _migrateSosShortcutLayoutToVersion14(
+    Database database,
+  ) async {
+    if (!await _tableExists(database, SosShortcutCacheTable.name)) return;
+    if (await _columnExists(
+      database,
+      SosShortcutCacheTable.name,
+      'share_live_location',
+    )) {
+      await database.execute(
+        'ALTER TABLE ${SosShortcutCacheTable.name} '
+        'DROP COLUMN share_live_location',
+      );
+    }
+    if (!await _columnExists(
+      database,
+      SosShortcutCacheTable.name,
+      SosShortcutCacheTable.shortcutType,
+    )) {
+      await database.execute(
+        'ALTER TABLE ${SosShortcutCacheTable.name} '
+        'ADD COLUMN ${SosShortcutCacheTable.shortcutType} TEXT NOT NULL '
+        "DEFAULT 'other' CHECK(${SosShortcutCacheTable.shortcutType} IN "
+        "('family', 'medical', 'fire', 'police', 'other'))",
+      );
+    }
+    if (!await _columnExists(
+      database,
+      SosShortcutCacheTable.name,
+      SosShortcutCacheTable.slotIndex,
+    )) {
+      await database.execute(
+        'ALTER TABLE ${SosShortcutCacheTable.name} '
+        'ADD COLUMN ${SosShortcutCacheTable.slotIndex} INTEGER NOT NULL '
+        'DEFAULT 0 CHECK(${SosShortcutCacheTable.slotIndex} BETWEEN 0 AND 3)',
+      );
+    }
+  }
+
+  static Future<void> _migrateSafetyCircleNotificationToggleToVersion13(
+    Database database,
+  ) async {
+    if (await _tableExists(database, AppUserCacheTable.name) &&
+        !await _columnExists(
+          database,
+          AppUserCacheTable.name,
+          AppUserCacheTable.notifySafetyCircle,
+        )) {
+      await database.execute(
+        'ALTER TABLE ${AppUserCacheTable.name} '
+        'ADD COLUMN ${AppUserCacheTable.notifySafetyCircle} INTEGER NOT NULL '
+        'DEFAULT 0 CHECK(${AppUserCacheTable.notifySafetyCircle} IN (0, 1))',
+      );
+    }
+    if (await _tableExists(database, SosShortcutCacheTable.name) &&
+        !await _columnExists(
+          database,
+          SosShortcutCacheTable.name,
+          SosShortcutCacheTable.notifySafetyCircle,
+        )) {
+      await database.execute(
+        'ALTER TABLE ${SosShortcutCacheTable.name} '
+        'ADD COLUMN ${SosShortcutCacheTable.notifySafetyCircle} INTEGER NOT NULL '
+        'DEFAULT 0 CHECK(${SosShortcutCacheTable.notifySafetyCircle} IN (0, 1))',
+      );
+    }
+  }
+
+  static Future<void> _disableSupporterNotificationsToVersion12(
+    Database database,
+  ) async {
+    if (await _tableExists(database, AppUserCacheTable.name)) {
+      await database.update(AppUserCacheTable.name, {
+        AppUserCacheTable.notifyContacts: 0,
+      });
+    }
+    if (await _tableExists(database, SosShortcutCacheTable.name)) {
+      await database.update(SosShortcutCacheTable.name, {
+        SosShortcutCacheTable.notifyContacts: 0,
+      });
+    }
+  }
+
+  static Future<void> _migrateContactSettingToggleToVersion11(
+    Database database,
+  ) async {
+    if (await _tableExists(database, AppUserCacheTable.name) &&
+        !await _columnExists(
+          database,
+          AppUserCacheTable.name,
+          AppUserCacheTable.useContactSettings,
+        )) {
+      await database.execute(
+        'ALTER TABLE ${AppUserCacheTable.name} '
+        'ADD COLUMN ${AppUserCacheTable.useContactSettings} INTEGER NOT NULL '
+        'DEFAULT 1 CHECK(${AppUserCacheTable.useContactSettings} IN (0, 1))',
+      );
+    }
+    if (await _tableExists(database, SosShortcutCacheTable.name) &&
+        !await _columnExists(
+          database,
+          SosShortcutCacheTable.name,
+          SosShortcutCacheTable.useContactSettings,
+        )) {
+      await database.execute(
+        'ALTER TABLE ${SosShortcutCacheTable.name} '
+        'ADD COLUMN ${SosShortcutCacheTable.useContactSettings} INTEGER '
+        'CHECK(${SosShortcutCacheTable.useContactSettings} IS NULL OR '
+        '${SosShortcutCacheTable.useContactSettings} IN (0, 1))',
+      );
+    }
+  }
+
+  static Future<void> _repairContactPriorities(Database database) async {
+    final owners = await database.rawQuery('''
+      SELECT owner_user_id FROM ${ContactCacheTable.name}
+      GROUP BY owner_user_id
+      HAVING MIN(priority_order) < 1 OR COUNT(DISTINCT priority_order) != COUNT(*)
+    ''');
+    for (final owner in owners) {
+      final rows = await database.query(
+        ContactCacheTable.name,
+        where: 'owner_user_id = ?',
+        whereArgs: [owner['owner_user_id']],
+        orderBy:
+            'CASE WHEN priority_order > 0 THEN priority_order ELSE 2147483647 END, contact_name, contact_id',
+      );
+      for (var index = 0; index < rows.length; index++) {
+        await database.update(
+          ContactCacheTable.name,
+          {'priority_order': index + 1},
+          where: 'owner_user_id = ? AND contact_id = ?',
+          whereArgs: [owner['owner_user_id'], rows[index]['contact_id']],
+        );
+      }
+    }
+  }
+
+  static Future<void> _migrateContactChannelsToVersion10(
+    Database database,
+  ) async {
+    if (!await _tableExists(database, ContactCacheTable.name)) {
+      await database.execute(_createContactCacheTableStatement);
+      await database.execute(
+        'CREATE INDEX IF NOT EXISTS ix_contact_cache_owner_priority '
+        'ON ${ContactCacheTable.name}(owner_user_id, priority_order)',
+      );
+      return;
+    }
+
+    const backupTable = 'contact_cache_v9_backup';
+    await database.execute(
+      'ALTER TABLE ${ContactCacheTable.name} RENAME TO $backupTable',
+    );
+    await database.execute(_createContactCacheTableStatement);
+    await database.execute('''
+      INSERT INTO ${ContactCacheTable.name} (
+        contact_id,
+        owner_user_id,
+        linked_user_id,
+        contact_name,
+        phone_number,
+        email,
+        notify_on_sos,
+        sms_enabled,
+        call_enabled,
+        share_location,
+        priority_order,
+        updated_at,
+        cache_fetched_at
+      )
+      SELECT
+        contact_id,
+        owner_user_id,
+        linked_user_id,
+        contact_name,
+        phone_number,
+        email,
+        notify_on_sos,
+        CASE
+          WHEN (priority_order & 1073741824) != 0
+            THEN CASE WHEN (priority_order & 1) != 0 THEN 1 ELSE 0 END
+          ELSE notify_on_sos
+        END,
+        CASE
+          WHEN (priority_order & 1073741824) != 0
+            THEN CASE WHEN (priority_order & 2) != 0 THEN 1 ELSE 0 END
+          ELSE CASE WHEN priority_order > 0 THEN 1 ELSE 0 END
+        END,
+        share_location,
+        CASE
+          WHEN (priority_order & 1073741824) != 0 THEN
+            CASE
+              WHEN (priority_order & 2) != 0
+                THEN ((priority_order & ~1073741824) >> 2)
+              ELSE 0
+            END
+          ELSE priority_order
+        END,
+        updated_at,
+        cache_fetched_at
+      FROM $backupTable
+    ''');
+    await database.execute('DROP TABLE $backupTable');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS ix_contact_cache_owner_priority '
+      'ON ${ContactCacheTable.name}(owner_user_id, priority_order)',
+    );
   }
 
   static Future<void> _removeServerAttachmentId(Database database) async {
@@ -150,13 +443,43 @@ abstract final class LocalDatabaseSchema {
         'content_template': row['content_template'] ?? '',
         'countdown_seconds': row['countdown_seconds'] ?? 5,
         'auto_record_evidence': row['auto_record_evidence'] ?? 0,
-        'notify_contacts': row['notify_contacts'] ?? 1,
-        'share_live_location': row['share_live_location'] ?? 1,
+        'notify_contacts': 0,
         'sos_settings_updated_at': _epoch(row['sos_settings_updated_at'], now),
         'updated_at': _epoch(
           row['updated_at'] ?? row['server_updated_at'],
           now,
         ),
+        'cache_fetched_at': _epoch(row['cache_fetched_at'], now),
+      });
+    }
+
+    for (final row in await _readBackupRows(database, ContactCacheTable.name)) {
+      final packed = row['priority_order'] as int? ?? 0;
+      final hasPackedChannels = (packed & (1 << 30)) != 0;
+      final call =
+          row['call_enabled'] ??
+          (hasPackedChannels
+              ? ((packed & 2) != 0 ? 1 : 0)
+              : (packed > 0 ? 1 : 0));
+      await database.insert(ContactCacheTable.name, {
+        'contact_id': row['contact_id'],
+        'owner_user_id': row['owner_user_id'],
+        'linked_user_id': row['linked_user_id'],
+        'contact_name': row['contact_name'],
+        'phone_number': row['phone_number'],
+        'email': row['email'],
+        'notify_on_sos': row['notify_on_sos'] ?? 1,
+        'sms_enabled':
+            row['sms_enabled'] ??
+            (hasPackedChannels
+                ? ((packed & 1) != 0 ? 1 : 0)
+                : (row['notify_on_sos'] ?? 0)),
+        'call_enabled': call,
+        'share_location': row['share_location'] ?? 0,
+        'priority_order': hasPackedChannels
+            ? ((packed & ~(1 << 30)) >> 2)
+            : packed,
+        'updated_at': _epoch(row['updated_at'], now),
         'cache_fetched_at': _epoch(row['cache_fetched_at'], now),
       });
     }
@@ -167,7 +490,7 @@ abstract final class LocalDatabaseSchema {
         knownUsers.add(ownerId);
         await database.insert(AppUserCacheTable.name, {
           'user_id': ownerId,
-          'full_name': row['reporter_name_snapshot'] ?? 'Người dùng SOS',
+          'full_name': row['reporter_name_snapshot'] ?? 'SOS user',
           'email': 'offline-${ownerId.substring(0, 8)}@local.invalid',
           'phone_number': row['reporter_phone_snapshot'],
           'user_type': 'Customer',
@@ -214,13 +537,22 @@ abstract final class LocalDatabaseSchema {
     return rows.isNotEmpty;
   }
 
+  static Future<bool> _columnExists(
+    Database database,
+    String tableName,
+    String columnName,
+  ) async {
+    final columns = await database.rawQuery('PRAGMA table_info($tableName)');
+    return columns.any((column) => column['name'] == columnName);
+  }
+
   static Future<List<Map<String, Object?>>> _readBackupRows(
     Database database,
     String tableName,
   ) async {
     final backupName = '${tableName}_v3_backup';
     return await _tableExists(database, backupName)
-        ? database.query(backupName)
+        ? await database.query(backupName)
         : <Map<String, Object?>>[];
   }
 
@@ -297,7 +629,17 @@ abstract final class LocalDatabaseSchema {
     return fallback;
   }
 
+  static const _createCircleSnapshotStatement = '''
+    CREATE TABLE IF NOT EXISTS safety_circle_snapshot_cache (
+      viewer_user_id TEXT NOT NULL PRIMARY KEY,
+      snapshot_json TEXT NOT NULL CHECK(length(snapshot_json) <= 524288),
+      fetched_at INTEGER NOT NULL,
+      FOREIGN KEY(viewer_user_id) REFERENCES app_user_cache(user_id) ON DELETE CASCADE
+    )
+  ''';
+
   static final List<String> _createTableStatements = [
+    _createCircleSnapshotStatement,
     '''
       CREATE TABLE IF NOT EXISTS ${AppUserCacheTable.name} (
         user_id TEXT NOT NULL PRIMARY KEY CHECK(length(user_id) = 36),
@@ -307,6 +649,12 @@ abstract final class LocalDatabaseSchema {
         avatar_url TEXT CHECK(avatar_url IS NULL OR length(avatar_url) <= 2048),
         user_type TEXT NOT NULL CHECK(length(user_type) BETWEEN 1 AND 30),
         credibility_score INTEGER NOT NULL DEFAULT 0 CHECK(credibility_score >= 0),
+        support_points INTEGER,
+        gender TEXT,
+        date_of_birth TEXT,
+        address TEXT,
+        connection_code TEXT CHECK(connection_code IS NULL OR length(connection_code) <= 50),
+        created_at INTEGER,
         supporter_status TEXT CHECK(supporter_status IS NULL OR length(supporter_status) <= 30),
         content_template TEXT NOT NULL DEFAULT ''
           CHECK(length(content_template) <= 2000),
@@ -314,31 +662,19 @@ abstract final class LocalDatabaseSchema {
           CHECK(countdown_seconds >= 0),
         auto_record_evidence INTEGER NOT NULL DEFAULT 0
           CHECK(auto_record_evidence IN (0, 1)),
-        notify_contacts INTEGER NOT NULL DEFAULT 1
+        notify_contacts INTEGER NOT NULL DEFAULT 0
           CHECK(notify_contacts IN (0, 1)),
-        share_live_location INTEGER NOT NULL DEFAULT 1
-          CHECK(share_live_location IN (0, 1)),
+        notify_safety_circle INTEGER NOT NULL DEFAULT 0
+          CHECK(notify_safety_circle IN (0, 1)),
+        use_contact_settings INTEGER NOT NULL DEFAULT 1
+          CHECK(use_contact_settings IN (0, 1)),
         sos_settings_updated_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
         cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds
       )
     ''',
-    '''
-      CREATE TABLE IF NOT EXISTS ${ContactCacheTable.name} (
-        contact_id TEXT NOT NULL PRIMARY KEY CHECK(length(contact_id) = 36),
-        owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
-        linked_user_id TEXT CHECK(linked_user_id IS NULL OR length(linked_user_id) = 36),
-        contact_name TEXT NOT NULL CHECK(length(trim(contact_name)) BETWEEN 1 AND 150),
-        phone_number TEXT CHECK(phone_number IS NULL OR length(phone_number) <= 20),
-        email TEXT CHECK(email IS NULL OR length(email) <= 254),
-        notify_on_sos INTEGER NOT NULL DEFAULT 1 CHECK(notify_on_sos IN (0, 1)),
-        share_location INTEGER NOT NULL DEFAULT 1 CHECK(share_location IN (0, 1)),
-        priority_order INTEGER NOT NULL DEFAULT 1 CHECK(priority_order >= 1),
-        updated_at INTEGER NOT NULL,
-        cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
-        FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
-      )
-    ''',
+    _createContactCacheTableStatement,
+    _createContactCacheStateTableStatement,
     '''
       CREATE TABLE IF NOT EXISTS ${SafetyCircleCacheTable.name} (
         circle_id TEXT NOT NULL PRIMARY KEY CHECK(length(circle_id) = 36),
@@ -371,15 +707,22 @@ abstract final class LocalDatabaseSchema {
         shortcut_id TEXT NOT NULL PRIMARY KEY CHECK(length(shortcut_id) = 36),
         owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
         shortcut_name TEXT NOT NULL CHECK(length(trim(shortcut_name)) BETWEEN 1 AND 150),
+        shortcut_type TEXT NOT NULL DEFAULT 'other'
+          CHECK(shortcut_type IN ('family', 'medical', 'fire', 'police', 'other')),
+        slot_index INTEGER NOT NULL CHECK(slot_index BETWEEN 0 AND 3),
         sos_message_template TEXT
           CHECK(sos_message_template IS NULL OR length(sos_message_template) <= 2000),
         countdown_seconds INTEGER CHECK(countdown_seconds IS NULL OR countdown_seconds >= 0),
         auto_record_evidence INTEGER NOT NULL CHECK(auto_record_evidence IN (0, 1)),
         notify_contacts INTEGER NOT NULL CHECK(notify_contacts IN (0, 1)),
-        share_live_location INTEGER NOT NULL CHECK(share_live_location IN (0, 1)),
+        notify_safety_circle INTEGER NOT NULL DEFAULT 0
+          CHECK(notify_safety_circle IN (0, 1)),
+        use_contact_settings INTEGER
+          CHECK(use_contact_settings IS NULL OR use_contact_settings IN (0, 1)),
         is_enabled INTEGER NOT NULL DEFAULT 1 CHECK(is_enabled IN (0, 1)),
         updated_at INTEGER NOT NULL,
         cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+        UNIQUE(owner_user_id, slot_index),
         FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
       )
     ''',
@@ -542,6 +885,39 @@ abstract final class LocalDatabaseSchema {
     'CREATE INDEX IF NOT EXISTS ix_sync_queue_entity '
         'ON ${SyncQueueTable.name}(entity_type, entity_id)',
   ];
+
+  static const _createContactCacheTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${ContactCacheTable.name} (
+      contact_id TEXT NOT NULL PRIMARY KEY CHECK(length(contact_id) = 36),
+      owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) = 36),
+      linked_user_id TEXT CHECK(linked_user_id IS NULL OR length(linked_user_id) = 36),
+      contact_name TEXT NOT NULL CHECK(length(trim(contact_name)) BETWEEN 1 AND 150),
+      phone_number TEXT CHECK(phone_number IS NULL OR length(phone_number) <= 20),
+      email TEXT CHECK(email IS NULL OR length(email) <= 254),
+      notify_on_sos INTEGER NOT NULL DEFAULT 1 CHECK(notify_on_sos IN (0, 1)),
+      sms_enabled INTEGER NOT NULL DEFAULT 0 CHECK(sms_enabled IN (0, 1)),
+      call_enabled INTEGER NOT NULL DEFAULT 0 CHECK(call_enabled IN (0, 1)),
+      share_location INTEGER NOT NULL DEFAULT 1 CHECK(share_location IN (0, 1)),
+      priority_order INTEGER NOT NULL DEFAULT 0 CHECK(priority_order >= 0),
+      updated_at INTEGER NOT NULL,
+      cache_fetched_at INTEGER NOT NULL DEFAULT $_nowEpochMilliseconds,
+      FOREIGN KEY(owner_user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+    )
+  ''';
+
+  static const _createContactCacheStateTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${ContactCacheStateTable.name} (
+      owner_user_id TEXT NOT NULL PRIMARY KEY CHECK(length(owner_user_id) = 36),
+      fetched_at INTEGER NOT NULL,
+      sms_content TEXT CHECK(length(sms_content) <= 2000),
+      settings_updated_at INTEGER,
+      pending_sync INTEGER NOT NULL DEFAULT 0 CHECK(pending_sync IN (0, 1)),
+      FOREIGN KEY(owner_user_id)
+        REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
+    )
+  ''';
 
   static const _createLocalEvidenceTableStatement =
       '''

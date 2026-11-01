@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checkpoint requests | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout/layout.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/map.css?v=20261029.2">
+  <link rel="stylesheet" href="../../css/components/ui.css">
+</head>
+<body>
+  <div class="app-shell">
+    <main class="page-content">
+      <section class="page-card checkpoint-review" data-feature="checkpoint-moderation">
+        <header class="checkpoint-review__header">
+          <h1>Checkpoint requests</h1>
+          <a class="map-button map-button--secondary" href="./map.html">Open emergency map</a>
+        </header>
+
+        <div class="checkpoint-review__summary" aria-live="polite">
+          <span data-checkpoint-review-count>0 pending requests</span>
+        </div>
+        <p class="checkpoint-review__status" data-checkpoint-review-status role="status"></p>
+        <div class="checkpoint-review__list" data-checkpoint-review-list></div>
+        <nav class="checkpoint-review__pagination" data-checkpoint-review-pagination aria-label="Checkpoint request pages" hidden>
+          <button class="map-button map-button--secondary" type="button" data-checkpoint-page-previous>Previous</button>
+          <span data-checkpoint-page-label>Page 1 of 1</span>
+          <button class="map-button map-button--secondary" type="button" data-checkpoint-page-next>Next</button>
+        </nav>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="../../js/app.js?v=20261029.5"></script>
+</body>
+</html>

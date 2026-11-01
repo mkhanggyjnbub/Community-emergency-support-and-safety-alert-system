@@ -1,7 +1,89 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using SOS.BLL.Services.Interfaces;
+using SOS.Shared.Constants;
 
 namespace SOS.API.Hubs;
 
+[Authorize]
 public sealed class SafetyAlertHub : Hub
 {
+    private readonly ICommentService _commentService;
+
+    public SafetyAlertHub(ICommentService commentService)
+    {
+        _commentService = commentService;
+    }
+
+    public const string MapViewersGroup = "map:viewers";
+    public const string MapManagersGroup = "map:managers";
+    public const string CheckpointViewersGroup = MapViewersGroup;
+    public const string CheckpointManagersGroup = MapManagersGroup;
+
+    public static string UserGroup(Guid userId) => $"user:{userId:D}";
+
+    public static string StaffGroup(Guid staffId) => $"staff:{staffId:D}";
+
+    public async Task JoinCommentGroup(string targetType, Guid targetId)
+    {
+        try
+        {
+            var normalizedTargetType = await _commentService.RequireRealtimeAccessAsync(
+                targetType,
+                targetId,
+                Context.User?.FindFirstValue(ClaimTypes.Role) ?? string.Empty,
+                Context.ConnectionAborted);
+            await Groups.AddToGroupAsync(
+                Context.ConnectionId,
+                CommentRealtimeGroups.For(normalizedTargetType, targetId),
+                Context.ConnectionAborted);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or KeyNotFoundException or UnauthorizedAccessException)
+        {
+            throw new HubException("The comment target is unavailable for this account.");
+        }
+    }
+
+    public Task LeaveCommentGroup(string targetType, Guid targetId)
+    {
+        if (targetId == Guid.Empty)
+            throw new HubException("A valid comment target is required.");
+        try
+        {
+            return Groups.RemoveFromGroupAsync(
+                Context.ConnectionId,
+                CommentRealtimeGroups.For(CommentRealtimeGroups.Normalize(targetType), targetId),
+                Context.ConnectionAborted);
+        }
+        catch (ArgumentException)
+        {
+            throw new HubException("A valid comment target is required.");
+        }
+    }
+
+    public override async Task OnConnectedAsync()
+    {
+        var claimValue = Context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? Context.User?.FindFirstValue("sub");
+        var loginType = Context.User?.FindFirstValue(AuthConstants.LoginTypeClaim);
+        if (!Guid.TryParse(claimValue, out var actorId) || actorId == Guid.Empty ||
+            loginType is not (AuthConstants.UserLoginType or AuthConstants.StaffLoginType))
+        {
+            Context.Abort();
+            return;
+        }
+
+        var group = loginType == AuthConstants.UserLoginType
+            ? UserGroup(actorId)
+            : StaffGroup(actorId);
+        await Groups.AddToGroupAsync(Context.ConnectionId, group);
+        await Groups.AddToGroupAsync(Context.ConnectionId, MapViewersGroup);
+        if (Context.User?.IsInRole("MapModerator") == true)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, MapManagersGroup);
+        }
+        await base.OnConnectedAsync();
+    }
 }

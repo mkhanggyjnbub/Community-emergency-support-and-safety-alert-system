@@ -5,18 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Notifications | Community SOS</title>
   <link rel="stylesheet" href="../../css/style.css">
-  <link rel="stylesheet" href="../../css/layout.css">
-  <link rel="stylesheet" href="../../css/components.css">
-  <link rel="stylesheet" href="../../css/responsive.css">
+  <link rel="stylesheet" href="../../css/layout/layout.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/pages/notification.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
 <body>
   <div class="app-shell">
-    <header data-component="navbar"></header>
-    <aside data-component="sidebar"></aside>
     <main class="page-content">
       <section class="page-card" data-feature="notifications">
         <h1>Notifications</h1>
-        <p>Realtime and historical notifications will be rendered here.</p>
+        <p class="loading-indicator" data-loading role="status">Loading notifications…</p>
+        <div data-error hidden role="alert">
+          <p data-error-message>Unable to load notifications.</p>
+          <button type="button" data-retry>Retry</button>
+          <a data-sign-in hidden>Sign in</a>
+        </div>
+        <p data-empty hidden>No notifications yet.</p>
+        <ul class="notification-list" data-list hidden></ul>
       </section>
     </main>
   </div>

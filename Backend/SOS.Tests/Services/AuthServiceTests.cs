@@ -1,15 +1,17 @@
 using System.Linq.Expressions;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.BLL.Services.Implementations;
+using SOS.BLL.Validators;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Security;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
-using SOS.Shared.Contracts.Auth;
-using SOS.Shared.Exceptions;
+using SOS.BLL.DTOs.Auth;
+using SOS.BLL.Exceptions;
 
 namespace SOS.Tests.Services;
 
@@ -28,7 +30,12 @@ public sealed class AuthServiceTests
             FullName = "Test User",
             UserType = "Customer",
             Status = "Active",
-            PasswordHash = "stored-hash"
+            PasswordHash = "stored-hash",
+            ContentTemplate = "Please help me",
+            CountdownSeconds = 3,
+            AutoRecordEvidence = true,
+            NotifyContacts = false,
+            NotifySafetyCircle = true
         };
         var tokenRepository = new AuthTokenRepositoryStub();
         var service = CreateService(
@@ -46,11 +53,17 @@ public sealed class AuthServiceTests
         });
 
         Assert.AreEqual("signed-token", response.Token);
+        Assert.AreEqual(user.AppUserId, response.UserId);
+        Assert.AreEqual(user.Email, response.Email);
+        Assert.AreEqual(user.UserType, response.Role);
+        Assert.AreEqual(user.ContentTemplate, response.ContentTemplate);
+        Assert.AreEqual(user.CountdownSeconds, response.CountdownSeconds);
+        Assert.AreEqual(user.AutoRecordEvidence, response.AutoRecordEvidence);
+        Assert.AreEqual(user.NotifyContacts, response.NotifyContacts);
+        Assert.AreEqual(user.NotifySafetyCircle, response.NotifySafetyCircle);
+        Assert.AreEqual(user.UseContactSettings, response.UseContactSettings);
         Assert.AreEqual(AuthConstants.UserLoginType, response.LoginType);
-        Assert.IsNotNull(tokenRepository.Added);
-        Assert.AreEqual(user.AppUserId, tokenRepository.Added.AppUserId);
-        Assert.AreNotEqual("signed-token", tokenRepository.Added.TokenHash);
-        Assert.AreEqual(1, tokenRepository.SaveChangesCallCount);
+        Assert.AreEqual(0, tokenRepository.Tokens.Count);
     }
 
     [TestMethod]
@@ -99,13 +112,48 @@ public sealed class AuthServiceTests
             PasswordHash = "old-hash"
         };
         var userRepository = new UserRepositoryStub(user);
+        var tokenRepository = new AuthTokenRepositoryStub();
+        tokenRepository.Tokens.AddRange(
+        [
+            new AuthToken
+            {
+                TokenId = Guid.NewGuid(), AppUserId = user.AppUserId,
+                Purpose = AuthConstants.EmailVerificationPurpose, TokenHash = "email-token",
+                CreatedAt = Now.UtcDateTime, ExpiresAt = Now.AddMinutes(5).UtcDateTime
+            },
+            new AuthToken
+            {
+                TokenId = Guid.NewGuid(), AppUserId = user.AppUserId,
+                Purpose = AuthConstants.OtpPurpose, TokenHash = "otp-token",
+                CreatedAt = Now.UtcDateTime, ExpiresAt = Now.AddMinutes(5).UtcDateTime
+            },
+            new AuthToken
+            {
+                TokenId = Guid.NewGuid(), AppUserId = user.AppUserId,
+                Purpose = AuthConstants.PasswordResetPurpose, TokenHash = "reset-token",
+                CreatedAt = Now.UtcDateTime, ExpiresAt = Now.AddMinutes(5).UtcDateTime
+            }
+        ]);
+        var devices = new LoginDeviceRepositoryStub();
+        var existingSession = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(), AppUserId = user.AppUserId,
+            ExpiresAt = Now.AddDays(1).UtcDateTime
+        };
+        var anotherUsersSession = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(), AppUserId = Guid.NewGuid(),
+            ExpiresAt = Now.AddDays(1).UtcDateTime
+        };
+        devices.Devices.AddRange([existingSession, anotherUsersSession]);
         var passwordHasher = new PasswordHasherStub(verifyResult: true);
         var service = CreateService(
             userRepository,
             new StaffRepositoryStub(null),
-            new AuthTokenRepositoryStub(),
+            tokenRepository,
             passwordHasher,
-            new AccessTokenProviderStub("unused", Now.AddDays(7)));
+            new AccessTokenProviderStub("unused", Now.AddDays(7)),
+            devices: devices);
 
         await service.ChangePasswordAsync(
             user.AppUserId,
@@ -113,76 +161,519 @@ public sealed class AuthServiceTests
             new ChangePasswordRequest
             {
                 OldPassword = "old-password",
-                NewPassword = "new-password"
+                NewPassword = "Str0ng!Password",
+                ConfirmPassword = "Str0ng!Password"
             });
 
-        Assert.AreEqual("hashed:new-password", user.PasswordHash);
+        Assert.AreEqual("hashed:Str0ng!Password", user.PasswordHash);
         Assert.AreEqual(Now.UtcDateTime, user.UpdatedAt);
-        Assert.AreEqual(1, userRepository.SaveChangesCallCount);
+        Assert.AreEqual(1, passwordHasher.HashCallCount);
+        Assert.AreEqual(1, devices.RevokeAllCallCount);
+        Assert.AreEqual(Now.UtcDateTime, existingSession.RevokedAt);
+        Assert.IsNull(anotherUsersSession.RevokedAt);
+        Assert.AreEqual(3, tokenRepository.InvalidateCallCount);
+        Assert.IsTrue(tokenRepository.Tokens.All(token => token.UsedAt == Now.UtcDateTime));
     }
 
     [TestMethod]
-    public async Task LogoutAsync_RejectsTokenOwnedByAnotherAccount()
+    public async Task Logout_RejectsAnotherOwnersDevice()
     {
-        var callerId = Guid.NewGuid();
-        var tokenRepository = new AuthTokenRepositoryStub
+        var actor = EnabledUser();
+        var devices = new LoginDeviceRepositoryStub();
+        var actorsSession = new LoginDevice
         {
-            Existing = new AuthToken
-            {
-                TokenId = Guid.NewGuid(),
-                AppUserId = Guid.NewGuid(),
-                Purpose = AuthConstants.AccessTokenPurpose,
-                TokenHash = "irrelevant",
-                ExpiresAt = Now.AddDays(1).UtcDateTime,
-                CreatedAt = Now.UtcDateTime
-            }
+            LoginDeviceId = Guid.NewGuid(), AppUserId = actor.AppUserId,
+            ExpiresAt = Now.AddDays(1).UtcDateTime
         };
-        var service = CreateService(
-            new UserRepositoryStub(null),
-            new StaffRepositoryStub(null),
-            tokenRepository,
-            new PasswordHasherStub(verifyResult: true),
-            new AccessTokenProviderStub("unused", Now.AddDays(7)));
+        var foreignSession = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(), AppUserId = Guid.NewGuid(),
+            ExpiresAt = Now.AddDays(1).UtcDateTime
+        };
+        devices.Devices.AddRange([actorsSession, foreignSession]);
+        var service = CreateService(new UserRepositoryStub(actor), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
 
-        await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() =>
-            service.LogoutAsync(
-                callerId,
-                AuthConstants.UserLoginType,
-                new LogoutRequest { Token = "another-token" }));
+        var exception = await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() =>
+            service.LogoutAsync(actor.AppUserId, "USER", foreignSession.LoginDeviceId));
+
+        Assert.AreEqual("Invalid or expired token.", exception.Message);
+        Assert.IsNull(actorsSession.RevokedAt);
+        Assert.IsNull(foreignSession.RevokedAt);
     }
 
     [TestMethod]
-    public async Task IsAccessTokenActiveAsync_RejectsRevokedToken()
+    public async Task Logout_ExpiredSessionStillSucceedsAndRevokesAtCurrentTime()
     {
-        const string rawToken = "signed-token";
-        var userId = Guid.NewGuid();
-        var tokenRepository = new AuthTokenRepositoryStub
+        var user = EnabledUser();
+        var clock = new TestTimeProvider(Now);
+        var devices = new LoginDeviceRepositoryStub();
+        var expiredSession = new LoginDevice
         {
-            Existing = new AuthToken
-            {
-                TokenId = Guid.NewGuid(),
-                AppUserId = userId,
-                Purpose = AuthConstants.AccessTokenPurpose,
-                TokenHash = Convert.ToBase64String(
-                    SHA256.HashData(Encoding.UTF8.GetBytes(rawToken))),
-                ExpiresAt = Now.AddDays(1).UtcDateTime,
-                UsedAt = Now.UtcDateTime,
-                CreatedAt = Now.AddDays(-1).UtcDateTime
-            }
+            LoginDeviceId = Guid.NewGuid(),
+            AppUserId = user.AppUserId,
+            ExpiresAt = Now.UtcDateTime,
+            RevokedAt = null
         };
+        devices.Devices.Add(expiredSession);
         var service = CreateService(
-            new UserRepositoryStub(null),
+            new UserRepositoryStub(user),
             new StaffRepositoryStub(null),
-            tokenRepository,
-            new PasswordHasherStub(verifyResult: true),
-            new AccessTokenProviderStub("unused", Now.AddDays(7)));
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true),
+            new AccessTokenProviderStub("access", Now.AddDays(1)),
+            timeProvider: clock,
+            devices: devices);
 
-        var active = await service.IsAccessTokenActiveAsync(
-            userId,
+        var response = await service.LogoutAsync(
+            user.AppUserId,
             AuthConstants.UserLoginType,
-            rawToken);
+            expiredSession.LoginDeviceId);
 
-        Assert.IsFalse(active);
+        Assert.IsTrue(response.Success);
+        Assert.AreEqual("Logout successful.", response.Message);
+        Assert.AreEqual(Now.UtcDateTime, expiredSession.RevokedAt);
+    }
+
+    // UT004-01 (Normal): an active session belonging to the active user is accepted.
+    [TestMethod]
+    public async Task IsAccessTokenActive_ActiveUserSessionReturnsTrue()
+    {
+        var user = EnabledUser();
+        var clock = new TestTimeProvider(Now);
+        var devices = new LoginDeviceRepositoryStub();
+        var session = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(),
+            AppUserId = user.AppUserId,
+            ExpiresAt = Now.AddMinutes(1).UtcDateTime,
+            RevokedAt = null
+        };
+        devices.Devices.Add(session);
+        var service = CreateService(
+            new UserRepositoryStub(user),
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true),
+            new AccessTokenProviderStub("access", Now.AddDays(1)),
+            timeProvider: clock,
+            devices: devices);
+
+        var result = await service.IsAccessTokenActiveAsync(
+            user.AppUserId,
+            AuthConstants.UserLoginType,
+            session.LoginDeviceId);
+
+        Assert.IsTrue(result);
+        Assert.IsNull(session.RevokedAt);
+    }
+
+    // UT004-02 (Abnormal): a revoked session is rejected independently.
+    [TestMethod]
+    public async Task IsAccessTokenActive_RevokedSessionReturnsFalse()
+    {
+        var user = EnabledUser();
+        var clock = new TestTimeProvider(Now);
+        var devices = new LoginDeviceRepositoryStub();
+        var session = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(),
+            AppUserId = user.AppUserId,
+            ExpiresAt = Now.AddMinutes(1).UtcDateTime,
+            RevokedAt = Now.AddMinutes(-1).UtcDateTime
+        };
+        devices.Devices.Add(session);
+        var service = CreateService(
+            new UserRepositoryStub(user),
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true),
+            new AccessTokenProviderStub("access", Now.AddDays(1)),
+            timeProvider: clock,
+            devices: devices);
+
+        var result = await service.IsAccessTokenActiveAsync(
+            user.AppUserId,
+            AuthConstants.UserLoginType,
+            session.LoginDeviceId);
+
+        Assert.IsFalse(result);
+    }
+
+    // UT004-03 (Abnormal): an expired session is rejected independently.
+    [TestMethod]
+    public async Task IsAccessTokenActive_ExpiredSessionReturnsFalse()
+    {
+        var user = EnabledUser();
+        var clock = new TestTimeProvider(Now);
+        var devices = new LoginDeviceRepositoryStub();
+        var session = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(),
+            AppUserId = user.AppUserId,
+            ExpiresAt = Now.AddTicks(-1).UtcDateTime,
+            RevokedAt = null
+        };
+        devices.Devices.Add(session);
+        var service = CreateService(
+            new UserRepositoryStub(user),
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true),
+            new AccessTokenProviderStub("access", Now.AddDays(1)),
+            timeProvider: clock,
+            devices: devices);
+
+        var result = await service.IsAccessTokenActiveAsync(
+            user.AppUserId,
+            AuthConstants.UserLoginType,
+            session.LoginDeviceId);
+
+        Assert.IsFalse(result);
+    }
+
+    // UT004-04 (Abnormal): a session owned by another user is rejected independently.
+    [TestMethod]
+    public async Task IsAccessTokenActive_ForeignSessionReturnsFalse()
+    {
+        var user = EnabledUser();
+        var userRepository = new UserRepositoryStub(user);
+        var clock = new TestTimeProvider(Now);
+        var devices = new LoginDeviceRepositoryStub();
+        var foreignSession = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(),
+            AppUserId = Guid.NewGuid(),
+            ExpiresAt = Now.AddMinutes(1).UtcDateTime,
+            RevokedAt = null
+        };
+        devices.Devices.Add(foreignSession);
+        var service = CreateService(
+            userRepository,
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true),
+            new AccessTokenProviderStub("access", Now.AddDays(1)),
+            timeProvider: clock,
+            devices: devices);
+
+        var result = await service.IsAccessTokenActiveAsync(
+            user.AppUserId,
+            AuthConstants.UserLoginType,
+            foreignSession.LoginDeviceId);
+
+        Assert.IsFalse(result);
+        Assert.AreEqual(0, userRepository.FirstOrDefaultCallCount);
+    }
+
+    // UT004-05 (Boundary): expiry is exclusive, so ExpiresAt == Now is inactive.
+    [TestMethod]
+    public async Task IsAccessTokenActive_ExpiresExactlyNowReturnsFalse()
+    {
+        var user = EnabledUser();
+        var clock = new TestTimeProvider(Now);
+        var devices = new LoginDeviceRepositoryStub();
+        var session = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(),
+            AppUserId = user.AppUserId,
+            ExpiresAt = Now.UtcDateTime,
+            RevokedAt = null
+        };
+        devices.Devices.Add(session);
+        var service = CreateService(
+            new UserRepositoryStub(user),
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true),
+            new AccessTokenProviderStub("access", Now.AddDays(1)),
+            timeProvider: clock,
+            devices: devices);
+
+        var result = await service.IsAccessTokenActiveAsync(
+            user.AppUserId,
+            AuthConstants.UserLoginType,
+            session.LoginDeviceId);
+
+        Assert.IsFalse(result);
+    }
+
+    [TestMethod]
+    public async Task LoginAsync_WithSuspendedAccount_ThrowsAccountDisabled()
+    {
+        var user = new AppUser
+        {
+            AppUserId = Guid.NewGuid(),
+            Email = "user@example.com",
+            FullName = "Test User",
+            UserType = "Customer",
+            Status = "suspended",
+            PasswordHash = "stored-hash"
+        };
+        var service = CreateService(
+            new UserRepositoryStub(user),
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(verifyResult: true),
+            new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
+
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() =>
+            service.LoginAsync(new LoginRequest
+            {
+                Username = user.Email,
+                Password = "correct-password",
+                LoginType = AuthConstants.UserLoginType
+            }));
+    }
+
+    [TestMethod]
+    public async Task LoginAsync_WithMissingPassword_ThrowsValidationBeforeLookup()
+    {
+        var service = CreateService(
+            new UserRepositoryStub(null),
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(verifyResult: true),
+            new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            service.LoginAsync(new LoginRequest
+            {
+                Username = "user@example.com",
+                Password = "",
+                LoginType = "user"
+            }));
+
+        CollectionAssert.Contains(exception.Errors.ToArray(), "Password is required.");
+    }
+
+    // UT007-01 (Normal): a valid OTP consumes the challenge and activates the pending account.
+    [TestMethod]
+    public async Task VerifyRegistrationOtp_ValidOtpActivatesPendingAccountAndConsumesToken()
+    {
+        var clock = new TestTimeProvider(Now);
+        var userRepository = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var emailSender = new EmailSenderStub();
+        var service = CreateService(
+            userRepository,
+            new StaffRepositoryStub(null),
+            tokens,
+            new PasswordHasherStub(verifyResult: true),
+            new AccessTokenProviderStub("unused", Now.AddDays(7)),
+            emailSender,
+            clock);
+
+        var challenge = await service.InitiateRegistrationAsync(ValidRegisterRequest("New.User@Example.com "));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await service.VerifyRegistrationOtpAsync(new VerifyOtpRequest
+        {
+            ChallengeId = challenge.ChallengeId,
+            Email = "new.user@example.com",
+            Otp = emailSender.LastOtp
+        });
+
+        var created = userRepository.Added;
+        Assert.IsNotNull(created);
+        Assert.AreEqual("new.user@example.com", created.Email);
+        Assert.AreEqual("0918765432", created.PhoneNumber);
+        Assert.AreEqual("hashed:Str0ng!Pass", created.PasswordHash);
+        Assert.AreEqual(AuthConstants.CustomerUserType, created.UserType);
+        Assert.AreEqual(AuthConstants.ActiveStatus, created.Status);
+        Assert.AreEqual(Now.AddMinutes(1).UtcDateTime, created.EmailVerifiedAt);
+        Assert.AreEqual(Now.AddMinutes(1).UtcDateTime, created.UpdatedAt);
+        var token = tokens.Tokens.Single();
+        Assert.AreEqual(challenge.ChallengeId, token.TokenId);
+        Assert.AreEqual(1, token.AttemptCount);
+        Assert.AreEqual(Now.AddMinutes(1).UtcDateTime, token.UsedAt);
+    }
+
+    // UT005-02 (Abnormal): an already registered application email is rejected without side effects.
+    [TestMethod]
+    public async Task Registration_WithExistingEmail_ThrowsConflict()
+    {
+        var existing = new AppUser
+        {
+            AppUserId = Guid.NewGuid(),
+            Email = "new.user@example.com",
+            FullName = "Existing",
+            UserType = "Customer",
+            Status = "active"
+        };
+        var users = new UserRepositoryStub(existing);
+        var tokens = new AuthTokenRepositoryStub();
+        var passwordHasher = new PasswordHasherStub(verifyResult: true);
+        var emailSender = new EmailSenderStub();
+        var service = CreateService(
+            users,
+            new StaffRepositoryStub(null),
+            tokens,
+            passwordHasher,
+            new AccessTokenProviderStub("unused", Now.AddDays(7)),
+            emailSender);
+
+        var exception = await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.InitiateRegistrationAsync(ValidRegisterRequest("new.user@example.com")));
+
+        Assert.AreEqual("Email is already registered.", exception.Message);
+        var retry = await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.InitiateRegistrationAsync(ValidRegisterRequest("new.user@example.com")));
+        Assert.AreEqual("Email is already registered.", retry.Message);
+        Assert.IsNull(users.Added);
+        Assert.AreEqual(0, passwordHasher.HashCallCount);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.IsNull(emailSender.LastTo);
+        Assert.IsNull(emailSender.LastBody);
+    }
+
+    // UT005-03 (Boundary): a strong password at the exact eight-character minimum is accepted.
+    [TestMethod]
+    public async Task InitiateRegistration_MinimumLengthStrongPasswordCreatesChallenge()
+    {
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var passwordHasher = new PasswordHasherStub(verifyResult: true);
+        var emailSender = new EmailSenderStub();
+        var service = CreateService(
+            users,
+            new StaffRepositoryStub(null),
+            tokens,
+            passwordHasher,
+            new AccessTokenProviderStub("unused", Now.AddDays(7)),
+            emailSender);
+
+        var response = await service.InitiateRegistrationAsync(new RegisterRequest
+        {
+            FullName = "Boundary User",
+            Phone = "0912345678",
+            Email = "boundary@example.com",
+            Password = "Aa1!aaaa"
+        });
+
+        Assert.AreEqual(8, "Aa1!aaaa".Length);
+        Assert.AreNotEqual(Guid.Empty, response.ChallengeId);
+        Assert.AreEqual(response.ChallengeId, tokens.Tokens.Single().TokenId);
+        Assert.AreEqual("hashed:Aa1!aaaa", users.Added?.PasswordHash);
+        Assert.AreEqual(AuthConstants.PendingStatus, users.Added?.Status);
+        Assert.AreEqual(1, passwordHasher.HashCallCount);
+        Assert.AreEqual("boundary@example.com", emailSender.LastTo);
+        Assert.AreEqual(6, emailSender.LastOtp.Length);
+    }
+
+    // UT007-02 (Abnormal): one wrong OTP persists one failed attempt without activating the account.
+    [TestMethod]
+    public async Task VerifyRegistrationOtp_WrongOtpIncrementsAttemptWithoutActivatingAccount()
+    {
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("unused", Now.AddDays(7)), sender);
+        var challenge = await service.InitiateRegistrationAsync(ValidRegisterRequest("new.user@example.com"));
+        var token = tokens.Tokens.Single();
+        var originalUpdatedAt = users.Added?.UpdatedAt;
+        var wrongOtp = sender.LastOtp == "000000" ? "111111" : "000000";
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyRegistrationOtpAsync(
+            new VerifyOtpRequest { ChallengeId = challenge.ChallengeId, Email = "new.user@example.com", Otp = wrongOtp }));
+
+        Assert.AreEqual("Invalid OTP or too many invalid attempts.", exception.Message);
+        Assert.AreEqual(1, token.AttemptCount);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(AuthConstants.PendingStatus, users.Added?.Status);
+        Assert.IsNull(users.Added?.EmailVerifiedAt);
+        Assert.AreEqual(originalUpdatedAt, users.Added?.UpdatedAt);
+    }
+
+    // UT007-03 (Boundary): the fifth wrong OTP consumes the challenge and blocks the correct OTP.
+    [TestMethod]
+    public async Task VerifyRegistrationOtp_FifthWrongOtpConsumesChallenge()
+    {
+        var userRepository = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var emailSender = new EmailSenderStub();
+        var service = CreateService(
+            userRepository,
+            new StaffRepositoryStub(null),
+            tokens,
+            new PasswordHasherStub(verifyResult: true),
+            new AccessTokenProviderStub("unused", Now.AddDays(7)),
+            emailSender);
+        var challenge = await service.InitiateRegistrationAsync(ValidRegisterRequest("new.user@example.com"));
+        var wrongOtp = emailSender.LastOtp == "000000" ? "111111" : "000000";
+        var attempt = new VerifyOtpRequest { ChallengeId = challenge.ChallengeId, Email = "new.user@example.com", Otp = wrongOtp };
+
+        RequestValidationException? fifthException = null;
+        for (var i = 0; i < 5; i++)
+            fifthException = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+                service.VerifyRegistrationOtpAsync(attempt));
+
+        Assert.IsNotNull(fifthException);
+        Assert.AreEqual("Invalid OTP or too many invalid attempts.", fifthException!.Message);
+        var token = tokens.Tokens.Single();
+        Assert.AreEqual(5, token.AttemptCount);
+        Assert.AreEqual(Now.UtcDateTime, token.UsedAt);
+
+        // Even the correct OTP no longer works once the attempt limit is exhausted.
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            service.VerifyRegistrationOtpAsync(new VerifyOtpRequest
+            {
+                ChallengeId = challenge.ChallengeId,
+                Email = "new.user@example.com",
+                Otp = emailSender.LastOtp
+            }));
+
+        Assert.AreEqual("OTP expired or invalid email.", exception.Message);
+        Assert.AreEqual(5, token.AttemptCount);
+        Assert.AreEqual(Now.UtcDateTime, token.UsedAt);
+        Assert.AreEqual(AuthConstants.PendingStatus, userRepository.Added?.Status);
+        Assert.IsNull(userRepository.Added?.EmailVerifiedAt);
+    }
+
+    // UT007-04 (Boundary): ExpiresAt is exclusive, so a token expiring exactly now is rejected.
+    [TestMethod]
+    public async Task VerifyRegistrationOtp_ExpiresExactlyNowThrowsWithoutConsumingToken()
+    {
+        var clock = new TestTimeProvider(Now);
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("unused", Now.AddDays(7)), sender, clock);
+        var challenge = await service.InitiateRegistrationAsync(ValidRegisterRequest("new.user@example.com"));
+        var token = tokens.Tokens.Single();
+        var originalUpdatedAt = users.Added?.UpdatedAt;
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyRegistrationOtpAsync(
+            new VerifyOtpRequest { ChallengeId = challenge.ChallengeId, Email = "new.user@example.com", Otp = sender.LastOtp }));
+
+        Assert.AreEqual("OTP expired or invalid email.", exception.Message);
+        Assert.AreEqual(0, token.AttemptCount);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(AuthConstants.PendingStatus, users.Added?.Status);
+        Assert.IsNull(users.Added?.EmailVerifiedAt);
+        Assert.AreEqual(originalUpdatedAt, users.Added?.UpdatedAt);
+    }
+
+    // UT007-07 (Abnormal): an empty challenge is rejected before account or token lookup.
+    [TestMethod]
+    public async Task VerifyRegistrationOtp_EmptyChallengeIdThrowsBeforeRepositoryLookup()
+    {
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("unused", Now.AddDays(7)), sender);
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyRegistrationOtpAsync(
+            new VerifyOtpRequest { ChallengeId = Guid.Empty, Email = "new.user@example.com", Otp = "123456" }));
+
+        Assert.AreEqual("Please register again to obtain a verification challenge.", exception.Message);
+        Assert.AreEqual(0, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, tokens.FindLatestCallCount);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.AreEqual(0, sender.SendAttemptCount);
     }
 
     [TestMethod]
@@ -193,45 +684,2071 @@ public sealed class AuthServiceTests
         Assert.IsFalse(passwordHasher.Verify("password", "plain-text-password"));
     }
 
+    private static RegisterRequest ValidRegisterRequest(string email) =>
+        new()
+        {
+            FullName = "New User",
+            Phone = "091 876 5432",
+            Email = email,
+            Password = "Str0ng!Pass"
+        };
+
+    private static AppUser EnabledUser() => new()
+    {
+        AppUserId = Guid.NewGuid(), Email = "user@example.com", FullName = "User",
+        UserType = "Customer", Status = "active", PasswordHash = "hash"
+    };
+
+    private static AuthToken AddResetToken(AuthTokenRepositoryStub tokens, Guid ownerId, bool isStaff,
+        string rawToken, DateTime createdAt, DateTime expiresAt, DateTime? usedAt = null)
+    {
+        var token = new AuthToken
+        {
+            TokenId = Guid.NewGuid(),
+            AppUserId = isStaff ? null : ownerId,
+            StaffId = isStaff ? ownerId : null,
+            Purpose = AuthConstants.PasswordResetPurpose,
+            TokenHash = CreateHasher().HashRandomToken(rawToken),
+            CreatedAt = createdAt,
+            ExpiresAt = expiresAt,
+            UsedAt = usedAt
+        };
+        tokens.Tokens.Add(token);
+        return token;
+    }
+
+    private static LoginDevice AddRefreshSession(LoginDeviceRepositoryStub devices, Guid ownerId, bool isStaff,
+        string rawRefreshToken, DateTime createdAt, DateTime expiresAt, DateTime? revokedAt = null)
+    {
+        var device = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(),
+            AppUserId = isStaff ? null : ownerId,
+            StaffId = isStaff ? ownerId : null,
+            DeviceIdentifier = Guid.NewGuid().ToString("N"),
+            Platform = "android",
+            RefreshTokenHash = CreateHasher().HashRandomToken(rawRefreshToken),
+            CreatedAt = createdAt,
+            LastSeenAt = createdAt,
+            ExpiresAt = expiresAt,
+            RevokedAt = revokedAt
+        };
+        devices.Devices.Add(device);
+        return device;
+    }
+
+    [TestMethod]
+    public async Task Logout_RevokesRotatedSessionButKeepsAnotherDevice()
+    {
+        var user = EnabledUser();
+        var tokens = new AuthTokenRepositoryStub();
+        var devices = new LoginDeviceRepositoryStub();
+        var provider = new AccessTokenProviderStub("access", Now.AddDays(1));
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), provider, devices: devices);
+        var request = new LoginRequest { Username = user.Email, Password = "password", LoginType = "USER", Platform = "android", DeviceIdentifier = "phone-A" };
+        var first = await service.LoginAsync(request);
+        var firstSession = provider.LastSessionId;
+        var second = await service.LoginAsync(request);
+        var rotated = await service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = first.RefreshToken });
+        Assert.AreEqual(firstSession, provider.LastSessionId);
+        await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() => service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = first.RefreshToken }));
+        var response = await service.LogoutAsync(user.AppUserId, "USER", firstSession);
+        Assert.IsTrue(response.Success);
+        Assert.AreEqual("Logout successful.", response.Message);
+        Assert.AreEqual(Now.UtcDateTime, devices.Devices[0].RevokedAt);
+        Assert.IsNull(devices.Devices[1].RevokedAt);
+        Assert.AreEqual("android", devices.Devices[0].Platform);
+        Assert.AreEqual("phone-A", devices.Devices[0].DeviceIdentifier);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.AreEqual(64, devices.Devices[0].RefreshTokenHash.Length);
+        await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() => service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = rotated.RefreshToken }));
+        await service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = second.RefreshToken });
+    }
+
+    [TestMethod]
+    public async Task ChangePassword_WrongCurrentPasswordIsValidationAndKeepsSession()
+    {
+        var user = EnabledUser();
+        var originalUpdatedAt = user.UpdatedAt;
+        var userRepository = new UserRepositoryStub(user);
+        var tokens = new AuthTokenRepositoryStub();
+        tokens.Tokens.Add(new AuthToken
+        {
+            TokenId = Guid.NewGuid(), AppUserId = user.AppUserId,
+            Purpose = AuthConstants.PasswordResetPurpose, TokenHash = "reset-token",
+            CreatedAt = Now.UtcDateTime, ExpiresAt = Now.AddMinutes(5).UtcDateTime
+        });
+        var devices = new LoginDeviceRepositoryStub();
+        var existingSession = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(), AppUserId = user.AppUserId,
+            ExpiresAt = Now.AddDays(1).UtcDateTime
+        };
+        devices.Devices.Add(existingSession);
+        var passwordHasher = new PasswordHasherStub(false);
+        var service = CreateService(userRepository, new StaffRepositoryStub(null), tokens,
+            passwordHasher, new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ChangePasswordAsync(
+            user.AppUserId, "USER", new ChangePasswordRequest
+            { OldPassword = "wrong", NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass" }));
+
+        Assert.AreEqual("The current password is invalid.", exception.Message);
+        Assert.AreEqual("hash", user.PasswordHash);
+        Assert.AreEqual(originalUpdatedAt, user.UpdatedAt);
+        Assert.AreEqual(0, passwordHasher.HashCallCount);
+        Assert.IsNull(existingSession.RevokedAt);
+        Assert.AreEqual(0, devices.RevokeAllCallCount);
+        Assert.IsNull(tokens.Tokens.Single().UsedAt);
+        Assert.AreEqual(0, tokens.InvalidateCallCount);
+    }
+
+    [TestMethod]
+    public async Task ChangePassword_EmptyUserIdThrowsBeforeRepositoryLookup()
+    {
+        var userRepository = new UserRepositoryStub(EnabledUser());
+        var staffRepository = new StaffRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var devices = new LoginDeviceRepositoryStub();
+        var passwordHasher = new PasswordHasherStub(true);
+        var service = CreateService(userRepository, staffRepository, tokens, passwordHasher,
+            new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.ChangePasswordAsync(
+            Guid.Empty, "USER", new ChangePasswordRequest
+            { OldPassword = "old", NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass" }));
+
+        Assert.AreEqual("userId", exception.ParamName);
+        Assert.AreEqual(0, userRepository.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, staffRepository.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, passwordHasher.VerifyCallCount);
+        Assert.AreEqual(0, passwordHasher.HashCallCount);
+        Assert.AreEqual(0, devices.RevokeAllCallCount);
+        Assert.AreEqual(0, tokens.InvalidateCallCount);
+    }
+
+    [TestMethod]
+    public async Task ChangePassword_RevokesAllDevices()
+    {
+        var user = EnabledUser();
+        var tokens = new AuthTokenRepositoryStub();
+        var devices = new LoginDeviceRepositoryStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
+        var login = new LoginRequest { Username = user.Email, Password = "password", LoginType = "USER" };
+        var first = await service.LoginAsync(login);
+        await service.LoginAsync(login);
+        await service.ChangePasswordAsync(user.AppUserId, "USER", new ChangePasswordRequest
+        { OldPassword = "password", NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass" });
+        Assert.IsTrue(devices.Devices.All(d => d.RevokedAt != null));
+        await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() =>
+            service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = first.RefreshToken }));
+    }
+
+    [TestMethod]
+    public async Task Login_NormalizesEmailAndLimitsAccountAttempts()
+    {
+        var user = EnabledUser();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)));
+        var request = new LoginRequest { Username = " User@EXAMPLE.com ", Password = "password", LoginType = "USER" };
+        for (var attempt = 0; attempt < 10; attempt++)
+            Assert.AreEqual(user.AppUserId, (await service.LoginAsync(request)).UserId);
+        var error = await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => service.LoginAsync(request));
+        Assert.AreEqual(60, error.RetryAfterSeconds);
+    }
+
+    // UT008-01 (Normal): an eligible user receives a hashed password-reset OTP and prior reset artifacts are invalidated.
+    [TestMethod]
+    public async Task InitiateForgotPassword_EligibleUserStoresHashedOtpAndSendsEmail()
+    {
+        var user = EnabledUser();
+        var originalStatus = user.Status;
+        var originalPasswordHash = user.PasswordHash;
+        var originalUpdatedAt = user.UpdatedAt;
+        var tokens = new AuthTokenRepositoryStub();
+        var oldOtp = new AuthToken
+        {
+            TokenId = Guid.NewGuid(), AppUserId = user.AppUserId, Purpose = AuthConstants.OtpPurpose,
+            TokenHash = "old-otp", CreatedAt = Now.AddMinutes(-2).UtcDateTime, ExpiresAt = Now.AddMinutes(3).UtcDateTime
+        };
+        var oldReset = new AuthToken
+        {
+            TokenId = Guid.NewGuid(), AppUserId = user.AppUserId, Purpose = AuthConstants.PasswordResetPurpose,
+            TokenHash = "old-reset", CreatedAt = Now.AddMinutes(-2).UtcDateTime, ExpiresAt = Now.AddMinutes(13).UtcDateTime
+        };
+        tokens.Tokens.AddRange([oldOtp, oldReset]);
+        var sender = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender);
+
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest
+        {
+            Email = " USER@example.com ",
+            LoginType = "user"
+        });
+
+        var otp = tokens.Tokens.Single(t => t.Purpose == AuthConstants.OtpPurpose && t.UsedAt == null);
+        Assert.AreEqual(user.AppUserId, otp.AppUserId);
+        Assert.IsNull(otp.StaffId);
+        Assert.AreEqual(Now.UtcDateTime, otp.CreatedAt);
+        Assert.AreEqual(Now.AddMinutes(5).UtcDateTime, otp.ExpiresAt);
+        Assert.AreEqual(0, otp.AttemptCount);
+        Assert.AreEqual(CreateHasher().HashOtp(otp.TokenId, otp.Purpose, sender.LastOtp), otp.TokenHash);
+        Assert.AreEqual(64, otp.TokenHash.Length);
+        Assert.AreEqual(Now.UtcDateTime, oldOtp.UsedAt);
+        Assert.AreEqual(Now.UtcDateTime, oldReset.UsedAt);
+        Assert.AreEqual("user@example.com", sender.LastTo);
+        Assert.AreEqual("SOS SAFETY - Password Reset Verification Code", sender.LastSubject);
+        Assert.AreEqual(1, sender.SendAttemptCount);
+        Assert.AreEqual(1, sender.SendCallCount);
+        Assert.AreEqual(originalStatus, user.Status);
+        Assert.AreEqual(originalPasswordHash, user.PasswordHash);
+        Assert.AreEqual(originalUpdatedAt, user.UpdatedAt);
+    }
+
+    // UT008-02 (Normal): STAFF uses the staff owner field and the same five-minute hashed OTP workflow.
+    [TestMethod]
+    public async Task InitiateForgotPassword_EligibleStaffStoresStaffOwnedHashedOtpAndSendsEmail()
+    {
+        var staff = new Staff
+        {
+            StaffId = Guid.NewGuid(), Email = "staff@example.com", FullName = "Staff",
+            Position = "Dispatcher", Status = AuthConstants.ActiveStatus, PasswordHash = "staff-hash"
+        };
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender);
+
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest
+        {
+            Email = " STAFF@example.com ",
+            LoginType = "staff"
+        });
+
+        var otp = tokens.Tokens.Single();
+        Assert.AreEqual(staff.StaffId, otp.StaffId);
+        Assert.IsNull(otp.AppUserId);
+        Assert.AreEqual(AuthConstants.OtpPurpose, otp.Purpose);
+        Assert.AreEqual(Now.UtcDateTime, otp.CreatedAt);
+        Assert.AreEqual(Now.AddMinutes(5).UtcDateTime, otp.ExpiresAt);
+        Assert.AreEqual(CreateHasher().HashOtp(otp.TokenId, otp.Purpose, sender.LastOtp), otp.TokenHash);
+        Assert.AreEqual("staff@example.com", sender.LastTo);
+        Assert.AreEqual("SOS SAFETY - Password Reset Verification Code", sender.LastSubject);
+        Assert.AreEqual(1, sender.SendCallCount);
+        Assert.AreEqual(AuthConstants.ActiveStatus, staff.Status);
+        Assert.AreEqual("staff-hash", staff.PasswordHash);
+    }
+
+    // UT008-04 (Abnormal): an ineligible owner returns the same generic success without token or email side effects.
+    [TestMethod]
+    public async Task InitiateForgotPassword_SuspendedUserReturnsWithoutTokenOrEmail()
+    {
+        var user = EnabledUser();
+        user.Status = "suspended";
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender);
+
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = "USER" });
+
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.AreEqual(0, tokens.InvalidateCallCount);
+        Assert.AreEqual(0, sender.SendAttemptCount);
+        Assert.AreEqual("suspended", user.Status);
+        Assert.AreEqual("hash", user.PasswordHash);
+    }
+
+    // UT008-05 (Boundary): persisted cooldown suppresses a resend at 59 seconds even with a fresh memory cache.
+    [TestMethod]
+    public async Task InitiateForgotPassword_OneSecondBeforePersistentCooldownReturnsWithoutChanges()
+    {
+        var user = EnabledUser();
+        var clock = new TestTimeProvider(Now);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender, clock);
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = "USER" });
+        var token = tokens.Tokens.Single();
+        var originalHash = token.TokenHash;
+        var originalCreatedAt = token.CreatedAt;
+        var originalExpiresAt = token.ExpiresAt;
+        var restarted = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender, clock);
+        clock.Advance(TimeSpan.FromSeconds(59));
+
+        await restarted.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = "USER" });
+
+        Assert.AreEqual(1, tokens.Tokens.Count);
+        Assert.AreEqual(originalHash, token.TokenHash);
+        Assert.AreEqual(originalCreatedAt, token.CreatedAt);
+        Assert.AreEqual(originalExpiresAt, token.ExpiresAt);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(1, sender.SendAttemptCount);
+        Assert.AreEqual(1, sender.SendCallCount);
+    }
+
+    // UT008-07 (Abnormal): an unsupported login type is rejected before repository and email operations.
+    [TestMethod]
+    public async Task InitiateForgotPassword_UnsupportedLoginTypeThrowsBeforeRepositoryLookup()
+    {
+        var users = new UserRepositoryStub(null);
+        var staffs = new StaffRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(users, staffs, tokens, new PasswordHasherStub(true),
+            new AccessTokenProviderStub("access", Now.AddDays(1)), sender);
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.InitiateForgotPasswordAsync(
+            new ForgotPasswordRequest { Email = "user@example.com", LoginType = "ADMIN" }));
+
+        Assert.AreEqual("Unsupported login type.", exception.Message);
+        Assert.AreEqual(0, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, staffs.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.AreEqual(0, sender.SendAttemptCount);
+    }
+
+    // UT008-09 (Abnormal): malformed email is rejected before rate-limit reservation or repository lookup.
+    [TestMethod]
+    public async Task InitiateForgotPassword_InvalidEmailThrowsBeforeRepositoryLookup()
+    {
+        var users = new UserRepositoryStub(null);
+        var staffs = new StaffRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(users, staffs, tokens, new PasswordHasherStub(true),
+            new AccessTokenProviderStub("access", Now.AddDays(1)), sender);
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.InitiateForgotPasswordAsync(
+            new ForgotPasswordRequest { Email = "not-an-email", LoginType = "USER" }));
+
+        Assert.AreEqual("Email is not valid.", exception.Message);
+        Assert.AreEqual(0, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, staffs.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.AreEqual(0, sender.SendAttemptCount);
+    }
+
+    // UT009-04 (Boundary): the fifth wrong OTP consumes the challenge and blocks the correct OTP.
+    [TestMethod]
+    public async Task VerifyForgotPasswordOtp_FifthWrongOtpConsumesChallenge()
+    {
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var service = CreateService(new UserRepositoryStub(EnabledUser()), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender);
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = "USER@example.com", LoginType = "USER" });
+        var otp = tokens.Tokens.Single();
+        var wrongOtp = sender.LastOtp == "000000" ? "111111" : "000000";
+        RequestValidationException? fifthException = null;
+        for (var attempt = 0; attempt < 5; attempt++)
+            fifthException = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyForgotPasswordOtpAsync(
+                new VerifyForgotPasswordOtpRequest { Email = "user@example.com", LoginType = "USER", Otp = wrongOtp }));
+        Assert.IsNotNull(fifthException);
+        Assert.AreEqual("Invalid OTP or too many invalid attempts.", fifthException!.Message);
+        Assert.AreEqual(5, otp.AttemptCount);
+        Assert.AreEqual(Now.UtcDateTime, otp.UsedAt);
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyForgotPasswordOtpAsync(
+            new VerifyForgotPasswordOtpRequest { Email = "user@example.com", LoginType = "USER", Otp = sender.LastOtp }));
+        Assert.AreEqual("OTP expired or invalid email.", exception.Message);
+        Assert.AreEqual(5, otp.AttemptCount);
+        Assert.AreEqual(Now.UtcDateTime, otp.UsedAt);
+        Assert.IsFalse(tokens.Tokens.Any(t => t.Purpose == AuthConstants.PasswordResetPurpose));
+    }
+
+    // UT010-01 (Normal): a valid USER reset updates the password, consumes tokens, and revokes only that user's sessions.
+    [TestMethod]
+    public async Task ResetPassword_ValidUserRequestUpdatesPasswordConsumesTokensAndRevokesSessions()
+    {
+        var user = EnabledUser();
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var devices = new LoginDeviceRepositoryStub();
+        var ownerSession = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(), AppUserId = user.AppUserId,
+            ExpiresAt = Now.AddDays(1).UtcDateTime
+        };
+        var foreignSession = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(), AppUserId = Guid.NewGuid(),
+            ExpiresAt = Now.AddDays(1).UtcDateTime
+        };
+        devices.Devices.AddRange([ownerSession, foreignSession]);
+        var passwordHasher = new PasswordHasherStub(true);
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            passwordHasher, new AccessTokenProviderStub("access", Now.AddDays(1)), sender, devices: devices);
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = "USER" });
+        var resetToken = await service.VerifyForgotPasswordOtpAsync(new VerifyForgotPasswordOtpRequest
+        { Email = " USER@example.com ", LoginType = "USER", Otp = sender.LastOtp });
+        var resetRecord = tokens.Tokens.Single(t => t.Purpose == AuthConstants.PasswordResetPurpose);
+        var invalidationCount = tokens.InvalidateCallCount;
+        var request = new ResetPasswordRequest
+        {
+            Email = " User@Example.com ", LoginType = "USER", ResetToken = resetToken,
+            NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass"
+        };
+
+        await service.ResetPasswordAsync(request);
+
+        Assert.AreEqual("hashed:Str0ng!Pass", user.PasswordHash);
+        Assert.AreEqual(Now.UtcDateTime, user.UpdatedAt);
+        Assert.AreEqual(Now.UtcDateTime, user.EmailVerifiedAt);
+        Assert.AreEqual(AuthConstants.ActiveStatus, user.Status);
+        Assert.AreEqual(1, passwordHasher.HashCallCount);
+        Assert.AreEqual(Now.UtcDateTime, resetRecord.UsedAt);
+        Assert.AreEqual(1, devices.RevokeAllCallCount);
+        Assert.AreEqual(Now.UtcDateTime, ownerSession.RevokedAt);
+        Assert.IsNull(foreignSession.RevokedAt);
+        Assert.AreEqual(invalidationCount + 3, tokens.InvalidateCallCount);
+        CollectionAssert.AreEqual(
+            new[] { AuthConstants.EmailVerificationPurpose, AuthConstants.OtpPurpose, AuthConstants.PasswordResetPurpose },
+            tokens.InvalidatedPurposes.TakeLast(3).ToArray());
+    }
+
+    // UT010-03 (Abnormal): a weak password is rejected before account, token, or session operations.
+    [TestMethod]
+    public async Task ResetPassword_WeakPasswordThrowsWithoutSideEffects()
+    {
+        var user = EnabledUser();
+        var users = new UserRepositoryStub(user);
+        var tokens = new AuthTokenRepositoryStub();
+        var token = AddResetToken(tokens, user.AppUserId, false, "reset-token", Now.UtcDateTime, Now.AddMinutes(15).UtcDateTime);
+        var devices = new LoginDeviceRepositoryStub();
+        var passwordHasher = new PasswordHasherStub(true);
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens, passwordHasher,
+            new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = user.Email, LoginType = "USER", ResetToken = "reset-token",
+            NewPassword = "aaaaaaaa", ConfirmPassword = "aaaaaaaa"
+        }));
+
+        CollectionAssert.Contains(exception.Errors.ToArray(), PasswordPolicy.RequirementMessage);
+        Assert.AreEqual("hash", user.PasswordHash);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(0, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, passwordHasher.HashCallCount);
+        Assert.AreEqual(0, devices.RevokeAllCallCount);
+        Assert.AreEqual(0, tokens.InvalidateCallCount);
+    }
+
+    // UT010-04 (Abnormal): mismatched password confirmation is rejected before side effects.
+    [TestMethod]
+    public async Task ResetPassword_MismatchedConfirmationThrowsWithoutSideEffects()
+    {
+        var user = EnabledUser();
+        var users = new UserRepositoryStub(user);
+        var tokens = new AuthTokenRepositoryStub();
+        var token = AddResetToken(tokens, user.AppUserId, false, "reset-token", Now.UtcDateTime, Now.AddMinutes(15).UtcDateTime);
+        var devices = new LoginDeviceRepositoryStub();
+        var passwordHasher = new PasswordHasherStub(true);
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens, passwordHasher,
+            new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = user.Email, LoginType = "USER", ResetToken = "reset-token",
+            NewPassword = "Str0ng!Pass", ConfirmPassword = "Different1!"
+        }));
+
+        CollectionAssert.Contains(exception.Errors.ToArray(), "Password confirmation does not match.");
+        Assert.AreEqual("hash", user.PasswordHash);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(0, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, passwordHasher.HashCallCount);
+        Assert.AreEqual(0, devices.RevokeAllCallCount);
+        Assert.AreEqual(0, tokens.InvalidateCallCount);
+    }
+
+    // UT010-05 (Abnormal): an unknown reset token is rejected without password or session changes.
+    [TestMethod]
+    public async Task ResetPassword_UnknownTokenThrowsWithoutSideEffects()
+    {
+        var user = EnabledUser();
+        var tokens = new AuthTokenRepositoryStub();
+        var devices = new LoginDeviceRepositoryStub();
+        var session = new LoginDevice { LoginDeviceId = Guid.NewGuid(), AppUserId = user.AppUserId, ExpiresAt = Now.AddDays(1).UtcDateTime };
+        devices.Devices.Add(session);
+        var passwordHasher = new PasswordHasherStub(true);
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens, passwordHasher,
+            new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<ExpiredPasswordResetException>(() => service.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = user.Email, LoginType = "USER", ResetToken = "unknown-token",
+            NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass"
+        }));
+
+        Assert.AreEqual("Password reset session expired or was already used. Please request a new OTP.", exception.Message);
+        Assert.AreEqual("hash", user.PasswordHash);
+        Assert.AreEqual(0, passwordHasher.HashCallCount);
+        Assert.IsNull(session.RevokedAt);
+        Assert.AreEqual(0, devices.RevokeAllCallCount);
+        Assert.AreEqual(0, tokens.InvalidateCallCount);
+    }
+
+    // UT010-06 (Abnormal): a consumed reset token cannot be reused.
+    [TestMethod]
+    public async Task ResetPassword_ConsumedTokenCannotBeReused()
+    {
+        var user = EnabledUser();
+        var tokens = new AuthTokenRepositoryStub();
+        var token = AddResetToken(tokens, user.AppUserId, false, "reset-token", Now.UtcDateTime, Now.AddMinutes(15).UtcDateTime);
+        var devices = new LoginDeviceRepositoryStub();
+        var passwordHasher = new PasswordHasherStub(true);
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens, passwordHasher,
+            new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
+        var request = new ResetPasswordRequest
+        {
+            Email = user.Email, LoginType = "USER", ResetToken = "reset-token",
+            NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass"
+        };
+        await service.ResetPasswordAsync(request);
+        var passwordHash = user.PasswordHash;
+        var usedAt = token.UsedAt;
+        var hashCalls = passwordHasher.HashCallCount;
+        var revokeCalls = devices.RevokeAllCallCount;
+        var invalidateCalls = tokens.InvalidateCallCount;
+
+        var exception = await Assert.ThrowsExactlyAsync<ExpiredPasswordResetException>(() => service.ResetPasswordAsync(request));
+
+        Assert.AreEqual("Password reset session expired or was already used. Please request a new OTP.", exception.Message);
+        Assert.AreEqual(passwordHash, user.PasswordHash);
+        Assert.AreEqual(usedAt, token.UsedAt);
+        Assert.AreEqual(hashCalls, passwordHasher.HashCallCount);
+        Assert.AreEqual(revokeCalls, devices.RevokeAllCallCount);
+        Assert.AreEqual(invalidateCalls, tokens.InvalidateCallCount);
+    }
+
+    // UT010-07 (Abnormal): a reset token owned by another account is rejected.
+    [TestMethod]
+    public async Task ResetPassword_ForeignOwnersTokenThrowsWithoutSideEffects()
+    {
+        var user = EnabledUser();
+        var tokens = new AuthTokenRepositoryStub();
+        var token = AddResetToken(tokens, Guid.NewGuid(), false, "reset-token", Now.UtcDateTime, Now.AddMinutes(15).UtcDateTime);
+        var devices = new LoginDeviceRepositoryStub();
+        var passwordHasher = new PasswordHasherStub(true);
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens, passwordHasher,
+            new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<ExpiredPasswordResetException>(() => service.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = user.Email, LoginType = "USER", ResetToken = "reset-token",
+            NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass"
+        }));
+
+        Assert.AreEqual("Password reset session expired or was already used. Please request a new OTP.", exception.Message);
+        Assert.AreEqual("hash", user.PasswordHash);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(0, passwordHasher.HashCallCount);
+        Assert.AreEqual(0, devices.RevokeAllCallCount);
+        Assert.AreEqual(0, tokens.InvalidateCallCount);
+    }
+
+    // UT010-08 (Boundary): ExpiresAt is exclusive, so a reset token expiring exactly now is rejected.
+    [TestMethod]
+    public async Task ResetPassword_TokenExpiresExactlyNowThrowsWithoutSideEffects()
+    {
+        var user = EnabledUser();
+        var tokens = new AuthTokenRepositoryStub();
+        var token = AddResetToken(tokens, user.AppUserId, false, "reset-token", Now.AddMinutes(-15).UtcDateTime, Now.UtcDateTime);
+        var devices = new LoginDeviceRepositoryStub();
+        var passwordHasher = new PasswordHasherStub(true);
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens, passwordHasher,
+            new AccessTokenProviderStub("access", Now.AddDays(1)), timeProvider: new TestTimeProvider(Now), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<ExpiredPasswordResetException>(() => service.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = user.Email, LoginType = "USER", ResetToken = "reset-token",
+            NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass"
+        }));
+
+        Assert.AreEqual("Password reset session expired or was already used. Please request a new OTP.", exception.Message);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual("hash", user.PasswordHash);
+        Assert.AreEqual(0, passwordHasher.HashCallCount);
+        Assert.AreEqual(0, devices.RevokeAllCallCount);
+        Assert.AreEqual(0, tokens.InvalidateCallCount);
+    }
+
+    // UT010-09 (Boundary): a strong password at the exact eight-character minimum is accepted.
+    [TestMethod]
+    public async Task ResetPassword_MinimumLengthStrongPasswordSucceeds()
+    {
+        var user = EnabledUser();
+        var tokens = new AuthTokenRepositoryStub();
+        var token = AddResetToken(tokens, user.AppUserId, false, "reset-token", Now.UtcDateTime, Now.AddMinutes(15).UtcDateTime);
+        var devices = new LoginDeviceRepositoryStub();
+        var session = new LoginDevice { LoginDeviceId = Guid.NewGuid(), AppUserId = user.AppUserId, ExpiresAt = Now.AddDays(1).UtcDateTime };
+        devices.Devices.Add(session);
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens, new PasswordHasherStub(true),
+            new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
+
+        await service.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = user.Email, LoginType = "USER", ResetToken = "reset-token",
+            NewPassword = "Aa1!aaaa", ConfirmPassword = "Aa1!aaaa"
+        });
+
+        Assert.AreEqual(8, "Aa1!aaaa".Length);
+        Assert.AreEqual("hashed:Aa1!aaaa", user.PasswordHash);
+        Assert.AreEqual(Now.UtcDateTime, token.UsedAt);
+        Assert.AreEqual(Now.UtcDateTime, session.RevokedAt);
+        Assert.AreEqual(Now.UtcDateTime, user.EmailVerifiedAt);
+        Assert.AreEqual(AuthConstants.ActiveStatus, user.Status);
+    }
+
+    // UT010-10 (Abnormal): an ineligible account is rejected before token consumption.
+    [TestMethod]
+    public async Task ResetPassword_SuspendedAccountThrowsWithoutSideEffects()
+    {
+        var user = EnabledUser();
+        user.Status = "suspended";
+        var tokens = new AuthTokenRepositoryStub();
+        var token = AddResetToken(tokens, user.AppUserId, false, "reset-token", Now.UtcDateTime, Now.AddMinutes(15).UtcDateTime);
+        var devices = new LoginDeviceRepositoryStub();
+        var passwordHasher = new PasswordHasherStub(true);
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens, passwordHasher,
+            new AccessTokenProviderStub("access", Now.AddDays(1)), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() => service.ResetPasswordAsync(new ResetPasswordRequest
+        {
+            Email = user.Email, LoginType = "USER", ResetToken = "reset-token",
+            NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass"
+        }));
+
+        Assert.AreEqual("Invalid or expired token.", exception.Message);
+        Assert.AreEqual("hash", user.PasswordHash);
+        Assert.AreEqual("suspended", user.Status);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(0, passwordHasher.HashCallCount);
+        Assert.AreEqual(0, devices.RevokeAllCallCount);
+        Assert.AreEqual(0, tokens.InvalidateCallCount);
+    }
+
+    // UT006-02 (Abnormal): resend before the 60-second cooldown is rejected without side effects.
+    [TestMethod]
+    public async Task ResendRegistrationOtp_BeforeCooldownThrowsRateLimitWithoutChanges()
+    {
+        var clock = new TestTimeProvider(Now);
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var users = new UserRepositoryStub(null);
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender, clock);
+        var challenge = await service.InitiateRegistrationAsync(ValidRegisterRequest("new@example.com"));
+        var token = tokens.Tokens.Single();
+        var originalHash = token.TokenHash;
+        var originalCreatedAt = token.CreatedAt;
+        var originalExpiresAt = token.ExpiresAt;
+        var originalBody = sender.LastBody;
+
+        var exception = await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => service.ResendRegistrationOtpAsync(
+            new ResendRegistrationOtpRequest { ChallengeId = challenge.ChallengeId, Email = "new@example.com" }));
+
+        Assert.AreEqual(60, exception.RetryAfterSeconds);
+        Assert.AreEqual(originalHash, token.TokenHash);
+        Assert.AreEqual(originalCreatedAt, token.CreatedAt);
+        Assert.AreEqual(originalExpiresAt, token.ExpiresAt);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(0, token.AttemptCount);
+        Assert.AreEqual(1, tokens.Tokens.Count);
+        Assert.AreEqual(1, sender.SendCallCount);
+        Assert.AreEqual(originalBody, sender.LastBody);
+        Assert.AreEqual("hashed:Str0ng!Pass", users.Added?.PasswordHash);
+        Assert.AreEqual("0918765432", users.Added?.PhoneNumber);
+    }
+
+    // UT006-03 (Boundary): exactly 60 seconds satisfies both cooldown comparisons.
+    [TestMethod]
+    public async Task ResendRegistrationOtp_AtExactCooldownBoundaryRefreshesExistingChallenge()
+    {
+        var clock = new TestTimeProvider(Now);
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var users = new UserRepositoryStub(null);
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender, clock);
+        var original = await service.InitiateRegistrationAsync(ValidRegisterRequest("new@example.com"));
+        var token = tokens.Tokens.Single();
+        token.AttemptCount = 4;
+        clock.Advance(TimeSpan.FromSeconds(60));
+
+        var response = await service.ResendRegistrationOtpAsync(new ResendRegistrationOtpRequest
+        {
+            ChallengeId = original.ChallengeId,
+            Email = "NEW@example.com"
+        });
+
+        Assert.AreEqual(original.ChallengeId, response.ChallengeId);
+        Assert.AreSame(token, tokens.Tokens.Single());
+        Assert.AreEqual(clock.GetUtcNow().UtcDateTime, token.CreatedAt);
+        Assert.AreEqual(clock.GetUtcNow().AddMinutes(5).UtcDateTime, token.ExpiresAt);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(0, token.AttemptCount);
+        Assert.AreEqual(CreateHasher().HashOtp(token.TokenId, token.Purpose, sender.LastOtp), token.TokenHash);
+        Assert.AreEqual(2, sender.SendCallCount);
+        Assert.AreEqual("new@example.com", sender.LastTo);
+        Assert.AreEqual("SOS SAFETY - Verification Code", sender.LastSubject);
+        Assert.AreEqual(6, sender.LastOtp.Length);
+    }
+
+    // UT006-05 (Boundary): the persisted token enforces cooldown even when the in-memory limiter is cold.
+    [TestMethod]
+    public async Task ResendRegistrationOtp_OneSecondBeforePersistentCooldownBoundaryThrowsRateLimit()
+    {
+        var clock = new TestTimeProvider(Now);
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var users = new UserRepositoryStub(null);
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender, clock);
+        var challenge = await service.InitiateRegistrationAsync(ValidRegisterRequest("new@example.com"));
+        var token = tokens.Tokens.Single();
+        var originalHash = token.TokenHash;
+        var originalCreatedAt = token.CreatedAt;
+        var originalExpiresAt = token.ExpiresAt;
+        var originalBody = sender.LastBody;
+        var restarted = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender, clock);
+        clock.Advance(TimeSpan.FromSeconds(59));
+
+        var exception = await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => restarted.ResendRegistrationOtpAsync(
+            new ResendRegistrationOtpRequest { ChallengeId = challenge.ChallengeId, Email = "new@example.com" }));
+
+        Assert.AreEqual(1, exception.RetryAfterSeconds);
+        Assert.AreEqual(originalHash, token.TokenHash);
+        Assert.AreEqual(originalCreatedAt, token.CreatedAt);
+        Assert.AreEqual(originalExpiresAt, token.ExpiresAt);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(0, token.AttemptCount);
+        Assert.AreEqual(1, tokens.Tokens.Count);
+        Assert.AreEqual(1, sender.SendAttemptCount);
+        Assert.AreEqual(1, sender.SendCallCount);
+        Assert.AreEqual(originalBody, sender.LastBody);
+        // A rejected retry at second 59 must not create another 60-second window.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await restarted.ResendRegistrationOtpAsync(new ResendRegistrationOtpRequest
+        {
+            ChallengeId = challenge.ChallengeId, Email = "new@example.com"
+        });
+        Assert.AreEqual(2, sender.SendCallCount);
+    }
+
+    // UT006-06 (Abnormal): an empty challenge is rejected before any repository or email dependency is used.
+    [TestMethod]
+    public async Task ResendRegistrationOtp_EmptyChallengeIdThrowsBeforeRepositoryLookup()
+    {
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender);
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ResendRegistrationOtpAsync(
+            new ResendRegistrationOtpRequest { ChallengeId = Guid.Empty, Email = "new@example.com" }));
+
+        Assert.AreEqual("Please register again to obtain a verification challenge.", exception.Message);
+        Assert.AreEqual(0, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, tokens.FindLatestCallCount);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.AreEqual(0, sender.SendAttemptCount);
+        Assert.AreEqual(0, sender.SendCallCount);
+        Assert.IsNull(sender.LastBody);
+    }
+
+    // UT006-07 (Abnormal): a completed account cannot receive another registration OTP.
+    [TestMethod]
+    public async Task ResendRegistrationOtp_VerifiedAccountThrowsWithoutTokenOrEmailChanges()
+    {
+        var user = EnabledUser();
+        user.EmailVerifiedAt = Now.UtcDateTime;
+        var users = new UserRepositoryStub(user);
+        var tokens = new AuthTokenRepositoryStub();
+        var challengeId = Guid.NewGuid();
+        var token = new AuthToken
+        {
+            TokenId = challengeId,
+            AppUserId = user.AppUserId,
+            Purpose = AuthConstants.EmailVerificationPurpose,
+            TokenHash = "original-hash",
+            CreatedAt = Now.AddMinutes(-2).UtcDateTime,
+            ExpiresAt = Now.AddMinutes(3).UtcDateTime,
+            AttemptCount = 2
+        };
+        tokens.Tokens.Add(token);
+        var sender = new EmailSenderStub();
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender);
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ResendRegistrationOtpAsync(
+            new ResendRegistrationOtpRequest { ChallengeId = challengeId, Email = user.Email }));
+
+        Assert.AreEqual("No pending registration found. Please register again.", exception.Message);
+        Assert.AreEqual("original-hash", token.TokenHash);
+        Assert.AreEqual(Now.AddMinutes(-2).UtcDateTime, token.CreatedAt);
+        Assert.AreEqual(Now.AddMinutes(3).UtcDateTime, token.ExpiresAt);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(2, token.AttemptCount);
+        Assert.AreEqual(0, tokens.FindLatestCallCount);
+        Assert.AreEqual(1, tokens.Tokens.Count);
+        Assert.AreEqual(0, sender.SendAttemptCount);
+        Assert.AreEqual(0, sender.SendCallCount);
+        Assert.IsNull(sender.LastBody);
+    }
+
+    // UT006-08 (Abnormal): token mutation is observable before a delivery failure is propagated.
+    [TestMethod]
+    public async Task ResendRegistrationOtp_EmailDeliveryFailurePropagatesAfterTokenUpdate()
+    {
+        var user = new AppUser
+        {
+            AppUserId = Guid.NewGuid(),
+            Email = "new@example.com",
+            FullName = "New User",
+            PhoneNumber = "0918765432",
+            Status = AuthConstants.PendingStatus,
+            PasswordHash = "hashed:Str0ng!Pass"
+        };
+        var users = new UserRepositoryStub(user);
+        var tokens = new AuthTokenRepositoryStub();
+        var challengeId = Guid.NewGuid();
+        var token = new AuthToken
+        {
+            TokenId = challengeId,
+            AppUserId = user.AppUserId,
+            Purpose = AuthConstants.EmailVerificationPurpose,
+            TokenHash = "original-hash",
+            CreatedAt = Now.AddSeconds(-61).UtcDateTime,
+            ExpiresAt = Now.AddMinutes(4).UtcDateTime,
+            AttemptCount = 4
+        };
+        tokens.Tokens.Add(token);
+        var sender = new EmailSenderStub { FailDelivery = true };
+        var clock = new TestTimeProvider(Now);
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("access", Now.AddDays(1)), sender, clock);
+
+        var exception = await Assert.ThrowsExactlyAsync<RegistrationEmailUnavailableException>(() => service.ResendRegistrationOtpAsync(
+            new ResendRegistrationOtpRequest { ChallengeId = challengeId, Email = user.Email }));
+
+        Assert.AreEqual("We couldn't send your verification email. Please try again shortly.", exception.Message);
+        Assert.AreEqual(60, exception.RetryAfterSeconds);
+        Assert.IsInstanceOfType<InvalidOperationException>(exception.InnerException);
+        Assert.AreNotEqual("original-hash", token.TokenHash);
+        Assert.AreEqual(64, token.TokenHash.Length);
+        Assert.AreEqual(Now.UtcDateTime, token.CreatedAt);
+        Assert.AreEqual(Now.AddMinutes(5).UtcDateTime, token.ExpiresAt);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(0, token.AttemptCount);
+        Assert.AreEqual(1, tokens.Tokens.Count);
+        Assert.AreEqual(1, sender.SendAttemptCount);
+        Assert.AreEqual(0, sender.SendCallCount);
+        Assert.IsNull(sender.LastBody);
+    }
+
+    // UT005-01 (Normal): a valid request creates a pending account, HMAC OTP challenge, and verification email.
+    [TestMethod]
+    public async Task InitiateRegistration_ValidRequestCreatesPendingAccountAndSendsHmacOtp()
+    {
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
+        var challenge = await service.InitiateRegistrationAsync(ValidRegisterRequest("new@example.com"));
+        Assert.AreNotEqual(Guid.Empty, challenge.ChallengeId);
+        Assert.AreEqual("new@example.com", users.Added?.Email);
+        Assert.AreEqual("New User", users.Added?.FullName);
+        Assert.AreEqual("0918765432", users.Added?.PhoneNumber);
+        Assert.AreEqual("hashed:Str0ng!Pass", users.Added?.PasswordHash);
+        Assert.AreEqual("pending", users.Added?.Status);
+        Assert.IsNull(users.Added?.EmailVerifiedAt);
+        var otp = tokens.Tokens.Single();
+        Assert.AreEqual(challenge.ChallengeId, otp.TokenId);
+        Assert.AreEqual("email_verification", otp.Purpose);
+        Assert.AreEqual(users.Added?.AppUserId, otp.AppUserId);
+        Assert.AreEqual(Now.UtcDateTime, otp.CreatedAt);
+        Assert.AreEqual(Now.AddMinutes(5).UtcDateTime, otp.ExpiresAt);
+        Assert.IsNull(otp.UsedAt);
+        Assert.AreEqual(0, otp.AttemptCount);
+        Assert.AreEqual(CreateHasher().HashOtp(otp.TokenId, otp.Purpose, sender.LastOtp), otp.TokenHash);
+        Assert.AreEqual(64, otp.TokenHash.Length);
+        Assert.AreEqual("new@example.com", sender.LastTo);
+        Assert.AreEqual("SOS SAFETY - Verification Code", sender.LastSubject);
+        Assert.AreEqual(6, sender.LastOtp.Length);
+    }
+
+    [TestMethod]
+    public async Task InitiateRegistration_DeliveryFailureKeepsAccountPendingAndRetainsCooldown()
+    {
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub { FailDelivery = true };
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
+        var request = ValidRegisterRequest("new@example.com");
+
+        var error = await Assert.ThrowsExactlyAsync<RegistrationEmailUnavailableException>(() => service.InitiateRegistrationAsync(request));
+        Assert.AreEqual(60, error.RetryAfterSeconds);
+        Assert.AreEqual(AuthConstants.PendingStatus, users.Added!.Status);
+        Assert.IsNull(users.Added.EmailVerifiedAt);
+        Assert.AreEqual(1, tokens.Tokens.Count);
+        Assert.AreEqual(1, sender.SendAttemptCount);
+        Assert.AreEqual(0, sender.SendCallCount);
+        Assert.IsNull(sender.LastBody);
+        var retry = await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => service.InitiateRegistrationAsync(request));
+        Assert.AreEqual(60, retry.RetryAfterSeconds);
+        Assert.AreEqual(1, sender.SendAttemptCount);
+        Assert.AreEqual(1, tokens.Tokens.Count);
+    }
+
+    // UT007-06 (Abnormal): an activated account cannot verify the consumed registration challenge again.
+    [TestMethod]
+    public async Task VerifyRegistrationOtp_ActivatedAccountCannotReuseConsumedChallenge()
+    {
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
+        var challenge = await service.InitiateRegistrationAsync(ValidRegisterRequest("new@example.com"));
+        var otp = tokens.Tokens.Single();
+        await service.VerifyRegistrationOtpAsync(new VerifyOtpRequest { ChallengeId = challenge.ChallengeId, Email = "new@example.com", Otp = sender.LastOtp });
+        var usedAt = otp.UsedAt;
+        var verifiedAt = users.Added?.EmailVerifiedAt;
+        var updatedAt = users.Added?.UpdatedAt;
+        var findLatestCalls = tokens.FindLatestCallCount;
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyRegistrationOtpAsync(
+            new VerifyOtpRequest { ChallengeId = challenge.ChallengeId, Email = "new@example.com", Otp = sender.LastOtp }));
+
+        Assert.AreEqual("OTP expired or invalid email.", exception.Message);
+        Assert.AreEqual(AuthConstants.ActiveStatus, users.Added?.Status);
+        Assert.AreEqual(verifiedAt, users.Added?.EmailVerifiedAt);
+        Assert.AreEqual(updatedAt, users.Added?.UpdatedAt);
+        Assert.AreEqual(1, otp.AttemptCount);
+        Assert.AreEqual(usedAt, otp.UsedAt);
+        Assert.AreEqual(findLatestCalls, tokens.FindLatestCallCount);
+    }
+
+    // UT009-05 (Boundary): ExpiresAt is exclusive, so an OTP expiring exactly now is rejected.
+    [TestMethod]
+    public async Task VerifyForgotPasswordOtp_ExpiresExactlyNowThrowsWithoutConsumingOtp()
+    {
+        var clock = new TestTimeProvider(Now);
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var service = CreateService(new UserRepositoryStub(EnabledUser()), new StaffRepositoryStub(null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender, clock);
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = "user@example.com", LoginType = "USER" });
+        clock.Advance(TimeSpan.FromMinutes(5));
+        var otp = tokens.Tokens.Single();
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyForgotPasswordOtpAsync(new VerifyForgotPasswordOtpRequest { Email = "user@example.com", LoginType = "USER", Otp = sender.LastOtp }));
+        Assert.AreEqual("OTP expired or invalid email.", exception.Message);
+        Assert.AreEqual(0, otp.AttemptCount);
+        Assert.IsNull(otp.UsedAt);
+        Assert.IsFalse(tokens.Tokens.Any(t => t.Purpose == AuthConstants.PasswordResetPurpose));
+    }
+
+    // UT009-01 (Normal): a valid USER OTP is consumed and exchanged for a hashed 15-minute reset token.
+    [TestMethod]
+    public async Task VerifyForgotPasswordOtp_ValidUserOtpReturnsHashedResetToken()
+    {
+        var user = EnabledUser();
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var devices = new LoginDeviceRepositoryStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender, devices: devices);
+        await service.LoginAsync(new LoginRequest { Username = user.Email, Password = "password", LoginType = "USER" });
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = "USER" });
+        var otpRequest = new VerifyForgotPasswordOtpRequest { Email = user.Email, LoginType = "USER", Otp = sender.LastOtp };
+        var otpRecord = tokens.Tokens.Single(t => t.Purpose == AuthConstants.OtpPurpose);
+        var originalPasswordHash = user.PasswordHash;
+        var reset = await service.VerifyForgotPasswordOtpAsync(otpRequest);
+        var resetRecord = tokens.Tokens.Single(t => t.Purpose == AuthConstants.PasswordResetPurpose);
+        Assert.AreEqual(32, Convert.FromBase64String(reset).Length);
+        Assert.AreEqual(1, otpRecord.AttemptCount);
+        Assert.AreEqual(Now.UtcDateTime, otpRecord.UsedAt);
+        Assert.AreEqual(CreateHasher().HashRandomToken(reset), resetRecord.TokenHash);
+        Assert.AreNotEqual(reset, resetRecord.TokenHash);
+        Assert.AreEqual(user.AppUserId, resetRecord.AppUserId);
+        Assert.IsNull(resetRecord.StaffId);
+        Assert.AreEqual(Now.UtcDateTime, resetRecord.CreatedAt);
+        Assert.AreEqual(Now.AddMinutes(15).UtcDateTime, resetRecord.ExpiresAt);
+        Assert.IsNull(resetRecord.UsedAt);
+        Assert.AreEqual(3, tokens.InvalidateCallCount);
+        CollectionAssert.AreEqual(
+            new[] { AuthConstants.PasswordResetPurpose, AuthConstants.OtpPurpose, AuthConstants.PasswordResetPurpose },
+            tokens.InvalidatedPurposes.ToArray());
+        Assert.AreEqual(originalPasswordHash, user.PasswordHash);
+        var request = new ResetPasswordRequest { Email = user.Email, LoginType = "USER", ResetToken = reset, NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass" };
+        await service.ResetPasswordAsync(request);
+        Assert.IsNotNull(resetRecord.UsedAt);
+        Assert.IsTrue(devices.Devices.All(d => d.RevokedAt != null));
+        await Assert.ThrowsExactlyAsync<ExpiredPasswordResetException>(() => service.ResetPasswordAsync(request));
+    }
+
+    // UT009-02 (Normal): a valid STAFF OTP creates a staff-owned hashed reset token.
+    [TestMethod]
+    public async Task VerifyForgotPasswordOtp_ValidStaffOtpReturnsStaffOwnedHashedResetToken()
+    {
+        var staff = new Staff
+        {
+            StaffId = Guid.NewGuid(), Email = "staff@example.com", FullName = "Staff",
+            Position = "Dispatcher", Status = AuthConstants.ActiveStatus, PasswordHash = "staff-hash"
+        };
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = staff.Email, LoginType = "STAFF" });
+        var otp = tokens.Tokens.Single(t => t.Purpose == AuthConstants.OtpPurpose);
+
+        var reset = await service.VerifyForgotPasswordOtpAsync(new VerifyForgotPasswordOtpRequest
+        {
+            Email = " STAFF@example.com ", LoginType = "staff", Otp = sender.LastOtp
+        });
+
+        var resetRecord = tokens.Tokens.Single(t => t.Purpose == AuthConstants.PasswordResetPurpose);
+        Assert.AreEqual(32, Convert.FromBase64String(reset).Length);
+        Assert.AreEqual(1, otp.AttemptCount);
+        Assert.AreEqual(Now.UtcDateTime, otp.UsedAt);
+        Assert.AreEqual(staff.StaffId, resetRecord.StaffId);
+        Assert.IsNull(resetRecord.AppUserId);
+        Assert.AreEqual(CreateHasher().HashRandomToken(reset), resetRecord.TokenHash);
+        Assert.AreEqual(Now.UtcDateTime, resetRecord.CreatedAt);
+        Assert.AreEqual(Now.AddMinutes(15).UtcDateTime, resetRecord.ExpiresAt);
+        Assert.IsNull(resetRecord.UsedAt);
+        Assert.AreEqual(3, tokens.InvalidateCallCount);
+        CollectionAssert.AreEqual(
+            new[] { AuthConstants.PasswordResetPurpose, AuthConstants.OtpPurpose, AuthConstants.PasswordResetPurpose },
+            tokens.InvalidatedPurposes.ToArray());
+        Assert.AreEqual("staff-hash", staff.PasswordHash);
+        Assert.AreEqual(AuthConstants.ActiveStatus, staff.Status);
+    }
+
+    // UT009-03 (Abnormal): one wrong OTP persists one failed attempt without issuing a reset token.
+    [TestMethod]
+    public async Task VerifyForgotPasswordOtp_WrongOtpIncrementsAttemptWithoutIssuingResetToken()
+    {
+        var user = EnabledUser();
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = "USER" });
+        var otp = tokens.Tokens.Single();
+        var wrongOtp = sender.LastOtp == "000000" ? "111111" : "000000";
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyForgotPasswordOtpAsync(
+            new VerifyForgotPasswordOtpRequest { Email = user.Email, LoginType = "USER", Otp = wrongOtp }));
+
+        Assert.AreEqual("Invalid OTP or too many invalid attempts.", exception.Message);
+        Assert.AreEqual(1, otp.AttemptCount);
+        Assert.IsNull(otp.UsedAt);
+        Assert.IsFalse(tokens.Tokens.Any(t => t.Purpose == AuthConstants.PasswordResetPurpose));
+        Assert.AreEqual("hash", user.PasswordHash);
+    }
+
+    // UT009-06 (Abnormal): a consumed OTP cannot create another reset token.
+    [TestMethod]
+    public async Task VerifyForgotPasswordOtp_ConsumedOtpCannotBeReused()
+    {
+        var user = EnabledUser();
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = "USER" });
+        var request = new VerifyForgotPasswordOtpRequest { Email = user.Email, LoginType = "USER", Otp = sender.LastOtp };
+        await service.VerifyForgotPasswordOtpAsync(request);
+        var otp = tokens.Tokens.Single(t => t.Purpose == AuthConstants.OtpPurpose);
+        var resetRecord = tokens.Tokens.Single(t => t.Purpose == AuthConstants.PasswordResetPurpose);
+        var usedAt = otp.UsedAt;
+        var resetHash = resetRecord.TokenHash;
+        var tokenCount = tokens.Tokens.Count;
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyForgotPasswordOtpAsync(request));
+
+        Assert.AreEqual("OTP expired or invalid email.", exception.Message);
+        Assert.AreEqual(1, otp.AttemptCount);
+        Assert.AreEqual(usedAt, otp.UsedAt);
+        Assert.AreEqual(tokenCount, tokens.Tokens.Count);
+        Assert.AreEqual(resetHash, resetRecord.TokenHash);
+    }
+
+    // UT009-07 (Abnormal): an unknown owner receives the generic OTP error without token access.
+    [TestMethod]
+    public async Task VerifyForgotPasswordOtp_UnknownEmailThrowsWithoutTokenChanges()
+    {
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)));
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyForgotPasswordOtpAsync(
+            new VerifyForgotPasswordOtpRequest { Email = "unknown@example.com", LoginType = "USER", Otp = "123456" }));
+
+        Assert.AreEqual("OTP expired or invalid email.", exception.Message);
+        Assert.AreEqual(0, tokens.FindLatestCallCount);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+    }
+
+    // UT009-08 (Abnormal): invalid OTP format is rejected before owner or token lookup.
+    [TestMethod]
+    public async Task VerifyForgotPasswordOtp_InvalidOtpFormatThrowsBeforeRepositoryLookup()
+    {
+        var users = new UserRepositoryStub(EnabledUser());
+        var tokens = new AuthTokenRepositoryStub();
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)));
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyForgotPasswordOtpAsync(
+            new VerifyForgotPasswordOtpRequest { Email = "user@example.com", LoginType = "USER", Otp = "12345" }));
+
+        Assert.AreEqual("OTP must be exactly 6 digits.", exception.Message);
+        Assert.AreEqual(0, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, tokens.FindLatestCallCount);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+    }
+
+    // UT009-09 (Abnormal): an ineligible account is rejected inside the transaction before OTP consumption.
+    [TestMethod]
+    public async Task VerifyForgotPasswordOtp_SuspendedAccountThrowsWithoutConsumingOtp()
+    {
+        var user = EnabledUser();
+        user.Status = "suspended";
+        var tokens = new AuthTokenRepositoryStub();
+        var otp = new AuthToken
+        {
+            TokenId = Guid.NewGuid(), AppUserId = user.AppUserId, Purpose = AuthConstants.OtpPurpose,
+            TokenHash = "stored-hash", CreatedAt = Now.UtcDateTime, ExpiresAt = Now.AddMinutes(5).UtcDateTime
+        };
+        tokens.Tokens.Add(otp);
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)));
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() => service.VerifyForgotPasswordOtpAsync(
+            new VerifyForgotPasswordOtpRequest { Email = user.Email, LoginType = "USER", Otp = "123456" }));
+
+        Assert.AreEqual("Invalid or expired token.", exception.Message);
+        Assert.AreEqual(0, tokens.FindLatestCallCount);
+        Assert.AreEqual(0, otp.AttemptCount);
+        Assert.IsNull(otp.UsedAt);
+        Assert.IsFalse(tokens.Tokens.Any(t => t.Purpose == AuthConstants.PasswordResetPurpose));
+        Assert.AreEqual("suspended", user.Status);
+        Assert.AreEqual("hash", user.PasswordHash);
+    }
+
+    // UT009-10 (Abnormal): unsupported login type is rejected before owner and token lookup.
+    [TestMethod]
+    public async Task VerifyForgotPasswordOtp_UnsupportedLoginTypeThrowsBeforeRepositoryLookup()
+    {
+        var users = new UserRepositoryStub(null);
+        var staffs = new StaffRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var service = CreateService(users, staffs, tokens, new PasswordHasherStub(true),
+            new AccessTokenProviderStub("jwt", Now.AddMinutes(15)));
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyForgotPasswordOtpAsync(
+            new VerifyForgotPasswordOtpRequest { Email = "user@example.com", LoginType = "ADMIN", Otp = "123456" }));
+
+        Assert.AreEqual("Unsupported login type.", exception.Message);
+        Assert.AreEqual(0, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, staffs.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, tokens.FindLatestCallCount);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+    }
+
+    // UT006-01 (Normal): a valid resend after the cooldown refreshes the persisted challenge and sends a new OTP.
+    [TestMethod]
+    public async Task ResendRegistrationOtp_AfterCooldownRefreshesExistingChallenge()
+    {
+        var clock = new TestTimeProvider(Now);
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var users = new UserRepositoryStub(null);
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender, clock);
+        var challenge = await service.InitiateRegistrationAsync(ValidRegisterRequest("new@example.com"));
+        var token = tokens.Tokens.Single();
+        var originalId = token.TokenId;
+        token.AttemptCount = 3;
+        var restarted = CreateService(users, new StaffRepositoryStub(null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender, clock);
+        clock.Advance(TimeSpan.FromSeconds(61));
+
+        var response = await restarted.ResendRegistrationOtpAsync(new ResendRegistrationOtpRequest
+        {
+            ChallengeId = challenge.ChallengeId,
+            Email = " new@example.com "
+        });
+
+        Assert.AreEqual(originalId, response.ChallengeId);
+        Assert.AreSame(token, tokens.Tokens.Single());
+        Assert.AreEqual(1, tokens.Tokens.Count);
+        Assert.AreEqual(clock.GetUtcNow().UtcDateTime, token.CreatedAt);
+        Assert.AreEqual(clock.GetUtcNow().AddMinutes(5).UtcDateTime, token.ExpiresAt);
+        Assert.IsNull(token.UsedAt);
+        Assert.AreEqual(0, token.AttemptCount);
+        Assert.AreEqual(CreateHasher().HashOtp(token.TokenId, token.Purpose, sender.LastOtp), token.TokenHash);
+        Assert.AreEqual(2, sender.SendCallCount);
+        Assert.AreEqual("new@example.com", sender.LastTo);
+        Assert.AreEqual("SOS SAFETY - Verification Code", sender.LastSubject);
+        Assert.AreEqual(6, sender.LastOtp.Length);
+        Assert.AreEqual("hashed:Str0ng!Pass", users.Added?.PasswordHash);
+        Assert.AreEqual("0918765432", users.Added?.PhoneNumber);
+    }
+
+    // UT011-01 (Normal): a valid USER refresh rotates only the selected session and preserves its absolute expiry.
+    [TestMethod]
+    public async Task RefreshToken_ValidUserRotatesRefreshTokenAndPreservesSessionExpiry()
+    {
+        const string refreshToken = "user-refresh-token";
+        var user = EnabledUser();
+        var devices = new LoginDeviceRepositoryStub();
+        var session = AddRefreshSession(devices, user.AppUserId, false, refreshToken,
+            Now.AddDays(-1).UtcDateTime, Now.AddDays(89).UtcDateTime);
+        var unrelatedSession = AddRefreshSession(devices, Guid.NewGuid(), false, "unrelated-refresh-token",
+            Now.AddDays(-1).UtcDateTime, Now.AddDays(89).UtcDateTime);
+        var originalHash = session.RefreshTokenHash;
+        var originalExpiry = session.ExpiresAt;
+        var unrelatedHash = unrelatedSession.RefreshTokenHash;
+        var unrelatedLastSeenAt = unrelatedSession.LastSeenAt;
+        var provider = new AccessTokenProviderStub("new-access-token", Now.AddMinutes(15));
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), provider,
+            timeProvider: new TestTimeProvider(Now), devices: devices);
+
+        var response = await service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = refreshToken });
+
+        Assert.AreEqual("new-access-token", response.Token);
+        Assert.AreEqual(Now.AddMinutes(15).UtcDateTime, response.ExpiresAt);
+        Assert.AreEqual(user.AppUserId, response.UserId);
+        Assert.AreEqual(user.Email, response.Email);
+        Assert.AreEqual(user.FullName, response.FullName);
+        Assert.AreEqual(user.UserType, response.Role);
+        Assert.AreEqual(AuthConstants.UserLoginType, response.LoginType);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(response.RefreshToken));
+        Assert.AreNotEqual(refreshToken, response.RefreshToken);
+        Assert.AreNotEqual(originalHash, session.RefreshTokenHash);
+        Assert.AreEqual(CreateHasher().HashRandomToken(response.RefreshToken), session.RefreshTokenHash);
+        Assert.AreEqual(Now.UtcDateTime, session.LastSeenAt);
+        Assert.AreEqual(originalExpiry, session.ExpiresAt);
+        Assert.IsNull(session.RevokedAt);
+        Assert.AreEqual(unrelatedHash, unrelatedSession.RefreshTokenHash);
+        Assert.AreEqual(unrelatedLastSeenAt, unrelatedSession.LastSeenAt);
+        Assert.AreEqual(1, provider.CreateCallCount);
+        Assert.AreEqual(session.LoginDeviceId, provider.LastSessionId);
+    }
+
+    // UT011-02 (Normal): a valid STAFF refresh uses the staff owner branch and rotates the staff session.
+    [TestMethod]
+    public async Task RefreshToken_ValidStaffRotatesRefreshTokenAndReturnsStaffIdentity()
+    {
+        const string refreshToken = "staff-refresh-token";
+        var staff = new Staff
+        {
+            StaffId = Guid.NewGuid(), Email = "staff@example.com", FullName = "Staff User",
+            Position = "Dispatcher", Status = AuthConstants.ActiveStatus, PasswordHash = "hash"
+        };
+        var devices = new LoginDeviceRepositoryStub();
+        var session = AddRefreshSession(devices, staff.StaffId, true, refreshToken,
+            Now.AddDays(-1).UtcDateTime, Now.AddDays(89).UtcDateTime);
+        var originalHash = session.RefreshTokenHash;
+        var originalExpiry = session.ExpiresAt;
+        var provider = new AccessTokenProviderStub("new-staff-access-token", Now.AddMinutes(15));
+        var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), provider,
+            timeProvider: new TestTimeProvider(Now), devices: devices);
+
+        var response = await service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = refreshToken });
+
+        Assert.AreEqual("new-staff-access-token", response.Token);
+        Assert.AreEqual(Now.AddMinutes(15).UtcDateTime, response.ExpiresAt);
+        Assert.AreEqual(staff.StaffId, response.UserId);
+        Assert.AreEqual(staff.Email, response.Email);
+        Assert.AreEqual(staff.FullName, response.FullName);
+        Assert.AreEqual(staff.Position, response.Role);
+        Assert.AreEqual(AuthConstants.StaffLoginType, response.LoginType);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(response.RefreshToken));
+        Assert.AreNotEqual(refreshToken, response.RefreshToken);
+        Assert.AreNotEqual(originalHash, session.RefreshTokenHash);
+        Assert.AreEqual(CreateHasher().HashRandomToken(response.RefreshToken), session.RefreshTokenHash);
+        Assert.AreEqual(Now.UtcDateTime, session.LastSeenAt);
+        Assert.AreEqual(originalExpiry, session.ExpiresAt);
+        Assert.IsNull(session.RevokedAt);
+        Assert.AreEqual(1, provider.CreateCallCount);
+        Assert.AreEqual(session.LoginDeviceId, provider.LastSessionId);
+    }
+
+    // UT011-03 (Abnormal): whitespace is rejected before hashing or repository lookup.
+    [TestMethod]
+    public async Task RefreshToken_WhitespaceTokenThrowsBeforeRepositoryLookup()
+    {
+        var devices = new LoginDeviceRepositoryStub();
+        var provider = new AccessTokenProviderStub("access", Now.AddMinutes(15));
+        var service = CreateService(new UserRepositoryStub(EnabledUser()), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), provider, devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() =>
+            service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = "   " }));
+
+        Assert.AreEqual("Invalid or expired token.", exception.Message);
+        Assert.AreEqual(0, devices.FindByRefreshHashCallCount);
+        Assert.AreEqual(0, devices.TrackedLookupCallCount);
+        Assert.AreEqual(0, provider.CreateCallCount);
+        Assert.AreEqual(0, devices.Devices.Count);
+    }
+
+    // UT011-04 (Abnormal): an unknown opaque refresh token cannot rotate any session.
+    [TestMethod]
+    public async Task RefreshToken_UnknownTokenThrowsWithoutSessionChanges()
+    {
+        var user = EnabledUser();
+        var devices = new LoginDeviceRepositoryStub();
+        var session = AddRefreshSession(devices, user.AppUserId, false, "stored-refresh-token",
+            Now.AddDays(-1).UtcDateTime, Now.AddDays(89).UtcDateTime);
+        var originalHash = session.RefreshTokenHash;
+        var originalLastSeenAt = session.LastSeenAt;
+        var provider = new AccessTokenProviderStub("access", Now.AddMinutes(15));
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), provider, devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() =>
+            service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = "unknown-refresh-token" }));
+
+        Assert.AreEqual("Invalid or expired token.", exception.Message);
+        Assert.AreEqual(originalHash, session.RefreshTokenHash);
+        Assert.AreEqual(originalLastSeenAt, session.LastSeenAt);
+        Assert.IsNull(session.RevokedAt);
+        Assert.AreEqual(1, devices.FindByRefreshHashCallCount);
+        Assert.AreEqual(0, devices.TrackedLookupCallCount);
+        Assert.AreEqual(0, provider.CreateCallCount);
+    }
+
+    // UT011-05 (Abnormal): a revoked session is rejected without rotating its token.
+    [TestMethod]
+    public async Task RefreshToken_RevokedSessionThrowsWithoutRotation()
+    {
+        const string refreshToken = "revoked-refresh-token";
+        var user = EnabledUser();
+        var devices = new LoginDeviceRepositoryStub();
+        var session = AddRefreshSession(devices, user.AppUserId, false, refreshToken,
+            Now.AddDays(-1).UtcDateTime, Now.AddDays(89).UtcDateTime, Now.AddMinutes(-1).UtcDateTime);
+        var originalHash = session.RefreshTokenHash;
+        var originalLastSeenAt = session.LastSeenAt;
+        var provider = new AccessTokenProviderStub("access", Now.AddMinutes(15));
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), provider,
+            timeProvider: new TestTimeProvider(Now), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() =>
+            service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = refreshToken }));
+
+        Assert.AreEqual("Invalid or expired token.", exception.Message);
+        Assert.AreEqual(originalHash, session.RefreshTokenHash);
+        Assert.AreEqual(originalLastSeenAt, session.LastSeenAt);
+        Assert.AreEqual(Now.AddMinutes(-1).UtcDateTime, session.RevokedAt);
+        Assert.AreEqual(1, devices.FindByRefreshHashCallCount);
+        Assert.AreEqual(1, devices.TrackedLookupCallCount);
+        Assert.AreEqual(0, provider.CreateCallCount);
+    }
+
+    // UT011-06 (Abnormal): a disabled owner cannot use an otherwise valid refresh session.
+    [TestMethod]
+    public async Task RefreshToken_DisabledAccountThrowsWithoutRotation()
+    {
+        const string refreshToken = "disabled-owner-refresh-token";
+        var user = EnabledUser();
+        user.Status = "suspended";
+        var devices = new LoginDeviceRepositoryStub();
+        var session = AddRefreshSession(devices, user.AppUserId, false, refreshToken,
+            Now.AddDays(-1).UtcDateTime, Now.AddDays(89).UtcDateTime);
+        var originalHash = session.RefreshTokenHash;
+        var originalLastSeenAt = session.LastSeenAt;
+        var provider = new AccessTokenProviderStub("access", Now.AddMinutes(15));
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), provider,
+            timeProvider: new TestTimeProvider(Now), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<AccountDisabledException>(() =>
+            service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = refreshToken }));
+
+        Assert.AreEqual("This account is disabled.", exception.Message);
+        Assert.AreEqual(originalHash, session.RefreshTokenHash);
+        Assert.AreEqual(originalLastSeenAt, session.LastSeenAt);
+        Assert.IsNull(session.RevokedAt);
+        Assert.AreEqual(1, devices.FindByRefreshHashCallCount);
+        Assert.AreEqual(1, devices.TrackedLookupCallCount);
+        Assert.AreEqual(0, provider.CreateCallCount);
+    }
+
+    // UT011-07 (Abnormal): the previous token is no longer accepted after rotation.
+    [TestMethod]
+    public async Task RefreshToken_RotatedTokenCannotBeReused()
+    {
+        const string refreshToken = "single-use-refresh-token";
+        var user = EnabledUser();
+        var devices = new LoginDeviceRepositoryStub();
+        var session = AddRefreshSession(devices, user.AppUserId, false, refreshToken,
+            Now.AddDays(-1).UtcDateTime, Now.AddDays(89).UtcDateTime);
+        var provider = new AccessTokenProviderStub("access", Now.AddMinutes(15));
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), provider,
+            timeProvider: new TestTimeProvider(Now), devices: devices);
+        var rotated = await service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = refreshToken });
+        var rotatedHash = session.RefreshTokenHash;
+        var rotatedLastSeenAt = session.LastSeenAt;
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() =>
+            service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = refreshToken }));
+
+        Assert.AreEqual("Invalid or expired token.", exception.Message);
+        Assert.AreEqual(CreateHasher().HashRandomToken(rotated.RefreshToken), rotatedHash);
+        Assert.AreEqual(rotatedHash, session.RefreshTokenHash);
+        Assert.AreEqual(rotatedLastSeenAt, session.LastSeenAt);
+        Assert.AreEqual(2, devices.FindByRefreshHashCallCount);
+        Assert.AreEqual(1, devices.TrackedLookupCallCount);
+        Assert.AreEqual(1, provider.CreateCallCount);
+    }
+
+    // UT011-08 (Boundary): expiry is exclusive, so ExpiresAt == Now is rejected.
+    [TestMethod]
+    public async Task RefreshToken_ExpiresExactlyNowThrowsWithoutRotation()
+    {
+        const string refreshToken = "boundary-refresh-token";
+        var user = EnabledUser();
+        var devices = new LoginDeviceRepositoryStub();
+        var session = AddRefreshSession(devices, user.AppUserId, false, refreshToken,
+            Now.AddDays(-90).UtcDateTime, Now.UtcDateTime);
+        var originalHash = session.RefreshTokenHash;
+        var originalLastSeenAt = session.LastSeenAt;
+        var provider = new AccessTokenProviderStub("access", Now.AddMinutes(15));
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), provider,
+            timeProvider: new TestTimeProvider(Now), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() =>
+            service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = refreshToken }));
+
+        Assert.AreEqual("Invalid or expired token.", exception.Message);
+        Assert.AreEqual(originalHash, session.RefreshTokenHash);
+        Assert.AreEqual(originalLastSeenAt, session.LastSeenAt);
+        Assert.AreEqual(Now.UtcDateTime, session.ExpiresAt);
+        Assert.IsNull(session.RevokedAt);
+        Assert.AreEqual(1, devices.FindByRefreshHashCallCount);
+        Assert.AreEqual(1, devices.TrackedLookupCallCount);
+        Assert.AreEqual(0, provider.CreateCallCount);
+    }
+
+    // UT011-09 (Abnormal): a session whose owner no longer exists cannot be refreshed.
+    [TestMethod]
+    public async Task RefreshToken_MissingOwnerThrowsWithoutRotation()
+    {
+        const string refreshToken = "missing-owner-refresh-token";
+        var devices = new LoginDeviceRepositoryStub();
+        var session = AddRefreshSession(devices, Guid.NewGuid(), false, refreshToken,
+            Now.AddDays(-1).UtcDateTime, Now.AddDays(89).UtcDateTime);
+        var originalHash = session.RefreshTokenHash;
+        var originalLastSeenAt = session.LastSeenAt;
+        var users = new UserRepositoryStub(null);
+        var provider = new AccessTokenProviderStub("access", Now.AddMinutes(15));
+        var service = CreateService(users, new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), provider, timeProvider: new TestTimeProvider(Now), devices: devices);
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidAuthTokenException>(() =>
+            service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = refreshToken }));
+
+        Assert.AreEqual("Invalid or expired token.", exception.Message);
+        Assert.AreEqual(originalHash, session.RefreshTokenHash);
+        Assert.AreEqual(originalLastSeenAt, session.LastSeenAt);
+        Assert.IsNull(session.RevokedAt);
+        Assert.AreEqual(1, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(1, devices.FindByRefreshHashCallCount);
+        Assert.AreEqual(1, devices.TrackedLookupCallCount);
+        Assert.AreEqual(0, provider.CreateCallCount);
+    }
+
+    // UT011-10 (Abnormal): concurrent reuse allows one atomic rotation and rejects the competing request.
+    [TestMethod]
+    public async Task ConcurrentRefresh_AllowsOnlyOneRotationAndPreservesAbsoluteExpiry()
+    {
+        var user = EnabledUser();
+        var devices = new LoginDeviceRepositoryStub();
+        var provider = new AccessTokenProviderStub("jwt", Now.AddMinutes(15));
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), provider, devices: devices);
+        var login = await service.LoginAsync(new LoginRequest { Username = user.Email, Password = "password", LoginType = "USER" });
+        var device = devices.Devices.Single();
+        var originalHash = device.RefreshTokenHash;
+        var originalExpiry = device.ExpiresAt;
+        async Task<bool> Rotate()
+        {
+            try { await service.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = login.RefreshToken }); return true; }
+            catch (InvalidAuthTokenException) { return false; }
+        }
+        var results = await Task.WhenAll(Rotate(), Rotate());
+        Assert.AreEqual(1, results.Count(x => x));
+        Assert.AreEqual(1, results.Count(x => !x));
+        Assert.AreNotEqual(originalHash, device.RefreshTokenHash);
+        Assert.AreEqual(Now.UtcDateTime, device.LastSeenAt);
+        Assert.AreEqual(originalExpiry, device.ExpiresAt);
+        Assert.AreEqual(Now.AddDays(90).UtcDateTime, device.ExpiresAt);
+        Assert.IsNull(device.RevokedAt);
+        Assert.AreEqual(2, provider.CreateCallCount);
+        Assert.AreEqual(device.LoginDeviceId, provider.LastSessionId);
+    }
+
+    // UT010-02 (Normal): a valid STAFF reset updates staff fields and revokes only staff-owned sessions.
+    [TestMethod]
+    public async Task ResetPassword_ValidStaffRequestUpdatesPasswordAndRevokesStaffSessions()
+    {
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@example.com", FullName = "Staff", Position = "Dispatcher", Status = "active", PasswordHash = "hash", MustChangePassword = true };
+        var tokens = new AuthTokenRepositoryStub();
+        var devices = new LoginDeviceRepositoryStub();
+        var sender = new EmailSenderStub();
+        var passwordHasher = new PasswordHasherStub(true);
+        var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), tokens, passwordHasher, new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender, devices: devices);
+        await service.LoginAsync(new LoginRequest { Username = staff.Email, Password = "password", LoginType = "STAFF" });
+        var staffSession = devices.Devices.Single();
+        var foreignUserSession = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(), AppUserId = Guid.NewGuid(),
+            ExpiresAt = Now.AddDays(1).UtcDateTime
+        };
+        devices.Devices.Add(foreignUserSession);
+        Assert.AreEqual(staff.StaffId, staffSession.StaffId);
+        Assert.IsNull(staffSession.AppUserId);
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = staff.Email, LoginType = "STAFF" });
+        var reset = await service.VerifyForgotPasswordOtpAsync(new VerifyForgotPasswordOtpRequest { Email = staff.Email, LoginType = "STAFF", Otp = sender.LastOtp });
+        var resetRecord = tokens.Tokens.Single(t => t.Purpose == AuthConstants.PasswordResetPurpose);
+        var invalidationCount = tokens.InvalidateCallCount;
+
+        await service.ResetPasswordAsync(new ResetPasswordRequest { Email = staff.Email, LoginType = "STAFF", ResetToken = reset, NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass" });
+
+        Assert.AreEqual("hashed:Str0ng!Pass", staff.PasswordHash);
+        Assert.IsFalse(staff.MustChangePassword);
+        Assert.AreEqual(Now.UtcDateTime, staff.UpdatedAt);
+        Assert.AreEqual(Now.UtcDateTime, staff.EmailVerifiedAt);
+        Assert.AreEqual(AuthConstants.ActiveStatus, staff.Status);
+        Assert.AreEqual(1, passwordHasher.HashCallCount);
+        Assert.AreEqual(Now.UtcDateTime, resetRecord.UsedAt);
+        Assert.AreEqual(Now.UtcDateTime, staffSession.RevokedAt);
+        Assert.IsNull(foreignUserSession.RevokedAt);
+        Assert.AreEqual(1, devices.RevokeAllCallCount);
+        Assert.AreEqual(invalidationCount + 3, tokens.InvalidateCallCount);
+        CollectionAssert.AreEqual(
+            new[] { AuthConstants.EmailVerificationPurpose, AuthConstants.OtpPurpose, AuthConstants.PasswordResetPurpose },
+            tokens.InvalidatedPurposes.TakeLast(3).ToArray());
+    }
+
+    // UT006-04 / UT007-05 (Abnormal): a stale challenge cannot replace or consume the latest registration OTP.
+    [TestMethod]
+    public async Task ReRegistration_BindsUpdatedPasswordToNewChallengeOnly()
+    {
+        var clock = new TestTimeProvider(Now);
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var users = new UserRepositoryStub(null);
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender, clock);
+        var old = await service.InitiateRegistrationAsync(ValidRegisterRequest("new@example.com"));
+        clock.Advance(TimeSpan.FromSeconds(60));
+        var current = await service.InitiateRegistrationAsync(new RegisterRequest { Email = "new@example.com", Phone = "0918765432", FullName = "Actual Owner", Password = "An0ther!Pass" });
+        Assert.AreNotEqual(old.ChallengeId, current.ChallengeId);
+        Assert.AreEqual("hashed:An0ther!Pass", users.Added?.PasswordHash);
+        var currentToken = tokens.Tokens.Last();
+        var currentHash = currentToken.TokenHash;
+        var currentCreatedAt = currentToken.CreatedAt;
+        var currentExpiresAt = currentToken.ExpiresAt;
+        var verificationException = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyRegistrationOtpAsync(
+            new VerifyOtpRequest { Email = "new@example.com", Otp = sender.LastOtp, ChallengeId = old.ChallengeId }));
+        Assert.AreEqual("OTP expired or invalid email.", verificationException.Message);
+        Assert.AreEqual(AuthConstants.PendingStatus, users.Added?.Status);
+        Assert.IsNull(users.Added?.EmailVerifiedAt);
+        Assert.AreEqual(currentHash, currentToken.TokenHash);
+        Assert.AreEqual(currentCreatedAt, currentToken.CreatedAt);
+        Assert.AreEqual(currentExpiresAt, currentToken.ExpiresAt);
+        Assert.IsNull(currentToken.UsedAt);
+        Assert.AreEqual(0, currentToken.AttemptCount);
+        clock.Advance(TimeSpan.FromSeconds(60));
+        var latest = tokens.Tokens.Last();
+        var tokenCount = tokens.Tokens.Count;
+        var latestHash = latest.TokenHash;
+        var latestCreatedAt = latest.CreatedAt;
+        var latestExpiresAt = latest.ExpiresAt;
+        var latestUsedAt = latest.UsedAt;
+        var latestAttemptCount = latest.AttemptCount;
+        var emailBody = sender.LastBody;
+        var successfulEmails = sender.SendCallCount;
+
+        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ResendRegistrationOtpAsync(
+            new ResendRegistrationOtpRequest { Email = "new@example.com", ChallengeId = old.ChallengeId }));
+
+        Assert.AreEqual("Registration changed. Please register again.", exception.Message);
+        Assert.AreEqual(tokenCount, tokens.Tokens.Count);
+        Assert.AreEqual(latestHash, latest.TokenHash);
+        Assert.AreEqual(latestCreatedAt, latest.CreatedAt);
+        Assert.AreEqual(latestExpiresAt, latest.ExpiresAt);
+        Assert.AreEqual(latestUsedAt, latest.UsedAt);
+        Assert.AreEqual(latestAttemptCount, latest.AttemptCount);
+        Assert.AreEqual(successfulEmails, sender.SendCallCount);
+        Assert.AreEqual(emailBody, sender.LastBody);
+        await service.VerifyRegistrationOtpAsync(new VerifyOtpRequest { Email = "new@example.com", Otp = sender.LastOtp, ChallengeId = current.ChallengeId });
+        Assert.AreEqual("active", users.Added?.Status);
+        Assert.AreEqual("Actual Owner", users.Added?.FullName);
+    }
+
+    [TestMethod]
+    public async Task ChangePassword_FiveWrongGuessesLockForFiveMinutes()
+    {
+        var user = EnabledUser();
+        var clock = new TestTimeProvider(Now);
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(), new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), timeProvider: clock);
+        var request = new ChangePasswordRequest { OldPassword = "wrong", NewPassword = "Str0ng! Pass", ConfirmPassword = "Str0ng! Pass" };
+        for (var i = 0; i < 4; i++)
+            await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ChangePasswordAsync(user.AppUserId, "USER", request));
+        await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => service.ChangePasswordAsync(user.AppUserId, "USER", request));
+        clock.Advance(TimeSpan.FromMinutes(4));
+        await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => service.ChangePasswordAsync(user.AppUserId, "USER", request));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ChangePasswordAsync(user.AppUserId, "USER", request));
+        Assert.AreEqual("hash", user.PasswordHash);
+    }
+
+    // UT008-06 (Boundary): the fifth send is allowed, while the sixth is locked for ten minutes.
+    [TestMethod]
+    public async Task ForgotPassword_FifthCodeUsableAndSuccessClearsSendLock()
+    {
+        var user = EnabledUser();
+        var clock = new TestTimeProvider(Now);
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender, clock);
+        var send = new ForgotPasswordRequest { Email = user.Email, LoginType = "USER" };
+        for (var i = 0; i < 5; i++) { await service.InitiateForgotPasswordAsync(send); clock.Advance(TimeSpan.FromMinutes(1)); }
+        Assert.AreEqual(5, sender.SendCallCount);
+        Assert.AreEqual(5, tokens.Tokens.Count(t => t.Purpose == AuthConstants.OtpPurpose));
+        Assert.AreEqual(4, tokens.Tokens.Count(t => t.Purpose == AuthConstants.OtpPurpose && t.UsedAt != null));
+        Assert.AreEqual(Now.AddMinutes(4).UtcDateTime, tokens.Tokens.Last().CreatedAt);
+        var exception = await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => service.InitiateForgotPasswordAsync(send));
+        Assert.AreEqual(540, exception.RetryAfterSeconds);
+        Assert.AreEqual(5, sender.SendCallCount);
+        Assert.AreEqual(5, tokens.Tokens.Count(t => t.Purpose == AuthConstants.OtpPurpose));
+        var reset = await service.VerifyForgotPasswordOtpAsync(new VerifyForgotPasswordOtpRequest { Email = user.Email, LoginType = "USER", Otp = sender.LastOtp });
+        await service.ResetPasswordAsync(new ResetPasswordRequest { Email = user.Email, LoginType = "USER", ResetToken = reset, NewPassword = " Str0ng! Pass ", ConfirmPassword = " Str0ng! Pass " });
+        Assert.AreEqual("hashed: Str0ng! Pass ", user.PasswordHash);
+        await service.InitiateForgotPasswordAsync(send);
+        Assert.AreEqual(6, sender.SendCallCount);
+    }
+
+    // UT008-03 (Abnormal): unknown email follows the same send limit while revealing no account existence.
+    [TestMethod]
+    public async Task UnknownEmail_HasSameFiveSendLimitAndTenMinuteUnlock()
+    {
+        var clock = new TestTimeProvider(Now);
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender, clock);
+        var send = new ForgotPasswordRequest { Email = "unknown@example.com", LoginType = "USER" };
+        for (var i = 0; i < 5; i++) { await service.InitiateForgotPasswordAsync(send); clock.Advance(TimeSpan.FromMinutes(1)); }
+        var exception = await Assert.ThrowsExactlyAsync<AuthRateLimitException>(() => service.InitiateForgotPasswordAsync(send));
+        Assert.AreEqual(540, exception.RetryAfterSeconds);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.AreEqual(0, tokens.InvalidateCallCount);
+        Assert.AreEqual(0, sender.SendAttemptCount);
+        Assert.IsNull(sender.LastBody);
+        clock.Advance(TimeSpan.FromMinutes(9));
+        await service.InitiateForgotPasswordAsync(send);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.AreEqual(0, sender.SendAttemptCount);
+    }
+
+    [TestMethod]
+    public void PasswordValidators_ShareRulesAndPreserveSpaces()
+    {
+        new RegisterRequestValidator().ValidateAndThrow(new RegisterRequest { FullName = "User", Email = "u@example.com", Phone = "0912345678", Password = " Aa1! xyz " });
+        new ChangePasswordRequestValidator().ValidateAndThrow(new ChangePasswordRequest { OldPassword = "old", NewPassword = " Aa1! xyz ", ConfirmPassword = " Aa1! xyz " });
+        new ResetPasswordRequestValidator().ValidateAndThrow(new ResetPasswordRequest { ResetToken = "token", NewPassword = " Aa1! xyz ", ConfirmPassword = " Aa1! xyz " });
+        Assert.IsFalse(PasswordPolicy.IsStrong("Aa123456 "));
+        Assert.IsFalse(PasswordPolicy.IsStrong("Aa1! x"));
+    }
+
+    // UT008-08 (Abnormal): delivery failure is hidden after token persistence and produces one warning log.
+    [TestMethod]
+    public async Task InitiateForgotPassword_EmailDeliveryFailureKeepsGenericSuccessAndLogsWarning()
+    {
+        var user = EnabledUser();
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub { FailDelivery = true };
+        var logger = new LoggerStub<AuthService>();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender, logger: logger);
+
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = "USER" });
+
+        var otp = tokens.Tokens.Single();
+        Assert.AreEqual(AuthConstants.OtpPurpose, otp.Purpose);
+        Assert.AreEqual(user.AppUserId, otp.AppUserId);
+        Assert.AreEqual(Now.UtcDateTime, otp.CreatedAt);
+        Assert.AreEqual(Now.AddMinutes(5).UtcDateTime, otp.ExpiresAt);
+        Assert.AreEqual(64, otp.TokenHash.Length);
+        Assert.AreEqual(1, sender.SendAttemptCount);
+        Assert.AreEqual(0, sender.SendCallCount);
+        var warning = logger.Entries.Single();
+        Assert.AreEqual(LogLevel.Warning, warning.Level);
+        Assert.AreEqual("Password reset email delivery failed; the caller can retry after cooldown.", warning.Message);
+    }
+
+    [TestMethod]
+    [DataRow("USER")]
+    [DataRow("STAFF")]
+    public async Task PendingAccount_RequiresEmailOtpAndStrongPasswordBeforeActivation(string type)
+    {
+        var user = EnabledUser(); user.Status = "pending"; user.EmailVerifiedAt = null;
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = user.Email, FullName = "Staff", Position = "Dispatcher", Status = "pending", PasswordHash = "temporary", MustChangePassword = true };
+        var sender = new EmailSenderStub();
+        var tokens = new AuthTokenRepositoryStub();
+        var service = CreateService(new UserRepositoryStub(type == "USER" ? user : null), new StaffRepositoryStub(type == "STAFF" ? staff : null), tokens, new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.LoginAsync(new LoginRequest { Username = user.Email, Password = "temporary", LoginType = type }));
+        await service.InitiateForgotPasswordAsync(new ForgotPasswordRequest { Email = user.Email, LoginType = type });
+        Assert.AreEqual(6, sender.LastOtp.Length);
+        var reset = await service.VerifyForgotPasswordOtpAsync(new VerifyForgotPasswordOtpRequest { Email = user.Email, LoginType = type, Otp = sender.LastOtp });
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ResetPasswordAsync(new ResetPasswordRequest { Email = user.Email, LoginType = type, ResetToken = reset, NewPassword = "weak", ConfirmPassword = "weak" }));
+        await service.ResetPasswordAsync(new ResetPasswordRequest { Email = user.Email, LoginType = type, ResetToken = reset, NewPassword = "Str0ng!Pass", ConfirmPassword = "Str0ng!Pass" });
+        Assert.AreEqual("active", type == "USER" ? user.Status : staff.Status);
+        Assert.IsNotNull(type == "USER" ? user.EmailVerifiedAt : staff.EmailVerifiedAt);
+        if (type == "STAFF") Assert.IsFalse(staff.MustChangePassword);
+        await Assert.ThrowsExactlyAsync<ExpiredPasswordResetException>(() => service.ResetPasswordAsync(new ResetPasswordRequest { Email = user.Email, LoginType = type, ResetToken = reset, NewPassword = "Str0ng!Other", ConfirmPassword = "Str0ng!Other" }));
+    }
+
     private static AuthService CreateService(
         IUserRepository userRepository,
         IStaffRepository staffRepository,
         IAuthTokenRepository tokenRepository,
         IPasswordHasher passwordHasher,
-        IAccessTokenProvider tokenProvider) =>
+        IAccessTokenProvider tokenProvider,
+        EmailSenderStub? emailSender = null,
+        TestTimeProvider? timeProvider = null,
+        LoginDeviceRepositoryStub? devices = null, IGoogleIdentityVerifier? google = null,
+        ILogger<AuthService>? logger = null) =>
         new(
             userRepository,
             staffRepository,
             tokenRepository,
             passwordHasher,
             tokenProvider,
-            new TestTimeProvider(Now));
+            timeProvider ?? new TestTimeProvider(Now),
+            new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
+            emailSender ?? new EmailSenderStub(),
+            new LoginRequestValidator(),
+            new RegisterRequestValidator(),
+            new VerifyOtpRequestValidator(),
+            new ChangePasswordRequestValidator(),
+            new ResetPasswordRequestValidator(),
+            devices ?? new LoginDeviceRepositoryStub(), new AuthUnitOfWorkStub(), CreateHasher(), logger, google);
+
+    private sealed class GoogleVerifierStub(GoogleIdentity identity) : IGoogleIdentityVerifier
+    {
+        public Task<GoogleIdentity> VerifyAsync(string token, CancellationToken cancellationToken = default) => Task.FromResult(identity);
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_ExistingEmailPreservesUserAndPassword()
+    {
+        var user = EnabledUser();
+        var users = new UserRepositoryStub(user);
+        var service = CreateService(users, new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("google-sub", user.Email, "Google Name", true, true)));
+        var response = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
+        Assert.AreEqual(user.AppUserId, response.UserId);
+        Assert.AreEqual("google-sub", user.GoogleSub);
+        Assert.IsNotNull(user.PasswordHash);
+        Assert.IsNull(users.Added);
+    }
+
+    // Additional registration security coverage for a Google-only application user.
+    [TestMethod]
+    public async Task GoogleLogin_NewUserHasNoPasswordAndCannotRegisterAgain()
+    {
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub();
+        var service = CreateService(users, new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender,
+            google: new GoogleVerifierStub(new("google-sub", "new@gmail.com", "New User", true, true)));
+        var first = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
+        var second = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
+        Assert.AreEqual(first.UserId, second.UserId);
+        Assert.IsNull(users.Added!.PasswordHash);
+        var error = await Assert.ThrowsExactlyAsync<ConflictException>(() => service.InitiateRegistrationAsync(new()
+        { Email = "new@gmail.com", FullName = "New User", Phone = "0901234567", Password = "StrongPass1!" }));
+        Assert.AreEqual("This email is linked to a Google account. Please sign in with Google and add a password using Change Password in Profile.", error.Message);
+        Assert.IsNull(users.Added.PasswordHash);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.IsNull(sender.LastBody);
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_UnverifiedOrNonAuthoritativeEmailCannotLink()
+    {
+        foreach (var verified in new[] { true, false })
+        {
+            var user = EnabledUser();
+            var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+                new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+                google: new GoogleVerifierStub(new("google-sub", user.Email, "Name", verified, false)));
+            if (verified) await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
+            else await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
+            Assert.IsNull(user.GoogleSub);
+        }
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_DisabledAccountCannotSignIn()
+    {
+        var user = EnabledUser();
+        user.Status = "Locked";
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("google-sub", user.Email, "Name", true, true)));
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
+        Assert.IsNull(user.GoogleSub);
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_ThirdPartyEmailCanLinkAfterPasswordVerification()
+    {
+        var user = EnabledUser();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("google-sub", user.Email, "Name", true, false)));
+        var result = await service.GoogleLoginAsync(new() { IdToken = "token", ExistingPassword = "existing-password" });
+        Assert.AreEqual(user.AppUserId, result.UserId);
+        Assert.AreEqual("google-sub", user.GoogleSub);
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_LinkedSubjectPreservesIdentityWhenGoogleEmailChanges()
+    {
+        var user = EnabledUser();
+        user.GoogleSub = "google-sub";
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("google-sub", "changed@gmail.com", "Name", true, true)));
+        var result = await service.GoogleLoginAsync(new() { IdToken = "token" });
+        Assert.AreEqual(user.AppUserId, result.UserId);
+        Assert.AreEqual(user.Email, result.Email);
+    }
+
+    [TestMethod]
+    public async Task PasswordStatusAndSetup_GoogleAccountAddsPasswordToSameUser()
+    {
+        var user = EnabledUser();
+        user.PasswordHash = null;
+        user.GoogleSub = "google-sub";
+        var devices = new LoginDeviceRepositoryStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), devices: devices);
+        await service.ChangePasswordAsync(user.AppUserId, "USER", new() { NewPassword = "StrongPass1!", ConfirmPassword = "StrongPass1!" });
+        Assert.AreEqual("hashed:StrongPass1!", user.PasswordHash);
+        Assert.AreEqual("google-sub", user.GoogleSub);
+        // A subsequent request cannot use the setup path once a password exists.
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ChangePasswordAsync(user.AppUserId, "USER",
+            new() { NewPassword = "AnotherPass1!", ConfirmPassword = "AnotherPass1!" }));
+    }
+
+    [TestMethod]
+    public async Task PasswordSetup_RejectsMismatchedConfirmationAndDisabledAccount()
+    {
+        var user = EnabledUser();
+        user.PasswordHash = null;
+        user.GoogleSub = "google-sub";
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)));
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ChangePasswordAsync(user.AppUserId, "USER",
+            new() { NewPassword = "StrongPass1!", ConfirmPassword = "WrongPass1!" }));
+        Assert.IsNull(user.PasswordHash);
+        user.Status = "Locked";
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.ChangePasswordAsync(user.AppUserId, "USER",
+            new() { NewPassword = "StrongPass1!", ConfirmPassword = "StrongPass1!" }));
+        Assert.IsNull(user.PasswordHash);
+    }
+
+    [TestMethod]
+    [DataRow("Administrator")]
+    [DataRow("Dispatcher")]
+    [DataRow("MapModerator")]
+    public async Task GoogleLogin_StaffPreservesIdentityRolePasswordAndCreatesStaffSession(string role)
+    {
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", FullName = "Stored Staff Name", Position = role, Status = "active", PasswordHash = "stored-hash" };
+        var users = new UserRepositoryStub(null); var devices = new LoginDeviceRepositoryStub();
+        var service = CreateService(users, new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), devices: devices,
+            google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Google Name", true, true)));
+        var result = await service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "verified-token" });
+        Assert.AreEqual(staff.StaffId, result.UserId); Assert.AreEqual("STAFF", result.LoginType); Assert.AreEqual(role, result.Role);
+        Assert.AreEqual("Stored Staff Name", staff.FullName); Assert.AreEqual("stored-hash", staff.PasswordHash); Assert.AreEqual("staff-sub", staff.GoogleSub);
+        Assert.IsNull(users.Added); Assert.AreEqual(staff.StaffId, devices.Devices.Single().StaffId); Assert.IsNull(devices.Devices.Single().AppUserId);
+        var refreshed = await service.RefreshTokenAsync(new() { RefreshToken = result.RefreshToken });
+        Assert.AreEqual("STAFF", refreshed.LoginType); Assert.AreEqual(staff.StaffId, refreshed.UserId);
+    }
+    [TestMethod]
+    public async Task GoogleLogin_StaffMustExistAndDoesNotCreateUserFallback()
+    {
+        var users = new UserRepositoryStub(null);
+        var service = CreateService(users, new StaffRepositoryStub(null), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("staff-sub", "unknown@gmail.com", "Name", true, true)));
+        await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() => service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token" }));
+        Assert.IsNull(users.Added);
+    }
+    [TestMethod]
+    [DataRow("pending")]
+    [DataRow("suspended")]
+    [DataRow("deleted")]
+    public async Task GoogleLogin_NonActiveStaffCannotLinkOrLogin(string status)
+    {
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Status = status };
+        var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Name", true, true)));
+        await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token" }));
+        Assert.IsNull(staff.GoogleSub);
+    }
+    [TestMethod]
+    public async Task GoogleLogin_StaffThirdPartyEmailNeedsApplicationPasswordAndRejectsOtherSubject()
+    {
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@example.com", Position = "Dispatcher", Status = "active", PasswordHash = "hash" };
+        var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Name", true, false)));
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token" }));
+        Assert.IsNull(staff.GoogleSub);
+        var result = await service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token", ExistingPassword = "app-password" });
+        Assert.AreEqual(staff.StaffId, result.UserId);
+        staff.GoogleSub = "another-sub";
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token", ExistingPassword = "app-password" }));
+    }
+    // Additional cross-domain registration coverage for an email owned by a staff account.
+    [TestMethod]
+    public async Task InitiateRegistration_StaffEmailThrowsConflictWithoutSideEffects()
+    {
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Status = "active" };
+        var users = new UserRepositoryStub(null);
+        var tokens = new AuthTokenRepositoryStub();
+        var passwordHasher = new PasswordHasherStub(true);
+        var sender = new EmailSenderStub();
+        var service = CreateService(users, new StaffRepositoryStub(staff), tokens, passwordHasher,
+            new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
+
+        var exception = await Assert.ThrowsExactlyAsync<ConflictException>(() => service.InitiateRegistrationAsync(new()
+        { Email = " STAFF@gmail.com ", FullName = "Name", Phone = "0912345678", Password = "StrongPass1!" }));
+
+        Assert.AreEqual("Email is already registered.", exception.Message);
+        Assert.IsNull(users.Added);
+        Assert.AreEqual(0, passwordHasher.HashCallCount);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.IsNull(sender.LastBody);
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_StaffEmailCannotProvisionApplicationUser()
+    {
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Status = "active" };
+        var users = new UserRepositoryStub(null);
+        var service = CreateService(users, new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Name", true, true)));
+
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
+        Assert.IsNull(users.Added);
+    }
+    [TestMethod]
+    public async Task GoogleOnlyStaffCanSetFirstPasswordWithoutChangingIdentity()
+    {
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Position = "Dispatcher", Status = "active", GoogleSub = "staff-sub" };
+        var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)));
+        await service.ChangePasswordAsync(staff.StaffId, "STAFF", new() { NewPassword = "StrongPass1!", ConfirmPassword = "StrongPass1!" });
+        Assert.AreEqual("hashed:StrongPass1!", staff.PasswordHash); Assert.AreEqual("staff-sub", staff.GoogleSub);
+    }
+
+    [TestMethod]
+    public async Task GoogleLogin_LinkedStaffUsesStableSubjectAndRejectsInvalidDomain()
+    {
+        var staff = new Staff { StaffId = Guid.NewGuid(), Email = "original@example.com", GoogleSub = "staff-sub", Position = "Administrator", Status = "active" };
+        var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("staff-sub", "changed@gmail.com", "Name", true, true)));
+        var response = await service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token" });
+        Assert.AreEqual(staff.StaffId, response.UserId); Assert.AreEqual("original@example.com", staff.Email);
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.GoogleLoginAsync(new() { LoginType = "ADMIN", IdToken = "token" }));
+    }
 
     private sealed class UserRepositoryStub(AppUser? entity)
-        : GenericRepositoryStub<AppUser>(entity), IUserRepository;
+        : GenericRepositoryStub<AppUser>(entity), IUserRepository
+    {
+        public AppUser? Added { get; private set; }
+
+        public override Task AddAsync(
+            AppUser entityToAdd,
+            CancellationToken cancellationToken = default)
+        {
+            Added = entityToAdd;
+            return Task.CompletedTask;
+        }
+
+        public override Task<AppUser?> FirstOrDefaultAsync(Expression<Func<AppUser, bool>> predicate, CancellationToken cancellationToken = default) =>
+            Added is not null && predicate.Compile()(Added) ? Task.FromResult<AppUser?>(Added) : base.FirstOrDefaultAsync(predicate, cancellationToken);
+
+        public Task<IReadOnlyList<AppUser>> GetUsersAsync(string? role, string? status, string? search, bool? ekyc, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AppUser>>([]);
+        public IQueryable<AppUser> GetUsersQuery() => Array.Empty<AppUser>().AsQueryable();
+        public Task<AppUser?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default) => Task.FromResult<AppUser?>(null);
+    }
 
     private sealed class StaffRepositoryStub(Staff? entity)
-        : GenericRepositoryStub<Staff>(entity), IStaffRepository;
+        : GenericRepositoryStub<Staff>(entity), IStaffRepository
+    {
+        public Task<IReadOnlyList<Staff>> GetStaffsAsync(string? role, string? status, string? search, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Staff>>([]);
+        public IQueryable<Staff> GetStaffsQuery() => Array.Empty<Staff>().AsQueryable();
+        public Task<Staff?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default) => Task.FromResult<Staff?>(null);
+    }
 
     private sealed class AuthTokenRepositoryStub()
         : GenericRepositoryStub<AuthToken>(null), IAuthTokenRepository
     {
         public AuthToken? Existing { get; init; }
         public AuthToken? Added { get; private set; }
+        public List<AuthToken> Tokens { get; } = [];
+        public int InvalidateCallCount { get; private set; }
+        public List<string> InvalidatedPurposes { get; } = [];
+        public int FindLatestCallCount { get; private set; }
+
+        public Task<AuthToken?> FindLatestAsync(Guid ownerId, bool isStaff, string purpose, CancellationToken cancellationToken = default)
+        {
+            FindLatestCallCount++;
+            return Task.FromResult(Tokens.Where(t => (isStaff ? t.StaffId == ownerId : t.AppUserId == ownerId) && t.Purpose == purpose).OrderByDescending(t => t.CreatedAt).FirstOrDefault());
+        }
+        public Task InvalidateAsync(Guid ownerId, bool isStaff, string purpose, DateTime now, CancellationToken cancellationToken = default)
+        {
+            InvalidateCallCount++;
+            InvalidatedPurposes.Add(purpose);
+            foreach (var token in Tokens.Where(t => (isStaff ? t.StaffId == ownerId : t.AppUserId == ownerId) && t.Purpose == purpose && t.UsedAt == null)) token.UsedAt = now;
+            return Task.CompletedTask;
+        }
 
         public override Task<AuthToken?> FirstOrDefaultAsync(
             Expression<Func<AuthToken, bool>> predicate,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(
-                Existing is not null && predicate.Compile()(Existing)
-                    ? Existing
-                    : null);
+            Task.FromResult(Tokens.FirstOrDefault(predicate.Compile())
+                ?? (Existing is not null && predicate.Compile()(Existing) ? Existing : null));
 
         public override Task AddAsync(
             AuthToken entity,
             CancellationToken cancellationToken = default)
         {
             Added = entity;
+            Tokens.Add(entity);
             return Task.CompletedTask;
         }
     }
@@ -239,7 +2756,13 @@ public sealed class AuthServiceTests
     private abstract class GenericRepositoryStub<TEntity>(TEntity? entity)
         : IGenericRepository<TEntity> where TEntity : class
     {
+        public Task<(IReadOnlyList<TEntity> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<TEntity, bool>> predicate, Expression<Func<TEntity, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<TEntity, object>>[] includes) => throw new NotSupportedException();
+
         public int SaveChangesCallCount { get; private set; }
+        public int FirstOrDefaultCallCount { get; private set; }
 
         public Task<TEntity?> GetByIdAsync(
             object[] keyValues,
@@ -252,11 +2775,14 @@ public sealed class AuthServiceTests
 
         public virtual Task<TEntity?> FirstOrDefaultAsync(
             Expression<Func<TEntity, bool>> predicate,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(
+            CancellationToken cancellationToken = default)
+        {
+            FirstOrDefaultCallCount++;
+            return Task.FromResult(
                 entity is not null && predicate.Compile()(entity)
                     ? entity
                     : null);
+        }
 
         public Task<bool> ExistsAsync(
             Expression<Func<TEntity, bool>> predicate,
@@ -289,23 +2815,78 @@ public sealed class AuthServiceTests
         }
     }
 
+    private static VerificationTokenHasher CreateHasher() => new(
+        Microsoft.Extensions.Options.Options.Create(new SOS.Shared.Options.JwtOptions { Key = new string('k', 32) }),
+        new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+
+    private sealed class AuthUnitOfWorkStub : IAuthUnitOfWork
+    {
+        private readonly SemaphoreSlim _gate = new(1, 1);
+        public async Task<T> ExecuteAsync<T>(string key, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try { await Task.Yield(); return await operation(cancellationToken); }
+            finally { _gate.Release(); }
+        }
+    }
+
+    private sealed class LoginDeviceRepositoryStub : GenericRepositoryStub<LoginDevice>, ILoginDeviceRepository
+    {
+        public LoginDeviceRepositoryStub() : base(null) { }
+        public List<LoginDevice> Devices { get; } = [];
+        public int RevokeAllCallCount { get; private set; }
+        public int FindByRefreshHashCallCount { get; private set; }
+        public int TrackedLookupCallCount { get; private set; }
+        public override Task AddAsync(LoginDevice entity, CancellationToken cancellationToken = default) { Devices.Add(entity); return Task.CompletedTask; }
+        public override Task<LoginDevice?> FirstOrDefaultAsync(Expression<Func<LoginDevice, bool>> predicate, CancellationToken cancellationToken = default)
+        {
+            TrackedLookupCallCount++;
+            return Task.FromResult(Devices.FirstOrDefault(predicate.Compile()));
+        }
+        public Task<LoginDevice?> FindByRefreshHashAsync(string hash, CancellationToken cancellationToken = default)
+        {
+            FindByRefreshHashCallCount++;
+            return Task.FromResult(Devices.FirstOrDefault(d => d.RefreshTokenHash == hash));
+        }
+        public Task RevokeAllAsync(Guid ownerId, bool isStaff, DateTime now, CancellationToken cancellationToken = default)
+        {
+            RevokeAllCallCount++;
+            foreach (var device in Devices.Where(d => (isStaff ? d.StaffId == ownerId : d.AppUserId == ownerId) && d.RevokedAt == null)) device.RevokedAt = now;
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class PasswordHasherStub(bool verifyResult) : IPasswordHasher
     {
-        public bool Verify(string password, string? passwordHash) => verifyResult;
-        public string Hash(string password) => $"hashed:{password}";
+        public int VerifyCallCount { get; private set; }
+        public int HashCallCount { get; private set; }
+
+        public bool Verify(string password, string? passwordHash)
+        {
+            VerifyCallCount++;
+            return verifyResult;
+        }
+
+        public string Hash(string password)
+        {
+            HashCallCount++;
+            return $"hashed:{password}";
+        }
     }
 
     private sealed class AccessTokenProviderStub(string token, DateTimeOffset expiresAt)
         : IAccessTokenProvider
     {
         public int CreateCallCount { get; private set; }
+        public Guid LastSessionId { get; private set; }
 
         public IssuedAccessToken Create(
             Guid subjectId,
             string role,
             string loginType,
-            string email)
+            string email, Guid sessionId)
         {
+            LastSessionId = sessionId;
             CreateCallCount++;
             return new IssuedAccessToken(token, expiresAt.UtcDateTime);
         }
@@ -313,6 +2894,47 @@ public sealed class AuthServiceTests
 
     private sealed class TestTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => utcNow;
+        private DateTimeOffset _now = utcNow;
+        public void Advance(TimeSpan duration) => _now += duration;
+        public override DateTimeOffset GetUtcNow() => _now;
+    }
+
+    private sealed class LoggerStub<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => EmptyScope.Instance;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Entries.Add((logLevel, formatter(state, exception)));
+
+        private sealed class EmptyScope : IDisposable
+        {
+            public static EmptyScope Instance { get; } = new();
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class EmailSenderStub : IEmailSender
+    {
+        public bool FailDelivery { get; init; }
+        public int SendAttemptCount { get; private set; }
+        public int SendCallCount { get; private set; }
+        public string? LastTo { get; private set; }
+        public string? LastSubject { get; private set; }
+        public string? LastBody { get; private set; }
+
+        public string LastOtp => System.Text.RegularExpressions.Regex.Match(LastBody ?? string.Empty, @"\d{6}").Value;
+
+        public Task SendEmailAsync(string to, string subject, string body, CancellationToken cancellationToken = default)
+        {
+            SendAttemptCount++;
+            if (FailDelivery) throw new InvalidOperationException("Failed to send email.");
+            SendCallCount++;
+            LastTo = to;
+            LastSubject = subject;
+            LastBody = body;
+            return Task.CompletedTask;
+        }
     }
 }

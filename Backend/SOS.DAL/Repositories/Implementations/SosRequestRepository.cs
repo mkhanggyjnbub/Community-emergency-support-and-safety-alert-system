@@ -13,6 +13,15 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
     {
     }
 
+    public async Task<IReadOnlyList<SosRequest>> GetActiveAsync(
+        CancellationToken cancellationToken = default) =>
+        await Entities
+            .AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Where(request => request.Status == "pending" || request.Status == "active")
+            .OrderByDescending(request => request.TriggeredAt)
+            .ToListAsync(cancellationToken);
+
     public Task<SosRequest?> GetByRequestIdAsync(
         Guid sosRequestId,
         CancellationToken cancellationToken = default)

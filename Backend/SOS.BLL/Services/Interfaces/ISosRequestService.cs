@@ -1,9 +1,15 @@
-using SOS.Shared.Contracts.SosRequests;
+using SOS.BLL.DTOs.SosRequests;
 
 namespace SOS.BLL.Services.Interfaces;
 
 public interface ISosRequestService
 {
+    Task<IReadOnlyList<ActiveSosMapResponse>> GetActiveForMapAsync(
+        Guid actorId,
+        string loginType,
+        string role,
+        CancellationToken cancellationToken = default);
+
     Task<CreateSosResponse> CreateAsync(
         Guid requesterUserId,
         CreateSosRequest request,

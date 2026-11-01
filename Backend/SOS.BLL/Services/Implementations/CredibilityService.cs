@@ -1,7 +1,446 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using SOS.BLL.DTOs.Credibility;
 using SOS.BLL.Services.Interfaces;
+using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Interfaces;
 
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class CredibilityService : ICredibilityService
 {
+    private readonly ICredibilityRepository _credibilityRepository;
+
+    public CredibilityService(ICredibilityRepository credibilityRepository)
+    {
+        _credibilityRepository = credibilityRepository;
+    }
+
+    public async Task<CredibilityResponseDto> GetCurrentCredibilityAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        CredibilityRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var canViewOtherUsers = string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(currentUserRole, "Dispatcher", StringComparison.OrdinalIgnoreCase);
+
+        var targetUserId = currentUserId;
+
+        if (request.TargetUserId.HasValue && request.TargetUserId.Value != Guid.Empty && request.TargetUserId.Value != currentUserId)
+        {
+            if (!canViewOtherUsers)
+            {
+                throw new UnauthorizedAccessException("This role cannot view another user's credibility score.");
+            }
+            targetUserId = request.TargetUserId.Value;
+        }
+
+        var user = await _credibilityRepository.GetUserCredibilityWithHistoryAsync(targetUserId, 10, cancellationToken);
+        if (user is null)
+        {
+            throw new KeyNotFoundException($"User with ID '{targetUserId}' was not found.");
+        }
+
+        var credibilityStatus = CalculateCredibilityStatus(user.CredibilityScore);
+
+        var histories = user.CredibilityHistories
+            .Select(h => MapCredibilityHistory(h, targetUserId))
+            .ToList();
+
+        return new CredibilityResponseDto(
+            UserId: user.AppUserId,
+            FullName: user.FullName,
+            Email: user.Email,
+            UserType: user.UserType,
+            CredibilityScore: user.CredibilityScore,
+            CredibilityStatus: credibilityStatus,
+            RecentHistories: histories,
+            SupportPoints: user.SupporterPerformance?.CurrentSupportPoints,
+            TasksDone: user.SupporterPerformance is null ? null : user.SupporterPerformance.CompletedRescues + user.SupporterPerformance.CancelledRescues,
+            TasksResolved: user.SupporterPerformance?.CompletedRescues,
+            AvgResponseSeconds: user.SupporterPerformance?.AverageResponseSeconds
+        );
+    }
+
+    public async Task<CredibilityHistoryListResponseDto> GetCredibilityHistoryAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        CredibilityHistoryRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var isElevatedRole = string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(currentUserRole, "Dispatcher", StringComparison.OrdinalIgnoreCase);
+
+        var targetUserId = currentUserId;
+
+        if (request.TargetUserId.HasValue && request.TargetUserId.Value != Guid.Empty && request.TargetUserId.Value != currentUserId)
+        {
+            if (!isElevatedRole)
+            {
+                throw new UnauthorizedAccessException("Only Administrators or Dispatchers can view credibility history of other users.");
+            }
+            targetUserId = request.TargetUserId.Value;
+        }
+
+        var user = await _credibilityRepository.GetUserByIdAsync(targetUserId, cancellationToken);
+        if (user is null)
+        {
+            throw new KeyNotFoundException($"User with ID '{targetUserId}' was not found.");
+        }
+
+        var pageNumber = request.PageNumber < 1 ? 1 : request.PageNumber;
+        var pageSize = request.PageSize is < 1 or > 100 ? 10 : request.PageSize;
+
+        var (items, totalCount) = await _credibilityRepository.GetPagedCredibilityHistoryAsync(
+            targetUserId,
+            pageNumber,
+            pageSize,
+            request.FromDate,
+            request.ToDate,
+            request.SearchReason,
+            cancellationToken);
+
+        var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+        var mappedItems = items
+            .Select(h => MapCredibilityHistory(h, targetUserId))
+            .ToList();
+
+        return new CredibilityHistoryListResponseDto(
+            UserId: user.AppUserId,
+            FullName: user.FullName,
+            Email: user.Email,
+            TotalItems: totalCount,
+            PageNumber: pageNumber,
+            PageSize: pageSize,
+            TotalPages: totalPages,
+            Items: mappedItems
+        );
+    }
+
+    public async Task<CredibilityResponseDto> UpdateCredibilityPointAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        UpdateCredibilityRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var isAdministrator = string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase);
+
+        if (!isAdministrator)
+        {
+            throw new UnauthorizedAccessException("Only Administrators can update user credibility points.");
+        }
+
+        if (request.TargetUserId == Guid.Empty)
+        {
+            throw new ArgumentException("TargetUserId cannot be empty.", nameof(request));
+        }
+
+        if (request.PointDelta == 0)
+        {
+            throw new ArgumentException("PointDelta must be non-zero.", nameof(request));
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Reason))
+        {
+            throw new ArgumentException("Reason for updating credibility point is required.", nameof(request));
+        }
+
+        var updatedUser = await _credibilityRepository.UpdateUserCredibilityPointAsync(
+            request.TargetUserId,
+            request.PointDelta,
+            request.Reason.Trim(),
+            request.RuleId,
+            request.IdempotencyKey,
+            cancellationToken: cancellationToken);
+
+        if (updatedUser is null)
+        {
+            throw new KeyNotFoundException($"User with ID '{request.TargetUserId}' was not found.");
+        }
+
+        var credibilityStatus = CalculateCredibilityStatus(updatedUser.CredibilityScore);
+
+        var histories = updatedUser.CredibilityHistories
+            .Select(h => MapCredibilityHistory(h, request.TargetUserId))
+            .ToList();
+
+        return new CredibilityResponseDto(
+            UserId: updatedUser.AppUserId,
+            FullName: updatedUser.FullName,
+            Email: updatedUser.Email,
+            UserType: updatedUser.UserType,
+            CredibilityScore: updatedUser.CredibilityScore,
+            CredibilityStatus: credibilityStatus,
+            RecentHistories: histories
+        );
+    }
+
+    public async Task<CredibilityRestoreRequestResponseDto> CreateRestoreRequestAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        CreateCredibilityRestoreRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var isEligibleRole = string.Equals(currentUserRole, "Customer", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(currentUserRole, "Supporter", StringComparison.OrdinalIgnoreCase);
+
+        if (!isEligibleRole)
+        {
+            throw new UnauthorizedAccessException("Only customers or supporters can request credibility restoration.");
+        }
+
+        if (currentUserId == Guid.Empty)
+        {
+            throw new UnauthorizedAccessException("The authenticated user is invalid.");
+        }
+
+        if (request.CredibilityHistoryId == Guid.Empty)
+        {
+            throw new ArgumentException("CredibilityHistoryId cannot be empty.", nameof(request));
+        }
+
+        var content = request.RequestContent?.Trim() ?? string.Empty;
+        if (content.Length is < 10 or > 2000)
+        {
+            throw new ArgumentException("RequestContent must be between 10 and 2000 characters.", nameof(request));
+        }
+
+        var history = await _credibilityRepository.GetCredibilityHistoryByIdAsync(
+            request.CredibilityHistoryId,
+            cancellationToken);
+
+        if (history is null)
+        {
+            throw new KeyNotFoundException($"Credibility history with ID '{request.CredibilityHistoryId}' was not found.");
+        }
+
+        if (history.UserId != currentUserId)
+        {
+            throw new UnauthorizedAccessException("You can only request restoration for your own credibility history.");
+        }
+
+        if (history.PointDelta >= 0)
+        {
+            throw new ArgumentException("Only a credibility deduction can be restored.", nameof(request));
+        }
+
+        var restoreRequests = history.PointRestoreRequests
+            .Where(item => item.RequesterUserId == currentUserId)
+            .ToList();
+        if (restoreRequests.Any(item =>
+                string.Equals(item.Status, "approved", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException("This credibility deduction has already been restored.");
+        }
+
+        if (await _credibilityRepository.HasPendingRestoreRequestAsync(
+                currentUserId,
+                history.HistoryId,
+                cancellationToken))
+        {
+            throw new InvalidOperationException("A restore request for this credibility deduction is already pending.");
+        }
+
+        var restoreRequest = new PointRestoreRequest
+        {
+            RestoreRequestId = Guid.NewGuid(),
+            RequesterUserId = currentUserId,
+            CredibilityHistoryId = history.HistoryId,
+            SupportPointHistoryId = null,
+            RequestContent = content,
+            Status = "pending",
+            CreatedAt = DateTime.UtcNow
+        };
+
+        var created = await _credibilityRepository.AddRestoreRequestAsync(
+            restoreRequest,
+            cancellationToken);
+
+        return new CredibilityRestoreRequestResponseDto(
+            created.RestoreRequestId,
+            created.RequesterUserId,
+            created.CredibilityHistoryId!.Value,
+            created.RequestContent,
+            created.Status,
+            created.CreatedAt);
+    }
+
+    public async Task<CredibilityRestoreRequestListResponseDto> GetRestoreRequestsAsync(
+        string currentUserRole,
+        CredibilityRestoreRequestListRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new UnauthorizedAccessException("Only administrators can view credibility restore requests.");
+        }
+
+        var normalizedStatus = request.Status?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(normalizedStatus) &&
+            normalizedStatus is not ("pending" or "approved" or "rejected"))
+        {
+            throw new ArgumentException("Status must be pending, approved, or rejected.", nameof(request));
+        }
+
+        var pageNumber = request.PageNumber < 1 ? 1 : request.PageNumber;
+        var pageSize = request.PageSize is < 1 or > 100 ? 10 : request.PageSize;
+        var (items, totalCount) = await _credibilityRepository.GetPagedRestoreRequestsAsync(
+            request.TargetUserId,
+            normalizedStatus,
+            pageNumber,
+            pageSize,
+            cancellationToken);
+
+        var mappedItems = items.Select(MapRestoreRequest).ToList();
+
+        return new CredibilityRestoreRequestListResponseDto(
+            totalCount,
+            pageNumber,
+            pageSize,
+            (int)Math.Ceiling((double)totalCount / pageSize),
+            mappedItems);
+    }
+
+    public async Task<CredibilityRestoreRequestListItemDto> ReviewRestoreRequestAsync(
+        Guid reviewerStaffId,
+        string currentUserRole,
+        Guid restoreRequestId,
+        ReviewCredibilityRestoreRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new UnauthorizedAccessException("Only administrators can review credibility restore requests.");
+        }
+
+        if (reviewerStaffId == Guid.Empty || restoreRequestId == Guid.Empty)
+        {
+            throw new ArgumentException("Reviewer and restore request identifiers are required.", nameof(request));
+        }
+
+        var decision = request.Decision?.Trim().ToLowerInvariant();
+        if (decision is not ("approved" or "rejected"))
+        {
+            throw new ArgumentException("Decision must be approved or rejected.", nameof(request));
+        }
+
+        var reviewNote = request.ReviewNote?.Trim() ?? string.Empty;
+        if (reviewNote.Length is < 5 or > 1000)
+        {
+            throw new ArgumentException("ReviewNote must be between 5 and 1000 characters.", nameof(request));
+        }
+
+        var restoreRequest = await _credibilityRepository.GetRestoreRequestByIdAsync(
+            restoreRequestId,
+            cancellationToken)
+            ?? throw new KeyNotFoundException($"Restore request with ID '{restoreRequestId}' was not found.");
+
+        if (!string.Equals(restoreRequest.Status, "pending", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("This restore request has already been reviewed.");
+        }
+
+        var history = restoreRequest.CredibilityHistory
+            ?? throw new InvalidOperationException("The restore request is missing its credibility history entry.");
+        if (history.PointDelta >= 0)
+        {
+            throw new InvalidOperationException("Only a credibility deduction can be restored.");
+        }
+
+        int? restoredPoints = null;
+        if (decision == "approved")
+        {
+            var maximumRestorablePoints = history.PointDelta == int.MinValue
+                ? int.MaxValue
+                : Math.Abs(history.PointDelta);
+            restoredPoints = request.RestoredPoints ?? maximumRestorablePoints;
+            if (restoredPoints is < 1 || restoredPoints > maximumRestorablePoints)
+            {
+                throw new ArgumentException(
+                    $"RestoredPoints must be between 1 and {maximumRestorablePoints}.",
+                    nameof(request));
+            }
+        }
+
+        var reviewed = await _credibilityRepository.ReviewRestoreRequestAsync(
+            restoreRequestId,
+            reviewerStaffId,
+            decision,
+            restoredPoints,
+            reviewNote,
+            $"Credibility points restored: {reviewNote}",
+            DateTime.UtcNow,
+            cancellationToken);
+
+        return MapRestoreRequest(reviewed);
+    }
+
+    private static CredibilityRestoreRequestListItemDto MapRestoreRequest(PointRestoreRequest item)
+    {
+        var history = item.CredibilityHistory
+            ?? throw new InvalidOperationException("A credibility restore request is missing its history entry.");
+
+        return new CredibilityRestoreRequestListItemDto(
+            item.RestoreRequestId,
+            item.RequesterUserId,
+            item.RequesterUser.FullName,
+            item.RequesterUser.Email,
+            item.RequesterUser.UserType,
+            history.HistoryId,
+            history.PointDelta,
+            history.BalanceAfter,
+            history.Reason,
+            item.RequestContent,
+            item.Status,
+            item.RestoredPoints,
+            item.ReviewNote,
+            item.CreatedAt,
+            item.ReviewedAt);
+    }
+
+    private static CredibilityHistoryDto MapCredibilityHistory(CredibilityHistory history, Guid requesterUserId)
+    {
+        var requesterRestoreRequests = history.PointRestoreRequests
+            .Where(item => item.RequesterUserId == requesterUserId)
+            .ToList();
+        var latestRestoreRequest = requesterRestoreRequests
+            .Where(item => string.Equals(item.Status, "approved", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(item => item.CreatedAt)
+            .FirstOrDefault()
+            ?? requesterRestoreRequests.OrderByDescending(item => item.CreatedAt).FirstOrDefault();
+
+        return new CredibilityHistoryDto(
+            HistoryId: history.HistoryId,
+            PointDelta: history.PointDelta,
+            BalanceAfter: history.BalanceAfter,
+            Reason: history.Reason ?? string.Empty,
+            CreatedAt: history.CreatedAt,
+            RestoreRequestStatus: latestRestoreRequest?.Status,
+            RestoredPoints: latestRestoreRequest?.RestoredPoints,
+            RestoreReviewNote: latestRestoreRequest?.ReviewNote,
+            RestoreRequestedAt: latestRestoreRequest?.CreatedAt,
+            RestoreReviewedAt: latestRestoreRequest?.ReviewedAt);
+    }
+
+    private static string CalculateCredibilityStatus(int score)
+    {
+        return score switch
+        {
+            >= 100 => "Excellent",
+            >= 80 => "Good",
+            >= 50 => "Warning",
+            >= 1 => "Restricted",
+            _ => "Banned"
+        };
+    }
 }

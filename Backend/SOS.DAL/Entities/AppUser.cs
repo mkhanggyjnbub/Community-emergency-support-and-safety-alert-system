@@ -49,7 +49,9 @@ public partial class AppUser
 
     public bool NotifyContacts { get; set; }
 
-    public bool ShareLiveLocation { get; set; }
+    public bool NotifySafetyCircle { get; set; }
+
+    public bool UseContactSettings { get; set; }
 
     public DateTime SosSettingsUpdatedAt { get; set; }
 

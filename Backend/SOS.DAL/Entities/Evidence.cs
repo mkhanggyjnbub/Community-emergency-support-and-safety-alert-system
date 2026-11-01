@@ -25,6 +25,8 @@ public partial class Evidence
 
     public DateTime? DeletedAt { get; set; }
 
+    public DateTime? HiddenAt { get; set; }
+
     public virtual ICollection<EvidenceAttachment> Attachments { get; set; } = new List<EvidenceAttachment>();
 
     public virtual AppUser OwnerUser { get; set; } = null!;

@@ -8,8 +8,20 @@ public interface ISafetyCircleRepository : IGenericRepository<SafetyCircleMember
         Guid ownerUserId,
         CancellationToken cancellationToken = default);
 
+    Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(
+        Guid ownerUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SafetyCircleMember>> GetMembershipsByUserAsync(
+        Guid memberUserId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<SafetyCircleMember>> GetMembersByOwnerAsync(
         Guid ownerUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlySet<Guid>> GetAcceptedParticipantUserIdsAsync(
+        Guid userId,
         CancellationToken cancellationToken = default);
 
     Task<SafetyCircleMember?> GetMemberAsync(
@@ -17,14 +29,25 @@ public interface ISafetyCircleRepository : IGenericRepository<SafetyCircleMember
         Guid memberId,
         CancellationToken cancellationToken = default);
 
-    Task<SafetyCircle?> GetCircleByConnectionCodeAsync(
+    Task<AppUser?> GetActiveUserByConnectionCodeAsync(
         string connectionCode,
         CancellationToken cancellationToken = default);
+
+    Task<ISafetyCircleJoinTransaction?> BeginJoinRequestAsync(
+        Guid circleId,
+        CancellationToken cancellationToken = default);
+
+    Task SaveJoinRequestAsync(CancellationToken cancellationToken = default);
 
     Task<SafetyCircleMember?> GetMemberByCircleAndUserAsync(
         Guid circleId,
         Guid memberUserId,
         CancellationToken cancellationToken = default);
+
+    Task<SafetyCircle?> GetCircleWithParticipantsAsync(
+        Guid circleId,
+        CancellationToken cancellationToken = default);
+
 
     Task<SafetyCircleMember?> GetPendingRequestAsync(
         Guid ownerUserId,

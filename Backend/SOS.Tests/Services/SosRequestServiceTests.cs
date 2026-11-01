@@ -3,7 +3,11 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.SosRequests;
+using SOS.BLL.DTOs.SosRequests;
+using SOS.BLL.DTOs.Notifications;
+using SOS.BLL.Services.Interfaces;
+using SOS.Shared.Constants;
+using NetTopologySuite.Geometries;
 
 namespace SOS.Tests.Services;
 
@@ -25,7 +29,9 @@ public sealed class SosRequestServiceTests
                 TriggeredAt = DateTime.UtcNow.AddMinutes(-5)
             }
         };
-        var service = new SosRequestService(repository, new UserRepositoryStub());
+        var service = new SosRequestService(
+            repository, new UserRepositoryStub(), new NotificationServiceStub(),
+            new SafetyCircleRepositoryStub());
         var closedAt = DateTimeOffset.UtcNow;
 
         var first = await service.CloseAsync(
@@ -55,7 +61,9 @@ public sealed class SosRequestServiceTests
                 TriggeredAt = DateTime.UtcNow
             }
         };
-        var service = new SosRequestService(repository, new UserRepositoryStub());
+        var service = new SosRequestService(
+            repository, new UserRepositoryStub(), new NotificationServiceStub(),
+            new SafetyCircleRepositoryStub());
 
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             service.CloseAsync(
@@ -64,26 +72,441 @@ public sealed class SosRequestServiceTests
                 new CloseSosRequest()));
     }
 
+    [TestMethod]
+    public async Task CloseAsync_WhenRequestDoesNotExist_ThrowsWithoutSaving()
+    {
+        var repository = new SosRequestRepositoryStub
+        {
+            Entity = new SosRequest { SosRequestId = Guid.NewGuid(), RequesterUserId = Guid.NewGuid() }
+        };
+        var service = CreateService(repository);
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => service.CloseAsync(
+            repository.Entity.RequesterUserId, Guid.NewGuid(), new CloseSosRequest()));
+
+        Assert.AreEqual(0, repository.SaveChangesCallCount);
+    }
+
+    [TestMethod]
+    public async Task CloseAsync_WithEmptyRequestId_RejectsBeforeRepositoryLookup()
+    {
+        var repository = new SosRequestRepositoryStub
+        {
+            Entity = new SosRequest { SosRequestId = Guid.NewGuid(), RequesterUserId = Guid.NewGuid() }
+        };
+        var service = CreateService(repository);
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.CloseAsync(repository.Entity.RequesterUserId, Guid.Empty, new CloseSosRequest()));
+
+        Assert.AreEqual("A requester and SOS request are required.", exception.Message);
+        Assert.AreEqual(0, repository.GetForUpdateCallCount);
+    }
+
+    [TestMethod]
+    public async Task CloseAsync_WithNullRequest_RejectsBeforeRepositoryLookup()
+    {
+        var repository = new SosRequestRepositoryStub
+        {
+            Entity = new SosRequest { SosRequestId = Guid.NewGuid(), RequesterUserId = Guid.NewGuid() }
+        };
+        var service = CreateService(repository);
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentNullException>(() =>
+            service.CloseAsync(repository.Entity.RequesterUserId, repository.Entity.SosRequestId, null!));
+
+        Assert.AreEqual("request", exception.ParamName);
+        Assert.AreEqual(0, repository.GetForUpdateCallCount);
+    }
+
+    [TestMethod]
+    public async Task GetActiveForMapAsync_FiltersBySupporterAndSafetyCircleAudience()
+    {
+        var viewerId = Guid.NewGuid();
+        var supporterRequest = CreateActiveRequest(notifyContacts: true);
+        var circleRequest = CreateActiveRequest(notifySafetyCircle: true);
+        var privateRequest = CreateActiveRequest();
+        var repository = new SosRequestRepositoryStub
+        {
+            Entity = privateRequest,
+            ActiveRequests = [supporterRequest, circleRequest, privateRequest]
+        };
+        var circles = new SafetyCircleRepositoryStub
+        {
+            ParticipantUserIds = new HashSet<Guid> { circleRequest.RequesterUserId }
+        };
+        var service = new SosRequestService(
+            repository, new UserRepositoryStub(), new NotificationServiceStub(), circles);
+
+        var customerVisible = await service.GetActiveForMapAsync(
+            viewerId, AuthConstants.UserLoginType, "Customer");
+        var supporterVisible = await service.GetActiveForMapAsync(
+            viewerId, AuthConstants.UserLoginType, "Supporter");
+        var dispatcherVisible = await service.GetActiveForMapAsync(
+            Guid.NewGuid(), AuthConstants.StaffLoginType, "Dispatcher");
+
+        CollectionAssert.AreEquivalent(
+            new[] { circleRequest.SosRequestId },
+            customerVisible.Select(item => item.SosRequestId).ToArray());
+        CollectionAssert.AreEquivalent(
+            new[] { supporterRequest.SosRequestId, circleRequest.SosRequestId },
+            supporterVisible.Select(item => item.SosRequestId).ToArray());
+        CollectionAssert.AreEquivalent(
+            new[] { supporterRequest.SosRequestId },
+            dispatcherVisible.Select(item => item.SosRequestId).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetActiveForMapAsync_UserAlwaysSeesOwnActiveRequest()
+    {
+        var actorId = Guid.NewGuid();
+        var own = CreateActiveRequest();
+        own.RequesterUserId = actorId;
+        own.RequesterUser.AppUserId = actorId;
+        var repository = new SosRequestRepositoryStub { Entity = own, ActiveRequests = [own] };
+        var service = CreateService(repository);
+
+        var result = await service.GetActiveForMapAsync(actorId, AuthConstants.UserLoginType, "Customer");
+
+        Assert.HasCount(1, result);
+        Assert.AreEqual(own.SosRequestId, result[0].SosRequestId);
+    }
+
+    [TestMethod]
+    public async Task GetActiveForMapAsync_WithEmptyActorId_RejectsBeforeRepositoryLookup()
+    {
+        var entity = CreateActiveRequest();
+        var repository = new SosRequestRepositoryStub { Entity = entity, ActiveRequests = [entity] };
+        var service = CreateService(repository);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.GetActiveForMapAsync(Guid.Empty, AuthConstants.UserLoginType, "Customer"));
+
+        Assert.AreEqual(0, repository.GetActiveCallCount);
+    }
+
+    [TestMethod]
+    public async Task GetActiveForMapAsync_WithLatestLocation_UsesLatestCoordinatesAndTimestamp()
+    {
+        var actorId = Guid.NewGuid();
+        var request = CreateActiveRequest();
+        request.RequesterUserId = actorId;
+        request.RequesterUser.AppUserId = actorId;
+        request.Location = new Point(106.1, 10.1) { SRID = 4326 };
+        request.LocationCapturedAt = DateTime.SpecifyKind(new DateTime(2026, 1, 1), DateTimeKind.Utc);
+        request.LastLocation = new Point(106.9, 10.9) { SRID = 4326 };
+        request.LastLocationCapturedAt = DateTime.SpecifyKind(new DateTime(2026, 1, 2), DateTimeKind.Utc);
+        var repository = new SosRequestRepositoryStub { Entity = request, ActiveRequests = [request] };
+        var service = CreateService(repository);
+
+        var result = await service.GetActiveForMapAsync(
+            actorId, AuthConstants.UserLoginType, "Customer");
+
+        Assert.HasCount(1, result);
+        Assert.AreEqual(10.9, result[0].Latitude);
+        Assert.AreEqual(106.9, result[0].Longitude);
+        Assert.AreEqual(new DateTimeOffset(request.LastLocationCapturedAt.Value), result[0].LocationCapturedAt);
+    }
+
+    [TestMethod]
+    public async Task GetActiveForMapAsync_ForMapModeratorWithoutAudience_ReturnsEmptyWithoutParticipantLookup()
+    {
+        var request = CreateActiveRequest();
+        var repository = new SosRequestRepositoryStub { Entity = request, ActiveRequests = [request] };
+        var circles = new SafetyCircleRepositoryStub();
+        var service = new SosRequestService(
+            repository, new UserRepositoryStub(), new NotificationServiceStub(), circles);
+
+        var result = await service.GetActiveForMapAsync(
+            Guid.NewGuid(), AuthConstants.StaffLoginType, "MapModerator");
+
+        Assert.HasCount(0, result);
+        Assert.AreEqual(0, circles.ParticipantLookupCallCount);
+        Assert.AreEqual(1, repository.GetActiveCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_ForwardsConfiguredNotificationAudiences()
+    {
+        var requesterId = Guid.NewGuid();
+        var sosRequestId = Guid.NewGuid();
+        var entity = CreateActiveRequest(notifyContacts: true);
+        entity.SosRequestId = sosRequestId;
+        entity.RequesterUserId = requesterId;
+        entity.MessageSnapshot = "Help";
+        entity.SettingsSnapshot =
+            """{"notifyContacts":true,"notifySafetyCircle":false,"shortcut":"Medical"}""";
+        var notifications = new NotificationServiceStub();
+        var service = new SosRequestService(
+            new SosRequestRepositoryStub { Entity = entity },
+            new UserRepositoryStub
+            {
+                User = new AppUser
+                {
+                    AppUserId = requesterId,
+                    FullName = "Requester",
+                    PhoneNumber = "0901234567",
+                    NotifyContacts = false,
+                    NotifySafetyCircle = true
+                }
+            },
+            notifications,
+            new SafetyCircleRepositoryStub());
+
+        await service.CreateAsync(
+            requesterId,
+            new CreateSosRequest
+            {
+                ClientRequestId = sosRequestId,
+                MessageSnapshot = "Help",
+                Latitude = 10.77,
+                Longitude = 106.7,
+                DangerLevel = "high"
+            });
+
+        Assert.AreEqual(1, notifications.SosNotificationCount);
+        Assert.IsTrue(notifications.NotifySupportersAndDispatchers);
+        Assert.IsFalse(notifications.NotifySafetyCircle);
+        Assert.AreEqual(sosRequestId, notifications.SosRequestId);
+        Assert.AreEqual("Requester", notifications.RequesterName);
+        Assert.AreEqual("0901234567", notifications.RequesterPhoneNumber);
+        Assert.AreEqual("Help", notifications.SosContent);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WhenRequesterDoesNotExist_ThrowsBeforeSosLookup()
+    {
+        var entity = CreateActiveRequest();
+        var repository = new SosRequestRepositoryStub { Entity = entity };
+        var service = CreateService(repository, new UserRepositoryStub());
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => service.CreateAsync(
+            Guid.NewGuid(), ValidCreateRequest(Guid.NewGuid())));
+
+        Assert.AreEqual(0, repository.GetByRequestIdCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WhenClientRequestBelongsToAnotherUser_RejectsWithoutAdding()
+    {
+        var actorId = Guid.NewGuid();
+        var entity = CreateActiveRequest();
+        var repository = new SosRequestRepositoryStub { Entity = entity };
+        var service = CreateService(repository, new UserRepositoryStub
+        {
+            User = new AppUser { AppUserId = actorId, FullName = "Actor" }
+        });
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.CreateAsync(actorId, ValidCreateRequest(entity.SosRequestId)));
+
+        Assert.AreEqual("The SOS request ID is already owned by another user.", exception.Message);
+        Assert.AreEqual(0, repository.AddIdempotentCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithNewClientRequest_PersistsPendingSosWithoutNotification()
+    {
+        var actorId = Guid.NewGuid();
+        var repository = new SosRequestRepositoryStub
+        {
+            Entity = CreateActiveRequest(),
+            ReturnExistingByRequestId = false
+        };
+        var notifications = new NotificationServiceStub();
+        var service = new SosRequestService(repository, new UserRepositoryStub
+        {
+            User = new AppUser
+            {
+                AppUserId = actorId, FullName = "Actor",
+                NotifyContacts = false, NotifySafetyCircle = false
+            }
+        }, notifications, new SafetyCircleRepositoryStub());
+        var request = ValidCreateRequest(Guid.NewGuid());
+
+        var result = await service.CreateAsync(actorId, request);
+
+        Assert.IsTrue(result.Created);
+        Assert.AreEqual(request.ClientRequestId, result.SosRequestId);
+        Assert.AreEqual(1, repository.AddIdempotentCallCount);
+        Assert.AreEqual(0, notifications.SosNotificationCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithEmptyClientRequestId_RejectsBeforeRepositoryLookup()
+    {
+        var repository = new SosRequestRepositoryStub { Entity = CreateActiveRequest() };
+        var users = new UserRepositoryStub();
+        var service = CreateService(repository, users);
+        var request = ValidCreateRequest(Guid.Empty);
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => service.CreateAsync(Guid.NewGuid(), request));
+
+        Assert.AreEqual("request", exception.ParamName);
+        Assert.AreEqual(0, users.GetByIdCallCount);
+        Assert.AreEqual(0, repository.GetByRequestIdCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithWhitespaceMessage_RejectsBeforeRepositoryLookup()
+    {
+        var repository = new SosRequestRepositoryStub { Entity = CreateActiveRequest() };
+        var users = new UserRepositoryStub();
+        var service = CreateService(repository, users);
+        var request = new CreateSosRequest
+        {
+            ClientRequestId = Guid.NewGuid(),
+            MessageSnapshot = "   ",
+            Latitude = 10.77,
+            Longitude = 106.7,
+            DangerLevel = "high"
+        };
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => service.CreateAsync(Guid.NewGuid(), request));
+
+        Assert.AreEqual("request", exception.ParamName);
+        Assert.AreEqual(0, users.GetByIdCallCount);
+        Assert.AreEqual(0, repository.GetByRequestIdCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithMalformedExistingSettings_UsesRequesterAudienceFallback()
+    {
+        var requesterId = Guid.NewGuid();
+        var entity = CreateActiveRequest();
+        entity.RequesterUserId = requesterId;
+        entity.SettingsSnapshot = "{ malformed";
+        entity.MessageSnapshot = "Help";
+        var repository = new SosRequestRepositoryStub { Entity = entity };
+        var notifications = new NotificationServiceStub();
+        var service = new SosRequestService(repository, new UserRepositoryStub
+        {
+            User = new AppUser
+            {
+                AppUserId = requesterId, FullName = "Requester",
+                NotifyContacts = true, NotifySafetyCircle = false
+            }
+        }, notifications, new SafetyCircleRepositoryStub());
+
+        var result = await service.CreateAsync(
+            requesterId, ValidCreateRequest(entity.SosRequestId));
+
+        Assert.IsFalse(result.Created);
+        Assert.AreEqual(1, notifications.SosNotificationCount);
+        Assert.IsTrue(notifications.NotifySupportersAndDispatchers);
+        Assert.IsFalse(notifications.NotifySafetyCircle);
+        Assert.AreEqual(0, repository.AddIdempotentCallCount);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WhenNotificationFails_PropagatesAfterCreation()
+    {
+        var requesterId = Guid.NewGuid();
+        var repository = new SosRequestRepositoryStub
+        {
+            Entity = CreateActiveRequest(),
+            ReturnExistingByRequestId = false
+        };
+        var notifications = new NotificationServiceStub
+        {
+            Failure = new InvalidOperationException("notification unavailable")
+        };
+        var service = new SosRequestService(repository, new UserRepositoryStub
+        {
+            User = new AppUser
+            {
+                AppUserId = requesterId, FullName = "Requester",
+                NotifyContacts = true, NotifySafetyCircle = false
+            }
+        }, notifications, new SafetyCircleRepositoryStub());
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.CreateAsync(requesterId, ValidCreateRequest(Guid.NewGuid())));
+
+        Assert.AreEqual("notification unavailable", exception.Message);
+        Assert.AreEqual(1, repository.AddIdempotentCallCount);
+        Assert.AreEqual(1, notifications.SosNotificationCount);
+    }
+
+    private static CreateSosRequest ValidCreateRequest(Guid requestId) => new()
+    {
+        ClientRequestId = requestId, MessageSnapshot = "Help",
+        Latitude = 10.77, Longitude = 106.7, DangerLevel = "high"
+    };
+
+    private static SosRequestService CreateService(SosRequestRepositoryStub repository,
+        UserRepositoryStub? users = null) => new(repository, users ?? new UserRepositoryStub(),
+        new NotificationServiceStub(), new SafetyCircleRepositoryStub());
+
+    private static SosRequest CreateActiveRequest(
+        bool notifyContacts = false,
+        bool notifySafetyCircle = false)
+    {
+        var requesterId = Guid.NewGuid();
+        return new SosRequest
+        {
+            SosRequestId = Guid.NewGuid(),
+            RequesterUserId = requesterId,
+            RequesterUser = new AppUser
+            {
+                AppUserId = requesterId,
+                FullName = "Requester",
+                NotifyContacts = notifyContacts,
+                NotifySafetyCircle = notifySafetyCircle
+            },
+            SettingsSnapshot = $$"""{"notifyContacts":{{notifyContacts.ToString().ToLowerInvariant()}},"notifySafetyCircle":{{notifySafetyCircle.ToString().ToLowerInvariant()}}}""",
+            Location = new Point(106.7, 10.77) { SRID = 4326 },
+            LocationCapturedAt = DateTime.UtcNow,
+            DangerLevel = "high",
+            Status = "active",
+            TriggeredAt = DateTime.UtcNow
+        };
+    }
+
     private sealed class SosRequestRepositoryStub
         : GenericRepositoryStub<SosRequest>, ISosRequestRepository
     {
         public required SosRequest Entity { get; init; }
+        public IReadOnlyList<SosRequest> ActiveRequests { get; init; } = [];
         public int SaveChangesCallCount { get; private set; }
+        public int GetForUpdateCallCount { get; private set; }
+        public int GetActiveCallCount { get; private set; }
+        public int GetByRequestIdCallCount { get; private set; }
+        public int AddIdempotentCallCount { get; private set; }
+        public bool ReturnExistingByRequestId { get; init; } = true;
 
         public Task<SosRequest?> GetByRequestIdAsync(
             Guid sosRequestId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<SosRequest?>(Entity);
+            CancellationToken cancellationToken = default)
+        {
+            GetByRequestIdCallCount++;
+            return Task.FromResult<SosRequest?>(ReturnExistingByRequestId ? Entity : null);
+        }
+
+        public Task<IReadOnlyList<SosRequest>> GetActiveAsync(
+            CancellationToken cancellationToken = default)
+        {
+            GetActiveCallCount++;
+            return Task.FromResult(ActiveRequests);
+        }
 
         public Task<SosRequest?> GetForUpdateAsync(
             Guid sosRequestId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(Entity.SosRequestId == sosRequestId ? Entity : null);
+            CancellationToken cancellationToken = default)
+        {
+            GetForUpdateCallCount++;
+            return Task.FromResult(Entity.SosRequestId == sosRequestId ? Entity : null);
+        }
 
         public Task<(SosRequest Entity, bool Created)> AddIdempotentAsync(
             SosRequest entity,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult((entity, true));
+            CancellationToken cancellationToken = default)
+        {
+            AddIdempotentCallCount++;
+            return Task.FromResult((entity, true));
+        }
 
         public override Task<int> SaveChangesAsync(
             CancellationToken cancellationToken = default)
@@ -93,14 +516,123 @@ public sealed class SosRequestServiceTests
         }
     }
 
+    private sealed class SafetyCircleRepositoryStub
+        : GenericRepositoryStub<SafetyCircleMember>, ISafetyCircleRepository
+    {
+        public IReadOnlySet<Guid> ParticipantUserIds { get; init; } = new HashSet<Guid>();
+        public int ParticipantLookupCallCount { get; private set; }
+
+        public Task<IReadOnlySet<Guid>> GetAcceptedParticipantUserIdsAsync(
+            Guid userId, CancellationToken cancellationToken = default)
+        {
+            ParticipantLookupCallCount++;
+            return Task.FromResult(ParticipantUserIds);
+        }
+
+        public Task<SafetyCircle?> GetOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
+        public Task<SafetyCircle?> GetOrCreateOverviewByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
+        public Task<IReadOnlyList<SafetyCircleMember>> GetMembershipsByUserAsync(Guid memberUserId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SafetyCircleMember>>([]);
+        public Task<IReadOnlyList<SafetyCircleMember>> GetMembersByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SafetyCircleMember>>([]);
+        public Task<SafetyCircleMember?> GetMemberAsync(Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
+        public Task<AppUser?> GetActiveUserByConnectionCodeAsync(string connectionCode, CancellationToken cancellationToken = default) => Task.FromResult<AppUser?>(null);
+        public Task<ISafetyCircleJoinTransaction?> BeginJoinRequestAsync(Guid circleId, CancellationToken cancellationToken = default) => Task.FromResult<ISafetyCircleJoinTransaction?>(null);
+        public Task SaveJoinRequestAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<SafetyCircleMember?> GetMemberByCircleAndUserAsync(Guid circleId, Guid memberUserId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
+        public Task<SafetyCircle?> GetCircleWithParticipantsAsync(Guid circleId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircle?>(null);
+        public Task<SafetyCircleMember?> GetPendingRequestAsync(Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
+    }
+
     private sealed class UserRepositoryStub
         : GenericRepositoryStub<AppUser>, IUserRepository
     {
+        public AppUser? User { get; init; }
+        public int GetByIdCallCount { get; private set; }
+
+        public override Task<AppUser?> GetByIdAsync(
+            object[] keyValues,
+            CancellationToken cancellationToken = default)
+        {
+            GetByIdCallCount++;
+            return Task.FromResult(User);
+        }
+
+        public Task<IReadOnlyList<AppUser>> GetUsersAsync(string? role, string? status, string? search, bool? ekyc, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AppUser>>([]);
+        public IQueryable<AppUser> GetUsersQuery() => Array.Empty<AppUser>().AsQueryable();
+        public Task<AppUser?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default) => Task.FromResult<AppUser?>(null);
+    }
+
+    private sealed class NotificationServiceStub : INotificationService
+    {
+        public Exception? Failure { get; init; }
+        public int SosNotificationCount { get; private set; }
+        public Guid SosRequestId { get; private set; }
+        public string? RequesterName { get; private set; }
+        public string? RequesterPhoneNumber { get; private set; }
+        public string? SosContent { get; private set; }
+        public bool NotifySupportersAndDispatchers { get; private set; }
+        public bool NotifySafetyCircle { get; private set; }
+
+        public Task<IReadOnlyList<NotificationResponse>> GetUserNotificationsAsync(
+            Guid actorId, string loginType, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<NotificationResponse>>([]);
+
+        public Task<NotificationDetailResponse?> GetNotificationDetailAsync(
+            Guid notificationId, Guid actorId, string loginType,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<NotificationDetailResponse?>(null);
+
+        public Task<NotificationResponse> QueueSafetyCircleRequestAsync(
+            Guid requesterId, Guid ownerUserId, Guid circleMemberId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<NotificationResponse> QueueSafetyCircleRequestResultAsync(
+            Guid ownerUserId, Guid requesterId, Guid circleMemberId, bool approved,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<UserNotificationDelivery>> QueueSafetyCircleMemberJoinedAsync(
+            Guid ownerUserId, Guid memberUserId, Guid circleMemberId,
+            string memberName, string circleName,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<NotificationResponse> QueueSafetyCircleMemberRemovedAsync(
+            Guid ownerUserId, Guid removedUserId, Guid circleMemberId,
+            string ownerName, string circleName, DateTime removedAt,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task PublishUserNotificationAsync(
+            Guid recipientUserId, NotificationResponse notification,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task NotifySosAsync(
+            Guid requesterId, string requesterName, string? requesterPhoneNumber,
+            string sosContent, Guid sosRequestId,
+            bool notifySupportersAndDispatchers, bool notifySafetyCircle,
+            CancellationToken cancellationToken = default)
+        {
+            SosNotificationCount++;
+            SosRequestId = sosRequestId;
+            RequesterName = requesterName;
+            RequesterPhoneNumber = requesterPhoneNumber;
+            SosContent = sosContent;
+            NotifySupportersAndDispatchers = notifySupportersAndDispatchers;
+            NotifySafetyCircle = notifySafetyCircle;
+            if (Failure is not null) throw Failure;
+            return Task.CompletedTask;
+        }
     }
 
     private abstract class GenericRepositoryStub<TEntity>
         : IGenericRepository<TEntity> where TEntity : class
     {
+        public Task<(IReadOnlyList<TEntity> Items, int TotalCount)> GetPageAsync(
+            Expression<Func<TEntity, bool>> predicate, Expression<Func<TEntity, object>> orderBy,
+            int page, int pageSize, CancellationToken cancellationToken = default,
+            params Expression<Func<TEntity, object>>[] includes) => throw new NotSupportedException();
+
         public virtual Task<TEntity?> GetByIdAsync(
             object[] keyValues,
             CancellationToken cancellationToken = default) =>

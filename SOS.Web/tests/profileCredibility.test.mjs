@@ -1,0 +1,234 @@
+import { afterEach, test, vi } from "vitest";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const values = new Map([
+  ["accessToken", "user-token"],
+  ["authSessionId", "session-1"],
+]);
+globalThis.window = {
+  location: new URL("http://localhost:5080/pages/profile/profile.html"),
+  localStorage: {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  },
+};
+
+const { credibilityService } = await import("../js/services/credibilityService.js");
+const { credibilityApi } = await import("../js/api/credibilityApi.js");
+const { violationBehaviorService } = await import("../js/services/violationBehaviorService.js");
+const { formatCredibilityHistoryReason } = await import("../js/pages/profileCredibilityPage.js");
+
+afterEach(() => vi.restoreAllMocks());
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+test("hides the technical restore request id from legacy history reasons", () => {
+  assert.equal(
+    formatCredibilityHistoryReason(
+      "Credibility restored after request 76adb3e0-55a0-4cd6-8b03-335f5a49789b: okkk bạn",
+    ),
+    "Credibility points restored: okkk bạn",
+  );
+  assert.equal(formatCredibilityHistoryReason("mmm"), "mmm");
+});
+
+test("loads current credibility and paged history for the signed-in user", async () => {
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    requests.push(new URL(url));
+    if (requests.length === 1) {
+      return json({ success: true, data: { credibilityScore: 82, credibilityStatus: "good" } });
+    }
+    return json({
+      success: true,
+      data: {
+        pageNumber: 2,
+        totalPages: 3,
+        items: [{
+          historyId: "history-1",
+          pointDelta: -10,
+          restoreRequestStatus: "approved",
+          restoredPoints: 10,
+        }],
+      },
+    });
+  };
+
+  assert.equal((await credibilityService.getCurrent()).credibilityScore, 82);
+  const history = await credibilityService.getHistory({ pageNumber: 2, pageSize: 10 });
+  assert.equal(history.pageNumber, 2);
+  assert.equal(history.items[0].restoreRequestStatus, "approved");
+  assert.equal(history.items[0].restoredPoints, 10);
+  assert.equal(requests[0].pathname, "/api/credibility/current");
+  assert.equal(requests[1].pathname, "/api/credibility/history");
+  assert.equal(requests[1].searchParams.get("pageNumber"), "2");
+});
+
+test("submits a restore request for one credibility deduction", async () => {
+  let captured;
+  globalThis.fetch = async (url, options) => {
+    captured = { url: new URL(url), options };
+    return json({ success: true, data: { restoreRequestId: "restore-1", status: "pending" } }, 201);
+  };
+
+  const result = await credibilityService.requestRestore("history-1", "Điểm bị trừ chưa chính xác.");
+  assert.equal(result.status, "pending");
+  assert.equal(captured.url.pathname, "/api/credibility/restore-requests");
+  assert.equal(captured.options.method, "POST");
+  assert.deepEqual(JSON.parse(captured.options.body), {
+    credibilityHistoryId: "history-1",
+    requestContent: "Điểm bị trừ chưa chính xác.",
+  });
+});
+
+test("UT093-01 administrator updates a user's score with a trimmed audit reason", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints").mockResolvedValue({
+    success: true,
+    data: { credibilityScore: 74, credibilityStatus: "good" },
+  });
+  const updated = await credibilityService.updatePoints({
+    targetUserId: "user-1",
+    pointDelta: -6,
+    reason: "  Confirmed community violation.  ",
+    idempotencyKey: "credibility-update-1",
+  });
+
+  assert.equal(updated.credibilityScore, 74);
+  assert.deepEqual(update.mock.calls[0][0], {
+    targetUserId: "user-1",
+    pointDelta: -6,
+    reason: "Confirmed community violation.",
+    idempotencyKey: "credibility-update-1",
+  });
+});
+
+test("UT093-02 updatePoints rejects a missing target user before the API call", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints");
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "", pointDelta: 1, reason: "Valid reason" }),
+    error => error.message === "Target user is required.",
+  );
+  assert.equal(update.mock.calls.length, 0);
+});
+
+test("UT093-03 updatePoints rejects a zero point change before the API call", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints");
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: 0, reason: "Valid reason" }),
+    error => error.message === "Point change must be a non-zero integer.",
+  );
+  assert.equal(update.mock.calls.length, 0);
+});
+
+test("UT093-04 updatePoints rejects a fractional point change before the API call", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints");
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: 1.5, reason: "Valid reason" }),
+    error => error.message === "Point change must be a non-zero integer.",
+  );
+  assert.equal(update.mock.calls.length, 0);
+});
+
+test("UT093-05 updatePoints rejects a non-numeric point change before the API call", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints");
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: "1", reason: "Valid reason" }),
+    error => error.message === "Point change must be a non-zero integer.",
+  );
+  assert.equal(update.mock.calls.length, 0);
+});
+
+test("UT093-06 updatePoints rejects a blank reason before the API call", async () => {
+  const update = vi.spyOn(credibilityApi, "updatePoints");
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: -1, reason: "   " }),
+    error => error.message === "Reason for changing credibility is required.",
+  );
+  assert.equal(update.mock.calls.length, 0);
+});
+
+test("UT093-07 updatePoints rejects an unsuccessful API envelope", async () => {
+  vi.spyOn(credibilityApi, "updatePoints").mockResolvedValue({ success: false, data: null });
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: 1, reason: "Valid reason" }),
+    error => error.message === "Unexpected response while updating credibility.",
+  );
+});
+
+test("UT093-08 updatePoints propagates an API rejection unchanged", async () => {
+  const failure = Object.assign(new Error("Credibility API unavailable"), { status: 503 });
+  vi.spyOn(credibilityApi, "updatePoints").mockRejectedValue(failure);
+  await assert.rejects(
+    credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: 1, reason: "Valid reason" }),
+    error => error === failure,
+  );
+});
+
+test("loads active violation behaviors for the profile", async () => {
+  let requestedUrl;
+  globalThis.fetch = async (url) => {
+    requestedUrl = new URL(url);
+    return json({
+      success: true,
+      data: {
+        items: [{ behaviorId: "behavior-1", behaviorName: "Báo SOS giả", severity: "high" }],
+      },
+    });
+  };
+
+  const items = await violationBehaviorService.listActive({ audience: "customer" });
+  assert.equal(items.length, 1);
+  assert.equal(requestedUrl.pathname, "/api/violation-behaviors");
+  assert.equal(requestedUrl.searchParams.get("isActive"), "true");
+  assert.equal(requestedUrl.searchParams.get("audience"), "customer");
+});
+
+test("profile credibility separates performance and both point histories", async () => {
+  const profile = await readFile(new URL("../pages/profile/profile.html", import.meta.url), "utf8");
+  const navbar = await readFile(new URL("../components/layout/navbar.html", import.meta.url), "utf8");
+  const dialog = profile.slice(
+    profile.indexOf('id="userCredibilityDialog"'),
+    profile.indexOf('id="credibilityRestoreDialog"'),
+  );
+
+  assert.equal((dialog.match(/role="tab"/g) ?? []).length, 6);
+  assert.equal((dialog.match(/data-violation-audience=/g) ?? []).length, 2);
+  assert.equal((dialog.match(/data-penalty-audience=/g) ?? []).length, 2);
+  for (const panelId of [
+    "currentCredibility",
+    "credibilityHistory",
+    "supporterPerformance",
+    "violationBehaviors",
+    "penalties",
+    "credibilityRestoreRequests",
+  ]) {
+    assert.match(dialog, new RegExp(`aria-controls="${panelId}"`));
+    assert.match(dialog, new RegExp(`id="${panelId}"[^>]*role="tabpanel"`));
+  }
+  assert.equal((dialog.match(/data-point-history=/g) ?? []).length, 2);
+  assert.match(dialog, /id="supportPointHistoryPanel"/);
+  assert.match(dialog, /Cumulative points · No maximum/);
+  assert.doesNotMatch(dialog, /Search|Filters|data-filter-form/);
+  assert.doesNotMatch(navbar, /violation-behaviors\.html/);
+});
+
+test("credibility pages do not interpolate API data into innerHTML", async () => {
+  const pages = await Promise.all([
+    "../pages/admin/credibility_admin.html",
+    "../pages/dashboard/credibility.html",
+    "../pages/dashboard/credibility_history.html",
+    "../pages/profile/credibility_management.html",
+  ].map((path) => readFile(new URL(path, import.meta.url), "utf8")));
+
+  for (const page of pages) {
+    assert.doesNotMatch(page, /innerHTML\s*=\s*(?:histories|data\.recentHistories)\.map/);
+    assert.doesNotMatch(page, /innerHTML\s*=\s*`[^`]*\$\{err\.message/);
+  }
+});

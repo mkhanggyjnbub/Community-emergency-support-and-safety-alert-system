@@ -1,0 +1,160 @@
+@startuml Update_Checkpoint_Sequence_Diagram
+title Update Checkpoint Sequence Diagram
+skinparam monochrome true
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam ArrowColor black
+skinparam ArrowFontColor black
+skinparam LifeLineBorderColor black
+skinparam LifeLineBackgroundColor white
+skinparam ParticipantBorderColor black
+skinparam ParticipantBackgroundColor white
+skinparam ParticipantFontColor black
+skinparam ActorBorderColor black
+skinparam ActorBackgroundColor white
+skinparam ActorFontColor black
+skinparam GroupBorderColor black
+skinparam GroupBackgroundColor white
+skinparam GroupHeaderBackgroundColor white
+skinparam GroupHeaderFontColor black
+skinparam GroupFontColor black
+skinparam sequence {
+  ArrowThickness 1
+  ParticipantPadding 16
+  BoxPadding 8
+}
+actor User
+actor "Map Manager" as Manager
+boundary ":MapView" as View <<boundary>>
+participant ":AuthorizationMiddleware" as Auth <<middleware>>
+participant ":MapController" as Controller <<controller>>
+participant ":MapService" as Service <<service>>
+participant ":CheckpointRepository" as Repository <<repository>>
+participant ":SosDbContext" as DbContext <<DAO>>
+database ":PostgreSQL" as PostgreSQL <<database>>
+participant ":CloudinaryEvidenceStorage" as Storage <<remote>>
+participant ":CheckpointRealtimePublisher" as Publisher <<service>>
+
+alt <color:black>Checkpoint owner</color>
+  User -> View: 1. Submit checkpoint name and description changes
+else <color:black>Map manager</color>
+  Manager -> View: 1. Submit checkpoint changes
+end
+activate View
+View -> Auth: 2. PUT /api/Map/checkpoints/{id}
+activate Auth
+alt <color:black>Authentication fails</color>
+  Auth --> View: 2.1 Return error response (401)
+else <color:black>Authenticated</color>
+  Auth -> Controller: 3. UpdateCheckpoint(id, form)
+  activate Controller
+  alt <color:black>Caller cannot manage checkpoints</color>
+    break <color:black>Caller is not a user or includes an image</color>
+      Controller --> View: 3.1 Return error response (400/403)
+    end
+    Controller -> Service: 4. CreateCheckpointChangeRequestAsync(id, userId, update)
+    activate Service
+    Service -> Repository: 5. GetDetailAsync(id, true)
+    activate Repository
+    Repository -> DbContext: 6. Query checkpoint and creator
+    activate DbContext
+    DbContext -> PostgreSQL: 7. SELECT checkpoint
+    activate PostgreSQL
+    PostgreSQL --> DbContext: 8. Return entity or null
+    deactivate PostgreSQL
+    DbContext --> Repository: 9. Return entity or null
+    deactivate DbContext
+    Repository --> Service: 10. Return value or null
+    deactivate Repository
+    break <color:black>Not owner, not approved, or checkpoint missing</color>
+      Service --> Controller: 10.1 Return error
+      Controller --> View: 10.2 Return error response (403/404/409)
+    end
+    Service -> Repository: 11. GetPendingChangeRequestAsync(id)
+    activate Repository
+    Repository --> Service: 12. Return value or null
+    deactivate Repository
+    break <color:black>Another change request is pending</color>
+      Service --> Controller: 12.1 Return conflict error
+      Controller --> View: 12.2 Return error response (409)
+    end
+    Service -> Repository: 13. CreateChangeRequestAsync(update request)
+    activate Repository
+    Repository -> DbContext: 14. Add report and SaveChangesAsync()
+    activate DbContext
+    DbContext -> PostgreSQL: 15. INSERT pending checkpoint change report
+    activate PostgreSQL
+    PostgreSQL --> DbContext: 16. Return result or error
+    deactivate PostgreSQL
+    DbContext --> Repository: 17. Return result or error
+    deactivate DbContext
+    Repository --> Service: 18. Return change request or error
+    deactivate Repository
+    Service -> Publisher: 19. PublishChangedAsync(checkpoint, true)
+    activate Publisher
+    Publisher --> Service: 20. Return result
+    deactivate Publisher
+    Service --> Controller: 21. Return change request
+    deactivate Service
+    Controller --> View: 22. Return accepted response (202 Accepted)
+  else <color:black>Map manager can manage checkpoints</color>
+    Controller -> Service: 4. UpdateCheckpointAsync(id, staffId, request, image)
+    activate Service
+    break <color:black>Business validation fails</color>
+      Service --> Controller: 4.1 Return validation error
+      Controller --> View: 4.2 Return error response (400)
+    end
+    opt <color:black>Replacement image is provided</color>
+      Service -> Storage: 5. UploadAsync(...)
+      activate Storage
+      Storage --> Service: 6. Return value or error
+      deactivate Storage
+    end
+    Service -> Repository: 7. UpdateAsync(updateData)
+    activate Repository
+    Repository -> DbContext: 8. Find, update, and save checkpoint
+    activate DbContext
+    DbContext -> PostgreSQL: 9. SELECT and UPDATE checkpoint
+    activate PostgreSQL
+    PostgreSQL --> DbContext: 10. Return entity, null, or error
+    deactivate PostgreSQL
+    DbContext --> Repository: 11. Return result, null, or error
+    deactivate DbContext
+    Repository --> Service: 12. Return CheckpointUpdateResult, null, or error
+    deactivate Repository
+    break <color:black>Checkpoint is missing or persistence fails</color>
+      Service --> Controller: 12.1 Return error
+      Controller --> View: 12.2 Return error response (404/5xx)
+    end
+    opt <color:black>A previous image was replaced</color>
+      Service -> Storage: 13. DeleteAsync(previousImage)
+      activate Storage
+      Storage --> Service: 14. Return result or error
+      deactivate Storage
+    end
+    Service -> Publisher: 15. PublishChangedAsync(response, wasPublic)
+    activate Publisher
+    Publisher --> Service: 16. Return result
+    deactivate Publisher
+    Service --> Controller: 17. Return checkpoint
+    deactivate Service
+    Controller --> View: 18. Return success response (200 OK)
+  end
+  deactivate Controller
+end
+deactivate Auth
+alt <color:black>User request accepted</color>
+  View --> User: 23. Show waiting-for-moderation state
+else <color:black>Manager update succeeds</color>
+  View --> Manager: 19. Refresh marker and show success
+else <color:black>Operation fails</color>
+  View --> User: 23. Show update error
+  View --> Manager: 19. Show update error
+end
+deactivate View
+@enduml

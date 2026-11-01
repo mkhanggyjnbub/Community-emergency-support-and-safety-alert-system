@@ -1,8 +1,12 @@
 using NetTopologySuite.Geometries;
+using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Validators;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Contracts.SosRequests;
+using SOS.BLL.DTOs.SosRequests;
+using System.Text.Json;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -10,13 +14,57 @@ public sealed class SosRequestService : ISosRequestService
 {
     private readonly ISosRequestRepository _sosRequestRepository;
     private readonly IUserRepository _userRepository;
+    private readonly INotificationService _notificationService;
+    private readonly ISafetyCircleRepository _safetyCircleRepository;
 
     public SosRequestService(
         ISosRequestRepository sosRequestRepository,
-        IUserRepository userRepository)
+        IUserRepository userRepository,
+        INotificationService notificationService,
+        ISafetyCircleRepository safetyCircleRepository)
     {
         _sosRequestRepository = sosRequestRepository;
         _userRepository = userRepository;
+        _notificationService = notificationService;
+        _safetyCircleRepository = safetyCircleRepository;
+    }
+
+    public async Task<IReadOnlyList<ActiveSosMapResponse>> GetActiveForMapAsync(
+        Guid actorId,
+        string loginType,
+        string role,
+        CancellationToken cancellationToken = default)
+    {
+        if (actorId == Guid.Empty) throw new ArgumentException(null, nameof(actorId));
+
+        var isUser = string.Equals(
+            loginType,
+            AuthConstants.UserLoginType,
+            StringComparison.OrdinalIgnoreCase);
+        var canSeeSupporterAudience =
+            (isUser && string.Equals(role, "Supporter", StringComparison.OrdinalIgnoreCase)) ||
+            (string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(role, "Dispatcher", StringComparison.OrdinalIgnoreCase));
+        var circleParticipants = isUser
+            ? await _safetyCircleRepository.GetAcceptedParticipantUserIdsAsync(
+                actorId,
+                cancellationToken)
+            : new HashSet<Guid>();
+
+        var activeRequests = await _sosRequestRepository.GetActiveAsync(cancellationToken);
+        return activeRequests
+            .Where(request =>
+                (isUser && request.RequesterUserId == actorId) ||
+                (canSeeSupporterAudience && ReadAudienceSetting(
+                    request.SettingsSnapshot,
+                    "notifyContacts",
+                    request.RequesterUser.NotifyContacts)) ||
+                (circleParticipants.Contains(request.RequesterUserId) && ReadAudienceSetting(
+                    request.SettingsSnapshot,
+                    "notifySafetyCircle",
+                    request.RequesterUser.NotifySafetyCircle)))
+            .Select(ToActiveMapResponse)
+            .ToList();
     }
 
     public async Task<CreateSosResponse> CreateAsync(
@@ -24,8 +72,7 @@ public sealed class SosRequestService : ISosRequestService
         CreateSosRequest request,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        Validate(requesterUserId, request);
+        SosRequestValidator.ValidateCreate(requesterUserId, request);
 
         var requester = await _userRepository.GetByIdAsync(
             [requesterUserId],
@@ -35,10 +82,32 @@ public sealed class SosRequestService : ISosRequestService
             throw new KeyNotFoundException();
         }
 
-        return await CreateOrGetAsync(
+        var result = await CreateOrGetAsync(
             requesterUserId,
             request,
             cancellationToken);
+        var notifySupportersAndDispatchers = ReadAudienceSetting(
+            result.Entity.SettingsSnapshot,
+            "notifyContacts",
+            requester.NotifyContacts);
+        var notifySafetyCircle = ReadAudienceSetting(
+            result.Entity.SettingsSnapshot,
+            "notifySafetyCircle",
+            requester.NotifySafetyCircle);
+        if (notifySupportersAndDispatchers || notifySafetyCircle)
+        {
+            await _notificationService.NotifySosAsync(
+                requesterUserId,
+                requester.FullName,
+                requester.PhoneNumber,
+                result.Entity.MessageSnapshot,
+                result.Entity.SosRequestId,
+                notifySupportersAndDispatchers,
+                notifySafetyCircle,
+                cancellationToken);
+        }
+
+        return result.Entity.ToCreateResponse(result.Created);
     }
 
     public async Task<CloseSosResponse> CloseAsync(
@@ -65,35 +134,10 @@ public sealed class SosRequestService : ISosRequestService
             await _sosRequestRepository.SaveChangesAsync(cancellationToken);
         }
 
-        return new CloseSosResponse
-        {
-            SosRequestId = entity.SosRequestId,
-            Status = entity.Status,
-            ClosedAt = new DateTimeOffset(entity.ClosedAt ?? DateTime.UtcNow)
-        };
+        return entity.ToCloseResponse();
     }
 
-    private static void Validate(
-        Guid requesterUserId,
-        CreateSosRequest request)
-    {
-        if (requesterUserId == Guid.Empty)
-        {
-            throw new ArgumentException(null, nameof(requesterUserId));
-        }
-
-        if (request.ClientRequestId == Guid.Empty)
-        {
-            throw new ArgumentException(null, nameof(request));
-        }
-
-        if (string.IsNullOrWhiteSpace(request.MessageSnapshot))
-        {
-            throw new ArgumentException(null, nameof(request));
-        }
-    }
-
-    private async Task<CreateSosResponse> CreateOrGetAsync(
+    private async Task<(SosRequest Entity, bool Created)> CreateOrGetAsync(
         Guid requesterUserId,
         CreateSosRequest request,
         CancellationToken cancellationToken)
@@ -104,7 +148,7 @@ public sealed class SosRequestService : ISosRequestService
         if (existing is not null)
         {
             EnsureSameRequester(existing, requesterUserId);
-            return ToResponse(existing, created: false);
+            return (existing, false);
         }
 
         return await CreateNewAsync(
@@ -113,7 +157,7 @@ public sealed class SosRequestService : ISosRequestService
             cancellationToken);
     }
 
-    private async Task<CreateSosResponse> CreateNewAsync(
+    private async Task<(SosRequest Entity, bool Created)> CreateNewAsync(
         Guid requesterUserId,
         CreateSosRequest request,
         CancellationToken cancellationToken)
@@ -149,7 +193,7 @@ public sealed class SosRequestService : ISosRequestService
             entity,
             cancellationToken);
         EnsureSameRequester(result.Entity, requesterUserId);
-        return ToResponse(result.Entity, result.Created);
+        return result;
     }
 
     private static void EnsureSameRequester(
@@ -163,17 +207,47 @@ public sealed class SosRequestService : ISosRequestService
         }
     }
 
-    private static CreateSosResponse ToResponse(
-        SosRequest entity,
-        bool created)
+    private static bool ReadAudienceSetting(
+        string settingsSnapshot,
+        string propertyName,
+        bool fallback)
     {
-        return new CreateSosResponse
+        try
         {
-            SosRequestId = entity.SosRequestId,
-            ClientRequestId = entity.SosRequestId,
-            Status = entity.Status,
-            TriggeredAt = new DateTimeOffset(entity.TriggeredAt),
-            Created = created
+            using var document = JsonDocument.Parse(settingsSnapshot);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty(propertyName, out var value))
+            {
+                return fallback;
+            }
+
+            return value.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return fallback;
+        }
+    }
+
+    private static ActiveSosMapResponse ToActiveMapResponse(SosRequest request)
+    {
+        var location = request.LastLocation ?? request.Location;
+        var capturedAt = request.LastLocationCapturedAt ?? request.LocationCapturedAt;
+        return new ActiveSosMapResponse
+        {
+            SosRequestId = request.SosRequestId,
+            RequesterUserId = request.RequesterUserId,
+            RequesterName = request.RequesterUser.FullName,
+            Latitude = location.Y,
+            Longitude = location.X,
+            LocationAccuracyM = request.LocationAccuracyM,
+            LocationCapturedAt = new DateTimeOffset(
+                DateTime.SpecifyKind(capturedAt, DateTimeKind.Utc)),
+            DangerLevel = request.DangerLevel,
+            Status = request.Status,
+            TriggeredAt = new DateTimeOffset(
+                DateTime.SpecifyKind(request.TriggeredAt, DateTimeKind.Utc))
         };
     }
+
 }

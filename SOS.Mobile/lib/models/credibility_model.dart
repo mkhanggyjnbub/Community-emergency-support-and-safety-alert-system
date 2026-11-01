@@ -1,0 +1,140 @@
+class CredibilityHistoryModel {
+  final String historyId;
+  final int pointDelta;
+  final int balanceAfter;
+  final String reason;
+  final DateTime createdAt;
+
+  CredibilityHistoryModel({
+    required this.historyId,
+    required this.pointDelta,
+    required this.balanceAfter,
+    required this.reason,
+    required this.createdAt,
+  });
+
+  factory CredibilityHistoryModel.fromJson(Map<String, dynamic> json) {
+    return CredibilityHistoryModel(
+      historyId: json['historyId'] ?? json['HistoryId'] ?? '',
+      pointDelta: json['pointDelta'] ?? json['PointDelta'] ?? 0,
+      balanceAfter: json['balanceAfter'] ?? json['BalanceAfter'] ?? 0,
+      reason: json['reason'] ?? json['Reason'] ?? '',
+      createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'])
+          : (json['CreatedAt'] != null
+                ? DateTime.parse(json['CreatedAt'])
+                : DateTime.now()),
+    );
+  }
+}
+
+class CredibilityHistoryPageModel {
+  const CredibilityHistoryPageModel({
+    required this.items,
+    required this.pageNumber,
+    required this.totalPages,
+    required this.totalItems,
+  });
+
+  final List<CredibilityHistoryModel> items;
+  final int pageNumber;
+  final int totalPages;
+  final int totalItems;
+}
+
+class CredibilityModel {
+  final String userId;
+  final String fullName;
+  final String email;
+  final String userType;
+  final int credibilityScore;
+  final String credibilityStatus;
+  final int? supportPoints;
+  final int? tasksDone;
+  final int? tasksResolved;
+  final double? avgResponseSeconds;
+  final List<CredibilityHistoryModel> recentHistories;
+
+  CredibilityModel({
+    required this.userId,
+    required this.fullName,
+    required this.email,
+    required this.userType,
+    required this.credibilityScore,
+    required this.credibilityStatus,
+    this.supportPoints,
+    this.tasksDone,
+    this.tasksResolved,
+    this.avgResponseSeconds,
+    required this.recentHistories,
+  });
+
+  factory CredibilityModel.fromJson(Map<String, dynamic> json) {
+    var rawHistories = json['recentHistories'] ?? json['RecentHistories'] ?? [];
+    List<CredibilityHistoryModel> historiesList = [];
+    if (rawHistories is List) {
+      historiesList = rawHistories
+          .map((h) => CredibilityHistoryModel.fromJson(h))
+          .toList();
+    }
+
+    final rawAvg = json['avgResponseSeconds'] ?? json['AvgResponseSeconds'];
+    double? avgSec;
+    if (rawAvg is num) {
+      avgSec = rawAvg.toDouble();
+    } else if (rawAvg is String) {
+      avgSec = double.tryParse(rawAvg);
+    }
+
+    return CredibilityModel(
+      userId: json['userId'] ?? json['UserId'] ?? '',
+      fullName: json['fullName'] ?? json['FullName'] ?? '',
+      email: json['email'] ?? json['Email'] ?? '',
+      userType: json['userType'] ?? json['UserType'] ?? '',
+      credibilityScore:
+          json['credibilityScore'] ?? json['CredibilityScore'] ?? 0,
+      credibilityStatus:
+          json['credibilityStatus'] ?? json['CredibilityStatus'] ?? 'Standard',
+      supportPoints: json['supportPoints'] ?? json['SupportPoints'],
+      tasksDone: json['tasksDone'] ?? json['TasksDone'],
+      tasksResolved: json['tasksResolved'] ?? json['TasksResolved'],
+      avgResponseSeconds: avgSec,
+      recentHistories: historiesList,
+    );
+  }
+}
+
+class CredibilityRestoreRequestModel {
+  const CredibilityRestoreRequestModel({
+    required this.restoreRequestId,
+    required this.requesterUserId,
+    required this.credibilityHistoryId,
+    required this.requestContent,
+    required this.status,
+    required this.createdAt,
+  });
+
+  final String restoreRequestId;
+  final String requesterUserId;
+  final String credibilityHistoryId;
+  final String requestContent;
+  final String status;
+  final DateTime createdAt;
+
+  factory CredibilityRestoreRequestModel.fromJson(Map<String, dynamic> json) {
+    return CredibilityRestoreRequestModel(
+      restoreRequestId:
+          json['restoreRequestId'] ?? json['RestoreRequestId'] ?? '',
+      requesterUserId: json['requesterUserId'] ?? json['RequesterUserId'] ?? '',
+      credibilityHistoryId:
+          json['credibilityHistoryId'] ?? json['CredibilityHistoryId'] ?? '',
+      requestContent: json['requestContent'] ?? json['RequestContent'] ?? '',
+      status: json['status'] ?? json['Status'] ?? 'pending',
+      createdAt: DateTime.parse(
+        json['createdAt'] ??
+            json['CreatedAt'] ??
+            DateTime.now().toIso8601String(),
+      ),
+    );
+  }
+}

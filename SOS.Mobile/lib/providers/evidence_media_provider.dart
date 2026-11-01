@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/evidence_media.dart';
 import '../services/evidence_media_service.dart';
 
 class EvidenceMediaProvider extends ChangeNotifier {

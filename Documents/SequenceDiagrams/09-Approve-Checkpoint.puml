@@ -1,0 +1,148 @@
+@startuml Approve_Checkpoint_Sequence_Diagram
+title Approve Pending Checkpoint Sequence Diagram
+skinparam monochrome true
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam ArrowColor black
+skinparam ArrowFontColor black
+skinparam LifeLineBorderColor black
+skinparam LifeLineBackgroundColor white
+skinparam ParticipantBorderColor black
+skinparam ParticipantBackgroundColor white
+skinparam ParticipantFontColor black
+skinparam ActorBorderColor black
+skinparam ActorBackgroundColor white
+skinparam ActorFontColor black
+skinparam GroupBorderColor black
+skinparam GroupBackgroundColor white
+skinparam GroupHeaderBackgroundColor white
+skinparam GroupHeaderFontColor black
+skinparam GroupFontColor black
+skinparam sequence {
+  ArrowThickness 1
+  ParticipantPadding 16
+  BoxPadding 8
+}
+actor "Map Manager" as Manager
+boundary ":CheckpointModerationPage" as Page <<boundary>>
+participant ":mapService" as WebService <<service>>
+participant ":mapApi" as MapApi <<module>>
+participant ":apiClient" as ApiClient <<HTTP client>>
+participant ":AuthorizationMiddleware" as Auth <<middleware>>
+participant ":MapController" as Controller <<controller>>
+participant ":UpdateCheckpointRequest" as Request <<DTO>>
+participant ":MapService" as Service <<service>>
+participant ":CheckpointRepository" as Repository <<repository>>
+participant ":CheckpointUpdateResult" as Result <<result>>
+participant ":SosDbContext" as DbContext <<DAO>>
+database ":PostgreSQL" as PostgreSQL <<database>>
+participant ":CheckpointRealtimePublisher" as Publisher <<service>>
+
+Manager -> Page: 1. Click Approve checkpoint
+activate Page
+Page -> Page: 2. review(item, "approved", card)
+activate Page
+Page -> WebService: 3. saveCheckpoint(checkpointId, formData)
+activate WebService
+WebService -> MapApi: 4. updateCheckpoint(checkpointId, formData)
+activate MapApi
+MapApi -> ApiClient: 5. put("/map/checkpoints/{id}", formData)
+activate ApiClient
+ApiClient -> Auth: 6. PUT /api/Map/checkpoints/{id}
+activate Auth
+alt <color:black>Authentication fails</color>
+  Auth --> ApiClient: 6.1 Return error response (401)
+else <color:black>Map manager is authenticated</color>
+  Auth -> Controller: 7. UpdateCheckpoint(id, form)
+  activate Controller
+  Controller --> Request: 8. <<create>> new UpdateCheckpointRequest(..., "approved")
+  Request --> Controller: 9. Return value
+  Controller -> Service: 10. UpdateCheckpointAsync(id, staffId, request, null)
+  activate Service
+  break <color:black>Checkpoint data or approved status is invalid</color>
+    Service --> Controller: 10.1 Return validation error
+    deactivate Service
+    Controller --> Auth: 10.2 Return error response (400)
+    deactivate Controller
+    Auth --> ApiClient: 10.3 Return error response (400)
+  end
+  Service -> Repository: 11. UpdateAsync(updateData)
+  activate Repository
+  Repository -> DbContext: 12. FirstOrDefaultAsync(checkpointId)
+  activate DbContext
+  DbContext -> PostgreSQL: 13. SELECT checkpoint
+  activate PostgreSQL
+  PostgreSQL --> DbContext: 14. Return entity or null
+  deactivate PostgreSQL
+  alt <color:black>Checkpoint is missing</color>
+    DbContext --> Repository: 14.1 Return null
+    deactivate DbContext
+    Repository --> Service: 14.2 Return null
+    deactivate Repository
+    Service --> Controller: 14.3 Return not-found error
+    deactivate Service
+    Controller --> Auth: 14.4 Return error response (404)
+    deactivate Controller
+    Auth --> ApiClient: 14.5 Return error response (404)
+  else <color:black>Checkpoint exists</color>
+    DbContext --> Repository: 15. Return entity
+    deactivate DbContext
+    Repository -> DbContext: 16. SaveChangesAsync()
+    activate DbContext
+    DbContext -> PostgreSQL: 17. UPDATE status, reviewer, and updated time
+    activate PostgreSQL
+    alt <color:black>Persistence fails</color>
+      PostgreSQL --> DbContext: 17.1 Return error
+      deactivate PostgreSQL
+      DbContext --> Repository: 17.2 Return error
+      deactivate DbContext
+      Repository --> Service: 17.3 Return error
+      deactivate Repository
+      Service --> Controller: 17.4 Return error
+      deactivate Service
+      Controller --> Auth: 17.5 Return error response (5xx)
+      deactivate Controller
+      Auth --> ApiClient: 17.6 Return error response (5xx)
+    else <color:black>Approval is persisted</color>
+      PostgreSQL --> DbContext: 18. Return affected-row count
+      deactivate PostgreSQL
+      DbContext --> Repository: 19. Return result
+      deactivate DbContext
+      Repository --> Result: 20. <<create>> new CheckpointUpdateResult(..., wasPublic=false)
+      Result --> Repository: 21. Return result
+      Repository --> Service: 22. Return result
+      deactivate Repository
+      Service -> Publisher: 23. PublishChangedAsync(approvedCheckpoint, wasPublic)
+      activate Publisher
+      Publisher --> Service: 24. Return result
+      deactivate Publisher
+      Service --> Controller: 25. Return approved checkpoint
+      deactivate Service
+      Controller --> Auth: 26. Return success response (200 OK)
+      deactivate Controller
+      Auth --> ApiClient: 27. Return success response (200 OK)
+    end
+  end
+end
+deactivate Auth
+ApiClient --> MapApi: 28. Return response or error
+deactivate ApiClient
+MapApi --> WebService: 29. Return result or error
+deactivate MapApi
+WebService --> Page: 30. Return result or error
+deactivate WebService
+alt <color:black>Approval succeeds</color>
+  Page -> Page: 31. Remove request card and update pending count
+  Page --> Manager: 32. Show "Approved."
+else <color:black>Approval fails</color>
+  Page -> Page: 31. Re-enable review buttons
+  Page --> Manager: 32. Show approval error
+end
+deactivate Page
+deactivate Page
+@enduml

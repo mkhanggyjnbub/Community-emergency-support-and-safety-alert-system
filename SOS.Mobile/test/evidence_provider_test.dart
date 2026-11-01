@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:community_emergency_sos/data/repositories/evidence_repository.dart';
+import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/evidence_draft.dart';
 import 'package:community_emergency_sos/models/evidence_model.dart';
 import 'package:community_emergency_sos/providers/evidence_provider.dart';
@@ -41,7 +42,7 @@ void main() {
     expect(provider.items, hasLength(1));
   });
 
-  test('save updates provider state without exposing API to the UI', () async {
+  test('UT088-01 save updates list and pending sync state', () async {
     final repository = _EvidenceRepositoryFake();
     final provider = EvidenceProvider(repository, ConnectivityProvider());
     await provider.unlock(userId, '123456');
@@ -53,6 +54,8 @@ void main() {
     expect(saved.evidenceTitle, 'New evidence');
     expect(provider.items.first.evidenceTitle, 'New evidence');
     expect(provider.listState, EvidenceLoadState.loaded);
+    expect(provider.syncState, EvidenceSyncState.pending);
+    expect(repository.saveCalls, 1);
   });
 
   test('an older list request cannot hide newly saved evidence', () async {
@@ -73,9 +76,10 @@ void main() {
     expect(provider.items.single.evidenceTitle, 'Keep me');
   });
 
-  test('offline preview can create evidence without an unlocked PIN', () async {
+  test('UT088-03 save allows a new offline draft from cached preview', () async {
     final repository = _EvidenceRepositoryFake();
-    final provider = EvidenceProvider(repository, ConnectivityProvider());
+    final connectivity = ConnectivityProvider()..isOnline = false;
+    final provider = EvidenceProvider(repository, connectivity);
     await provider.loadOfflinePreview(userId);
 
     final saved = await provider.save(
@@ -89,10 +93,139 @@ void main() {
     expect(provider.isUnlocked, isFalse);
     expect(provider.items.first.evidenceTitle, 'Offline evidence');
   });
+
+  test('UT088-02 save rejects editing existing evidence while offline', () async {
+    final repository = _EvidenceRepositoryFake();
+    final connectivity = ConnectivityProvider()..isOnline = false;
+    final provider = EvidenceProvider(repository, connectivity);
+    await provider.loadOfflinePreview(userId);
+
+    await expectLater(
+      provider.save(
+        EvidenceDraft(
+          title: 'Edited evidence',
+          initial: _EvidenceRepositoryFake.evidence(),
+        ),
+      ),
+      throwsA(
+        isA<AppFailure>()
+            .having((failure) => failure.kind, 'kind', FailureKind.network)
+            .having(
+              (failure) => failure.message,
+              'message',
+              'Reconnect before editing existing evidence.',
+            ),
+      ),
+    );
+
+    expect(repository.saveCalls, 0);
+  });
+
+  test('UT088-04 save rejects when no evidence user is available', () async {
+    final repository = _EvidenceRepositoryFake();
+    final provider = EvidenceProvider(repository, ConnectivityProvider());
+
+    await expectLater(
+      provider.save(const EvidenceDraft(title: 'No owner')),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          'Evidence user is unavailable.',
+        ),
+      ),
+    );
+
+    expect(repository.saveCalls, 0);
+  });
+
+  test(
+    'change PIN forwards all values and locks the evidence session',
+    () async {
+      final repository = _EvidenceRepositoryFake();
+      final provider = EvidenceProvider(repository, ConnectivityProvider());
+      await provider.unlock(userId, '123456');
+
+      await provider.changePin(userId, '123456', '654321', '654321');
+
+      expect(repository.changedPin, ('123456', '654321', '654321'));
+      expect(provider.isUnlocked, isFalse);
+      expect(provider.items, isEmpty);
+    },
+  );
+
+  test('change PIN is rejected while offline', () async {
+    final repository = _EvidenceRepositoryFake();
+    final connectivity = ConnectivityProvider()..isOnline = false;
+    final provider = EvidenceProvider(repository, connectivity);
+
+    await expectLater(
+      provider.changePin(userId, '123456', '654321', '654321'),
+      throwsA(
+        isA<AppFailure>().having(
+          (failure) => failure.kind,
+          'kind',
+          FailureKind.network,
+        ),
+      ),
+    );
+
+    expect(repository.changedPin, isNull);
+  });
+
+  test(
+    'UT087-01 bindSession clears state and rejects an old session response',
+    () async {
+      const secondUserId = '018f47a0-7b7c-7000-8000-000000000002';
+      final repository = _EvidenceRepositoryFake();
+      final delayedList = Completer<List<EvidenceModel>>();
+      repository.getAllCompleter = delayedList;
+      final provider = EvidenceProvider(repository, ConnectivityProvider());
+      provider.bindSession(userId);
+
+      final loading = provider.loadList(userId);
+      await Future<void>.delayed(Duration.zero);
+      provider.bindSession(secondUserId);
+      delayedList.complete([_EvidenceRepositoryFake.evidence()]);
+      await loading;
+
+      expect(provider.items, isEmpty);
+      expect(provider.isUnlocked, isFalse);
+      provider.dispose();
+    },
+  );
+
+  test('UT087-02 bindSession keeps state for the same bound user', () async {
+    final repository = _EvidenceRepositoryFake();
+    final provider = EvidenceProvider(repository, ConnectivityProvider());
+    provider.bindSession(userId);
+    await provider.loadOfflinePreview(userId);
+
+    provider.bindSession(userId);
+
+    expect(provider.items, hasLength(1));
+    expect(provider.listState, EvidenceLoadState.loaded);
+  });
+
+  test('UT087-03 bindSession with null clears sensitive state', () async {
+    final repository = _EvidenceRepositoryFake();
+    final provider = EvidenceProvider(repository, ConnectivityProvider());
+    provider.bindSession(userId);
+    await provider.loadOfflinePreview(userId);
+
+    provider.bindSession(null);
+
+    expect(provider.items, isEmpty);
+    expect(provider.isUnlocked, isFalse);
+    expect(provider.listState, EvidenceLoadState.idle);
+    expect(provider.syncState, EvidenceSyncState.idle);
+  });
 }
 
 class _EvidenceRepositoryFake implements EvidenceRepository {
   String? verifiedPin;
+  (String, String, String)? changedPin;
+  int saveCalls = 0;
   Completer<List<EvidenceModel>>? getAllCompleter;
   final pendingSync = Completer<int>();
 
@@ -125,6 +258,16 @@ class _EvidenceRepositoryFake implements EvidenceRepository {
   ) async => const EvidenceAccessStatus(isEnabled: true, hasPin: true);
 
   @override
+  Future<void> changePin(
+    String userId,
+    String currentPin,
+    String newPin,
+    String confirmation,
+  ) async {
+    changedPin = (currentPin, newPin, confirmation);
+  }
+
+  @override
   Future<void> delete(String userId, String groupId, String pin) async {}
 
   @override
@@ -155,8 +298,10 @@ class _EvidenceRepositoryFake implements EvidenceRepository {
   );
 
   @override
-  Future<EvidenceModel> save(String userId, EvidenceDraft draft) async =>
-      evidence(title: draft.title).copyWith(syncStatus: 'PENDING');
+  Future<EvidenceModel> save(String userId, EvidenceDraft draft) async {
+    saveCalls++;
+    return evidence(title: draft.title).copyWith(syncStatus: 'PENDING');
+  }
 
   @override
   Future<int> synchronizePending(

@@ -5,4 +5,12 @@ namespace SOS.DAL.Repositories.Interfaces;
 
 public interface IStaffRepository : IGenericRepository<Staff>
 {
+    Task<IReadOnlyList<Staff>> GetStaffsAsync(
+        string? role,
+        string? status,
+        string? search,
+        CancellationToken cancellationToken = default);
+
+
+    Task<Staff?> GetDetailByCodeAsync(string code, CancellationToken cancellationToken = default);
 }

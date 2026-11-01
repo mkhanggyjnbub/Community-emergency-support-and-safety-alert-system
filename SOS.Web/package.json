@@ -1,0 +1,22 @@
+{
+  "name": "sos.web",
+  "version": "1.0.0",
+  "description": "Static client-side web application skeleton for the Community Emergency Support and Safety Alert System.",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "cd .. && node --test SOS.Web/tests/*.test.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "@vitest/coverage-v8": "^5.0.5",
+    "@vitest/ui": "^5.0.5",
+    "jsdom": "^30.1.3",
+    "vitest": "^5.0.5"
+  }
+}

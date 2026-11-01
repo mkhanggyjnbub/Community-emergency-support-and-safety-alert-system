@@ -1,35 +1,325 @@
-import { mountNavbar } from "./components/navbar.js";
-import { mountSidebar } from "./components/sidebar.js";
+import { mountLayout } from "./components/layout.js";
+import { authService, loginPage, roleDestination } from "./services/authService.js";
+import { createSignalRClient } from "./realtime/signalrClient.js?v=20261101.2";
+import { API_CONFIG } from "../config/apiConfig.js";
+import { liveLocationSharingService } from "./services/liveLocationSharingService.js";
+import { confirmLogout } from "./components/logoutConfirmation.js";
+import { mountUnreadNotificationBadge } from "./components/unreadNotificationBadge.js";
 
+const webRoot = new URL("../", import.meta.url);
 const routes = Object.freeze({
-  dashboard: "/pages/dashboard/dashboard.html",
-  sos: "/pages/sos/sos-monitoring.html",
-  rescue: "/pages/rescue/rescue-management.html",
-  map: "/pages/map/map.html",
-  notifications: "/pages/notification/notification.html",
-  users: "/pages/user/user-management.html",
-  profile: "/pages/profile/profile.html",
-  safetyCircle: "/pages/safety-circle/safety-circle.html",
+  dashboard: new URL("pages/dashboard/dashboard.html", webRoot).href,
+  sos: new URL("pages/sos/sos-monitoring.html", webRoot).href,
+  rescue: new URL("pages/rescue/rescue-management.html", webRoot).href,
+  map: new URL("pages/map/map.html", webRoot).href,
+  mapModeration: new URL("pages/map/checkpoint-moderation.html", webRoot).href,
+  dangerousRouteModeration: new URL("pages/map/dangerous-route-moderation.html", webRoot).href,
+  notifications: new URL("pages/notification/notification.html", webRoot).href,
+  users: new URL("pages/user/user-management.html", webRoot).href,
+  profile: new URL("pages/profile/profile.html", webRoot).href,
+  safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
+  settings: new URL("pages/settings/settings.html", webRoot).href,
+  contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
+  evidence: new URL("pages/evidence/evidence.html", webRoot).href,
+  violationBehaviors: new URL("pages/admin/violation-behaviors.html", webRoot).href,
+  penalties: new URL("pages/admin/penalties.html", webRoot).href,
+});
+
+let signalRLibraryPromise;
+let realtimeStopped = false;
+let realtimeRetryTimer = null;
+let realtimeStartPromise = null;
+let realtimeClient = null;
+let realtimeStarted = false;
+
+function retryNotificationRealtime() {
+  if (realtimeStopped || realtimeRetryTimer !== null) return;
+  realtimeRetryTimer = window.setTimeout(() => {
+    realtimeRetryTimer = null;
+    void startNotificationRealtime();
+  }, 15000);
+}
+
+function loadSignalRLibrary() {
+  if (globalThis.signalR) return Promise.resolve();
+  if (!signalRLibraryPromise) {
+    signalRLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = API_CONFIG.signalRClientUrl;
+      script.onload = () => globalThis.signalR
+        ? resolve()
+        : reject(new Error("SignalR client is unavailable."));
+      script.onerror = () => reject(new Error("SignalR client could not load."));
+      document.head.append(script);
+    }).catch((error) => {
+      signalRLibraryPromise = null;
+      throw error;
+    });
+  }
+  return signalRLibraryPromise;
+}
+
+async function startNotificationRealtime() {
+  if (realtimeStopped) return;
+  if (realtimeStarted) return;
+  if (realtimeStartPromise) return realtimeStartPromise;
+  realtimeStartPromise = (async () => {
+    await loadSignalRLibrary();
+    if (realtimeStopped) return;
+    const restartingExistingClient = Boolean(realtimeClient);
+    if (!realtimeClient) {
+      realtimeClient = createSignalRClient();
+      realtimeClient.onNotificationReceived((notification) => {
+        document.dispatchEvent(new CustomEvent("sos:notification-received", {
+          detail: notification,
+        }));
+      });
+      realtimeClient.onLocationSharingStarted((location) => {
+        document.dispatchEvent(new CustomEvent("sos:location-updated", { detail: location }));
+      });
+      realtimeClient.onLocationUpdated((location) => {
+        document.dispatchEvent(new CustomEvent("sos:location-updated", { detail: location }));
+      });
+      realtimeClient.onLocationSharingStopped((state) => {
+        document.dispatchEvent(new CustomEvent("sos:location-stopped", { detail: state }));
+      });
+      realtimeClient.onLocationAccessRevoked((state) => {
+        document.dispatchEvent(new CustomEvent("sos:location-access-revoked", { detail: state }));
+      });
+      realtimeClient.onCheckpointChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:checkpoint-changed", { detail: change }));
+      });
+      realtimeClient.onDangerousRouteChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:dangerous-route-changed", { detail: change }));
+      });
+      realtimeClient.onCommentCreated((change) => {
+        document.dispatchEvent(new CustomEvent("sos:comment-created", { detail: change }));
+      });
+      realtimeClient.onCommentDeleted((change) => {
+        document.dispatchEvent(new CustomEvent("sos:comment-deleted", { detail: change }));
+      });
+      realtimeClient.onReconnected(() => {
+        document.dispatchEvent(new Event("sos:notification-sync"));
+        document.dispatchEvent(new Event("sos:location-sync"));
+        document.dispatchEvent(new Event("sos:checkpoint-sync"));
+        document.dispatchEvent(new Event("sos:dangerous-route-sync"));
+        document.dispatchEvent(new Event("sos:comment-reconnected"));
+      });
+      realtimeClient.onClosed(() => {
+        realtimeStarted = false;
+        retryNotificationRealtime();
+      });
+    }
+    await realtimeClient.start();
+    realtimeStarted = true;
+    if (restartingExistingClient) {
+      document.dispatchEvent(new Event("sos:comment-reconnected"));
+    }
+    document.dispatchEvent(new Event("sos:notification-sync"));
+    document.dispatchEvent(new Event("sos:location-sync"));
+    document.dispatchEvent(new Event("sos:checkpoint-sync"));
+    document.dispatchEvent(new Event("sos:dangerous-route-sync"));
+  })().catch(() => {
+    // REST remains authoritative while realtime is unavailable.
+    retryNotificationRealtime();
+  }).finally(() => { realtimeStartPromise = null; });
+  return realtimeStartPromise;
+}
+
+async function joinCommentRealtime(targetType, targetId) {
+  await startNotificationRealtime();
+  if (!realtimeClient || !realtimeStarted) throw new Error("Realtime is unavailable.");
+  await realtimeClient.joinCommentGroup(targetType, targetId);
+}
+
+async function leaveCommentRealtime(targetType, targetId) {
+  if (!realtimeClient || !realtimeStarted) return;
+  await realtimeClient.leaveCommentGroup(targetType, targetId);
+}
+
+document.addEventListener("sos:comment-join-request", (event) => {
+  const { targetType, targetId, resolve, reject } = event.detail ?? {};
+  void joinCommentRealtime(targetType, targetId).then(resolve, reject);
+});
+
+document.addEventListener("sos:comment-leave-request", (event) => {
+  const { targetType, targetId, resolve, reject } = event.detail ?? {};
+  void leaveCommentRealtime(targetType, targetId).then(resolve, reject);
 });
 
 async function bootstrap() {
-  const tasks = [];
-  document.querySelectorAll('[data-component="navbar"]').forEach((element) => {
-    tasks.push(mountNavbar(element));
+  let activeLoginType = "USER";
+  let session = null;
+  const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
+  if (document.querySelector(".app-shell")) {
+    const shell = document.querySelector(".app-shell");
+    const staffPage = accountPage || [
+      routes.dashboard,
+      routes.sos,
+      routes.map,
+      routes.mapModeration,
+      routes.dangerousRouteModeration,
+      routes.violationBehaviors,
+      routes.penalties,
+    ].includes(window.location.href);
+    activeLoginType = staffPage ? "STAFF" : "USER";
+    shell.hidden = true;
+    try {
+      session = await authService.getSession();
+      if (!session) {
+        window.location.replace(loginPage(activeLoginType));
+        return;
+      }
+      if (accountPage && (session.loginType !== "STAFF" || !["Administrator", "Dispatcher", "MapModerator"].includes(session.role)
+          || (/\/user-create(?:\.html)?$/.test(window.location.pathname) && session.role !== "Administrator"))) {
+        window.location.replace(roleDestination(session) ?? loginPage("STAFF"));
+        return;
+      }
+      activeLoginType = session.loginType;
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) {
+        window.location.replace(loginPage(activeLoginType));
+        return;
+      }
+      const message = document.createElement("p");
+      message.textContent = "Could not verify your session. Please refresh to try again.";
+      message.setAttribute("role", "alert");
+      document.body.append(message);
+      return;
+    }
+    shell.hidden = false;
+  }
+
+  if (session && ["Customer", "Supporter"].includes(session.role)) {
+    void liveLocationSharingService.initialize(session.userId).catch((error) => {
+      document.dispatchEvent(new CustomEvent("sos:my-location-error", { detail: error }));
+    });
+  }
+
+  await mountLayout(document.querySelector(".app-shell") ?? document, session);
+  if (session?.role !== "Administrator") {
+    document.querySelectorAll("[data-violation-viewer], [data-penalty-viewer]").forEach((link) => link.remove());
+  }
+
+  document.querySelectorAll("[data-logout]").forEach((link) => {
+    link.addEventListener("click", async (event) => {
+      event.preventDefault();
+      if (link.disabled) return;
+      link.disabled = true;
+      if (!await confirmLogout()) {
+        link.disabled = false;
+        link.focus();
+        return;
+      }
+      try {
+        if (session && ["Customer", "Supporter"].includes(session.role)) {
+          try { await liveLocationSharingService.stop(); }
+          catch (error) { console.warn("Could not confirm location sharing stopped.", error); }
+        }
+        document.dispatchEvent(new Event("sos:logout"));
+        await authService.logout();
+      } catch (error) {
+        console.warn("Server logout failed; local session was cleared.", error.status);
+      } finally {
+        window.location.assign(loginPage(activeLoginType));
+      }
+    });
   });
-  document.querySelectorAll('[data-component="sidebar"]').forEach((element) => {
-    tasks.push(mountSidebar(element));
-  });
-  await Promise.all(tasks);
+  if (session) {
+    document.addEventListener("sos:logout", () => {
+      realtimeStopped = true;
+      if (realtimeRetryTimer !== null) window.clearTimeout(realtimeRetryTimer);
+      realtimeRetryTimer = null;
+      realtimeStarted = false;
+      void realtimeClient?.stop();
+    }, { once: true });
+    mountUnreadNotificationBadge();
+    void startNotificationRealtime();
+  }
+  const notificationPage = document.querySelector('[data-feature="notifications"]');
+  if (notificationPage) {
+    const { mountNotificationPage } = await import("./pages/notificationPage.js");
+    mountNotificationPage(notificationPage, loginPage(activeLoginType));
+  }
   const safetyCirclePage = document.querySelector('[data-feature="safety-circle"]');
   if (safetyCirclePage) {
     const { mountSafetyCircle } = await import("./pages/safetyCirclePage.js");
-    mountSafetyCircle(safetyCirclePage);
+    mountSafetyCircle(safetyCirclePage, session);
   }
   const safetyCircleJoinPage = document.querySelector('[data-feature="safety-circle-join"]');
   if (safetyCircleJoinPage) {
     const { mountSafetyCircleJoin } = await import("./pages/safetyCircleJoinPage.js");
     mountSafetyCircleJoin(safetyCircleJoinPage);
+  }
+  const mapPage = document.querySelector('[data-feature="map"]');
+  if (mapPage) {
+    const { mountMap } = await import("./pages/mapPage.js?v=20261101.3");
+    await mountMap(mapPage, session);
+  }
+  const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
+  if (checkpointModerationPage) {
+    if (session?.role !== "MapModerator") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261029.2");
+    await mountCheckpointModeration(checkpointModerationPage);
+  }
+  const dangerousRouteModerationPage = document.querySelector('[data-feature="dangerous-route-moderation"]');
+  if (dangerousRouteModerationPage) {
+    if (session?.role !== "MapModerator") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountDangerousRouteModeration } = await import("./pages/dangerousRouteModerationPage.js?v=20261029.2");
+    await mountDangerousRouteModeration(dangerousRouteModerationPage);
+  }
+  const settingsHome = document.querySelector('[data-feature="settings-home"]');
+  const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');
+  const evidencePage = document.querySelector('[data-feature="evidence"]');
+  if (settingsHome && !["Customer", "Supporter"].includes(session?.role)) {
+    window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+    return;
+  }
+  if (settingsHome) {
+    const { mountSettingsPage } = await import("./pages/settingsPage.js");
+    mountSettingsPage(settingsHome);
+  }
+  if (contactSettingsPage) {
+    if (!["Customer", "Supporter"].includes(session?.role)) {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountContactSettingsPage } = await import("./pages/contactSettingsPage.js");
+    mountContactSettingsPage(contactSettingsPage);
+  }
+  if (evidencePage) {
+    if (!["Customer", "Supporter"].includes(session?.role)) {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountEvidencePage } = await import("./pages/evidencePage.js");
+    mountEvidencePage(evidencePage, session);
+  }
+  const violationBehaviorPage = document.querySelector('[data-feature="violation-behaviors"]');
+  if (violationBehaviorPage) {
+    if (session?.role !== "Administrator") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountViolationBehaviorPage } = await import("./pages/violationBehaviorPage.js");
+    mountViolationBehaviorPage(violationBehaviorPage, {
+      canManage: session.role === "Administrator",
+    });
+  }
+  const penaltyPage = document.querySelector('[data-feature="penalties"]');
+  if (penaltyPage) {
+    if (session?.role !== "Administrator") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountPenaltyPage } = await import("./pages/penaltyPage.js");
+    mountPenaltyPage(penaltyPage);
   }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }

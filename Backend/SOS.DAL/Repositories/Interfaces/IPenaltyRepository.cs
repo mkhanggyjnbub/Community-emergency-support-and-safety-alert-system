@@ -1,0 +1,34 @@
+using SOS.DAL.Entities;
+
+namespace SOS.DAL.Repositories.Interfaces;
+
+public interface IPenaltyRepository
+{
+    Task<(IReadOnlyList<Penalty> Items, int TotalCount)> GetPagedAsync(
+        string? search,
+        Guid? behaviorId,
+        string? audience,
+        bool? isActive,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<Penalty?> GetByIdAsync(
+        Guid penaltyId,
+        bool asTracking = false,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> BehaviorExistsAsync(
+        Guid behaviorId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> HasViolationRecordsAsync(
+        Guid penaltyId,
+        CancellationToken cancellationToken = default);
+
+    Task AddAsync(Penalty penalty, CancellationToken cancellationToken = default);
+
+    void Delete(Penalty penalty);
+
+    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+}

@@ -45,14 +45,14 @@ BEGIN
         app_user_id, connection_code, user_type, credibility_score, supporter_status,
         email, full_name, status, email_verified_at, google_sub,
         content_template, countdown_seconds, auto_record_evidence,
-        notify_contacts, share_live_location
+        notify_contacts, use_contact_settings
     ) VALUES
         (demo_customer, 'DEMO-CUSTOMER-001', 'Customer', 80, NULL,
          'demo.customer@example.test', 'Demo Customer', 'active', clock_timestamp(), 'demo-google-customer-001',
-         'I need emergency assistance. Please help me.', 5, true, true, true),
+         'I need emergency assistance. Please help me.', 5, true, false, true),
         (demo_supporter, 'DEMO-SUPPORTER-001', 'Supporter', 95, 'active',
          'demo.supporter@example.test', 'Demo Supporter', 'active', clock_timestamp(), 'demo-google-supporter-001',
-         'Emergency assistance requested.', 3, true, true, true)
+         'Emergency assistance requested.', 3, true, false, true)
     ON CONFLICT (app_user_id) DO NOTHING;
 
     INSERT INTO staff (
@@ -96,18 +96,18 @@ BEGIN
 
     INSERT INTO contact (
         contact_id, owner_user_id, linked_user_id, contact_name, phone_number,
-        email, notify_on_sos, share_location, priority_order
+        email, notify_on_sos, sms_enabled, call_enabled, share_location, priority_order
     ) VALUES (
         demo_contact, demo_customer, demo_supporter, 'Demo Emergency Contact', '+84900000001',
-        'demo.contact@example.test', true, true, 1
+        'demo.contact@example.test', true, true, true, true, 1
     ) ON CONFLICT (contact_id) DO NOTHING;
 
     INSERT INTO sos_shortcut (
         shortcut_id, user_id, shortcut_name, content_template, countdown_seconds,
-        auto_record_evidence, notify_contacts, share_live_location, is_enabled
+        auto_record_evidence, notify_contacts, use_contact_settings, is_enabled
     ) VALUES (
         demo_shortcut, demo_customer, 'Demo SOS Shortcut', 'Demo SOS: I need immediate help.',
-        3, true, true, true, true
+        3, true, false, true, true
     ) ON CONFLICT (shortcut_id) DO NOTHING;
 
     INSERT INTO sos_extension_device (
@@ -123,7 +123,7 @@ BEGIN
     ) VALUES (
         demo_sos, demo_customer, demo_shortcut, demo_device,
         'Demo SOS request near the community center.',
-        '{"countdown_seconds":3,"auto_record_evidence":true,"notify_contacts":true,"share_live_location":true}'::jsonb,
+        '{"countdown_seconds":3,"auto_record_evidence":true,"notify_contacts":false,"use_contact_settings":true}'::jsonb,
         ST_SetSRID(ST_MakePoint(106.70098, 10.77689), 4326), clock_timestamp(),
         8.50, 'high', 'active'
     ) ON CONFLICT (sos_request_id) DO NOTHING;
@@ -248,7 +248,7 @@ BEGIN
         history_id, user_id, rule_id, violation_record_id, point_delta,
         balance_after, reason, idempotency_key
     ) VALUES (
-        demo_cred_history, demo_customer, demo_rule, demo_violation, 10,
+        demo_cred_history, demo_customer, demo_rule, demo_violation, -10,
         80, 'Demo credibility history entry.', 'demo-credibility-history-001'
     ) ON CONFLICT (history_id) DO NOTHING;
 
@@ -269,10 +269,12 @@ BEGIN
 
     INSERT INTO point_restore_request (
         restore_request_id, requester_user_id, credibility_history_id,
-        request_content, status
+        request_content, status, review_note, reviewed_by_staff_id, reviewed_at
     ) VALUES (
         demo_restore, demo_customer, demo_cred_history,
-        'Demo request to restore points for workflow testing.', 'pending'
+        'Demo request to restore points for workflow testing.', 'rejected',
+        'Demo request closed so the restore-request flow can be tested again.',
+        demo_admin, clock_timestamp()
     ) ON CONFLICT (restore_request_id) DO NOTHING;
 
     INSERT INTO ai_chat_log (

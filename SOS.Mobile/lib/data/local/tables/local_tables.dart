@@ -7,12 +7,15 @@ abstract final class AppUserCacheTable {
   static const avatarUrl = 'avatar_url';
   static const userType = 'user_type';
   static const credibilityScore = 'credibility_score';
+  static const connectionCode = 'connection_code';
+  static const createdAt = 'created_at';
   static const supporterStatus = 'supporter_status';
   static const contentTemplate = 'content_template';
   static const countdownSeconds = 'countdown_seconds';
   static const autoRecordEvidence = 'auto_record_evidence';
   static const notifyContacts = 'notify_contacts';
-  static const shareLiveLocation = 'share_live_location';
+  static const notifySafetyCircle = 'notify_safety_circle';
+  static const useContactSettings = 'use_contact_settings';
   static const sosSettingsUpdatedAt = 'sos_settings_updated_at';
   static const updatedAt = 'updated_at';
   static const cacheFetchedAt = 'cache_fetched_at';
@@ -27,10 +30,21 @@ abstract final class ContactCacheTable {
   static const phoneNumber = 'phone_number';
   static const email = 'email';
   static const notifyOnSos = 'notify_on_sos';
+  static const smsEnabled = 'sms_enabled';
+  static const callEnabled = 'call_enabled';
   static const shareLocation = 'share_location';
   static const priorityOrder = 'priority_order';
   static const updatedAt = 'updated_at';
   static const cacheFetchedAt = 'cache_fetched_at';
+}
+
+abstract final class ContactCacheStateTable {
+  static const name = 'contact_cache_state';
+  static const ownerUserId = 'owner_user_id';
+  static const fetchedAt = 'fetched_at';
+  static const smsContent = 'sms_content';
+  static const settingsUpdatedAt = 'settings_updated_at';
+  static const pendingSync = 'pending_sync';
 }
 
 abstract final class SafetyCircleCacheTable {
@@ -62,11 +76,14 @@ abstract final class SosShortcutCacheTable {
   static const shortcutId = 'shortcut_id';
   static const ownerUserId = 'owner_user_id';
   static const shortcutName = 'shortcut_name';
+  static const shortcutType = 'shortcut_type';
+  static const slotIndex = 'slot_index';
   static const sosMessageTemplate = 'sos_message_template';
   static const countdownSeconds = 'countdown_seconds';
   static const autoRecordEvidence = 'auto_record_evidence';
   static const notifyContacts = 'notify_contacts';
-  static const shareLiveLocation = 'share_live_location';
+  static const notifySafetyCircle = 'notify_safety_circle';
+  static const useContactSettings = 'use_contact_settings';
   static const isEnabled = 'is_enabled';
   static const updatedAt = 'updated_at';
   static const cacheFetchedAt = 'cache_fetched_at';
@@ -220,7 +237,9 @@ abstract final class LocalTableNames {
   static const all = <String>[
     AppUserCacheTable.name,
     ContactCacheTable.name,
+    ContactCacheStateTable.name,
     SafetyCircleCacheTable.name,
+    'safety_circle_snapshot_cache',
     SafetyCircleMemberCacheTable.name,
     SosShortcutCacheTable.name,
     CheckpointCacheTable.name,

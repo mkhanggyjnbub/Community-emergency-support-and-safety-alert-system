@@ -18,6 +18,10 @@ public partial class DangerousRoute
 
     public string Status { get; set; } = null!;
 
+    public string? ImageFileName { get; set; }
+
+    public Guid? ImageOwnerId { get; set; }
+
     public Guid? CreatedByAppUserId { get; set; }
 
     public Guid? CreatedByStaffId { get; set; }

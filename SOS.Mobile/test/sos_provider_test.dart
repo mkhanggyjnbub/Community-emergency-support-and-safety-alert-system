@@ -1,13 +1,178 @@
 import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
+import 'package:community_emergency_sos/data/repositories/sos_shortcut_repository.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
+import 'package:community_emergency_sos/models/sos_shortcut_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
+import 'package:community_emergency_sos/services/emergency_contact_dispatcher.dart';
 import 'package:community_emergency_sos/services/sos_evidence_recorder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 
 void main() {
+  test('initialize restores shortcuts saved for the current user', () async {
+    final shortcuts = _FakeShortcutRepository(
+      saved: const [
+        SosShortcutItem(name: 'Medical', type: SosShortcutType.medical),
+        null,
+        null,
+        null,
+      ],
+    );
+    final provider = SosProvider(
+      _FakeSosRepository(),
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
+
+    await provider.initialize();
+
+    expect(provider.shortcuts.first?.name, 'Medical');
+    expect(provider.shortcuts.first?.type, SosShortcutType.medical);
+    expect(shortcuts.loadedOwnerId, 'user-1');
+    provider.dispose();
+  });
+
+  test('UT090-01 saveShortcuts persists four normalized slots', () async {
+    final shortcuts = _FakeShortcutRepository();
+    final provider = SosProvider(
+      _FakeSosRepository(),
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
+    await provider.initialize();
+    const next = [
+      null,
+      SosShortcutItem(name: 'Family', type: SosShortcutType.family),
+      null,
+      null,
+    ];
+
+    await provider.saveShortcuts(next);
+
+    expect(shortcuts.savedOwner?.id, 'user-1');
+    expect(shortcuts.saved, hasLength(4));
+    expect(shortcuts.saved?[1]?.name, 'Family');
+    expect(provider.shortcuts[1]?.name, 'Family');
+    provider.dispose();
+  });
+
+  test('UT090-02 saveShortcuts rejects a changed session owner', () async {
+    final repository = _FakeSosRepository();
+    final shortcuts = _FakeShortcutRepository();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
+    await provider.initialize();
+    repository.userId = 'user-2';
+
+    await expectLater(
+      provider.saveShortcuts(const []),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          'Your sign-in session has changed. Please sign in again.',
+        ),
+      ),
+    );
+
+    expect(shortcuts.savedOwner, isNull);
+    provider.dispose();
+  });
+
+  test('UT090-03 saveShortcuts truncates input above four slots', () async {
+    final shortcuts = _FakeShortcutRepository();
+    final provider = SosProvider(
+      _FakeSosRepository(),
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
+    await provider.initialize();
+    final values = List<SosShortcutItem?>.generate(
+      5,
+      (index) =>
+          SosShortcutItem(name: 'Shortcut $index', type: SosShortcutType.other),
+    );
+
+    await provider.saveShortcuts(values);
+
+    expect(shortcuts.saved, hasLength(4));
+    expect(shortcuts.saved?.last?.name, 'Shortcut 3');
+    expect(provider.shortcuts, hasLength(4));
+    provider.dispose();
+  });
+
+  test(
+    'UT090-04 saveShortcuts keeps an unauthenticated preview local',
+    () async {
+      final repository = _FakeSosRepository()..authenticated = false;
+      final shortcuts = _FakeShortcutRepository();
+      final provider = SosProvider(
+        repository,
+        _FakeLocationService(),
+        null,
+        null,
+        null,
+        shortcuts,
+      );
+
+      await provider.saveShortcuts(const [
+        SosShortcutItem(name: 'Preview', type: SosShortcutType.other),
+      ]);
+
+      expect(provider.shortcuts.first?.name, 'Preview');
+      expect(provider.shortcuts, hasLength(4));
+      expect(shortcuts.savedOwner, isNull);
+      provider.dispose();
+    },
+  );
+
+  test(
+    'UT090-05 saveShortcuts reports persistence failure and rethrows',
+    () async {
+      final shortcuts = _FakeShortcutRepository(
+        saveError: StateError('Disk full'),
+      );
+      final provider = SosProvider(
+        _FakeSosRepository(),
+        _FakeLocationService(),
+        null,
+        null,
+        null,
+        shortcuts,
+      );
+      await provider.initialize();
+      final before = provider.shortcuts;
+
+      await expectLater(
+        provider.saveShortcuts(const [
+          SosShortcutItem(name: 'Unsaved', type: SosShortcutType.other),
+        ]),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(provider.shortcutErrorMessage, contains('Disk full'));
+      expect(provider.shortcuts, same(before));
+      provider.dispose();
+    },
+  );
+
   testWidgets('does not create SOS before countdown finishes', (tester) async {
     final repository = _FakeSosRepository(sosMessage: 'Please help me now');
     final provider = SosProvider(repository, _FakeLocationService());
@@ -68,15 +233,219 @@ void main() {
     provider.dispose();
   });
 
-  test('initialize restores an active SOS and starts pending sync', () async {
-    final repository = _FakeSosRepository()
-      ..requests.add(_FakeSosRepository.sos());
-    final provider = SosProvider(repository, _FakeLocationService());
+  testWidgets('does not record when automatic SOS recording is disabled', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository(autoRecordEvidence: false);
+    final recorder = _FakeSosEvidenceRecorder();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      recorder,
+    );
+
+    final trigger = provider.startTrigger();
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+
+    expect(provider.isSosActive, isTrue);
+    expect(provider.isRecordingEvidence, isFalse);
+    expect(recorder.startCalls, 0);
+    expect(
+      repository.requests.single.settingsSnapshot['autoRecordEvidence'],
+      isFalse,
+    );
+    provider.dispose();
+  });
+
+  testWidgets('shortcut overrides recording and Safety Circle settings', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository(autoRecordEvidence: false);
+    final recorder = _FakeSosEvidenceRecorder();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      recorder,
+    );
+
+    final trigger = provider.startTrigger(
+      shortcut: 'Custom',
+      autoRecordEvidence: true,
+      notifySafetyCircle: true,
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+
+    expect(provider.isRecordingEvidence, isTrue);
+    expect(provider.activeLatitude, 10.7769);
+    expect(provider.activeLongitude, 106.7009);
+    expect(
+      repository.requests.single.settingsSnapshot['autoRecordEvidence'],
+      isTrue,
+    );
+    expect(
+      repository.requests.single.settingsSnapshot['notifySafetyCircle'],
+      isTrue,
+    );
+    expect(
+      repository.requests.single.settingsSnapshot,
+      isNot(contains('shareLiveLocation')),
+    );
+
+    await provider.stopActiveSos();
+    expect(recorder.savedSosRequestId, repository.requests.single.id);
+    expect(provider.activeLatitude, isNull);
+    provider.dispose();
+  });
+
+  testWidgets('keeps SOS active when microphone permission is unavailable', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository(autoRecordEvidence: true);
+    final recorder = _FakeSosEvidenceRecorder(startResult: false);
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      recorder,
+    );
+
+    final trigger = provider.startTrigger();
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+
+    expect(provider.isSosActive, isTrue);
+    expect(provider.isRecordingEvidence, isFalse);
+    expect(recorder.startCalls, 1);
+    expect(provider.recordingErrorMessage, isNotNull);
+    expect(repository.requests, hasLength(1));
+    provider.dispose();
+  });
+
+  test(
+    'UT089-01 initialize restores active SOS and starts pending sync',
+    () async {
+      final repository = _FakeSosRepository()
+        ..requests.add(_FakeSosRepository.sos());
+      final provider = SosProvider(repository, _FakeLocationService());
+
+      await provider.initialize();
+      expect(provider.isSosActive, isTrue);
+      expect(provider.lastSosId, repository.requests.single.id);
+      expect(repository.synchronizeCalls, 1);
+      provider.dispose();
+    },
+  );
+
+  test(
+    'UT089-02 initialize clears state after authentication is lost',
+    () async {
+      final repository = _FakeSosRepository()
+        ..requests.add(_FakeSosRepository.sos());
+      final provider = SosProvider(repository, _FakeLocationService());
+      await provider.initialize();
+      repository.authenticated = false;
+
+      await provider.initialize();
+
+      expect(provider.isSosActive, isFalse);
+      expect(provider.lastSosId, isNull);
+      expect(provider.readyForPrefetch, isFalse);
+      provider.dispose();
+    },
+  );
+
+  test(
+    'UT089-03 initialize exposes repository failure as retry pending',
+    () async {
+      final repository = _FakeSosRepository(
+        currentUserError: StateError('Storage unavailable'),
+      );
+      final provider = SosProvider(repository, _FakeLocationService());
+
+      await provider.initialize();
+
+      expect(provider.syncState, SosSyncState.retryPending);
+      expect(provider.syncErrorMessage, contains('Storage unavailable'));
+      provider.dispose();
+    },
+  );
+
+  test('UT089-04 initialize does not reload the same owner twice', () async {
+    final repository = _FakeSosRepository();
+    final shortcuts = _FakeShortcutRepository();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      null,
+      null,
+      shortcuts,
+    );
 
     await provider.initialize();
-    expect(provider.isSosActive, isTrue);
-    expect(provider.lastSosId, repository.requests.single.id);
+    await provider.initialize();
+
+    expect(repository.activeRequestCalls, 1);
     expect(repository.synchronizeCalls, 1);
+    expect(shortcuts.loadCalls, 1);
+    provider.dispose();
+  });
+
+  testWidgets('dispatches emergency contacts after SOS is saved locally', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository();
+    final dispatcher = _FakeEmergencyContactDispatcher();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      null,
+      dispatcher,
+    );
+
+    final trigger = provider.startTrigger();
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+    await tester.pump();
+
+    expect(dispatcher.ownerUserId, 'user-1');
+    expect(dispatcher.message, 'I am in danger');
+    expect(dispatcher.latitude, 10.7769);
+    expect(dispatcher.longitude, 106.7009);
+    provider.dispose();
+  });
+
+  testWidgets('shortcut can disable the shared Contact settings', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository();
+    final dispatcher = _FakeEmergencyContactDispatcher();
+    final provider = SosProvider(
+      repository,
+      _FakeLocationService(),
+      null,
+      null,
+      dispatcher,
+    );
+
+    final trigger = provider.startTrigger(
+      shortcut: 'Silent shortcut',
+      useContactSettings: false,
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await trigger;
+    await tester.pump();
+
+    expect(dispatcher.dispatchCalls, 0);
+    expect(
+      repository.requests.single.settingsSnapshot['useContactSettings'],
+      isFalse,
+    );
     provider.dispose();
   });
 }
@@ -85,13 +454,18 @@ class _FakeSosRepository implements SosRepository {
   _FakeSosRepository({
     this.sosMessage = 'I am in danger',
     this.autoRecordEvidence = false,
+    this.currentUserError,
   });
 
   final String sosMessage;
   final bool autoRecordEvidence;
+  final Object? currentUserError;
   final List<SosModel> requests = [];
   String? closedSosId;
   int synchronizeCalls = 0;
+  int activeRequestCalls = 0;
+  bool authenticated = true;
+  String userId = 'user-1';
 
   static SosModel sos() => SosModel(
     id: '018f47a0-7b7c-7000-8000-000000000001',
@@ -107,14 +481,18 @@ class _FakeSosRepository implements SosRepository {
   );
 
   @override
-  Future<UserModel?> getCurrentUser() async => UserModel(
-    id: 'user-1',
-    fullName: 'Test User',
-    email: 'test@example.com',
-    phoneNumber: '0900000000',
-    contentTemplate: sosMessage,
-    autoRecordEvidence: autoRecordEvidence,
-  );
+  Future<UserModel?> getCurrentUser() async {
+    if (currentUserError case final error?) throw error;
+    if (!authenticated) return null;
+    return UserModel(
+      id: userId,
+      fullName: 'Test User',
+      email: 'test@example.com',
+      phoneNumber: '0900000000',
+      contentTemplate: sosMessage,
+      autoRecordEvidence: autoRecordEvidence,
+    );
+  }
 
   @override
   Future<void> enqueueOfflineRequest(SosModel request) async =>
@@ -126,7 +504,13 @@ class _FakeSosRepository implements SosRepository {
   }
 
   @override
-  Future<List<SosModel>> getActiveRequests() async => requests;
+  Future<List<SosModel>> getActiveRequests() async {
+    activeRequestCalls++;
+    return requests;
+  }
+
+  @override
+  Future<List<ActiveSosMapItem>> getVisibleActiveRequests() async => const [];
 
   @override
   Future<String?> getLastSyncError(String sosId) async => null;
@@ -150,8 +534,39 @@ class _FakeSosRepository implements SosRepository {
   Future<bool> trySyncClose(String sosId) async => true;
 }
 
+class _FakeShortcutRepository implements SosShortcutRepository {
+  _FakeShortcutRepository({this.saved, this.saveError});
+
+  List<SosShortcutItem?>? saved;
+  final Object? saveError;
+  String? loadedOwnerId;
+  UserModel? savedOwner;
+  int loadCalls = 0;
+
+  @override
+  Future<List<SosShortcutItem?>?> getByOwner(String ownerUserId) async {
+    loadCalls++;
+    loadedOwnerId = ownerUserId;
+    return saved;
+  }
+
+  @override
+  Future<void> saveForOwner(
+    UserModel owner,
+    List<SosShortcutItem?> shortcuts,
+  ) async {
+    if (saveError case final error?) throw error;
+    savedOwner = owner;
+    saved = List.unmodifiable(shortcuts);
+  }
+}
+
 class _FakeSosEvidenceRecorder implements SosEvidenceRecorder {
+  _FakeSosEvidenceRecorder({this.startResult = true});
+
+  final bool startResult;
   bool started = false;
+  int startCalls = 0;
   String? savedOwnerUserId;
   String? savedSosRequestId;
 
@@ -163,8 +578,9 @@ class _FakeSosEvidenceRecorder implements SosEvidenceRecorder {
 
   @override
   Future<bool> start() async {
-    started = true;
-    return true;
+    startCalls++;
+    started = startResult;
+    return startResult;
   }
 
   @override
@@ -187,10 +603,14 @@ class _FakeLocationService extends LocationService {
   @override
   Future<Position?> getCurrentPositionOrNull({
     Duration timeout = const Duration(seconds: 3),
+    bool requestIfDenied = true,
   }) async => _position;
 
   @override
   Future<Position?> getLastKnownPositionOrNull() async => _position;
+
+  @override
+  Stream<Position> watchPosition() => const Stream.empty();
 
   static final _position = Position(
     longitude: 106.7009,
@@ -204,4 +624,34 @@ class _FakeLocationService extends LocationService {
     speed: 0,
     speedAccuracy: 0,
   );
+}
+
+class _FakeEmergencyContactDispatcher implements EmergencyContactDispatcher {
+  int dispatchCalls = 0;
+  String? ownerUserId;
+  String? message;
+  double? latitude;
+  double? longitude;
+
+  @override
+  Future<EmergencyContactDispatchResult> dispatch({
+    required String ownerUserId,
+    required String message,
+    required double latitude,
+    required double longitude,
+  }) async {
+    dispatchCalls++;
+    this.ownerUserId = ownerUserId;
+    this.message = message;
+    this.latitude = latitude;
+    this.longitude = longitude;
+    return const EmergencyContactDispatchResult(
+      smsSent: 1,
+      smsFailed: 0,
+      callStarted: true,
+      smsPermissionDenied: false,
+      callPermissionDenied: false,
+      supported: true,
+    );
+  }
 }

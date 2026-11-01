@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout/layout.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/settings.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
+</head>
+<body>
+  <div class="app-shell">
+    <main class="page-content">
+      <section class="page-card settings-home" data-feature="settings-home" aria-labelledby="settings-title">
+        <h1 id="settings-title">Settings</h1>
+        <h2>Emergency</h2>
+        <p>View your contacts and how the app reaches loved ones when you activate SOS.</p>
+        <a class="settings-home__card" href="contact-settings.html">
+          <span class="settings-home__icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#mail"></use></svg></span>
+          <span class="settings-home__copy"><strong>SOS Contact List</strong><small data-contact-summary>Loading contact information…</small></span>
+          <span class="settings-home__arrow" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#chevron"></use></svg></span>
+        </a>
+        <p class="settings-home__error" data-contact-error hidden>Could not load contact settings. <button type="button" data-contact-retry>Try again</button></p>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="../../js/app.js"></script>
+</body>
+</html>

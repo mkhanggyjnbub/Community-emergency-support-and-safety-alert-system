@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 
+import '../presentation/screens/auth/change_password_screen.dart';
 import '../presentation/screens/auth/forgot_password_screen.dart';
 import '../presentation/screens/auth/login_screen.dart';
 import '../presentation/screens/auth/register_screen.dart';
-import '../presentation/screens/contact/contact_screen.dart';
+import '../presentation/screens/credibility/credibility_screen.dart';
+import '../presentation/screens/credibility/supporter_performance_screen.dart';
+import '../presentation/screens/contact/contact_settings_screen.dart';
 import '../presentation/screens/map/map_screen.dart';
 import '../presentation/screens/notification/notification_screen.dart';
-import '../presentation/screens/profile/profile_screen.dart';
+import '../presentation/screens/settings/settings_screen.dart';
+import '../presentation/screens/settings/edit_profile_screen.dart';
 import '../presentation/screens/rescue/rescue_screen.dart';
 import '../presentation/screens/safety_circle/safety_circle_screen.dart';
+import '../presentation/screens/safety_circle/safety_circle_join_screen.dart';
 import '../presentation/screens/sos/sos_detail_screen.dart';
 import '../presentation/screens/sos/sos_history_screen.dart';
 import '../presentation/screens/sos/sos_screen.dart';
@@ -25,10 +30,17 @@ abstract final class AppRoutes {
   static const sosSettings = '/sos/settings';
   static const rescue = '/rescue';
   static const safetyCircle = '/safety-circle';
+  static const safetyCircleJoin = '/safety-circle/join';
   static const contacts = '/contacts';
+  static const credibility = '/credibility';
+  static const supporterPerformance = '/supporter-performance';
+  static const contactSettings = '/settings/contacts';
+  static const settings = '/settings';
   static const map = '/map';
   static const notifications = '/notifications';
   static const profile = '/profile';
+  static const changePassword = '/change-password';
+  static const editProfile = '/edit-profile';
 
   static final Map<String, WidgetBuilder> routes = {
     login: (_) => const LoginScreen(),
@@ -40,9 +52,18 @@ abstract final class AppRoutes {
     sosSettings: (_) => const SosSettingsScreen(),
     rescue: (_) => const RescueScreen(),
     safetyCircle: (_) => const SafetyCircleScreen(),
-    contacts: (_) => const ContactScreen(),
+    safetyCircleJoin: (context) => SafetyCircleJoinScreen(
+      scanOnOpen: ModalRoute.of(context)?.settings.arguments == true,
+    ),
+    contactSettings: (_) => const ContactSettingsScreen(),
+    contacts: (_) => const ContactSettingsScreen(),
+    credibility: (_) => const CredibilityScreen(),
+    supporterPerformance: (_) => const SupporterPerformanceScreen(),
     map: (_) => const MapScreen(),
     notifications: (_) => const NotificationScreen(),
-    profile: (_) => const ProfileScreen(),
+    profile: (_) => const SettingsScreen(),
+    settings: (_) => const SettingsScreen(),
+    changePassword: (_) => const ChangePasswordScreen(),
+    editProfile: (_) => const EditProfileScreen(),
   };
 }

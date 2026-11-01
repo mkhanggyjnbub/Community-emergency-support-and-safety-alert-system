@@ -1,0 +1,94 @@
+@media (max-width: 48rem) {
+  .app-shell[data-layout="profile"],
+  .app-shell[data-layout="staff"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas:
+      "navbar"
+      "sidebar"
+      "content"
+      "footer";
+  }
+
+  .app-shell[data-layout="profile"] > [data-component="sidebar"] { display: none; }
+  .app-shell[data-layout="profile"][data-navigation-open] > [data-component="sidebar"] { display: block; }
+  .app-shell[data-layout="staff"] {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "navbar" "content" "footer";
+  }
+  .app-shell[data-layout="staff"] > [data-component="sidebar"] {
+    display: none;
+    position: fixed;
+    z-index: 1000;
+    inset: 70px 0 0;
+    height: auto;
+    overflow-y: auto;
+    background: var(--brand-ground);
+  }
+  .app-shell[data-layout="staff"][data-navigation-open] > [data-component="sidebar"] { display: block; }
+  .app-shell[data-layout="staff"] .navbar__menu-toggle { display: grid; }
+  .app-shell[data-layout="staff"] .sidebar__nav--staff { grid-template-columns: minmax(0, 1fr); padding: 16px; border-right: 0; }
+  .app-shell[data-layout="staff"] > [data-component="sidebar"] > .sidebar__nav--staff { position: static; max-height: none; overflow-y: visible; }
+  .app-shell[data-layout="staff"] .sidebar__nav--staff a { min-height: 48px; }
+  .page-content { padding: 1rem; }
+  .sidebar__nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 1rem;
+    min-width: 0;
+    height: auto;
+    border-right: 0;
+  }
+  .site-footer__content { width: calc(100% - 32px); padding-block: 2.25rem 1.25rem; }
+  .site-footer__main { grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  .site-footer__identity { grid-column: 1 / -1; }
+  .site-footer__identity > p { font-size: 25px; }
+  .site-footer__links { justify-content: start; }
+  .site-footer__meta { flex-wrap: wrap; gap: .75rem 1.25rem; margin-top: 1.75rem; }
+  .site-footer__meta > p:nth-child(2) { order: 3; flex-basis: 100%; }
+}
+
+@media (max-width: 75rem) {
+  .navbar__content { position: relative; flex-wrap: wrap; padding: .6rem 1rem; min-height: 64px; gap: 12px; }
+  .navbar__brand { font-size: 16px; }
+  .navbar__brand img { width: 30px; height: 30px; }
+  .navbar__actions { gap: 8px; margin-left: auto; }
+  .navbar__account-label { display: none; }
+  .navbar__menu-toggle { display: grid; place-items: center; order: 3; width: 44px; height: 44px; padding: 11px; border: 0; border-radius: 50%; background: #eaf2d6; color: #2f3a1d; cursor: pointer; }
+  .navbar__menu-toggle svg { width: 22px; height: 22px; }
+  .navbar__primary { display: none; order: 4; flex: 1 0 100%; justify-content: flex-start; flex-wrap: wrap; gap: 0 1.4rem; padding: .6rem; border-radius: 12px; background: #f5f7ed; }
+  [data-component="navbar"][data-navigation-open] .navbar__primary { display: flex; }
+  .navbar__primary a { flex: 1 1 8rem; min-width: 0; min-height: 52px; padding-inline: 12px; }
+}
+
+@media (max-width: 380px) {
+  .navbar__brand { font-size: 14px; gap: 6px; }
+  .navbar__identity { gap: 6px; }
+  .navbar__actions { gap: 5px; }
+  .navbar__notification { width: 2.55rem; height: 2.55rem; }
+  .navbar__auth { font-size: 13px !important; }
+  .site-footer__main { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 26rem) {
+  .navbar__content { padding-inline: .75rem; gap: 8px; }
+  .navbar__brand { font-size: 14px; gap: 6px; }
+  .navbar__brand img { width: 28px; height: 28px; }
+  .navbar__brand span { max-width: 6rem; white-space: normal; line-height: 1.25; }
+  .navbar__actions { gap: 6px; }
+  .navbar__notification { width: 2.5rem; height: 2.5rem; }
+}
+
+@media (max-width:600px) {
+  [data-component="navbar"][data-authenticated] .navbar__auth { display:none; }
+  .navbar__primary .navbar__mobile-auth:not([hidden]) { display:inline-flex; }
+}
+
+@media (max-width: 75rem) {
+  .navbar__content .navbar__auth { padding-inline: 14px; }
+  .navbar__brand img { width: 36px; height: 36px; }
+}
+@media (max-width: 26rem) {
+  .navbar__content .navbar__auth { padding-inline: 12px; font-size:13px; }
+  .navbar__account { padding-right: 0; }
+  .navbar__brand img { width: 32px; height: 32px; }
+}

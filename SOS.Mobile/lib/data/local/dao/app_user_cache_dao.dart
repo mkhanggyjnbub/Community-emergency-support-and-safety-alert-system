@@ -37,6 +37,10 @@ class AppUserCacheDao {
   Map<String, Object?> _toMap(UserModel user) {
     final now = DateTime.now().toUtc();
     return {
+      'support_points': user.supportPoints,
+      'gender': user.gender,
+      'date_of_birth': user.dateOfBirth,
+      'address': user.address,
       AppUserCacheTable.userId: user.id,
       AppUserCacheTable.fullName: user.fullName,
       AppUserCacheTable.email: user.email,
@@ -44,12 +48,15 @@ class AppUserCacheDao {
       AppUserCacheTable.avatarUrl: user.avatarUrl,
       AppUserCacheTable.userType: user.userType,
       AppUserCacheTable.credibilityScore: user.credibilityScore,
+      AppUserCacheTable.connectionCode: user.connectionCode,
+      AppUserCacheTable.createdAt: user.createdAt?.millisecondsSinceEpoch,
       AppUserCacheTable.supporterStatus: user.supporterStatus,
       AppUserCacheTable.contentTemplate: user.contentTemplate.trim(),
       AppUserCacheTable.countdownSeconds: user.countdownSeconds,
       AppUserCacheTable.autoRecordEvidence: user.autoRecordEvidence ? 1 : 0,
       AppUserCacheTable.notifyContacts: user.notifyContacts ? 1 : 0,
-      AppUserCacheTable.shareLiveLocation: user.shareLiveLocation ? 1 : 0,
+      AppUserCacheTable.notifySafetyCircle: user.notifySafetyCircle ? 1 : 0,
+      AppUserCacheTable.useContactSettings: user.useContactSettings ? 1 : 0,
       AppUserCacheTable.sosSettingsUpdatedAt:
           (user.sosSettingsUpdatedAt ?? now).millisecondsSinceEpoch,
       AppUserCacheTable.updatedAt:
@@ -61,6 +68,10 @@ class AppUserCacheDao {
 
   UserModel _fromMap(Map<String, Object?> map) {
     return UserModel(
+      supportPoints: map['support_points'] as int?,
+      gender: map['gender'] as String?,
+      dateOfBirth: map['date_of_birth'] as String?,
+      address: map['address'] as String?,
       id: map[AppUserCacheTable.userId]! as String,
       fullName: map[AppUserCacheTable.fullName]! as String,
       email: map[AppUserCacheTable.email]! as String,
@@ -68,12 +79,15 @@ class AppUserCacheDao {
       avatarUrl: map[AppUserCacheTable.avatarUrl] as String?,
       userType: map[AppUserCacheTable.userType]! as String,
       credibilityScore: map[AppUserCacheTable.credibilityScore]! as int,
+      connectionCode: map[AppUserCacheTable.connectionCode] as String?,
+      createdAt: _dateFromEpoch(map[AppUserCacheTable.createdAt]),
       supporterStatus: map[AppUserCacheTable.supporterStatus] as String?,
       contentTemplate: map[AppUserCacheTable.contentTemplate]! as String,
       countdownSeconds: map[AppUserCacheTable.countdownSeconds]! as int,
       autoRecordEvidence: map[AppUserCacheTable.autoRecordEvidence] == 1,
       notifyContacts: map[AppUserCacheTable.notifyContacts] == 1,
-      shareLiveLocation: map[AppUserCacheTable.shareLiveLocation] == 1,
+      notifySafetyCircle: map[AppUserCacheTable.notifySafetyCircle] == 1,
+      useContactSettings: map[AppUserCacheTable.useContactSettings] == 1,
       sosSettingsUpdatedAt: _dateFromEpoch(
         map[AppUserCacheTable.sosSettingsUpdatedAt],
       ),

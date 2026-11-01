@@ -24,12 +24,30 @@ export const safetyCircleService = {
   },
   getCircleStats: circleStats,
   getMemberDisplayName: memberDisplayName,
+  async getMemberships() {
+    const memberships = await safetyCircleApi.getMemberships();
+    if (!Array.isArray(memberships) || memberships.some((membership) =>
+      !membership?.circleId || !membership?.circleName ||
+      !["accepted", "invited"].includes(membership.status) ||
+      !Array.isArray(membership.members))) {
+      throw new Error("Unexpected Safety Circle membership response.");
+    }
+    return memberships;
+  },
   getMembers: () => safetyCircleApi.getMembers(),
   updateEvocativeName: (circleMemberId, newName) =>
     safetyCircleApi.updateEvocativeName(circleMemberId, newName),
   deleteMember: (circleMemberId) => safetyCircleApi.deleteMember(circleMemberId),
   requestToJoin: (code) => safetyCircleApi.requestToJoin(code),
   getJoinPreview: (code) => safetyCircleApi.getJoinPreview(code),
+  previewMemberByCode: (code) => safetyCircleApi.previewMemberByCode(code),
+  addMemberByCode: (code) => safetyCircleApi.addMemberByCode(code),
   approveJoinRequest: (circleMemberId) => safetyCircleApi.approveJoinRequest(circleMemberId),
   declineJoinRequest: (circleMemberId) => safetyCircleApi.declineJoinRequest(circleMemberId),
+  getLiveLocations: (circleId) => safetyCircleApi.getLiveLocations(circleId),
+  getMyLiveLocationStatus: () => safetyCircleApi.getMyLiveLocationStatus(),
+  startLiveLocation: (request) => safetyCircleApi.startLiveLocation(request),
+  updateLiveLocation: (request) => safetyCircleApi.updateLiveLocation(request),
+  stopLiveLocation: () => safetyCircleApi.stopLiveLocation(),
+  updateLocationConsent: (circleId, consent) => safetyCircleApi.updateLocationConsent(circleId, consent),
 };

@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Credibility History - SOS System Dashboard</title>
+  <link rel="stylesheet" href="../../css/pages/dashboard.css" />
+  <style>
+    :root {
+      --primary-color: #2563eb;
+      --bg-dark: #0f172a;
+      --card-bg: #1e293b;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --border-color: #334155;
+    }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      margin: 0;
+      padding: 24px;
+    }
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3);
+    }
+    .filter-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .input-field {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: #0f172a;
+      color: #fff;
+      font-size: 14px;
+    }
+    .btn {
+      padding: 10px 20px;
+      background: var(--primary-color);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .btn:hover { background: #1d4ed8; }
+    .btn-secondary { background: #475569; }
+    .btn-secondary:hover { background: #334155; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 16px;
+    }
+    th, td {
+      padding: 12px 16px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-color);
+    }
+    th {
+      background: #0f172a;
+      color: var(--text-muted);
+      font-size: 13px;
+      text-transform: uppercase;
+    }
+    .positive-delta { color: #4ade80; font-weight: 700; }
+    .negative-delta { color: #f87171; font-weight: 700; }
+
+    .pagination {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-color);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>Credibility History (Credibility Audit Log)</h2>
+
+    <div class="card">
+      <h3>History Filters and Search</h3>
+
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px;">
+        <button class="btn btn-user-sim" data-id="0199a001-0000-7000-8000-000000000001" style="background: #059669;">
+          👤 User A (0199a001...)
+        </button>
+        <button class="btn btn-user-sim" data-id="0199a001-0000-7000-8000-000000000002" style="background: #4f46e5;">
+          👤 User B (0199a002...)
+        </button>
+      </div>
+
+      <div class="filter-grid">
+        <div>
+          <label style="font-size: 13px; color: var(--text-muted);">Target User ID (Guid)</label>
+          <input type="text" id="targetUserIdInput" class="input-field" placeholder="User ID..." value="0199a001-0000-7000-8000-000000000001" />
+        </div>
+        <div>
+          <label style="font-size: 13px; color: var(--text-muted);">From Date</label>
+          <input type="date" id="fromDateInput" class="input-field" />
+        </div>
+        <div>
+          <label style="font-size: 13px; color: var(--text-muted);">To Date</label>
+          <input type="date" id="toDateInput" class="input-field" />
+        </div>
+        <div>
+          <label style="font-size: 13px; color: var(--text-muted);">Search by Reason</label>
+          <input type="text" id="reasonInput" class="input-field" placeholder="Reason keyword..." />
+        </div>
+      </div>
+
+      <div style="margin-top: 16px; display: flex; gap: 10px; justify-content: flex-end;">
+        <button id="btnReset" class="btn btn-secondary">Reset</button>
+        <button id="btnFilter" class="btn">Filter History</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <h3 id="userTitle" style="margin: 0;">Activity History</h3>
+          <span id="userSubTitle" style="color: var(--text-muted); font-size: 14px;">-</span>
+        </div>
+        <span id="totalItemsBadge" style="background: #334155; padding: 4px 12px; border-radius: 12px; font-size: 13px;">Total: 0 records</span>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Reason</th>
+            <th>Change</th>
+            <th>Balance</th>
+          </tr>
+        </thead>
+        <tbody id="historyTableBody">
+          <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Loading data...</td></tr>
+        </tbody>
+      </table>
+
+      <div class="pagination">
+        <button id="btnPrev" class="btn btn-secondary">◄ Previous</button>
+        <span id="pageIndicator" style="color: var(--text-muted); font-size: 14px;">Page 1 / 1</span>
+        <button id="btnNext" class="btn btn-secondary">Next ►</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { credibilityService } from "../../js/services/credibilityService.js";
+
+    let currentPage = 1;
+    let totalPagesCount = 1;
+
+    const targetUserIdInput = document.getElementById("targetUserIdInput");
+    const fromDateInput = document.getElementById("fromDateInput");
+    const toDateInput = document.getElementById("toDateInput");
+    const reasonInput = document.getElementById("reasonInput");
+
+    const btnFilter = document.getElementById("btnFilter");
+    const btnReset = document.getElementById("btnReset");
+    const btnPrev = document.getElementById("btnPrev");
+    const btnNext = document.getElementById("btnNext");
+
+    const userTitle = document.getElementById("userTitle");
+    const userSubTitle = document.getElementById("userSubTitle");
+    const totalItemsBadge = document.getElementById("totalItemsBadge");
+    const pageIndicator = document.getElementById("pageIndicator");
+    const historyTableBody = document.getElementById("historyTableBody");
+
+    async function loadHistory(page = 1) {
+      currentPage = page;
+      historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Loading data...</td></tr>`;
+
+      const params = {
+        targetUserId: targetUserIdInput.value.trim() || null,
+        pageNumber: currentPage,
+        pageSize: 5,
+        fromDate: fromDateInput.value ? new Date(fromDateInput.value).toISOString() : null,
+        toDate: toDateInput.value ? new Date(toDateInput.value).toISOString() : null,
+        searchReason: reasonInput.value.trim() || null
+      };
+
+      try {
+        const token = localStorage.getItem("accessToken") || "";
+        const data = await credibilityService.fetchCredibilityHistory(params, token);
+
+        userTitle.textContent = `History for: ${data.fullName}`;
+        userSubTitle.textContent = `${data.email}`;
+        totalItemsBadge.textContent = `Total: ${data.totalItems} records`;
+
+        totalPagesCount = data.totalPages || 1;
+        pageIndicator.textContent = `Page ${data.pageNumber} / ${totalPagesCount}`;
+
+        btnPrev.disabled = currentPage <= 1;
+        btnNext.disabled = currentPage >= totalPagesCount;
+
+        if (!data.items || data.items.length === 0) {
+          historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No matching history found.</td></tr>`;
+          return;
+        }
+
+        historyTableBody.innerHTML = "";
+        data.items.forEach(item => {
+          const tr = document.createElement("tr");
+
+          const tdTime = document.createElement("td");
+          tdTime.textContent = new Date(item.createdAt).toLocaleString("en-US");
+
+          const tdReason = document.createElement("td");
+          tdReason.textContent = item.reason || "Credibility score update";
+
+          const tdDelta = document.createElement("td");
+          const isPos = item.pointDelta >= 0;
+          tdDelta.className = isPos ? "positive-delta" : "negative-delta";
+          tdDelta.textContent = `${isPos ? "+" : ""}${item.pointDelta}`;
+
+          const tdBalance = document.createElement("td");
+          tdBalance.textContent = item.balanceAfter;
+
+          tr.appendChild(tdTime);
+          tr.appendChild(tdReason);
+          tr.appendChild(tdDelta);
+          tr.appendChild(tdBalance);
+          historyTableBody.appendChild(tr);
+        });
+
+      } catch (err) {
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+        cell.colSpan = 4;
+        cell.style.textAlign = "center";
+        cell.style.color = "#f87171";
+        cell.textContent = `Unable to load data: ${err.message || "Unknown error"}`;
+        row.appendChild(cell);
+        historyTableBody.replaceChildren(row);
+      }
+    }
+
+    btnFilter.addEventListener("click", () => loadHistory(1));
+    btnReset.addEventListener("click", () => {
+      fromDateInput.value = "";
+      toDateInput.value = "";
+      reasonInput.value = "";
+      loadHistory(1);
+    });
+
+    btnPrev.addEventListener("click", () => {
+      if (currentPage > 1) loadHistory(currentPage - 1);
+    });
+
+    btnNext.addEventListener("click", () => {
+      if (currentPage < totalPagesCount) loadHistory(currentPage + 1);
+    });
+
+    document.querySelectorAll(".btn-user-sim").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        targetUserIdInput.value = e.target.getAttribute("data-id");
+        loadHistory(1);
+      });
+    });
+
+    // Parse URL parameter
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramUserId = urlParams.get("userId") || urlParams.get("targetUserId");
+    if (paramUserId) {
+      targetUserIdInput.value = paramUserId;
+    }
+
+    loadHistory(1);
+  </script>
+</body>
+</html>
