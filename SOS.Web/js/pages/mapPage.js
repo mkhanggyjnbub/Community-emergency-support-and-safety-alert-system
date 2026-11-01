@@ -2,6 +2,7 @@ import { mapService } from "../services/mapService.js?v=20261029.1";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js";
+import { createMapComments } from "../components/mapComments.js?v=20261101.2";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -147,6 +148,7 @@ export async function mountMap(root, session) {
       dangerZoneCenterMarker: null,
       dangerZoneImagePreviewUrl: null,
       editingDangerZone: null,
+      session,
     };
     bindDetailPanel(elements, state);
     bindSearch(elements, state);
@@ -507,6 +509,9 @@ function showCheckpointDetails(elements, state, checkpoint) {
     actions.append(edit, remove);
     article.append(actions);
   }
+  if (checkpoint.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
+    article.append(createMapComments("checkpoint", checkpoint.checkpointId, state.session));
+  }
   openDetailPanel(elements, article);
   state.map.flyTo({
     center: [Number(checkpoint.longitude), Number(checkpoint.latitude)],
@@ -774,6 +779,9 @@ function showDangerZoneDetails(elements, state, zone) {
     });
     actions.append(edit, remove);
     article.append(actions);
+  }
+  if (zone.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
+    article.append(createMapComments("danger_zone", zone.zoneId, state.session));
   }
   openDetailPanel(elements, article);
   focusDangerZone(state, zone);
@@ -1278,6 +1286,9 @@ function appendDangerousRouteDetailContent(container, elements, state, route) {
     remove.type = "button"; remove.className = "map-button map-button--danger"; remove.textContent = "Delete route";
     remove.addEventListener("click", () => deleteDangerousRoute(elements, state, route));
     actions.append(edit, remove); container.append(actions);
+  }
+  if (route.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
+    container.append(createMapComments("dangerous_route", route.routeId, state.session));
   }
 }
 

@@ -1,6 +1,6 @@
 import { mountLayout } from "./components/layout.js";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
-import { createSignalRClient } from "./realtime/signalrClient.js";
+import { createSignalRClient } from "./realtime/signalrClient.js?v=20261101.2";
 import { API_CONFIG } from "../config/apiConfig.js";
 import { liveLocationSharingService } from "./services/liveLocationSharingService.js";
 import { confirmLogout } from "./components/logoutConfirmation.js";
@@ -30,6 +30,7 @@ let realtimeStopped = false;
 let realtimeRetryTimer = null;
 let realtimeStartPromise = null;
 let realtimeClient = null;
+let realtimeStarted = false;
 
 function retryNotificationRealtime() {
   if (realtimeStopped || realtimeRetryTimer !== null) return;
@@ -60,10 +61,12 @@ function loadSignalRLibrary() {
 
 async function startNotificationRealtime() {
   if (realtimeStopped) return;
+  if (realtimeStarted) return;
   if (realtimeStartPromise) return realtimeStartPromise;
   realtimeStartPromise = (async () => {
     await loadSignalRLibrary();
     if (realtimeStopped) return;
+    const restartingExistingClient = Boolean(realtimeClient);
     if (!realtimeClient) {
       realtimeClient = createSignalRClient();
       realtimeClient.onNotificationReceived((notification) => {
@@ -89,15 +92,29 @@ async function startNotificationRealtime() {
       realtimeClient.onDangerousRouteChanged((change) => {
         document.dispatchEvent(new CustomEvent("sos:dangerous-route-changed", { detail: change }));
       });
+      realtimeClient.onCommentCreated((change) => {
+        document.dispatchEvent(new CustomEvent("sos:comment-created", { detail: change }));
+      });
+      realtimeClient.onCommentDeleted((change) => {
+        document.dispatchEvent(new CustomEvent("sos:comment-deleted", { detail: change }));
+      });
       realtimeClient.onReconnected(() => {
         document.dispatchEvent(new Event("sos:notification-sync"));
         document.dispatchEvent(new Event("sos:location-sync"));
         document.dispatchEvent(new Event("sos:checkpoint-sync"));
         document.dispatchEvent(new Event("sos:dangerous-route-sync"));
+        document.dispatchEvent(new Event("sos:comment-reconnected"));
       });
-      realtimeClient.onClosed(retryNotificationRealtime);
+      realtimeClient.onClosed(() => {
+        realtimeStarted = false;
+        retryNotificationRealtime();
+      });
     }
     await realtimeClient.start();
+    realtimeStarted = true;
+    if (restartingExistingClient) {
+      document.dispatchEvent(new Event("sos:comment-reconnected"));
+    }
     document.dispatchEvent(new Event("sos:notification-sync"));
     document.dispatchEvent(new Event("sos:location-sync"));
     document.dispatchEvent(new Event("sos:checkpoint-sync"));
@@ -108,6 +125,27 @@ async function startNotificationRealtime() {
   }).finally(() => { realtimeStartPromise = null; });
   return realtimeStartPromise;
 }
+
+async function joinCommentRealtime(targetType, targetId) {
+  await startNotificationRealtime();
+  if (!realtimeClient || !realtimeStarted) throw new Error("Realtime is unavailable.");
+  await realtimeClient.joinCommentGroup(targetType, targetId);
+}
+
+async function leaveCommentRealtime(targetType, targetId) {
+  if (!realtimeClient || !realtimeStarted) return;
+  await realtimeClient.leaveCommentGroup(targetType, targetId);
+}
+
+document.addEventListener("sos:comment-join-request", (event) => {
+  const { targetType, targetId, resolve, reject } = event.detail ?? {};
+  void joinCommentRealtime(targetType, targetId).then(resolve, reject);
+});
+
+document.addEventListener("sos:comment-leave-request", (event) => {
+  const { targetType, targetId, resolve, reject } = event.detail ?? {};
+  void leaveCommentRealtime(targetType, targetId).then(resolve, reject);
+});
 
 async function bootstrap() {
   let activeLoginType = "USER";
@@ -192,6 +230,7 @@ async function bootstrap() {
       realtimeStopped = true;
       if (realtimeRetryTimer !== null) window.clearTimeout(realtimeRetryTimer);
       realtimeRetryTimer = null;
+      realtimeStarted = false;
       void realtimeClient?.stop();
     }, { once: true });
     mountUnreadNotificationBadge();
@@ -214,7 +253,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261029.6");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261101.3");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');

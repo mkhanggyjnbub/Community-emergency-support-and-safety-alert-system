@@ -236,7 +236,7 @@ class ContactProvider extends ChangeNotifier {
         'phoneNumber': phone,
         'smsEnabled': true,
         'callEnabled': false,
-        'shareLocation': false,
+        'shareLocation': true,
         'priorityOrder': merged.length + 1,
       });
       added++;

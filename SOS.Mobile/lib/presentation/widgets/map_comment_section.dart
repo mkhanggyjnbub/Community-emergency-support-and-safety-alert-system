@@ -1,0 +1,439 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/comment_model.dart';
+import '../../providers/comment_provider.dart';
+import '../../providers/session_provider.dart';
+
+class MapCommentSection extends StatefulWidget {
+  const MapCommentSection({
+    super.key,
+    required this.targetType,
+    required this.targetId,
+  });
+
+  final String targetType;
+  final String targetId;
+
+  @override
+  State<MapCommentSection> createState() => _MapCommentSectionState();
+}
+
+class _MapCommentSectionState extends State<MapCommentSection> {
+  final GlobalKey _sectionKey = GlobalKey();
+  CommentProvider? _provider;
+  bool _activated = false;
+
+  CommentTarget get _target => CommentTarget(widget.targetType, widget.targetId);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _provider ??= context.read<CommentProvider>();
+    if (_activated) return;
+    _activated = true;
+    unawaited(_provider!.open(_target));
+  }
+
+  @override
+  void didUpdateWidget(covariant MapCommentSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.targetType != widget.targetType || oldWidget.targetId != widget.targetId) {
+      final previousTarget = CommentTarget(
+        oldWidget.targetType,
+        oldWidget.targetId,
+      );
+      final nextTarget = _target;
+      unawaited(() async {
+        await _provider?.close(previousTarget);
+        if (mounted && _target.key == nextTarget.key) {
+          await _provider?.open(nextTarget);
+        }
+      }());
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_provider?.close(_target));
+    super.dispose();
+  }
+
+  Future<void> _collapse(CommentProvider provider) async {
+    provider.collapse();
+    await WidgetsBinding.instance.endOfFrame;
+    final sectionContext = _sectionKey.currentContext;
+    if (!mounted || sectionContext == null) return;
+    await Scrollable.ensureVisible(
+      sectionContext,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+      alignment: 0,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      key: _sectionKey,
+      padding: const EdgeInsets.only(top: 16),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: theme.dividerColor)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Consumer<CommentProvider>(
+                      builder: (_, provider, _) {
+                        final matches = provider.target?.key == _target.key;
+                        return Text(
+                          matches && provider.state != CommentLoadState.idle
+                              ? 'Bình luận (${provider.totalCount})'
+                              : 'Bình luận',
+                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                        );
+                      },
+                    ),
+                  ),
+                  Consumer<CommentProvider>(
+                    builder: (_, provider, _) => DropdownButton<String>(
+                      value: provider.sort,
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'newest',
+                          child: Text('Mới nhất'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'oldest',
+                          child: Text('Cũ nhất'),
+                        ),
+                      ],
+                      onChanged:
+                          provider.target?.key != _target.key ||
+                              provider.state == CommentLoadState.loading ||
+                              provider.isLoadingMore ||
+                              provider.isSubmitting
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                unawaited(provider.changeSort(value));
+                              }
+                            },
+                    ),
+                  ),
+                ],
+              ),
+              Consumer<CommentProvider>(
+                builder: (context, provider, _) {
+                  if (provider.target?.key != _target.key ||
+                      provider.state == CommentLoadState.loading) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 18),
+                      child: Center(
+                        child: SizedBox.square(
+                          dimension: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2.5),
+                        ),
+                      ),
+                    );
+                  }
+                  if (provider.state == CommentLoadState.error) {
+                    return _CommentError(
+                      message: provider.errorMessage,
+                      onRetry: provider.retry,
+                    );
+                  }
+                  return Column(
+                    children: [
+                      if (provider.newCommentCount > 0)
+                        _NewCommentsBanner(count: provider.newCommentCount),
+                      if (provider.visibleComments.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Text('Chưa có bình luận.'),
+                        )
+                      else
+                        ...provider.visibleComments.map(
+                          (comment) => _CommentTile(comment: comment),
+                        ),
+                      if (provider.isLoadingMore)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                              SizedBox(width: 10),
+                              Text('Đang tải thêm...'),
+                            ],
+                          ),
+                        )
+                      else if (provider.loadMoreErrorMessage != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Column(
+                            children: [
+                              Text(
+                                provider.loadMoreErrorMessage!,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: theme.colorScheme.error,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => unawaited(provider.loadMore()),
+                                child: const Text('Thử lại'),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (provider.canLoadMore &&
+                          provider.newCommentCount == 0)
+                        SizedBox(
+                          width: double.infinity,
+                          child: TextButton(
+                            onPressed: () => unawaited(provider.loadMore()),
+                            child: const Text('Xem thêm'),
+                          ),
+                        )
+                      else if (provider.canCollapse)
+                        SizedBox(
+                          width: double.infinity,
+                          child: TextButton(
+                            onPressed: () => unawaited(_collapse(provider)),
+                            child: const Text('Ẩn bớt'),
+                          ),
+                        ),
+                      if (_canCreate(context)) const _CommentComposer(),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static bool _canCreate(BuildContext context) {
+    final userType = context.read<SessionProvider>().currentUser?.userType;
+    return userType == 'Customer' || userType == 'Supporter';
+  }
+}
+
+class _NewCommentsBanner extends StatelessWidget {
+  const _NewCommentsBanner({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        onPressed: () => unawaited(
+          context.read<CommentProvider>().applyRealtimeRefresh(),
+        ),
+        icon: const Icon(Icons.refresh, size: 18),
+        label: Text(
+          count == 1
+              ? 'Có bình luận mới – Nhấn để cập nhật'
+              : 'Có $count bình luận mới – Nhấn để cập nhật',
+        ),
+      ),
+    ),
+  );
+}
+
+class _CommentTile extends StatelessWidget {
+  const _CommentTile({required this.comment});
+
+  final MapComment comment;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 18,
+            backgroundImage: comment.author.avatarUrl?.isNotEmpty == true
+                ? NetworkImage(comment.author.avatarUrl!)
+                : null,
+            child: comment.author.avatarUrl?.isNotEmpty == true
+                ? null
+                : Text(comment.author.fullName.isEmpty ? 'U' : comment.author.fullName[0].toUpperCase()),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(comment.author.fullName, style: const TextStyle(fontWeight: FontWeight.w700))),
+                    Text(_formatTime(comment.createdAt), style: theme.textTheme.bodySmall),
+                    if (comment.canDelete || comment.canReport)
+                      PopupMenuButton<String>(
+                        padding: EdgeInsets.zero,
+                        onSelected: (action) => _handleAction(context, action),
+                        itemBuilder: (_) => [
+                          if (comment.canDelete) const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                          if (comment.canReport) const PopupMenuItem(value: 'report', child: Text('Report')),
+                        ],
+                      ),
+                  ],
+                ),
+                Text(comment.content, style: theme.textTheme.bodyMedium?.copyWith(height: 1.4)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleAction(BuildContext context, String action) async {
+    final provider = context.read<CommentProvider>();
+    if (action == 'delete') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Delete comment?'),
+          content: const Text('This comment will no longer be visible.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Delete')),
+          ],
+        ),
+      );
+      if (confirmed == true) await provider.delete(comment);
+      return;
+    }
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Report comment'),
+        content: TextField(
+          controller: controller,
+          maxLength: 1000,
+          maxLines: 4,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Reason'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text), child: const Text('Submit')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (reason?.trim().isNotEmpty == true) await provider.report(comment, reason!);
+  }
+
+  static String _formatTime(DateTime value) {
+    final local = value.toLocal();
+    String two(int number) => number.toString().padLeft(2, '0');
+    return '${two(local.day)}/${two(local.month)} ${two(local.hour)}:${two(local.minute)}';
+  }
+}
+
+class _CommentComposer extends StatefulWidget {
+  const _CommentComposer();
+
+  @override
+  State<_CommentComposer> createState() => _CommentComposerState();
+}
+
+class _CommentComposerState extends State<_CommentComposer> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Consumer<CommentProvider>(
+    builder: (context, provider, _) => Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _controller,
+            maxLength: 1000,
+            minLines: 1,
+            maxLines: 4,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: 'Write a comment',
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                tooltip: 'Post comment',
+                onPressed: provider.isSubmitting || _controller.text.trim().isEmpty
+                    ? null
+                    : () async {
+                        final sent = await provider.create(_controller.text);
+                        if (sent && mounted) {
+                          _controller.clear();
+                          FocusScope.of(context).unfocus();
+                          setState(() {});
+                        }
+                      },
+                icon: provider.isSubmitting
+                    ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.send_outlined),
+              ),
+            ),
+          ),
+          if (provider.state == CommentLoadState.ready && provider.errorMessage != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                provider.errorMessage!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _CommentError extends StatelessWidget {
+  const _CommentError({required this.message, required this.onRetry});
+
+  final String? message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Column(
+      children: [
+        Text(message ?? 'Unable to load comments.', textAlign: TextAlign.center),
+        TextButton(onPressed: () => unawaited(onRetry()), child: const Text('Retry')),
+      ],
+    ),
+  );
+}
