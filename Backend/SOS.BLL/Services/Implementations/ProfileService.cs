@@ -11,7 +11,8 @@ using SOS.DAL.Repositories.Interfaces;
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class ProfileService(IUserRepository users, IStaffRepository staff, IAvatarStorage avatars,
-    IRequestValidator<UpdateProfileRequest> validator, ILogger<ProfileService> logger, IAuthUnitOfWork unitOfWork) : IProfileService
+    IRequestValidator<UpdateProfileRequest> validator, ILogger<ProfileService> logger, IAuthUnitOfWork unitOfWork,
+    ProfileAddressCatalog addresses) : IProfileService
 {
     public async Task<ProfileResponse> GetProfileAsync(Guid userId, string loginType, CancellationToken cancellationToken = default)
     {
@@ -28,6 +29,8 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
     public async Task<ProfileResponse> UpdateProfileAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken = default)
     {
         validator.ValidateAndThrow(request);
+        if (!string.IsNullOrWhiteSpace(request.Address))
+            request = request with { Address = addresses.Canonicalize(request.Address) };
         return await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", ct => UpdateCoreAsync(userId, loginType, request, ct), cancellationToken);
     }
     private async Task<ProfileResponse> UpdateCoreAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken)
@@ -36,6 +39,22 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
         var employee = loginType == "STAFF" ? await staff.FirstOrDefaultAsync(s => s.StaffId == userId, cancellationToken) : null;
         if (loginType is not ("USER" or "STAFF")) throw new RequestValidationException("Unsupported login type.");
         if (user is null && employee is null) throw new KeyNotFoundException("Profile not found.");
+        var effectiveName = string.IsNullOrWhiteSpace(request.FullName) ? user?.FullName ?? employee?.FullName : request.FullName.Trim();
+        var effectivePhone = request.ClearPhoneNumber ? null
+            : string.IsNullOrWhiteSpace(request.PhoneNumber) ? user?.PhoneNumber ?? employee?.PhoneNumber : request.PhoneNumber.Trim();
+        if (string.IsNullOrWhiteSpace(effectiveName) || string.IsNullOrWhiteSpace(effectivePhone)
+            || !System.Text.RegularExpressions.Regex.IsMatch(effectivePhone.Trim(), @"^\+?[0-9][0-9 ]{7,18}[0-9]$"))
+            throw new RequestValidationException("Full name and phone number are required to update your profile.");
+        if (user is not null)
+        {
+            var effectiveAddress = request.ClearAddress ? null : string.IsNullOrWhiteSpace(request.Address) ? user.Address : request.Address;
+            var effectiveGender = string.IsNullOrWhiteSpace(request.Gender) ? user.Gender : request.Gender;
+            var effectiveDob = request.ClearDateOfBirth ? null : request.DateOfBirth ?? user.DateOfBirth;
+            if (addresses.Canonicalize(effectiveAddress) is null || string.IsNullOrWhiteSpace(effectiveGender)
+                || !new[] { "Male", "Female", "Other" }.Contains(effectiveGender.Trim(), StringComparer.OrdinalIgnoreCase)
+                || effectiveDob is null || effectiveDob > DateOnly.FromDateTime(DateTime.UtcNow))
+                throw new RequestValidationException("Gender, date of birth, province/city and ward/commune are required to update your profile.");
+        }
         var phone = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim().Replace(" ", "");
         if (phone is not null && (user is not null
             ? await users.ExistsAsync(u => u.AppUserId != userId && u.PhoneNumber == phone, cancellationToken)

@@ -123,7 +123,7 @@ public sealed class CommentsController : ControllerBase
     }
 
     [Authorize(Roles = CommentAuthors)]
-    [EnableRateLimiting("comments")]
+    [EnableRateLimiting("reports")]
     [HttpPost("{commentId:guid}/reports")]
     [ProducesResponseType<CommentReportResponse>(StatusCodes.Status201Created)]
     public async Task<ActionResult<CommentReportResponse>> Report(
@@ -149,6 +149,10 @@ public sealed class CommentsController : ControllerBase
         catch (InvalidOperationException exception)
         {
             return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
         }
         catch (KeyNotFoundException)
         {

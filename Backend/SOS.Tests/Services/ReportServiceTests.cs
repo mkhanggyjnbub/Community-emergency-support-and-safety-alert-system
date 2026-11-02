@@ -1,0 +1,205 @@
+using System.Linq.Expressions;
+using Moq;
+using SOS.BLL.DTOs.Reports;
+using SOS.BLL.Services.Implementations;
+using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
+
+namespace SOS.Tests.Services;
+
+[TestClass]
+public sealed class ReportServiceTests
+{
+    private readonly Guid _userId = Guid.NewGuid();
+    private readonly Guid _targetId = Guid.NewGuid();
+    private readonly Mock<IReportRepository> _reports = new();
+    private readonly Mock<ICommentRepository> _comments = new();
+    private readonly Mock<IUserRepository> _users = new();
+    private readonly DateTimeOffset _now = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private ReportService Service(string userStatus = "active", string userType = "Customer")
+    {
+        _users.Setup(r => r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser, bool>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AppUser { AppUserId = _userId, Status = userStatus, UserType = userType });
+        return new(_reports.Object, _comments.Object, new FixedTime(_now), _users.Object);
+    }
+
+    private void VisibleTarget(string type, string status = "approved") =>
+        _comments.Setup(r => r.FindTargetAsync(type, _targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentTargetData(type, _targetId, status));
+
+    private void PublishedComment(Guid? author = null) =>
+        _comments.Setup(r => r.FindPublishedAsync(_targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentData(_targetId, author ?? Guid.NewGuid(), "Author", null, "Customer",
+                _targetId, null, null, null, "Text", "published", _now.UtcDateTime, _now.UtcDateTime, 0));
+
+    private void AllowCreate(string type) =>
+        _reports.Setup(r => r.CreateIfNoActiveReportAsync(_userId, type, _targetId, "Reason",
+                _now.UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Report { ReportId = Guid.NewGuid(), Status = "pending", CreatedAt = _now.UtcDateTime });
+
+    [TestMethod]
+    [DataRow("checkpoint")]
+    [DataRow("dangerous_route")]
+    [DataRow("danger_zone")]
+    public async Task Create_PublicMapTarget_TrimsReasonAndUsesServerTime(string type)
+    {
+        VisibleTarget(type);
+        AllowCreate(type);
+        var result = await Service(userType: "Supporter").CreateAsync(_userId,
+            new(type.ToUpperInvariant(), _targetId, "  Reason  "), default);
+        Assert.AreEqual(type, result.TargetType);
+        Assert.AreEqual(_targetId, result.TargetId);
+        Assert.AreEqual("pending", result.Status);
+        Assert.AreEqual(_now.UtcDateTime, result.CreatedAt);
+        _reports.Verify(r => r.CreateIfNoActiveReportAsync(_userId, type, _targetId, "Reason", _now.UtcDateTime,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task CreateComment_LegacyEndpointSharesValidationAndPersistence()
+    {
+        PublishedComment(); VisibleTarget("checkpoint"); AllowCreate("comment");
+        var result = await Service().CreateCommentReportAsync(_userId, _targetId, "Reason", default);
+        Assert.AreEqual(_targetId, result.CommentId);
+        _reports.Verify(r => r.CreateIfNoActiveReportAsync(_userId, "comment", _targetId, "Reason",
+            _now.UtcDateTime, It.IsAny<CancellationToken>()), Times.Once);
+        _reports.Verify(r => r.CreateCommentReportAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(),
+            It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CreateComment_SelfReportRejected()
+    {
+        PublishedComment(_userId);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Service().CreateAsync(_userId,
+            new("comment", _targetId, "Reason"), default));
+        AssertNoCreate();
+    }
+
+    [TestMethod]
+    public async Task CreateComment_UnpublishedOrMissingRejected()
+    {
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().CreateAsync(_userId,
+            new("comment", _targetId, "Reason"), default));
+        AssertNoCreate();
+    }
+
+    [TestMethod]
+    [DataRow("pending")]
+    [DataRow("rejected")]
+    [DataRow("archived")]
+    public async Task Create_InvisibleMapOrCommentParentRejected(string status)
+    {
+        VisibleTarget("checkpoint", status); PublishedComment();
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().CreateAsync(_userId,
+            new("checkpoint", _targetId, "Reason"), default));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().CreateAsync(_userId,
+            new("comment", _targetId, "Reason"), default));
+        AssertNoCreate();
+    }
+
+    [TestMethod]
+    [DataRow("sos")]
+    [DataRow("sos_request")]
+    [DataRow("app_user")]
+    [DataRow("staff")]
+    [DataRow("")]
+    public async Task Create_UnsupportedTargetRejectedWithoutPersistence(string type)
+    {
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().CreateAsync(_userId,
+            new(type, _targetId, "Reason"), default));
+        AssertNoCreate();
+    }
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1001)]
+    public async Task Create_InvalidReasonRejected(int length)
+    {
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().CreateAsync(_userId,
+            new("checkpoint", _targetId, new string('x', length)), default));
+        AssertNoCreate();
+    }
+
+    [TestMethod]
+    public async Task Create_WhitespaceAndEmptyIdsRejected()
+    {
+        var service = Service();
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.CreateAsync(_userId,
+            new("checkpoint", _targetId, "   "), default));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.CreateAsync(_userId,
+            new("checkpoint", Guid.Empty, "Reason"), default));
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => service.CreateAsync(Guid.Empty,
+            new("checkpoint", _targetId, "Reason"), default));
+        AssertNoCreate();
+    }
+
+    [TestMethod]
+    [DataRow("suspended", "Customer")]
+    [DataRow("deleted", "Supporter")]
+    [DataRow("active", "Administrator")]
+    public async Task Create_DisabledOrNonUserAccountRejected(string status, string role)
+    {
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Service(status, role).CreateAsync(_userId,
+            new("checkpoint", _targetId, "Reason"), default));
+        AssertNoCreate();
+    }
+
+    [TestMethod]
+    public async Task Create_AtomicDuplicateResultBecomesConflict()
+    {
+        VisibleTarget("checkpoint");
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Service().CreateAsync(_userId,
+            new("checkpoint", _targetId, "Reason"), default));
+    }
+
+    [TestMethod]
+    public async Task List_ReturnsAllStatusesByDefaultAndMapsLegacyTargets()
+    {
+        var rows = new[] {
+            new ReportListData(Guid.NewGuid(), null, null, null, _targetId, null, null,
+                "Reason", "pending", _userId, "Reporter", _now.UtcDateTime, null, null, null),
+            new ReportListData(Guid.NewGuid(), null, null, null, null, _targetId, null,
+                "Reason", "valid", _userId, "Reporter", _now.UtcDateTime, null, null, null)
+        };
+        _reports.Setup(r => r.GetReportsAsync(null, null, null, 1, 20, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((rows, 2));
+        var result = await Service().GetAsync(new(), default);
+        Assert.AreEqual(2, result.TotalCount);
+        Assert.AreEqual(1, result.TotalPages);
+        Assert.AreEqual("comment", result.Items[0].TargetType);
+        Assert.AreEqual("app_user", result.Items[1].TargetType);
+    }
+
+    [TestMethod]
+    [DataRow(0, 20)]
+    [DataRow(1, 0)]
+    [DataRow(1, 101)]
+    [DataRow(1000001, 20)]
+    public async Task List_InvalidPaginationRejected(int page, int size)
+    {
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().GetAsync(new(Page: page, PageSize: size), default));
+        _reports.Verify(r => r.GetReportsAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task List_InvalidStatusOrTargetFilterRejected()
+    {
+        var service = Service();
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.GetAsync(new(Status: "resolved"), default));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.GetAsync(new(TargetId: _targetId), default));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.GetAsync(new(TargetType: "checkpoint", TargetId: Guid.Empty), default));
+    }
+
+    private void AssertNoCreate() => _reports.Verify(r => r.CreateIfNoActiveReportAsync(It.IsAny<Guid>(),
+        It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(),
+        It.IsAny<CancellationToken>()), Times.Never);
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}

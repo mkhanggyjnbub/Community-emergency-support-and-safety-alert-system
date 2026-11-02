@@ -172,7 +172,7 @@ export function createMapComments(targetType, targetId, session) {
           report.disabled = true;
           try {
             await commentService.report(comment.commentId, reason);
-            status.textContent = "Report submitted for moderator review.";
+            status.textContent = "Report submitted for administrator review.";
           } catch (error) {
             status.textContent = error.message || "Unable to report the comment.";
             report.disabled = false;
@@ -180,7 +180,7 @@ export function createMapComments(targetType, targetId, session) {
         });
         actions.append(report);
       }
-      if (session?.role === "MapModerator" && Number(comment.pendingReportCount) > 0) {
+      if (session?.role === "Administrator" && Number(comment.pendingReportCount) > 0) {
         const review = element(
           "button",
           "map-comment__action",
@@ -201,7 +201,11 @@ export function createMapComments(targetType, targetId, session) {
                 status.textContent = "A report decision must be valid or invalid.";
                 continue;
               }
-              const note = window.prompt("Optional moderator review note:")?.trim() || null;
+              const note = window.prompt("Required administrator review note:")?.trim();
+              if (!note) {
+                status.textContent = "Review notes are required to conclude a report.";
+                continue;
+              }
               await commentService.reviewReport(pending.reportId, decision, note);
             }
             await load(1, false);
