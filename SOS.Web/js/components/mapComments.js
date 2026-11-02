@@ -99,24 +99,24 @@ export function createMapComments(targetType, targetId, session) {
   controls.append(sortLabel);
   const status = element("p", "map-comments__status");
   status.setAttribute("role", "status");
-  const newComments = element("button", "map-button map-button--secondary map-comments__new");
-  newComments.type = "button";
-  newComments.hidden = true;
   const list = element("div", "map-comments__list");
   const more = element("button", "map-button map-button--secondary map-comments__more", "View more comments");
   more.type = "button";
   more.hidden = true;
-  disclosure.append(controls, status, newComments, list, more);
+  disclosure.append(controls, status, list, more);
 
   const canCreate = session?.loginType === "USER" && ["Customer", "Supporter"].includes(session?.role);
   const canUseRealtime = ["Customer", "Supporter", "MapModerator"].includes(session?.role);
+  let composerForm = null;
+  let composerPanel = null;
   if (canCreate) {
     const form = element("form", "map-comments__form");
+    composerForm = form;
     const inputShell = element("div", "map-comments__input-shell");
     const input = document.createElement("textarea");
     input.name = "comment";
     input.maxLength = 1000;
-    input.rows = 3;
+    input.rows = 2;
     input.placeholder = "Write a comment";
     input.setAttribute("aria-label", "Comment content");
     const remaining = element("small", "map-comments__counter", "0/1000");
@@ -148,6 +148,34 @@ export function createMapComments(targetType, targetId, session) {
       }
     });
     disclosure.append(form);
+  }
+
+  function positionComposer() {
+    if (!composerForm || !composerPanel || !composerForm.isConnected) return;
+    const bounds = composerPanel.getBoundingClientRect();
+    const horizontalInset = Math.min(16, Math.max(8, bounds.width * 0.04));
+    composerForm.style.left = `${Math.max(0, bounds.left + horizontalInset)}px`;
+    composerForm.style.width = `${Math.max(0, bounds.width - horizontalInset * 2)}px`;
+  }
+
+  function mountComposer() {
+    if (!composerForm) return;
+    composerPanel = section.closest(".map-detail-panel");
+    if (!composerPanel) return;
+    document.body.append(composerForm);
+    positionComposer();
+    window.addEventListener("resize", positionComposer);
+    requestAnimationFrame(positionComposer);
+  }
+
+  function unmountComposer({ remove = false } = {}) {
+    if (!composerForm) return;
+    window.removeEventListener("resize", positionComposer);
+    composerPanel = null;
+    composerForm.style.removeProperty("left");
+    composerForm.style.removeProperty("width");
+    if (remove || !section.isConnected) composerForm.remove();
+    else disclosure.append(composerForm);
   }
 
   function render() {
@@ -266,6 +294,8 @@ export function createMapComments(targetType, targetId, session) {
   async function load(requestedPage, append) {
     if (loading) return;
     loading = true;
+    const pendingRealtimeAtStart = newCommentCount;
+    let requestSucceeded = false;
     const requestGeneration = ++generation;
     status.textContent = requestedPage === 1 ? "Loading comments..." : "Loading more comments...";
     more.disabled = true;
@@ -281,8 +311,11 @@ export function createMapComments(targetType, targetId, session) {
       page = response?.page || requestedPage;
       totalPages = response?.totalPages || 0;
       totalCount = Number(response?.totalCount ?? comments.length);
-      if (!append) newCommentCount = 0;
+      if (!append) {
+        newCommentCount = Math.max(0, newCommentCount - pendingRealtimeAtStart);
+      }
       loaded = true;
+      requestSucceeded = true;
       status.textContent = "";
       render();
     } catch (error) {
@@ -297,16 +330,13 @@ export function createMapComments(targetType, targetId, session) {
       if (requestGeneration === generation) {
         loading = false;
         more.disabled = false;
+        if (requestSucceeded && newCommentCount > 0) void syncLoadedPages();
       }
     }
   }
 
   function updateRealtimeSummary() {
     count.textContent = loaded ? ` (${totalCount})` : "";
-    newComments.hidden = newCommentCount < 1;
-    newComments.textContent = newCommentCount === 1
-      ? "1 new comment – click to view"
-      : `${newCommentCount} new comments – click to view`;
   }
 
   function deduplicateComments(values) {
@@ -346,8 +376,9 @@ export function createMapComments(targetType, targetId, session) {
         || comments.some((comment) => comment.commentId === change.commentId)) return;
     totalCount += 1;
     totalPages = Math.ceil(totalCount / PAGE_SIZE);
-    if (sort === "newest") newCommentCount += 1;
+    newCommentCount += 1;
     updateRealtimeSummary();
+    void syncLoadedPages();
   }
 
   function handleCommentDeleted(event) {
@@ -376,9 +407,18 @@ export function createMapComments(targetType, targetId, session) {
     document.addEventListener("sos:comment-deleted", handleCommentDeleted);
     document.addEventListener("sos:comment-reconnected", handleRealtimeReconnect);
     removalObserver = new MutationObserver(() => {
-      if (!section.isConnected) stopWatchingRealtime();
+      if (!section.isConnected) {
+        unmountComposer({ remove: true });
+        stopWatchingRealtime();
+      } else if (composerPanel && !composerPanel.classList.contains("is-open")) {
+        unmountComposer();
+        stopWatchingRealtime();
+      }
     });
     removalObserver.observe(document.documentElement, { childList: true, subtree: true });
+    if (composerPanel) {
+      removalObserver.observe(composerPanel, { attributes: true, attributeFilter: ["class"] });
+    }
     void joinRealtime();
   }
 
@@ -404,6 +444,8 @@ export function createMapComments(targetType, targetId, session) {
     if (realtimeSyncPromise) return realtimeSyncPromise;
     if (!loaded || loading) return Promise.resolve();
     const pagesToLoad = Math.max(1, page);
+    const pendingRealtimeAtStart = newCommentCount;
+    let synchronized = false;
     const requestGeneration = ++generation;
     realtimeSyncPromise = (async () => {
       const merged = [];
@@ -426,7 +468,8 @@ export function createMapComments(targetType, targetId, session) {
         page = Number(latest.page || pagesToLoad);
         totalPages = Number(latest.totalPages || 0);
         totalCount = Number(latest.totalCount ?? comments.length);
-        newCommentCount = 0;
+        newCommentCount = Math.max(0, newCommentCount - pendingRealtimeAtStart);
+        synchronized = true;
         render();
         window.scrollTo(0, scrollY);
       } catch (error) {
@@ -434,15 +477,20 @@ export function createMapComments(targetType, targetId, session) {
           status.textContent = error.message || "Unable to synchronize comments.";
         }
       }
-    })().finally(() => { realtimeSyncPromise = null; });
+    })().finally(() => {
+      realtimeSyncPromise = null;
+      if (synchronized && newCommentCount > 0) void syncLoadedPages();
+    });
     return realtimeSyncPromise;
   }
 
   disclosure.addEventListener("toggle", () => {
     if (disclosure.open) {
+      mountComposer();
       if (canUseRealtime) startWatchingRealtime();
       if (!loaded) void load(1, false);
     } else {
+      unmountComposer();
       stopWatchingRealtime();
     }
   });
@@ -452,7 +500,6 @@ export function createMapComments(targetType, targetId, session) {
     void load(1, false);
   });
   more.addEventListener("click", () => void load(page + 1, true));
-  newComments.addEventListener("click", () => void syncLoadedPages());
   section.destroy = stopWatchingRealtime;
   return section;
 }

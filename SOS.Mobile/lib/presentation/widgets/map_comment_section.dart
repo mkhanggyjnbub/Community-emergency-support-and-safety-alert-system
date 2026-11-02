@@ -159,8 +159,6 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                   }
                   return Column(
                     children: [
-                      if (provider.newCommentCount > 0)
-                        _NewCommentsBanner(count: provider.newCommentCount),
                       if (provider.errorMessage != null)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
@@ -213,8 +211,7 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                             ],
                           ),
                         )
-                      else if (provider.canLoadMore &&
-                          provider.newCommentCount == 0)
+                      else if (provider.canLoadMore)
                         SizedBox(
                           width: double.infinity,
                           child: TextButton(
@@ -241,31 +238,6 @@ class _MapCommentSectionState extends State<MapCommentSection> {
     );
   }
 
-}
-
-class _NewCommentsBanner extends StatelessWidget {
-  const _NewCommentsBanner({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: SizedBox(
-      width: double.infinity,
-      child: OutlinedButton.icon(
-        onPressed: () => unawaited(
-          context.read<CommentProvider>().applyRealtimeRefresh(),
-        ),
-        icon: const Icon(Icons.refresh, size: 18),
-        label: Text(
-          count == 1
-              ? 'New comment available – Tap to refresh'
-              : '$count new comments – Tap to refresh',
-        ),
-      ),
-    ),
-  );
 }
 
 class _CommentTile extends StatelessWidget {

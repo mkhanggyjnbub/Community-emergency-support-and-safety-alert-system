@@ -162,6 +162,9 @@ class CommentProvider extends ChangeNotifier {
     isRefreshing = true;
     errorMessage = null;
     loadMoreErrorMessage = null;
+    final pendingCreatedAtStart = Set<String>.of(
+      _pendingCreatedCommentIds,
+    );
     final revision = ++_revision;
     _notify();
     try {
@@ -181,9 +184,9 @@ class CommentProvider extends ChangeNotifier {
       currentPage = response.page;
       totalPages = response.totalPages;
       visibleCommentCount = comments.length.clamp(0, pageSize).toInt();
-      newCommentCount = 0;
-      _pendingCreatedCommentIds.clear();
-      _paginationNeedsSync = false;
+      _pendingCreatedCommentIds.removeAll(pendingCreatedAtStart);
+      newCommentCount = _pendingCreatedCommentIds.length;
+      _paginationNeedsSync = _pendingCreatedCommentIds.isNotEmpty;
       state = CommentLoadState.ready;
     } catch (error) {
       if (!_disposed && revision == _revision) {
@@ -194,6 +197,7 @@ class CommentProvider extends ChangeNotifier {
       if (!_disposed && revision == _revision) {
         isRefreshing = false;
         _notify();
+        _schedulePendingRealtimeSync();
       }
     }
   }
@@ -227,6 +231,7 @@ class CommentProvider extends ChangeNotifier {
     if (!_disposed && target?.key == targetKey) {
       isLoadingMore = false;
       _notify();
+      _schedulePendingRealtimeSync();
     }
   }
 
@@ -306,6 +311,7 @@ class CommentProvider extends ChangeNotifier {
       if (revision == _revision) {
         isSubmitting = false;
         _notify();
+        _schedulePendingRealtimeSync();
       }
     }
   }
@@ -340,6 +346,7 @@ class CommentProvider extends ChangeNotifier {
       if (revision == _revision) {
         isSubmitting = false;
         _notify();
+        _schedulePendingRealtimeSync();
       }
     }
   }
@@ -367,6 +374,7 @@ class CommentProvider extends ChangeNotifier {
       if (revision == _revision) {
         isSubmitting = false;
         _notify();
+        _schedulePendingRealtimeSync();
       }
     }
   }
@@ -403,9 +411,8 @@ class CommentProvider extends ChangeNotifier {
       }
     }
     _notify();
+    _schedulePendingRealtimeSync();
   }
-
-  Future<void> applyRealtimeRefresh() => _resyncLoadedPages();
 
   void _bindRealtime() {
     final realtime = _realtime;
@@ -455,6 +462,26 @@ class CommentProvider extends ChangeNotifier {
     newCommentCount = _pendingCreatedCommentIds.length;
     _paginationNeedsSync = true;
     _notify();
+    _schedulePendingRealtimeSync();
+  }
+
+  void _schedulePendingRealtimeSync() {
+    if (_disposed ||
+        _pendingCreatedCommentIds.isEmpty ||
+        isSubmitting ||
+        isRefreshing ||
+        isLoadingMore ||
+        state == CommentLoadState.loading) {
+      return;
+    }
+    unawaited(_refreshAfterRealtimeCreate());
+  }
+
+  Future<void> _refreshAfterRealtimeCreate() async {
+    await _resyncLoadedPages();
+    if (!_disposed && _pendingCreatedCommentIds.isNotEmpty) {
+      await _resyncLoadedPages();
+    }
   }
 
   void _handleCommentDeleted(List<Object?>? arguments) {
@@ -504,6 +531,9 @@ class CommentProvider extends ChangeNotifier {
     }
     final pagesToLoad = currentPage < 1 ? 1 : currentPage;
     final previousVisibleCount = visibleCommentCount;
+    final pendingCreatedAtStart = Set<String>.of(
+      _pendingCreatedCommentIds,
+    );
     final revision = ++_revision;
     return _realtimeSync = (() async {
       try {
@@ -535,9 +565,9 @@ class CommentProvider extends ChangeNotifier {
         state = CommentLoadState.ready;
         errorMessage = null;
         loadMoreErrorMessage = null;
-        _paginationNeedsSync = false;
-        newCommentCount = 0;
-        _pendingCreatedCommentIds.clear();
+        _pendingCreatedCommentIds.removeAll(pendingCreatedAtStart);
+        newCommentCount = _pendingCreatedCommentIds.length;
+        _paginationNeedsSync = _pendingCreatedCommentIds.isNotEmpty;
         _notify();
       } catch (error) {
         if (!_disposed && revision == _revision) {
