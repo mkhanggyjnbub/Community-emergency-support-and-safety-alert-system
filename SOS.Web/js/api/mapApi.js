@@ -6,6 +6,22 @@ export const mapApi = {
     apiClient.get(`/map/places/search?query=${encodeURIComponent(query)}`),
   getPlaceDetail: (refId) =>
     apiClient.get(`/map/places/detail?refId=${encodeURIComponent(refId)}`),
+  getDirections: ({
+    originLatitude,
+    originLongitude,
+    destinationLatitude,
+    destinationLongitude,
+    profile = "driving",
+  }) => {
+    const params = new URLSearchParams({
+      originLatitude: String(originLatitude),
+      originLongitude: String(originLongitude),
+      destinationLatitude: String(destinationLatitude),
+      destinationLongitude: String(destinationLongitude),
+      profile,
+    });
+    return apiClient.get(`/map/directions?${params.toString()}`);
+  },
   getCheckpoints: () => apiClient.get("/map/checkpoints"),
   getOwnedCheckpoints: () => apiClient.get("/map/checkpoints/mine"),
   getManagedCheckpoints: () => apiClient.get("/map/checkpoints/moderation"),

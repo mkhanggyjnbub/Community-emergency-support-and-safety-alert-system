@@ -18,6 +18,10 @@ public partial class DangerousRoute
 
     public string Status { get; set; } = null!;
 
+    public string Visibility { get; set; } = "public";
+
+    public DateTime? ExpiresAt { get; set; }
+
     public string? ImageFileName { get; set; }
 
     public Guid? ImageOwnerId { get; set; }

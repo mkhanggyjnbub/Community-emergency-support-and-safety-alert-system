@@ -13,6 +13,7 @@ import '../models/dangerous_route_model.dart';
 import '../models/danger_zone_model.dart';
 import '../models/device_location.dart';
 import '../models/location_model.dart';
+import '../models/map_directions_model.dart';
 import '../models/safety_circle_model.dart';
 import '../models/sos_model.dart';
 import '../models/safety_verification_model.dart';
@@ -24,6 +25,8 @@ import '../utils/uuid_v7.dart';
 enum MapViewStatus { idle, loading, ready, error }
 
 enum MapSearchStatus { idle, loading, success, error }
+
+enum MapDirectionsStatus { idle, loading, success, error }
 
 class MapViewport {
   const MapViewport({
@@ -50,6 +53,9 @@ class MapViewport {
 }
 
 class MapProvider extends ChangeNotifier {
+  static const double _directionsRerouteDistanceMeters = 20;
+  static const Duration _directionsRerouteInterval = Duration(seconds: 5);
+
   MapProvider(
     MapRepository repository, {
     LocationRepository? locationRepository,
@@ -61,6 +67,7 @@ class MapProvider extends ChangeNotifier {
     DangerZoneRepository? dangerZoneRepository,
     SafetyVerificationRepository? safetyVerificationRepository,
     MapboxDirectionsService? directionsService,
+    DirectionsRepository? directionsRepository,
   }) : _repository = repository,
        _locationRepository = locationRepository ?? DeviceLocationRepository(),
        _photoService = photoService ?? CheckpointPhotoService(),
@@ -82,7 +89,12 @@ class MapProvider extends ChangeNotifier {
            (repository is SafetyVerificationRepository
                ? repository as SafetyVerificationRepository
                : null),
-       _directionsService = directionsService ?? MapboxDirectionsService();
+       _directionsService = directionsService ?? MapboxDirectionsService(),
+       _directionsRepository =
+           directionsRepository ??
+           (repository is DirectionsRepository
+               ? repository as DirectionsRepository
+               : null);
 
   final MapRepository _repository;
   final LocationRepository _locationRepository;
@@ -94,9 +106,11 @@ class MapProvider extends ChangeNotifier {
   final DangerZoneRepository? _dangerZoneRepository;
   final SafetyVerificationRepository? _safetyVerificationRepository;
   final MapboxDirectionsService _directionsService;
+  final DirectionsRepository? _directionsRepository;
   MapViewport? lastViewport;
 
   Timer? _sosRefresh;
+  Timer? _mapItemExpiryRefresh;
   bool _sosRefreshInFlight = false;
   List<ActiveSosMapItem> activeSosRequests = const [];
   String? activeSosError;
@@ -295,6 +309,23 @@ class MapProvider extends ChangeNotifier {
   String? _checkpointRealtimeError;
   int _searchRequestId = 0;
   int _detailRequestId = 0;
+  MapDirectionsStatus _directionsStatus = MapDirectionsStatus.idle;
+  MapDirectionsPlan? _directionsPlan;
+  RouteCoordinate? _directionsOrigin;
+  RouteCoordinate? _directionsDestination;
+  String _directionsOriginLabel = 'Your location';
+  String _directionsDestinationLabel = 'Destination';
+  String? _directionsError;
+  bool _directionsOpen = false;
+  int _directionsRevision = 0;
+  bool _directionsFollowCurrentLocation = false;
+  RouteCoordinate? _lastDirectionsRouteOrigin;
+  DateTime? _lastDirectionsRerouteAt;
+  Timer? _directionsRerouteTimer;
+  MapSearchStatus _directionsOriginSearchStatus = MapSearchStatus.idle;
+  List<LocationSuggestion> _directionsOriginSuggestions = const [];
+  String? _directionsOriginSearchError;
+  int _directionsOriginSearchRequestId = 0;
   bool _disposed = false;
 
   MapViewStatus get viewStatus => _viewStatus;
@@ -325,6 +356,19 @@ class MapProvider extends ChangeNotifier {
   String? get checkpointError =>
       _checkpointRefreshError ?? _checkpointRealtimeError;
   bool get isSearching => _searchStatus == MapSearchStatus.loading;
+  MapDirectionsStatus get directionsStatus => _directionsStatus;
+  MapDirectionsPlan? get directionsPlan => _directionsPlan;
+  RouteCoordinate? get directionsOrigin => _directionsOrigin;
+  RouteCoordinate? get directionsDestination => _directionsDestination;
+  String get directionsOriginLabel => _directionsOriginLabel;
+  String get directionsDestinationLabel => _directionsDestinationLabel;
+  String? get directionsError => _directionsError;
+  bool get directionsOpen => _directionsOpen;
+  MapSearchStatus get directionsOriginSearchStatus =>
+      _directionsOriginSearchStatus;
+  List<LocationSuggestion> get directionsOriginSuggestions =>
+      _directionsOriginSuggestions;
+  String? get directionsOriginSearchError => _directionsOriginSearchError;
 
   Future<DeviceLocation?> locateCurrentPosition({
     bool requestPermissionIfDenied = false,
@@ -378,6 +422,7 @@ class MapProvider extends ChangeNotifier {
             if (_disposed) return;
             _currentMapLocation = next;
             _locationError = null;
+            _updateDirectionsFromTrackedLocation(next);
             _notify();
           },
           onError: (_) {
@@ -473,6 +518,11 @@ class MapProvider extends ChangeNotifier {
       _sosRefresh = Timer.periodic(
         const Duration(seconds: 15),
         (_) => unawaited(refreshActiveSos()),
+      );
+      _mapItemExpiryRefresh?.cancel();
+      _mapItemExpiryRefresh = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => _removeExpiredMapItems(),
       );
     } on AppFailure catch (failure) {
       if (_disposed) return;
@@ -762,6 +812,7 @@ class MapProvider extends ChangeNotifier {
       _isFollowingCurrentLocation = false;
       _suggestions = const [];
       _searchStatus = MapSearchStatus.success;
+      if (_directionsOpen) startDirectionsTo(detail);
     } on AppFailure catch (failure) {
       if (requestId != _detailRequestId || _disposed) return;
       _searchError = failure.message;
@@ -775,6 +826,7 @@ class MapProvider extends ChangeNotifier {
   }
 
   void clearSelection() {
+    if (_directionsOpen) cancelDirections();
     _searchRequestId++;
     _detailRequestId++;
     _suggestions = const [];
@@ -784,6 +836,311 @@ class MapProvider extends ChangeNotifier {
     _selectedDangerZone = null;
     _searchError = null;
     _searchStatus = MapSearchStatus.idle;
+    _notify();
+  }
+
+  void startDirectionsTo(LocationDetail location) {
+    if (!location.hasValidCoordinates || _disposed) return;
+    _directionsRevision++;
+    _directionsFollowCurrentLocation = false;
+    _directionsRerouteTimer?.cancel();
+    _directionsRerouteTimer = null;
+    _lastDirectionsRouteOrigin = null;
+    _lastDirectionsRerouteAt = null;
+    _directionsOpen = true;
+    _directionsDestination = RouteCoordinate(
+      latitude: location.latitude,
+      longitude: location.longitude,
+    );
+    _directionsDestinationLabel = location.name.trim().isNotEmpty
+        ? location.name.trim()
+        : location.display.trim().isNotEmpty
+        ? location.display.trim()
+        : 'Destination';
+    _directionsPlan = null;
+    _directionsError = null;
+    _directionsStatus = MapDirectionsStatus.idle;
+    _notify();
+    unawaited(useCurrentLocationForDirections());
+  }
+
+  void setDirectionsOrigin(
+    double latitude,
+    double longitude, {
+    String label = 'Selected on map',
+  }) {
+    if (_disposed || !latitude.isFinite || !longitude.isFinite) return;
+    _directionsFollowCurrentLocation = false;
+    _directionsRerouteTimer?.cancel();
+    _directionsRerouteTimer = null;
+    _lastDirectionsRouteOrigin = null;
+    _lastDirectionsRerouteAt = null;
+    _directionsRevision++;
+    _directionsOrigin = RouteCoordinate(
+      latitude: latitude,
+      longitude: longitude,
+    );
+    _directionsOriginLabel = label;
+    _directionsPlan = null;
+    _directionsError = null;
+    _directionsStatus = MapDirectionsStatus.idle;
+    _notify();
+    if (_directionsDestination != null) unawaited(calculateDirections());
+  }
+
+  Future<void> useCurrentLocationForDirections() async {
+    final revision = ++_directionsRevision;
+    _directionsStatus = MapDirectionsStatus.loading;
+    _directionsError = null;
+    _notify();
+    final location = await startCurrentLocationTracking(
+      follow: false,
+      requestPermissionIfDenied: true,
+    );
+    if (_disposed || !_directionsOpen || revision != _directionsRevision) {
+      return;
+    }
+    if (location == null) {
+      _directionsStatus = MapDirectionsStatus.error;
+      _directionsError = _locationError ?? 'Unable to determine your location.';
+      _notify();
+      return;
+    }
+    _directionsOrigin = RouteCoordinate(
+      latitude: location.latitude,
+      longitude: location.longitude,
+    );
+    _directionsOriginLabel = 'Your location';
+    _directionsFollowCurrentLocation = true;
+    _lastDirectionsRouteOrigin = _directionsOrigin;
+    _lastDirectionsRerouteAt = null;
+    await calculateDirections();
+  }
+
+  void _updateDirectionsFromTrackedLocation(DeviceLocation location) {
+    if (!_directionsOpen ||
+        !_directionsFollowCurrentLocation ||
+        _directionsDestination == null) {
+      return;
+    }
+
+    final nextOrigin = RouteCoordinate(
+      latitude: location.latitude,
+      longitude: location.longitude,
+    );
+    _directionsOrigin = nextOrigin;
+    _directionsOriginLabel = 'Your location';
+    final previousRouteOrigin = _lastDirectionsRouteOrigin;
+    if (previousRouteOrigin != null &&
+        _distanceMeters(
+              previousRouteOrigin.latitude,
+              previousRouteOrigin.longitude,
+              nextOrigin.latitude,
+              nextOrigin.longitude,
+            ) <
+            _directionsRerouteDistanceMeters) {
+      return;
+    }
+
+    final lastRerouteAt = _lastDirectionsRerouteAt;
+    final now = DateTime.now();
+    if (lastRerouteAt == null ||
+        now.difference(lastRerouteAt) >= _directionsRerouteInterval) {
+      _rerouteFromLatestLocation(now);
+      return;
+    }
+
+    _directionsRerouteTimer?.cancel();
+    _directionsRerouteTimer = Timer(
+      _directionsRerouteInterval - now.difference(lastRerouteAt),
+      () => _rerouteFromLatestLocation(DateTime.now()),
+    );
+  }
+
+  void _rerouteFromLatestLocation(DateTime now) {
+    _directionsRerouteTimer = null;
+    if (_disposed ||
+        !_directionsOpen ||
+        !_directionsFollowCurrentLocation ||
+        _directionsDestination == null) {
+      return;
+    }
+    final current = _currentMapLocation;
+    if (current == null) return;
+    final nextOrigin = RouteCoordinate(
+      latitude: current.latitude,
+      longitude: current.longitude,
+    );
+    final previousRouteOrigin = _lastDirectionsRouteOrigin;
+    if (previousRouteOrigin != null &&
+        _distanceMeters(
+              previousRouteOrigin.latitude,
+              previousRouteOrigin.longitude,
+              nextOrigin.latitude,
+              nextOrigin.longitude,
+            ) <
+            _directionsRerouteDistanceMeters) {
+      return;
+    }
+    _directionsOrigin = nextOrigin;
+    _directionsOriginLabel = 'Your location';
+    _lastDirectionsRouteOrigin = nextOrigin;
+    _lastDirectionsRerouteAt = now;
+    unawaited(calculateDirections());
+  }
+
+  Future<void> searchDirectionsOrigins(String query) async {
+    final normalizedQuery = query.trim();
+    if (normalizedQuery.length < 2) {
+      _directionsOriginSearchRequestId++;
+      _directionsOriginSuggestions = const [];
+      _directionsOriginSearchStatus = normalizedQuery.isEmpty
+          ? MapSearchStatus.idle
+          : MapSearchStatus.error;
+      _directionsOriginSearchError = normalizedQuery.isEmpty
+          ? null
+          : 'Enter at least 2 characters to search.';
+      _notify();
+      return;
+    }
+
+    final requestId = ++_directionsOriginSearchRequestId;
+    _directionsOriginSuggestions = const [];
+    _directionsOriginSearchStatus = MapSearchStatus.loading;
+    _directionsOriginSearchError = null;
+    _notify();
+    try {
+      final results = await _repository.searchPlaces(normalizedQuery);
+      if (_disposed || requestId != _directionsOriginSearchRequestId) return;
+      _directionsOriginSuggestions = results;
+      _directionsOriginSearchStatus = MapSearchStatus.success;
+    } on AppFailure catch (failure) {
+      if (_disposed || requestId != _directionsOriginSearchRequestId) return;
+      _directionsOriginSearchStatus = MapSearchStatus.error;
+      _directionsOriginSearchError = failure.message;
+    } catch (_) {
+      if (_disposed || requestId != _directionsOriginSearchRequestId) return;
+      _directionsOriginSearchStatus = MapSearchStatus.error;
+      _directionsOriginSearchError =
+          'Unable to search starting locations. Please try again.';
+    }
+    _notify();
+  }
+
+  Future<bool> selectDirectionsOrigin(LocationSuggestion suggestion) async {
+    final requestId = ++_directionsOriginSearchRequestId;
+    _directionsOriginSearchStatus = MapSearchStatus.loading;
+    _directionsOriginSearchError = null;
+    _notify();
+    try {
+      final detail = await _repository.getPlaceDetail(suggestion.refId);
+      if (_disposed || requestId != _directionsOriginSearchRequestId) {
+        return false;
+      }
+      if (!detail.hasValidCoordinates) {
+        throw const AppFailure(
+          FailureKind.server,
+          'This location does not contain valid coordinates.',
+        );
+      }
+      _directionsOriginSuggestions = const [];
+      _directionsOriginSearchStatus = MapSearchStatus.success;
+      setDirectionsOrigin(
+        detail.latitude,
+        detail.longitude,
+        label: detail.name.trim().isNotEmpty
+            ? detail.name.trim()
+            : detail.display.trim(),
+      );
+      return true;
+    } on AppFailure catch (failure) {
+      if (_disposed || requestId != _directionsOriginSearchRequestId) {
+        return false;
+      }
+      _directionsOriginSearchStatus = MapSearchStatus.error;
+      _directionsOriginSearchError = failure.message;
+    } catch (_) {
+      if (_disposed || requestId != _directionsOriginSearchRequestId) {
+        return false;
+      }
+      _directionsOriginSearchStatus = MapSearchStatus.error;
+      _directionsOriginSearchError = 'Unable to load this starting location.';
+    }
+    _notify();
+    return false;
+  }
+
+  void clearDirectionsOriginSearch() {
+    _directionsOriginSearchRequestId++;
+    _directionsOriginSuggestions = const [];
+    _directionsOriginSearchStatus = MapSearchStatus.idle;
+    _directionsOriginSearchError = null;
+    _notify();
+  }
+
+  Future<void> calculateDirections() async {
+    final origin = _directionsOrigin;
+    final destination = _directionsDestination;
+    if (origin == null || destination == null) {
+      _directionsStatus = MapDirectionsStatus.error;
+      _directionsError = 'Select an origin and destination first.';
+      _notify();
+      return;
+    }
+
+    final revision = ++_directionsRevision;
+    _directionsStatus = MapDirectionsStatus.loading;
+    _directionsPlan = null;
+    _directionsError = null;
+    _notify();
+    try {
+      final repository = _directionsRepository;
+      if (repository == null) {
+        throw const AppFailure(
+          FailureKind.server,
+          'Map directions is not configured.',
+        );
+      }
+      final result = await repository.getDirections(
+        origin: origin,
+        destination: destination,
+      );
+      if (_disposed || !_directionsOpen || revision != _directionsRevision) {
+        return;
+      }
+      _directionsPlan = result;
+      _directionsStatus = MapDirectionsStatus.success;
+    } on AppFailure catch (failure) {
+      if (_disposed || revision != _directionsRevision) return;
+      _directionsStatus = MapDirectionsStatus.error;
+      _directionsError = failure.message;
+    } catch (_) {
+      if (_disposed || revision != _directionsRevision) return;
+      _directionsStatus = MapDirectionsStatus.error;
+      _directionsError = 'Unable to calculate a route.';
+    }
+    _notify();
+  }
+
+  void cancelDirections() {
+    _directionsRevision++;
+    _directionsOpen = false;
+    _directionsFollowCurrentLocation = false;
+    _directionsRerouteTimer?.cancel();
+    _directionsRerouteTimer = null;
+    _lastDirectionsRouteOrigin = null;
+    _lastDirectionsRerouteAt = null;
+    _directionsOrigin = null;
+    _directionsDestination = null;
+    _directionsOriginLabel = 'Your location';
+    _directionsDestinationLabel = 'Destination';
+    _directionsPlan = null;
+    _directionsError = null;
+    _directionsStatus = MapDirectionsStatus.idle;
+    _directionsOriginSearchRequestId++;
+    _directionsOriginSuggestions = const [];
+    _directionsOriginSearchStatus = MapSearchStatus.idle;
+    _directionsOriginSearchError = null;
     _notify();
   }
 
@@ -837,6 +1194,8 @@ class MapProvider extends ChangeNotifier {
     required double startLongitude,
     required double endLatitude,
     required double endLongitude,
+    String visibility = 'public',
+    DateTime? expiresAt,
     List<DangerousRoutePoint> pathCoordinates = const [],
   }) async {
     final repository = _dangerousRouteRepository;
@@ -861,6 +1220,8 @@ class MapProvider extends ChangeNotifier {
           endLatitude: endLatitude,
           endLongitude: endLongitude,
           riskLevel: riskLevel,
+          expiresAt: expiresAt,
+          visibility: visibility,
           imagePath: imagePath,
           pathCoordinates: pathCoordinates,
         ),
@@ -921,6 +1282,8 @@ class MapProvider extends ChangeNotifier {
     required double startLongitude,
     required double endLatitude,
     required double endLongitude,
+    required String visibility,
+    DateTime? expiresAt,
   }) async {
     final repository = _dangerousRouteRepository;
     if (repository == null || _isChangingDangerousRoute) return false;
@@ -939,6 +1302,8 @@ class MapProvider extends ChangeNotifier {
           endLongitude: endLongitude,
           riskLevel: riskLevel,
           pathCoordinates: route.displayPath,
+          visibility: visibility,
+          expiresAt: expiresAt,
         ),
       );
       if (_disposed) return false;
@@ -1064,6 +1429,8 @@ class MapProvider extends ChangeNotifier {
     required String name,
     required String description,
     required String riskLevel,
+    String visibility = 'public',
+    DateTime? expiresAt,
     double? latitude,
     double? longitude,
   }) async {
@@ -1115,6 +1482,8 @@ class MapProvider extends ChangeNotifier {
           currentLongitude: current.longitude,
           riskLevel: riskLevel,
           imagePath: imagePath,
+          visibility: visibility,
+          expiresAt: expiresAt,
         ),
       );
       if (_disposed) return false;
@@ -1144,6 +1513,8 @@ class MapProvider extends ChangeNotifier {
     required CheckpointModel checkpoint,
     required String name,
     required String description,
+    required String visibility,
+    DateTime? expiresAt,
   }) async {
     if (_isChangingCheckpoint) return false;
     _isChangingCheckpoint = true;
@@ -1155,6 +1526,8 @@ class MapProvider extends ChangeNotifier {
         UpdateCheckpointInput(
           name: name.trim(),
           description: description.trim().isEmpty ? null : description.trim(),
+          visibility: visibility,
+          expiresAt: expiresAt,
         ),
       );
       if (_disposed) return false;
@@ -1257,11 +1630,48 @@ class MapProvider extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  void _removeExpiredMapItems() {
+    if (_disposed) return;
+    final now = DateTime.now().toUtc();
+    final checkpoints = _checkpoints
+        .where((item) => item.expiresAt == null || item.expiresAt!.isAfter(now))
+        .toList(growable: false);
+    final routes = _dangerousRoutes
+        .where((item) => item.expiresAt == null || item.expiresAt!.isAfter(now))
+        .toList(growable: false);
+    final zones = _dangerZones
+        .where((item) => item.expiresAt == null || item.expiresAt!.isAfter(now))
+        .toList(growable: false);
+    if (checkpoints.length == _checkpoints.length &&
+        routes.length == _dangerousRoutes.length &&
+        zones.length == _dangerZones.length) {
+      return;
+    }
+    _checkpoints = checkpoints;
+    _dangerousRoutes = routes;
+    _dangerZones = zones;
+    if (_selectedCheckpoint?.expiresAt case final expiresAt?
+        when !expiresAt.isAfter(now)) {
+      _selectedCheckpoint = null;
+    }
+    if (_selectedDangerousRoute?.expiresAt case final expiresAt?
+        when !expiresAt.isAfter(now)) {
+      _selectedDangerousRoute = null;
+    }
+    if (_selectedDangerZone?.expiresAt case final expiresAt?
+        when !expiresAt.isAfter(now)) {
+      _selectedDangerZone = null;
+    }
+    _notify();
+  }
+
   @override
   void dispose() {
     _disposed = true;
     _circleRefresh?.cancel();
     _sosRefresh?.cancel();
+    _mapItemExpiryRefresh?.cancel();
+    _directionsRerouteTimer?.cancel();
     unawaited(stopCurrentLocationTracking());
     unawaited(stopRealtime());
     super.dispose();

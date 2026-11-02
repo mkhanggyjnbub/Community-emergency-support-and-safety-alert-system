@@ -61,6 +61,12 @@ public static class ServiceCollectionExtensions
             client.BaseAddress = new Uri("https://api.mapbox.com/");
             client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
         });
+        services.AddHttpClient<IMapDirectionsClient, MapboxDirectionsClient>((provider, client) =>
+        {
+            var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<MapboxOptions>>().Value;
+            client.BaseAddress = new Uri("https://api.mapbox.com/");
+            client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
+        });
         services.AddTransient<IMapPlacesProvider>(provider =>
             provider.GetRequiredService<MapboxPlacesClient>());
         services

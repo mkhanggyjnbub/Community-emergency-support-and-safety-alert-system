@@ -45,6 +45,52 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    public async Task CreateCheckpointAsync_PrivateSubmission_PreservesVisibility()
+    {
+        var repository = new CheckpointRepositoryStub();
+        var request = CreateUserRequest(Guid.NewGuid()) with { Visibility = "PRIVATE" };
+
+        var result = await CreateService(repository, new FileStorageStub()).CreateCheckpointAsync(
+            UserId, request, CreateImage(), "private.jpg", "image/jpeg", 32);
+
+        Assert.AreEqual("private", result.Visibility);
+        Assert.AreEqual("approved", result.Status);
+        Assert.AreEqual("private", repository.Items.Single().Visibility);
+        Assert.AreEqual("approved", repository.Items.Single().Status);
+    }
+
+    [TestMethod]
+    public async Task CreateCheckpointAsync_PastExpiry_IsRejectedBeforeUpload()
+    {
+        var repository = new CheckpointRepositoryStub();
+        var storage = new FileStorageStub();
+        var request = CreateUserRequest(Guid.NewGuid()) with
+        {
+            ExpiresAt = DateTime.UtcNow.AddMinutes(-1)
+        };
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(repository, storage).CreateCheckpointAsync(
+                UserId, request, CreateImage(), "checkpoint.jpg", "image/jpeg", 32));
+
+        Assert.AreEqual(0, storage.UploadCount);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task CreateCheckpointAsync_InvalidVisibility_IsRejectedBeforeUpload()
+    {
+        var storage = new FileStorageStub();
+        var request = CreateUserRequest(Guid.NewGuid()) with { Visibility = "friends" };
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(new CheckpointRepositoryStub(), storage).CreateCheckpointAsync(
+                UserId, request, CreateImage(), "invalid.jpg", "image/jpeg", 32));
+
+        Assert.AreEqual(0, storage.UploadCount);
+    }
+
+    [TestMethod]
     public async Task CreateCheckpointAsync_RepeatedClientRequest_ReturnsExistingWithoutUploadingAgain()
     {
         var requestId = Guid.NewGuid();
@@ -523,6 +569,41 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    public async Task PrivateCheckpoint_RequestedPublicVisibility_RemainsPrivateUntilApproval()
+    {
+        var expiresAt = DateTime.UtcNow.AddDays(2);
+        var checkpoint = CreateEntity(status: "approved") with
+        {
+            CreatedByAppUserId = UserId,
+            Visibility = "private"
+        };
+        var repository = new CheckpointRepositoryStub(checkpoint);
+        var realtime = new CheckpointRealtimePublisherStub();
+        var service = CreateService(repository, new FileStorageStub(), realtime);
+
+        var created = await service.CreateCheckpointChangeRequestAsync(
+            checkpoint.CheckpointId,
+            UserId,
+            new CreateCheckpointChangeRequest(
+                "update", checkpoint.CheckpointName, checkpoint.Description,
+                checkpoint.Latitude, checkpoint.Longitude, checkpoint.RiskLevel,
+                "public", expiresAt),
+            null, null, null, 0);
+
+        Assert.AreEqual("private", repository.Items.Single().Visibility);
+        Assert.AreEqual("public", repository.Changes.Single().ProposedVisibility);
+        Assert.IsFalse(realtime.LastWasPublic);
+
+        await service.ReviewCheckpointChangeRequestAsync(
+            created.ChangeRequestId,
+            ModeratorId,
+            new ReviewCheckpointChangeRequest(true, "Approved for public map"));
+
+        Assert.AreEqual("public", repository.Items.Single().Visibility);
+        Assert.AreEqual(expiresAt, repository.Items.Single().ExpiresAt);
+    }
+
+    [TestMethod]
     public async Task CreateCheckpointChangeRequestAsync_OwnerUpdateWithImage_IsRejected()
     {
         var checkpoint = CreateEntity(status: "approved") with { CreatedByAppUserId = UserId };
@@ -674,7 +755,9 @@ public sealed class CheckpointServiceTests
                 null,
                 null,
                 checkpoint.CreatedAt,
-                checkpoint.UpdatedAt);
+                checkpoint.UpdatedAt,
+                checkpoint.Visibility,
+                checkpoint.ExpiresAt);
             Items.Add(data);
             SaveCount++;
             return Task.FromResult(data);
@@ -699,6 +782,8 @@ public sealed class CheckpointServiceTests
                 ReviewedByStaffId = checkpoint.ReviewedByStaffId,
                 ImageFileName = checkpoint.ReplacementImageFileName ?? current.ImageFileName,
                 ImageOwnerId = checkpoint.ReplacementImageOwnerId ?? current.ImageOwnerId,
+                Visibility = checkpoint.Visibility,
+                ExpiresAt = checkpoint.ExpiresAt,
                 UpdatedAt = checkpoint.UpdatedAt
             };
             Items[index] = updated;
@@ -764,7 +849,9 @@ public sealed class CheckpointServiceTests
                 request.CreatedAt,
                 request.CreatedAt,
                 null,
-                checkpoint);
+                checkpoint,
+                request.ProposedVisibility,
+                request.ProposedExpiresAt);
             Changes.Add(change);
             SaveCount++;
             return Task.FromResult(change);
@@ -793,6 +880,8 @@ public sealed class CheckpointServiceTests
                     Latitude = current.ProposedLatitude!.Value,
                     Longitude = current.ProposedLongitude!.Value,
                     RiskLevel = current.ProposedRiskLevel!,
+                    Visibility = current.ProposedVisibility ?? checkpoint.Visibility,
+                    ExpiresAt = current.ProposedExpiresAt,
                     ReviewedByStaffId = reviewerStaffId,
                     UpdatedAt = reviewedAt
                 };

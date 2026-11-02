@@ -327,6 +327,10 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.Status, e.RiskLevel }, "ix_checkpoint_status_risk");
 
+            entity.HasIndex(e => new { e.Visibility, e.Status }, "ix_checkpoint_visibility_status");
+
+            entity.HasIndex(e => e.ExpiresAt, "ix_checkpoint_expires_at");
+
             entity.HasIndex(e => e.ClientRequestId, "ux_checkpoint_client_request_id")
                 .IsUnique()
                 .HasFilter("client_request_id IS NOT NULL");
@@ -344,6 +348,7 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.CreatedByAppUserId).HasColumnName("created_by_app_user_id");
             entity.Property(e => e.CreatedByStaffId).HasColumnName("created_by_staff_id");
             entity.Property(e => e.Description).HasColumnName("description");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
             entity.Property(e => e.ImageFileName)
                 .HasMaxLength(255)
                 .HasColumnName("image_file_name");
@@ -359,6 +364,10 @@ public partial class SosDbContext : DbContext
                 .HasMaxLength(30)
                 .HasDefaultValueSql("'pending'::character varying")
                 .HasColumnName("status");
+            entity.Property(e => e.Visibility)
+                .HasMaxLength(20)
+                .HasDefaultValueSql("'public'::character varying")
+                .HasColumnName("visibility");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("updated_at");
@@ -617,6 +626,9 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.Status, e.RiskLevel }, "ix_zone_status_risk");
 
+            entity.HasIndex(e => e.ExpiresAt, "ix_zone_active_expiry")
+                .HasFilter("(status = 'approved')");
+
             entity.Property(e => e.ZoneId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("zone_id");
@@ -631,6 +643,7 @@ public partial class SosDbContext : DbContext
                 .HasMaxLength(30)
                 .HasColumnName("created_type");
             entity.Property(e => e.Description).HasColumnName("description");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
             entity.Property(e => e.RiskLevel)
                 .HasMaxLength(30)
                 .HasColumnName("risk_level");
@@ -687,6 +700,11 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.Status, e.RiskLevel }, "ix_route_status_risk");
 
+            entity.HasIndex(e => new { e.Visibility, e.Status }, "ix_route_visibility_status");
+
+            entity.HasIndex(e => e.ExpiresAt, "ix_route_active_expiry")
+                .HasFilter("(status = 'approved')");
+
             entity.Property(e => e.RouteId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("route_id");
@@ -696,6 +714,7 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.CreatedByAppUserId).HasColumnName("created_by_app_user_id");
             entity.Property(e => e.CreatedByStaffId).HasColumnName("created_by_staff_id");
             entity.Property(e => e.Description).HasColumnName("description");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
             entity.Property(e => e.ImageFileName)
                 .HasMaxLength(255)
                 .HasColumnName("image_file_name");
@@ -714,6 +733,10 @@ public partial class SosDbContext : DbContext
                 .HasMaxLength(30)
                 .HasDefaultValueSql("'pending'::character varying")
                 .HasColumnName("status");
+            entity.Property(e => e.Visibility)
+                .HasMaxLength(20)
+                .HasDefaultValueSql("'public'::character varying")
+                .HasColumnName("visibility");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("updated_at");

@@ -35,4 +35,29 @@ internal static class MapMappings
         Latitude = place.Latitude,
         Longitude = place.Longitude
     };
+
+    public static MapDirectionsResponse ToResponse(
+        this MapDirectionData route,
+        string profile,
+        DateTimeOffset calculatedAt) => new(
+            profile,
+            new MapDirectionGeometryResponse(
+                "LineString",
+                route.Coordinates
+                    .Select(point => new[] { point.Longitude, point.Latitude })
+                    .ToArray()),
+            route.DistanceMeters,
+            route.DurationSeconds,
+            calculatedAt.AddSeconds(route.DurationSeconds),
+            route.Steps
+                .Select(step => new MapDirectionStepResponse(
+                    step.Instruction,
+                    step.ManeuverType,
+                    step.ManeuverModifier,
+                    step.RoadName,
+                    step.Position.Latitude,
+                    step.Position.Longitude,
+                    step.DistanceMeters,
+                    step.DurationSeconds))
+                .ToArray());
 }

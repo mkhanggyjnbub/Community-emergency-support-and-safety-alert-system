@@ -31,6 +31,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Create checkpoint'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Cancel'));
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
@@ -72,6 +73,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'Updated name');
     await tester.enterText(find.byType(TextField).at(1), 'Updated description');
 
+    await tester.ensureVisible(find.text('Submit for approval'));
     await tester.tap(find.text('Submit for approval'));
     await tester.pumpAndSettle();
 
