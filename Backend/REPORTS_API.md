@@ -1,7 +1,9 @@
 # Report API
 
 This module implements report list, detail, creation and status updates using the
-existing `report` table. It does not change database schema or run migrations.
+`report` table. Apply the prepared SQL scripts manually; the API does not run migrations.
+Required: `20261102_add_sos_report_target.sql`, then `20261102_add_report_image.sql`.
+`20261102_initial_account_points.sql` configures future account/Supporter initial points.
 All routes require an active SOS application session; a Google ID token alone
 cannot authorize these requests.
 
@@ -16,7 +18,7 @@ Query parameters:
 | page | 1 | 1–1000000 |
 | pageSize | 20 | 1–100 |
 | status | All | pending, reviewing, valid, invalid |
-| targetType | All | checkpoint, dangerous_route, danger_zone, comment, app_user, staff |
+| targetType | All | checkpoint, dangerous_route, danger_zone, sos, comment, app_user, staff |
 | targetId | None | Non-empty UUID; requires targetType |
 
 Example: `GET /api/report?status=pending&targetType=comment&page=1&pageSize=20`.
@@ -41,7 +43,7 @@ currently active app_user record with that user type.
 ```
 
 Supported create targets: `checkpoint`, `dangerous_route`, `danger_zone`,
-`comment`. A map target must exist with status `approved`. A comment must be
+`sos`, `comment`. A map target must exist with status `approved`. A comment must be
 `published`, belong to an approved map target, and not be authored by the
 reporter. Unknown or inaccessible targets return the same unavailable response.
 Reason is trimmed and must contain 1–1000 characters, matching the existing
@@ -162,12 +164,34 @@ performed. Current database cascade-delete behavior is unchanged.
 
 ## Deliberately not implemented
 
-Title, category, evidence attachments and direct user/staff report creation are not
-part of this request contract. SOS report creation returns HTTP 400 as an
-unsupported target. The current schema has no SOS foreign key; implementing
-the resolved-or-one-hour condition requires an agreed persistence/time policy
-and explicit approval before database changes. SOS is never represented as a
-user report or embedded secretly into the reason text.
+Title, category, multiple attachments and direct user/staff report creation are not part of this request contract.
 
 Database retention/cascade behavior remains unchanged. This increment does not
 claim to preserve reports if existing target deletion workflows remove them.
+
+## Optional report image and Web form
+
+`POST /api/report/submit` accepts `multipart/form-data`: `targetType`, `targetId`,
+`reason`, optional `image`. It uses the same authorization, duplicate checks and
+rate limit as JSON creation. JSON `POST /api/report` remains available.
+
+One JPG/JPEG or PNG, maximum 5 MB, is supported for checkpoint, route, zone and
+SOS. The service validates size, extension, MIME and file signature before
+uploading to Cloudinary. Comment reports omit the file (stored as null).
+Failed persistence attempts clean up the uploaded image. The administrator detail
+response adds nullable `imageUrl`; list fields remain unchanged.
+
+SOS eligibility is checked against server UTC and rechecked under the target row
+lock: resolved OR `TriggeredAt <= now - 1 hour`. Reporting does not resolve the SOS.
+
+The Web map exposes a report flag on map-item detail cards and SOS popups.
+Comment report flags open the same modal without a photo input. A successful
+submission remains visible with a confirmation; failures preserve the reason.
+
+New customer registrations (password or Google) and administrator-created users
+receive credibility 100. The points SQL changes the default for future inserts
+and initializes Supporter points to 100 on insert as Supporter or an actual role
+transition to Supporter. It records the adjustment in support_point_history.
+Existing users are not backfilled; ordinary profile edits never reset points.
+
+The Web report form accepts camera captures only through getUserMedia and a canvas JPEG snapshot. It has no file picker. Camera access requires a secure browser context (HTTPS or localhost). This is a UI capture restriction; the API cannot cryptographically prove camera provenance of uploaded bytes.

@@ -15,6 +15,31 @@ public sealed class AccountService(
     IRequestValidator<UpdateAccountBasicInfoRequest> profileValidator,
     IRequestValidator<UpdateAccountStatusRequest> statusValidator) : IAccountService
 {
+    public async Task<PromoteSupporterResponse?> PromoteToSupporterAsync(string code, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(code)) throw new RequestValidationException("A user account code is required.");
+        code = code.Trim();
+        var discovered = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, cancellationToken);
+        if (discovered is null) return null;
+        return await WriteAsync<PromoteSupporterResponse?>($"auth:owner:{discovered.AppUserId:N}", async ct =>
+        {
+            var user = await _userRepository.FirstOrDefaultAsync(u => u.AppUserId == discovered.AppUserId && u.ConnectionCode == code, ct);
+            if (user is null) return null;
+            if (user.Status != "active") throw new ConflictException("Only an active Customer account can be promoted to Supporter.");
+            // Repeated requests must not reset points or reactivate a suspended Supporter.
+            if (user.UserType == "Supporter") return new(user.AppUserId, user.ConnectionCode, user.UserType, user.SupporterStatus, false);
+            if (user.UserType != "Customer") throw new ConflictException("Only Customer accounts can be promoted to Supporter.");
+            var now = time.GetUtcNow().UtcDateTime;
+            user.UserType = "Supporter";
+            user.SupporterStatus = "active";
+            user.UpdatedAt = now;
+            // The prepared DB trigger initializes 100 support points in this same transaction.
+            // Revoke old sessions so role claims cannot remain Customer after promotion.
+            await RevokeAsync(user.AppUserId, "user", now, ct);
+            return new(user.AppUserId, user.ConnectionCode, user.UserType, user.SupporterStatus, true);
+        }, cancellationToken);
+    }
+
     public async Task<AccountListResponse> GetAccountsAsync(AccountListRequest request, CancellationToken cancellationToken = default)
     {
         listValidator.ValidateAndThrow(request);
@@ -230,6 +255,7 @@ public sealed class AccountService(
                     FullName = request.FullName,
                     PasswordHash = hashedPassword,
                     UserType = request.Role,
+                    CredibilityScore = 100,
                     Status = "pending",
                     ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
                     CreatedAt = now,

@@ -1,6 +1,7 @@
 import { apiClient } from "./apiClient.js";
 
 export const reportApi = {
+  submit: form => apiClient.post("/report/submit", form),
   getAll: () => apiClient.get("/report"),
   getById: (reportId) => apiClient.get(`/report/${encodeURIComponent(reportId)}`),
   updateStatus: (reportId, request) => apiClient.patch(`/report/${encodeURIComponent(reportId)}/status`, request),

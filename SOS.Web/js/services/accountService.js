@@ -12,6 +12,13 @@ export const accountService = {
     }
     return session;
   },
+  async promoteToSupporter(code) {
+    await this.requireAccess({ create: true });
+    const response = await accountApi.promoteToSupporter(code);
+    if (response?.success !== true || response.data?.role !== 'Supporter')
+      throw new Error(response?.message || 'Could not promote this account.');
+    return response.data;
+  },
   async fetchAccounts(type, filters = {}, options = {}) {
     const response = await accountApi.getAccounts(type, filters, options);
     const result = response?.data;

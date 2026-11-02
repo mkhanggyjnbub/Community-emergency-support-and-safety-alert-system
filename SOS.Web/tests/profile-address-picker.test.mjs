@@ -61,3 +61,12 @@ test("accent-insensitive matching rejects ambiguity instead of choosing an arbit
   expect(matchAddressOption(["Hòa", "Hóa"], "hoa")).toBeNull();
   expect(matchAddressOption(["Hòa", "Hóa"], "HÒA")).toBe("Hòa");
 });
+
+test.each([404, 401, 403, 500])("a failed address request exposes HTTP %s without leaking server details", async status => {
+  const { root, province } = await mount(async () => {
+    throw Object.assign(new Error("private server details"), { status });
+  });
+  expect(root.querySelector("[data-address-feedback]").textContent).toContain(`HTTP ${status}`);
+  expect(root.textContent).not.toContain("private server details");
+  expect(province.disabled).toBe(true);
+});

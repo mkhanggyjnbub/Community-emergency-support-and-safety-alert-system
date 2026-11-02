@@ -1,4 +1,5 @@
 import { mapService } from "../services/mapService.js?v=20261029.1";
+import { createReportButton } from "../components/reportForm.js";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js";
@@ -214,6 +215,8 @@ function renderActiveSosMarkers(state, requests) {
       const description = document.createElement('p');
       description.textContent = `SOS ${request.status || 'active'} · ${Number(request.latitude).toFixed(6)}, ${Number(request.longitude).toFixed(6)}`;
       popupContent.append(name, description);
+      const reportButton = createReportButton({ targetType: "sos", targetId: request.sosRequestId, name: request.requesterName || "SOS request" }, state.session);
+      if (reportButton) popupContent.append(reportButton);
       const popup = new window.mapboxgl.Popup({ offset: 28 }).setDOMContent(popupContent);
       return new window.mapboxgl.Marker({ element, anchor: "center" })
         .setLngLat([Number(request.longitude), Number(request.latitude)])
@@ -417,6 +420,8 @@ function createCheckpointMarkerElement(checkpoint) {
 function showCheckpointDetails(elements, state, checkpoint) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
+  const reportButton = createReportButton({ targetType: "checkpoint", targetId: checkpoint.checkpointId, name: checkpoint.checkpointName }, state.session, { sidebar: true });
+  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Community checkpoint";
@@ -706,6 +711,8 @@ function renderDangerZones(elements, state) {
 function showDangerZoneDetails(elements, state, zone) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
+  const reportButton = createReportButton({ targetType: "danger_zone", targetId: zone.zoneId, name: zone.zoneName }, state.session, { sidebar: true });
+  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Danger zone";
@@ -1228,6 +1235,8 @@ function showDangerousRoutePicker(elements, state, routes) {
 function showDangerousRouteDetails(elements, state, route) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
+  const reportButton = createReportButton({ targetType: "dangerous_route", targetId: route.routeId, name: route.routeName }, state.session, { sidebar: true });
+  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Dangerous route";

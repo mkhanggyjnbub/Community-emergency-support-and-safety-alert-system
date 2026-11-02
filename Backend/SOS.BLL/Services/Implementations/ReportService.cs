@@ -6,6 +6,8 @@ using SOS.BLL.Exceptions;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Models;
 using System.Text.Json;
+using SOS.DAL.ExternalServices.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -15,17 +17,20 @@ public sealed class ReportService : IReportService
     private readonly ICommentRepository _commentRepository;
     private readonly TimeProvider _timeProvider;
     private readonly IUserRepository _users;
+    private readonly ISosRequestRepository? _sos;
+    private readonly IReportImageStorage? _images;
+    private readonly ILogger<ReportService>? _logger;
 
     public ReportService(
         IReportRepository reportRepository,
         ICommentRepository commentRepository,
         TimeProvider timeProvider,
-        IUserRepository users)
+        IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null)
     {
         _reportRepository = reportRepository;
         _commentRepository = commentRepository;
         _timeProvider = timeProvider;
-        _users = users;
+        _users = users; _sos = sos; _images = images; _logger = logger;
     }
 
     public async Task<ReportDetailResponse> GetByIdAsync(Guid reportId, CancellationToken cancellationToken)
@@ -39,7 +44,7 @@ public sealed class ReportService : IReportService
             report.ReporterUserId, report.ReporterUser.FullName, report.CreatedAt,
             report.ReviewedByStaffId, report.ReviewNote, report.ReviewedAt), target,
             report.ReviewedByStaff?.FullName, NextStatuses(report.Status),
-            history.Select(ToHistory).ToArray());
+            history.Select(ToHistory).ToArray(), report.ImageUrl);
     }
 
     public async Task<UpdatedReportStatusResponse> UpdateStatusAsync(Guid reportId, Guid reviewerStaffId,
@@ -78,6 +83,9 @@ public sealed class ReportService : IReportService
 
     private static ReportTargetResponse ToTarget(Report report)
     {
+        if (report.SosRequestId is Guid sosId)
+            return new("sos", sosId, report.SosRequest is not null, "SOS request",
+                report.SosRequest?.MessageSnapshot, report.SosRequest?.Status, report.SosRequest?.RequesterUserId);
         if (report.CheckpointId is Guid checkpointId)
             return new("checkpoint", checkpointId, report.Checkpoint is not null,
                 report.Checkpoint?.CheckpointName, report.Checkpoint?.Description, report.Checkpoint?.Status);
@@ -151,14 +159,62 @@ public sealed class ReportService : IReportService
             parentId = comment.CheckpointId ?? comment.RouteId ?? comment.ZoneId
                 ?? throw new KeyNotFoundException("The report target is unavailable.");
         }
-        var target = await _commentRepository.FindTargetAsync(parentType, parentId, cancellationToken);
-        if (target is null || target.Status != "approved")
-            throw new KeyNotFoundException("The report target is unavailable.");
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        if (targetType == "sos")
+        {
+            var sos = _sos is null ? null : await _sos.GetByRequestIdAsync(request.TargetId, cancellationToken);
+            if (sos is null) throw new KeyNotFoundException("The report target is unavailable.");
+            if (sos.Status != "resolved" && sos.TriggeredAt > now.AddHours(-1))
+                throw new InvalidOperationException("You can report an SOS after it is resolved or one hour after it was triggered.");
+        }
+        else
+        {
+            var target = await _commentRepository.FindTargetAsync(parentType, parentId, cancellationToken);
+            if (target is null || target.Status != "approved")
+                throw new KeyNotFoundException("The report target is unavailable.");
+        }
+        if (targetType == "comment" && request.Image is not null)
+            throw new ArgumentException("Comment reports do not accept an image.");
 
-        var report = await _reportRepository.CreateIfNoActiveReportAsync(reporterUserId, targetType,
-            request.TargetId, reason, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken)
-            ?? throw new InvalidOperationException("You already have an active report for this item.");
-        return new(report.ReportId, targetType!, request.TargetId, report.Status, report.CreatedAt);
+        string? publicId = null;
+        try
+        {
+            string? imageUrl = null;
+            if (request.Image is not null)
+            {
+                if (request.ImageSizeBytes is <= 0 or > 5 * 1024 * 1024)
+                    throw new ArgumentException("Report image must be JPG or PNG and no larger than 5 MB.");
+                await using var buffer = new MemoryStream();
+                var chunk = new byte[81920];
+                int read;
+                while ((read = await request.Image.ReadAsync(chunk, cancellationToken)) > 0)
+                {
+                    if (buffer.Length + read > 5 * 1024 * 1024) throw new ArgumentException("Report image cannot exceed 5 MB.");
+                    await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
+                }
+                if (buffer.Length != request.ImageSizeBytes) throw new ArgumentException("Report image size is invalid.");
+                try { SOS.BLL.Validators.UpdateProfileRequestValidator.ValidateImage(buffer.ToArray(), request.ImageFileName ?? "", request.ImageContentType); }
+                catch (RequestValidationException) { throw new ArgumentException("Report image content must match a JPG or PNG file."); }
+                if (_images is null) throw new InvalidOperationException("Report image storage is unavailable.");
+                publicId = $"reports/{reporterUserId:N}/{Guid.NewGuid():N}";
+                buffer.Position = 0;
+                imageUrl = await _images.UploadAsync(publicId, buffer, request.ImageFileName!, cancellationToken);
+            }
+            var report = imageUrl is null
+                ? await _reportRepository.CreateIfNoActiveReportAsync(reporterUserId, targetType, request.TargetId, reason, now, cancellationToken)
+                : await _reportRepository.CreateWithImageIfNoActiveReportAsync(reporterUserId, targetType, request.TargetId, reason, now, imageUrl, cancellationToken);
+            if (report is null) throw new InvalidOperationException("You already have an active report for this item.");
+            return new(report.ReportId, targetType, request.TargetId, report.Status, report.CreatedAt);
+        }
+        catch
+        {
+            if (publicId is not null && _images is not null)
+            {
+                try { await _images.DeleteAsync(publicId, CancellationToken.None); }
+                catch (Exception) { _logger?.LogWarning("Could not clean up an uncommitted report image."); }
+            }
+            throw;
+        }
     }
 
     public async Task<ReportListResponse> GetAsync(ReportListRequest request, CancellationToken cancellationToken)
@@ -176,9 +232,9 @@ public sealed class ReportService : IReportService
         {
             var targetType = item.CheckpointId.HasValue ? "checkpoint" : item.RouteId.HasValue ? "dangerous_route"
                 : item.ZoneId.HasValue ? "danger_zone" : item.CommentId.HasValue ? "comment"
-                : item.ReportedAppUserId.HasValue ? "app_user" : "staff";
+                : item.SosRequestId.HasValue ? "sos" : item.ReportedAppUserId.HasValue ? "app_user" : "staff";
             var id = item.CheckpointId ?? item.RouteId ?? item.ZoneId ?? item.CommentId
-                ?? item.ReportedAppUserId ?? item.ReportedStaffId
+                ?? item.SosRequestId ?? item.ReportedAppUserId ?? item.ReportedStaffId
                 ?? throw new InvalidOperationException("Report target data is invalid.");
             return new ReportListItemResponse(item.ReportId, targetType, id, item.Reason, item.Status,
                 item.ReporterUserId, item.ReporterName, item.CreatedAt, item.ReviewedByStaffId,
@@ -190,6 +246,7 @@ public sealed class ReportService : IReportService
     private static string? NormalizeTargetType(string? value, bool creating) => value?.Trim().ToLowerInvariant() switch
     {
         null or "" when !creating => null,
+        "sos" => "sos",
         "checkpoint" => "checkpoint",
         "dangerous_route" => "dangerous_route",
         "danger_zone" => "danger_zone",
@@ -197,7 +254,7 @@ public sealed class ReportService : IReportService
         "app_user" when !creating => "app_user",
         "staff" when !creating => "staff",
         _ => throw new ArgumentException(creating
-            ? "Supported report targets are checkpoint, dangerous_route, danger_zone and comment. SOS reporting is not available yet."
+            ? "Supported report targets are checkpoint, dangerous_route, danger_zone, sos and comment."
             : "Report target type is invalid.")
     };
 
