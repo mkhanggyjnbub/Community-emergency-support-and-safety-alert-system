@@ -201,6 +201,11 @@ test("credibility screen separates performance and both point histories", async 
 
   assert.match(profile, /href="\.\/credibility_management\.html\?tab=current"/);
   assert.match(profile, /href="\.\/credibility_management\.html\?tab=history&amp;history=support"/);
+  assert.match(profile, /class="profile-info-action__arrow"/);
+  assert.match(profile, /title="View Community Credibility"/);
+  assert.match(profile, /title="View Support Point history"/);
+  assert.ok(profile.indexOf('id="itemCredibilityScore"') < profile.indexOf('id="profileEmail"'));
+  assert.ok(profile.indexOf('id="itemSupportPoints"') < profile.indexOf('id="profileEmail"'));
   assert.equal((screen.match(/role="tab"/g) ?? []).length, 6);
   assert.equal((screen.match(/data-violation-audience=/g) ?? []).length, 2);
   assert.equal((screen.match(/data-penalty-audience=/g) ?? []).length, 2);
