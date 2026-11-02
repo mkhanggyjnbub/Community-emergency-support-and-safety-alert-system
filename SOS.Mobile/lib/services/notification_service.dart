@@ -1,16 +1,17 @@
-import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+
+import '../data/remote/notification_api.dart';
+import '../models/notification_model.dart';
+import 'firebase_service.dart';
 
 class NotificationService {
-  const NotificationService();
+  NotificationService(this._firebase, this._api);
 
-  Future<void> handleRemoteMessage(RemoteMessage message) async {
-    // Notification presentation will be implemented with the UI layer.
-  }
+  final FirebaseService _firebase;
+  final NotificationApi _api;
 
-  Future<void> showLocalNotification({
-    required String title,
-    required String body,
-  }) async {
-    // Local notification presentation will be implemented later.
-  }
+  Future<bool> start(ValueChanged<NotificationModel> onEmergency) =>
+      _firebase.start(registerToken: _api.registerPushToken, onEmergency: onEmergency);
+
+  Future<void> stop() => _firebase.stop();
 }

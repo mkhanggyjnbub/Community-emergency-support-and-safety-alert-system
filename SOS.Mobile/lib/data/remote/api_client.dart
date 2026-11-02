@@ -119,8 +119,11 @@ class ApiClient {
     Object? body,
     Map<String, String>? headers,
   }) => _send('PATCH', path, body: body, headers: headers);
-  Future<Object?> delete(String path, {Map<String, String>? headers}) =>
-      _send('DELETE', path, headers: headers);
+  Future<Object?> delete(
+    String path, {
+    Object? body,
+    Map<String, String>? headers,
+  }) => _send('DELETE', path, body: body, headers: headers);
 
   Future<List<int>> getBytes(
     String path, {

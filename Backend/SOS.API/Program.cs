@@ -3,6 +3,8 @@ using Microsoft.Extensions.FileProviders;
 using SOS.API.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+// Local catalog file, copied alongside published API files. No Excel dependency.
+builder.Services.AddSingleton(SOS.API.Configurations.ProfileAddressConfiguration.Load(builder.Environment.ContentRootPath));
 const string developmentWebCorsPolicy = "DevelopmentWeb";
 
 if (builder.Environment.IsDevelopment())

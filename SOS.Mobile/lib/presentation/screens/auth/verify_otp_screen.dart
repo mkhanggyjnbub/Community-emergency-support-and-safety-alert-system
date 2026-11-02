@@ -18,6 +18,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
   final _otpController = TextEditingController();
   Timer? _resendTimer;
   int _secondsLeft = 60;
+  bool _verificationComplete = false;
 
   @override
   void initState() {
@@ -73,6 +74,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
   }
 
   void _handleVerify() async {
+    if (_verificationComplete || context.read<AuthProvider>().isLoading) return;
     final otp = _otpController.text.trim();
 
     if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
@@ -88,14 +90,29 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
     if (!mounted) return;
 
     if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Registration successful! Please login.'),
-          backgroundColor: Colors.green,
+      setState(() => _verificationComplete = true);
+      _resendTimer?.cancel();
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            title: const Text('Registration successful'),
+            content: const Text(
+              'Your account has been created. Please sign in to continue.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
         ),
       );
-      // Navigate back to login screen
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      if (!mounted) return;
+      Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false);
     } else {
       final error = authProvider.error ?? 'OTP Verification failed';
       ScaffoldMessenger.of(
@@ -107,6 +124,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
   @override
   Widget build(BuildContext context) {
     final isLoading = context.watch<AuthProvider>().isLoading;
+    final blocked = isLoading || _verificationComplete;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -192,7 +210,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
                         inputFormatters: [
                           FilteringTextInputFormatter.digitsOnly,
                         ],
-                        enabled: !isLoading,
+                        enabled: !blocked,
                         keyboardType: TextInputType.number,
                         textAlign: TextAlign.center,
                         style: const TextStyle(
@@ -236,7 +254,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
                       const SizedBox(height: 24),
 
                       TextButton(
-                        onPressed: isLoading || _secondsLeft > 0
+                        onPressed: blocked || _secondsLeft > 0
                             ? null
                             : _resendOtp,
                         child: Text(
@@ -248,7 +266,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
 
                       // Verify Button
                       ElevatedButton(
-                        onPressed: isLoading ? null : _handleVerify,
+                        onPressed: blocked ? null : _handleVerify,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF059669),
                           foregroundColor: Colors.white,

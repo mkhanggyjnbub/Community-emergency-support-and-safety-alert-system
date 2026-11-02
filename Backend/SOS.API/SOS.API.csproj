@@ -6,6 +6,7 @@
     <UserSecretsId>cd268fc8-ecfc-485c-8a06-882f8f975f2d</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <Content Update="Data/profile-addresses.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="..\SOS.BLL\SOS.BLL.csproj" />
     <ProjectReference Include="..\SOS.Shared\SOS.Shared.csproj" />
   </ItemGroup>

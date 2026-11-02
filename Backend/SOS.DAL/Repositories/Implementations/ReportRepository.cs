@@ -1,13 +1,231 @@
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Implementations;
 
 public sealed class ReportRepository : GenericRepository<Report>, IReportRepository
 {
+    private readonly SosDbContext _dbContext;
+
     public ReportRepository(SosDbContext dbContext)
         : base(dbContext)
     {
+        _dbContext = dbContext;
     }
+
+    public Task<Report?> GetDetailAsync(Guid reportId, CancellationToken cancellationToken) =>
+        _dbContext.Reports.AsNoTracking()
+            .Include(r => r.ReporterUser).Include(r => r.ReviewedByStaff)
+            .Include(r => r.Checkpoint).Include(r => r.Route).Include(r => r.Zone)
+            .Include(r => r.Comment).ThenInclude(c => c!.AuthorUser)
+            .Include(r => r.ReportedAppUser).Include(r => r.ReportedStaff).Include(r => r.SosRequest)
+            .SingleOrDefaultAsync(r => r.ReportId == reportId, cancellationToken);
+
+    public async Task<IReadOnlyList<SystemActivityLog>> GetStatusHistoryAsync(Guid reportId,
+        CancellationToken cancellationToken) => await _dbContext.SystemActivityLogs.AsNoTracking()
+        .Where(l => l.EntityType == "report" && l.EntityId == reportId && l.Result == "success"
+            && (l.ActionCode == "REPORT_STATUS_UPDATE" || l.ActionCode == "COMMENT_REPORT_REVIEW"))
+        .OrderByDescending(l => l.CreatedAt).ThenByDescending(l => l.ActivityLogId)
+        .Take(100).ToListAsync(cancellationToken);
+
+    public async Task<ReportStatusWriteResult> UpdateStatusAsync(Guid reportId, Guid reviewerStaffId,
+        string expectedStatus, DateTime? expectedReviewedAt, string status, string? reviewNote,
+        DateTime reviewedAt, CancellationToken cancellationToken)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var rows = await _dbContext.Reports.FromSqlInterpolated(
+            $"SELECT * FROM report WHERE report_id = {reportId} FOR UPDATE")
+            .ToListAsync(cancellationToken);
+        var report = rows.SingleOrDefault();
+        if (report is null) return new(ReportStatusWriteOutcome.NotFound);
+        if (report.Status != expectedStatus || report.ReviewedAt != expectedReviewedAt)
+            return new(ReportStatusWriteOutcome.Conflict);
+
+        var previousStatus = report.Status;
+        // PostgreSQL timestamps have microsecond precision. Return exactly the
+        // value persisted so the next optimistic check does not fail on rounding.
+        reviewedAt = new DateTime(reviewedAt.Ticks - reviewedAt.Ticks % 10, DateTimeKind.Utc);
+        if (report.ReviewedAt is DateTime previousTime && reviewedAt <= previousTime)
+            reviewedAt = previousTime.AddTicks(10);
+        report.Status = status;
+        report.ReviewedByStaffId = reviewerStaffId;
+        report.ReviewNote = reviewNote;
+        report.ReviewedAt = reviewedAt;
+        _dbContext.SystemActivityLogs.Add(new SystemActivityLog
+        {
+            ActivityLogId = Guid.CreateVersion7(), ActorStaffId = reviewerStaffId,
+            ActionCode = "REPORT_STATUS_UPDATE", EntityType = "report", EntityId = reportId,
+            Result = "success", CreatedAt = reviewedAt,
+            Metadata = JsonSerializer.Serialize(new { previousStatus, status, reviewNote })
+        });
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(ReportStatusWriteOutcome.Updated, report);
+    }
+
+    public async Task<Report?> CreateIfNoActiveReportAsync(
+        Guid reporterUserId, string targetType, Guid targetId, string reason,
+        DateTime createdAt, CancellationToken cancellationToken) =>
+        await CreateWithImageIfNoActiveReportAsync(reporterUserId, targetType, targetId, reason, createdAt, null, cancellationToken);
+
+    public async Task<Report?> CreateWithImageIfNoActiveReportAsync(
+        Guid reporterUserId, string targetType, Guid targetId, string reason,
+        DateTime createdAt, string? imageUrl, CancellationToken cancellationToken)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // All create entry points share this transaction lock, including the legacy
+        // comment endpoint. It prevents concurrent active duplicates without a schema change.
+        var key = $"report:create:{reporterUserId:N}:{targetType}:{targetId:N}";
+        await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+        if (await TargetReports(targetType, targetId).AnyAsync(r => r.ReporterUserId == reporterUserId
+                && (r.Status == "pending" || r.Status == "reviewing"), cancellationToken))
+            return null;
+
+        // Lock the target while inserting so deletion/unpublishing cannot race validation.
+        var mapType = targetType;
+        var mapId = targetId;
+        if (targetType == "comment")
+        {
+            var comment = await _dbContext.Comments.AsNoTracking().SingleOrDefaultAsync(
+                c => c.CommentId == targetId && c.Status == "published", cancellationToken)
+                ?? throw new KeyNotFoundException("The report target is unavailable.");
+            mapType = comment.CheckpointId.HasValue ? "checkpoint" : comment.RouteId.HasValue ? "dangerous_route" : "danger_zone";
+            mapId = comment.CheckpointId ?? comment.RouteId ?? comment.ZoneId
+                ?? throw new KeyNotFoundException("The report target is unavailable.");
+        }
+        var visible = mapType switch
+        {
+            "checkpoint" => (await _dbContext.Checkpoints.FromSqlInterpolated(
+                $"SELECT * FROM checkpoint WHERE checkpoint_id = {mapId} AND status = 'approved' FOR SHARE")
+                .AsNoTracking().ToListAsync(cancellationToken)).Count != 0,
+            "dangerous_route" => (await _dbContext.DangerousRoutes.FromSqlInterpolated(
+                $"SELECT * FROM dangerous_route WHERE route_id = {mapId} AND status = 'approved' FOR SHARE")
+                .AsNoTracking().ToListAsync(cancellationToken)).Count != 0,
+            "danger_zone" => (await _dbContext.DangerZones.FromSqlInterpolated(
+                $"SELECT * FROM danger_zone WHERE zone_id = {mapId} AND status = 'approved' FOR SHARE")
+                .AsNoTracking().ToListAsync(cancellationToken)).Count != 0,
+            "sos" => (await _dbContext.SosRequests.FromSqlInterpolated(
+                $"SELECT * FROM sos_request WHERE sos_request_id = {mapId} AND (status = 'resolved' OR triggered_at <= {createdAt.AddHours(-1)}) FOR SHARE")
+                .AsNoTracking().ToListAsync(cancellationToken)).Count != 0,
+            _ => false
+        };
+        if (!visible) throw new KeyNotFoundException("The report target is unavailable.");
+        if (targetType == "comment")
+        {
+            // Parent before child follows the map deletion lock order.
+            var comments = await _dbContext.Comments.FromSqlInterpolated(
+                $"SELECT * FROM comment WHERE comment_id = {targetId} AND status = 'published' FOR SHARE")
+                .AsNoTracking().ToListAsync(cancellationToken);
+            var comment = comments.SingleOrDefault();
+            if (comment is null || (comment.CheckpointId ?? comment.RouteId ?? comment.ZoneId) != mapId)
+                throw new KeyNotFoundException("The report target is unavailable.");
+        }
+        var report = new Report
+        {
+            ReportId = Guid.CreateVersion7(), ReporterUserId = reporterUserId,
+            CheckpointId = targetType == "checkpoint" ? targetId : null,
+            RouteId = targetType == "dangerous_route" ? targetId : null,
+            ZoneId = targetType == "danger_zone" ? targetId : null,
+            CommentId = targetType == "comment" ? targetId : null,
+            SosRequestId = targetType == "sos" ? targetId : null, ImageUrl = imageUrl,
+            Reason = reason, Status = "pending", CreatedAt = createdAt
+        };
+        _dbContext.Reports.Add(report);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return report;
+    }
+
+    public async Task<(IReadOnlyList<ReportListData> Items, int TotalCount)> GetReportsAsync(
+        string? targetType, Guid? targetId, string? status, int page, int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var query = targetType is null ? _dbContext.Reports.AsNoTracking() : TargetReports(targetType, targetId);
+        if (status is not null) query = query.Where(r => r.Status == status);
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query.OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.ReportId)
+            .Skip(checked((page - 1) * pageSize)).Take(pageSize)
+            .Select(r => new ReportListData(r.ReportId, r.CheckpointId, r.RouteId, r.ZoneId, r.CommentId,
+                r.ReportedAppUserId, r.ReportedStaffId, r.Reason, r.Status, r.ReporterUserId,
+                r.ReporterUser.FullName, r.CreatedAt, r.ReviewedByStaffId, r.ReviewNote, r.ReviewedAt, r.SosRequestId))
+            .ToListAsync(cancellationToken);
+        return (items, total);
+    }
+
+    private IQueryable<Report> TargetReports(string type, Guid? id) => type switch
+    {
+        "sos" => _dbContext.Reports.AsNoTracking().Where(r => r.SosRequestId != null && (!id.HasValue || r.SosRequestId == id)),
+        "checkpoint" => _dbContext.Reports.AsNoTracking().Where(r => r.CheckpointId != null && (!id.HasValue || r.CheckpointId == id)),
+        "dangerous_route" => _dbContext.Reports.AsNoTracking().Where(r => r.RouteId != null && (!id.HasValue || r.RouteId == id)),
+        "danger_zone" => _dbContext.Reports.AsNoTracking().Where(r => r.ZoneId != null && (!id.HasValue || r.ZoneId == id)),
+        "comment" => _dbContext.Reports.AsNoTracking().Where(r => r.CommentId != null && (!id.HasValue || r.CommentId == id)),
+        "app_user" => _dbContext.Reports.AsNoTracking().Where(r => r.ReportedAppUserId != null && (!id.HasValue || r.ReportedAppUserId == id)),
+        "staff" => _dbContext.Reports.AsNoTracking().Where(r => r.ReportedStaffId != null && (!id.HasValue || r.ReportedStaffId == id)),
+        _ => throw new ArgumentException("Report target type is invalid.")
+    };
+
+    public Task<bool> HasPendingCommentReportAsync(
+        Guid reporterUserId,
+        Guid commentId,
+        CancellationToken cancellationToken) =>
+        _dbContext.Reports.AsNoTracking().AnyAsync(
+            item => item.ReporterUserId == reporterUserId
+                && item.CommentId == commentId
+                && (item.Status == "pending" || item.Status == "reviewing"),
+            cancellationToken);
+
+    public async Task<Report> CreateCommentReportAsync(
+        Guid reporterUserId,
+        Guid commentId,
+        string reason,
+        DateTime createdAt,
+        CancellationToken cancellationToken)
+    {
+        return await CreateIfNoActiveReportAsync(reporterUserId, "comment", commentId, reason,
+            createdAt, cancellationToken)
+            ?? throw new InvalidOperationException("You already have an active report for this item.");
+    }
+
+    public async Task<(IReadOnlyList<CommentReportData> Items, int TotalCount)> GetCommentReportsAsync(
+        Guid? commentId,
+        string status,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var query = _dbContext.Reports.AsNoTracking()
+            .Where(item => item.CommentId != null && item.Status == status);
+        if (commentId.HasValue) query = query.Where(item => item.CommentId == commentId.Value);
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderByDescending(item => item.CreatedAt)
+            .ThenByDescending(item => item.ReportId)
+            .Skip(checked((page - 1) * pageSize))
+            .Take(pageSize)
+            .Select(item => new CommentReportData(
+                item.ReportId,
+                item.CommentId!.Value,
+                item.Reason,
+                item.Status,
+                item.ReporterUserId,
+                item.ReporterUser.FullName,
+                item.Comment!.AuthorUserId,
+                item.Comment.AuthorUser.FullName,
+                item.Comment.Content,
+                item.Comment.CheckpointId,
+                item.Comment.RouteId,
+                item.Comment.ZoneId,
+                item.CreatedAt,
+                item.ReviewedByStaffId,
+                item.ReviewNote,
+                item.ReviewedAt))
+            .ToListAsync(cancellationToken);
+        return (items, totalCount);
+    }
+
 }

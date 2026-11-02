@@ -1,0 +1,197 @@
+# Report API
+
+This module implements report list, detail, creation and status updates using the
+`report` table. Apply the prepared SQL scripts manually; the API does not run migrations.
+Required: `20261102_add_sos_report_target.sql`, then `20261102_add_report_image.sql`.
+`20261102_initial_account_points.sql` configures future account/Supporter initial points.
+All routes require an active SOS application session; a Google ID token alone
+cannot authorize these requests.
+
+## List reports
+
+`GET /api/report` requires `Administrator` and `LoginType=STAFF`.
+
+Query parameters:
+
+| Parameter | Default | Accepted values |
+|---|---|---|
+| page | 1 | 1–1000000 |
+| pageSize | 20 | 1–100 |
+| status | All | pending, reviewing, valid, invalid |
+| targetType | All | checkpoint, dangerous_route, danger_zone, sos, comment, app_user, staff |
+| targetId | None | Non-empty UUID; requires targetType |
+
+Example: `GET /api/report?status=pending&targetType=comment&page=1&pageSize=20`.
+Results are sorted by `createdAt` descending, then `reportId` descending. The
+`ApiResponse.data` object contains `items`, `totalCount`, `page`, `pageSize`, and
+`totalPages`. Each item includes report/target IDs, target type, reason, status,
+reporter ID/name, submission time, and available review fields. Existing reports
+against user/staff targets can be listed, but this increment does not create them.
+Reporter email, phone, password, and evidence files are not returned.
+
+## Create report
+
+`POST /api/report` requires `Customer` or `Supporter`, `LoginType=USER`, and a
+currently active app_user record with that user type.
+
+```json
+{
+  "targetType": "checkpoint",
+  "targetId": "019a4000-0000-7000-8000-000000000001",
+  "reason": "The location information is incorrect."
+}
+```
+
+Supported create targets: `checkpoint`, `dangerous_route`, `danger_zone`,
+`sos`, `comment`. A map target must exist with status `approved`. A comment must be
+`published`, belong to an approved map target, and not be authored by the
+reporter. Unknown or inaccessible targets return the same unavailable response.
+Reason is trimmed and must contain 1–1000 characters, matching the existing
+comment report contract. Do not send reporter IDs, processing status, or review
+metadata: these are server-controlled and are not request fields.
+
+Success: HTTP 201, `ApiResponse.data` contains `reportId`, `targetType`, `targetId`,
+`status: pending`, and server UTC `createdAt`. Message:
+`Your report has been submitted and is pending review.`
+
+The same reporter cannot create another active (`pending`/`reviewing`) report
+for the same target, even through the alternate comment endpoint. New creation
+is possible after the earlier report becomes terminal. A PostgreSQL transaction
+advisory lock serializes duplicate checks and insertion across API instances;
+no new constraint/table is installed. Target rows are locked during persistence
+to protect availability checks from concurrent deletion/unpublishing.
+
+Creation changes only the report record. It does not hide/delete the target,
+resolve SOS, penalize an account, send notifications, or update credibility.
+
+## Errors and limits
+
+| Status | Meaning |
+|---|---|
+| 400 | Invalid target type/ID, reason, filter, or pagination |
+| 401 | Missing/expired session, missing/invalid subject, or wrong login type |
+| 403 | Role not allowed, missing user account, or inactive/ineligible reporter |
+| 404 | Report target missing, unpublished, or inaccessible |
+| 409 | Active duplicate or reporting one's own comment |
+| 429 | Report submission limit exceeded |
+| 500 | Unexpected persistence/server error; not a successful submission |
+
+Both creation routes share the `reports` fixed-window limit: 10 requests per
+authenticated account per minute per API process. Cross-process duplicate
+protection is transactional; the request rate limiter itself is in-memory.
+
+## View report detail
+
+`GET /api/report/{reportId}` requires `Administrator` and `LoginType=STAFF`.
+HTTP 200 returns `ApiResponse.data` with:
+
+- `report`: the report summary fields, including current `status` and
+  `reviewedAt` to send back when updating.
+- `target`: target type/ID, retained name/content/status, comment author and
+  parent type/ID where applicable. `isAvailable` means the referenced row is
+  present, not that it is public or approved. A retained soft-deleted comment
+  remains available to the authorized reviewer. No evidence files, password
+  hashes, contact information, exact locations, or raw audit metadata are exposed.
+- `reviewerName`: the current reviewer's display name, if available.
+- `allowedNextStatuses`: `reviewing` for pending; `valid, invalid` for reviewing;
+  empty for terminal reports.
+- `history`: at most 100 committed status events, newest first with an ID
+  tiebreaker; previous status, new status, actor staff ID, note, and timestamp.
+  Historical comment-review entries without a previous status return null for
+  that field; they are not rewritten. This is a status history, not a full
+  snapshot of all historical target content.
+
+Missing report: HTTP 404. Reading detail does not change processing status.
+
+## Update report status
+
+`PATCH /api/report/{reportId}/status` requires `Administrator` and
+`LoginType=STAFF`. Reviewer identity comes from authenticated claims.
+
+Start review using the state read from detail:
+
+```json
+{
+  "status": "reviewing",
+  "expectedStatus": "pending",
+  "expectedReviewedAt": null
+}
+```
+
+Conclude using the latest detail or update response; the timestamp below is an
+example and must be replaced by the exact value returned by the server:
+
+```json
+{
+  "status": "valid",
+  "expectedStatus": "reviewing",
+  "expectedReviewedAt": "2026-11-01T01:00:00Z",
+  "reviewNote": "The submitted information has been confirmed."
+}
+```
+
+Workflow: `pending -> reviewing -> valid/invalid`. Direct pending-to-conclusion,
+same-state writes and reopening terminal reports return HTTP 409. A conclusion
+requires a non-whitespace note of 1–1000 characters. Starting review permits an
+optional note up to 1000 characters. Expected timestamps must be UTC (`Z`).
+Both expected status and expected last-review time must match the locked report
+row; a stale update returns HTTP 409 and the client must refresh. HTTP 200 returns
+`reportId`, `status`, `reviewedByStaffId`, `reviewNote`, and persisted `reviewedAt`.
+`reviewedAt` is the timestamp of the latest status update, including starting
+review. PostgreSQL microsecond precision is preserved in the returned value.
+
+The report update and a new `REPORT_STATUS_UPDATE` entry in the existing
+`system_activity_log` are saved in one transaction. Existing history is retained.
+Failure is not reported as success; audit and status changes commit together.
+No automatic penalties, SOS state changes, content removal or notifications are
+performed. Current database cascade-delete behavior is unchanged.
+
+## Existing comment endpoints
+
+- `POST /api/comments/{commentId}/reports` keeps its existing request/response
+  shape and now delegates to the shared create validation and persistence.
+- `GET /api/report/comments` keeps its existing raw response shape/default
+  pending filter, but is now Administrator-only with a STAFF identity.
+- Existing `PATCH /api/report/{reportId}` comment review is restricted to
+  Administrator. It retains HTTP 204 on success but now requires `expectedStatus`
+  and `expectedReviewedAt` in addition to status/reviewNote, and delegates to the
+  same transition/concurrency checks. It cannot bypass the new workflow.
+- The existing Web comment controls use Administrator for report review; comment
+  removal permission remains separate and unchanged. The comment service starts
+  review before submitting a conclusion and sends the returned snapshot. Its
+  active queue includes both pending and reviewing comment reports. A failed
+  conclusion may leave a successfully started report in reviewing, ready to retry.
+
+## Deliberately not implemented
+
+Title, category, multiple attachments and direct user/staff report creation are not part of this request contract.
+
+Database retention/cascade behavior remains unchanged. This increment does not
+claim to preserve reports if existing target deletion workflows remove them.
+
+## Optional report image and Web form
+
+`POST /api/report/submit` accepts `multipart/form-data`: `targetType`, `targetId`,
+`reason`, optional `image`. It uses the same authorization, duplicate checks and
+rate limit as JSON creation. JSON `POST /api/report` remains available.
+
+One JPG/JPEG or PNG, maximum 5 MB, is supported for checkpoint, route, zone and
+SOS. The service validates size, extension, MIME and file signature before
+uploading to Cloudinary. Comment reports omit the file (stored as null).
+Failed persistence attempts clean up the uploaded image. The administrator detail
+response adds nullable `imageUrl`; list fields remain unchanged.
+
+SOS eligibility is checked against server UTC and rechecked under the target row
+lock: resolved OR `TriggeredAt <= now - 1 hour`. Reporting does not resolve the SOS.
+
+The Web map exposes a report flag on map-item detail cards and SOS popups.
+Comment report flags open the same modal without a photo input. A successful
+submission remains visible with a confirmation; failures preserve the reason.
+
+New customer registrations (password or Google) and administrator-created users
+receive credibility 100. The points SQL changes the default for future inserts
+and initializes Supporter points to 100 on insert as Supporter or an actual role
+transition to Supporter. It records the adjustment in support_point_history.
+Existing users are not backfilled; ordinary profile edits never reset points.
+
+The Web report form accepts camera captures only through getUserMedia and a canvas JPEG snapshot. It has no file picker. Camera access requires a secure browser context (HTTPS or localhost). This is a UI capture restriction; the API cannot cryptographically prove camera provenance of uploaded bytes.

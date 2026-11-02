@@ -67,10 +67,13 @@ class ContactDao {
     return rows.isNotEmpty;
   }
 
-  Future<void> replaceForOwner(
-    UserModel user,
-    List<ContactModel> contacts,
-  ) async {
+  Future<void> replaceForOwner(UserModel user, List<ContactModel> contacts) =>
+      replaceSettings(
+        user,
+        ContactSettings(contacts, user.contentTemplate, null),
+      );
+
+  Future<void> replaceSettings(UserModel user, ContactSettings settings) async {
     await AppUserCacheDao(database).upsert(user);
     final db = await database.instance;
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
@@ -80,7 +83,7 @@ class ContactDao {
         where: '${ContactCacheTable.ownerUserId} = ?',
         whereArgs: [user.id],
       );
-      for (final contact in contacts) {
+      for (final contact in settings.contacts) {
         await transaction.insert(ContactCacheTable.name, {
           ContactCacheTable.contactId: contact.contactId,
           ContactCacheTable.ownerUserId: user.id,
@@ -100,7 +103,17 @@ class ContactDao {
       await transaction.insert(ContactCacheStateTable.name, {
         ContactCacheStateTable.ownerUserId: user.id,
         ContactCacheStateTable.fetchedAt: now,
+        ContactCacheStateTable.smsContent: settings.smsContent,
+        ContactCacheStateTable.settingsUpdatedAt:
+            settings.settingsUpdatedAt?.millisecondsSinceEpoch,
+        ContactCacheStateTable.pendingSync: settings.pendingSync ? 1 : 0,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await transaction.update(
+        AppUserCacheTable.name,
+        {AppUserCacheTable.contentTemplate: settings.smsContent},
+        where: 'user_id = ?',
+        whereArgs: [user.id],
+      );
     });
   }
 
@@ -134,6 +147,7 @@ class ContactDao {
       updated == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(updated, isUtc: true),
+      pendingSync: state[ContactCacheStateTable.pendingSync] == 1,
     );
   }
 
@@ -202,13 +216,13 @@ class ContactDao {
           }
         }
       }
-      // Contact changes are complete when committed locally; no API sync runs.
+      // Persist before network synchronization so offline edits are not lost.
       await txn.insert(ContactCacheStateTable.name, {
         ContactCacheStateTable.ownerUserId: user.id,
         ContactCacheStateTable.fetchedAt: now,
         ContactCacheStateTable.smsContent: next.smsContent,
         ContactCacheStateTable.settingsUpdatedAt: now,
-        ContactCacheStateTable.pendingSync: 0,
+        ContactCacheStateTable.pendingSync: 1,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       await txn.update(
         AppUserCacheTable.name,

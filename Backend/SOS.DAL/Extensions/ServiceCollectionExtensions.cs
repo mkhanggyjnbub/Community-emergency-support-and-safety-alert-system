@@ -39,6 +39,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IEvidenceFileStorage, CloudinaryEvidenceStorage>();
         services.AddSingleton<IDangerZoneImageStorage, CloudinaryDangerZoneImageStorage>();
         services.AddSingleton<IAvatarStorage, CloudinaryAvatarStorage>();
+        services.AddSingleton<IReportImageStorage, CloudinaryReportImageStorage>();
         services.AddHttpClient("CloudinaryEvidence");
         services.AddHttpClient("CloudinaryDangerZone");
         services.AddSingleton(TimeProvider.System);
@@ -143,6 +144,9 @@ public static class ServiceCollectionExtensions
 
         services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.Configure<FirebaseMessagingOptions>(configuration.GetSection(FirebaseMessagingOptions.SectionName));
+        services.AddHttpClient<INotificationPushSender, FirebaseNotificationPushSender>(client =>
+            client.Timeout = TimeSpan.FromSeconds(15));
 
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
 
@@ -155,6 +159,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();
         services.AddScoped<ISupporterPerformanceRepository, SupporterPerformanceRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
+        services.AddScoped<ICommentRepository, CommentRepository>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();
         services.AddScoped<ICheckpointRepository, CheckpointRepository>();
         services.AddScoped<IDangerousRouteRepository, DangerousRouteRepository>();

@@ -67,6 +67,7 @@ export function mountSafetyCircle(root, session) {
   const feedback = root.querySelector("[data-feedback]");
   const heading = root.querySelector("#safety-circle-title");
   const addMember = root.querySelector("[data-add-member]");
+  const joinCircle = root.querySelector("[data-join-circle]");
   const membershipsList = root.querySelector("[data-memberships-list]");
   const membershipsLoading = root.querySelector("[data-memberships-loading]");
   const membershipsError = root.querySelector("[data-memberships-error]");
@@ -277,6 +278,231 @@ export function mountSafetyCircle(root, session) {
     close.addEventListener("click", () => dialog.close());
     actions.append(close);
     return actions;
+  }
+
+  function openCircleCodeDialog(mode, trigger) {
+    const addMode = mode === "add";
+    const dialog = createModal({ title: addMode ? "Add a member" : "Join a Safety Circle" });
+    dialog.classList.add("modal--safety-circle-code");
+    const content = dialog.querySelector(".modal__content");
+    const description = makeElement("p", "safety-circle__dialog-member", addMode
+      ? "Enter another user's Profile connection code or scan their QR to add them to your Safety Circle."
+      : "Enter the Circle owner's Profile connection code or scan their QR. The owner must approve your request before you join.");
+    const form = makeElement("form", "safety-circle__form");
+    form.noValidate = true;
+    const label = makeElement("label", "safety-circle__field-label", addMode
+      ? "Profile connection code"
+      : "Safety Circle code");
+    const codeInput = document.createElement("input");
+    codeInput.type = "text";
+    codeInput.maxLength = 100;
+    codeInput.autocomplete = "off";
+    codeInput.required = true;
+    label.append(codeInput);
+    const help = makeElement("p", "safety-circle__field-help", addMode
+      ? "Preview the user before adding them to your Circle."
+      : "Preview the Circle before sending your request.");
+    const validation = makeElement("p", "safety-circle__validation");
+    validation.setAttribute("role", "alert");
+    validation.hidden = true;
+
+    const actions = closeAction(dialog);
+    const scan = makeElement("button", "safety-circle__button", "Scan QR");
+    scan.type = "button";
+    const preview = makeElement("button", "safety-circle__button safety-circle__button--primary",
+      addMode ? "Preview member" : "Preview Circle");
+    preview.type = "submit";
+    actions.append(scan, preview);
+    form.append(label, help, validation, actions);
+
+    const previewPanel = makeElement("div", "safety-circle__join-preview");
+    previewPanel.hidden = true;
+    const previewTitle = makeElement("h3", "");
+    const previewOwner = makeElement("p", "");
+    const confirm = makeElement("button", "safety-circle__button safety-circle__button--primary",
+      addMode ? "Add to my Safety Circle" : "Request to join");
+    confirm.type = "button";
+    previewPanel.append(previewTitle, previewOwner, confirm);
+
+    const success = makeElement("p", "safety-circle__feedback");
+    success.setAttribute("role", "status");
+    success.hidden = true;
+    const successActions = closeAction(dialog);
+    successActions.hidden = true;
+    content.append(description, form, previewPanel, success, successActions);
+
+    let currentPreview = null;
+    let checking = false;
+    let sending = false;
+
+    function showCodeError(message) {
+      validation.textContent = message;
+      validation.hidden = false;
+    }
+
+    function resetPreview() {
+      currentPreview = null;
+      previewPanel.hidden = true;
+      validation.hidden = true;
+    }
+
+    codeInput.addEventListener("input", resetPreview);
+    dialog.addEventListener("cancel", (event) => {
+      if (checking || sending) event.preventDefault();
+    });
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (checking || sending) return;
+      const code = codeInput.value.trim();
+      resetPreview();
+      success.hidden = true;
+      if (!code) {
+        showCodeError(addMode ? "Enter a Profile connection code." : "Enter a Safety Circle code.");
+        codeInput.focus();
+        return;
+      }
+
+      checking = true;
+      preview.disabled = true;
+      scan.disabled = true;
+      preview.textContent = "Checking…";
+      try {
+        currentPreview = addMode
+          ? await safetyCircleService.previewMemberByCode(code)
+          : await safetyCircleService.getJoinPreview(code);
+        previewTitle.textContent = addMode ? currentPreview.fullName : currentPreview.circleName;
+        previewOwner.textContent = addMode
+          ? "Profile verified and ready to add."
+          : `Owned by ${currentPreview.ownerName}`;
+        previewPanel.hidden = false;
+        confirm.focus();
+      } catch (requestError) {
+        const messages = {
+          400: addMode ? "Enter a valid Profile connection code." : "Enter a valid Safety Circle code.",
+          401: addMode ? "Please sign in before adding a member." : "Please sign in before viewing this Circle.",
+          404: addMode ? "No active user was found for this code." : "No active Circle owner was found for this code.",
+          409: addMode ? "This is your own code or this user is already in your Circle." : "You cannot join your own Safety Circle.",
+        };
+        showCodeError(messages[requestError.status] || "Could not check this code. Please try again.");
+      } finally {
+        checking = false;
+        preview.disabled = false;
+        scan.disabled = false;
+        preview.textContent = addMode ? "Preview member" : "Preview Circle";
+      }
+    });
+
+    confirm.addEventListener("click", async () => {
+      if (!currentPreview || sending) return;
+      sending = true;
+      validation.hidden = true;
+      confirm.disabled = true;
+      confirm.textContent = addMode ? "Adding member…" : "Sending request…";
+      try {
+        const result = addMode
+          ? await safetyCircleService.addMemberByCode(currentPreview.connectionCode)
+          : await safetyCircleService.requestToJoin(currentPreview.connectionCode);
+        const successMessage = addMode
+          ? `${result.fullName || currentPreview.fullName} was added to your Safety Circle.`
+          : `Your request to join ${result.circleName || currentPreview.circleName} was sent for approval.`;
+        success.textContent = successMessage;
+        success.hidden = false;
+        form.hidden = true;
+        previewPanel.hidden = true;
+        successActions.hidden = false;
+        if (addMode) void loadOverview();
+        else void loadMemberships();
+        showFeedback(successMessage);
+        successActions.querySelector("button").focus();
+      } catch (requestError) {
+        const messages = {
+          401: addMode ? "Please sign in before adding a member." : "Please sign in before requesting to join.",
+          404: addMode ? "This user is no longer available." : "This Circle is no longer available.",
+        };
+        showCodeError(requestError.status === 409
+          ? requestError.message
+          : messages[requestError.status] || "Could not send your request. Please try again.");
+      } finally {
+        sending = false;
+        confirm.disabled = false;
+        confirm.textContent = addMode ? "Add to my Safety Circle" : "Request to join";
+      }
+    });
+
+    scan.addEventListener("click", async () => {
+      validation.hidden = true;
+      if (!("BarcodeDetector" in window) || !navigator.mediaDevices?.getUserMedia) {
+        showCodeError("QR scanning is not supported by this browser. Enter the connection code instead.");
+        return;
+      }
+
+      const scanner = document.createElement("dialog");
+      scanner.className = "safety-circle__scanner";
+      const scannerTitle = makeElement("h2", "", "Scan Profile QR");
+      const video = document.createElement("video");
+      video.autoplay = true;
+      video.playsInline = true;
+      video.setAttribute("aria-label", "QR scanner camera preview");
+      const message = makeElement("p", "", addMode
+        ? "Point the camera at the user's Profile QR."
+        : "Point the camera at the Circle owner's Profile QR.");
+      const close = makeElement("button", "safety-circle__button", "Cancel");
+      close.type = "button";
+      close.addEventListener("click", () => scanner.close());
+      scanner.append(scannerTitle, video, message, close);
+      document.body.append(scanner);
+
+      let stream;
+      let active = true;
+      let frame = 0;
+      const cleanup = () => {
+        active = false;
+        window.cancelAnimationFrame(frame);
+        stream?.getTracks().forEach((track) => track.stop());
+        scanner.remove();
+        scan.focus();
+      };
+      scanner.addEventListener("close", cleanup, { once: true });
+      scanner.showModal();
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false,
+        });
+        if (!active) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        video.srcObject = stream;
+        await video.play();
+        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+        const detect = async () => {
+          if (!active) return;
+          try {
+            const codes = await detector.detect(video);
+            const value = codes[0]?.rawValue?.trim();
+            if (value && /^[A-Za-z0-9_-]{1,100}$/.test(value)) {
+              codeInput.value = value;
+              scanner.close();
+              form.requestSubmit();
+              return;
+            }
+          } catch {
+            // A frame can be unavailable while the camera is warming up.
+          }
+          frame = window.requestAnimationFrame(detect);
+        };
+        frame = window.requestAnimationFrame(detect);
+      } catch {
+        scanner.close();
+        showCodeError("Camera access is unavailable. Allow camera access or enter the code manually.");
+      }
+    });
+
+    openDialog(dialog, trigger, heading);
+    codeInput.focus();
   }
 
   function appendProfileFact(facts, label, value) {
@@ -681,6 +907,8 @@ export function mountSafetyCircle(root, session) {
 
   retry.addEventListener("click", loadOverview);
   membershipsRetry.addEventListener("click", loadMemberships);
+  addMember.addEventListener("click", () => openCircleCodeDialog("add", addMember));
+  joinCircle.addEventListener("click", () => openCircleCodeDialog("join", joinCircle));
   compactOrbit.addEventListener("change", () => { if (owner) render(); });
   document.addEventListener("sos:location-sync", syncOwnLocations);
   document.addEventListener("sos:my-location-status", (event) => {

@@ -1,0 +1,440 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/comment_model.dart';
+import '../../providers/comment_provider.dart';
+
+class MapCommentSection extends StatefulWidget {
+  const MapCommentSection({
+    super.key,
+    required this.targetType,
+    required this.targetId,
+  });
+
+  final String targetType;
+  final String targetId;
+
+  @override
+  State<MapCommentSection> createState() => _MapCommentSectionState();
+}
+
+class _MapCommentSectionState extends State<MapCommentSection> {
+  final GlobalKey _sectionKey = GlobalKey();
+  CommentProvider? _provider;
+  bool _activated = false;
+
+  CommentTarget get _target => CommentTarget(widget.targetType, widget.targetId);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _provider ??= context.read<CommentProvider>();
+    if (_activated) return;
+    _activated = true;
+    unawaited(_provider!.open(_target));
+  }
+
+  @override
+  void didUpdateWidget(covariant MapCommentSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.targetType != widget.targetType || oldWidget.targetId != widget.targetId) {
+      final previousTarget = CommentTarget(
+        oldWidget.targetType,
+        oldWidget.targetId,
+      );
+      final nextTarget = _target;
+      unawaited(() async {
+        await _provider?.close(previousTarget);
+        if (mounted && _target.key == nextTarget.key) {
+          await _provider?.open(nextTarget);
+        }
+      }());
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_provider?.close(_target));
+    super.dispose();
+  }
+
+  Future<void> _collapse(CommentProvider provider) async {
+    provider.collapse();
+    await WidgetsBinding.instance.endOfFrame;
+    final sectionContext = _sectionKey.currentContext;
+    if (!mounted || sectionContext == null) return;
+    await Scrollable.ensureVisible(
+      sectionContext,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+      alignment: 0,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      key: _sectionKey,
+      padding: const EdgeInsets.only(top: 16),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: theme.dividerColor)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Consumer<CommentProvider>(
+                      builder: (_, provider, _) {
+                        final matches = provider.target?.key == _target.key;
+                        return Text(
+                          matches && provider.state != CommentLoadState.idle
+                              ? 'Comments (${provider.totalCount})'
+                              : 'Comments',
+                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                        );
+                      },
+                    ),
+                  ),
+                  Consumer<CommentProvider>(
+                    builder: (_, provider, _) => DropdownButton<String>(
+                      value: provider.sort,
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'newest',
+                          child: Text('Newest'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'oldest',
+                          child: Text('Oldest'),
+                        ),
+                      ],
+                      onChanged:
+                          provider.target?.key != _target.key ||
+                              provider.state == CommentLoadState.loading ||
+                              provider.isLoadingMore ||
+                              provider.isRefreshing ||
+                              provider.isSubmitting
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                unawaited(provider.changeSort(value));
+                              }
+                            },
+                    ),
+                  ),
+                ],
+              ),
+              Consumer<CommentProvider>(
+                builder: (_, provider, _) => provider.isRefreshing
+                    ? const LinearProgressIndicator(minHeight: 2)
+                    : const SizedBox.shrink(),
+              ),
+              Consumer<CommentProvider>(
+                builder: (context, provider, _) {
+                  if (provider.target?.key != _target.key ||
+                      provider.state == CommentLoadState.loading) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 18),
+                      child: Center(
+                        child: SizedBox.square(
+                          dimension: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2.5),
+                        ),
+                      ),
+                    );
+                  }
+                  if (provider.state == CommentLoadState.error) {
+                    return _CommentError(
+                      message: provider.errorMessage,
+                      onRetry: provider.retry,
+                    );
+                  }
+                  return Column(
+                    children: [
+                      if (provider.errorMessage != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            provider.errorMessage!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: theme.colorScheme.error),
+                          ),
+                        ),
+                      if (provider.visibleComments.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Text('No comments yet.'),
+                        )
+                      else
+                        ...provider.visibleComments.map(
+                          (comment) => _CommentTile(comment: comment),
+                        ),
+                      if (provider.isLoadingMore)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                              SizedBox(width: 10),
+                              Text('Loading more...'),
+                            ],
+                          ),
+                        )
+                      else if (provider.loadMoreErrorMessage != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Column(
+                            children: [
+                              Text(
+                                provider.loadMoreErrorMessage!,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: theme.colorScheme.error,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => unawaited(provider.loadMore()),
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (provider.canLoadMore)
+                        SizedBox(
+                          width: double.infinity,
+                          child: TextButton(
+                            onPressed: () => unawaited(provider.loadMore()),
+                            child: const Text('View more'),
+                          ),
+                        )
+                      else if (provider.canCollapse)
+                        SizedBox(
+                          width: double.infinity,
+                          child: TextButton(
+                            onPressed: () => unawaited(_collapse(provider)),
+                            child: const Text('Show less'),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+}
+
+class _CommentTile extends StatelessWidget {
+  const _CommentTile({required this.comment});
+
+  final MapComment comment;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 18,
+            backgroundImage: comment.author.avatarUrl?.isNotEmpty == true
+                ? NetworkImage(comment.author.avatarUrl!)
+                : null,
+            child: comment.author.avatarUrl?.isNotEmpty == true
+                ? null
+                : Text(comment.author.fullName.isEmpty ? 'U' : comment.author.fullName[0].toUpperCase()),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(comment.author.fullName, style: const TextStyle(fontWeight: FontWeight.w700))),
+                    Text(_formatTime(comment.createdAt), style: theme.textTheme.bodySmall),
+                    if (comment.canDelete)
+                      IconButton(
+                        tooltip: 'Delete comment',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        onPressed: () => unawaited(
+                          _handleAction(context, 'delete'),
+                        ),
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                      ),
+                    if (comment.canReport)
+                      IconButton(
+                        tooltip: 'Report comment',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        onPressed: () => unawaited(
+                          _handleAction(context, 'report'),
+                        ),
+                        icon: const Icon(Icons.outlined_flag, size: 20),
+                      ),
+                  ],
+                ),
+                Text(comment.content, style: theme.textTheme.bodyMedium?.copyWith(height: 1.4)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleAction(BuildContext context, String action) async {
+    final provider = context.read<CommentProvider>();
+    if (action == 'delete') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Delete comment?'),
+          content: const Text('This comment will no longer be visible.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Delete')),
+          ],
+        ),
+      );
+      if (confirmed == true) await provider.delete(comment);
+      return;
+    }
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Report comment'),
+        content: TextField(
+          controller: controller,
+          maxLength: 1000,
+          maxLines: 4,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Reason'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text), child: const Text('Submit')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (reason?.trim().isNotEmpty == true) await provider.report(comment, reason!);
+  }
+
+  static String _formatTime(DateTime value) {
+    final local = value.toLocal();
+    String two(int number) => number.toString().padLeft(2, '0');
+    return '${two(local.day)}/${two(local.month)} ${two(local.hour)}:${two(local.minute)}';
+  }
+}
+
+class MapCommentComposer extends StatefulWidget {
+  const MapCommentComposer({super.key});
+
+  @override
+  State<MapCommentComposer> createState() => _MapCommentComposerState();
+}
+
+class _MapCommentComposerState extends State<MapCommentComposer> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Consumer<CommentProvider>(
+    builder: (context, provider, _) => Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _controller,
+            maxLength: 1000,
+            minLines: 1,
+            maxLines: 4,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: 'Write a comment...',
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                tooltip: 'Post comment',
+                onPressed:
+                    provider.isSubmitting ||
+                        provider.isRefreshing ||
+                        _controller.text.trim().isEmpty
+                    ? null
+                    : () async {
+                        final sent = await provider.create(_controller.text);
+                        if (sent && mounted) {
+                          _controller.clear();
+                          FocusScope.of(context).unfocus();
+                          setState(() {});
+                        }
+                      },
+                icon: provider.isSubmitting
+                    ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.send_outlined),
+              ),
+            ),
+          ),
+          if (provider.errorMessage != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                provider.errorMessage!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _CommentError extends StatelessWidget {
+  const _CommentError({required this.message, required this.onRetry});
+
+  final String? message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Column(
+      children: [
+        Text(message ?? 'Unable to load comments.', textAlign: TextAlign.center),
+        TextButton(onPressed: () => unawaited(onRetry()), child: const Text('Retry')),
+      ],
+    ),
+  );
+}

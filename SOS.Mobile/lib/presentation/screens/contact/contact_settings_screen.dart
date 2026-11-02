@@ -20,7 +20,6 @@ class _DraftContact {
     this.phone,
     this.sms,
     this.call,
-    this.shareLocation,
     this.priority,
   );
   final String? id;
@@ -28,17 +27,16 @@ class _DraftContact {
   String? phone;
   bool sms;
   bool call;
-  bool shareLocation;
   int priority;
-  _DraftContact copy() =>
-      _DraftContact(id, name, phone, sms, call, shareLocation, priority);
+  _DraftContact copy() => _DraftContact(id, name, phone, sms, call, priority);
   Map<String, dynamic> toJson() => {
     'contactId': id,
     'contactName': name,
     'phoneNumber': phone,
     'smsEnabled': sms,
     'callEnabled': call,
-    'shareLocation': shareLocation,
+    // Every SOS SMS includes the current GPS location.
+    'shareLocation': true,
     'priorityOrder': priority,
   };
 }
@@ -87,7 +85,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
               item.phoneNumber,
               item.smsEnabled,
               item.callEnabled,
-              item.shareLocation,
               item.priorityOrder,
             ),
           )
@@ -120,9 +117,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       return;
     }
     _changeDraft((draft) {
-      draft.add(
-        _DraftContact(null, name.trim(), normalized, true, false, false, 0),
-      );
+      draft.add(_DraftContact(null, name.trim(), normalized, true, false, 0));
     }, normalize: true);
   }
 
@@ -339,92 +334,13 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       _phone.clear();
       _notice('Contacts and settings saved on this device.');
     } on AppFailure catch (error) {
-      if (error.kind != FailureKind.conflict || !mounted) {
-        if (mounted) _notice('Unable to save: ${error.message}');
-        return;
-      }
-      await _resolveConflict(payload, content);
+      if (mounted) _notice('Unable to save: ${error.message}');
     } catch (error) {
       if (mounted) {
         _notice('Unable to save contacts and settings. Please try again.');
       }
     } finally {
       if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _resolveConflict(
-    List<Map<String, dynamic>> draft,
-    String content,
-  ) async {
-    final choice = await showDialog<_ContactConflictChoice>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Settings have changed'),
-        content: const Text(
-          'The contact list on this device has changed. '
-          'Load the latest saved version or keep your changes?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () =>
-                Navigator.pop(dialog, _ContactConflictChoice.useSaved),
-            child: const Text('Load saved version'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialog, _ContactConflictChoice.keepLocal),
-            child: const Text('Keep my changes'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || choice == null) return;
-
-    final provider = context.read<ContactProvider>();
-    final user = context.read<SessionProvider>().currentUser;
-    try {
-      if (choice == _ContactConflictChoice.useSaved) {
-        if (user == null) {
-          throw const AppFailure(
-            FailureKind.unauthorized,
-            'Please sign in again.',
-          );
-        }
-        await provider.load(user);
-        if (!mounted) return;
-        if (provider.state != ContactLoadState.loaded) {
-          throw provider.failure ??
-              const AppFailure(
-                FailureKind.server,
-                'Unable to load settings from this device. Please try again.',
-              );
-        }
-        _restore();
-        _notice('Loaded the latest settings from this device.');
-        return;
-      }
-
-      await provider.save(
-        draft,
-        content,
-        conflictResolution: ContactConflictResolution.keepLocal,
-      );
-      if (!mounted) return;
-      _restore();
-      _notice(
-        'Your changes have been saved to the latest version on this device.',
-      );
-    } on AppFailure catch (error) {
-      if (mounted) _notice('Unable to resolve the conflict: ${error.message}');
-    } catch (error) {
-      if (mounted) {
-        _notice('Unable to resolve the conflict. Please reload and try again.');
-      }
     }
   }
 
@@ -475,8 +391,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                           ),
                           const SizedBox(height: 12),
                           const Text(
-                            'Add, edit or delete contacts and configure SMS, calls and location sharing here. '
-                            'Data is saved on this device and available offline.',
+                            'Add, edit or delete contacts and configure SMS and calls here. '
+                            'The current GPS location is always included in SOS SMS messages.',
                           ),
                           const SizedBox(height: 12),
                           TextField(
@@ -581,9 +497,12 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                       'SMS: ${contact.sms ? 'On' : 'Off'}   Calls: ${contact.call ? 'On' : 'Off'}',
                                     ),
                                     Text(
-                                      'SOS alerts: ${contact.sms || contact.call ? 'On' : 'Off'}   Location: ${contact.shareLocation ? 'On' : 'Off'}',
+                                      'SOS alerts: ${contact.sms || contact.call ? 'On' : 'Off'}',
                                     ),
-                                    Text('Priority: ${contact.priority}'),
+                                    if (contact.call)
+                                      Text(
+                                        'Call priority: ${contact.priority}',
+                                      ),
                                     Wrap(
                                       spacing: 8,
                                       children: [
@@ -599,7 +518,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                                               )]
                                                               .sms =
                                                           value;
-                                                    }),
+                                                    }, normalize: true),
                                         ),
                                         FilterChip(
                                           label: const Text('Call'),
@@ -613,19 +532,12 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                                               )]
                                                               .call =
                                                           value;
-                                                    }),
+                                                    }, normalize: true),
                                         ),
-                                        FilterChip(
-                                          label: const Text('Share location'),
-                                          selected: contact.shareLocation,
-                                          onSelected: (value) => _changeDraft((
-                                            draft,
-                                          ) {
-                                            draft[_contacts.indexOf(contact)]
-                                                    .shareLocation =
-                                                value;
-                                          }),
-                                        ),
+                                      ],
+                                    ),
+                                    Row(
+                                      children: [
                                         TextButton(
                                           onPressed: _contacts.first == contact
                                               ? null
@@ -688,5 +600,3 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     );
   }
 }
-
-enum _ContactConflictChoice { useSaved, keepLocal }

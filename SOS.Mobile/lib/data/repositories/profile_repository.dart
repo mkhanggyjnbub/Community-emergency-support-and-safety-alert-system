@@ -1,7 +1,10 @@
 import 'dart:io';
+import 'dart:async';
+import 'package:http/http.dart' as http;
 import '../../models/app_failure.dart';
 import '../../models/user_model.dart';
 import '../../models/sos_user_profile.dart';
+import '../../models/province_address_option.dart';
 import '../remote/profile_api.dart';
 
 abstract final class ProfileCachePolicy {
@@ -11,6 +14,7 @@ abstract final class ProfileCachePolicy {
 }
 
 abstract interface class ProfileRepository {
+  Future<List<ProvinceAddressOption>> getAddressOptions();
   Future<SosUserProfile> getSosUser(String sosId, String? notificationId);
   Future<UserModel> getProfile();
   Future<UserModel> updateProfile(
@@ -24,11 +28,56 @@ class RemoteProfileRepository implements ProfileRepository {
 
   final ProfileApi _api;
   @override
+  Future<List<ProvinceAddressOption>> getAddressOptions() async {
+    final response = await _request(() => _api.getAddressOptions());
+    if (response is Map<String, dynamic> &&
+        response['success'] == true &&
+        response['data'] is List) {
+      return (response['data'] as List)
+          .map(
+            (item) => ProvinceAddressOption.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+          )
+          .toList();
+    }
+    throw const AppFailure(
+      FailureKind.network,
+      'Address options are unavailable. Please retry.',
+    );
+  }
+
+  Future<Object?> _request(Future<Object?> Function() action) async {
+    try {
+      return await action();
+    } on TimeoutException {
+      throw const AppFailure(
+        FailureKind.network,
+        'The request timed out. Please try again.',
+      );
+    } on SocketException {
+      throw const AppFailure(
+        FailureKind.network,
+        'Unable to connect to the server. Please check your connection and try again.',
+      );
+    } on http.RequestAbortedException {
+      rethrow;
+    } on http.ClientException {
+      throw const AppFailure(
+        FailureKind.network,
+        'Unable to connect to the server. Please check your connection and try again.',
+      );
+    }
+  }
+
+  @override
   Future<SosUserProfile> getSosUser(
     String sosId,
     String? notificationId,
   ) async {
-    final response = await _api.getSosUser(sosId, notificationId);
+    final response = await _request(
+      () => _api.getSosUser(sosId, notificationId),
+    );
     if (response is! Map<String, dynamic> ||
         response['success'] != true ||
         response['data'] is! Map<String, dynamic>) {
@@ -42,7 +91,7 @@ class RemoteProfileRepository implements ProfileRepository {
 
   @override
   Future<UserModel> getProfile() async {
-    final response = await _api.getProfile();
+    final response = await _request(_api.getProfile);
 
     if (response is Map<String, dynamic> && response['success'] == true) {
       final data = response['data'] as Map<String, dynamic>;
@@ -98,7 +147,9 @@ class RemoteProfileRepository implements ProfileRepository {
         );
       }
     }
-    final response = await _api.updateProfile(data, avatarPath: avatarPath);
+    final response = await _request(
+      () => _api.updateProfile(data, avatarPath: avatarPath),
+    );
     if (response is Map<String, dynamic> && response['success'] == true) {
       final resData = response['data'] as Map<String, dynamic>;
       final userRole =

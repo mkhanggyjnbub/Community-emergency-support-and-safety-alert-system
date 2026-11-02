@@ -8,6 +8,11 @@ function requireProfile(response) {
 }
 
 export const profileService = {
+  async getAddressOptions() {
+    const result = requireProfile(await profileApi.getAddressOptions());
+    if (!Array.isArray(result) || !result.length) throw new Error("Address options are unavailable.");
+    return result;
+  },
   async getSosUser(sosId, notificationId) {
     return requireProfile(await profileApi.getSosUser(sosId, notificationId));
   },

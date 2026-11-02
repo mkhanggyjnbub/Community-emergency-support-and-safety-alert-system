@@ -57,4 +57,25 @@ internal static class NotificationMappings
         CreatedAt = notification.CreatedAt,
         IsRead = false
     };
+
+    public static CreatedNotificationResponse ToCreatedResponse(this Notification notification) => new()
+    {
+        NotificationId = notification.NotificationId,
+        NotificationType = notification.NotificationType,
+        Title = notification.Title,
+        Content = notification.Content,
+        LifecycleStatus = notification.LifecycleStatus,
+        TargetAudiences = notification.TargetAudiences,
+        RecipientScope = notification.RecipientScope,
+        ProvinceCode = notification.ProvinceCode,
+        CommuneCode = notification.CommuneCode,
+        CreatedAt = notification.CreatedAt,
+        ScheduledAt = notification.ScheduledAt,
+        ProcessingStartedAt = notification.ProcessingStartedAt,
+        SentAt = notification.SentAt,
+        FailedAt = notification.FailedAt,
+        FailureReason = notification.FailureReason,
+        RecipientCount = notification.NotificationRecipients.Count,
+        CanEdit = notification.LifecycleStatus == "scheduled" && notification.ProcessingStartedAt is null
+    };
 }

@@ -9,7 +9,17 @@ public static class NotificationConstants
     public const string SafetyCircleMemberTarget = "safety_circle_member";
     public const string SafetyCircleMembershipTarget = "safety_circle_membership";
     public const string SosAlertType = "sos_alert";
+    public const string NormalType = "normal";
+    public const string EmergencyType = "emergency";
     public const string SosRequestTarget = "sos_request";
     public const string ReceivedEvent = "NotificationReceived";
     public const string PendingDeliveryStatus = "pending";
+    public const string DispatchedDeliveryStatus = "dispatched";
+    public const string FailedDeliveryStatus = "failed";
+    public const string ScheduledStatus = "scheduled";
+    public const string ProcessingStatus = "processing";
+    public const string SentStatus = "sent";
+    public const string FailedStatus = "failed";
+    public const string AllLocationsScope = "all";
+    public const string ByLocationScope = "by_location";
 }

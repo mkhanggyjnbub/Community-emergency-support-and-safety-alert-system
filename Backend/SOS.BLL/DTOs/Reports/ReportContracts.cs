@@ -1,0 +1,46 @@
+namespace SOS.BLL.DTOs.Reports;
+
+public sealed record CreateReportRequest(string TargetType, Guid TargetId, string Reason)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Stream? Image { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ImageFileName { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ImageContentType { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long ImageSizeBytes { get; init; }
+}
+
+public sealed record ReportListRequest(
+    string? TargetType = null, Guid? TargetId = null, string? Status = null,
+    int Page = 1, int PageSize = 20);
+
+public sealed record CreatedReportResponse(
+    Guid ReportId, string TargetType, Guid TargetId, string Status, DateTime CreatedAt);
+
+public sealed record ReportListItemResponse(
+    Guid ReportId, string TargetType, Guid TargetId, string Reason, string Status,
+    Guid ReporterUserId, string ReporterName, DateTime CreatedAt,
+    Guid? ReviewedByStaffId, string? ReviewNote, DateTime? ReviewedAt);
+
+public sealed record ReportListResponse(
+    IReadOnlyList<ReportListItemResponse> Items, int TotalCount, int Page, int PageSize, int TotalPages);
+
+public sealed record ReportTargetResponse(
+    string Type, Guid Id, bool IsAvailable, string? Name, string? Content, string? Status,
+    Guid? AuthorUserId = null, string? AuthorName = null, string? ParentType = null, Guid? ParentId = null);
+
+public sealed record ReportStatusHistoryResponse(
+    Guid ActivityId, string? PreviousStatus, string Status, Guid? ReviewerStaffId,
+    string? ReviewNote, DateTime CreatedAt);
+
+public sealed record ReportDetailResponse(
+    ReportListItemResponse Report, ReportTargetResponse Target, string? ReviewerName,
+    IReadOnlyList<string> AllowedNextStatuses, IReadOnlyList<ReportStatusHistoryResponse> History, string? ImageUrl = null);
+
+public sealed record UpdateReportStatusRequest(
+    string Status, string ExpectedStatus, DateTime? ExpectedReviewedAt = null, string? ReviewNote = null);
+
+public sealed record UpdatedReportStatusResponse(
+    Guid ReportId, string Status, Guid ReviewedByStaffId, string? ReviewNote, DateTime ReviewedAt);

@@ -9,4 +9,9 @@ class NotificationApi {
   Future<Object?> getAll() => _client.get(ApiConstants.notifications);
   Future<Object?> getDetail(String id) =>
       _client.get('${ApiConstants.notifications}/${Uri.encodeComponent(id)}');
+  Future<void> registerPushToken(String token) async {
+    await _client.put('${ApiConstants.notifications}/push-token', body: {
+      'token': token,
+    });
+  }
 }

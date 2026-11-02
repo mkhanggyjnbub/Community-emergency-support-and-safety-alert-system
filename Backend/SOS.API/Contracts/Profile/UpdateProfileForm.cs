@@ -10,5 +10,7 @@ public sealed class UpdateProfileForm
     public string? Gender { get; init; }
     public DateOnly? DateOfBirth { get; init; }
     public string? Address { get; init; }
+    public string? ProvinceCode { get; init; }
+    public string? CommuneCode { get; init; }
     public IFormFile? Avatar { get; init; }
 }
