@@ -1847,6 +1847,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: MainPageHeader(
         title: 'Map',
         leading: BackButton(
@@ -2370,6 +2371,137 @@ class _MapScreenState extends State<MapScreen> {
   }
 }
 
+class _StickyCommentSheetBody extends StatefulWidget {
+  const _StickyCommentSheetBody({
+    required this.padding,
+    required this.horizontalPadding,
+    required this.commentsEnabled,
+    required this.builder,
+    super.key,
+  });
+
+  final EdgeInsetsGeometry padding;
+  final double horizontalPadding;
+  final bool commentsEnabled;
+  final Widget Function(BuildContext context, GlobalKey commentsKey) builder;
+
+  @override
+  State<_StickyCommentSheetBody> createState() =>
+      _StickyCommentSheetBodyState();
+}
+
+class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _viewportKey = GlobalKey();
+  final GlobalKey _commentsKey = GlobalKey();
+  bool _commentsActive = false;
+  bool _visibilityCheckScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_scheduleVisibilityCheck);
+  }
+
+  @override
+  void didUpdateWidget(covariant _StickyCommentSheetBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.commentsEnabled && _commentsActive) {
+      _commentsActive = false;
+    }
+    _scheduleVisibilityCheck();
+  }
+
+  void _scheduleVisibilityCheck() {
+    if (_visibilityCheckScheduled) return;
+    _visibilityCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibilityCheckScheduled = false;
+      if (mounted) _updateCommentVisibility();
+    });
+  }
+
+  void _updateCommentVisibility() {
+    if (!widget.commentsEnabled) return;
+    final commentsBox = _commentsKey.currentContext?.findRenderObject();
+    final viewportBox = _viewportKey.currentContext?.findRenderObject();
+    if (commentsBox is! RenderBox || viewportBox is! RenderBox ||
+        !commentsBox.hasSize || !viewportBox.hasSize) {
+      return;
+    }
+    final commentsTop = commentsBox.localToGlobal(Offset.zero).dy;
+    final commentsBottom = commentsTop + commentsBox.size.height;
+    final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
+    final viewportBottom = viewportTop + viewportBox.size.height;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final nextActive = keyboardVisible && _commentsActive
+        ? true
+        : _commentsActive
+        ? commentsBottom > viewportTop && commentsTop < viewportBottom + 96
+        : commentsBottom > viewportTop && commentsTop < viewportBottom;
+    if (nextActive != _commentsActive) {
+      setState(() => _commentsActive = nextActive);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController
+      ..removeListener(_scheduleVisibilityCheck)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final userType = context.select<SessionProvider, String?>(
+      (provider) => provider.currentUser?.userType,
+    );
+    final canCreateComment = widget.commentsEnabled &&
+        (userType == 'Customer' || userType == 'Supporter');
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    _scheduleVisibilityCheck();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            key: _viewportKey,
+            controller: _scrollController,
+            padding: widget.padding,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: widget.builder(context, _commentsKey),
+          ),
+        ),
+        if (canCreateComment)
+          Offstage(
+            offstage: !_commentsActive,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                border: Border(
+                  top: BorderSide(color: Theme.of(context).dividerColor),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                minimum: EdgeInsets.fromLTRB(
+                  widget.horizontalPadding,
+                  0,
+                  widget.horizontalPadding,
+                  MainBottomNavigation.sosBodyOverlap +
+                      (keyboardVisible ? 4 : 8),
+                ),
+                child: const MapCommentComposer(),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _DangerousRouteDetailsSheet extends StatelessWidget {
   const _DangerousRouteDetailsSheet({
     required this.route,
@@ -2392,9 +2524,12 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.78,
       ),
-      child: SingleChildScrollView(
+      child: _StickyCommentSheetBody(
+        key: ValueKey('route-comments-${route.id}'),
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-        child: Column(
+        horizontalPadding: 20,
+        commentsEnabled: route.status.toLowerCase() == 'approved',
+        builder: (context, commentsKey) => Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2479,7 +2614,11 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
             ),
           ],
           if (route.status.toLowerCase() == 'approved')
-            MapCommentSection(targetType: 'dangerous_route', targetId: route.id),
+            MapCommentSection(
+              key: commentsKey,
+              targetType: 'dangerous_route',
+              targetId: route.id,
+            ),
           ],
         ),
       ),
@@ -2506,9 +2645,12 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * 0.78,
           ),
-          child: SingleChildScrollView(
+          child: _StickyCommentSheetBody(
+            key: ValueKey('zone-comments-${zone.id}'),
             padding: const EdgeInsets.all(16),
-            child: Column(
+            horizontalPadding: 16,
+            commentsEnabled: zone.status.toLowerCase() == 'approved',
+            builder: (context, commentsKey) => Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -2550,7 +2692,11 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
                 ),
               ],
               if (zone.status.toLowerCase() == 'approved')
-                MapCommentSection(targetType: 'danger_zone', targetId: zone.id),
+                MapCommentSection(
+                  key: commentsKey,
+                  targetType: 'danger_zone',
+                  targetId: zone.id,
+                ),
               ],
             ),
           ),
@@ -2594,9 +2740,12 @@ class _CheckpointDetailsSheet extends StatelessWidget {
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.78,
         ),
-        child: SingleChildScrollView(
+        child: _StickyCommentSheetBody(
+          key: ValueKey('checkpoint-comments-${checkpoint.id}'),
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-          child: Column(
+          horizontalPadding: 20,
+          commentsEnabled: checkpoint.status.toLowerCase() == 'approved',
+          builder: (context, commentsKey) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Center(
@@ -2729,7 +2878,11 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                 ),
               ),
               if (checkpoint.status.toLowerCase() == 'approved')
-                MapCommentSection(targetType: 'checkpoint', targetId: checkpoint.id),
+                MapCommentSection(
+                  key: commentsKey,
+                  targetType: 'checkpoint',
+                  targetId: checkpoint.id,
+                ),
               if (checkpoint.isOwnedByCurrentUser &&
                   checkpoint.status == 'approved' &&
                   checkpoint.pendingChangeStatus != 'pending') ...[

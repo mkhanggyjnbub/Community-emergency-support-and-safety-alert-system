@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 
 import '../../models/comment_model.dart';
 import '../../providers/comment_provider.dart';
-import '../../providers/session_provider.dart';
 
 class MapCommentSection extends StatefulWidget {
   const MapCommentSection({
@@ -121,6 +120,7 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                           provider.target?.key != _target.key ||
                               provider.state == CommentLoadState.loading ||
                               provider.isLoadingMore ||
+                              provider.isRefreshing ||
                               provider.isSubmitting
                           ? null
                           : (value) {
@@ -131,6 +131,11 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                     ),
                   ),
                 ],
+              ),
+              Consumer<CommentProvider>(
+                builder: (_, provider, _) => provider.isRefreshing
+                    ? const LinearProgressIndicator(minHeight: 2)
+                    : const SizedBox.shrink(),
               ),
               Consumer<CommentProvider>(
                 builder: (context, provider, _) {
@@ -156,6 +161,15 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                     children: [
                       if (provider.newCommentCount > 0)
                         _NewCommentsBanner(count: provider.newCommentCount),
+                      if (provider.errorMessage != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            provider.errorMessage!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: theme.colorScheme.error),
+                          ),
+                        ),
                       if (provider.visibleComments.isEmpty)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 16),
@@ -216,7 +230,6 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                             child: const Text('Ẩn bớt'),
                           ),
                         ),
-                      if (_canCreate(context)) const _CommentComposer(),
                     ],
                   );
                 },
@@ -228,10 +241,6 @@ class _MapCommentSectionState extends State<MapCommentSection> {
     );
   }
 
-  static bool _canCreate(BuildContext context) {
-    final userType = context.read<SessionProvider>().currentUser?.userType;
-    return userType == 'Customer' || userType == 'Supporter';
-  }
 }
 
 class _NewCommentsBanner extends StatelessWidget {
@@ -356,14 +365,14 @@ class _CommentTile extends StatelessWidget {
   }
 }
 
-class _CommentComposer extends StatefulWidget {
-  const _CommentComposer();
+class MapCommentComposer extends StatefulWidget {
+  const MapCommentComposer({super.key});
 
   @override
-  State<_CommentComposer> createState() => _CommentComposerState();
+  State<MapCommentComposer> createState() => _MapCommentComposerState();
 }
 
-class _CommentComposerState extends State<_CommentComposer> {
+class _MapCommentComposerState extends State<MapCommentComposer> {
   final TextEditingController _controller = TextEditingController();
 
   @override
@@ -386,11 +395,14 @@ class _CommentComposerState extends State<_CommentComposer> {
             maxLines: 4,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              hintText: 'Write a comment',
+              hintText: 'Viết bình luận...',
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
                 tooltip: 'Post comment',
-                onPressed: provider.isSubmitting || _controller.text.trim().isEmpty
+                onPressed:
+                    provider.isSubmitting ||
+                        provider.isRefreshing ||
+                        _controller.text.trim().isEmpty
                     ? null
                     : () async {
                         final sent = await provider.create(_controller.text);
@@ -406,7 +418,7 @@ class _CommentComposerState extends State<_CommentComposer> {
               ),
             ),
           ),
-          if (provider.state == CommentLoadState.ready && provider.errorMessage != null)
+          if (provider.errorMessage != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
