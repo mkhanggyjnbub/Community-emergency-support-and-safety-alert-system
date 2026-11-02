@@ -77,6 +77,17 @@ public sealed class AccountController : ControllerBase
         return Ok(ApiResponse<bool>.Ok(true));
     }
 
+    [HttpPut("{code}/supporter")]
+    [Authorize(Roles = "Administrator")]
+    public async Task<ActionResult<ApiResponse<PromoteSupporterResponse>>> PromoteToSupporter(
+        [FromRoute] string code, CancellationToken cancellationToken = default)
+    {
+        var result = await _accountService.PromoteToSupporterAsync(code, cancellationToken);
+        if (result is null) return NotFound(ApiResponse<PromoteSupporterResponse>.Fail("User account not found."));
+        return Ok(ApiResponse<PromoteSupporterResponse>.Ok(result,
+            result.Changed ? "Customer promoted to Supporter successfully. Please sign in again." : "This account is already a Supporter."));
+    }
+
     [HttpPost]
     [Authorize(Roles = "Administrator")]
     public async Task<ActionResult<ApiResponse<AccountDetailResponse>>> CreateAccount(

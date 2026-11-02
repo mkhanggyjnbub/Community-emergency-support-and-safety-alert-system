@@ -76,8 +76,16 @@ export function mountProfileAddressPicker(root, loadOptions) {
       ready = true;
       if (!changed) reset(initial);
       else { refresh(); feedback.textContent = "Select a province/city first, then a ward/commune."; }
-    } catch {
-      feedback.textContent = "Could not load address options. Retry before saving your profile.";
+    } catch (error) {
+      const status = Number(error?.status);
+      let detail;
+      if (status === 404) detail = "The address API was not found (HTTP 404). Update the backend and check the API URL.";
+      else if (status === 401) detail = "Your session has expired (HTTP 401). Please sign in again.";
+      else if (status === 403) detail = "Address access was denied (HTTP 403). Please contact an administrator.";
+      else if (status >= 500) detail = `The address API failed (HTTP ${status}). Check the backend logs and retry.`;
+      else if (status >= 400) detail = `The address request failed (HTTP ${status}). Retry before saving your profile.`;
+      else detail = "Check the API connection and refresh this page, then retry before saving your profile.";
+      feedback.textContent = `Could not load address options. ${detail}`;
       retry.hidden = false;
     }
   }
