@@ -10,6 +10,7 @@ class SignalRService {
 
   final Future<String?> Function()? _accessTokenProvider;
   HubConnection? _connection;
+  Future<void>? _connectFuture;
 
   HubConnection get connection => _connection ??= HubConnectionBuilder()
       .withUrl(
@@ -52,8 +53,52 @@ class SignalRService {
   void onDangerousRouteChanged(RealtimeHandler handler) =>
       connection.on('DangerousRouteChanged', handler);
 
+  void onDangerZoneChanged(RealtimeHandler handler) =>
+      connection.on('DangerZoneChanged', handler);
+
+  void onCommentCreated(RealtimeHandler handler) =>
+      connection.on('CommentCreated', handler);
+
+  void onCommentDeleted(RealtimeHandler handler) =>
+      connection.on('CommentDeleted', handler);
+
+  void onReconnected(void Function() handler) =>
+      connection.onreconnected(({connectionId}) => handler());
+
   Future<void> connect() async {
-    await connection.start();
+    if (connection.state == HubConnectionState.Connected ||
+        connection.state == HubConnectionState.Reconnecting) {
+      return;
+    }
+    final pendingConnection = _connectFuture;
+    if (pendingConnection != null) {
+      await pendingConnection;
+      return;
+    }
+    final startFuture = connection.start();
+    if (startFuture == null) return;
+    _connectFuture = startFuture;
+    try {
+      await startFuture;
+    } finally {
+      if (identical(_connectFuture, startFuture)) _connectFuture = null;
+    }
+  }
+
+  Future<void> joinCommentGroup(String targetType, String targetId) async {
+    await connect();
+    await connection.invoke(
+      'JoinCommentGroup',
+      args: <Object>[targetType, targetId],
+    );
+  }
+
+  Future<void> leaveCommentGroup(String targetType, String targetId) async {
+    if (connection.state != HubConnectionState.Connected) return;
+    await connection.invoke(
+      'LeaveCommentGroup',
+      args: <Object>[targetType, targetId],
+    );
   }
 
   Future<void> disconnect() async {

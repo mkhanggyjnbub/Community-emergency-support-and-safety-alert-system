@@ -1,10 +1,16 @@
 import 'contact_model.dart';
 
 class ContactSettings {
-  const ContactSettings(this.contacts, this.smsContent, this.settingsUpdatedAt);
+  const ContactSettings(
+    this.contacts,
+    this.smsContent,
+    this.settingsUpdatedAt, {
+    this.pendingSync = false,
+  });
   final List<ContactModel> contacts;
   final String smsContent;
   final DateTime? settingsUpdatedAt;
+  final bool pendingSync;
 
   factory ContactSettings.fromJson(Map<String, dynamic> json) =>
       ContactSettings(
