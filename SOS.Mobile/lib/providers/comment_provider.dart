@@ -32,6 +32,7 @@ class CommentProvider extends ChangeNotifier {
   String? errorMessage;
   String? loadMoreErrorMessage;
   bool isLoadingMore = false;
+  bool isRefreshing = false;
   bool isSubmitting = false;
   int newCommentCount = 0;
   int visibleCommentCount = 0;
@@ -69,6 +70,7 @@ class CommentProvider extends ChangeNotifier {
     errorMessage = null;
     loadMoreErrorMessage = null;
     isLoadingMore = false;
+    isRefreshing = false;
     isSubmitting = false;
     newCommentCount = 0;
     visibleCommentCount = 0;
@@ -94,6 +96,7 @@ class CommentProvider extends ChangeNotifier {
     errorMessage = null;
     loadMoreErrorMessage = null;
     isLoadingMore = false;
+    isRefreshing = false;
     isSubmitting = false;
     newCommentCount = 0;
     visibleCommentCount = 0;
@@ -122,6 +125,7 @@ class CommentProvider extends ChangeNotifier {
     totalPages = 0;
     errorMessage = null;
     loadMoreErrorMessage = null;
+    isRefreshing = false;
     newCommentCount = 0;
     visibleCommentCount = 0;
     _paginationNeedsSync = false;
@@ -144,13 +148,67 @@ class CommentProvider extends ChangeNotifier {
   }
 
   Future<void> changeSort(String value) async {
-    if (value == sort || (value != 'newest' && value != 'oldest')) return;
+    if (value == sort ||
+        (value != 'newest' && value != 'oldest') ||
+        isRefreshing ||
+        isLoadingMore ||
+        isSubmitting) {
+      return;
+    }
+    final current = target;
+    if (current == null) return;
+    final previousSort = sort;
     sort = value;
-    await retry();
+    isRefreshing = true;
+    errorMessage = null;
+    loadMoreErrorMessage = null;
+    final pendingCreatedAtStart = Set<String>.of(
+      _pendingCreatedCommentIds,
+    );
+    final revision = ++_revision;
+    _notify();
+    try {
+      final response = await _repository.list(
+        current,
+        page: 1,
+        pageSize: pageSize,
+        sort: value,
+      );
+      if (_disposed ||
+          revision != _revision ||
+          target?.key != current.key) {
+        return;
+      }
+      comments = _deduplicate(response.items);
+      totalCount = response.totalCount;
+      currentPage = response.page;
+      totalPages = response.totalPages;
+      visibleCommentCount = comments.length.clamp(0, pageSize).toInt();
+      _pendingCreatedCommentIds.removeAll(pendingCreatedAtStart);
+      newCommentCount = _pendingCreatedCommentIds.length;
+      _paginationNeedsSync = _pendingCreatedCommentIds.isNotEmpty;
+      state = CommentLoadState.ready;
+    } catch (error) {
+      if (!_disposed && revision == _revision) {
+        sort = previousSort;
+        errorMessage = error.toString();
+      }
+    } finally {
+      if (!_disposed && revision == _revision) {
+        isRefreshing = false;
+        _notify();
+        _schedulePendingRealtimeSync();
+      }
+    }
   }
 
   Future<void> loadMore() async {
-    if (!canLoadMore || isLoadingMore || state != CommentLoadState.ready) return;
+    if (!canLoadMore ||
+        isLoadingMore ||
+        isRefreshing ||
+        state != CommentLoadState.ready) {
+      return;
+    }
     loadMoreErrorMessage = null;
     if (visibleCommentCount < comments.length) {
       visibleCommentCount = (visibleCommentCount + pageSize)
@@ -173,6 +231,7 @@ class CommentProvider extends ChangeNotifier {
     if (!_disposed && target?.key == targetKey) {
       isLoadingMore = false;
       _notify();
+      _schedulePendingRealtimeSync();
     }
   }
 
@@ -187,17 +246,63 @@ class CommentProvider extends ChangeNotifier {
   Future<bool> create(String value) async {
     final current = target;
     final content = value.trim();
-    if (current == null || content.isEmpty || content.length > 1000 || isSubmitting) return false;
+    if (current == null ||
+        content.isEmpty ||
+        content.length > 1000 ||
+        isSubmitting ||
+        isRefreshing) {
+      return false;
+    }
     isSubmitting = true;
     errorMessage = null;
     final revision = _revision;
     _notify();
     try {
-      await _repository.create(current, content);
+      final created = await _repository.create(current, content);
       if (revision != _revision || target?.key != current.key) return false;
+      final realtimeAlreadyCounted = _pendingCreatedCommentIds.remove(
+        created.id,
+      );
+      final totalBeforeCreate = realtimeAlreadyCounted
+          ? (totalCount > 0 ? totalCount - 1 : 0)
+          : totalCount;
+      final hadLoadedAllComments = comments.length >= totalBeforeCreate;
+      if (!realtimeAlreadyCounted) totalCount++;
+      newCommentCount = _pendingCreatedCommentIds.length;
+      final withoutCreated = comments
+          .where((comment) => comment.id != created.id)
+          .toList(growable: false);
+      if (sort == 'newest') {
+        comments = [created, ...withoutCreated];
+        if (!hadLoadedAllComments) {
+          final loadedCapacity = (currentPage < 1 ? 1 : currentPage) * pageSize;
+          if (comments.length > loadedCapacity) {
+            comments = comments.take(loadedCapacity).toList(growable: false);
+          }
+        }
+        if (hadLoadedAllComments &&
+            visibleCommentCount >= totalBeforeCreate) {
+          visibleCommentCount++;
+        } else if (visibleCommentCount == 0) {
+          visibleCommentCount = 1;
+        }
+      } else if (hadLoadedAllComments) {
+        comments = [...withoutCreated, created];
+        if (visibleCommentCount >= totalBeforeCreate) {
+          visibleCommentCount++;
+        }
+      }
+      visibleCommentCount = visibleCommentCount
+          .clamp(0, comments.length)
+          .toInt();
+      totalPages = totalCount == 0
+          ? 0
+          : (totalCount + pageSize - 1) ~/ pageSize;
+      if (hadLoadedAllComments) currentPage = totalPages;
+      _paginationNeedsSync = _pendingCreatedCommentIds.isNotEmpty;
       isSubmitting = false;
+      errorMessage = null;
       _notify();
-      await retry();
       return true;
     } catch (error) {
       if (revision == _revision) errorMessage = error.toString();
@@ -206,12 +311,13 @@ class CommentProvider extends ChangeNotifier {
       if (revision == _revision) {
         isSubmitting = false;
         _notify();
+        _schedulePendingRealtimeSync();
       }
     }
   }
 
   Future<bool> delete(MapComment comment) async {
-    if (!comment.canDelete || isSubmitting) return false;
+    if (!comment.canDelete || isSubmitting || isRefreshing) return false;
     isSubmitting = true;
     errorMessage = null;
     final revision = _revision;
@@ -240,13 +346,20 @@ class CommentProvider extends ChangeNotifier {
       if (revision == _revision) {
         isSubmitting = false;
         _notify();
+        _schedulePendingRealtimeSync();
       }
     }
   }
 
   Future<bool> report(MapComment comment, String reason) async {
     final normalized = reason.trim();
-    if (!comment.canReport || normalized.isEmpty || normalized.length > 1000 || isSubmitting) return false;
+    if (!comment.canReport ||
+        normalized.isEmpty ||
+        normalized.length > 1000 ||
+        isSubmitting ||
+        isRefreshing) {
+      return false;
+    }
     isSubmitting = true;
     errorMessage = null;
     final revision = _revision;
@@ -261,6 +374,7 @@ class CommentProvider extends ChangeNotifier {
       if (revision == _revision) {
         isSubmitting = false;
         _notify();
+        _schedulePendingRealtimeSync();
       }
     }
   }
@@ -297,9 +411,8 @@ class CommentProvider extends ChangeNotifier {
       }
     }
     _notify();
+    _schedulePendingRealtimeSync();
   }
-
-  Future<void> applyRealtimeRefresh() => _resyncLoadedPages();
 
   void _bindRealtime() {
     final realtime = _realtime;
@@ -349,6 +462,26 @@ class CommentProvider extends ChangeNotifier {
     newCommentCount = _pendingCreatedCommentIds.length;
     _paginationNeedsSync = true;
     _notify();
+    _schedulePendingRealtimeSync();
+  }
+
+  void _schedulePendingRealtimeSync() {
+    if (_disposed ||
+        _pendingCreatedCommentIds.isEmpty ||
+        isSubmitting ||
+        isRefreshing ||
+        isLoadingMore ||
+        state == CommentLoadState.loading) {
+      return;
+    }
+    unawaited(_refreshAfterRealtimeCreate());
+  }
+
+  Future<void> _refreshAfterRealtimeCreate() async {
+    await _resyncLoadedPages();
+    if (!_disposed && _pendingCreatedCommentIds.isNotEmpty) {
+      await _resyncLoadedPages();
+    }
   }
 
   void _handleCommentDeleted(List<Object?>? arguments) {
@@ -398,6 +531,9 @@ class CommentProvider extends ChangeNotifier {
     }
     final pagesToLoad = currentPage < 1 ? 1 : currentPage;
     final previousVisibleCount = visibleCommentCount;
+    final pendingCreatedAtStart = Set<String>.of(
+      _pendingCreatedCommentIds,
+    );
     final revision = ++_revision;
     return _realtimeSync = (() async {
       try {
@@ -429,9 +565,9 @@ class CommentProvider extends ChangeNotifier {
         state = CommentLoadState.ready;
         errorMessage = null;
         loadMoreErrorMessage = null;
-        _paginationNeedsSync = false;
-        newCommentCount = 0;
-        _pendingCreatedCommentIds.clear();
+        _pendingCreatedCommentIds.removeAll(pendingCreatedAtStart);
+        newCommentCount = _pendingCreatedCommentIds.length;
+        _paginationNeedsSync = _pendingCreatedCommentIds.isNotEmpty;
         _notify();
       } catch (error) {
         if (!_disposed && revision == _revision) {

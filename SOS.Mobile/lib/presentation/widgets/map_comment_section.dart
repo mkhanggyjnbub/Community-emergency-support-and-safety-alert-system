@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 
 import '../../models/comment_model.dart';
 import '../../providers/comment_provider.dart';
-import '../../providers/session_provider.dart';
 
 class MapCommentSection extends StatefulWidget {
   const MapCommentSection({
@@ -97,8 +96,8 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                         final matches = provider.target?.key == _target.key;
                         return Text(
                           matches && provider.state != CommentLoadState.idle
-                              ? 'Bình luận (${provider.totalCount})'
-                              : 'Bình luận',
+                              ? 'Comments (${provider.totalCount})'
+                              : 'Comments',
                           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                         );
                       },
@@ -110,17 +109,18 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                       items: const [
                         DropdownMenuItem(
                           value: 'newest',
-                          child: Text('Mới nhất'),
+                          child: Text('Newest'),
                         ),
                         DropdownMenuItem(
                           value: 'oldest',
-                          child: Text('Cũ nhất'),
+                          child: Text('Oldest'),
                         ),
                       ],
                       onChanged:
                           provider.target?.key != _target.key ||
                               provider.state == CommentLoadState.loading ||
                               provider.isLoadingMore ||
+                              provider.isRefreshing ||
                               provider.isSubmitting
                           ? null
                           : (value) {
@@ -131,6 +131,11 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                     ),
                   ),
                 ],
+              ),
+              Consumer<CommentProvider>(
+                builder: (_, provider, _) => provider.isRefreshing
+                    ? const LinearProgressIndicator(minHeight: 2)
+                    : const SizedBox.shrink(),
               ),
               Consumer<CommentProvider>(
                 builder: (context, provider, _) {
@@ -154,12 +159,19 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                   }
                   return Column(
                     children: [
-                      if (provider.newCommentCount > 0)
-                        _NewCommentsBanner(count: provider.newCommentCount),
+                      if (provider.errorMessage != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            provider.errorMessage!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: theme.colorScheme.error),
+                          ),
+                        ),
                       if (provider.visibleComments.isEmpty)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 16),
-                          child: Text('Chưa có bình luận.'),
+                          child: Text('No comments yet.'),
                         )
                       else
                         ...provider.visibleComments.map(
@@ -176,7 +188,7 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               ),
                               SizedBox(width: 10),
-                              Text('Đang tải thêm...'),
+                              Text('Loading more...'),
                             ],
                           ),
                         )
@@ -194,18 +206,17 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                               ),
                               TextButton(
                                 onPressed: () => unawaited(provider.loadMore()),
-                                child: const Text('Thử lại'),
+                                child: const Text('Retry'),
                               ),
                             ],
                           ),
                         )
-                      else if (provider.canLoadMore &&
-                          provider.newCommentCount == 0)
+                      else if (provider.canLoadMore)
                         SizedBox(
                           width: double.infinity,
                           child: TextButton(
                             onPressed: () => unawaited(provider.loadMore()),
-                            child: const Text('Xem thêm'),
+                            child: const Text('View more'),
                           ),
                         )
                       else if (provider.canCollapse)
@@ -213,10 +224,9 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                           width: double.infinity,
                           child: TextButton(
                             onPressed: () => unawaited(_collapse(provider)),
-                            child: const Text('Ẩn bớt'),
+                            child: const Text('Show less'),
                           ),
                         ),
-                      if (_canCreate(context)) const _CommentComposer(),
                     ],
                   );
                 },
@@ -228,35 +238,6 @@ class _MapCommentSectionState extends State<MapCommentSection> {
     );
   }
 
-  static bool _canCreate(BuildContext context) {
-    final userType = context.read<SessionProvider>().currentUser?.userType;
-    return userType == 'Customer' || userType == 'Supporter';
-  }
-}
-
-class _NewCommentsBanner extends StatelessWidget {
-  const _NewCommentsBanner({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: SizedBox(
-      width: double.infinity,
-      child: OutlinedButton.icon(
-        onPressed: () => unawaited(
-          context.read<CommentProvider>().applyRealtimeRefresh(),
-        ),
-        icon: const Icon(Icons.refresh, size: 18),
-        label: Text(
-          count == 1
-              ? 'Có bình luận mới – Nhấn để cập nhật'
-              : 'Có $count bình luận mới – Nhấn để cập nhật',
-        ),
-      ),
-    ),
-  );
 }
 
 class _CommentTile extends StatelessWidget {
@@ -290,14 +271,31 @@ class _CommentTile extends StatelessWidget {
                   children: [
                     Expanded(child: Text(comment.author.fullName, style: const TextStyle(fontWeight: FontWeight.w700))),
                     Text(_formatTime(comment.createdAt), style: theme.textTheme.bodySmall),
-                    if (comment.canDelete || comment.canReport)
-                      PopupMenuButton<String>(
-                        padding: EdgeInsets.zero,
-                        onSelected: (action) => _handleAction(context, action),
-                        itemBuilder: (_) => [
-                          if (comment.canDelete) const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                          if (comment.canReport) const PopupMenuItem(value: 'report', child: Text('Report')),
-                        ],
+                    if (comment.canDelete)
+                      IconButton(
+                        tooltip: 'Delete comment',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        onPressed: () => unawaited(
+                          _handleAction(context, 'delete'),
+                        ),
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                      ),
+                    if (comment.canReport)
+                      IconButton(
+                        tooltip: 'Report comment',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        onPressed: () => unawaited(
+                          _handleAction(context, 'report'),
+                        ),
+                        icon: const Icon(Icons.outlined_flag, size: 20),
                       ),
                   ],
                 ),
@@ -356,14 +354,14 @@ class _CommentTile extends StatelessWidget {
   }
 }
 
-class _CommentComposer extends StatefulWidget {
-  const _CommentComposer();
+class MapCommentComposer extends StatefulWidget {
+  const MapCommentComposer({super.key});
 
   @override
-  State<_CommentComposer> createState() => _CommentComposerState();
+  State<MapCommentComposer> createState() => _MapCommentComposerState();
 }
 
-class _CommentComposerState extends State<_CommentComposer> {
+class _MapCommentComposerState extends State<MapCommentComposer> {
   final TextEditingController _controller = TextEditingController();
 
   @override
@@ -386,11 +384,14 @@ class _CommentComposerState extends State<_CommentComposer> {
             maxLines: 4,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              hintText: 'Write a comment',
+              hintText: 'Write a comment...',
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
                 tooltip: 'Post comment',
-                onPressed: provider.isSubmitting || _controller.text.trim().isEmpty
+                onPressed:
+                    provider.isSubmitting ||
+                        provider.isRefreshing ||
+                        _controller.text.trim().isEmpty
                     ? null
                     : () async {
                         final sent = await provider.create(_controller.text);
@@ -406,7 +407,7 @@ class _CommentComposerState extends State<_CommentComposer> {
               ),
             ),
           ),
-          if (provider.state == CommentLoadState.ready && provider.errorMessage != null)
+          if (provider.errorMessage != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
