@@ -1,7 +1,8 @@
-import { mapService } from "../services/mapService.js?v=20261029.1";
+import { mapService } from "../services/mapService.js?v=20261101.2";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js";
+import { mountDirectionsPlanner } from "./directionsPlanner.js?v=20261101.2";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -150,9 +151,13 @@ export async function mountMap(root, session) {
     };
     bindDetailPanel(elements, state);
     bindSearch(elements, state);
+    state.directionsPlanner = mountDirectionsPlanner(root, map);
     await initializeCheckpoints(elements, state);
     await initializeDangerZones(elements, state);
     await initializeDangerousRoutes(elements, state);
+    if (!state.canManageCheckpoints) {
+      window.setInterval(() => removeExpiredMapItems(elements, state), 30_000);
+    }
     const refreshCheckpoints = () => { void loadLatestCheckpoints(elements, state); };
     document.addEventListener("sos:checkpoint-changed", refreshCheckpoints);
     document.addEventListener("sos:checkpoint-sync", refreshCheckpoints);
@@ -173,6 +178,19 @@ export async function mountMap(root, session) {
   } finally {
     setLoading(elements, false);
   }
+}
+
+function removeExpiredMapItems(elements, state) {
+  const now = Date.now();
+  const isActive = (item) => !item.expiresAt || Date.parse(item.expiresAt) > now;
+  const routes = state.dangerousRoutes.filter(isActive);
+  const zones = state.dangerZones.filter(isActive);
+  if (routes.length === state.dangerousRoutes.length && zones.length === state.dangerZones.length) return;
+  state.dangerousRoutes = routes;
+  state.dangerZones = zones;
+  renderDangerousRoutes(elements, state);
+  renderDangerZones(elements, state);
+  closeDetailPanel(elements, state);
 }
 
 async function initializeActiveSos(state) {
@@ -428,6 +446,10 @@ function showCheckpointDetails(elements, state, checkpoint) {
   badges.append(
     createDetailBadge(checkpoint.status || "approved", `status-${checkpoint.status || "approved"}`),
     createDetailBadge(`${checkpoint.riskLevel || "unknown"} risk`, `risk-${checkpoint.riskLevel || "unknown"}`),
+    createDetailBadge(
+      checkpoint.visibility || "public",
+      `visibility-${checkpoint.visibility || "public"}`,
+    ),
   );
   article.append(badges);
 
@@ -540,6 +562,34 @@ function formatDetailDate(value) {
     : new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
+function expirationInputValue(value, useDefault = false) {
+  const date = value ? new Date(value) : useDefault ? new Date(Date.now() + 24 * 60 * 60 * 1000) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+function expirationIsoValue(value) {
+  const text = String(value || "").trim();
+  if (!text) return null;
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function validateFutureExpiration(form, statusElement) {
+  const input = form.elements.expiresAt;
+  const expiresAt = expirationIsoValue(input?.value);
+  if (!expiresAt) return null;
+  if (Date.parse(expiresAt) <= Date.now()) {
+    const message = "Expiration time must be in the future.";
+    statusElement.textContent = message;
+    input.focus();
+    input.reportValidity();
+    return false;
+  }
+  return expiresAt;
+}
+
 function bindCheckpointManagement(elements, state) {
   const startPicking = () => beginCheckpointPicking(elements, state);
   elements.newCheckpointButton?.addEventListener("click", startPicking);
@@ -612,6 +662,7 @@ function bindCheckpointManagement(elements, state) {
       request.append("latitude", String(form.get("latitude") || ""));
       request.append("longitude", String(form.get("longitude") || ""));
       request.append("riskLevel", String(form.get("riskLevel") || "unknown"));
+      request.append("visibility", String(form.get("visibility") || "public"));
       if (state.canManageCheckpoints) request.append("status", String(form.get("status") || "pending"));
       if (image instanceof File && image.size > 0) request.append("image", image, image.name);
     }
@@ -689,7 +740,8 @@ function renderDangerZones(elements, state) {
     },
   });
   state.map.on("click", "danger-zones-fill", (event) => {
-    if (state.isPickingCheckpointLocation || state.isPickingDangerousRoute || state.isPickingDangerZone) return;
+    if (state.isPickingCheckpointLocation || state.isPickingDangerousRoute || state.isPickingDangerZone
+        || state.directionsPlanner?.isPicking) return;
     const zoneId = event.features?.[0]?.properties?.zoneId;
     const zone = state.dangerZones.find((item) => item.zoneId === zoneId);
     if (zone) showDangerZoneDetails(elements, state, zone);
@@ -722,6 +774,7 @@ function showDangerZoneDetails(elements, state, zone) {
     ["Created by", zone.createdBy],
     ["Created", formatDetailDate(zone.createdAt)],
     ["Last updated", formatDetailDate(zone.updatedAt || zone.createdAt)],
+    ["Active until", zone.expiresAt ? formatDetailDate(zone.expiresAt) : "Turned off manually"],
   ].forEach(([labelText, valueText]) => {
     if (!valueText) return;
     appendDetailRow(details, labelText, valueText);
@@ -828,12 +881,15 @@ function bindDangerZoneManagement(elements, state) {
       elements.dangerZoneFormStatus.textContent = "Choose a valid circle position and radius.";
       return;
     }
+    const expiresAt = validateFutureExpiration(elements.dangerZoneForm, elements.dangerZoneFormStatus);
+    if (expiresAt === false) return;
     const request = {
       zoneName: String(form.get("zoneName") || "").trim(),
       description: String(form.get("description") || "").trim() || null,
       boundary,
       riskLevel: String(form.get("riskLevel") || "unknown"),
       status: String(form.get("status") || "pending"),
+      expiresAt,
       image: form.get("image"),
     };
     elements.dangerZoneFormStatus.textContent = "Saving danger zone...";
@@ -856,6 +912,7 @@ function bindDangerZoneManagement(elements, state) {
 }
 
 function beginDangerZoneCircle(elements, state, zone) {
+  state.directionsPlanner?.close();
   cancelCheckpointPicking(elements, state);
   if (state.isPickingDangerousRoute) cancelDangerousRoutePicking(elements, state);
   state.editingDangerZone = zone;
@@ -897,6 +954,8 @@ function openDangerZoneForm(elements, state, zone) {
   elements.dangerZoneForm.elements.description.value = zone?.description || "";
   elements.dangerZoneForm.elements.riskLevel.value = zone?.riskLevel || "unknown";
   elements.dangerZoneForm.elements.status.value = zone?.status || "pending";
+  elements.dangerZoneForm.elements.expiresAt.min = expirationInputValue(new Date(Date.now() + 60_000));
+  elements.dangerZoneForm.elements.expiresAt.value = expirationInputValue(zone?.expiresAt, !zone);
   updateDangerZoneCircleFields(elements, state);
   elements.dangerZoneDialogTitle.textContent = zone ? "Edit danger zone" : "New danger zone";
   elements.dangerZoneFormStatus.textContent = "";
@@ -1149,7 +1208,8 @@ function renderDangerousRoutes(elements, state) {
     },
   });
   state.map.on("click", "dangerous-routes-line", (event) => {
-    if (state.isPickingCheckpointLocation || state.isPickingDangerousRoute || state.isPickingDangerZone) return;
+    if (state.isPickingCheckpointLocation || state.isPickingDangerousRoute || state.isPickingDangerZone
+        || state.directionsPlanner?.isPicking) return;
     const point = event.point;
     const hitFeatures = state.map.queryRenderedFeatures(
       [[point.x - 8, point.y - 8], [point.x + 8, point.y + 8]],
@@ -1235,7 +1295,11 @@ function showDangerousRouteDetails(elements, state, route) {
 function appendDangerousRouteDetailContent(container, elements, state, route) {
   const badges = document.createElement("div");
   badges.className = "map-detail-card__badges";
-  badges.append(createDetailBadge(route.status, `status-${route.status}`), createDetailBadge(`${route.riskLevel} risk`, `risk-${route.riskLevel}`));
+  badges.append(
+    createDetailBadge(route.status, `status-${route.status}`),
+    createDetailBadge(`${route.riskLevel} risk`, `risk-${route.riskLevel}`),
+    createDetailBadge(route.visibility || "public", `visibility-${route.visibility || "public"}`),
+  );
   const description = document.createElement("p");
   description.className = "map-detail-card__description";
   description.textContent = route.description || "No description was provided.";
@@ -1245,6 +1309,7 @@ function appendDangerousRouteDetailContent(container, elements, state, route) {
     ["Created by", route.createdBy],
     ["Created", formatDetailDate(route.createdAt)],
     ["Last updated", formatDetailDate(route.updatedAt || route.createdAt)],
+    ["Active until", route.expiresAt ? formatDetailDate(route.expiresAt) : "Turned off manually"],
   ].forEach(([labelText, valueText]) => {
     if (!valueText) return;
     appendDetailRow(details, labelText, valueText);
@@ -1341,6 +1406,8 @@ function bindDangerousRouteManagement(elements, state) {
         return;
       }
     }
+    const expiresAt = validateFutureExpiration(elements.dangerousRouteForm, elements.dangerousRouteFormStatus);
+    if (expiresAt === false) return;
     const request = {
       routeName: String(data.get("routeName") || "").trim(),
       description: String(data.get("description") || "").trim() || null,
@@ -1348,6 +1415,8 @@ function bindDangerousRouteManagement(elements, state) {
       endLatitude: Number(data.get("endLatitude")), endLongitude: Number(data.get("endLongitude")),
       riskLevel: String(data.get("riskLevel") || "unknown"),
       status: state.canManageCheckpoints ? String(data.get("status") || "pending") : "pending",
+      visibility: state.canManageCheckpoints ? String(data.get("visibility") || "public") : undefined,
+      expiresAt,
       pathCoordinates: routeId
         ? state.dangerousRoutes.find((route) => route.routeId === routeId)?.pathCoordinates
         : state.dangerousRouteDraftPath,
@@ -1382,6 +1451,7 @@ function bindDangerousRouteManagement(elements, state) {
 
 function beginDangerousRoutePicking(elements, state) {
   if (!state.canManageCheckpoints) return;
+  state.directionsPlanner?.close();
   closeDangerousRouteForm(elements, state);
   cancelCheckpointPicking(elements, state);
   if (state.isPickingDangerZone) cancelDangerZonePicking(elements, state);
@@ -1462,6 +1532,9 @@ function openDangerousRouteForm(elements, state, route = null, points = null) {
   form.elements.endLongitude.value = route?.endLongitude ?? points?.end.longitude ?? "";
   form.elements.riskLevel.value = route?.riskLevel || "unknown";
   form.elements.status.value = route?.status || "pending";
+  form.elements.visibility.value = route?.visibility || "public";
+  form.elements.expiresAt.min = expirationInputValue(new Date(Date.now() + 60_000));
+  form.elements.expiresAt.value = expirationInputValue(route?.expiresAt, !route);
   if (elements.dangerousRouteImageNote) {
     elements.dangerousRouteImageNote.textContent = route?.imageUrl
       ? "A photo is already stored. Select a new file only to replace it."
@@ -1545,6 +1618,7 @@ function renderCheckpointManagement(elements, state) {
 
 function beginCheckpointPicking(elements, state) {
   if (!state.canManageCheckpoints) return;
+  state.directionsPlanner?.close();
   closeCheckpointForm(elements, state);
   cancelDangerousRoutePicking(elements, state);
   if (state.isPickingDangerZone) cancelDangerZonePicking(elements, state);
@@ -1602,6 +1676,7 @@ function openCheckpointForm(elements, state, checkpoint = null, coordinates = nu
   form.elements.longitude.value = checkpoint?.longitude ?? coordinates?.longitude ?? "";
   form.elements.riskLevel.value = checkpoint?.riskLevel || "unknown";
   form.elements.status.value = checkpoint?.status || "pending";
+  form.elements.visibility.value = checkpoint?.visibility || "public";
   const isUserRequest = checkpoint && !state.canManageCheckpoints;
   elements.checkpointDialogTitle.textContent = isUserRequest
     ? "Request checkpoint edit"
@@ -2021,16 +2096,28 @@ async function selectPlace(elements, state, place) {
 function showPlaceOnMap(elements, state, detail, suggestion) {
   state.selectedMarker?.remove();
   const coordinate = [Number(detail.longitude), Number(detail.latitude)];
-  const markerElement = document.createElement("div");
-  markerElement.className = "place-marker";
-  markerElement.setAttribute("aria-hidden", "true");
-  const marker = new window.mapboxgl.Marker({ element: markerElement, anchor: "bottom" })
+  const marker = new window.mapboxgl.Marker({ color: "#dc2626" })
     .setLngLat(coordinate)
     .addTo(state.map);
   state.selectedMarker = marker;
   state.activeCheckpointElement?.classList.remove("is-active");
   state.activeCheckpointElement = null;
-  openDetailPanel(elements, createLocationDetail(detail, suggestion));
+  const content = createLocationDetail(detail, suggestion);
+  const directionsButton = document.createElement("button");
+  directionsButton.type = "button";
+  directionsButton.className = "map-button";
+  directionsButton.textContent = "Directions to this point";
+  directionsButton.addEventListener("click", () => {
+    closeDetailPanel(elements, state);
+    state.selectedMarker?.remove();
+    state.selectedMarker = null;
+    state.directionsPlanner.setDestination(
+      { latitude: Number(detail.latitude), longitude: Number(detail.longitude) },
+      detail.name || suggestion.name || "Selected location",
+    );
+  });
+  content.append(directionsButton);
+  openDetailPanel(elements, content);
   state.map.flyTo({
     center: coordinate,
     zoom: LOCATION_ZOOM,
@@ -2103,6 +2190,7 @@ function detailPanelPadding() {
 }
 
 function clearSelection(elements, state) {
+  state.directionsPlanner?.close();
   elements.searchInput.value = "";
   elements.searchStatus.textContent = "";
   elements.searchResults.replaceChildren();

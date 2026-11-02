@@ -41,3 +41,33 @@ describe("UT092 mapService.searchPlaces", () => {
     expect(search).not.toHaveBeenCalled();
   });
 });
+
+describe("mapService.getDirections", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test("forwards normalized coordinates to the map API", async () => {
+    const route = { distanceMeters: 1200, durationSeconds: 300 };
+    const request = vi.spyOn(mapApi, "getDirections").mockResolvedValue(route);
+
+    await expect(mapService.getDirections(
+      { latitude: "10.1", longitude: "106.1" },
+      { latitude: 10.2, longitude: 106.2 },
+    )).resolves.toBe(route);
+    expect(request).toHaveBeenCalledWith({
+      originLatitude: 10.1,
+      originLongitude: 106.1,
+      destinationLatitude: 10.2,
+      destinationLongitude: 106.2,
+      profile: "driving",
+    });
+  });
+
+  test("rejects invalid coordinates before calling the API", () => {
+    const request = vi.spyOn(mapApi, "getDirections");
+    expect(() => mapService.getDirections(
+      { latitude: 100, longitude: 106.1 },
+      { latitude: 10.2, longitude: 106.2 },
+    )).toThrow(TypeError);
+    expect(request).not.toHaveBeenCalled();
+  });
+});

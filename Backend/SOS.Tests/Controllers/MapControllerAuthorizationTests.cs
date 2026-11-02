@@ -8,6 +8,15 @@ namespace SOS.Tests.Controllers;
 public sealed class MapControllerAuthorizationTests
 {
     [TestMethod]
+    public void DirectionsEndpoint_AllowsAnonymousMapUsers()
+    {
+        var method = typeof(MapController).GetMethod(nameof(MapController.GetDirections))
+            ?? throw new InvalidOperationException("Directions endpoint was not found.");
+
+        Assert.IsNull(method.GetCustomAttribute<AuthorizeAttribute>());
+    }
+
+    [TestMethod]
     [DataRow(nameof(MapController.GetDangerZones))]
     [DataRow(nameof(MapController.GetDangerZone))]
     [DataRow(nameof(MapController.GetDangerZoneImage))]

@@ -21,7 +21,9 @@ public sealed class DangerZoneRepository : IDangerZoneRepository
         CancellationToken cancellationToken = default)
     {
         var query = BaseQuery();
-        if (!includeUnapproved) query = query.Where(zone => zone.Status == "approved");
+        if (!includeUnapproved)
+            query = query.Where(zone => zone.Status == "approved"
+                && (zone.ExpiresAt == null || zone.ExpiresAt > DateTime.UtcNow));
         var zones = await query.OrderByDescending(zone => zone.UpdatedAt).ToListAsync(cancellationToken);
         return zones.Select(ToData).ToArray();
     }
@@ -32,7 +34,9 @@ public sealed class DangerZoneRepository : IDangerZoneRepository
         CancellationToken cancellationToken = default)
     {
         var zone = await BaseQuery().FirstOrDefaultAsync(
-            item => item.ZoneId == zoneId && (includeUnapproved || item.Status == "approved"),
+            item => item.ZoneId == zoneId && (includeUnapproved
+                || (item.Status == "approved"
+                    && (item.ExpiresAt == null || item.ExpiresAt > DateTime.UtcNow))),
             cancellationToken);
         return zone is null ? null : ToData(zone);
     }
@@ -51,6 +55,7 @@ public sealed class DangerZoneRepository : IDangerZoneRepository
             BoundaryGeometry = CreatePolygon(zone.Boundary),
             RiskLevel = zone.RiskLevel,
             Status = zone.Status,
+            ExpiresAt = zone.ExpiresAt,
             CreatedAt = zone.UpdatedAt,
             UpdatedAt = zone.UpdatedAt
         };
@@ -77,6 +82,7 @@ public sealed class DangerZoneRepository : IDangerZoneRepository
         entity.BoundaryGeometry = CreatePolygon(zone.Boundary);
         entity.RiskLevel = zone.RiskLevel;
         entity.Status = zone.Status;
+        entity.ExpiresAt = zone.ExpiresAt;
         entity.UpdatedAt = zone.UpdatedAt;
         await _dbContext.SaveChangesAsync(cancellationToken);
         return ToData(entity);
@@ -137,5 +143,6 @@ public sealed class DangerZoneRepository : IDangerZoneRepository
         zone.CreatedByStaffId,
         zone.CreatedByStaff?.FullName,
         zone.CreatedAt,
-        zone.UpdatedAt);
+        zone.UpdatedAt,
+        zone.ExpiresAt);
 }

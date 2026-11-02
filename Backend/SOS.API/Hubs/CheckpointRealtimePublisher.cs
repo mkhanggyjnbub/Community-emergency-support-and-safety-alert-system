@@ -25,10 +25,11 @@ public sealed class CheckpointRealtimePublisher : ICheckpointRealtimePublisher
         Guid? ownerUserId,
         CancellationToken cancellationToken = default)
     {
-        var audience = IsPublic(checkpoint.Status) || wasPublic
+        var isPublic = IsPublic(checkpoint.Status, checkpoint.Visibility, checkpoint.ExpiresAt);
+        var audience = isPublic || wasPublic
             ? SafetyAlertHub.CheckpointViewersGroup
             : SafetyAlertHub.CheckpointManagersGroup;
-        var audiences = IsPublic(checkpoint.Status) || wasPublic || ownerUserId is null
+        var audiences = isPublic || wasPublic || ownerUserId is null
             ? [audience]
             : new[] { audience, SafetyAlertHub.UserGroup(ownerUserId.Value) };
         var change = new CheckpointRealtimeChange(
@@ -78,8 +79,10 @@ public sealed class CheckpointRealtimePublisher : ICheckpointRealtimePublisher
         }
     }
 
-    private static bool IsPublic(string status) =>
-        string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase);
+    private static bool IsPublic(string status, string visibility, DateTime? expiresAt) =>
+        string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(visibility, "public", StringComparison.OrdinalIgnoreCase)
+        && (expiresAt is null || expiresAt > DateTime.UtcNow);
 
     private sealed record CheckpointRealtimeChange(
         Guid CheckpointId,

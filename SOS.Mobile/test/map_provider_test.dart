@@ -8,6 +8,7 @@ import 'package:community_emergency_sos/models/device_location.dart';
 import 'package:community_emergency_sos/models/dangerous_route_model.dart';
 import 'package:community_emergency_sos/models/danger_zone_model.dart';
 import 'package:community_emergency_sos/models/location_model.dart';
+import 'package:community_emergency_sos/models/map_directions_model.dart';
 import 'package:community_emergency_sos/models/safety_verification_model.dart';
 import 'package:community_emergency_sos/providers/map_provider.dart';
 import 'package:community_emergency_sos/services/checkpoint_photo_service.dart';
@@ -55,6 +56,136 @@ void main() {
     expect(provider.searchStatus, MapSearchStatus.success);
     expect(provider.selectedLocation?.name, 'FPT Shop');
     expect(provider.suggestions, isEmpty);
+  });
+
+  test('starts directions from the current location automatically', () async {
+    final current = DeviceLocation(
+      latitude: 21.0,
+      longitude: 105.7,
+      accuracy: 5,
+      timestamp: DateTime.utc(2026, 11, 1, 9),
+    );
+    final locationRepository = _FakeLocationRepository(current);
+    final directions = _FakeDirectionsRepository(
+      MapDirectionsPlan(
+        coordinates: const [
+          RouteCoordinate(latitude: 21.0, longitude: 105.7),
+          RouteCoordinate(latitude: 21.0285, longitude: 105.7827),
+        ],
+        distanceMeters: 1500,
+        durationSeconds: 600,
+        estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 30),
+        steps: const [
+          MapDirectionStep(
+            instruction: 'Turn right',
+            roadName: 'Example road',
+            distanceMeters: 500,
+            durationSeconds: 120,
+          ),
+        ],
+      ),
+    );
+    final provider = MapProvider(
+      _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+      ),
+      locationRepository: locationRepository,
+      directionsRepository: directions,
+    );
+
+    provider.startDirectionsTo(detail);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    expect(provider.directionsStatus, MapDirectionsStatus.success);
+    expect(provider.directionsPlan?.durationSeconds, 600);
+    expect(directions.lastOrigin?.latitude, 21.0);
+    expect(directions.lastDestination?.latitude, detail.latitude);
+    expect(provider.directionsOriginLabel, 'Your location');
+    expect(provider.directionsDestinationLabel, detail.name);
+    expect(directions.callCount, 1);
+
+    locationRepository.emit(
+      DeviceLocation(
+        latitude: 21.0003,
+        longitude: 105.7,
+        accuracy: 5,
+        timestamp: DateTime.utc(2026, 11, 1, 9, 0, 5),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    expect(directions.callCount, 2);
+    expect(directions.lastOrigin?.latitude, 21.0003);
+
+    locationRepository.emit(
+      DeviceLocation(
+        latitude: 21.00031,
+        longitude: 105.7,
+        accuracy: 5,
+        timestamp: DateTime.utc(2026, 11, 1, 9, 0, 6),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    expect(directions.callCount, 2);
+  });
+
+  test('searches and selects a custom directions origin', () async {
+    const destination = LocationDetail(
+      display: 'Destination, Ha Noi',
+      name: 'Destination',
+      address: 'Ha Noi',
+      street: '',
+      ward: '',
+      district: '',
+      city: 'Ha Noi',
+      latitude: 20.9,
+      longitude: 105.8,
+    );
+    final directions = _FakeDirectionsRepository(
+      MapDirectionsPlan(
+        coordinates: const [
+          RouteCoordinate(latitude: 21.0285, longitude: 105.7827),
+          RouteCoordinate(latitude: 20.9, longitude: 105.8),
+        ],
+        distanceMeters: 1000,
+        durationSeconds: 300,
+        estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 30),
+        steps: const [],
+      ),
+    );
+    final provider = MapProvider(
+      _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [suggestion],
+        detail: detail,
+      ),
+      locationRepository: _FakeLocationRepository(
+        DeviceLocation(
+          latitude: 21,
+          longitude: 105.7,
+          accuracy: 5,
+          timestamp: DateTime.utc(2026, 11, 1),
+        ),
+      ),
+      directionsRepository: directions,
+    );
+
+    provider.startDirectionsTo(destination);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await provider.searchDirectionsOrigins('FPT');
+    final selected = await provider.selectDirectionsOrigin(
+      provider.directionsOriginSuggestions.single,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    expect(selected, isTrue);
+    expect(provider.directionsOriginLabel, detail.name);
+    expect(provider.directionsOrigin?.latitude, detail.latitude);
+    expect(provider.directionsDestination?.latitude, destination.latitude);
+    expect(provider.directionsDestinationLabel, destination.name);
   });
 
   test('rejects a search shorter than two characters', () async {
@@ -791,4 +922,24 @@ class _FakeMapRepository
   @override
   Future<List<SafetyVerificationTarget>>
   getSubmittedSafetyVerifications() async => submittedSafetyVerifications;
+}
+
+class _FakeDirectionsRepository implements DirectionsRepository {
+  _FakeDirectionsRepository(this.route);
+
+  final MapDirectionsPlan route;
+  RouteCoordinate? lastOrigin;
+  RouteCoordinate? lastDestination;
+  int callCount = 0;
+
+  @override
+  Future<MapDirectionsPlan> getDirections({
+    required RouteCoordinate origin,
+    required RouteCoordinate destination,
+  }) async {
+    callCount++;
+    lastOrigin = origin;
+    lastDestination = destination;
+    return route;
+  }
 }

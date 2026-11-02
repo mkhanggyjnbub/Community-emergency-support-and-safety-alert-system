@@ -214,7 +214,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261029.6");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261101.2");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');

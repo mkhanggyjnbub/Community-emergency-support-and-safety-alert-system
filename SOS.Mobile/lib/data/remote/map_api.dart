@@ -5,6 +5,7 @@ import '../../models/checkpoint_model.dart';
 import '../../models/dangerous_route_model.dart';
 import '../../models/danger_zone_model.dart';
 import '../../models/location_model.dart';
+import '../../models/map_directions_model.dart';
 import '../../models/safety_verification_model.dart';
 import 'api_client.dart';
 
@@ -35,6 +36,23 @@ class MapApi {
       '${ApiConstants.map}/places/detail?$parameters',
     );
     return LocationDetail.fromJson(_asJsonObject(response));
+  }
+
+  Future<MapDirectionsPlan> getDirections({
+    required RouteCoordinate origin,
+    required RouteCoordinate destination,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'originLatitude': origin.latitude.toString(),
+        'originLongitude': origin.longitude.toString(),
+        'destinationLatitude': destination.latitude.toString(),
+        'destinationLongitude': destination.longitude.toString(),
+        'profile': 'driving',
+      },
+    ).query;
+    final response = await _client.get('${ApiConstants.map}/directions?$query');
+    return MapDirectionsPlan.fromJson(_asJsonObject(response));
   }
 
   Future<List<CheckpointModel>> getCheckpoints() async {
@@ -68,6 +86,8 @@ class MapApi {
         'currentLatitude': input.currentLatitude.toString(),
         'currentLongitude': input.currentLongitude.toString(),
         'riskLevel': input.riskLevel,
+        'visibility': input.visibility,
+        'expiresAt': input.expiresAt?.toUtc().toIso8601String() ?? '',
       },
     );
     return CheckpointModel.fromJson(_asJsonObject(response));
@@ -82,6 +102,8 @@ class MapApi {
       fields: {
         'checkpointName': input.name,
         'description': input.description ?? '',
+        'visibility': input.visibility,
+        'expiresAt': input.expiresAt?.toUtc().toIso8601String() ?? '',
       },
     );
     return CheckpointChangeRequestModel.fromJson(_asJsonObject(response));
@@ -140,6 +162,8 @@ class MapApi {
         'endLatitude': input.endLatitude.toString(),
         'endLongitude': input.endLongitude.toString(),
         'riskLevel': input.riskLevel,
+        'visibility': input.visibility,
+        'expiresAt': input.expiresAt?.toUtc().toIso8601String() ?? '',
         'pathCoordinates': jsonEncode(
           input.pathCoordinates.map((point) => point.toJson()).toList(),
         ),

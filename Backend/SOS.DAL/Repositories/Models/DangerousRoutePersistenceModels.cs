@@ -22,7 +22,9 @@ public sealed record DangerousRouteData(
     string? PendingChangeType,
     string? PendingChangeStatus,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    DateTime? ExpiresAt = null,
+    string Visibility = "public");
 
 public sealed record CreateDangerousRouteData(
     Guid RouteId,
@@ -41,7 +43,9 @@ public sealed record CreateDangerousRouteData(
     string? ImageFileName,
     Guid? ImageOwnerId,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    DateTime? ExpiresAt = null,
+    string Visibility = "public");
 
 public sealed record UpdateDangerousRouteData(
     Guid RouteId,
@@ -57,7 +61,9 @@ public sealed record UpdateDangerousRouteData(
     Guid? ReviewedByStaffId,
     string? ReplacementImageFileName,
     Guid? ReplacementImageOwnerId,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    DateTime? ExpiresAt = null,
+    string Visibility = "public");
 
 public sealed record DangerousRouteUpdateResult(
     DangerousRouteData Route,
@@ -83,7 +89,9 @@ public sealed record CreateDangerousRouteChangeRequestData(
     double? ProposedEndLongitude,
     IReadOnlyList<DangerousRoutePointData>? ProposedPathCoordinates,
     string? ProposedRiskLevel,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    DateTime? ProposedExpiresAt = null,
+    string? ProposedVisibility = null);
 
 public sealed record DangerousRouteChangeRequestData(
     Guid ChangeRequestId,
@@ -103,7 +111,9 @@ public sealed record DangerousRouteChangeRequestData(
     string? ReviewNote,
     DateTime CreatedAt,
     DateTime? ReviewedAt,
-    DangerousRouteData Route);
+    DangerousRouteData Route,
+    DateTime? ProposedExpiresAt = null,
+    string? ProposedVisibility = null);
 
 public sealed record DangerousRouteChangeReviewResult(
     DangerousRouteChangeRequestData Request,

@@ -12,18 +12,21 @@ public sealed record DangerZoneResponse(
     string ImageUrl,
     string? CreatedBy,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    DateTime? ExpiresAt = null);
 
 public sealed record CreateDangerZoneRequest(
     string ZoneName,
     string? Description,
     IReadOnlyList<DangerZonePoint> Boundary,
     string RiskLevel,
-    string Status = "pending");
+    string Status = "pending",
+    DateTime? ExpiresAt = null);
 
 public sealed record UpdateDangerZoneRequest(
     string ZoneName,
     string? Description,
     IReadOnlyList<DangerZonePoint> Boundary,
     string RiskLevel,
-    string Status);
+    string Status,
+    DateTime? ExpiresAt = null);

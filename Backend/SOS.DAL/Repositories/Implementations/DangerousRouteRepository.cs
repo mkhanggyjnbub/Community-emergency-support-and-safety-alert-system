@@ -20,7 +20,10 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
         CancellationToken cancellationToken = default)
     {
         var query = BaseQuery();
-        if (!includeUnapproved) query = query.Where(item => item.Status == "approved");
+        if (!includeUnapproved)
+            query = query.Where(item => item.Status == "approved"
+                && item.Visibility == "public"
+                && (item.ExpiresAt == null || item.ExpiresAt > DateTime.UtcNow));
         var routes = await query.OrderByDescending(item => item.CreatedAt).ToListAsync(cancellationToken);
         return routes.Select(route => ToData(route)).ToArray();
     }
@@ -31,7 +34,10 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
         CancellationToken cancellationToken = default)
     {
         var route = await BaseQuery().FirstOrDefaultAsync(
-            item => item.RouteId == routeId && (includeUnapproved || item.Status == "approved"),
+            item => item.RouteId == routeId && (includeUnapproved
+                || (item.Status == "approved"
+                    && item.Visibility == "public"
+                    && (item.ExpiresAt == null || item.ExpiresAt > DateTime.UtcNow))),
             cancellationToken);
         return route is null ? null : ToData(route);
     }
@@ -59,6 +65,8 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
             PathGeometry = CreateLine(route.PathCoordinates),
             RiskLevel = route.RiskLevel,
             Status = route.Status,
+            Visibility = route.Visibility,
+            ExpiresAt = route.ExpiresAt,
             CreatedByAppUserId = route.CreatedByAppUserId,
             CreatedByStaffId = route.CreatedByStaffId,
             ReviewedByStaffId = route.ReviewedByStaffId,
@@ -90,6 +98,8 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
         entity.PathGeometry = CreateLine(route.PathCoordinates);
         entity.RiskLevel = route.RiskLevel;
         entity.Status = route.Status;
+        entity.Visibility = route.Visibility;
+        entity.ExpiresAt = route.ExpiresAt;
         entity.ReviewedByStaffId = route.ReviewedByStaffId;
         entity.UpdatedAt = route.UpdatedAt;
         if (route.ReplacementImageFileName is not null
@@ -157,7 +167,9 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
             request.ProposedEndLatitude,
             request.ProposedEndLongitude,
             request.ProposedPathCoordinates,
-            request.ProposedRiskLevel);
+            request.ProposedRiskLevel,
+            request.ProposedExpiresAt,
+            request.ProposedVisibility);
         var entity = new Report
         {
             ReportId = request.ChangeRequestId,
@@ -211,6 +223,8 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
                 : throw new InvalidOperationException("The update request path is missing.");
             route.RiskLevel = payload.ProposedRiskLevel
                 ?? throw new InvalidOperationException("The update request risk level is missing.");
+            route.ExpiresAt = payload.ProposedExpiresAt;
+            route.Visibility = payload.ProposedVisibility ?? route.Visibility;
             route.ReviewedByStaffId = reviewerStaffId;
             route.UpdatedAt = reviewedAt;
         }
@@ -278,7 +292,9 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
             pendingChangeTypeOverride ?? pendingPayload?.RequestType,
             pendingChangeStatusOverride ?? pending?.Status,
             route.CreatedAt,
-            route.UpdatedAt);
+            route.UpdatedAt,
+            route.ExpiresAt,
+            route.Visibility);
     }
 
     private static DangerousRouteChangeRequestData ToChangeRequestData(Report request)
@@ -305,14 +321,18 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
             ToData(
                 request.Route ?? throw new InvalidOperationException("Dangerous route target is missing."),
                 request.Status == "pending" ? payload.RequestType : null,
-                request.Status == "pending" ? "pending" : null));
+                request.Status == "pending" ? "pending" : null),
+            payload.ProposedExpiresAt,
+            payload.ProposedVisibility);
     }
 
     private static LineString CreateLine(IReadOnlyList<DangerousRoutePointData> path) =>
         new(path.Select(point => new Coordinate(point.Longitude, point.Latitude)).ToArray()) { SRID = 4326 };
 
     private static bool IsPublic(DangerousRoute route) =>
-        string.Equals(route.Status, "approved", StringComparison.OrdinalIgnoreCase);
+        string.Equals(route.Status, "approved", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(route.Visibility, "public", StringComparison.OrdinalIgnoreCase)
+        && (route.ExpiresAt is null || route.ExpiresAt > DateTime.UtcNow);
 
     private static DangerousRouteChangePayload ParsePayload(string reason) =>
         JsonSerializer.Deserialize<DangerousRouteChangePayload>(reason)
@@ -343,5 +363,7 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
         double? ProposedEndLatitude,
         double? ProposedEndLongitude,
         IReadOnlyList<DangerousRoutePointData>? ProposedPathCoordinates,
-        string? ProposedRiskLevel);
+        string? ProposedRiskLevel,
+        DateTime? ProposedExpiresAt = null,
+        string? ProposedVisibility = null);
 }

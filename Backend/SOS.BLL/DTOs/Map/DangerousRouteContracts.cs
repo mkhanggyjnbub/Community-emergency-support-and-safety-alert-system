@@ -10,7 +10,9 @@ public sealed record CreateDangerousRouteRequest(
     double EndLatitude,
     double EndLongitude,
     string RiskLevel = "unknown",
-    IReadOnlyList<DangerousRoutePoint>? PathCoordinates = null);
+    IReadOnlyList<DangerousRoutePoint>? PathCoordinates = null,
+    DateTime? ExpiresAt = null,
+    string Visibility = "public");
 
 public sealed record CreateManagedDangerousRouteRequest(
     string RouteName,
@@ -21,7 +23,9 @@ public sealed record CreateManagedDangerousRouteRequest(
     double EndLongitude,
     string RiskLevel,
     string Status,
-    IReadOnlyList<DangerousRoutePoint>? PathCoordinates = null);
+    IReadOnlyList<DangerousRoutePoint>? PathCoordinates = null,
+    DateTime? ExpiresAt = null,
+    string Visibility = "public");
 
 public sealed record UpdateDangerousRouteRequest(
     string RouteName,
@@ -32,7 +36,9 @@ public sealed record UpdateDangerousRouteRequest(
     double EndLongitude,
     string RiskLevel,
     string Status,
-    IReadOnlyList<DangerousRoutePoint>? PathCoordinates = null);
+    IReadOnlyList<DangerousRoutePoint>? PathCoordinates = null,
+    DateTime? ExpiresAt = null,
+    string Visibility = "public");
 
 public sealed record DangerousRouteResponse(
     Guid RouteId,
@@ -51,7 +57,9 @@ public sealed record DangerousRouteResponse(
     string? PendingChangeType,
     string? PendingChangeStatus,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    DateTime? ExpiresAt = null,
+    string Visibility = "public");
 
 public sealed record CreateDangerousRouteChangeRequest(
     string RequestType,
@@ -62,7 +70,9 @@ public sealed record CreateDangerousRouteChangeRequest(
     double? EndLatitude,
     double? EndLongitude,
     string? RiskLevel,
-    IReadOnlyList<DangerousRoutePoint>? PathCoordinates = null);
+    IReadOnlyList<DangerousRoutePoint>? PathCoordinates = null,
+    DateTime? ExpiresAt = null,
+    string? Visibility = null);
 
 public sealed record ReviewDangerousRouteChangeRequest(bool Approved, string? ReviewNote);
 
@@ -83,6 +93,8 @@ public sealed record DangerousRouteChangeRequestResponse(
     string? ReviewNote,
     DateTime CreatedAt,
     DateTime? ReviewedAt,
+    DateTime? ProposedExpiresAt,
+    string? ProposedVisibility,
     DangerousRouteResponse Route);
 
 public sealed record DangerousRouteModerationRequestResponse(

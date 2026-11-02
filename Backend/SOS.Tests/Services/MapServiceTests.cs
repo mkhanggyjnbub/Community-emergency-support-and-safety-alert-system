@@ -132,6 +132,60 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    public async Task GetDirectionsAsync_MapsRouteGeometryStepsAndEta()
+    {
+        var directions = new MapDirectionsClientStub
+        {
+            Route = new MapDirectionData(
+                [new(10.0, 106.0), new(10.1, 106.1)],
+                1500,
+                600,
+                [new(
+                    "Turn right",
+                    "turn",
+                    "right",
+                    "Example road",
+                    new(10.05, 106.05),
+                    500,
+                    120)])
+        };
+        var service = new MapService(
+            new MapProviderConfigurationStub(),
+            new MapPlacesClientStub(),
+            mapDirectionsClient: directions);
+
+        var result = await service.GetDirectionsAsync(
+            new MapDirectionsRequest(10.0, 106.0, 10.1, 106.1));
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual("driving", result.Profile);
+        Assert.AreEqual(1500, result.DistanceMeters);
+        Assert.AreEqual(600, result.DurationSeconds);
+        Assert.HasCount(2, result.Geometry.Coordinates);
+        Assert.AreEqual(106.0, result.Geometry.Coordinates[0][0]);
+        Assert.AreEqual(10.0, result.Geometry.Coordinates[0][1]);
+        Assert.HasCount(1, result.Steps);
+        Assert.AreEqual("Turn right", result.Steps[0].Instruction);
+        Assert.AreEqual("driving", directions.LastProfile);
+    }
+
+    [TestMethod]
+    public async Task GetDirectionsAsync_RejectsUnsupportedProfileBeforeProviderCall()
+    {
+        var directions = new MapDirectionsClientStub();
+        var service = new MapService(
+            new MapProviderConfigurationStub(),
+            new MapPlacesClientStub(),
+            mapDirectionsClient: directions);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.GetDirectionsAsync(
+                new MapDirectionsRequest(10.0, 106.0, 10.1, 106.1, "walking")));
+
+        Assert.IsNull(directions.LastProfile);
+    }
+
+    [TestMethod]
     public async Task CreateCheckpointAsync_MoreThanTwoHundredMetresAway_IsRejected()
     {
         var service = CreateService();
@@ -195,6 +249,46 @@ public sealed class MapServiceTests
         Assert.AreEqual("pending", result.Status);
         Assert.HasCount(4, result.Boundary);
         Assert.AreEqual(result.Boundary[0], result.Boundary[^1]);
+    }
+
+    [TestMethod]
+    public async Task CreateDangerZoneAsync_FutureExpiration_IsReturned()
+    {
+        var repository = new DangerZoneRepositoryStub();
+        var service = new MapService(
+            new MapProviderConfigurationStub(),
+            new MapPlacesClientStub(),
+            dangerZoneRepository: repository);
+        var expiresAt = DateTime.UtcNow.AddHours(6);
+
+        var result = await service.CreateDangerZoneAsync(
+            Guid.NewGuid(),
+            new CreateDangerZoneRequest(
+                "Flood area", null,
+                [new(10.0, 106.0), new(10.0, 106.1), new(10.1, 106.0)],
+                "high", "approved", expiresAt),
+            null, null, null, 0);
+
+        Assert.AreEqual(expiresAt, result.ExpiresAt);
+    }
+
+    [TestMethod]
+    public async Task UpdateDangerZoneAsync_PastExpiration_IsRejected()
+    {
+        var service = new MapService(
+            new MapProviderConfigurationStub(),
+            new MapPlacesClientStub(),
+            dangerZoneRepository: new DangerZoneRepositoryStub());
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.UpdateDangerZoneAsync(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                new UpdateDangerZoneRequest(
+                    "Flood area", null,
+                    [new(10.0, 106.0), new(10.0, 106.1), new(10.1, 106.0)],
+                    "high", "approved", DateTime.UtcNow.AddMinutes(-1)),
+                null, null, null, 0));
     }
 
     [TestMethod]
@@ -305,6 +399,24 @@ public sealed class MapServiceTests
         }
     }
 
+    private sealed class MapDirectionsClientStub : IMapDirectionsClient
+    {
+        public MapDirectionData? Route { get; init; }
+        public string? LastProfile { get; private set; }
+
+        public Task<MapDirectionData?> GetRouteAsync(
+            double originLatitude,
+            double originLongitude,
+            double destinationLatitude,
+            double destinationLongitude,
+            string profile,
+            CancellationToken cancellationToken = default)
+        {
+            LastProfile = profile;
+            return Task.FromResult(Route);
+        }
+    }
+
     private sealed class DangerZoneRepositoryStub : IDangerZoneRepository
     {
         public bool LastIncludeUnapproved { get; private set; }
@@ -336,7 +448,8 @@ public sealed class MapServiceTests
                 zone.CreatedByStaffId,
                 "Map moderator",
                 zone.UpdatedAt,
-                zone.UpdatedAt));
+                zone.UpdatedAt,
+                zone.ExpiresAt));
 
         public Task<DangerZoneData?> UpdateAsync(
             SaveDangerZoneData zone,

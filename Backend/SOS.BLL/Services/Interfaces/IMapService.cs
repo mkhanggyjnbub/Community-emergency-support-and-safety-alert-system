@@ -14,6 +14,10 @@ public interface IMapService
         string? refId,
         CancellationToken cancellationToken = default);
 
+    Task<MapDirectionsResponse?> GetDirectionsAsync(
+        MapDirectionsRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<CheckpointResponse>> GetCheckpointsAsync(
         bool includeUnapproved = false,
         CancellationToken cancellationToken = default);

@@ -21,6 +21,7 @@ public sealed class DangerousRouteServiceTests
         var realtime = new DangerousRouteRealtimePublisherStub();
         var service = CreateService(repository, realtime);
 
+        var expiresAt = DateTime.UtcNow.AddHours(24);
         var result = await service.CreateDangerousRouteAsync(
             UserId,
             new CreateDangerousRouteRequest(
@@ -31,7 +32,8 @@ public sealed class DangerousRouteServiceTests
                 21.0,
                 105.0,
                 "high",
-                [new(10.0, 106.0), new(15.0, 105.5), new(21.0, 105.0)]),
+                [new(10.0, 106.0), new(15.0, 105.5), new(21.0, 105.0)],
+                expiresAt),
             new MemoryStream([1, 2, 3]),
             "route.jpg",
             "image/jpeg",
@@ -44,6 +46,47 @@ public sealed class DangerousRouteServiceTests
         Assert.AreEqual($"/map/dangerous-routes/{result.RouteId}/image", result.ImageUrl);
         Assert.AreEqual(result.RouteId, realtime.LastChanged?.RouteId);
         Assert.AreEqual(UserId, realtime.LastOwnerUserId);
+        Assert.AreEqual(expiresAt, result.ExpiresAt);
+    }
+
+    [TestMethod]
+    public async Task CreateDangerousRouteAsync_PrivateSubmission_PreservesVisibility()
+    {
+        var repository = new DangerousRouteRepositoryStub();
+        var result = await CreateService(repository).CreateDangerousRouteAsync(
+            UserId,
+            new CreateDangerousRouteRequest(
+                "Private route", null, 10, 106, 10.1, 106.1, "high",
+                Visibility: "PRIVATE"),
+            new MemoryStream([1]),
+            "private-route.jpg",
+            "image/jpeg",
+            1);
+
+        Assert.AreEqual("private", result.Visibility);
+        Assert.AreEqual("approved", result.Status);
+        Assert.AreEqual("private", repository.Items.Single().Visibility);
+        Assert.AreEqual("approved", repository.Items.Single().Status);
+    }
+
+    [TestMethod]
+    public async Task CreateDangerousRouteAsync_InvalidVisibility_IsRejectedBeforeUpload()
+    {
+        var storage = new FileStorageStub();
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(new DangerousRouteRepositoryStub(), storage: storage)
+                .CreateDangerousRouteAsync(
+                    UserId,
+                    new CreateDangerousRouteRequest(
+                        "Invalid route", null, 10, 106, 10.1, 106.1, "high",
+                        Visibility: "friends"),
+                    new MemoryStream([1]),
+                    "invalid.jpg",
+                    "image/jpeg",
+                    1));
+
+        Assert.AreEqual(0, storage.UploadCount);
     }
 
     [TestMethod]
@@ -111,6 +154,25 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
+    public async Task UpdateDangerousRouteAsync_PastExpiration_IsRejected()
+    {
+        var route = CreateRoute("approved");
+        var service = CreateService(new DangerousRouteRepositoryStub(route));
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.UpdateDangerousRouteAsync(
+                route.RouteId,
+                ModeratorId,
+                new UpdateDangerousRouteRequest(
+                    route.RouteName, route.Description, route.StartLatitude, route.StartLongitude,
+                    route.EndLatitude, route.EndLongitude, route.RiskLevel, route.Status,
+                    route.PathCoordinates.Select(point =>
+                        new DangerousRoutePoint(point.Latitude, point.Longitude)).ToArray(),
+                    DateTime.UtcNow.AddMinutes(-1)),
+                null, null, null, 0));
+    }
+
+    [TestMethod]
     public async Task ReviewDangerousRouteChangeRequestAsync_ApproveDelete_ArchivesRoute()
     {
         var route = CreateRoute("approved") with { CreatedByAppUserId = UserId };
@@ -127,6 +189,41 @@ public sealed class DangerousRouteServiceTests
             new ReviewDangerousRouteChangeRequest(true, "Confirmed"));
 
         Assert.AreEqual("archived", repository.Items.Single().Status);
+    }
+
+    [TestMethod]
+    public async Task PrivateRoute_RequestedPublicVisibility_RemainsPrivateUntilApproval()
+    {
+        var expiresAt = DateTime.UtcNow.AddDays(3);
+        var route = CreateRoute("approved") with
+        {
+            CreatedByAppUserId = UserId,
+            Visibility = "private"
+        };
+        var repository = new DangerousRouteRepositoryStub(route);
+        var realtime = new DangerousRouteRealtimePublisherStub();
+        var service = CreateService(repository, realtime);
+
+        var created = await service.CreateDangerousRouteChangeRequestAsync(
+            route.RouteId,
+            UserId,
+            new CreateDangerousRouteChangeRequest(
+                "update", route.RouteName, route.Description,
+                route.StartLatitude, route.StartLongitude,
+                route.EndLatitude, route.EndLongitude, route.RiskLevel,
+                ExpiresAt: expiresAt, Visibility: "public"));
+
+        Assert.AreEqual("private", repository.Items.Single().Visibility);
+        Assert.AreEqual("public", repository.Changes.Single().ProposedVisibility);
+        Assert.IsFalse(realtime.LastWasPublic);
+
+        await service.ReviewDangerousRouteChangeRequestAsync(
+            created.ChangeRequestId,
+            ModeratorId,
+            new ReviewDangerousRouteChangeRequest(true, "Approved for public map"));
+
+        Assert.AreEqual("public", repository.Items.Single().Visibility);
+        Assert.AreEqual(expiresAt, repository.Items.Single().ExpiresAt);
     }
 
     [TestMethod]
@@ -271,7 +368,7 @@ public sealed class DangerousRouteServiceTests
                 route.EndLatitude, route.EndLongitude, route.PathCoordinates, route.RiskLevel, route.Status,
                 route.CreatedByAppUserId,
                 route.CreatedByStaffId, route.ReviewedByStaffId, route.ImageFileName, route.ImageOwnerId,
-                "Creator", null, null, route.CreatedAt, route.UpdatedAt);
+                "Creator", null, null, route.CreatedAt, route.UpdatedAt, route.ExpiresAt, route.Visibility);
             Items.Add(created);
             return Task.FromResult(created);
         }
@@ -292,6 +389,8 @@ public sealed class DangerousRouteServiceTests
                 PathCoordinates = route.PathCoordinates,
                 RiskLevel = route.RiskLevel,
                 Status = route.Status,
+                Visibility = route.Visibility,
+                ExpiresAt = route.ExpiresAt,
                 ReviewedByStaffId = route.ReviewedByStaffId,
                 ImageFileName = route.ReplacementImageFileName ?? current.ImageFileName,
                 ImageOwnerId = route.ReplacementImageOwnerId ?? current.ImageOwnerId,
@@ -328,7 +427,8 @@ public sealed class DangerousRouteServiceTests
                 "pending", request.ProposedRouteName, request.ProposedDescription, request.ProposedStartLatitude,
                 request.ProposedStartLongitude, request.ProposedEndLatitude, request.ProposedEndLongitude,
                 request.ProposedPathCoordinates,
-                request.ProposedRiskLevel, null, request.CreatedAt, null, route);
+                request.ProposedRiskLevel, null, request.CreatedAt, null, route,
+                request.ProposedExpiresAt, request.ProposedVisibility);
             Changes.Add(created);
             return Task.FromResult(created);
         }
@@ -344,7 +444,23 @@ public sealed class DangerousRouteServiceTests
             var current = Items[routeIndex];
             var updated = approved && request.RequestType == "delete"
                 ? current with { Status = "archived", ReviewedByStaffId = reviewerStaffId, UpdatedAt = reviewedAt }
-                : current;
+                : approved && request.RequestType == "update"
+                    ? current with
+                    {
+                        RouteName = request.ProposedRouteName!,
+                        Description = request.ProposedDescription,
+                        StartLatitude = request.ProposedStartLatitude!.Value,
+                        StartLongitude = request.ProposedStartLongitude!.Value,
+                        EndLatitude = request.ProposedEndLatitude!.Value,
+                        EndLongitude = request.ProposedEndLongitude!.Value,
+                        PathCoordinates = request.ProposedPathCoordinates!,
+                        RiskLevel = request.ProposedRiskLevel!,
+                        ExpiresAt = request.ProposedExpiresAt,
+                        Visibility = request.ProposedVisibility ?? current.Visibility,
+                        ReviewedByStaffId = reviewerStaffId,
+                        UpdatedAt = reviewedAt
+                    }
+                    : current;
             Items[routeIndex] = updated;
             var reviewed = request with { Status = approved ? "valid" : "invalid", ReviewNote = reviewNote, ReviewedAt = reviewedAt, Route = updated };
             Changes[index] = reviewed;
@@ -355,11 +471,15 @@ public sealed class DangerousRouteServiceTests
     private sealed class FileStorageStub : IEvidenceFileStorage
     {
         public List<(Guid OwnerId, string FileName)> DeletedFiles { get; } = [];
+        public int UploadCount { get; private set; }
 
         public Task<EvidenceStoredFile> UploadAsync(
             Guid userId, Stream content, string fileName, string? contentType, long fileSizeBytes,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new EvidenceStoredFile("stored-route.jpg", fileSizeBytes, "image"));
+            CancellationToken cancellationToken = default)
+        {
+            UploadCount++;
+            return Task.FromResult(new EvidenceStoredFile("stored-route.jpg", fileSizeBytes, "image"));
+        }
 
         public Task<EvidenceFileContent?> DownloadAsync(
             Guid userId, string fileName, CancellationToken cancellationToken = default) =>
@@ -449,6 +569,7 @@ public sealed class DangerousRouteServiceTests
     {
         public DangerousRouteResponse? LastChanged { get; private set; }
         public Guid? LastOwnerUserId { get; private set; }
+        public bool LastWasPublic { get; private set; }
 
         public Task PublishChangedAsync(
             DangerousRouteResponse route,
@@ -458,6 +579,7 @@ public sealed class DangerousRouteServiceTests
         {
             LastChanged = route;
             LastOwnerUserId = ownerUserId;
+            LastWasPublic = wasPublic;
             return Task.CompletedTask;
         }
 
