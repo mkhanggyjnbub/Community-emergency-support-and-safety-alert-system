@@ -96,8 +96,8 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                         final matches = provider.target?.key == _target.key;
                         return Text(
                           matches && provider.state != CommentLoadState.idle
-                              ? 'Bình luận (${provider.totalCount})'
-                              : 'Bình luận',
+                              ? 'Comments (${provider.totalCount})'
+                              : 'Comments',
                           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                         );
                       },
@@ -109,11 +109,11 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                       items: const [
                         DropdownMenuItem(
                           value: 'newest',
-                          child: Text('Mới nhất'),
+                          child: Text('Newest'),
                         ),
                         DropdownMenuItem(
                           value: 'oldest',
-                          child: Text('Cũ nhất'),
+                          child: Text('Oldest'),
                         ),
                       ],
                       onChanged:
@@ -173,7 +173,7 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                       if (provider.visibleComments.isEmpty)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 16),
-                          child: Text('Chưa có bình luận.'),
+                          child: Text('No comments yet.'),
                         )
                       else
                         ...provider.visibleComments.map(
@@ -190,7 +190,7 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               ),
                               SizedBox(width: 10),
-                              Text('Đang tải thêm...'),
+                              Text('Loading more...'),
                             ],
                           ),
                         )
@@ -208,7 +208,7 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                               ),
                               TextButton(
                                 onPressed: () => unawaited(provider.loadMore()),
-                                child: const Text('Thử lại'),
+                                child: const Text('Retry'),
                               ),
                             ],
                           ),
@@ -219,7 +219,7 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                           width: double.infinity,
                           child: TextButton(
                             onPressed: () => unawaited(provider.loadMore()),
-                            child: const Text('Xem thêm'),
+                            child: const Text('View more'),
                           ),
                         )
                       else if (provider.canCollapse)
@@ -227,7 +227,7 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                           width: double.infinity,
                           child: TextButton(
                             onPressed: () => unawaited(_collapse(provider)),
-                            child: const Text('Ẩn bớt'),
+                            child: const Text('Show less'),
                           ),
                         ),
                     ],
@@ -260,8 +260,8 @@ class _NewCommentsBanner extends StatelessWidget {
         icon: const Icon(Icons.refresh, size: 18),
         label: Text(
           count == 1
-              ? 'Có bình luận mới – Nhấn để cập nhật'
-              : 'Có $count bình luận mới – Nhấn để cập nhật',
+              ? 'New comment available – Tap to refresh'
+              : '$count new comments – Tap to refresh',
         ),
       ),
     ),
@@ -299,14 +299,31 @@ class _CommentTile extends StatelessWidget {
                   children: [
                     Expanded(child: Text(comment.author.fullName, style: const TextStyle(fontWeight: FontWeight.w700))),
                     Text(_formatTime(comment.createdAt), style: theme.textTheme.bodySmall),
-                    if (comment.canDelete || comment.canReport)
-                      PopupMenuButton<String>(
-                        padding: EdgeInsets.zero,
-                        onSelected: (action) => _handleAction(context, action),
-                        itemBuilder: (_) => [
-                          if (comment.canDelete) const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                          if (comment.canReport) const PopupMenuItem(value: 'report', child: Text('Report')),
-                        ],
+                    if (comment.canDelete)
+                      IconButton(
+                        tooltip: 'Delete comment',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        onPressed: () => unawaited(
+                          _handleAction(context, 'delete'),
+                        ),
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                      ),
+                    if (comment.canReport)
+                      IconButton(
+                        tooltip: 'Report comment',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        onPressed: () => unawaited(
+                          _handleAction(context, 'report'),
+                        ),
+                        icon: const Icon(Icons.outlined_flag, size: 20),
                       ),
                   ],
                 ),
@@ -395,7 +412,7 @@ class _MapCommentComposerState extends State<MapCommentComposer> {
             maxLines: 4,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              hintText: 'Viết bình luận...',
+              hintText: 'Write a comment...',
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
                 tooltip: 'Post comment',

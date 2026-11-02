@@ -9,6 +9,39 @@ function element(tag, className, text) {
   return node;
 }
 
+function svgIcon(pathData) {
+  const namespace = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(namespace, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  icon.setAttribute("focusable", "false");
+  const path = document.createElementNS(namespace, "path");
+  path.setAttribute("d", pathData);
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  path.setAttribute("stroke-width", "2");
+  icon.append(path);
+  return icon;
+}
+
+function iconButton(label, pathData, className) {
+  const button = element("button", className);
+  button.type = "button";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.append(svgIcon(pathData));
+  return button;
+}
+
+const ICON_PATHS = {
+  chevron: "m6 9 6 6 6-6",
+  send: "m22 2-7 20-4-9-9-4Zm0 0L11 13",
+  trash: "M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6",
+  flag: "M5 21V4m0 0c5-3 9 3 14 0v10c-5 3-9-3-14 0",
+};
+
 function formatTime(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
@@ -27,9 +60,12 @@ function requestCommentRealtime(action, targetType, targetId) {
 export function createMapComments(targetType, targetId, session) {
   const section = element("section", "map-comments");
   const disclosure = element("details", "map-comments__disclosure");
-  const summary = element("summary", "map-comments__summary", "Comments");
+  const summary = element("summary", "map-comments__summary");
+  const summaryLabel = element("span", "map-comments__summary-label", "Comments");
   const count = element("span", "map-comments__count", "");
-  summary.append(count);
+  const chevron = element("span", "map-comments__chevron");
+  chevron.append(svgIcon(ICON_PATHS.chevron));
+  summary.append(summaryLabel, count, chevron);
   disclosure.append(summary);
   section.append(disclosure);
 
@@ -76,24 +112,24 @@ export function createMapComments(targetType, targetId, session) {
   const canUseRealtime = ["Customer", "Supporter", "MapModerator"].includes(session?.role);
   if (canCreate) {
     const form = element("form", "map-comments__form");
+    const inputShell = element("div", "map-comments__input-shell");
     const input = document.createElement("textarea");
     input.name = "comment";
     input.maxLength = 1000;
     input.rows = 3;
     input.placeholder = "Write a comment";
     input.setAttribute("aria-label", "Comment content");
-    const footer = element("div", "map-comments__form-footer");
-    const remaining = element("small", "", "1000 characters remaining");
-    const submit = element("button", "map-button", "Post comment");
+    const remaining = element("small", "map-comments__counter", "0/1000");
+    const submit = iconButton("Post comment", ICON_PATHS.send, "map-comments__send");
     submit.type = "submit";
     submit.disabled = true;
     input.addEventListener("input", () => {
       const length = input.value.length;
-      remaining.textContent = `${1000 - length} characters remaining`;
+      remaining.textContent = `${length}/1000`;
       submit.disabled = loading || !input.value.trim() || length > 1000;
     });
-    footer.append(remaining, submit);
-    form.append(input, footer);
+    inputShell.append(input, remaining, submit);
+    form.append(inputShell);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (submit.disabled) return;
@@ -124,6 +160,9 @@ export function createMapComments(targetType, targetId, session) {
     }
     comments.forEach((comment) => {
       const item = element("article", "map-comment");
+      const isOwnComment = session?.loginType === "USER"
+        && String(comment.author?.userId || "").toLowerCase() === String(session?.userId || "").toLowerCase();
+      if (isOwnComment) item.classList.add("map-comment--mine");
       const avatar = element("div", "map-comment__avatar", (comment.author?.fullName || "U").charAt(0).toUpperCase());
       if (comment.author?.avatarUrl) {
         const image = document.createElement("img");
@@ -134,15 +173,14 @@ export function createMapComments(targetType, targetId, session) {
       }
       const body = element("div", "map-comment__body");
       const header = element("div", "map-comment__header");
-      header.append(
-        element("strong", "", comment.author?.fullName || "Community member"),
-        element("time", "", formatTime(comment.createdAt)),
-      );
+      const headerMeta = element("div", "map-comment__meta");
+      headerMeta.append(element("time", "", formatTime(comment.createdAt)));
       const content = element("p", "map-comment__content", comment.content);
-      body.append(header, content);
       const actions = element("div", "map-comment__actions");
+      const remove = isOwnComment
+        ? iconButton("Delete comment", ICON_PATHS.trash, "map-comment__icon-action map-comment__icon-action--delete")
+        : element("button", "map-comment__action", "Delete");
       if (comment.canDelete) {
-        const remove = element("button", "map-comment__action", "Delete");
         remove.type = "button";
         remove.addEventListener("click", async () => {
           const moderator = session?.role === "MapModerator";
@@ -161,11 +199,11 @@ export function createMapComments(targetType, targetId, session) {
             remove.disabled = false;
           }
         });
-        actions.append(remove);
+        if (isOwnComment) headerMeta.append(remove);
+        else actions.append(remove);
       }
       if (comment.canReport && canCreate) {
-        const report = element("button", "map-comment__action", "Report");
-        report.type = "button";
+        const report = iconButton("Report comment", ICON_PATHS.flag, "map-comment__icon-action");
         report.addEventListener("click", async () => {
           const reason = window.prompt("Why are you reporting this comment?")?.trim();
           if (!reason) return;
@@ -178,8 +216,13 @@ export function createMapComments(targetType, targetId, session) {
             report.disabled = false;
           }
         });
-        actions.append(report);
+        headerMeta.append(report);
       }
+      header.append(
+        element("strong", "", comment.author?.fullName || "Community member"),
+        headerMeta,
+      );
+      body.append(header, content);
       if (session?.role === "MapModerator" && Number(comment.pendingReportCount) > 0) {
         const review = element(
           "button",

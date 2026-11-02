@@ -459,14 +459,24 @@
 
 .map-comments__summary {
   display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  list-style: none;
   justify-content: space-between;
   cursor: pointer;
   color: var(--text);
   font-weight: 800;
 }
 
+.map-comments__summary::-webkit-details-marker { display: none; }
+.map-comments__summary-label { margin-right: auto; }
+.map-comments__count { color: var(--muted); font-size: 0.8rem; font-weight: 700; }
+.map-comments__chevron { display: inline-flex; width: 1.15rem; height: 1.15rem; transition: transform 180ms ease; }
+.map-comments__chevron svg { width: 100%; height: 100%; }
+.map-comments__disclosure[open] .map-comments__chevron { transform: rotate(180deg); }
+.map-comments__disclosure[open] { padding-bottom: 7.5rem; }
+
 .map-comments__controls,
-.map-comments__form-footer,
 .map-comment__header,
 .map-comment__actions {
   display: flex;
@@ -487,6 +497,14 @@
   display: grid;
   grid-template-columns: 2.15rem minmax(0, 1fr);
   gap: 0.7rem;
+  padding: 0.65rem;
+  border: 1px solid transparent;
+  border-radius: 12px;
+}
+
+.map-comment--mine {
+  border-color: var(--surface-selected);
+  background: var(--surface-soft);
 }
 
 .map-comment__avatar {
@@ -503,14 +521,76 @@
 }
 
 .map-comment__avatar img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
-.map-comment__header { align-items: baseline; }
+.map-comment__header { align-items: center; }
+.map-comment__header strong { min-width: 0; overflow-wrap: anywhere; }
+.map-comment__meta { display: inline-flex; flex: none; align-items: center; gap: 0.25rem; }
 .map-comment__header time { color: var(--muted); font-size: 0.7rem; }
 .map-comment__content { margin: 0.3rem 0; color: var(--text); line-height: 1.45; overflow-wrap: anywhere; }
 .map-comment__actions { justify-content: flex-start; }
 .map-comment__action { border: 0; padding: 0; background: transparent; color: var(--primary); cursor: pointer; font: inherit; font-size: 0.78rem; font-weight: 700; }
-.map-comments__form { display: grid; gap: 0.55rem; margin-top: 1rem; }
-.map-comments__form textarea { width: 100%; resize: vertical; }
-.map-comments__form-footer small { color: var(--muted); }
+.map-comment__icon-action {
+  display: inline-grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.map-comment__icon-action:hover:not(:disabled) { background: var(--surface-selected); color: var(--primary); }
+.map-comment__icon-action--delete:hover:not(:disabled) { color: var(--danger); }
+.map-comment__icon-action svg { width: 1rem; height: 1rem; }
+.map-comment__icon-action:disabled { cursor: wait; opacity: 0.5; }
+.map-comment__icon-action:focus-visible,
+.map-comments__send:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.map-comments__form {
+  position: fixed;
+  z-index: 3;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  margin: 0;
+  padding: 0.75rem 1.4rem 1rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 -0.5rem 1.25rem rgb(16 24 40 / 8%);
+}
+.map-comments__input-shell { position: relative; }
+.map-comments__form textarea {
+  width: 100%;
+  min-height: 5.5rem;
+  padding: 0.75rem 3.25rem 2.15rem 0.75rem;
+  resize: vertical;
+}
+.map-comments__counter {
+  position: absolute;
+  bottom: 0.7rem;
+  left: 0.75rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  pointer-events: none;
+}
+.map-comments__send {
+  position: absolute;
+  right: 0.55rem;
+  bottom: 0.5rem;
+  display: grid;
+  width: 2.15rem;
+  height: 2.15rem;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--surface);
+  cursor: pointer;
+}
+.map-comments__send:hover:not(:disabled) { background: var(--primary-hover); }
+.map-comments__send:disabled { cursor: not-allowed; opacity: 0.45; }
+.map-comments__send svg { width: 1.05rem; height: 1.05rem; }
 .map-comments__more { width: 100%; margin-top: 0.85rem; }
 
 .map-checkpoint-tools {

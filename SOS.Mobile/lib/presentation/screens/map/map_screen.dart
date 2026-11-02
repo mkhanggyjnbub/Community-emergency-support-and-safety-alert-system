@@ -2877,12 +2877,6 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ),
                 ),
               ),
-              if (checkpoint.status.toLowerCase() == 'approved')
-                MapCommentSection(
-                  key: commentsKey,
-                  targetType: 'checkpoint',
-                  targetId: checkpoint.id,
-                ),
               if (checkpoint.isOwnedByCurrentUser &&
                   checkpoint.status == 'approved' &&
                   checkpoint.pendingChangeStatus != 'pending') ...[
@@ -2907,6 +2901,12 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ],
                 ),
               ],
+              if (checkpoint.status.toLowerCase() == 'approved')
+                MapCommentSection(
+                  key: commentsKey,
+                  targetType: 'checkpoint',
+                  targetId: checkpoint.id,
+                ),
             ],
           ),
         ),
