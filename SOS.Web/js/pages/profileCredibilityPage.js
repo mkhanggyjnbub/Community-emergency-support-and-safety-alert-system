@@ -543,21 +543,25 @@ export async function mountProfileCredibility(root = document) {
       void loadPenalties();
     });
   }
-  openCredibilityDialog.addEventListener("click", () => {
-    credibilityDialog.showModal();
-    activateTab("currentCredibility");
-  });
+  if (openCredibilityDialog && credibilityDialog) {
+    openCredibilityDialog.addEventListener("click", () => {
+      credibilityDialog.showModal();
+      activateTab("currentCredibility");
+    });
+  }
   const openSupportPointsDialog = root.getElementById("openSupportPointsDialog");
-  if (openSupportPointsDialog) {
+  if (openSupportPointsDialog && credibilityDialog) {
     openSupportPointsDialog.addEventListener("click", () => {
       credibilityDialog.showModal();
       activateTab("currentCredibility");
     });
   }
-  closeCredibilityDialog.addEventListener("click", () => credibilityDialog.close());
-  credibilityDialog.addEventListener("click", (event) => {
-    if (event.target === credibilityDialog) credibilityDialog.close();
-  });
+  if (closeCredibilityDialog && credibilityDialog) {
+    closeCredibilityDialog.addEventListener("click", () => credibilityDialog.close());
+    credibilityDialog.addEventListener("click", (event) => {
+      if (event.target === credibilityDialog) credibilityDialog.close();
+    });
+  }
   root.getElementById("cancelRestoreRequest").addEventListener("click", () => restoreDialog.close());
   restoreForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -596,5 +600,19 @@ export async function mountProfileCredibility(root = document) {
     });
   }
 
-  activateTab("currentCredibility");
+  const params = new URLSearchParams(window.location.search);
+  const initialTab = {
+    current: "currentCredibility",
+    history: "credibilityHistory",
+    performance: "supporterPerformance",
+    violations: "violationBehaviors",
+    penalties: "penalties",
+    restore: "credibilityRestoreRequests",
+  }[params.get("tab")] || "currentCredibility";
+
+  activateTab(initialTab);
+  if (initialTab === "credibilityHistory" && params.get("history") === "support") {
+    const supportTab = pointHistoryTabs.find((tab) => tab.dataset.pointHistory === "support");
+    if (supportTab) supportTab.click();
+  }
 }

@@ -103,7 +103,7 @@
 }
 
 .profile-info-item--action { padding: 0; }
-.profile-info-button { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: .875rem 0; border: 0; color: inherit; background: transparent; font: inherit; cursor: pointer; }
+.profile-info-button { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: .875rem 0; border: 0; color: inherit; background: transparent; font: inherit; text-decoration: none; cursor: pointer; }
 .profile-info-button:hover .info-label, .profile-info-button:focus-visible .info-label { color: var(--primary); }
 .profile-info-button:focus-visible { border-radius: 6px; outline: 3px solid rgba(111, 140, 56, .2); outline-offset: 2px; }
 
@@ -350,6 +350,18 @@
 .profile-page [data-profile-navigation] { gap: .45rem; padding-top: 2rem; }
 .profile-page [data-profile-navigation] a { font-size: 15px; }
 
+.credibility-page .page-content { min-height: 100vh; }
+.credibility-page__header { display: block; padding-bottom: 1.25rem; }
+.credibility-page__header p { margin: .5rem 0 0; color: var(--muted); }
+.credibility-page__back { display: inline-flex; margin-bottom: .75rem; color: #526d2b; font-size: .85rem; font-weight: 700; text-decoration: none; }
+.credibility-page__back:hover, .credibility-page__back:focus-visible { color: var(--primary); text-decoration: underline; }
+.credibility-page__container { width: min(1180px, 100%); margin: 0 auto; padding-bottom: 3rem; }
+.profile-credibility-screen { min-height: 620px; margin: 0; padding: 2rem; }
+.profile-credibility-screen .profile-credibility__features { position: sticky; top: 0; z-index: 5; padding-top: .25rem; background: #fff; }
+.profile-credibility-screen .profile-credibility__section { padding-top: .75rem; }
+.profile-credibility-screen .customer-priority { color: #16a34a; font-size: 1.25rem; }
+.profile-credibility-screen .customer-score-hint { margin: .75rem 0 0; color: var(--muted); font-size: .8rem; }
+
 .profile-credibility-dialog { width: min(900px, calc(100% - 2rem)); max-height: calc(100vh - 2rem); margin: auto; padding: 0; overflow: auto; border: 0; border-radius: 20px; background: #fff; box-shadow: 0 12px 32px rgba(20, 27, 12, .08); /* taste-skill-ignore: real dialog overlay */ }
 .profile-credibility-dialog::backdrop { background: rgba(32, 41, 21, .72); }
 .profile-credibility-dialog__close { position: absolute; top: 1rem; right: 1rem; z-index: 2; display: grid; width: 40px; height: 40px; place-items: center; padding: 0; border: 0; border-radius: 50%; color: var(--muted); background: var(--surface-soft); font-size: 1.5rem; line-height: 1; cursor: pointer; }
@@ -446,6 +458,7 @@
     .page-header h1 { font-size: 1.5rem; }
     .profile-container { padding-top: 1rem; }
     .profile-card { padding: 1.25rem; border-radius: 16px; }
+    .profile-credibility-screen { min-height: 0; padding: 1.25rem; }
     .profile-credibility-dialog { width: calc(100% - 1rem); max-height: calc(100vh - 1rem); border-radius: 16px; }
     .profile-credibility-dialog__close { top: .75rem; right: .75rem; }
     .profile-sidebar .profile-card { display: block; }
