@@ -190,17 +190,20 @@ test("loads active violation behaviors for the profile", async () => {
   assert.equal(requestedUrl.searchParams.get("audience"), "customer");
 });
 
-test("profile credibility separates performance and both point histories", async () => {
+test("credibility screen separates performance and both point histories", async () => {
   const profile = await readFile(new URL("../pages/profile/profile.html", import.meta.url), "utf8");
+  const credibilityPage = await readFile(new URL("../pages/profile/credibility_management.html", import.meta.url), "utf8");
   const navbar = await readFile(new URL("../components/layout/navbar.html", import.meta.url), "utf8");
-  const dialog = profile.slice(
-    profile.indexOf('id="userCredibilityDialog"'),
-    profile.indexOf('id="credibilityRestoreDialog"'),
+  const screen = credibilityPage.slice(
+    credibilityPage.indexOf('id="userCredibilityPanel"'),
+    credibilityPage.indexOf('id="credibilityRestoreDialog"'),
   );
 
-  assert.equal((dialog.match(/role="tab"/g) ?? []).length, 6);
-  assert.equal((dialog.match(/data-violation-audience=/g) ?? []).length, 2);
-  assert.equal((dialog.match(/data-penalty-audience=/g) ?? []).length, 2);
+  assert.match(profile, /href="\.\/credibility_management\.html\?tab=current"/);
+  assert.match(profile, /href="\.\/credibility_management\.html\?tab=history&amp;history=support"/);
+  assert.equal((screen.match(/role="tab"/g) ?? []).length, 6);
+  assert.equal((screen.match(/data-violation-audience=/g) ?? []).length, 2);
+  assert.equal((screen.match(/data-penalty-audience=/g) ?? []).length, 2);
   for (const panelId of [
     "currentCredibility",
     "credibilityHistory",
@@ -209,13 +212,13 @@ test("profile credibility separates performance and both point histories", async
     "penalties",
     "credibilityRestoreRequests",
   ]) {
-    assert.match(dialog, new RegExp(`aria-controls="${panelId}"`));
-    assert.match(dialog, new RegExp(`id="${panelId}"[^>]*role="tabpanel"`));
+    assert.match(screen, new RegExp(`aria-controls="${panelId}"`));
+    assert.match(screen, new RegExp(`id="${panelId}"[^>]*role="tabpanel"`));
   }
-  assert.equal((dialog.match(/data-point-history=/g) ?? []).length, 2);
-  assert.match(dialog, /id="supportPointHistoryPanel"/);
-  assert.match(dialog, /Cumulative points · No maximum/);
-  assert.doesNotMatch(dialog, /Search|Filters|data-filter-form/);
+  assert.equal((screen.match(/data-point-history=/g) ?? []).length, 2);
+  assert.match(screen, /id="supportPointHistoryPanel"/);
+  assert.match(screen, /Cumulative points &middot; No maximum/);
+  assert.doesNotMatch(screen, /Search|Filters|data-filter-form/);
   assert.doesNotMatch(navbar, /violation-behaviors\.html/);
 });
 
