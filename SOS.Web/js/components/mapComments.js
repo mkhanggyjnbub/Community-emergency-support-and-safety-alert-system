@@ -1,3 +1,4 @@
+import { openReportForm } from "./reportForm.js";
 import { commentService } from "../services/commentService.js";
 
 const PAGE_SIZE = 10;
@@ -235,18 +236,7 @@ export function createMapComments(targetType, targetId, session) {
       }
       if (comment.canReport && canCreate) {
         const report = iconButton("Report comment", ICON_PATHS.flag, "map-comment__icon-action");
-        report.addEventListener("click", async () => {
-          const reason = window.prompt("Why are you reporting this comment?")?.trim();
-          if (!reason) return;
-          report.disabled = true;
-          try {
-            await commentService.report(comment.commentId, reason);
-            status.textContent = "Report submitted for administrator review.";
-          } catch (error) {
-            status.textContent = error.message || "Unable to report the comment.";
-            report.disabled = false;
-          }
-        });
+        report.addEventListener("click", () => openReportForm({ targetType: "comment", targetId: comment.commentId, name: "Comment" }, report));
         inlineActions.append(report);
       }
       if (inlineActions.hasChildNodes()) metadata.append(inlineActions);

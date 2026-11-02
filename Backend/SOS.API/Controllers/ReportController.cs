@@ -40,6 +40,22 @@ public sealed class ReportController : ControllerBase
 
     [Authorize(Roles = "Customer,Supporter")]
     [EnableRateLimiting("reports")]
+    [HttpPost("submit")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 6 * 1024 * 1024)]
+    public async Task<IActionResult> Submit([FromForm] SOS.API.Contracts.Reports.CreateReportForm form, CancellationToken cancellationToken)
+    {
+        await using var stream = form.Image?.OpenReadStream();
+        return await Create(new CreateReportRequest(form.TargetType, form.TargetId, form.Reason)
+        {
+            Image = stream, ImageFileName = form.Image?.FileName,
+            ImageContentType = form.Image?.ContentType, ImageSizeBytes = form.Image?.Length ?? 0
+        }, cancellationToken);
+    }
+
+    [Authorize(Roles = "Customer,Supporter")]
+    [EnableRateLimiting("reports")]
     [HttpPost]
     [ProducesResponseType<ApiResponse<CreatedReportResponse>>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Create([FromBody] CreateReportRequest request, CancellationToken cancellationToken)

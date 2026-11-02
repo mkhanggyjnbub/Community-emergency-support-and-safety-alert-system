@@ -4,6 +4,8 @@ namespace SOS.BLL.Services.Interfaces;
 
 public interface IAccountService
 {
+    Task<PromoteSupporterResponse?> PromoteToSupporterAsync(string code, CancellationToken cancellationToken = default);
+
     Task<AccountListResponse> GetAccountsAsync(AccountListRequest request, CancellationToken cancellationToken = default);
 
     Task<AccountDetailResponse?> GetAccountDetailAsync(

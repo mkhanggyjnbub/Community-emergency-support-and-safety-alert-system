@@ -1,3 +1,4 @@
+@import url("./report-form.css?v=20261102.1");
 /* Shared navigation and footer. Used by both the public site and every app shell. */
 .navbar__content { display:flex; align-items:center; gap:0; min-height:76px; max-width:1440px; margin-inline:auto; padding:12px 40px; background:var(--surface); }
 [data-component="navbar"] { position:sticky; z-index:1100; top:0; border-bottom:1px solid var(--border); background:var(--surface); }

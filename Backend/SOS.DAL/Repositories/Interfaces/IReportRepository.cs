@@ -11,6 +11,9 @@ public interface IReportRepository : IGenericRepository<Report>
         string expectedStatus, DateTime? expectedReviewedAt, string status, string? reviewNote,
         DateTime reviewedAt, CancellationToken cancellationToken);
 
+    Task<Report?> CreateWithImageIfNoActiveReportAsync(Guid reporterUserId, string targetType, Guid targetId,
+        string reason, DateTime createdAt, string? imageUrl, CancellationToken cancellationToken);
+
     Task<Report?> CreateIfNoActiveReportAsync(
         Guid reporterUserId, string targetType, Guid targetId, string reason,
         DateTime createdAt, CancellationToken cancellationToken);

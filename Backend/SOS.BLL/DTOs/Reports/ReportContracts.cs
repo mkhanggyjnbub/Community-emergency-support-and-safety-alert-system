@@ -1,6 +1,16 @@
 namespace SOS.BLL.DTOs.Reports;
 
-public sealed record CreateReportRequest(string TargetType, Guid TargetId, string Reason);
+public sealed record CreateReportRequest(string TargetType, Guid TargetId, string Reason)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Stream? Image { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ImageFileName { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ImageContentType { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long ImageSizeBytes { get; init; }
+}
 
 public sealed record ReportListRequest(
     string? TargetType = null, Guid? TargetId = null, string? Status = null,
@@ -27,7 +37,7 @@ public sealed record ReportStatusHistoryResponse(
 
 public sealed record ReportDetailResponse(
     ReportListItemResponse Report, ReportTargetResponse Target, string? ReviewerName,
-    IReadOnlyList<string> AllowedNextStatuses, IReadOnlyList<ReportStatusHistoryResponse> History);
+    IReadOnlyList<string> AllowedNextStatuses, IReadOnlyList<ReportStatusHistoryResponse> History, string? ImageUrl = null);
 
 public sealed record UpdateReportStatusRequest(
     string Status, string ExpectedStatus, DateTime? ExpectedReviewedAt = null, string? ReviewNote = null);
