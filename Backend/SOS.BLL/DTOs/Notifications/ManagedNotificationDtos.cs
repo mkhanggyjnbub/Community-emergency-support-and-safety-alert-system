@@ -24,6 +24,8 @@ public sealed class CreatedNotificationResponse
     public required string NotificationType { get; init; }
     public required string Title { get; init; }
     public required string Content { get; init; }
+    public required string SenderName { get; init; }
+    public required string SenderRole { get; init; }
     public required string LifecycleStatus { get; init; }
     public required IReadOnlyList<string> TargetAudiences { get; init; }
     public required string RecipientScope { get; init; }

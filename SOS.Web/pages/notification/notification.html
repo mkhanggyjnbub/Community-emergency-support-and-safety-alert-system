@@ -58,8 +58,18 @@
         <label><input type="radio" name="recipientScope" value="by_location"> By province / commune</label>
       </fieldset>
       <div class="notification-compose__location" data-location hidden>
-        <label>Province / City<select name="provinceCode"><option value="">Select a province</option></select></label>
-        <label>Ward / Commune<select name="communeCode"><option value="">Select a commune</option></select></label>
+        <label>Province / City
+          <span class="notification-compose__hint">Type a province name to search.</span>
+          <input name="provinceSearch" list="notification-provinces" autocomplete="off" placeholder="Start typing, for example: Hà Nội">
+          <input type="hidden" name="provinceCode">
+          <datalist id="notification-provinces"></datalist>
+        </label>
+        <label>Ward / Commune
+          <span class="notification-compose__hint">Optional — leave blank to send to the entire province.</span>
+          <input name="communeSearch" list="notification-communes" autocomplete="off" placeholder="Type to search, or leave blank for all communes">
+          <input type="hidden" name="communeCode">
+          <datalist id="notification-communes"></datalist>
+        </label>
       </div>
       <fieldset>
         <legend>Delivery time</legend>

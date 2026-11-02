@@ -117,6 +117,19 @@
 .notification-compose textarea,
 .notification-compose select { width: 100%; }
 .notification-compose__kind { margin: 0; color: var(--muted); }
+.notification-compose__hint {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.notification-compose input[list] {
+  padding-right: 2.5rem;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
 .notification-compose__error { margin: 0; color: var(--danger, #b42318); }
 
 .notification-item--unread {
@@ -130,9 +143,16 @@
 }
 
 .notification-item__meta,
+.notification-item__sender,
 .notification-item__summary {
   display: block;
   margin-top: 0.35rem;
+}
+
+.notification-item__sender {
+  color: var(--primary, #66743b);
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 .notification-item__meta {

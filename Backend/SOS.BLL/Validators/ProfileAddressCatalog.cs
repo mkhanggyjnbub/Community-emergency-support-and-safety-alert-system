@@ -55,6 +55,16 @@ public sealed class ProfileAddressCatalog
         return commune is null ? null : new AddressSelection(province!.Code, commune.Code, $"{province.Name} - {commune.Name}");
     }
 
+    public AddressSelection? ResolveProvince(string? provinceCode)
+    {
+        if (string.IsNullOrWhiteSpace(provinceCode)) return null;
+        var province = Provinces.FirstOrDefault(p =>
+            string.Equals(p.Code, provinceCode.Trim(), StringComparison.Ordinal));
+        return province is null
+            ? null
+            : new AddressSelection(province.Code, null, province.Name);
+    }
+
     public AddressSelection? Resolve(string? canonicalAddress)
     {
         var canonical = Canonicalize(canonicalAddress);
@@ -74,4 +84,4 @@ public sealed class ProfileAddressCatalog
 
 }
 
-public sealed record AddressSelection(string ProvinceCode, string CommuneCode, string CanonicalAddress);
+public sealed record AddressSelection(string ProvinceCode, string? CommuneCode, string CanonicalAddress);

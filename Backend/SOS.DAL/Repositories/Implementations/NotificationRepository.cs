@@ -18,8 +18,16 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
         return await DbContext.NotificationRecipients
             .AsNoTracking()
             .Include(recipient => recipient.Notification)
+                .ThenInclude(notification => notification.CreatedByStaff)
+            .Include(recipient => recipient.Notification)
+                .ThenInclude(notification => notification.CreatedByAppUser)
             .Where(recipient => !recipient.IsHidden &&
-                (isStaff ? recipient.StaffId == actorId : recipient.AppUserId == actorId))
+                (isStaff
+                    ? recipient.StaffId == actorId &&
+                      !(recipient.Notification.CreatedByStaffId == actorId &&
+                        (recipient.Notification.NotificationType == "normal" ||
+                         recipient.Notification.NotificationType == "emergency"))
+                    : recipient.AppUserId == actorId))
             .OrderByDescending(recipient => recipient.Notification.CreatedAt)
             .ThenByDescending(recipient => recipient.NotificationId)
             .ToListAsync(cancellationToken);
@@ -32,10 +40,17 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
         return DbContext.NotificationRecipients
             .Include(recipient => recipient.Notification)
                 .ThenInclude(notification => notification.CreatedByAppUser)
+            .Include(recipient => recipient.Notification)
+                .ThenInclude(notification => notification.CreatedByStaff)
             .FirstOrDefaultAsync(recipient =>
                 recipient.NotificationId == notificationId &&
                 !recipient.IsHidden &&
-                (isStaff ? recipient.StaffId == actorId : recipient.AppUserId == actorId),
+                (isStaff
+                    ? recipient.StaffId == actorId &&
+                      !(recipient.Notification.CreatedByStaffId == actorId &&
+                        (recipient.Notification.NotificationType == "normal" ||
+                         recipient.Notification.NotificationType == "emergency"))
+                    : recipient.AppUserId == actorId),
                 cancellationToken);
     }
 
@@ -43,6 +58,7 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
         Guid staffId, CancellationToken cancellationToken = default) =>
         await Entities.AsNoTracking()
             .Include(notification => notification.NotificationRecipients)
+            .Include(notification => notification.CreatedByStaff)
             .Where(notification => notification.CreatedByStaffId == staffId &&
                 (notification.NotificationType == "normal" || notification.NotificationType == "emergency"))
             .OrderByDescending(notification => notification.CreatedAt)
@@ -53,7 +69,9 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
         Guid notificationId, Guid staffId, bool tracking,
         CancellationToken cancellationToken = default)
     {
-        IQueryable<Notification> query = Entities.Include(notification => notification.NotificationRecipients);
+        IQueryable<Notification> query = Entities
+            .Include(notification => notification.NotificationRecipients)
+            .Include(notification => notification.CreatedByStaff);
         if (!tracking) query = query.AsNoTracking();
         return query.FirstOrDefaultAsync(notification =>
             notification.NotificationId == notificationId && notification.CreatedByStaffId == staffId &&
@@ -69,7 +87,7 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
         var includeCustomers = audiences.Contains("customer", StringComparer.OrdinalIgnoreCase);
         var includeSupporters = audiences.Contains("supporter", StringComparer.OrdinalIgnoreCase);
         var includeStaff = audiences.Contains("staff", StringComparer.OrdinalIgnoreCase);
-        var locationFiltered = !string.IsNullOrWhiteSpace(provinceCode) && !string.IsNullOrWhiteSpace(communeCode);
+        var locationFiltered = !string.IsNullOrWhiteSpace(provinceCode);
 
         IReadOnlyList<Guid> appUserIds = [];
         if (includeCustomers || includeSupporters)
@@ -80,9 +98,18 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
                  (includeSupporters && user.UserType == "Supporter" && user.SupporterStatus == "active")));
             if (locationFiltered)
             {
-                users = users.Where(user =>
-                    (user.ProvinceCode == provinceCode && user.CommuneCode == communeCode) ||
-                    (user.ProvinceCode == null && user.CommuneCode == null && user.Address == canonicalAddress));
+                if (!string.IsNullOrWhiteSpace(communeCode))
+                {
+                    users = users.Where(user =>
+                        (user.ProvinceCode == provinceCode && user.CommuneCode == communeCode) ||
+                        (user.ProvinceCode == null && user.CommuneCode == null && user.Address == canonicalAddress));
+                }
+                else
+                {
+                    var legacyPrefix = canonicalAddress + " - ";
+                    users = users.Where(user => user.ProvinceCode == provinceCode ||
+                        (user.ProvinceCode == null && user.Address != null && user.Address.StartsWith(legacyPrefix)));
+                }
             }
             appUserIds = await users.Select(user => user.AppUserId).Distinct().ToListAsync(cancellationToken);
         }
@@ -98,13 +125,20 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
         DateTime utcNow, int batchSize, CancellationToken cancellationToken = default)
     {
         await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
-        // A worker owns a processing row for up to 30 minutes. This avoids a second
-        // worker replaying a large fan-out while still recovering abandoned work.
+        // Keep the long lease once recipient fan-out has started, but recover a row
+        // quickly when the process stopped immediately after claiming it. Recipient
+        // delivery is idempotent, while an empty recipient set proves fan-out never began.
         var staleBefore = utcNow.AddMinutes(-30);
+        var abandonedBeforeFanOut = utcNow.AddMinutes(-1);
         var claimed = await Entities.FromSqlInterpolated($"""
             SELECT * FROM notification
             WHERE (lifecycle_status = 'scheduled' AND scheduled_at <= {utcNow})
-               OR (lifecycle_status = 'processing' AND processing_started_at < {staleBefore})
+               OR (lifecycle_status = 'processing' AND
+                   (processing_started_at < {staleBefore}
+                    OR (processing_started_at < {abandonedBeforeFanOut}
+                        AND NOT EXISTS (
+                            SELECT 1 FROM notification_recipient recipient
+                            WHERE recipient.notification_id = notification.notification_id))))
             ORDER BY scheduled_at, notification_id
             FOR UPDATE SKIP LOCKED
             LIMIT {batchSize}
@@ -125,6 +159,10 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             await DbContext.NotificationRecipients
                 .Where(recipient => claimedIds.Contains(recipient.NotificationId))
                 .LoadAsync(cancellationToken);
+            var creatorIds = claimed.Where(notification => notification.CreatedByStaffId.HasValue)
+                .Select(notification => notification.CreatedByStaffId!.Value).Distinct().ToArray();
+            if (creatorIds.Length > 0)
+                await DbContext.Staff.Where(staff => creatorIds.Contains(staff.StaffId)).LoadAsync(cancellationToken);
         }
         return claimed;
     }

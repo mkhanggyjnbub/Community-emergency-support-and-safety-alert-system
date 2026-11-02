@@ -3,6 +3,7 @@ import { authService, loginPage, roleDestination } from "./services/authService.
 import { createSignalRClient } from "./realtime/signalrClient.js?v=20261101.2";
 import { API_CONFIG } from "../config/apiConfig.js";
 import { liveLocationSharingService } from "./services/liveLocationSharingService.js";
+import { notificationService } from "./services/notificationService.js";
 import { confirmLogout } from "./components/logoutConfirmation.js";
 import { mountUnreadNotificationBadge } from "./components/unreadNotificationBadge.js";
 
@@ -31,6 +32,103 @@ let realtimeRetryTimer = null;
 let realtimeStartPromise = null;
 let realtimeClient = null;
 let realtimeStarted = false;
+let activeSession = null;
+let emergencySyncTimer = null;
+let emergencySyncPromise = null;
+const shownEmergencyNotificationIds = new Set();
+
+function emergencyPopupStorageKey() {
+  return activeSession?.userId ? `sos:emergency-popups:${activeSession.userId}` : null;
+}
+
+function wasEmergencyNotificationShown(notificationId) {
+  if (shownEmergencyNotificationIds.has(notificationId)) return true;
+  const key = emergencyPopupStorageKey();
+  if (!key) return false;
+  try {
+    const ids = JSON.parse(sessionStorage.getItem(key) || "[]");
+    if (Array.isArray(ids) && ids.includes(notificationId)) {
+      shownEmergencyNotificationIds.add(notificationId);
+      return true;
+    }
+  } catch {
+    // The in-memory set still prevents duplicates when session storage is unavailable.
+  }
+  return false;
+}
+
+function rememberEmergencyNotification(notificationId) {
+  shownEmergencyNotificationIds.add(notificationId);
+  const key = emergencyPopupStorageKey();
+  if (!key) return;
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(key) || "[]");
+    const ids = Array.isArray(stored) ? stored.filter((id) => id !== notificationId) : [];
+    ids.push(notificationId);
+    sessionStorage.setItem(key, JSON.stringify(ids.slice(-100)));
+  } catch {
+    // Popup delivery must not depend on browser storage availability.
+  }
+}
+
+function showEmergencyNotification(notification) {
+  if (notification?.notificationType !== "emergency" ||
+      !["Customer", "Supporter"].includes(activeSession?.role) ||
+      !notification.notificationId ||
+      wasEmergencyNotificationShown(notification.notificationId)) return;
+  rememberEmergencyNotification(notification.notificationId);
+  const dialog = document.createElement("dialog");
+  dialog.className = "emergency-notification-popup";
+  const badge = document.createElement("div");
+  badge.className = "emergency-notification-popup__badge";
+  badge.textContent = "EMERGENCY ALERT";
+  const title = document.createElement("h2");
+  title.textContent = notification.title || "Emergency alert";
+  const sender = document.createElement("p");
+  sender.className = "emergency-notification-popup__sender";
+  sender.textContent = `From: ${notification.senderName || "Community SOS"} (${notification.senderRole || "Dispatcher"})`;
+  const content = document.createElement("p");
+  content.className = "emergency-notification-popup__content";
+  content.textContent = notification.summary || "";
+  const time = document.createElement("p");
+  time.className = "emergency-notification-popup__time";
+  time.textContent = `Alert time: ${new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium", timeStyle: "short",
+  }).format(new Date(notification.createdAt))} (UTC+7)`;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "Acknowledge";
+  close.addEventListener("click", () => dialog.close());
+  dialog.append(badge, title, sender, content, time, close);
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function syncEmergencyNotifications() {
+  if (!["Customer", "Supporter"].includes(activeSession?.role)) return Promise.resolve();
+  if (emergencySyncPromise) return emergencySyncPromise;
+  emergencySyncPromise = notificationService.listNotifications()
+    .then((notifications) => {
+      if (!Array.isArray(notifications)) return;
+      const emergency = notifications.find((notification) =>
+        notification.notificationType === "emergency" &&
+        !notification.isRead &&
+        !wasEmergencyNotificationShown(notification.notificationId));
+      if (emergency) showEmergencyNotification(emergency);
+    })
+    .catch(() => {
+      // Realtime remains available when the inbox endpoint is temporarily unavailable.
+    })
+    .finally(() => { emergencySyncPromise = null; });
+  return emergencySyncPromise;
+}
+
+function startEmergencyNotificationSync() {
+  if (!["Customer", "Supporter"].includes(activeSession?.role) || emergencySyncTimer !== null) return;
+  void syncEmergencyNotifications();
+  emergencySyncTimer = window.setInterval(() => void syncEmergencyNotifications(), 15000);
+}
 
 function retryNotificationRealtime() {
   if (realtimeStopped || realtimeRetryTimer !== null) return;
@@ -70,6 +168,7 @@ async function startNotificationRealtime() {
     if (!realtimeClient) {
       realtimeClient = createSignalRClient();
       realtimeClient.onNotificationReceived((notification) => {
+        showEmergencyNotification(notification);
         document.dispatchEvent(new CustomEvent("sos:notification-received", {
           detail: notification,
         }));
@@ -176,6 +275,7 @@ async function bootstrap() {
         return;
       }
       activeLoginType = session.loginType;
+      activeSession = session;
     } catch (error) {
       if (error.status === 401 || error.status === 403) {
         window.location.replace(loginPage(activeLoginType));
@@ -217,6 +317,8 @@ async function bootstrap() {
           catch (error) { console.warn("Could not confirm location sharing stopped.", error); }
         }
         document.dispatchEvent(new Event("sos:logout"));
+        activeSession = null;
+        shownEmergencyNotificationIds.clear();
         await authService.logout();
       } catch (error) {
         console.warn("Server logout failed; local session was cleared.", error.status);
@@ -226,14 +328,18 @@ async function bootstrap() {
     });
   });
   if (session) {
+    document.addEventListener("sos:notification-sync", () => void syncEmergencyNotifications());
     document.addEventListener("sos:logout", () => {
       realtimeStopped = true;
       if (realtimeRetryTimer !== null) window.clearTimeout(realtimeRetryTimer);
+      if (emergencySyncTimer !== null) window.clearInterval(emergencySyncTimer);
       realtimeRetryTimer = null;
+      emergencySyncTimer = null;
       realtimeStarted = false;
       void realtimeClient?.stop();
     }, { once: true });
     mountUnreadNotificationBadge();
+    startEmergencyNotificationSync();
     void startNotificationRealtime();
   }
   const notificationPage = document.querySelector('[data-feature="notifications"]');

@@ -58,6 +58,7 @@ export function mountNotificationPage(root, loginUrl, session) {
         if (!notification.isRead) button.classList.add("notification-item--unread");
         button.append(
           makeElement("span", "notification-item__title", notification.title),
+          makeElement("span", "notification-item__sender", `From: ${notification.senderName} (${notification.senderRole})`),
           makeElement("span", "notification-item__meta",
             `${notification.notificationType} · ${formatter.dateTime(notification.createdAt)} · ${notification.isRead ? "Read" : "Unread"}`),
           makeElement("span", "notification-item__summary", notification.summary),
@@ -67,6 +68,7 @@ export function mountNotificationPage(root, loginUrl, session) {
       } else {
         button.append(
           makeElement("span", "notification-item__title", notification.title),
+          makeElement("span", "notification-item__sender", `Created by: ${notification.senderName} (${notification.senderRole})`),
           makeElement("span", `notification-status notification-status--${notification.lifecycleStatus}`, notification.lifecycleStatus),
           makeElement("span", "notification-item__meta",
             `${notification.notificationType} · ${notification.targetAudiences.join(", ")} · ${notification.recipientCount} recipients`),
@@ -138,11 +140,41 @@ export function mountNotificationPage(root, loginUrl, session) {
     return addressOptions;
   }
 
-  function fillCommunes(provinceCode, selected = "") {
-    const commune = composeForm.elements.communeCode;
-    commune.replaceChildren(new Option("Select a commune", ""));
+  function findProvince(value) {
+    const normalized = value?.trim().toLocaleLowerCase("vi") ?? "";
+    return addressOptions?.find(item => item.code === value || item.name.toLocaleLowerCase("vi") === normalized) ?? null;
+  }
+
+  function fillCommunes(provinceCode, selectedCode = "") {
+    const datalist = compose.querySelector("#notification-communes");
+    datalist.replaceChildren();
     const province = addressOptions?.find(item => item.code === provinceCode);
-    for (const item of province?.communes ?? []) commune.add(new Option(item.name, item.code, false, item.code === selected));
+    for (const item of province?.communes ?? []) {
+      const option = document.createElement("option");
+      option.value = item.name;
+      option.dataset.code = item.code;
+      datalist.append(option);
+    }
+    const selected = province?.communes?.find(item => item.code === selectedCode);
+    composeForm.elements.communeSearch.value = selected?.name ?? "";
+    composeForm.elements.communeCode.value = selected?.code ?? "";
+  }
+
+  function syncProvinceSelection(resetCommune = true) {
+    const province = findProvince(composeForm.elements.provinceSearch.value);
+    composeForm.elements.provinceCode.value = province?.code ?? "";
+    if (resetCommune) fillCommunes(province?.code ?? "");
+    return province;
+  }
+
+  function syncCommuneSelection() {
+    const province = addressOptions?.find(item => item.code === composeForm.elements.provinceCode.value);
+    const value = composeForm.elements.communeSearch.value.trim().toLocaleLowerCase("vi");
+    const commune = value
+      ? province?.communes?.find(item => item.name.toLocaleLowerCase("vi") === value) ?? null
+      : null;
+    composeForm.elements.communeCode.value = commune?.code ?? "";
+    return commune;
   }
 
   async function openCompose(notification = null) {
@@ -157,9 +189,14 @@ export function mountNotificationPage(root, loginUrl, session) {
     compose.querySelector("[data-compose-submit]").textContent = editingId ? "Save Schedule" : "Send Notification";
     try {
       await ensureAddressOptions();
-      const province = composeForm.elements.provinceCode;
-      province.replaceChildren(new Option("Select a province", ""));
-      for (const item of addressOptions) province.add(new Option(item.name, item.code));
+      const provinceList = compose.querySelector("#notification-provinces");
+      provinceList.replaceChildren();
+      for (const item of addressOptions) {
+        const option = document.createElement("option");
+        option.value = item.name;
+        option.dataset.code = item.code;
+        provinceList.append(option);
+      }
       if (notification) {
         composeForm.elements.title.value = notification.title;
         composeForm.elements.content.value = notification.content;
@@ -167,8 +204,10 @@ export function mountNotificationPage(root, loginUrl, session) {
           checkbox.checked = notification.targetAudiences.includes(checkbox.value);
         }
         composeForm.elements.recipientScope.value = notification.recipientScope;
-        province.value = notification.provinceCode ?? "";
-        fillCommunes(province.value, notification.communeCode ?? "");
+        const province = addressOptions.find(item => item.code === notification.provinceCode);
+        composeForm.elements.provinceSearch.value = province?.name ?? "";
+        composeForm.elements.provinceCode.value = province?.code ?? "";
+        fillCommunes(province?.code ?? "", notification.communeCode ?? "");
         composeForm.elements.delivery.value = "scheduled";
         composeForm.elements.scheduledAt.value = toVietnamInput(notification.scheduledAt);
       } else {
@@ -185,8 +224,7 @@ export function mountNotificationPage(root, loginUrl, session) {
   function syncComposeFields() {
     const byLocation = composeForm.elements.recipientScope.value === "by_location";
     compose.querySelector("[data-location]").hidden = !byLocation;
-    composeForm.elements.provinceCode.required = byLocation;
-    composeForm.elements.communeCode.required = byLocation;
+    composeForm.elements.provinceSearch.required = byLocation;
     const scheduled = composeForm.elements.delivery.value === "scheduled";
     const scheduledLabel = compose.querySelector("[data-scheduled-at]");
     scheduledLabel.hidden = !scheduled;
@@ -203,14 +241,30 @@ export function mountNotificationPage(root, loginUrl, session) {
       feedback.hidden = false;
       return;
     }
+    const byLocation = composeForm.elements.recipientScope.value === "by_location";
+    if (byLocation) {
+      const province = syncProvinceSelection(false);
+      const typedCommune = composeForm.elements.communeSearch.value.trim();
+      const commune = syncCommuneSelection();
+      if (!province) {
+        feedback.textContent = "Choose a province from the suggestions.";
+        feedback.hidden = false;
+        return;
+      }
+      if (typedCommune && !commune) {
+        feedback.textContent = "Choose a commune belonging to the selected province, or leave it blank for the entire province.";
+        feedback.hidden = false;
+        return;
+      }
+    }
     const scheduled = composeForm.elements.delivery.value === "scheduled";
     const payload = {
       title: composeForm.elements.title.value.trim(),
       content: composeForm.elements.content.value.trim(),
       targetAudiences: audiences,
       recipientScope: composeForm.elements.recipientScope.value,
-      provinceCode: composeForm.elements.recipientScope.value === "by_location" ? composeForm.elements.provinceCode.value : null,
-      communeCode: composeForm.elements.recipientScope.value === "by_location" ? composeForm.elements.communeCode.value : null,
+      provinceCode: byLocation ? composeForm.elements.provinceCode.value : null,
+      communeCode: byLocation && composeForm.elements.communeCode.value ? composeForm.elements.communeCode.value : null,
       scheduledAt: scheduled ? new Date(`${composeForm.elements.scheduledAt.value}:00+07:00`).toISOString() : null,
     };
     submit.disabled = true;
@@ -238,6 +292,7 @@ export function mountNotificationPage(root, loginUrl, session) {
       const content = dialog.querySelector(".modal__content");
       content.append(
         makeElement("p", "notification-item__meta", `${detail.notificationType} · ${detail.lifecycleStatus}`),
+        makeElement("p", "notification-item__sender", `Created by: ${detail.senderName} (${detail.senderRole})`),
         makeElement("p", "notification-item__meta", `Audience: ${detail.targetAudiences.join(", ")} · ${detail.recipientCount} recipients`),
       );
       const close = makeElement("button", "btn-outline", "Close");
@@ -272,6 +327,7 @@ export function mountNotificationPage(root, loginUrl, session) {
       if (!dialog.isConnected) return;
       dialog.querySelector("h2").textContent = detail.title;
       content.replaceChildren(
+        makeElement("p", "notification-item__sender", `From: ${detail.senderName} (${detail.senderRole})`),
         makeElement("p", "notification-item__meta",
           `${detail.notificationType} · ${formatter.dateTime(detail.createdAt)}${detail.isExpired ? " · Expired" : ""}`),
         makeElement("p", "notification-detail__content", detail.content),
@@ -407,8 +463,11 @@ export function mountNotificationPage(root, loginUrl, session) {
   createButton?.addEventListener("click", () => openCompose());
   compose?.querySelector("[data-compose-close]")?.addEventListener("click", () => compose.close());
   compose?.querySelector("[data-compose-cancel]")?.addEventListener("click", () => compose.close());
-  composeForm?.addEventListener("change", (event) => {
-    if (event.target.name === "provinceCode") fillCommunes(event.target.value);
+  composeForm?.addEventListener("input", (event) => {
+    if (event.target.name === "provinceSearch") syncProvinceSelection(true);
+    if (event.target.name === "communeSearch") syncCommuneSelection();
+  });
+  composeForm?.addEventListener("change", () => {
     syncComposeFields();
   });
   composeForm?.addEventListener("submit", submitCompose);
