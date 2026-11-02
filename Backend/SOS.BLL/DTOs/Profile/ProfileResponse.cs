@@ -28,6 +28,8 @@ public sealed record UserProfileResponse : ProfileResponse
     public DateOnly? DateOfBirth { get; init; }
     public string? Gender { get; init; }
     public string? Address { get; init; }
+    public string? ProvinceCode { get; init; }
+    public string? CommuneCode { get; init; }
     public string? SupporterStatus { get; init; }
 
     public UserProfileResponse()

@@ -15,6 +15,22 @@ Device integrations are represented by dedicated services for GPS, Firebase Clou
 
 ## Configuration
 
+### Emergency push notifications
+
+Foreground emergency alerts work through SignalR. For background/terminated
+delivery, provision Firebase client files locally: place `google-services.json`
+in `android/app/` and add `GoogleService-Info.plist` to the iOS Runner target.
+Both files are intentionally ignored by Git. Android applies the Google Services
+plugin only when its local file exists, so contributors without Firebase access
+can still build the app. The authenticated app registers its current FCM token
+with `PUT /api/notifications/push-token`.
+
+The backend FCM HTTP v1 adapter reads `FirebaseMessaging:ProjectId` and
+`FirebaseMessaging:ServiceAccountPath`. Keep the service-account JSON outside
+the repository and provide these settings through deployment configuration or
+user secrets. An accepted FCM request is recorded only as dispatch acceptance;
+it is not treated as proof that a device received the alert.
+
 ### Android phone over USB or LAN
 
 Start the backend on port 5080. From `SOS.Mobile/`, run:

@@ -76,6 +76,9 @@ public sealed class ExceptionHandlingMiddleware(
             AccountDisabledException => (
                 StatusCodes.Status403Forbidden,
                 ApiResponse<object>.Fail(exception.Message)),
+            ForbiddenException => (
+                StatusCodes.Status403Forbidden,
+                ApiResponse<object>.Fail(exception.Message)),
             KeyNotFoundException => (
                 StatusCodes.Status404NotFound,
                 ApiResponse<object>.Fail(exception.Message)),

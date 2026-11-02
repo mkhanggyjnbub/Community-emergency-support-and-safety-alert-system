@@ -137,6 +137,9 @@ public static class ServiceCollectionExtensions
 
         services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.Configure<FirebaseMessagingOptions>(configuration.GetSection(FirebaseMessagingOptions.SectionName));
+        services.AddHttpClient<INotificationPushSender, FirebaseNotificationPushSender>(client =>
+            client.Timeout = TimeSpan.FromSeconds(15));
 
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
 

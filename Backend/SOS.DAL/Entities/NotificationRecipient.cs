@@ -21,6 +21,8 @@ public partial class NotificationRecipient
 
     public bool IsHidden { get; set; }
 
+    public string? LastError { get; set; }
+
     public virtual AppUser? AppUser { get; set; }
 
     public virtual Notification Notification { get; set; } = null!;

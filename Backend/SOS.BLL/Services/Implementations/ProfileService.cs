@@ -29,8 +29,15 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
     public async Task<ProfileResponse> UpdateProfileAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken = default)
     {
         validator.ValidateAndThrow(request);
-        if (!string.IsNullOrWhiteSpace(request.Address))
-            request = request with { Address = addresses.Canonicalize(request.Address) };
+        var selection = addresses.Resolve(request.ProvinceCode, request.CommuneCode)
+            ?? addresses.Resolve(request.Address);
+        if (selection is not null)
+            request = request with
+            {
+                Address = selection.CanonicalAddress,
+                ProvinceCode = selection.ProvinceCode,
+                CommuneCode = selection.CommuneCode
+            };
         return await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", ct => UpdateCoreAsync(userId, loginType, request, ct), cancellationToken);
     }
     private async Task<ProfileResponse> UpdateCoreAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken)
@@ -48,9 +55,12 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
         if (user is not null)
         {
             var effectiveAddress = request.ClearAddress ? null : string.IsNullOrWhiteSpace(request.Address) ? user.Address : request.Address;
+            var effectiveSelection = request.ClearAddress ? null
+                : addresses.Resolve(request.ProvinceCode, request.CommuneCode) ?? addresses.Resolve(user.ProvinceCode, user.CommuneCode)
+                    ?? addresses.Resolve(effectiveAddress);
             var effectiveGender = string.IsNullOrWhiteSpace(request.Gender) ? user.Gender : request.Gender;
             var effectiveDob = request.ClearDateOfBirth ? null : request.DateOfBirth ?? user.DateOfBirth;
-            if (addresses.Canonicalize(effectiveAddress) is null || string.IsNullOrWhiteSpace(effectiveGender)
+            if (effectiveSelection is null || string.IsNullOrWhiteSpace(effectiveGender)
                 || !new[] { "Male", "Female", "Other" }.Contains(effectiveGender.Trim(), StringComparer.OrdinalIgnoreCase)
                 || effectiveDob is null || effectiveDob > DateOnly.FromDateTime(DateTime.UtcNow))
                 throw new RequestValidationException("Gender, date of birth, province/city and ward/commune are required to update your profile.");
@@ -87,7 +97,21 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
                 if (request.ClearPhoneNumber || phone is not null) user.PhoneNumber = phone;
                 if (!string.IsNullOrWhiteSpace(request.Gender)) user.Gender = char.ToUpperInvariant(request.Gender.Trim()[0]) + request.Gender.Trim()[1..].ToLowerInvariant();
                 if (request.ClearDateOfBirth || request.DateOfBirth is not null) user.DateOfBirth = request.DateOfBirth;
-                if (request.ClearAddress || !string.IsNullOrWhiteSpace(request.Address)) user.Address = string.IsNullOrWhiteSpace(request.Address) ? null : request.Address.Trim();
+                if (request.ClearAddress)
+                {
+                    user.Address = null;
+                    user.ProvinceCode = null;
+                    user.CommuneCode = null;
+                }
+                else if (!string.IsNullOrWhiteSpace(request.Address))
+                {
+                    var selection = addresses.Resolve(request.ProvinceCode, request.CommuneCode)
+                        ?? addresses.Resolve(request.Address)
+                        ?? throw new RequestValidationException("Select a valid province/city and ward/commune.");
+                    user.Address = selection.CanonicalAddress;
+                    user.ProvinceCode = string.IsNullOrWhiteSpace(selection.ProvinceCode) ? null : selection.ProvinceCode;
+                    user.CommuneCode = string.IsNullOrWhiteSpace(selection.CommuneCode) ? null : selection.CommuneCode;
+                }
                 if (avatarUrl is not null) user.AvatarUrl = avatarUrl;
                 user.UpdatedAt = DateTime.UtcNow; await users.SaveChangesAsync(cancellationToken);
                 return user.ToProfileResponse();
