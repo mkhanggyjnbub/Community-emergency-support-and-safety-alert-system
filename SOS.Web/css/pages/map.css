@@ -520,9 +520,11 @@
 }
 
 .map-comment__avatar img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
-.map-comment__header { align-items: center; }
-.map-comment__header strong { min-width: 0; overflow-wrap: anywhere; }
-.map-comment__meta { display: inline-flex; flex: none; align-items: center; gap: 0.25rem; }
+.map-comment__header { align-items: flex-start; }
+.map-comment__author { display: grid; min-width: 0; flex: 1; gap: 0.15rem; }
+.map-comment__author strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-comment__metadata { display: flex; align-items: center; gap: 0.25rem; }
+.map-comment__inline-actions { display: inline-flex; flex: none; align-items: center; gap: 0.25rem; }
 .map-comment__header time { color: var(--muted); font-size: 0.7rem; }
 .map-comment__content { margin: 0.3rem 0; color: var(--text); line-height: 1.45; overflow-wrap: anywhere; }
 .map-comment__actions { justify-content: flex-start; }

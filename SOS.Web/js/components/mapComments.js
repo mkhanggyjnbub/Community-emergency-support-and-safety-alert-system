@@ -201,8 +201,11 @@ export function createMapComments(targetType, targetId, session) {
       }
       const body = element("div", "map-comment__body");
       const header = element("div", "map-comment__header");
-      const headerMeta = element("div", "map-comment__meta");
-      headerMeta.append(element("time", "", formatTime(comment.createdAt)));
+      const author = element("div", "map-comment__author");
+      author.append(element("strong", "", comment.author?.fullName || "Community member"));
+      const metadata = element("div", "map-comment__metadata");
+      metadata.append(element("time", "", formatTime(comment.createdAt)));
+      const inlineActions = element("div", "map-comment__inline-actions");
       const content = element("p", "map-comment__content", comment.content);
       const actions = element("div", "map-comment__actions");
       const remove = isOwnComment
@@ -227,7 +230,7 @@ export function createMapComments(targetType, targetId, session) {
             remove.disabled = false;
           }
         });
-        if (isOwnComment) headerMeta.append(remove);
+        if (isOwnComment) inlineActions.append(remove);
         else actions.append(remove);
       }
       if (comment.canReport && canCreate) {
@@ -244,12 +247,11 @@ export function createMapComments(targetType, targetId, session) {
             report.disabled = false;
           }
         });
-        headerMeta.append(report);
+        inlineActions.append(report);
       }
-      header.append(
-        element("strong", "", comment.author?.fullName || "Community member"),
-        headerMeta,
-      );
+      if (inlineActions.hasChildNodes()) metadata.append(inlineActions);
+      author.append(metadata);
+      header.append(author);
       body.append(header, content);
       if (session?.role === "MapModerator" && Number(comment.pendingReportCount) > 0) {
         const review = element(
