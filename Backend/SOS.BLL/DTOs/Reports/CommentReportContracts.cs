@@ -31,4 +31,5 @@ public sealed record CommentReportListResponse(
     int TotalPages,
     string Status);
 
-public sealed record ReviewCommentReportRequest(string Status, string? ReviewNote);
+public sealed record ReviewCommentReportRequest(string Status, string? ReviewNote,
+    string? ExpectedStatus = null, DateTime? ExpectedReviewedAt = null);

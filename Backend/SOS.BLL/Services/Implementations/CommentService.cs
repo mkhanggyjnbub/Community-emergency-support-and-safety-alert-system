@@ -48,7 +48,8 @@ public sealed class CommentService : ICommentService
             cancellationToken);
         var canReport = IsRole(actorRole, "Customer") || IsRole(actorRole, "Supporter");
         return new CommentListResponse(
-            items.Select(item => ToResponse(item, actorId, canModerate, canReport)).ToArray(),
+            items.Select(item => ToResponse(item, actorId, canModerate, canReport,
+                IsRole(actorRole, "Administrator"))).ToArray(),
             totalCount,
             page,
             pageSize,
@@ -191,7 +192,8 @@ public sealed class CommentService : ICommentService
         CommentData item,
         Guid? actorId,
         bool canModerate,
-        bool canReport)
+        bool canReport,
+        bool canReviewReports = false)
     {
         var targetType = item.CheckpointId != null ? "checkpoint" : item.RouteId != null ? "dangerous_route" : "danger_zone";
         var targetId = item.CheckpointId ?? item.RouteId ?? item.ZoneId!.Value;
@@ -207,7 +209,7 @@ public sealed class CommentService : ICommentService
             item.UpdatedAt,
             canModerate || (canReport && isOwner),
             canReport && actorId.HasValue && !isOwner && !canModerate,
-            canModerate ? item.PendingReportCount : 0);
+            canReviewReports ? item.PendingReportCount : 0);
     }
 
     private static string NormalizeContent(string? value)

@@ -5,6 +5,15 @@ namespace SOS.BLL.Services.Interfaces;
 
 public interface IReportService
 {
+    Task<ReportDetailResponse> GetByIdAsync(Guid reportId, CancellationToken cancellationToken);
+    Task<UpdatedReportStatusResponse> UpdateStatusAsync(Guid reportId, Guid reviewerStaffId,
+        UpdateReportStatusRequest request, CancellationToken cancellationToken);
+
+    Task<CreatedReportResponse> CreateAsync(Guid reporterUserId, CreateReportRequest request,
+        CancellationToken cancellationToken);
+
+    Task<ReportListResponse> GetAsync(ReportListRequest request, CancellationToken cancellationToken);
+
     Task<CommentReportResponse> CreateCommentReportAsync(
         Guid reporterUserId,
         Guid commentId,

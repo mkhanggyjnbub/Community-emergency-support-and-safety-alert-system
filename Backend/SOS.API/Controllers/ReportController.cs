@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using SOS.BLL.DTOs.Reports;
+using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Constants;
 using SOS.Shared.Responses;
@@ -19,7 +21,97 @@ public sealed class ReportController : ControllerBase
         _reportService = reportService;
     }
 
-    [Authorize(Roles = "MapModerator")]
+    [Authorize(Roles = "Administrator")]
+    [HttpGet]
+    [ProducesResponseType<ApiResponse<ReportListResponse>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Get([FromQuery] ReportListRequest request, CancellationToken cancellationToken)
+    {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null)
+            return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try
+        {
+            return Ok(ApiResponse<ReportListResponse>.Ok(await _reportService.GetAsync(request, cancellationToken)));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [Authorize(Roles = "Customer,Supporter")]
+    [EnableRateLimiting("reports")]
+    [HttpPost]
+    [ProducesResponseType<ApiResponse<CreatedReportResponse>>(StatusCodes.Status201Created)]
+    public async Task<IActionResult> Create([FromBody] CreateReportRequest request, CancellationToken cancellationToken)
+    {
+        var reporter = ResolveSubject(AuthConstants.UserLoginType);
+        if (reporter is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        try
+        {
+            var result = await _reportService.CreateAsync(reporter.Value, request, cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, ApiResponse<CreatedReportResponse>.Ok(result,
+                "Your report has been submitted and is pending review."));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    private Guid? ResolveSubject(string loginType)
+    {
+        var subject = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        return User.FindFirstValue(AuthConstants.LoginTypeClaim) == loginType
+            && Guid.TryParse(subject, out var id) && id != Guid.Empty ? id : null;
+    }
+
+    [Authorize(Roles = "Administrator")]
+    [HttpGet("{reportId:guid}")]
+    [ProducesResponseType<ApiResponse<ReportDetailResponse>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetById(Guid reportId, CancellationToken cancellationToken)
+    {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null)
+            return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try
+        {
+            return Ok(ApiResponse<ReportDetailResponse>.Ok(await _reportService.GetByIdAsync(reportId, cancellationToken)));
+        }
+        catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
+        catch (KeyNotFoundException exception) { return NotFound(ApiResponse<object>.Fail(exception.Message)); }
+    }
+
+    [Authorize(Roles = "Administrator")]
+    [HttpPatch("{reportId:guid}/status")]
+    [ProducesResponseType<ApiResponse<UpdatedReportStatusResponse>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateStatus(Guid reportId, [FromBody] UpdateReportStatusRequest request,
+        CancellationToken cancellationToken)
+    {
+        var reviewer = ResolveSubject(AuthConstants.StaffLoginType);
+        if (reviewer is null) return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try
+        {
+            return Ok(ApiResponse<UpdatedReportStatusResponse>.Ok(
+                await _reportService.UpdateStatusAsync(reportId, reviewer.Value, request, cancellationToken),
+                "Report status updated successfully."));
+        }
+        catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
+        catch (KeyNotFoundException exception) { return NotFound(ApiResponse<object>.Fail(exception.Message)); }
+        catch (ConflictException exception) { return Conflict(ApiResponse<object>.Fail(exception.Message)); }
+    }
+
+    [Authorize(Roles = "Administrator")]
     [HttpGet("comments")]
     public async Task<ActionResult<CommentReportListResponse>> GetCommentReports(
         [FromQuery] Guid? commentId,
@@ -28,6 +120,8 @@ public sealed class ReportController : ControllerBase
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null)
+            return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
         try
         {
             return Ok(await _reportService.GetCommentReportsAsync(
@@ -40,7 +134,7 @@ public sealed class ReportController : ControllerBase
         }
     }
 
-    [Authorize(Roles = "MapModerator")]
+    [Authorize(Roles = "Administrator")]
     [HttpPatch("{reportId:guid}")]
     public async Task<IActionResult> ReviewCommentReport(
         Guid reportId,
@@ -49,12 +143,16 @@ public sealed class ReportController : ControllerBase
     {
         var loginType = User.FindFirstValue(AuthConstants.LoginTypeClaim);
         var subject = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
-        if (loginType != AuthConstants.StaffLoginType || !Guid.TryParse(subject, out var staffId))
+        if (loginType != AuthConstants.StaffLoginType || !Guid.TryParse(subject, out var staffId) || staffId == Guid.Empty)
             return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
         try
         {
             await _reportService.ReviewCommentReportAsync(reportId, staffId, request, cancellationToken);
             return NoContent();
+        }
+        catch (ConflictException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
         }
         catch (ArgumentException exception)
         {

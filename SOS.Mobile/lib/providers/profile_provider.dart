@@ -3,6 +3,7 @@ import '../data/repositories/profile_repository.dart';
 import '../models/user_model.dart';
 import '../models/sos_user_profile.dart';
 import '../models/app_failure.dart';
+import '../models/province_address_option.dart';
 import 'session_provider.dart';
 
 class ProfileProvider extends ChangeNotifier {
@@ -11,6 +12,16 @@ class ProfileProvider extends ChangeNotifier {
     _sessionProvider.addListener(_onSessionChanged);
   }
   final ProfileRepository _repository;
+  Future<List<ProvinceAddressOption>>? _addressOptions;
+  Future<List<ProvinceAddressOption>> getAddressOptions() async {
+    final pending = _addressOptions ??= _repository.getAddressOptions();
+    try {
+      return await pending;
+    } finally {
+      if (identical(_addressOptions, pending)) _addressOptions = null;
+    }
+  }
+
   Future<SosUserProfile> getSosUser(
     String sosId,
     String? notificationId,

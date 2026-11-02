@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import '../../models/app_failure.dart';
 import '../../models/user_model.dart';
 import '../../models/sos_user_profile.dart';
+import '../../models/province_address_option.dart';
 import '../remote/profile_api.dart';
 
 abstract final class ProfileCachePolicy {
@@ -13,6 +14,7 @@ abstract final class ProfileCachePolicy {
 }
 
 abstract interface class ProfileRepository {
+  Future<List<ProvinceAddressOption>> getAddressOptions();
   Future<SosUserProfile> getSosUser(String sosId, String? notificationId);
   Future<UserModel> getProfile();
   Future<UserModel> updateProfile(
@@ -25,6 +27,26 @@ class RemoteProfileRepository implements ProfileRepository {
   const RemoteProfileRepository(this._api);
 
   final ProfileApi _api;
+  @override
+  Future<List<ProvinceAddressOption>> getAddressOptions() async {
+    final response = await _request(() => _api.getAddressOptions());
+    if (response is Map<String, dynamic> &&
+        response['success'] == true &&
+        response['data'] is List) {
+      return (response['data'] as List)
+          .map(
+            (item) => ProvinceAddressOption.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+          )
+          .toList();
+    }
+    throw const AppFailure(
+      FailureKind.network,
+      'Address options are unavailable. Please retry.',
+    );
+  }
+
   Future<Object?> _request(Future<Object?> Function() action) async {
     try {
       return await action();

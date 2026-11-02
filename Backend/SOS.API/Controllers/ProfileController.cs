@@ -6,14 +6,19 @@ using SOS.BLL.DTOs.Profile;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Constants;
 using SOS.Shared.Responses;
+using SOS.BLL.Validators;
 
 namespace SOS.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public sealed class ProfileController(IProfileService profileService) : ControllerBase
+public sealed class ProfileController(IProfileService profileService, ProfileAddressCatalog addresses) : ControllerBase
 {
+    [HttpGet("address-options")]
+    public ActionResult<ApiResponse<IReadOnlyList<ProvinceAddressOption>>> GetAddressOptions() =>
+        Ok(ApiResponse<IReadOnlyList<ProvinceAddressOption>>.Ok(addresses.Provinces));
+
     [HttpGet]
     public async Task<ActionResult<ApiResponse<ProfileResponse>>> GetProfile(CancellationToken cancellationToken)
     {

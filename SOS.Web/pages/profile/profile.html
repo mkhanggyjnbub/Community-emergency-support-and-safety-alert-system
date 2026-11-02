@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/profile.css?v=4">
+  <link rel="stylesheet" href="../../css/pages/profile.css?v=20261102.2">
   <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
 <body class="profile-page">
@@ -66,7 +66,7 @@
                   </span>
                 </a>
               </li>
-              <li class="profile-info-item">
+              <li class="profile-info-item profile-info-item--email">
                 <div class="info-label">
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75" />
@@ -330,6 +330,7 @@
           <div class="form-group" id="modalFgGender">
             <label for="modalGender">Gender</label>
             <select id="modalGender" style="background: white;">
+              <option value="">Select gender</option>
               <option value="Male">Male</option>
               <option value="Female">Female</option>
               <option value="Other">Other</option>
@@ -341,8 +342,16 @@
           </div>
 
           <div class="form-group form-group-full" id="modalFgAddress">
-            <label for="modalAddress">Address</label>
-            <input type="text" id="modalAddress" value="" style="background: white;">
+            <div id="profileAddressPicker">
+              <label for="modalProvince">Province / City</label>
+              <input type="text" id="modalProvince" data-address-province list="profileProvinceOptions" autocomplete="off" placeholder="Search or select a province/city" disabled>
+              <datalist id="profileProvinceOptions" data-address-provinces></datalist>
+              <label for="modalWard" style="margin-top: 1rem;">Ward / Commune</label>
+              <input type="text" id="modalWard" data-address-ward list="profileWardOptions" autocomplete="off" placeholder="Select a province/city first" disabled>
+              <datalist id="profileWardOptions" data-address-wards></datalist>
+              <p data-address-feedback role="status" style="font-size: .875rem; color: #64748b;"></p>
+              <button type="button" data-address-retry hidden>Retry address options</button>
+            </div>
           </div>
 
           <div class="form-group form-group-full">
@@ -413,6 +422,8 @@
   <script type="module" src="../../js/app.js?v=20261006.4"></script>
   <script type="module">
     import { profileService } from '../../js/services/profileService.js';
+    import { mountProfileAddressPicker } from '../../js/components/profileAddressPicker.js';
+    import { fitProfileEditor, validateProfileEditor } from '../../js/components/profileEditor.js';
     import { mountProfilePasswordStatus } from '../../js/pages/profilePasswordStatus.js';
     import { avatarDataUrl } from '../../js/utils/avatar.js';
     import { qrcode } from '../../js/vendor/qrcode.mjs';
@@ -431,6 +442,7 @@
           // --- LEFT COLUMN ---
           document.getElementById('profileName').textContent = profile.fullName || 'Unknown';
           document.getElementById('profileEmail').textContent = profile.email || 'N/A';
+          document.getElementById('profileEmail').title = profile.email || '';
           document.getElementById('profilePhone').textContent = profile.phoneNumber || 'N/A';
 
           if(profile.emailVerifiedAt) {
@@ -535,6 +547,7 @@
       const btnCloseModal = document.getElementById('btnCloseModal');
       const btnCancelModal = document.getElementById('btnCancelModal');
       const btnModalSave = document.getElementById('btnModalSave');
+      const addressPicker = mountProfileAddressPicker(document.getElementById('profileAddressPicker'), () => profileService.getAddressOptions());
 
       const avatarInput = document.getElementById('avatarInput');
       const btnUploadPhoto = document.getElementById('btnUploadPhoto');
@@ -544,11 +557,14 @@
         document.getElementById('modalFirstName').value = document.getElementById('firstName').value;
         document.getElementById('modalLastName').value = document.getElementById('lastName').value;
         document.getElementById('modalContactPhone').value = document.getElementById('contactPhone').value;
-        document.getElementById('modalGender').value = document.getElementById('gender').value || 'Male';
+        document.getElementById('modalGender').value = document.getElementById('gender').value || '';
         document.getElementById('modalDob').value = document.getElementById('dob').value;
-        document.getElementById('modalAddress').value = document.getElementById('address').value;
+        addressPicker.reset(document.getElementById('address').value);
         modal.style.display = 'flex';
+        fitProfileEditor(modal);
       };
+      window.addEventListener('resize', () => { if (modal.style.display !== 'none') fitProfileEditor(modal); });
+      window.addEventListener('scroll', () => { if (modal.style.display !== 'none') fitProfileEditor(modal); }, { passive: true });
 
       const closeModal = () => {
         modal.style.display = 'none';
@@ -575,6 +591,10 @@
 
       btnModalSave.addEventListener('click', async () => {
         if (btnModalSave.disabled) return;
+        if (!validateProfileEditor(modal)) return;
+        let addressFields;
+        try { addressFields = document.getElementById('modalFgAddress').style.display === 'none' ? {} : addressPicker.getUpdateFields(); }
+        catch (error) { alert(error.message); return; }
         try { validateAvatar(avatarInput.files?.[0]); } catch (error) { alert(error.message); return; }
         const originalContent = btnModalSave.innerHTML;
         btnModalSave.innerHTML = 'Saving...';
@@ -596,9 +616,7 @@
         if(dob) formData.append('dateOfBirth', dob);
         formData.append('clearDateOfBirth', String(!dob));
 
-        const address = document.getElementById('modalAddress').value;
-        if(address) formData.append('address', address);
-        formData.append('clearAddress', String(!address.trim()));
+        for (const [key, value] of Object.entries(addressFields)) formData.append(key, value);
 
         if (avatarInput.files.length > 0) {
           formData.append('avatar', avatarInput.files[0]);

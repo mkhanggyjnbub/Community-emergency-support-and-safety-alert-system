@@ -35,15 +35,34 @@ export const commentService = {
     return commentApi.report(commentId, normalized);
   },
 
-  listPendingReports(commentId) {
+  async listPendingReports(commentId) {
     if (!commentId) throw new Error("A comment id is required.");
-    return reportApi.getCommentReports({ commentId, status: "pending" });
+    const [pending, reviewing] = await Promise.all([
+      reportApi.getCommentReports({ commentId, status: "pending" }),
+      reportApi.getCommentReports({ commentId, status: "reviewing" }),
+    ]);
+    return { items: [...(pending?.items || []), ...(reviewing?.items || [])] };
   },
 
-  reviewReport(reportId, status, reviewNote = null) {
+  async reviewReport(reportId, status, reviewNote = null) {
     if (!reportId || !["valid", "invalid"].includes(status)) {
       throw new Error("A valid report decision is required.");
     }
-    return reportApi.reviewCommentReport(reportId, status, reviewNote?.trim() || null);
+    const note = reviewNote?.trim();
+    if (!note || note.length > 1000) throw new Error("Enter review notes between 1 and 1000 characters.");
+    const detail = (await reportApi.getById(reportId))?.data;
+    let current = detail?.report;
+    if (!current || !["pending", "reviewing"].includes(current.status)) {
+      throw new Error("This report has already been updated. Refresh before continuing.");
+    }
+    if (current.status === "pending") {
+      current = (await reportApi.updateStatus(reportId, {
+        status: "reviewing", expectedStatus: current.status, expectedReviewedAt: current.reviewedAt,
+      }))?.data;
+      if (!current) throw new Error("Unable to start report review. Refresh before continuing.");
+    }
+    return reportApi.updateStatus(reportId, {
+      status, expectedStatus: current.status, expectedReviewedAt: current.reviewedAt, reviewNote: note,
+    });
   },
 };
