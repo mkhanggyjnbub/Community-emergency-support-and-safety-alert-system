@@ -239,7 +239,7 @@ async function bootstrap() {
   const notificationPage = document.querySelector('[data-feature="notifications"]');
   if (notificationPage) {
     const { mountNotificationPage } = await import("./pages/notificationPage.js");
-    mountNotificationPage(notificationPage, loginPage(activeLoginType));
+    mountNotificationPage(notificationPage, loginPage(activeLoginType), session);
   }
   const safetyCirclePage = document.querySelector('[data-feature="safety-circle"]');
   if (safetyCirclePage) {

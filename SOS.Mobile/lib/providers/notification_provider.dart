@@ -42,6 +42,10 @@ class NotificationProvider extends ChangeNotifier {
     final notification = NotificationModel.fromJson(
       Map<String, dynamic>.from(arguments.first! as Map),
     );
+    receiveExternalNotification(notification);
+  }
+
+  void receiveExternalNotification(NotificationModel notification) {
     notifications = [
       notification,
       ...notifications.where((item) => item.id != notification.id),

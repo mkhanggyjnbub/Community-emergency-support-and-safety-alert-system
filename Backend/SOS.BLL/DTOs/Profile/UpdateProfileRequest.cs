@@ -10,6 +10,8 @@ public sealed record UpdateProfileRequest
     public string? Gender { get; init; }
     public DateOnly? DateOfBirth { get; init; }
     public string? Address { get; init; }
+    public string? ProvinceCode { get; init; }
+    public string? CommuneCode { get; init; }
     public Stream? Avatar { get; init; }
     public string? AvatarFileName { get; init; }
     public string? AvatarContentType { get; init; }

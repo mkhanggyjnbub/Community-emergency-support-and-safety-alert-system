@@ -43,6 +43,7 @@ import '../data/repositories/remote_auth_repository.dart';
 import '../data/repositories/session_repository.dart';
 import '../data/repositories/profile_repository.dart';
 import '../data/repositories/violation_behavior_repository.dart';
+import '../models/notification_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/credibility_provider.dart';
 import '../providers/evidence_provider.dart';
@@ -65,6 +66,8 @@ import '../services/live_location_sharing_service.dart';
 import '../services/signalr_service.dart';
 import '../services/emergency_communication_service.dart';
 import '../services/emergency_contact_dispatcher.dart';
+import '../services/firebase_service.dart';
+import '../services/notification_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/sos_evidence_recorder.dart';
 import '../services/storage_service.dart';
@@ -108,12 +111,16 @@ class _SosAppState extends State<SosApp> {
   late final LiveLocationSharingService _liveSharing;
   late final SafetyCircleProvider _safetyCircleProvider;
   late final NotificationProvider _notificationProvider;
+  late final NotificationApi _notificationApi;
+  late final NotificationService _deviceNotificationService;
   late final SignalRService _notificationRealtime;
   late final SignalRService _mapRealtime;
   String? _boundSessionUserId;
   String? _liveSharingUserId;
   late final EmergencyCommunicationGateway _emergencyCommunication;
   late final EmergencyContactDispatcher _emergencyContactDispatcher;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final Set<String> _shownEmergencyIds = <String>{};
 
   @override
   void initState() {
@@ -156,12 +163,20 @@ class _SosAppState extends State<SosApp> {
     _notificationRealtime = SignalRService(
       accessTokenProvider: _secureStorageService.readAccessToken,
     );
+    _notificationApi = NotificationApi(_apiClient);
+    _deviceNotificationService = NotificationService(
+      FirebaseService(),
+      _notificationApi,
+    );
     _notificationProvider = NotificationProvider(
-      RemoteNotificationRepository(NotificationApi(_apiClient)),
+      RemoteNotificationRepository(_notificationApi),
       realtime: _notificationRealtime,
       onRealtimeNotification: (notification) {
         if (notification.type.startsWith('safety_circle_')) {
           unawaited(_safetyCircleProvider.refreshFromRealtime());
+        }
+        if (notification.type == 'emergency') {
+          _showEmergencyPopup(notification);
         }
       },
     );
@@ -239,6 +254,7 @@ class _SosAppState extends State<SosApp> {
         _boundSessionVersion != _sessionProvider.sessionVersion) {
       final previousOwner = _boundSessionUserId;
       _boundSessionVersion = _sessionProvider.sessionVersion;
+      _shownEmergencyIds.clear();
       _apiClient.cancelBackgroundReads();
       _apiClient.setBackgroundPaused(false);
       _boundSessionUserId = boundUserId;
@@ -267,6 +283,7 @@ class _SosAppState extends State<SosApp> {
     if (remoteUserId == _liveSharingUserId) return;
     _liveSharingUserId = remoteUserId;
     if (remoteUserId == null) {
+      unawaited(_deviceNotificationService.stop());
       unawaited(_mapProvider.stopRealtime());
       unawaited(_liveSharing.clearSession());
     } else {
@@ -275,7 +292,61 @@ class _SosAppState extends State<SosApp> {
       unawaited(_liveSharing.restore(remoteUserId));
       unawaited(_notificationProvider.load());
       unawaited(_notificationProvider.startRealtime());
+      if (const {'Customer', 'Supporter'}.contains(_sessionProvider.currentUser?.userType)) {
+        unawaited(_deviceNotificationService.start((notification) {
+          _notificationProvider.receiveExternalNotification(notification);
+        }));
+      }
     }
+  }
+
+  void _showEmergencyPopup(NotificationModel notification) {
+    if (!_shownEmergencyIds.add(notification.id)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = _navigatorKey.currentContext;
+      if (!mounted || context == null) {
+        _shownEmergencyIds.remove(notification.id);
+        return;
+      }
+      final vietnamTime = notification.createdAt.toUtc().add(
+        const Duration(hours: 7),
+      );
+      final minute = vietnamTime.minute.toString().padLeft(2, '0');
+      unawaited(
+        showDialog<void>(
+          context: context,
+          barrierDismissible: true,
+          builder: (dialog) => AlertDialog(
+            icon: const Icon(
+              Icons.warning_amber_rounded,
+              color: Colors.red,
+              size: 56,
+            ),
+            title: Text(notification.title),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(notification.summary),
+                const SizedBox(height: 12),
+                Text(
+                  'Alert time: ${vietnamTime.day.toString().padLeft(2, '0')}/'
+                  '${vietnamTime.month.toString().padLeft(2, '0')}/${vietnamTime.year} '
+                  '${vietnamTime.hour.toString().padLeft(2, '0')}:$minute (UTC+7)',
+                  style: Theme.of(dialog).textTheme.bodySmall,
+                ),
+              ],
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('Acknowledge'),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
   }
 
   @override
@@ -283,6 +354,7 @@ class _SosAppState extends State<SosApp> {
     _sessionProvider.removeListener(_syncLiveSharingSession);
     _safetyCircleProvider.dispose();
     _notificationProvider.dispose();
+    unawaited(_deviceNotificationService.stop());
     _evidenceProvider.dispose();
     _commentProvider.dispose();
     _mapProvider.dispose();
@@ -364,6 +436,7 @@ class _SosAppState extends State<SosApp> {
         ),
       ],
       child: MaterialApp(
+        navigatorKey: _navigatorKey,
         title: 'Community SOS',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,

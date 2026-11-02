@@ -6,6 +6,40 @@
   list-style: none;
 }
 
+.notification-heading,
+.notification-compose__heading,
+.notification-compose__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.notification-heading p {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+
+.notification-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.notification-tabs button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.notification-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--primary, #66743b);
+  color: var(--text);
+}
+
 .notification-list[hidden],
 [data-feature="notifications"] [hidden] {
   display: none;
@@ -22,6 +56,68 @@
   text-align: left;
   cursor: pointer;
 }
+
+.notification-list li {
+  position: relative;
+}
+
+.notification-item__edit {
+  position: absolute;
+  top: 0.8rem;
+  right: 0.8rem;
+}
+
+.notification-status {
+  display: inline-block;
+  margin-top: 0.4rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: #eef1e3;
+  color: #4e5b2d;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.notification-status--failed { background: #fde8e7; color: #a12a22; }
+.notification-status--processing { background: #fff1ce; color: #765b12; }
+.notification-status--sent { background: #e3f4e7; color: #276538; }
+
+.notification-compose {
+  width: min(100% - 2rem, 42rem);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  padding: 1.5rem;
+  color: var(--text);
+}
+
+.notification-compose::backdrop { background: rgb(23 32 42 / 55%); }
+
+.notification-compose form,
+.notification-compose__location {
+  display: grid;
+  gap: 1rem;
+}
+
+.notification-compose label { display: grid; gap: 0.4rem; }
+
+.notification-compose fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  padding: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.notification-compose fieldset label { display: flex; align-items: center; }
+.notification-compose input:not([type="checkbox"]):not([type="radio"]),
+.notification-compose textarea,
+.notification-compose select { width: 100%; }
+.notification-compose__kind { margin: 0; color: var(--muted); }
+.notification-compose__error { margin: 0; color: var(--danger, #b42318); }
 
 .notification-item--unread {
   border-color: var(--control-border);

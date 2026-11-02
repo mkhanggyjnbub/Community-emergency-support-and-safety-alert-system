@@ -20,5 +20,6 @@ public partial class SosDbContext
         modelBuilder.Entity<AuthToken>().Property(t => t.AttemptCount).IsConcurrencyToken();
         modelBuilder.Entity<LoginDevice>().Property(d => d.RefreshTokenHash).IsConcurrencyToken();
         modelBuilder.Entity<LoginDevice>().Property(d => d.RevokedAt).IsConcurrencyToken();
+        modelBuilder.Entity<Notification>().Property(n => n.LifecycleStatus).IsConcurrencyToken();
     }
 }

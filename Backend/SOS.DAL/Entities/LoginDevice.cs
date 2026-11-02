@@ -30,6 +30,10 @@ public partial class LoginDevice
 
     public DateTime CreatedAt { get; set; }
 
+    public string? PushToken { get; set; }
+
+    public DateTime? PushTokenUpdatedAt { get; set; }
+
     public virtual AppUser? AppUser { get; set; }
 
     public virtual Staff? Staff { get; set; }

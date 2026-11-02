@@ -212,6 +212,8 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("app_user_id");
             entity.Property(e => e.Address).HasColumnName("address");
+            entity.Property(e => e.ProvinceCode).HasMaxLength(2).HasColumnName("province_code");
+            entity.Property(e => e.CommuneCode).HasMaxLength(5).HasColumnName("commune_code");
             entity.Property(e => e.AutoRecordEvidence).HasColumnName("auto_record_evidence");
             entity.Property(e => e.AvatarUrl)
                 .HasMaxLength(2048)
@@ -939,6 +941,8 @@ public partial class SosDbContext : DbContext
                 .HasMaxLength(64)
                 .HasColumnName("refresh_token_hash");
             entity.Property(e => e.RevokedAt).HasColumnName("revoked_at");
+            entity.Property(e => e.PushToken).HasMaxLength(4096).HasColumnName("push_token");
+            entity.Property(e => e.PushTokenUpdatedAt).HasColumnName("push_token_updated_at");
             entity.Property(e => e.StaffId).HasColumnName("staff_id");
 
             entity.HasOne(d => d.AppUser).WithMany(p => p.LoginDevices)
@@ -959,6 +963,7 @@ public partial class SosDbContext : DbContext
             entity.ToTable("notification");
 
             entity.HasIndex(e => e.ExpiresAt, "ix_notification_expiry");
+            entity.HasIndex(e => new { e.LifecycleStatus, e.ScheduledAt }, "ix_notification_scheduled_due");
 
             entity.Property(e => e.NotificationId)
                 .HasDefaultValueSql("uuidv7()")
@@ -970,6 +975,17 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.CreatedByAppUserId).HasColumnName("created_by_app_user_id");
             entity.Property(e => e.CreatedByStaffId).HasColumnName("created_by_staff_id");
             entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.LifecycleStatus).HasMaxLength(20).HasDefaultValue("sent").HasColumnName("lifecycle_status");
+            entity.Property(e => e.TargetAudiences).HasColumnType("text[]").HasColumnName("target_audiences");
+            entity.Property(e => e.RecipientScope).HasMaxLength(20).HasDefaultValue("all").HasColumnName("recipient_scope");
+            entity.Property(e => e.ProvinceCode).HasMaxLength(2).HasColumnName("province_code");
+            entity.Property(e => e.CommuneCode).HasMaxLength(5).HasColumnName("commune_code");
+            entity.Property(e => e.ScheduledAt).HasColumnName("scheduled_at");
+            entity.Property(e => e.ProcessingStartedAt).HasColumnName("processing_started_at");
+            entity.Property(e => e.SentAt).HasColumnName("sent_at");
+            entity.Property(e => e.FailedAt).HasColumnName("failed_at");
+            entity.Property(e => e.FailureReason).HasMaxLength(1000).HasColumnName("failure_reason");
+            entity.Property(e => e.DeliveryAttempts).HasDefaultValue(0).HasColumnName("delivery_attempts");
             entity.Property(e => e.NotificationType)
                 .HasMaxLength(30)
                 .HasColumnName("notification_type");
@@ -1016,6 +1032,7 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("'pending'::character varying")
                 .HasColumnName("delivery_status");
             entity.Property(e => e.IsHidden).HasColumnName("is_hidden");
+            entity.Property(e => e.LastError).HasMaxLength(1000).HasColumnName("last_error");
             entity.Property(e => e.NotificationId).HasColumnName("notification_id");
             entity.Property(e => e.ReadAt).HasColumnName("read_at");
             entity.Property(e => e.StaffId).HasColumnName("staff_id");
