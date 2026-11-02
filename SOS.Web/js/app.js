@@ -246,11 +246,6 @@ async function bootstrap() {
     const { mountSafetyCircle } = await import("./pages/safetyCirclePage.js");
     mountSafetyCircle(safetyCirclePage, session);
   }
-  const safetyCircleJoinPage = document.querySelector('[data-feature="safety-circle-join"]');
-  if (safetyCircleJoinPage) {
-    const { mountSafetyCircleJoin } = await import("./pages/safetyCircleJoinPage.js");
-    mountSafetyCircleJoin(safetyCircleJoinPage);
-  }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
     const { mountMap } = await import("./pages/mapPage.js?v=20261101.3");
