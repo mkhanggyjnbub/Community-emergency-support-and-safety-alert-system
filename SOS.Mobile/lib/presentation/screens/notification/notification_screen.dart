@@ -41,6 +41,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text(
+                      'From: ${detail.senderName} (${detail.senderRole})',
+                      style: Theme.of(dialog).textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 8),
                     if (detail.type == 'sos_alert' &&
                         detail.targetType == 'sos_request' &&
                         detail.targetId != null &&
@@ -307,8 +312,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
                   ),
                   subtitle: Text(
                     item.type == 'sos_alert'
-                        ? item.summary
-                        : '${item.summary}\n${item.createdAt.toLocal()}',
+                        ? '${item.summary}\nFrom: ${item.senderName} (${item.senderRole})'
+                        : '${item.summary}\nFrom: ${item.senderName} (${item.senderRole})\n${item.createdAt.toLocal()}',
                   ),
                   isThreeLine: true,
                   onTap: provider.busy ? null : () => _open(item.id),

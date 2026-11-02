@@ -327,6 +327,11 @@ class _SosAppState extends State<SosApp> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(
+                  'From: ${notification.senderName} (${notification.senderRole})',
+                  style: Theme.of(dialog).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 8),
                 Text(notification.summary),
                 const SizedBox(height: 12),
                 Text(

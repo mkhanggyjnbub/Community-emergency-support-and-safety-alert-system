@@ -59,6 +59,8 @@ class FirebaseService {
       type: 'emergency',
       createdAt: DateTime.tryParse(message.data['createdAt'] ?? '')?.toUtc() ?? DateTime.now().toUtc(),
       isRead: false,
+      senderName: message.data['senderName'] ?? 'Community SOS',
+      senderRole: message.data['senderRole'] ?? 'Dispatcher',
     );
   }
 

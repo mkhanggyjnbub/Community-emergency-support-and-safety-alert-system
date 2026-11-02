@@ -133,6 +133,7 @@ public sealed class NotificationService : INotificationService
         {
             NotificationId = Guid.CreateVersion7(),
             CreatedByStaffId = staffId,
+            CreatedByStaff = actor,
             NotificationType = input.NotificationType,
             Title = input.Title,
             Content = input.Content,
@@ -634,8 +635,11 @@ public sealed class NotificationService : INotificationService
         AddressSelection? selection = null;
         if (scope == NotificationConstants.ByLocationScope)
         {
-            selection = _addresses?.Resolve(request.ProvinceCode, request.CommuneCode);
-            if (selection is null) errors.Add("Select a valid province and commune from the address catalog.");
+            selection = string.IsNullOrWhiteSpace(request.CommuneCode)
+                ? _addresses?.ResolveProvince(request.ProvinceCode)
+                : _addresses?.Resolve(request.ProvinceCode, request.CommuneCode);
+            if (selection is null)
+                errors.Add("Select a valid province and, optionally, a commune from the address catalog.");
         }
         else if (scope != NotificationConstants.AllLocationsScope)
         {
@@ -680,9 +684,14 @@ public sealed class NotificationService : INotificationService
             notification.CommuneCode,
             canonicalAddress ?? ResolveCanonicalAddress(notification),
             cancellationToken);
-        if (targets.AppUserIds.Count == 0 && targets.StaffIds.Count == 0)
+        var userIds = targets.AppUserIds.Distinct().ToArray();
+        var staffIds = targets.StaffIds
+            .Where(staffId => staffId != notification.CreatedByStaffId)
+            .Distinct()
+            .ToArray();
+        if (userIds.Length == 0 && staffIds.Length == 0)
             throw new RequestValidationException("No active eligible recipients match the selected audience and location.");
-        foreach (var userId in targets.AppUserIds.Distinct())
+        foreach (var userId in userIds)
             notification.NotificationRecipients.Add(new NotificationRecipient
             {
                 RecipientId = Guid.CreateVersion7(),
@@ -690,7 +699,7 @@ public sealed class NotificationService : INotificationService
                 AppUserId = userId,
                 DeliveryStatus = NotificationConstants.PendingDeliveryStatus
             });
-        foreach (var staffId in targets.StaffIds.Distinct())
+        foreach (var staffId in staffIds)
             notification.NotificationRecipients.Add(new NotificationRecipient
             {
                 RecipientId = Guid.CreateVersion7(),
@@ -740,7 +749,10 @@ public sealed class NotificationService : INotificationService
                 try
                 {
                     var push = await _pushSender.SendEmergencyAsync(tokens, notification.NotificationId,
-                        notification.Title, notification.Content, notification.CreatedAt, cancellationToken);
+                        notification.Title, notification.Content,
+                        notification.CreatedByStaff?.FullName ?? "Community SOS",
+                        notification.CreatedByStaff?.Position ?? "System",
+                        notification.CreatedAt, cancellationToken);
                     if (push.FailedCount > 0)
                         _logger.LogWarning("Emergency notification {NotificationId}: {AcceptedCount} push requests accepted and {FailedCount} failed. FCM acceptance does not confirm device receipt.",
                             notification.NotificationId, push.AcceptedCount, push.FailedCount);

@@ -6,6 +6,8 @@ public sealed class NotificationResponse
     public required string NotificationType { get; init; }
     public required string Title { get; init; }
     public required string Summary { get; init; }
+    public string SenderName { get; init; } = "Community SOS";
+    public string SenderRole { get; init; } = "System";
     public required DateTime CreatedAt { get; init; }
     public required bool IsRead { get; init; }
     public DateTime? ReadAt { get; init; }
@@ -21,6 +23,8 @@ public sealed class NotificationDetailResponse
     public required string NotificationType { get; init; }
     public required string Title { get; init; }
     public required string Content { get; init; }
+    public string SenderName { get; init; } = "Community SOS";
+    public string SenderRole { get; init; } = "System";
     public required DateTime CreatedAt { get; init; }
     public required bool IsRead { get; init; }
     public DateTime? ReadAt { get; init; }
