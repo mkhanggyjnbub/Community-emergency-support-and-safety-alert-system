@@ -15,6 +15,8 @@ class MainBottomNavigation extends StatelessWidget {
   final int selectedIndex;
   final Widget? centerAction;
 
+  static const double sosBodyOverlap = 28;
+
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
@@ -79,7 +81,10 @@ class MainBottomNavigation extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(top: -28, child: centerAction ?? const MainSosButton()),
+          Positioned(
+            top: -sosBodyOverlap,
+            child: centerAction ?? const MainSosButton(),
+          ),
         ],
       ),
     );

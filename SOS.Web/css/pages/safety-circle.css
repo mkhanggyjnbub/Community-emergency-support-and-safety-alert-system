@@ -844,17 +844,8 @@
   }
 }
 
-.safety-circle__join-link {
-  display: inline-block;
-  margin: 0.5rem 0 1rem;
-}
-
-.safety-circle__join-page {
-  max-width: 36rem;
-}
-
-.safety-circle__join-page .safety-circle__form {
-  margin: 1.5rem 0;
+.modal--safety-circle-code {
+  width: min(100% - 2rem, 36rem);
 }
 
 .safety-circle__join-actions {
@@ -888,7 +879,7 @@
   border-radius: 0.6rem;
 }
 
-.safety-circle__join-preview h2 {
+.safety-circle__join-preview h3 {
   margin: 0 0 0.4rem;
 }
 
