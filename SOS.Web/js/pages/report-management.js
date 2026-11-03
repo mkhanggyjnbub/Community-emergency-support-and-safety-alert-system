@@ -1,3 +1,4 @@
+import { openMiniProfile } from "../components/sosUserProfile.js";
 import { reportService } from '../services/reportService.js';
 import { loginPage } from '../services/authService.js';
 const LABELS = { checkpoint: 'Checkpoint', dangerous_route: 'Dangerous route', danger_zone: 'Danger zone', sos: 'SOS', comment: 'Comment', app_user: 'User', staff: 'Staff' };
@@ -40,8 +41,18 @@ export function openReportDetail(id, onSaved = () => {}) {
       const r = detail.report, target = detail.target;
       content.replaceChildren();
       const facts = node('dl', null, 'report-detail-facts');
-      for (const [label, value] of [['Report ID', r.reportId], ['Target', LABELS[r.targetType] || r.targetType], ['Target name', target.name || '—'], ['Status', r.status], ['Reported by', r.reporterName], ['Created', date(r.createdAt)], ['Reviewed by', detail.reviewerName || '—'], ['Reviewed at', r.reviewedAt ? date(r.reviewedAt) : '—']]) {
-        facts.append(node('dt', label), node('dd', value));
+      for (const [label, value] of [['Target', LABELS[r.targetType] || r.targetType], ['Target name', target.name || '—'], ['Status', r.status], ['Reported by', r.reporterName], ['Created', date(r.createdAt)], ['Reviewed by', detail.reviewerName || '—'], ['Reviewed at', r.reviewedAt ? date(r.reviewedAt) : '—']]) {
+        const cell = node('dd', value);
+        const participant = label === 'Reported by' && r.reporterUserId ? 'reporter'
+          : label === 'Reviewed by' && r.reviewedByStaffId ? 'reviewer' : null;
+        if (participant) {
+          const trigger = button(value || 'View profile', () => {
+            void openMiniProfile(() => reportService.getParticipantProfile(id, participant), trigger);
+          }, 'report-profile-trigger');
+          trigger.setAttribute('aria-label', `View profile of ${value || participant}`);
+          cell.replaceChildren(trigger);
+        }
+        facts.append(node('dt', label), cell);
       }
       content.append(facts, node('h3', 'Reason'), node('p', r.reason, 'report-detail-text'));
       if (target.content) content.append(node('h3', 'Reported content'), node('p', target.content, 'report-detail-text'));

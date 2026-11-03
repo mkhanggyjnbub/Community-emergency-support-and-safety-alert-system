@@ -4,3 +4,5 @@
 
 .report-management-page .report-filters .filter-select{flex:0 1 220px;width:220px}.report-management-page .account-pagination{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-top:18px}.report-management-page .account-pagination button{border:1px solid #cbd8bb;border-radius:10px;background:white;color:#455833;padding:9px 16px;font:inherit;font-size:13px;cursor:pointer}.report-management-page .account-pagination button:disabled{opacity:.45;cursor:default}.report-management-page .user-table-container{overflow-x:auto}.report-management-page .user-table th{white-space:nowrap}
 @media(max-width:650px){.report-management-page .report-filters .filter-select{flex:1;width:auto}}
+
+.report-detail-content .report-profile-trigger{border:0;border-radius:4px;padding:0;background:transparent;color:#527738;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;text-align:left;cursor:pointer}.report-profile-trigger:focus-visible{outline:2px solid #87a95d;outline-offset:4px}

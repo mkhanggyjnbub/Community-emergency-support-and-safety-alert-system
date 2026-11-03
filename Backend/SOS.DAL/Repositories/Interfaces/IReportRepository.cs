@@ -9,6 +9,7 @@ public interface IReportRepository : IGenericRepository<Report>
         int page, int pageSize, CancellationToken cancellationToken);
     Task<(IReadOnlyList<ReportListData> Items, int TotalCount)> GetSubjectReportsAsync(string accountType, Guid subjectId,
         string? status, int page, int pageSize, CancellationToken cancellationToken);
+    Task<ReportParticipantData?> GetParticipantAsync(Guid reportId, string participant, CancellationToken cancellationToken);
     Task<Report?> GetDetailAsync(Guid reportId, CancellationToken cancellationToken);
     Task<IReadOnlyList<SystemActivityLog>> GetStatusHistoryAsync(Guid reportId, CancellationToken cancellationToken);
     Task<ReportStatusWriteResult> UpdateStatusAsync(Guid reportId, Guid reviewerStaffId,

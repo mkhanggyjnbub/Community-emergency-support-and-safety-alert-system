@@ -20,17 +20,18 @@ public sealed class ReportService : IReportService
     private readonly ISosRequestRepository? _sos;
     private readonly IReportImageStorage? _images;
     private readonly ILogger<ReportService>? _logger;
+    private readonly IViolationBehaviorRepository? _behaviors;
 
     public ReportService(
         IReportRepository reportRepository,
         ICommentRepository commentRepository,
         TimeProvider timeProvider,
-        IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null)
+        IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null, IViolationBehaviorRepository? behaviors = null)
     {
         _reportRepository = reportRepository;
         _commentRepository = commentRepository;
         _timeProvider = timeProvider;
-        _users = users; _sos = sos; _images = images; _logger = logger;
+        _users = users; _sos = sos; _images = images; _logger = logger; _behaviors = behaviors;
     }
 
     public async Task<ReportSubjectsResponse> GetSubjectsAsync(ReportSubjectsRequest request, CancellationToken cancellationToken)
@@ -61,6 +62,17 @@ public sealed class ReportService : IReportService
     {
         if (page is < 1 or > 1_000_000 || pageSize is < 1 or > 100)
             throw new ArgumentException("Page must be between 1 and 1000000; pageSize must be between 1 and 100.");
+    }
+
+    public async Task<ReportParticipantProfileResponse> GetParticipantProfileAsync(Guid reportId, string participant, CancellationToken cancellationToken)
+    {
+        if (reportId == Guid.Empty) throw new ArgumentException("A report identifier is required.");
+        if (participant is not ("reporter" or "reviewer")) throw new ArgumentException("Report participant must be reporter or reviewer.");
+        var profile = await _reportRepository.GetParticipantAsync(reportId, participant, cancellationToken)
+            ?? throw new KeyNotFoundException("This report participant profile is unavailable.");
+        var status = profile.Status.ToLowerInvariant() switch { "active" => "Active", "suspended" or "suspend" => "Suspended", _ => "Inactive" };
+        var role = profile.AccountType == "user" && profile.Role == "Customer" ? "User" : profile.Role;
+        return new(profile.Id, profile.AccountType, profile.FullName, profile.AvatarUrl, role, profile.Address, profile.IsVerified, status);
     }
 
     public async Task<ReportDetailResponse> GetByIdAsync(Guid reportId, CancellationToken cancellationToken)
@@ -175,6 +187,19 @@ public sealed class ReportService : IReportService
         var user = await _users.FirstOrDefaultAsync(u => u.AppUserId == reporterUserId, cancellationToken);
         if (user is null || user.Status != "active" || user.UserType is not ("Customer" or "Supporter"))
             throw new UnauthorizedAccessException("An active Customer or Supporter account is required.");
+
+        // Legacy mobile comment reporting remains reason-only. New report HTTP endpoints require BehaviorId.
+        // Resolve the canonical name on the server; never trust a name submitted by a browser.
+        if (request.BehaviorId is Guid behaviorId)
+        {
+            var behavior = behaviorId == Guid.Empty || _behaviors is null ? null
+                : await _behaviors.GetByIdAsync(behaviorId, cancellationToken: cancellationToken);
+            if (behavior is null || !behavior.IsActive)
+                throw new ArgumentException("The selected violation behavior is unavailable. Refresh the list and select again.");
+            reason = $"{behavior.BehaviorName.Trim()} - {reason}";
+            if (reason.Length > 1000)
+                throw new ArgumentException("The violation behavior and report reason together cannot exceed 1000 characters. Shorten your description.");
+        }
 
         var parentType = targetType;
         var parentId = request.TargetId;

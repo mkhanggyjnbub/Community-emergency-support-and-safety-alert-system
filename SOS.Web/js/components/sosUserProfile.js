@@ -19,6 +19,10 @@ export function profileAvatar(profile) {
 }
 
 export async function openSosUserProfile(sosId, notificationId, trigger) {
+  return openMiniProfile(() => profileService.getSosUser(sosId, notificationId), trigger);
+}
+
+export async function openMiniProfile(loadProfile, trigger) {
   const dialog = node('dialog', 'sos-user-profile');
   dialog.setAttribute('aria-label', 'User profile');
   const close = node('button', 'sos-user-profile__close', '×');
@@ -38,7 +42,7 @@ export async function openSosUserProfile(sosId, notificationId, trigger) {
   async function load() {
     content.textContent = 'Loading profile…';
     try {
-      const profile = await profileService.getSosUser(sosId, notificationId);
+      const profile = await loadProfile();
       if (!dialog.isConnected) return;
       renderSosUserProfile(content, profile);
     } catch (error) {
@@ -60,7 +64,7 @@ export function renderSosUserProfile(content, profile) {
   const status = ['Active', 'Suspended'].includes(profile.status) ? profile.status : 'Inactive';
   const row = (label, value) => { rows.append(node('dt', '', label), value); };
   row('Address:', node('dd', '', profile.address || 'Not provided'));
-  row('Verification:', node('dd', `sos-user-profile__verification ${profile.isVerified ? 'is-verified' : ''}`, profile.isVerified ? '✓ Verified' : '✕ Not verified'));
+  row('Verification:', node('dd', `sos-user-profile__verification ${profile.isVerified ? 'is-verified' : ''}`, profile.isVerified === null ? 'Not applicable' : profile.isVerified ? '✓ Verified' : '✕ Not verified'));
   row('Status:', node('dd', '', ''));
   rows.lastElementChild.append(node('span', `sos-user-profile__status is-${status.toLowerCase()}`, `● ${status}`));
   content.replaceChildren(profileAvatar(profile), identity, rows);

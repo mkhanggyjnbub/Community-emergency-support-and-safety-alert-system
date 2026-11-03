@@ -223,30 +223,31 @@ void main() {
     expect(find.text('Vĩnh Long - Trà Ôn'), findsOneWidget);
   });
 
-  testWidgets('Profile identity card displays an address for Supporters', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light,
-        home: const Scaffold(
-          body: SingleChildScrollView(
-            child: ProfileIdentityCard(
-              user: UserModel(
-                id: 's',
-                fullName: 'Test',
-                email: 'test@example.invalid',
-                userType: 'Supporter',
-                address: 'Vĩnh Long - Trà Ôn',
+  testWidgets(
+    'Profile identity card keeps address in personal information only',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              child: ProfileIdentityCard(
+                user: UserModel(
+                  id: 's',
+                  fullName: 'Test',
+                  email: 'test@example.invalid',
+                  userType: 'Supporter',
+                  address: 'Vĩnh Long - Trà Ôn',
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    expect(find.byKey(const ValueKey('profile-address')), findsOneWidget);
-    expect(find.text('Vĩnh Long - Trà Ôn'), findsOneWidget);
-  });
+      );
+      expect(find.text('Address'), findsNothing);
+      expect(find.text('Vĩnh Long - Trà Ôn'), findsNothing);
+    },
+  );
 
   testWidgets('profile visual preview', (tester) async {
     const output = String.fromEnvironment('PROFILE_PREVIEW_PATH');

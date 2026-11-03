@@ -22,15 +22,30 @@ export function openReportForm(target, trigger) {
   const close = node("button", "report-form__close", "×"); close.type = "button"; close.setAttribute("aria-label", "Close report form");
   header.append(heading, close);
   const body = node("div", "report-form__body");
-  body.append(node("p", "report-form__intro", "Tell us what is wrong. An administrator will review your report."));
+  body.append(node("p", "report-form__intro", "Select a violation behavior, then describe what happened. Your report will be reviewed by the responsible moderation team."));
   const summary = node("div", "report-form__target");
   summary.append(node("span", "", LABELS[target.targetType] || "Item"), node("strong", "", target.name || LABELS[target.targetType]));
   body.append(summary);
+  const behaviorLabel = node("label", "report-form__label", "Violation behavior *");
+  const behaviorSelect = node("select", "report-form__behavior"); behaviorSelect.required = true; behaviorSelect.disabled = true;
+  behaviorSelect.setAttribute("aria-label", "Violation behavior");
+  const behaviorHelp = node("p", "report-form__hint"); behaviorHelp.setAttribute("aria-live", "polite");
+  const retryBehaviors = node("button", "report-form__retry", "Retry violation behaviors"); retryBehaviors.type = "button"; retryBehaviors.hidden = true;
+  behaviorLabel.append(behaviorSelect); body.append(behaviorLabel, behaviorHelp, retryBehaviors);
+  let behaviors = [], loadingBehaviors = false;
+  const selectedBehavior = () => behaviors.find(item => item.behaviorId === behaviorSelect.value);
   const reasonLabel = node("label", "report-form__label", "Reason for reporting *");
-  const reason = node("textarea", "report-form__reason"); reason.required = true; reason.maxLength = 1000; reason.rows = 4;
+  const reason = node("textarea", "report-form__reason"); reason.required = true; reason.disabled = true; reason.maxLength = 1000; reason.rows = 4;
   reason.placeholder = "Describe the issue clearly…"; reasonLabel.append(reason);
   const count = node("span", "report-form__count", "0 / 1000");
-  reason.addEventListener("input", () => { count.textContent = `${reason.value.length} / 1000`; });
+  function updateCount() {
+    const selected = selectedBehavior();
+    const limit = selected ? Math.max(0, 1000 - selected.behaviorName.trim().length - 3) : 1000;
+    reason.maxLength = limit;
+    count.textContent = `${reason.value.length} / ${limit}`;
+    reason.setCustomValidity(reason.value.length > limit ? "Shorten the description to fit the selected violation behavior." : "");
+  }
+  reason.addEventListener("input", updateCount);
   body.append(reasonLabel, count);
   let camera, capture, remove, video, stop, selectedImage = null, previewUrl, stream;
   let openingCamera = false;
@@ -56,7 +71,7 @@ export function openReportForm(target, trigger) {
     });
     stop.addEventListener("click", hideCamera);
     camera.addEventListener("click", async () => {
-      if (openingCamera || busy || submitted) return;
+      if (openingCamera || busy || submitted || !selectedBehavior()) return;
       if (!navigator.mediaDevices?.getUserMedia) {
         status.textContent = "Camera access is unavailable. Open this site using HTTPS or localhost on a device with a camera.";
         return;
@@ -70,7 +85,7 @@ export function openReportForm(target, trigger) {
         await video.play(); capture.hidden = false; stop.hidden = false;
       } catch {
         hideCamera(); status.textContent = "Unable to open the camera. Allow camera access and check that a camera is connected.";
-      } finally { openingCamera = false; camera.disabled = busy || submitted; }
+      } finally { openingCamera = false; camera.disabled = busy || submitted || !selectedBehavior(); }
     });
     capture.addEventListener("click", async () => {
       if (busy || submitted || !stream || !video.videoWidth) return;
@@ -99,22 +114,54 @@ export function openReportForm(target, trigger) {
   const submit = node("button", "report-form__submit", "Submit report"); submit.type = "submit";
   footer.append(cancel, submit); form.append(header, body, footer); dialog.append(form);
   let busy = false, submitted = false;
+  function updateBehavior() {
+    const selected = selectedBehavior();
+    reason.disabled = !selected || busy || submitted;
+    submit.disabled = !selected || busy || submitted;
+    behaviorSelect.disabled = loadingBehaviors || !behaviors.length || busy || submitted;
+    if (camera) camera.disabled = !selected || busy || submitted || openingCamera;
+    behaviorHelp.textContent = selected?.description || (behaviors.length ? "Select the behavior that best describes this report." : "");
+    updateCount();
+  }
+  behaviorSelect.addEventListener("change", () => { updateBehavior(); status.textContent = ""; });
+  async function loadBehaviors() {
+    if (loadingBehaviors || busy || submitted) return;
+    loadingBehaviors = true; behaviorSelect.disabled = true; submit.disabled = true; reason.disabled = true;
+    if (camera) camera.disabled = true;
+    retryBehaviors.hidden = true; behaviorHelp.textContent = "Loading violation behaviors…";
+    behaviorSelect.replaceChildren(new Option("Loading violation behaviors…", ""));
+    try {
+      const result = await reportService.getBehaviors();
+      if (!dialog.isConnected) return;
+      behaviors = result;
+      behaviorSelect.replaceChildren(new Option("Select a violation behavior", ""));
+      for (const item of behaviors) behaviorSelect.append(new Option(item.behaviorName, item.behaviorId));
+      loadingBehaviors = false; updateBehavior();
+      if (!behaviors.length) { behaviorHelp.textContent = "No active violation behaviors are available. Please try again later."; retryBehaviors.hidden = false; }
+    } catch {
+      if (!dialog.isConnected) return;
+      behaviors = []; behaviorSelect.replaceChildren(new Option("Violation behaviors unavailable", ""));
+      behaviorHelp.textContent = "Could not load violation behaviors. Retry before submitting your report."; retryBehaviors.hidden = false;
+    } finally { loadingBehaviors = false; }
+  }
+  retryBehaviors.addEventListener("click", loadBehaviors);
   function dismiss() { if (!busy) dialog.close(); }
   close.addEventListener("click", dismiss); cancel.addEventListener("click", dismiss);
   dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
   dialog.addEventListener("close", () => { if (previewUrl) URL.revokeObjectURL(previewUrl); stopCamera(); dialog.remove(); if (trigger?.isConnected) trigger.focus(); }, { once: true });
   form.addEventListener("submit", async event => {
     event.preventDefault(); if (busy || submitted) return;
+    if (!selectedBehavior()) { status.textContent = "Select a violation behavior before submitting your report."; return; }
     if (!reason.value.trim()) { reason.setCustomValidity("Enter a reason for reporting."); reason.reportValidity(); reason.setCustomValidity(""); return; }
-    busy = true; submit.disabled = true; cancel.disabled = true; close.disabled = true; reason.disabled = true; stopCamera(); if (camera) camera.disabled = true; if (capture) capture.disabled = true; if (remove) remove.disabled = true;
+    busy = true; behaviorSelect.disabled = true; submit.disabled = true; cancel.disabled = true; close.disabled = true; reason.disabled = true; stopCamera(); if (camera) camera.disabled = true; if (capture) capture.disabled = true; if (remove) remove.disabled = true;
     submit.textContent = "Submitting…"; status.textContent = "";
     try {
-      await reportService.submit({ ...target, reason: reason.value, image: selectedImage });
+      await reportService.submit({ ...target, behaviorId: behaviorSelect.value, reason: reason.value, image: selectedImage });
       submitted = true; status.textContent = "Your report has been submitted and is pending review."; status.classList.add("is-success");
       submit.hidden = true; cancel.textContent = "Done";
     } catch (error) { status.textContent = error.message || "Unable to submit your report. Please try again."; }
-    finally { busy = false; submit.disabled = false; cancel.disabled = false; close.disabled = false; reason.disabled = submitted; if (camera) camera.disabled = submitted || openingCamera; if (capture) capture.disabled = submitted; if (remove) remove.disabled = submitted; submit.textContent = "Submit report"; }
+    finally { busy = false; submit.disabled = false; cancel.disabled = false; close.disabled = false; reason.disabled = submitted; if (camera) camera.disabled = submitted || openingCamera; if (capture) capture.disabled = submitted; if (remove) remove.disabled = submitted; submit.textContent = "Submit report"; updateBehavior(); }
   });
-  document.body.append(dialog); dialog.showModal(); reason.focus();
+  document.body.append(dialog); dialog.showModal(); void loadBehaviors(); behaviorSelect.focus();
   return dialog;
 }

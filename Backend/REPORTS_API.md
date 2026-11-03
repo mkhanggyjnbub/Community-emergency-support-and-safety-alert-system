@@ -36,6 +36,7 @@ currently active app_user record with that user type.
 
 ```json
 {
+  "behaviorId": "019a4000-0000-7000-8000-000000000002",
   "targetType": "checkpoint",
   "targetId": "019a4000-0000-7000-8000-000000000001",
   "reason": "The location information is incorrect."
@@ -228,3 +229,42 @@ filters while an account's active drilldown is open.
 Web: `/pages/report/report-management.html`, Administrator-only sidebar entry.
 The detail dialog shows reason, reported content, optional photo, review note,
 status history and allowed next states. A 409 disables re-submission until reload.
+
+## Violation behavior selection on creation
+
+New submissions through `POST /api/report` and `POST /api/report/submit` require
+`behaviorId` (non-empty UUID). The multipart endpoint accepts it alongside the
+existing targetType, targetId, reason and optional camera image.
+
+The Web form loads all pages of active `GET /api/violation-behaviors` entries.
+Users must select one behavior before entering a description or capturing a
+photo. Loading/empty/error states block submission, with retry on load failure.
+Labels are English; behavior names/descriptions are displayed exactly from DB.
+
+The backend resolves behaviorId in the existing catalog and rejects inactive or
+missing entries. It stores `BehaviorName - trimmed user description` in
+`report.reason`, using the canonical server-side behavior name. Total stored
+length is limited to 1000 characters; the form reduces the description limit
+by the selected name length and separator. No text is silently truncated.
+No schema changes, automatic penalties or new review permissions are included.
+
+Legacy Mobile comment reporting through `/api/comments/{id}/reports` retains
+its reason-only contract until its own behavior-selection UI is updated. New
+Web comment reports use the shared submit endpoint and require behaviorId.
+The selected ID is validated for creation but is not added as a new report DB
+column. Later enforcement must use an explicit BehaviorId/PenaltyId linked by
+ViolationRecord.SourceReportId, not infer a penalty from the reason string.
+
+## Report participant mini profiles
+
+`GET /api/report/{reportId}/profiles/{participant}` accepts reporter or reviewer.
+It uses the same Administrator / STAFF authorization as report detail. Profiles
+are scoped to that report; arbitrary account IDs are not accepted. Missing report
+or reviewer returns 404. The minimal response includes accountId, accountType,
+fullName, avatarUrl, role, address, nullable isVerified, and normalized status.
+Reporter verification uses approved eKYC records. Staff eKYC is not applicable
+(isVerified=null); staff private contact details are not returned.
+
+The detail UI hides Report ID but retains it internally for requests/concurrency.
+Reported by and Reviewed by open the existing shared mini-profile dialog above
+the detail dialog. An unreviewed report displays a dash without a profile button.

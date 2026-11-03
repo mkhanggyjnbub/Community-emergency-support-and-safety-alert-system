@@ -1,0 +1,52 @@
+using System.Linq.Expressions;
+using Moq;
+using SOS.BLL.DTOs.Reports;
+using SOS.BLL.Services.Implementations;
+using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
+namespace SOS.Tests.Services;
+[TestClass]
+public sealed class ReportBehaviorServiceTests
+{
+    private readonly Guid user = Guid.NewGuid(), target = Guid.NewGuid(), behaviorId = Guid.NewGuid();
+    private readonly Mock<IReportRepository> reports = new();
+    private readonly Mock<IViolationBehaviorRepository> behaviors = new();
+    private ReportService Service()
+    {
+        var users = new Mock<IUserRepository>();
+        users.Setup(r => r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser, bool>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AppUser { AppUserId = user, UserType = "Customer", Status = "active" });
+        var comments = new Mock<ICommentRepository>();
+        comments.Setup(r => r.FindTargetAsync("checkpoint", target, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentTargetData("checkpoint", target, "approved"));
+        return new(reports.Object, comments.Object, TimeProvider.System, users.Object, behaviors: behaviors.Object);
+    }
+    [TestMethod]
+    public async Task Create_UsesCanonicalBehaviorNameAndPersistsCombinedReason()
+    {
+        behaviors.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ViolationBehavior { BehaviorId = behaviorId, BehaviorName = "Thông tin sai lệch", IsActive = true });
+        reports.Setup(r => r.CreateIfNoActiveReportAsync(user, "checkpoint", target, "Thông tin sai lệch - Wrong location", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Report { ReportId = Guid.NewGuid(), Status = "pending" });
+        await Service().CreateAsync(user, new("checkpoint", target, "  Wrong location  ") { BehaviorId = behaviorId }, default);
+        reports.Verify(r => r.CreateIfNoActiveReportAsync(user, "checkpoint", target, "Thông tin sai lệch - Wrong location", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+    [TestMethod]
+    [DataRow(false)] [DataRow(true)]
+    public async Task Create_MissingOrInactiveBehaviorDoesNotPersist(bool missing)
+    {
+        behaviors.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(missing ? null : new ViolationBehavior { BehaviorId = behaviorId, BehaviorName = "Disabled", IsActive = false });
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().CreateAsync(user, new("checkpoint", target, "Reason") { BehaviorId = behaviorId }, default));
+        reports.VerifyNoOtherCalls();
+    }
+    [TestMethod]
+    public async Task Create_RejectsCombinedReasonLongerThan1000WithoutTruncating()
+    {
+        behaviors.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ViolationBehavior { BehaviorId = behaviorId, BehaviorName = "Behavior", IsActive = true });
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().CreateAsync(user, new("checkpoint", target, new string('x', 995)) { BehaviorId = behaviorId }, default));
+        reports.VerifyNoOtherCalls();
+    }
+}
