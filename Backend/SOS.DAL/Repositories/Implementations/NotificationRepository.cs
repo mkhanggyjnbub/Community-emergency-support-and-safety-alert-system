@@ -124,45 +124,50 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
     public async Task<IReadOnlyList<Notification>> ClaimDueScheduledAsync(
         DateTime utcNow, int batchSize, CancellationToken cancellationToken = default)
     {
-        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
-        // Keep the long lease once recipient fan-out has started, but recover a row
-        // quickly when the process stopped immediately after claiming it. Recipient
-        // delivery is idempotent, while an empty recipient set proves fan-out never began.
-        var staleBefore = utcNow.AddMinutes(-30);
-        var abandonedBeforeFanOut = utcNow.AddMinutes(-1);
-        var claimed = await Entities.FromSqlInterpolated($"""
-            SELECT * FROM notification
-            WHERE (lifecycle_status = 'scheduled' AND scheduled_at <= {utcNow})
-               OR (lifecycle_status = 'processing' AND
-                   (processing_started_at < {staleBefore}
-                    OR (processing_started_at < {abandonedBeforeFanOut}
-                        AND NOT EXISTS (
-                            SELECT 1 FROM notification_recipient recipient
-                            WHERE recipient.notification_id = notification.notification_id))))
-            ORDER BY scheduled_at, notification_id
-            FOR UPDATE SKIP LOCKED
-            LIMIT {batchSize}
-            """).ToListAsync(cancellationToken);
-        foreach (var notification in claimed)
+        List<Notification> claimed;
+        await using (var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            notification.LifecycleStatus = "processing";
-            notification.ProcessingStartedAt = utcNow;
-            notification.DeliveryAttempts++;
-            notification.FailureReason = null;
-            notification.FailedAt = null;
-        }
-        await DbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        if (claimed.Count > 0)
-        {
-            var claimedIds = claimed.Select(notification => notification.NotificationId).ToArray();
-            await DbContext.NotificationRecipients
-                .Where(recipient => claimedIds.Contains(recipient.NotificationId))
-                .LoadAsync(cancellationToken);
-            var creatorIds = claimed.Where(notification => notification.CreatedByStaffId.HasValue)
-                .Select(notification => notification.CreatedByStaffId!.Value).Distinct().ToArray();
-            if (creatorIds.Length > 0)
-                await DbContext.Staff.Where(staff => creatorIds.Contains(staff.StaffId)).LoadAsync(cancellationToken);
+            // Keep the long lease once recipient fan-out has started, but recover a row
+            // quickly when the process stopped immediately after claiming it. Recipient
+            // delivery is idempotent, while an empty recipient set proves fan-out never began.
+            var staleBefore = utcNow.AddMinutes(-30);
+            var abandonedBeforeFanOut = utcNow.AddMinutes(-1);
+            claimed = await Entities.FromSqlInterpolated($"""
+                SELECT * FROM notification
+                WHERE (lifecycle_status = 'scheduled' AND scheduled_at <= {utcNow})
+                   OR (lifecycle_status = 'processing' AND
+                       (processing_started_at < {staleBefore}
+                        OR (processing_started_at < {abandonedBeforeFanOut}
+                            AND NOT EXISTS (
+                                SELECT 1 FROM notification_recipient recipient
+                                WHERE recipient.notification_id = notification.notification_id))))
+                ORDER BY scheduled_at, notification_id
+                FOR UPDATE SKIP LOCKED
+                LIMIT {batchSize}
+                """).ToListAsync(cancellationToken);
+            foreach (var notification in claimed)
+            {
+                notification.LifecycleStatus = "processing";
+                notification.ProcessingStartedAt = utcNow;
+                notification.DeliveryAttempts++;
+                notification.FailureReason = null;
+                notification.FailedAt = null;
+            }
+            if (claimed.Count > 0)
+            {
+                var claimedIds = claimed.Select(notification => notification.NotificationId).ToArray();
+                await DbContext.NotificationRecipients
+                    .Where(recipient => claimedIds.Contains(recipient.NotificationId))
+                    .LoadAsync(cancellationToken);
+                var creatorIds = claimed.Where(notification => notification.CreatedByStaffId.HasValue)
+                    .Select(notification => notification.CreatedByStaffId!.Value).Distinct().ToArray();
+                if (creatorIds.Length > 0)
+                    await DbContext.Staff
+                        .Where(staff => creatorIds.Contains(staff.StaffId))
+                        .LoadAsync(cancellationToken);
+            }
+            await DbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         return claimed;
     }
