@@ -7,7 +7,7 @@ using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Implementations;
 
-public sealed class ReportRepository : GenericRepository<Report>, IReportRepository
+public sealed partial class ReportRepository : GenericRepository<Report>, IReportRepository
 {
     private readonly SosDbContext _dbContext;
 

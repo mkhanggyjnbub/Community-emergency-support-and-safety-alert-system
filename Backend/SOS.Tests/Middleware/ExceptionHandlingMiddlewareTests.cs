@@ -26,6 +26,14 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
+    public async Task WrongGoogleLoginDomain_Returns403WithAccessDeniedMessage()
+    {
+        var (status, body) = await RunAsync(new LoginAccessDeniedException());
+        Assert.AreEqual(403, status);
+        Assert.AreEqual("You do not have permission to access this application.", body.GetProperty("message").GetString());
+    }
+
+    [TestMethod]
     public async Task AvatarStorageFailure_Returns503WithSafeMessage() =>
         Assert.AreEqual(503, (await RunAsync(new ProfileStorageUnavailableException())).Status);
 

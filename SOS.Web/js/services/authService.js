@@ -48,6 +48,9 @@ export const authService = {
     const request = { ...credentials, deviceIdentifier, deviceName: "Web browser", platform: "web" };
     const response = await (credentials.idToken ? authApi.googleLogin(request) : authApi.login(request));
     const result = response?.data;
+    if (credentials.idToken && result?.loginType && result.loginType !== credentials.loginType) {
+      throw new Error("You do not have permission to access this application.");
+    }
     const expiresAt = Date.parse(result?.expiresAt);
     if (response?.success !== true || !result?.token || !result.refreshToken || result.loginType !== credentials.loginType
         || !result.userId || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {

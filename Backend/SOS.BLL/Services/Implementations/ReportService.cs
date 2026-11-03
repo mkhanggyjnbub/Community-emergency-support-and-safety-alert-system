@@ -33,6 +33,36 @@ public sealed class ReportService : IReportService
         _users = users; _sos = sos; _images = images; _logger = logger;
     }
 
+    public async Task<ReportSubjectsResponse> GetSubjectsAsync(ReportSubjectsRequest request, CancellationToken cancellationToken)
+    {
+        ValidatePage(request.Page, request.PageSize);
+        var search = string.IsNullOrWhiteSpace(request.Search) ? null : request.Search.Trim().ToLowerInvariant();
+        if (search?.Length > 200) throw new ArgumentException("Search cannot exceed 200 characters.");
+        var role = string.IsNullOrWhiteSpace(request.Role) ? null : request.Role.Trim();
+        if (role is not null && !new[] { "Customer", "Supporter", "Administrator", "Dispatcher", "MapModerator", "Unassigned" }.Contains(role))
+            throw new ArgumentException("Report subject role is invalid.");
+        var (items, total) = await _reportRepository.GetSubjectsAsync(search, role, request.Page, request.PageSize, cancellationToken);
+        return new(items.Select(r => new ReportSubjectResponse(r.SubjectId, r.AccountType, r.Code, r.FullName,
+            r.Email, r.Role, r.ReportCount, r.PendingCount, r.ReviewingCount, r.LastReportedAt)).ToArray(), total,
+            request.Page, request.PageSize, (int)Math.Ceiling((double)total / request.PageSize));
+    }
+    public async Task<ReportListResponse> GetSubjectReportsAsync(string accountType, Guid subjectId, SubjectReportsRequest request, CancellationToken cancellationToken)
+    {
+        ValidatePage(request.Page, request.PageSize);
+        accountType = accountType.Trim().ToLowerInvariant();
+        if (accountType is not ("user" or "staff" or "unassigned") || (accountType == "unassigned" ? subjectId != Guid.Empty : subjectId == Guid.Empty))
+            throw new ArgumentException("Report subject is invalid.");
+        var status = string.IsNullOrWhiteSpace(request.Status) || request.Status == "all" ? null
+            : request.Status == "active" ? "active" : NormalizeReportStatus(request.Status, true);
+        var (items, count) = await _reportRepository.GetSubjectReportsAsync(accountType, subjectId, status, request.Page, request.PageSize, cancellationToken);
+        return MapList(items, count, request.Page, request.PageSize);
+    }
+    private static void ValidatePage(int page, int pageSize)
+    {
+        if (page is < 1 or > 1_000_000 || pageSize is < 1 or > 100)
+            throw new ArgumentException("Page must be between 1 and 1000000; pageSize must be between 1 and 100.");
+    }
+
     public async Task<ReportDetailResponse> GetByIdAsync(Guid reportId, CancellationToken cancellationToken)
     {
         if (reportId == Guid.Empty) throw new ArgumentException("A report identifier is required.");
@@ -228,6 +258,11 @@ public sealed class ReportService : IReportService
             throw new ArgumentException("Page must be between 1 and 1000000; pageSize must be between 1 and 100.");
         var (items, count) = await _reportRepository.GetReportsAsync(type, request.TargetId, status,
             request.Page, request.PageSize, cancellationToken);
+        return MapList(items, count, request.Page, request.PageSize);
+    }
+
+    private static ReportListResponse MapList(IReadOnlyList<ReportListData> items, int count, int page, int pageSize)
+    {
         return new(items.Select(item =>
         {
             var targetType = item.CheckpointId.HasValue ? "checkpoint" : item.RouteId.HasValue ? "dangerous_route"
@@ -239,8 +274,8 @@ public sealed class ReportService : IReportService
             return new ReportListItemResponse(item.ReportId, targetType, id, item.Reason, item.Status,
                 item.ReporterUserId, item.ReporterName, item.CreatedAt, item.ReviewedByStaffId,
                 item.ReviewNote, item.ReviewedAt);
-        }).ToArray(), count, request.Page, request.PageSize,
-            (int)Math.Ceiling((double)count / request.PageSize));
+        }).ToArray(), count, page, pageSize,
+            (int)Math.Ceiling((double)count / pageSize));
     }
 
     private static string? NormalizeTargetType(string? value, bool creating) => value?.Trim().ToLowerInvariant() switch
