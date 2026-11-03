@@ -5,6 +5,7 @@ import 'remote_failure.dart';
 abstract interface class NotificationRepository {
   Future<List<NotificationModel>> getNotifications();
   Future<NotificationDetail> getDetail(String id);
+  Future<void> deleteNotification(String id);
 }
 
 class RemoteNotificationRepository implements NotificationRepository {
@@ -29,4 +30,8 @@ class RemoteNotificationRepository implements NotificationRepository {
       Map<String, dynamic>.from(await _api.getDetail(id) as Map),
     ),
   );
+
+  @override
+  Future<void> deleteNotification(String id) async =>
+      guardRemoteRequest(() => _api.delete(id));
 }

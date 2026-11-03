@@ -1,9 +1,41 @@
 .notification-list {
   display: grid;
   gap: 0.75rem;
-  margin: 1rem 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.notification-list-panel {
+  margin-top: 1rem;
+}
+
+.notification-list-panel--managed {
+  max-height: min(65vh, 42rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface, #fff);
+  scrollbar-gutter: stable;
+}
+
+.notification-list-panel--managed .notification-list {
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+.notification-list-panel__footer {
+  display: flex;
+  justify-content: center;
+  padding: 1rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface, #fff);
+}
+
+.notification-list-panel__more {
+  min-width: 9rem;
 }
 
 .notification-heading,
@@ -55,16 +87,27 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
+  padding-right: 7rem;
 }
 
 .notification-list li {
   position: relative;
 }
 
-.notification-item__edit {
+.notification-item__actions {
   position: absolute;
-  top: 0.8rem;
-  right: 0.8rem;
+  right: 1rem;
+  bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.notification-item__delete {
+  min-width: 2.75rem;
+  padding-inline: 0.7rem;
+  color: var(--danger, #b42318);
+  font-size: 1rem;
 }
 
 .notification-status {

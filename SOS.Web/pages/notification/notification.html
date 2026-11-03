@@ -33,7 +33,12 @@
           <a data-sign-in hidden>Sign in</a>
         </div>
         <p data-empty hidden>No notifications yet.</p>
-        <ul class="notification-list" data-list hidden></ul>
+        <div class="notification-list-panel" data-list-panel hidden>
+          <ul class="notification-list" data-list></ul>
+          <div class="notification-list-panel__footer" data-load-more-footer hidden>
+            <button type="button" class="btn-outline notification-list-panel__more" data-load-more hidden>View more</button>
+          </div>
+        </div>
       </section>
     </main>
   </div>

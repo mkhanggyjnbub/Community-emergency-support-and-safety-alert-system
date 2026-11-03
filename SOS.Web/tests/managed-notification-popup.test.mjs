@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { JSDOM } from 'jsdom';
+import {
+  createManagedNotificationDialog,
+  shouldShowManagedNotificationPopup,
+} from '../js/components/managedNotificationPopup.js';
+
+const notification = {
+  notificationId: 'notification-1',
+  notificationType: 'normal',
+  title: 'Planned maintenance',
+  summary: 'The service will be briefly unavailable.',
+  senderName: 'Admin',
+  senderRole: 'Administrator',
+  createdAt: '2026-11-03T05:30:00Z',
+};
+
+test('managed popup accepts only dispatcher emergency notifications for app users', () => {
+  assert.equal(shouldShowManagedNotificationPopup(notification, 'Customer'), false);
+  assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'emergency' }, 'Supporter'), true);
+  assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'safety_circle_request' }, 'Customer'), false);
+  assert.equal(shouldShowManagedNotificationPopup(notification, 'Administrator'), false);
+  assert.equal(shouldShowManagedNotificationPopup(notification, 'Customer', true), false);
+});
+
+test('emergency popup renders notification content as text', () => {
+  const dom = new JSDOM('<!doctype html><body></body>');
+  const emergency = { ...notification, notificationType: 'emergency' };
+  const dialog = createManagedNotificationDialog(emergency, dom.window.document);
+  assert.match(dialog.className, /managed-notification-popup--emergency/);
+  assert.equal(dialog.querySelector('.managed-notification-popup__badge').textContent, 'EMERGENCY ALERT');
+  assert.equal(dialog.querySelector('h2').textContent, notification.title);
+  assert.equal(dialog.querySelector('.managed-notification-popup__content').textContent, notification.summary);
+});
+
+test('home page starts the application notification runtime after personalization', async () => {
+  const source = await readFile(new URL('../js/pages/homePage.js', import.meta.url), 'utf8');
+  assert.match(source, /personalizeHome\(\)\.finally\(\(\) => import\("\.\.\/app\.js"\)\)/);
+});

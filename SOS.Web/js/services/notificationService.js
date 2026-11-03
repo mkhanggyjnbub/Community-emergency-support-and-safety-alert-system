@@ -4,8 +4,10 @@ import { profileApi } from "../api/profileApi.js";
 export const notificationService = {
   listNotifications: () => notificationApi.getAll(),
   getNotificationDetail: (notificationId) => notificationApi.getDetail(notificationId),
+  deleteNotification: (notificationId) => notificationApi.delete(notificationId),
   listCreatedNotifications: () => notificationApi.getCreated(),
   getCreatedNotification: (notificationId) => notificationApi.getCreatedDetail(notificationId),
+  deleteCreatedNotification: (notificationId) => notificationApi.deleteCreated(notificationId),
   createNotification: (request) => notificationApi.create(request),
   updateScheduledNotification: (notificationId, request) => notificationApi.updateScheduled(notificationId, request),
   async getAddressOptions() {
