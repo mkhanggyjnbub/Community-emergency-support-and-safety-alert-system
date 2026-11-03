@@ -23,121 +23,186 @@ class _NotificationScreenState extends State<NotificationScreen> {
     });
   }
 
-  Future<void> _open(String id) async {
+  Future<void> _open(NotificationModel notification) async {
     final provider = context.read<NotificationProvider>();
-    try {
-      final detail = await provider.open(id);
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (dialog) {
-          var reviewing = false;
-          String? reviewError;
-          return StatefulBuilder(
-            builder: (dialog, setDialogState) => AlertDialog(
-              title: Text(detail.title),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'From: ${detail.senderName} (${detail.senderRole})',
-                      style: Theme.of(dialog).textTheme.labelLarge,
-                    ),
-                    const SizedBox(height: 8),
-                    if (detail.type == 'sos_alert' &&
-                        detail.targetType == 'sos_request' &&
-                        detail.targetId != null &&
-                        !detail.isExpired)
-                      SosUserProfilePopup(
-                        sosId: detail.targetId!,
-                        notificationId: id,
-                        compact: true,
+    final detailFuture = provider.open(notification.id);
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) {
+        var reviewing = false;
+        String? reviewError;
+        return StatefulBuilder(
+          builder: (dialog, setDialogState) =>
+              FutureBuilder<NotificationDetail>(
+                future: detailFuture,
+                builder: (dialog, snapshot) {
+                  final detail = snapshot.data;
+                  if (detail == null) {
+                    return AlertDialog(
+                      title: Text(notification.title),
+                      content: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(notification.summary),
+                          const SizedBox(height: 16),
+                          if (snapshot.hasError)
+                            const Text(
+                              'Unable to load full notification details.',
+                            )
+                          else
+                            const LinearProgressIndicator(),
+                        ],
                       ),
-                    if (detail.type != 'sos_alert') ...[
-                      Text('${detail.type} · ${detail.createdAt.toLocal()}'),
-                      if (detail.isExpired) const Text('Expired'),
-                      const SizedBox(height: 12),
-                    ],
-                    Text(detail.content),
-                    if (detail.safetyCircleRequest case final request?) ...[
-                      const SizedBox(height: 16),
-                      _joinRequestProfile(request),
-                    ],
-                    if (detail.safetyCircleRemoval case final removal?) ...[
-                      const SizedBox(height: 16),
-                      _removalProfile(removal),
-                    ],
-                    if (reviewError != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        reviewError!,
-                        style: TextStyle(
-                          color: Theme.of(dialog).colorScheme.error,
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialog),
+                          child: const Text('Close'),
                         ),
+                      ],
+                    );
+                  }
+                  return AlertDialog(
+                    title: Text(detail.title),
+                    content: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'From: ${detail.senderName} (${detail.senderRole})',
+                            style: Theme.of(dialog).textTheme.labelLarge,
+                          ),
+                          const SizedBox(height: 8),
+                          if (detail.type == 'sos_alert' &&
+                              detail.targetType == 'sos_request' &&
+                              detail.targetId != null &&
+                              !detail.isExpired)
+                            SosUserProfilePopup(
+                              sosId: detail.targetId!,
+                              notificationId: notification.id,
+                              compact: true,
+                            ),
+                          if (detail.type != 'sos_alert') ...[
+                            Text(
+                              '${detail.type} · ${detail.createdAt.toLocal()}',
+                            ),
+                            if (detail.isExpired) const Text('Expired'),
+                            const SizedBox(height: 12),
+                          ],
+                          Text(detail.content),
+                          if (detail.safetyCircleRequest
+                              case final request?) ...[
+                            const SizedBox(height: 16),
+                            _joinRequestProfile(request),
+                          ],
+                          if (detail.safetyCircleRemoval
+                              case final removal?) ...[
+                            const SizedBox(height: 16),
+                            _removalProfile(removal),
+                          ],
+                          if (reviewError != null) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              reviewError!,
+                              style: TextStyle(
+                                color: Theme.of(dialog).colorScheme.error,
+                              ),
+                            ),
+                          ],
+                          if (reviewing) ...[
+                            const SizedBox(height: 12),
+                            const Center(child: CircularProgressIndicator()),
+                          ],
+                        ],
+                      ),
+                    ),
+                    actions: [
+                      if (detail.safetyCircleRequest?.canReview == true) ...[
+                        TextButton(
+                          onPressed: reviewing
+                              ? null
+                              : () => _reviewJoinRequest(
+                                  dialog,
+                                  detail.safetyCircleRequest!,
+                                  false,
+                                  setDialogState,
+                                  (value) => reviewing = value,
+                                  (value) => reviewError = value,
+                                ),
+                          child: const Text('Decline'),
+                        ),
+                        FilledButton(
+                          onPressed: reviewing
+                              ? null
+                              : () => _reviewJoinRequest(
+                                  dialog,
+                                  detail.safetyCircleRequest!,
+                                  true,
+                                  setDialogState,
+                                  (value) => reviewing = value,
+                                  (value) => reviewError = value,
+                                ),
+                          child: const Text('Approve'),
+                        ),
+                      ],
+                      if (detail.type == 'safety_circle_request_result' ||
+                          detail.type == 'safety_circle_member_joined')
+                        FilledButton(
+                          onPressed: () {
+                            Navigator.pop(dialog);
+                            Navigator.pushNamed(
+                              context,
+                              AppRoutes.safetyCircle,
+                            );
+                          },
+                          child: const Text('Go to Safety Circle'),
+                        ),
+                      TextButton(
+                        onPressed: reviewing
+                            ? null
+                            : () => Navigator.pop(dialog),
+                        child: const Text('Close'),
                       ),
                     ],
-                    if (reviewing) ...[
-                      const SizedBox(height: 12),
-                      const Center(child: CircularProgressIndicator()),
-                    ],
-                  ],
-                ),
+                  );
+                },
               ),
-              actions: [
-                if (detail.safetyCircleRequest?.canReview == true) ...[
-                  TextButton(
-                    onPressed: reviewing
-                        ? null
-                        : () => _reviewJoinRequest(
-                            dialog,
-                            detail.safetyCircleRequest!,
-                            false,
-                            setDialogState,
-                            (value) => reviewing = value,
-                            (value) => reviewError = value,
-                          ),
-                    child: const Text('Decline'),
-                  ),
-                  FilledButton(
-                    onPressed: reviewing
-                        ? null
-                        : () => _reviewJoinRequest(
-                            dialog,
-                            detail.safetyCircleRequest!,
-                            true,
-                            setDialogState,
-                            (value) => reviewing = value,
-                            (value) => reviewError = value,
-                          ),
-                    child: const Text('Approve'),
-                  ),
-                ],
-                if (detail.type == 'safety_circle_request_result' ||
-                    detail.type == 'safety_circle_member_joined')
-                  FilledButton(
-                    onPressed: () {
-                      Navigator.pop(dialog);
-                      Navigator.pushNamed(context, AppRoutes.safetyCircle);
-                    },
-                    child: const Text('Go to Safety Circle'),
-                  ),
-                TextButton(
-                  onPressed: reviewing ? null : () => Navigator.pop(dialog),
-                  child: const Text('Close'),
-                ),
-              ],
-            ),
-          );
-        },
-      );
-    } catch (failure) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open notification: $failure')),
         );
-      }
+      },
+    );
+  }
+
+  Future<void> _delete(NotificationModel notification) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Delete notification?'),
+        content: const Text(
+          'This notification will be permanently removed from your account.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await context.read<NotificationProvider>().deleteNotification(
+        notification.id,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to delete this notification.')),
+      );
     }
   }
 
@@ -223,9 +288,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
     );
   }
 
-  String _displayValue(String? value) => value?.trim().isNotEmpty == true
-      ? value!.trim()
-      : 'Not provided';
+  String _displayValue(String? value) =>
+      value?.trim().isNotEmpty == true ? value!.trim() : 'Not provided';
 
   Future<void> _reviewJoinRequest(
     BuildContext dialog,
@@ -316,7 +380,19 @@ class _NotificationScreenState extends State<NotificationScreen> {
                         : '${item.summary}\nFrom: ${item.senderName} (${item.senderRole})\n${item.createdAt.toLocal()}',
                   ),
                   isThreeLine: true,
-                  onTap: provider.busy ? null : () => _open(item.id),
+                  onTap: provider.busy ? null : () => _open(item),
+                  trailing: IconButton(
+                    tooltip: 'Delete notification',
+                    onPressed: provider.deletingIds.contains(item.id)
+                        ? null
+                        : () => _delete(item),
+                    icon: provider.deletingIds.contains(item.id)
+                        ? const SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.delete_outline),
+                  ),
                 ),
             ],
           ),

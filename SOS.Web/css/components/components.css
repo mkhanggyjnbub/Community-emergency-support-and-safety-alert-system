@@ -71,51 +71,66 @@
 .logout-confirmation__actions button { min-height:44px; padding:10px 20px; border:1px solid #c4ccb8; border-radius:24px; background:white; color:#293318; font:inherit; font-weight:600; cursor:pointer; }
 .logout-confirmation__actions [data-action="confirm"] { border-color:#dc2626; background:#dc2626; color:white; }
 .logout-confirmation__actions button:focus-visible { outline:3px solid #647648; outline-offset:3px; }
-.emergency-notification-popup {
+.managed-notification-popup {
   width: min(100% - 2rem, 34rem);
   padding: 1.75rem;
-  border: 2px solid #b42318;
+  border: 2px solid #647648;
   border-radius: 1rem;
-  background: #fff8f6;
-  color: #29100d;
+  background: #fbfdf7;
+  color: var(--text);
   box-shadow: 0 1.5rem 4rem rgb(72 15 9 / 35%);
 }
 
-.emergency-notification-popup::backdrop {
+.managed-notification-popup--emergency {
+  border-color: #b42318;
+  background: #fff8f6;
+  color: #29100d;
+}
+
+.managed-notification-popup::backdrop {
   background: rgb(35 8 5 / 68%);
 }
 
-.emergency-notification-popup__badge {
+.managed-notification-popup__badge {
   display: inline-block;
   padding: 0.3rem 0.65rem;
   border-radius: 999px;
-  background: #b42318;
+  background: #647648;
   color: #fff;
   font-size: 0.8rem;
   font-weight: 800;
   letter-spacing: 0.08em;
 }
 
-.emergency-notification-popup h2 {
+.managed-notification-popup--emergency .managed-notification-popup__badge,
+.managed-notification-popup--emergency button {
+  background: #b42318;
+}
+
+.managed-notification-popup h2 {
   margin: 1rem 0 0.4rem;
 }
 
-.emergency-notification-popup__sender {
-  color: #7a271a;
+.managed-notification-popup__sender {
+  color: #52613b;
   font-weight: 700;
 }
 
-.emergency-notification-popup__content {
+.managed-notification-popup--emergency .managed-notification-popup__sender {
+  color: #7a271a;
+}
+
+.managed-notification-popup__content {
   white-space: pre-wrap;
 }
 
-.emergency-notification-popup__time {
+.managed-notification-popup__time {
   color: var(--muted);
   font-size: 0.875rem;
 }
 
-.emergency-notification-popup button {
+.managed-notification-popup button {
   width: 100%;
   margin-top: 0.75rem;
-  background: #b42318;
+  background: #647648;
 }

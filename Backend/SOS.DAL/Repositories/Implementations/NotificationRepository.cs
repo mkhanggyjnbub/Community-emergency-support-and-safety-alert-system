@@ -22,6 +22,7 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             .Include(recipient => recipient.Notification)
                 .ThenInclude(notification => notification.CreatedByAppUser)
             .Where(recipient => !recipient.IsHidden &&
+                recipient.Notification.LifecycleStatus == "sent" &&
                 (isStaff
                     ? recipient.StaffId == actorId &&
                       !(recipient.Notification.CreatedByStaffId == actorId &&
@@ -45,6 +46,7 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             .FirstOrDefaultAsync(recipient =>
                 recipient.NotificationId == notificationId &&
                 !recipient.IsHidden &&
+                recipient.Notification.LifecycleStatus == "sent" &&
                 (isStaff
                     ? recipient.StaffId == actorId &&
                       !(recipient.Notification.CreatedByStaffId == actorId &&
@@ -54,12 +56,16 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
                 cancellationToken);
     }
 
+    public void DeleteRecipient(NotificationRecipient recipient) =>
+        DbContext.NotificationRecipients.Remove(recipient);
+
     public async Task<IReadOnlyList<Notification>> GetCreatedNotificationsAsync(
         Guid staffId, CancellationToken cancellationToken = default) =>
         await Entities.AsNoTracking()
             .Include(notification => notification.NotificationRecipients)
             .Include(notification => notification.CreatedByStaff)
             .Where(notification => notification.CreatedByStaffId == staffId &&
+                !notification.IsHiddenByCreator &&
                 (notification.NotificationType == "normal" || notification.NotificationType == "emergency"))
             .OrderByDescending(notification => notification.CreatedAt)
             .ThenByDescending(notification => notification.NotificationId)
@@ -75,6 +81,7 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
         if (!tracking) query = query.AsNoTracking();
         return query.FirstOrDefaultAsync(notification =>
             notification.NotificationId == notificationId && notification.CreatedByStaffId == staffId &&
+            !notification.IsHiddenByCreator &&
             (notification.NotificationType == "normal" || notification.NotificationType == "emergency"),
             cancellationToken);
     }
@@ -124,6 +131,17 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
     public async Task<IReadOnlyList<Notification>> ClaimDueScheduledAsync(
         DateTime utcNow, int batchSize, CancellationToken cancellationToken = default)
     {
+        var terminalFailureReason = "Scheduled notification delivery failed after the maximum number of attempts.";
+        await Entities
+            .Where(notification => notification.LifecycleStatus == "processing" &&
+                notification.DeliveryAttempts >= 3 &&
+                notification.ProcessingStartedAt < utcNow.AddMinutes(-1))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(notification => notification.LifecycleStatus, "failed")
+                .SetProperty(notification => notification.FailedAt, utcNow)
+                .SetProperty(notification => notification.FailureReason, terminalFailureReason),
+                cancellationToken);
+
         List<Notification> claimed;
         await using (var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -135,7 +153,7 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             claimed = await Entities.FromSqlInterpolated($"""
                 SELECT * FROM notification
                 WHERE (lifecycle_status = 'scheduled' AND scheduled_at <= {utcNow})
-                   OR (lifecycle_status = 'processing' AND
+                   OR (lifecycle_status = 'processing' AND delivery_attempts < 3 AND
                        (processing_started_at < {staleBefore}
                         OR (processing_started_at < {abandonedBeforeFanOut}
                             AND NOT EXISTS (

@@ -86,6 +86,9 @@ void main() {
 
 class _UnusedNotifications implements NotificationRepository {
   @override
+  Future<void> deleteNotification(String id) => throw UnimplementedError();
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('Contact UI must not load notifications');
 }

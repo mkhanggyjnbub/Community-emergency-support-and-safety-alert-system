@@ -11,6 +11,10 @@ public interface INotificationService
         Guid notificationId, Guid actorId, string loginType,
         CancellationToken cancellationToken = default);
 
+    Task DeleteNotificationAsync(
+        Guid notificationId, Guid actorId, string loginType,
+        CancellationToken cancellationToken = default);
+
     Task<CreatedNotificationResponse> CreateManagedNotificationAsync(
         Guid staffId, CreateNotificationRequest request,
         CancellationToken cancellationToken = default);
@@ -19,6 +23,9 @@ public interface INotificationService
         Guid staffId, CancellationToken cancellationToken = default);
 
     Task<CreatedNotificationResponse?> GetCreatedNotificationAsync(
+        Guid notificationId, Guid staffId, CancellationToken cancellationToken = default);
+
+    Task DeleteCreatedNotificationAsync(
         Guid notificationId, Guid staffId, CancellationToken cancellationToken = default);
 
     Task<CreatedNotificationResponse> UpdateScheduledNotificationAsync(

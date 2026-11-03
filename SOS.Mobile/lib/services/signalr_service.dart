@@ -65,6 +65,9 @@ class SignalRService {
   void onReconnected(void Function() handler) =>
       connection.onreconnected(({connectionId}) => handler());
 
+  void onClosed(void Function() handler) =>
+      connection.onclose(({error}) => handler());
+
   Future<void> connect() async {
     if (connection.state == HubConnectionState.Connected ||
         connection.state == HubConnectionState.Reconnecting) {

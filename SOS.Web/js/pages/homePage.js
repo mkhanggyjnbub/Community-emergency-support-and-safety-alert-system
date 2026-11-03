@@ -123,4 +123,4 @@ async function personalizeHome() {
   }
 }
 document.querySelector("[data-session-retry]").addEventListener("click", personalizeHome);
-void personalizeHome();
+void personalizeHome().finally(() => import("../app.js"));

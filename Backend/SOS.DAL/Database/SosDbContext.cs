@@ -1009,6 +1009,7 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.FailedAt).HasColumnName("failed_at");
             entity.Property(e => e.FailureReason).HasMaxLength(1000).HasColumnName("failure_reason");
             entity.Property(e => e.DeliveryAttempts).HasDefaultValue(0).HasColumnName("delivery_attempts");
+            entity.Property(e => e.IsHiddenByCreator).HasColumnName("is_hidden_by_creator");
             entity.Property(e => e.NotificationType)
                 .HasMaxLength(30)
                 .HasColumnName("notification_type");

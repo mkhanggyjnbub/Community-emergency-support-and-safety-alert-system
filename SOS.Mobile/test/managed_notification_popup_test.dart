@@ -1,0 +1,55 @@
+import 'package:community_emergency_sos/models/notification_model.dart';
+import 'package:community_emergency_sos/presentation/components/managed_notification_popup.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  NotificationModel notification(String type) => NotificationModel(
+    id: 'notification-$type',
+    title: 'Community update',
+    summary: 'Scheduled content',
+    type: type,
+    createdAt: DateTime.utc(2026, 11, 3, 5, 30),
+    isRead: false,
+    senderName: 'Administrator',
+    senderRole: 'Administrator',
+  );
+
+  test('managed popup accepts only emergency notifications', () {
+    expect(shouldShowManagedNotificationPopup(notification('normal')), isFalse);
+    expect(
+      shouldShowManagedNotificationPopup(notification('emergency')),
+      isTrue,
+    );
+    expect(
+      shouldShowManagedNotificationPopup(notification('safety_circle_request')),
+      isFalse,
+    );
+  });
+
+  testWidgets('emergency notification opens a mobile dialog', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (value) {
+            context = value;
+            return const Scaffold();
+          },
+        ),
+      ),
+    );
+
+    final shown = showManagedNotificationPopup(
+      context,
+      notification('emergency'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Community update'), findsOneWidget);
+    expect(find.textContaining('Alert time:'), findsOneWidget);
+    await tester.tap(find.text('Acknowledge'));
+    await tester.pumpAndSettle();
+    await shown;
+  });
+}

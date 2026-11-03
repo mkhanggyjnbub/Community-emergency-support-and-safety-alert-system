@@ -6,6 +6,10 @@ import { liveLocationSharingService } from "./services/liveLocationSharingServic
 import { notificationService } from "./services/notificationService.js";
 import { confirmLogout } from "./components/logoutConfirmation.js";
 import { mountUnreadNotificationBadge } from "./components/unreadNotificationBadge.js";
+import {
+  createManagedNotificationDialog,
+  shouldShowManagedNotificationPopup,
+} from "./components/managedNotificationPopup.js";
 
 const webRoot = new URL("../", import.meta.url);
 const routes = Object.freeze({
@@ -34,22 +38,23 @@ let realtimeStartPromise = null;
 let realtimeClient = null;
 let realtimeStarted = false;
 let activeSession = null;
-let emergencySyncTimer = null;
-let emergencySyncPromise = null;
-const shownEmergencyNotificationIds = new Set();
+let managedNotificationSyncTimer = null;
+let managedNotificationSyncPromise = null;
+const shownManagedNotificationIds = new Set();
 
-function emergencyPopupStorageKey() {
+function managedPopupStorageKey() {
+  // Preserve acknowledgements stored by the previous emergency-only implementation.
   return activeSession?.userId ? `sos:emergency-popups:${activeSession.userId}` : null;
 }
 
-function wasEmergencyNotificationShown(notificationId) {
-  if (shownEmergencyNotificationIds.has(notificationId)) return true;
-  const key = emergencyPopupStorageKey();
+function wasManagedNotificationShown(notificationId) {
+  if (shownManagedNotificationIds.has(notificationId)) return true;
+  const key = managedPopupStorageKey();
   if (!key) return false;
   try {
     const ids = JSON.parse(sessionStorage.getItem(key) || "[]");
     if (Array.isArray(ids) && ids.includes(notificationId)) {
-      shownEmergencyNotificationIds.add(notificationId);
+      shownManagedNotificationIds.add(notificationId);
       return true;
     }
   } catch {
@@ -58,9 +63,9 @@ function wasEmergencyNotificationShown(notificationId) {
   return false;
 }
 
-function rememberEmergencyNotification(notificationId) {
-  shownEmergencyNotificationIds.add(notificationId);
-  const key = emergencyPopupStorageKey();
+function rememberManagedNotification(notificationId) {
+  shownManagedNotificationIds.add(notificationId);
+  const key = managedPopupStorageKey();
   if (!key) return;
   try {
     const stored = JSON.parse(sessionStorage.getItem(key) || "[]");
@@ -72,63 +77,46 @@ function rememberEmergencyNotification(notificationId) {
   }
 }
 
-function showEmergencyNotification(notification) {
-  if (notification?.notificationType !== "emergency" ||
-      !["Customer", "Supporter"].includes(activeSession?.role) ||
-      !notification.notificationId ||
-      wasEmergencyNotificationShown(notification.notificationId)) return;
-  rememberEmergencyNotification(notification.notificationId);
-  const dialog = document.createElement("dialog");
-  dialog.className = "emergency-notification-popup";
-  const badge = document.createElement("div");
-  badge.className = "emergency-notification-popup__badge";
-  badge.textContent = "EMERGENCY ALERT";
-  const title = document.createElement("h2");
-  title.textContent = notification.title || "Emergency alert";
-  const sender = document.createElement("p");
-  sender.className = "emergency-notification-popup__sender";
-  sender.textContent = `From: ${notification.senderName || "Community SOS"} (${notification.senderRole || "Dispatcher"})`;
-  const content = document.createElement("p");
-  content.className = "emergency-notification-popup__content";
-  content.textContent = notification.summary || "";
-  const time = document.createElement("p");
-  time.className = "emergency-notification-popup__time";
-  time.textContent = `Alert time: ${new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium", timeStyle: "short",
-  }).format(new Date(notification.createdAt))} (UTC+7)`;
-  const close = document.createElement("button");
-  close.type = "button";
-  close.textContent = "Acknowledge";
-  close.addEventListener("click", () => dialog.close());
-  dialog.append(badge, title, sender, content, time, close);
-  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+function showManagedNotification(notification) {
+  const alreadyShown = notification?.notificationId
+    ? wasManagedNotificationShown(notification.notificationId)
+    : false;
+  if (!shouldShowManagedNotificationPopup(notification, activeSession?.role, alreadyShown)) return;
+  const dialog = createManagedNotificationDialog(notification);
   document.body.append(dialog);
-  dialog.showModal();
+  try {
+    dialog.showModal();
+    rememberManagedNotification(notification.notificationId);
+  } catch (error) {
+    dialog.remove();
+    console.warn("Could not open the notification popup.", error);
+  }
 }
 
-function syncEmergencyNotifications() {
+function syncManagedNotifications() {
   if (!["Customer", "Supporter"].includes(activeSession?.role)) return Promise.resolve();
-  if (emergencySyncPromise) return emergencySyncPromise;
-  emergencySyncPromise = notificationService.listNotifications()
+  if (managedNotificationSyncPromise) return managedNotificationSyncPromise;
+  managedNotificationSyncPromise = notificationService.listNotifications()
     .then((notifications) => {
       if (!Array.isArray(notifications)) return;
-      const emergency = notifications.find((notification) =>
-        notification.notificationType === "emergency" &&
+      const nextNotification = notifications.find((notification) =>
+        ["normal", "emergency"].includes(notification.notificationType) &&
         !notification.isRead &&
-        !wasEmergencyNotificationShown(notification.notificationId));
-      if (emergency) showEmergencyNotification(emergency);
+        !wasManagedNotificationShown(notification.notificationId));
+      if (nextNotification) showManagedNotification(nextNotification);
     })
-    .catch(() => {
+    .catch((error) => {
       // Realtime remains available when the inbox endpoint is temporarily unavailable.
+      console.warn("Could not synchronize notification popups.", error);
     })
-    .finally(() => { emergencySyncPromise = null; });
-  return emergencySyncPromise;
+    .finally(() => { managedNotificationSyncPromise = null; });
+  return managedNotificationSyncPromise;
 }
 
-function startEmergencyNotificationSync() {
-  if (!["Customer", "Supporter"].includes(activeSession?.role) || emergencySyncTimer !== null) return;
-  void syncEmergencyNotifications();
-  emergencySyncTimer = window.setInterval(() => void syncEmergencyNotifications(), 15000);
+function startManagedNotificationSync() {
+  if (!["Customer", "Supporter"].includes(activeSession?.role) || managedNotificationSyncTimer !== null) return;
+  void syncManagedNotifications();
+  managedNotificationSyncTimer = window.setInterval(() => void syncManagedNotifications(), 15000);
 }
 
 function retryNotificationRealtime() {
@@ -169,7 +157,7 @@ async function startNotificationRealtime() {
     if (!realtimeClient) {
       realtimeClient = createSignalRClient();
       realtimeClient.onNotificationReceived((notification) => {
-        showEmergencyNotification(notification);
+        showManagedNotification(notification);
         document.dispatchEvent(new CustomEvent("sos:notification-received", {
           detail: notification,
         }));
@@ -250,10 +238,11 @@ document.addEventListener("sos:comment-leave-request", (event) => {
 async function bootstrap() {
   let activeLoginType = "USER";
   let session = null;
+  const homePage = document.body.classList.contains("home-page");
+  const shell = document.querySelector(".app-shell");
   const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
   const reportPage = window.location.pathname.includes("/pages/report/");
-  if (document.querySelector(".app-shell")) {
-    const shell = document.querySelector(".app-shell");
+  if (shell) {
     const staffPage = accountPage || reportPage || [
       routes.dashboard,
       routes.sos,
@@ -294,6 +283,18 @@ async function bootstrap() {
       return;
     }
     shell.hidden = false;
+  } else if (homePage) {
+    try {
+      session = await authService.getSession();
+      if (session) {
+        activeLoginType = session.loginType;
+        activeSession = session;
+      }
+    } catch (error) {
+      if (![401, 403].includes(error?.status)) {
+        console.warn("Could not initialize home-page notifications.", error);
+      }
+    }
   }
 
   if (session && ["Customer", "Supporter"].includes(session.role)) {
@@ -302,7 +303,7 @@ async function bootstrap() {
     });
   }
 
-  await mountLayout(document.querySelector(".app-shell") ?? document, session);
+  if (!homePage) await mountLayout(shell ?? document, session);
   if (session?.role !== "Administrator") {
     document.querySelectorAll("[data-violation-viewer], [data-penalty-viewer], [data-report-management]").forEach((link) => link.remove());
   }
@@ -324,7 +325,7 @@ async function bootstrap() {
         }
         document.dispatchEvent(new Event("sos:logout"));
         activeSession = null;
-        shownEmergencyNotificationIds.clear();
+        shownManagedNotificationIds.clear();
         await authService.logout();
       } catch (error) {
         console.warn("Server logout failed; local session was cleared.", error.status);
@@ -334,18 +335,18 @@ async function bootstrap() {
     });
   });
   if (session) {
-    document.addEventListener("sos:notification-sync", () => void syncEmergencyNotifications());
+    document.addEventListener("sos:notification-sync", () => void syncManagedNotifications());
     document.addEventListener("sos:logout", () => {
       realtimeStopped = true;
       if (realtimeRetryTimer !== null) window.clearTimeout(realtimeRetryTimer);
-      if (emergencySyncTimer !== null) window.clearInterval(emergencySyncTimer);
+      if (managedNotificationSyncTimer !== null) window.clearInterval(managedNotificationSyncTimer);
       realtimeRetryTimer = null;
-      emergencySyncTimer = null;
+      managedNotificationSyncTimer = null;
       realtimeStarted = false;
       void realtimeClient?.stop();
     }, { once: true });
-    mountUnreadNotificationBadge();
-    startEmergencyNotificationSync();
+    if (!homePage) mountUnreadNotificationBadge();
+    startManagedNotificationSync();
     void startNotificationRealtime();
   }
   const notificationPage = document.querySelector('[data-feature="notifications"]');

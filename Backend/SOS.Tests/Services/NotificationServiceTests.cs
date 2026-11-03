@@ -164,6 +164,163 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    public async Task DeleteNotificationAsync_ForAppUser_HardDeletesOwnedRecipient()
+    {
+        var actorId = Guid.NewGuid();
+        var notification = MakeNotification();
+        var recipient = new NotificationRecipient
+        {
+            NotificationId = notification.NotificationId,
+            AppUserId = actorId,
+            Notification = notification
+        };
+        var repository = new NotificationRepositoryStub { Recipient = recipient };
+
+        await CreateService(repository).DeleteNotificationAsync(
+            notification.NotificationId, actorId, AuthConstants.UserLoginType);
+
+        Assert.AreSame(recipient, repository.DeletedRecipient);
+        Assert.IsFalse(recipient.IsHidden);
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task DeleteNotificationAsync_ForStaff_SoftDeletesOwnedRecipient()
+    {
+        var staffId = Guid.NewGuid();
+        var notification = MakeNotification();
+        var recipient = new NotificationRecipient
+        {
+            NotificationId = notification.NotificationId,
+            StaffId = staffId,
+            Notification = notification
+        };
+        var repository = new NotificationRepositoryStub { Recipient = recipient };
+
+        await CreateService(repository).DeleteNotificationAsync(
+            notification.NotificationId, staffId, AuthConstants.StaffLoginType);
+
+        Assert.IsNull(repository.DeletedRecipient);
+        Assert.IsTrue(recipient.IsHidden);
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task DeleteCreatedNotificationAsync_ForStaff_SoftDeletesOwnedNotification()
+    {
+        var staffId = Guid.NewGuid();
+        var notification = MakeNotification();
+        notification.CreatedByStaffId = staffId;
+        var repository = new NotificationRepositoryStub();
+        repository.AddedEntities.Add(notification);
+        var service = new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub
+            {
+                Staff =
+                [
+                    new Staff
+                    {
+                        StaffId = staffId,
+                        Position = "Administrator",
+                        Status = "active",
+                        FullName = "Admin"
+                    }
+                ]
+            },
+            new RealtimePublisherStub(), NullLogger<NotificationService>.Instance);
+
+        await service.DeleteCreatedNotificationAsync(notification.NotificationId, staffId);
+
+        Assert.IsTrue(notification.IsHiddenByCreator);
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task CreateManagedNotificationAsync_WhenScheduled_PersistsRecipientSnapshot()
+    {
+        var now = new DateTimeOffset(2026, 11, 3, 5, 0, 0, TimeSpan.Zero);
+        var staffId = Guid.NewGuid();
+        var recipientId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub
+        {
+            TargetAppUserIds = [recipientId]
+        };
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub
+            {
+                Staff =
+                [
+                    new Staff
+                    {
+                        StaffId = staffId,
+                        Position = "Administrator",
+                        Status = "active",
+                        FullName = "Admin"
+                    }
+                ]
+            },
+            publisher, NullLogger<NotificationService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+
+        var result = await service.CreateManagedNotificationAsync(staffId, new CreateNotificationRequest
+        {
+            Title = "Scheduled notice",
+            Content = "Scheduled content",
+            TargetAudiences = ["customer"],
+            RecipientScope = "all",
+            ScheduledAt = now.AddMinutes(5).UtcDateTime
+        });
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.ScheduledStatus, result.LifecycleStatus);
+        Assert.AreEqual(1, result.RecipientCount);
+        Assert.AreEqual(recipientId, repository.Added.NotificationRecipients.Single().AppUserId);
+        Assert.AreEqual(1, repository.SaveCount);
+        Assert.HasCount(0, publisher.UserPublishAttempts);
+    }
+
+    [TestMethod]
+    public async Task ProcessDueScheduledNotificationsAsync_WithSnapshottedRecipient_SendsAndCompletes()
+    {
+        var recipientId = Guid.NewGuid();
+        var notification = new Notification
+        {
+            NotificationId = Guid.NewGuid(),
+            NotificationType = NotificationConstants.NormalType,
+            Title = "Scheduled notice",
+            Content = "Scheduled content",
+            CreatedAt = DateTime.UtcNow.AddMinutes(-5),
+            LifecycleStatus = NotificationConstants.ProcessingStatus,
+            TargetAudiences = ["customer"],
+            RecipientScope = "all",
+            DeliveryAttempts = 1
+        };
+        notification.NotificationRecipients.Add(new NotificationRecipient
+        {
+            RecipientId = Guid.NewGuid(),
+            NotificationId = notification.NotificationId,
+            AppUserId = recipientId,
+            DeliveryStatus = NotificationConstants.PendingDeliveryStatus
+        });
+        var repository = new NotificationRepositoryStub { ClaimedNotifications = [notification] };
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub(), publisher, NullLogger<NotificationService>.Instance);
+
+        await service.ProcessDueScheduledNotificationsAsync();
+
+        Assert.AreEqual(NotificationConstants.SentStatus, notification.LifecycleStatus);
+        Assert.IsNotNull(notification.SentAt);
+        Assert.AreEqual(NotificationConstants.DispatchedDeliveryStatus,
+            notification.NotificationRecipients.Single().DeliveryStatus);
+        CollectionAssert.Contains(publisher.PublishedRecipientIds, recipientId);
+    }
+
+    [TestMethod]
     public async Task QueueSafetyCircleRequest_StagesOneNotificationForOwner()
     {
         var ownerId = Guid.NewGuid();
@@ -821,6 +978,11 @@ public sealed class NotificationServiceTests
 
         public IQueryable<Staff> GetStaffsQuery() => Staff.AsQueryable();
 
+        public new Task<Staff?> FirstOrDefaultAsync(
+            Expression<Func<Staff, bool>> predicate,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Staff.AsQueryable().FirstOrDefault(predicate));
+
         public Task<Staff?> GetDetailByCodeAsync(
             string code, CancellationToken cancellationToken = default) =>
             Task.FromResult<Staff?>(null);
@@ -879,6 +1041,7 @@ public sealed class NotificationServiceTests
             params Expression<Func<Notification, object>>[] includes) => throw new NotSupportedException();
 
         public NotificationRecipient? Recipient { get; init; }
+        public NotificationRecipient? DeletedRecipient { get; private set; }
         public Notification? Added { get; private set; }
         public List<Notification> AddedEntities { get; } = [];
         public Guid LastActorId { get; private set; }
@@ -887,6 +1050,9 @@ public sealed class NotificationServiceTests
         public int ListLookupCount { get; private set; }
         public int DetailLookupCount { get; private set; }
         public Exception? SaveFailure { get; init; }
+        public IReadOnlyList<Guid> TargetAppUserIds { get; init; } = [];
+        public IReadOnlyList<Guid> TargetStaffIds { get; init; } = [];
+        public IReadOnlyList<Notification> ClaimedNotifications { get; init; } = [];
 
         public Task<IReadOnlyList<NotificationRecipient>> GetNotificationsByRecipientAsync(
             Guid actorId, bool isStaff, CancellationToken cancellationToken = default)
@@ -917,6 +1083,33 @@ public sealed class NotificationServiceTests
             return Task.CompletedTask;
         }
 
+        public Task<IReadOnlyList<Notification>> GetCreatedNotificationsAsync(
+            Guid staffId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Notification>>(AddedEntities
+                .Where(notification => notification.CreatedByStaffId == staffId).ToArray());
+
+        public Task<Notification?> GetCreatedNotificationAsync(
+            Guid notificationId, Guid staffId, bool tracking,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(AddedEntities.FirstOrDefault(notification =>
+                notification.NotificationId == notificationId && notification.CreatedByStaffId == staffId));
+
+        public void DeleteRecipient(NotificationRecipient recipient) => DeletedRecipient = recipient;
+
+        public Task<(IReadOnlyList<Guid> AppUserIds, IReadOnlyList<Guid> StaffIds)> ResolveTargetsAsync(
+            IReadOnlyCollection<string> audiences, string? provinceCode,
+            string? communeCode, string? canonicalAddress,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult((TargetAppUserIds, TargetStaffIds));
+
+        public Task<IReadOnlyList<Notification>> ClaimDueScheduledAsync(
+            DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ClaimedNotifications);
+
+        public Task<IReadOnlyList<string>> GetActivePushTokensAsync(
+            IReadOnlyCollection<Guid> appUserIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             SaveCount++;
@@ -934,5 +1127,10 @@ public sealed class NotificationServiceTests
         public void Update(Notification entity) { }
         public void Delete(Notification entity) { }
         public void DeleteRange(IEnumerable<Notification> entities) { }
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }
