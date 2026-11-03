@@ -1,7 +1,41 @@
 using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Interfaces;
 
 public interface IReportRepository : IGenericRepository<Report>
 {
+    Task<Report?> GetDetailAsync(Guid reportId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<SystemActivityLog>> GetStatusHistoryAsync(Guid reportId, CancellationToken cancellationToken);
+    Task<ReportStatusWriteResult> UpdateStatusAsync(Guid reportId, Guid reviewerStaffId,
+        string expectedStatus, DateTime? expectedReviewedAt, string status, string? reviewNote,
+        DateTime reviewedAt, CancellationToken cancellationToken);
+
+    Task<Report?> CreateIfNoActiveReportAsync(
+        Guid reporterUserId, string targetType, Guid targetId, string reason,
+        DateTime createdAt, CancellationToken cancellationToken);
+
+    Task<(IReadOnlyList<ReportListData> Items, int TotalCount)> GetReportsAsync(
+        string? targetType, Guid? targetId, string? status, int page, int pageSize,
+        CancellationToken cancellationToken);
+
+    Task<bool> HasPendingCommentReportAsync(
+        Guid reporterUserId,
+        Guid commentId,
+        CancellationToken cancellationToken);
+
+    Task<Report> CreateCommentReportAsync(
+        Guid reporterUserId,
+        Guid commentId,
+        string reason,
+        DateTime createdAt,
+        CancellationToken cancellationToken);
+
+    Task<(IReadOnlyList<CommentReportData> Items, int TotalCount)> GetCommentReportsAsync(
+        Guid? commentId,
+        string status,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
 }

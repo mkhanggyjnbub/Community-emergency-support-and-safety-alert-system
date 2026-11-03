@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using NetTopologySuite.Geometries;
 
 namespace SOS.DAL.Entities;
 
@@ -22,6 +23,12 @@ public partial class AppUser
     public string? SupporterStatus { get; set; }
 
     public bool IsAvailableForSupport { get; set; }
+
+    public Point? SupportLocation { get; set; }
+
+    public DateTime? SupportLocationCapturedAt { get; set; }
+
+    public decimal? SupportLocationAccuracyM { get; set; }
 
     public string Email { get; set; } = null!;
 

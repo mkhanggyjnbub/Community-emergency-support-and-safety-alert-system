@@ -31,6 +31,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRequestValidator<UpdateAccountStatusRequest>, UpdateAccountStatusRequestValidator>();
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
+        services.AddScoped<ISosDispatchService, SosDispatchService>();
+        services.AddHostedService<SosDispatchWorker>();
         services.AddScoped<ISafetyCircleService, SafetyCircleService>();
         services.AddScoped<ILiveLocationService, LiveLocationService>();
         services.AddScoped<IContactService, ContactService>();
@@ -42,6 +44,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
         services.AddScoped<IPenaltyService, PenaltyService>();
         services.AddScoped<IReportService, ReportService>();
+        services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddHostedService<EvidenceRetentionWorker>();
         services.AddScoped<ISystemHealthService, SystemHealthService>();

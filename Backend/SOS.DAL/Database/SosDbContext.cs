@@ -208,6 +208,10 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => e.PhoneNumber, "app_user_phone_number_key").IsUnique();
 
+            entity.HasIndex(e => e.SupportLocation, "ix_app_user_available_support_location")
+                .HasMethod("gist")
+                .HasFilter("is_available_for_support = true AND support_location IS NOT NULL");
+
             entity.Property(e => e.AppUserId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("app_user_id");
@@ -271,6 +275,13 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.IsAvailableForSupport)
                 .HasDefaultValue(false)
                 .HasColumnName("is_available_for_support");
+            entity.Property(e => e.SupportLocation)
+                .HasColumnType("geometry(Point,4326)")
+                .HasColumnName("support_location");
+            entity.Property(e => e.SupportLocationCapturedAt)
+                .HasColumnName("support_location_captured_at");
+            entity.Property(e => e.SupportLocationAccuracyM)
+                .HasColumnName("support_location_accuracy_m");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("updated_at");
@@ -392,6 +403,18 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.ZoneId, e.CreatedAt }, "ix_comment_zone").IsDescending(false, true);
 
+            entity.HasIndex(e => new { e.CheckpointId, e.Status, e.CreatedAt }, "ix_comment_checkpoint_published")
+                .HasFilter("checkpoint_id IS NOT NULL AND status = 'published'")
+                .IsDescending(false, false, true);
+
+            entity.HasIndex(e => new { e.RouteId, e.Status, e.CreatedAt }, "ix_comment_route_published")
+                .HasFilter("route_id IS NOT NULL AND status = 'published'")
+                .IsDescending(false, false, true);
+
+            entity.HasIndex(e => new { e.ZoneId, e.Status, e.CreatedAt }, "ix_comment_zone_published")
+                .HasFilter("zone_id IS NOT NULL AND status = 'published'")
+                .IsDescending(false, false, true);
+
             entity.Property(e => e.CommentId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("comment_id");
@@ -405,7 +428,7 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.RouteId).HasColumnName("route_id");
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
-                .HasDefaultValueSql("'pending'::character varying")
+                .HasDefaultValueSql("'published'::character varying")
                 .HasColumnName("status");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
@@ -1123,6 +1146,9 @@ public partial class SosDbContext : DbContext
             entity.ToTable("report");
 
             entity.HasIndex(e => new { e.Status, e.CreatedAt }, "ix_report_status");
+
+            entity.HasIndex(e => new { e.CommentId, e.Status, e.ReporterUserId }, "ix_report_comment_status")
+                .HasFilter("comment_id IS NOT NULL");
 
             entity.Property(e => e.ReportId)
                 .HasDefaultValueSql("uuidv7()")

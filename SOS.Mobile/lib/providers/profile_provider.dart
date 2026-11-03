@@ -1,16 +1,40 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
 import '../data/repositories/profile_repository.dart';
 import '../models/user_model.dart';
 import '../models/sos_user_profile.dart';
 import '../models/app_failure.dart';
+import '../models/province_address_option.dart';
 import 'session_provider.dart';
+import '../services/location_service.dart';
 
 class ProfileProvider extends ChangeNotifier {
-  ProfileProvider(this._repository, this._sessionProvider) {
+  ProfileProvider(
+    this._repository,
+    this._sessionProvider, {
+    LocationService? locationService,
+  }) : _locationService = locationService ?? LocationService() {
     _observedVersion = _sessionProvider.sessionVersion;
     _sessionProvider.addListener(_onSessionChanged);
+    _syncSupportLocationTimer();
   }
   final ProfileRepository _repository;
+  final LocationService _locationService;
+  static const supportLocationInterval = Duration(minutes: 3);
+  StreamSubscription<Position>? _supportLocationSubscription;
+  DateTime? _lastSupportLocationSentAt;
+  Future<List<ProvinceAddressOption>>? _addressOptions;
+  Future<List<ProvinceAddressOption>> getAddressOptions() async {
+    final pending = _addressOptions ??= _repository.getAddressOptions();
+    try {
+      return await pending;
+    } finally {
+      if (identical(_addressOptions, pending)) _addressOptions = null;
+    }
+  }
+
   Future<SosUserProfile> getSosUser(
     String sosId,
     String? notificationId,
@@ -43,6 +67,7 @@ class ProfileProvider extends ChangeNotifier {
   }
 
   void _onSessionChanged() {
+    _syncSupportLocationTimer();
     if (_sessionProvider.sessionVersion == _observedVersion) return;
     _observedVersion = _sessionProvider.sessionVersion;
     _request++;
@@ -73,8 +98,103 @@ class ProfileProvider extends ChangeNotifier {
     String? avatarPath,
   }) =>
       _run(() => _repository.updateProfile(data, avatarPath: avatarPath), true);
-  Future<void> updateSupportAvailability(bool isAvailable) =>
-      _run(() => _repository.updateSupportAvailability(isAvailable), true);
+  Future<void> updateSupportAvailability(bool isAvailable) async {
+    if (isAvailable) {
+      await _locationService.ensureSharingPermission();
+      final position = await _locationService.getCurrentPositionOrNull(
+        timeout: const Duration(seconds: 15),
+        requestIfDenied: true,
+      );
+      if (position == null) {
+        throw StateError(
+          'Location permission and an active GPS signal are required to receive nearby SOS requests.',
+        );
+      }
+      await _run(() => _repository.updateSupportAvailability(true), true);
+      try {
+        await _repository.updateSupportLocation(
+          latitude: position.latitude,
+          longitude: position.longitude,
+          accuracyM: position.accuracy,
+          capturedAt: position.timestamp,
+        );
+        _lastSupportLocationSentAt = DateTime.now();
+      } catch (_) {
+        await _run(() => _repository.updateSupportAvailability(false), true);
+        rethrow;
+      }
+      _syncSupportLocationTimer();
+      return;
+    }
+
+    await _run(() => _repository.updateSupportAvailability(false), true);
+    _syncSupportLocationTimer();
+  }
+
+  void _syncSupportLocationTimer() {
+    final user = _sessionProvider.currentUser;
+    final shouldRun =
+        !_disposed &&
+        _sessionProvider.canUseRemoteServices &&
+        user?.userType.toLowerCase() == 'supporter' &&
+        user?.isAvailableForSupport == true;
+    if (!shouldRun) {
+      unawaited(_supportLocationSubscription?.cancel());
+      _supportLocationSubscription = null;
+      _lastSupportLocationSentAt = null;
+      return;
+    }
+    _supportLocationSubscription ??= _locationService
+        .watchSupportAvailabilityPosition()
+        .listen(
+          (position) => unawaited(_refreshSupportLocation(position)),
+          onError: (_) {
+            if (!_disposed) {
+              _error =
+                  'Support location could not be refreshed. The app will retry.';
+              _notify();
+            }
+          },
+        );
+  }
+
+  Future<void> _refreshSupportLocation(Position streamedPosition) async {
+    final now = DateTime.now();
+    final lastSentAt = _lastSupportLocationSentAt;
+    if (lastSentAt != null &&
+        now.difference(lastSentAt) < supportLocationInterval) {
+      return;
+    }
+    _lastSupportLocationSentAt = now;
+    await _uploadSupportLocation(streamedPosition);
+  }
+
+  Future<void> _uploadSupportLocation(Position position) async {
+    final version = _sessionProvider.sessionVersion;
+    final owner = _sessionProvider.currentUser?.id;
+    if (_disposed || owner == null) return;
+    if (_disposed ||
+        version != _sessionProvider.sessionVersion ||
+        owner != _sessionProvider.currentUser?.id ||
+        _sessionProvider.currentUser?.isAvailableForSupport != true) {
+      return;
+    }
+    try {
+      await _repository.updateSupportLocation(
+        latitude: position.latitude,
+        longitude: position.longitude,
+        accuracyM: position.accuracy,
+        capturedAt: position.timestamp,
+      );
+    } catch (_) {
+      _lastSupportLocationSentAt = null;
+      if (!_disposed && version == _sessionProvider.sessionVersion) {
+        _error = 'Support location could not be refreshed. The app will retry.';
+        _notify();
+      }
+    }
+  }
+
   Future<void> _run(Future<UserModel> Function() action, bool propagate) async {
     final owner = _sessionProvider.currentUser?.id;
     if (_disposed || owner == null || _saving) {
@@ -145,6 +265,7 @@ class ProfileProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _request++;
+    unawaited(_supportLocationSubscription?.cancel());
     _sessionProvider.removeListener(_onSessionChanged);
     super.dispose();
   }

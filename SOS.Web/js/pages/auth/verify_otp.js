@@ -55,6 +55,7 @@ export function mountVerifyOtp(form) {
       await authService.verifyEmail({ email, otp });
       sessionStorage.removeItem("temp_register_email");
       sessionStorage.removeItem("otp_flow");
+      window.alert("Registration successful. Please sign in to continue.");
       window.location.assign("./user_login.html");
     } catch (error) {
       feedback.textContent = error.message || "Invalid OTP or OTP expired.";

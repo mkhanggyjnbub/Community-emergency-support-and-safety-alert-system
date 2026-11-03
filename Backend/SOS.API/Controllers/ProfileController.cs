@@ -6,14 +6,19 @@ using SOS.BLL.DTOs.Profile;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Constants;
 using SOS.Shared.Responses;
+using SOS.BLL.Validators;
 
 namespace SOS.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public sealed class ProfileController(IProfileService profileService) : ControllerBase
+public sealed class ProfileController(IProfileService profileService, ProfileAddressCatalog addresses) : ControllerBase
 {
+    [HttpGet("address-options")]
+    public ActionResult<ApiResponse<IReadOnlyList<ProvinceAddressOption>>> GetAddressOptions() =>
+        Ok(ApiResponse<IReadOnlyList<ProvinceAddressOption>>.Ok(addresses.Provinces));
+
     [HttpGet]
     public async Task<ActionResult<ApiResponse<ProfileResponse>>> GetProfile(CancellationToken cancellationToken)
     {
@@ -48,6 +53,16 @@ public sealed class ProfileController(IProfileService profileService) : Controll
         var result = await profileService.UpdateSupportAvailabilityAsync(
             userId, type, request.IsAvailableForSupport, cancellationToken);
         return Ok(ApiResponse<UserProfileResponse>.Ok(result));
+    }
+    [HttpPut("support-location")]
+    [Authorize(Roles = "Supporter")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateSupportLocation(
+        [FromBody] UpdateSupportLocationRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryIdentity(out var userId, out var type)) return Unauthorized(ApiResponse<object>.Fail("Invalid token claims."));
+        await profileService.UpdateSupportLocationAsync(userId, type, request, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }));
     }
     private bool TryIdentity(out Guid id, out string type)
     {

@@ -26,7 +26,9 @@ public sealed class ContactRepository : IContactRepository
             .Where(contact => contact.OwnerUserId == ownerUserId)
             .ToListAsync(cancellationToken);
 
-        return contacts.OrderBy(contact => contact.CallEnabled ? contact.PriorityOrder : int.MaxValue)
+        return contacts.OrderBy(contact => contact.PriorityOrder > 0
+                ? contact.PriorityOrder
+                : int.MaxValue)
             .ThenBy(contact => contact.ContactName)
             .ThenBy(contact => contact.ContactId)
             .ToList();
@@ -74,7 +76,7 @@ public sealed class ContactRepository : IContactRepository
                 {
                     OwnerUserId = ownerUserId,
                     NotifyOnSos = item.SmsEnabled || item.CallEnabled,
-                    ShareLocation = false,
+                    ShareLocation = true,
                     CreatedAt = now
                 };
             contact.ContactName = item.ContactName;
@@ -82,8 +84,9 @@ public sealed class ContactRepository : IContactRepository
             contact.NotifyOnSos = item.SmsEnabled || item.CallEnabled;
             contact.SmsEnabled = item.SmsEnabled;
             contact.CallEnabled = item.CallEnabled;
-            contact.ShareLocation = item.ShareLocation ?? contact.ShareLocation;
-            contact.PriorityOrder = item.CallEnabled ? item.PriorityOrder : 0;
+            // SOS SMS always includes the sender's current GPS location.
+            contact.ShareLocation = true;
+            contact.PriorityOrder = item.PriorityOrder;
             contact.UpdatedAt = now;
             if (!item.ContactId.HasValue) _dbContext.Contacts.Add(contact);
         }

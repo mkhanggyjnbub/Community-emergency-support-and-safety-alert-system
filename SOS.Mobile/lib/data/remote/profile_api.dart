@@ -14,6 +14,8 @@ class ProfileApi {
 
   Future<Object?> getProfile() =>
       _client.get(ApiConstants.profile, background: true);
+  Future<Object?> getAddressOptions() =>
+      _client.get('${ApiConstants.profile}/address-options', background: true);
 
   Future<Object?> updateProfile(
     Map<String, String> data, {
@@ -28,5 +30,20 @@ class ProfileApi {
   Future<Object?> updateSupportAvailability(bool isAvailable) => _client.put(
     '${ApiConstants.profile}/support-availability',
     body: {'isAvailableForSupport': isAvailable},
+  );
+
+  Future<Object?> updateSupportLocation({
+    required double latitude,
+    required double longitude,
+    required double accuracyM,
+    required DateTime capturedAt,
+  }) => _client.put(
+    '${ApiConstants.profile}/support-location',
+    body: {
+      'latitude': latitude,
+      'longitude': longitude,
+      'accuracyM': accuracyM,
+      'capturedAt': capturedAt.toUtc().toIso8601String(),
+    },
   );
 }

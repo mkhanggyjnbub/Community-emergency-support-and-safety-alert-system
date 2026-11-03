@@ -1,6 +1,6 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 
 const values = new Map([["accessToken", "test-token"]]);
 globalThis.window = {
@@ -35,10 +35,23 @@ test("code preview and add use the same Profile connection identity", async () =
   assert.equal(added.status, "accepted");
 });
 
-test("web code entry has no camera scanner", async () => {
-  const html = await readFile(new URL("../pages/safety-circle/join.html", import.meta.url), "utf8");
-  assert.match(html, /data-join-code/);
-  assert.doesNotMatch(html, /data-scan-qr|data-scan-video/);
+test("add and join code entry open from Safety Circle popups", async () => {
+  const [html, pageSource, appSource] = await Promise.all([
+    readFile(new URL("../pages/safety-circle/safety-circle.html", import.meta.url), "utf8"),
+    readFile(new URL("../js/pages/safetyCirclePage.js", import.meta.url), "utf8"),
+    readFile(new URL("../js/app.js", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(html, /<button[^>]+data-add-member/);
+  assert.match(html, /<button[^>]+data-join-circle/);
+  assert.doesNotMatch(html, /join\.html/);
+  assert.match(pageSource, /openCircleCodeDialog/);
+  assert.match(pageSource, /createModal\(\{ title: addMode/);
+  assert.match(pageSource, /previewMemberByCode/);
+  assert.match(pageSource, /getJoinPreview/);
+  assert.doesNotMatch(appSource, /safetyCircleJoinPage/);
+  await assert.rejects(access(new URL("../pages/safety-circle/join.html", import.meta.url)));
+  await assert.rejects(access(new URL("../js/pages/safetyCircleJoinPage.js", import.meta.url)));
 });
 
 test("Profile updates send multipart data through the shared API client", async () => {

@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -103,7 +104,7 @@ class MainActivity : FlutterActivity() {
             result.error("invalid_sms", "Phone and message are required.", null)
             return
         }
-        val manager = SmsManager.getDefault()
+        val manager = smsManagerForActiveSubscription()
         val parts = try {
             manager.divideMessage(message)
         } catch (error: Exception) {
@@ -174,6 +175,24 @@ class MainActivity : FlutterActivity() {
             }
         } catch (error: Exception) {
             if (!finished) finish("sms_failed", error.message ?: "Unable to send SMS.")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun smsManagerForActiveSubscription(): SmsManager {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            return SmsManager.getDefault()
+        }
+        val subscriptionId = sequenceOf(
+            SubscriptionManager.getDefaultSmsSubscriptionId(),
+            SubscriptionManager.getDefaultVoiceSubscriptionId(),
+            SubscriptionManager.getDefaultDataSubscriptionId(),
+        ).firstOrNull { it != SubscriptionManager.INVALID_SUBSCRIPTION_ID }
+
+        return if (subscriptionId == null) {
+            SmsManager.getDefault()
+        } else {
+            SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
         }
     }
 

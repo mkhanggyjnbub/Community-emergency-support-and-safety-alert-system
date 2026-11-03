@@ -46,6 +46,8 @@ class _RescueScreenState extends State<RescueScreen> {
       _showMessage(
         error is AppFailure
             ? error.message
+            : error is StateError
+            ? error.message.toString()
             : 'Could not update your availability. Please try again.',
       );
     }

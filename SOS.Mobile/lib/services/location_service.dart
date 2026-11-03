@@ -111,6 +111,42 @@ class LocationService {
     return Geolocator.getPositionStream(locationSettings: _sharingSettings());
   }
 
+  Stream<Position> watchSupportAvailabilityPosition() {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return Geolocator.getPositionStream(
+        locationSettings: android.AndroidSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 0,
+          intervalDuration: const Duration(minutes: 3),
+          foregroundNotificationConfig: const android.ForegroundNotificationConfig(
+            notificationTitle: 'Ready to support nearby SOS requests',
+            notificationText:
+                'Your location is updated every 3 minutes while support availability is on.',
+            enableWakeLock: true,
+            setOngoing: true,
+          ),
+        ),
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return Geolocator.getPositionStream(
+        locationSettings: apple.AppleSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 0,
+          pauseLocationUpdatesAutomatically: false,
+          showBackgroundLocationIndicator: true,
+          allowBackgroundLocationUpdates: true,
+        ),
+      );
+    }
+    return Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 0,
+      ),
+    );
+  }
+
   LocationSettings _initialSharingSettings() {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return android.AndroidSettings(

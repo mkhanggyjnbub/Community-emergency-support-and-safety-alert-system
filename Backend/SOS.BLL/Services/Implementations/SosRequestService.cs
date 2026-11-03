@@ -16,17 +16,20 @@ public sealed class SosRequestService : ISosRequestService
     private readonly IUserRepository _userRepository;
     private readonly INotificationService _notificationService;
     private readonly ISafetyCircleRepository _safetyCircleRepository;
+    private readonly ISosDispatchService? _sosDispatchService;
 
     public SosRequestService(
         ISosRequestRepository sosRequestRepository,
         IUserRepository userRepository,
         INotificationService notificationService,
-        ISafetyCircleRepository safetyCircleRepository)
+        ISafetyCircleRepository safetyCircleRepository,
+        ISosDispatchService? sosDispatchService = null)
     {
         _sosRequestRepository = sosRequestRepository;
         _userRepository = userRepository;
         _notificationService = notificationService;
         _safetyCircleRepository = safetyCircleRepository;
+        _sosDispatchService = sosDispatchService;
     }
 
     public async Task<IReadOnlyList<ActiveSosMapResponse>> GetActiveForMapAsync(
@@ -104,15 +107,19 @@ public sealed class SosRequestService : ISosRequestService
             requester.NotifySafetyCircle);
         if (notifySupportersAndDispatchers || notifySafetyCircle)
         {
-            await _notificationService.NotifySosAsync(
-                requesterUserId,
-                requester.FullName,
-                requester.PhoneNumber,
-                result.Entity.MessageSnapshot,
-                result.Entity.SosRequestId,
-                notifySupportersAndDispatchers,
-                notifySafetyCircle,
-                cancellationToken);
+            if (_sosDispatchService is not null)
+            {
+                result.Entity.RequesterUser = requester;
+                await _sosDispatchService.DispatchAsync(result.Entity, notifySupportersAndDispatchers,
+                    notifySafetyCircle, cancellationToken);
+            }
+            else
+            {
+                await _notificationService.NotifySosAsync(
+                    requesterUserId, requester.FullName, requester.PhoneNumber,
+                    result.Entity.MessageSnapshot, result.Entity.SosRequestId,
+                    notifySupportersAndDispatchers, notifySafetyCircle, cancellationToken);
+            }
         }
 
         return result.Entity.ToCreateResponse(result.Created);

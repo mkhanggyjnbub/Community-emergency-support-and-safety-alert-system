@@ -16,7 +16,7 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class ProfileServiceTests
 {
-    private readonly AppUser _user = new() { AppUserId = Guid.NewGuid(), FullName = "Old", Email = "u@example.test", PhoneNumber = "0912345678", Address = "Old address", Gender = "Other", DateOfBirth = new DateOnly(2000,1,1), AvatarUrl = "https://example.test/old.png" };
+    private readonly AppUser _user = new() { AppUserId = Guid.NewGuid(), FullName = "Old", Email = "u@example.test", PhoneNumber = "0912345678", Address = "Vĩnh Long - Trà Ôn", Gender = "Other", DateOfBirth = new DateOnly(2000,1,1), AvatarUrl = "https://example.test/old.png" };
     private readonly AvatarStore _storage = new();
     private RepositoryProxy<AppUser>? _lastUserRepository;
     private RepositoryProxy<Staff>? _lastStaffRepository;
@@ -35,8 +35,9 @@ public sealed class ProfileServiceTests
         var staff = DispatchProxy.Create<IStaffRepository, RepositoryProxy<Staff>>();
         _lastStaffRepository = (RepositoryProxy<Staff>)(object)staff;
         if (staffProfile is not null) _lastStaffRepository.Items.Add(staffProfile);
-        return new(users, staff, _storage, new UpdateProfileRequestValidator(),
-            logger ?? NullLogger<ProfileService>.Instance, new Work());
+        var addresses = SOS.API.Configurations.ProfileAddressConfiguration.Load(AppContext.BaseDirectory);
+        return new(users, staff, _storage, new UpdateProfileRequestValidator(addresses),
+            logger ?? NullLogger<ProfileService>.Instance, new Work(), addresses);
     }
     private sealed class Work : IAuthUnitOfWork
     {
@@ -44,11 +45,13 @@ public sealed class ProfileServiceTests
             => operation(cancellationToken);
     }
     [TestMethod]
-    public async Task ExplicitClearFlags_RemoveOptionalFieldsButKeepIdentity()
+    public async Task ExplicitClearFlags_CannotEraseRequiredProfileFields()
     {
         _user.PasswordHash = "private-hash"; _user.Status = "active";
-        await Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true, ClearAddress = true, ClearDateOfBirth = true });
-        Assert.IsNull(_user.PhoneNumber); Assert.IsNull(_user.Address); Assert.IsNull(_user.DateOfBirth);
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true }));
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearAddress = true }));
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearDateOfBirth = true }));
+        Assert.AreEqual("0912345678", _user.PhoneNumber); Assert.AreEqual("Vĩnh Long - Trà Ôn", _user.Address); Assert.IsNotNull(_user.DateOfBirth);
         Assert.AreEqual("private-hash", _user.PasswordHash); Assert.AreEqual("active", _user.Status);
     }
     [TestMethod]
@@ -80,15 +83,114 @@ public sealed class ProfileServiceTests
         Assert.AreEqual(0, _lastUserRepository!.Saves);
     }
     [TestMethod]
+    public async Task DisablingSupportAvailabilityClearsRoutingLocation()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+        _user.IsAvailableForSupport = true;
+        _user.SupportLocation = new NetTopologySuite.Geometries.Point(106.7, 10.776) { SRID = 4326 };
+        _user.SupportLocationCapturedAt = DateTime.UtcNow;
+        _user.SupportLocationAccuracyM = 10m;
+
+        var result = await Service().UpdateSupportAvailabilityAsync(
+            _user.AppUserId, "USER", false);
+
+        Assert.IsFalse(result.IsAvailableForSupport);
+        Assert.IsNull(_user.SupportLocation);
+        Assert.IsNull(_user.SupportLocationCapturedAt);
+        Assert.IsNull(_user.SupportLocationAccuracyM);
+        Assert.AreEqual(1, _lastUserRepository!.Saves);
+    }
+    [TestMethod]
+    public async Task AvailableSupporterCanRefreshRoutingLocation()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+        _user.IsAvailableForSupport = true;
+        var capturedAt = DateTimeOffset.UtcNow.AddSeconds(-5);
+
+        await Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
+            new UpdateSupportLocationRequest(10.776, 106.7, 12.5m, capturedAt));
+
+        Assert.IsNotNull(_user.SupportLocation);
+        Assert.AreEqual(106.7, _user.SupportLocation.X, 0.000001);
+        Assert.AreEqual(10.776, _user.SupportLocation.Y, 0.000001);
+        Assert.AreEqual(12.5m, _user.SupportLocationAccuracyM);
+        Assert.AreEqual(capturedAt.UtcDateTime, _user.SupportLocationCapturedAt);
+        Assert.AreEqual(1, _lastUserRepository!.Saves);
+    }
+
+    [TestMethod]
+    public async Task UnavailableSupporterCannotRefreshRoutingLocation()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+        _user.IsAvailableForSupport = false;
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
+                new UpdateSupportLocationRequest(10.776, 106.7, 10m, DateTimeOffset.UtcNow)));
+
+        Assert.IsNull(_user.SupportLocation);
+        Assert.AreEqual(0, _lastUserRepository!.Saves);
+    }
+
+    [TestMethod]
+    public async Task StaleSupportLocationIsRejectedBeforeLookup()
+    {
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
+                new UpdateSupportLocationRequest(10.776, 106.7, 10m, DateTimeOffset.UtcNow.AddMinutes(-11))));
+
+        Assert.AreEqual(0, _lastUserRepository!.Saves);
+    }
+    [TestMethod]
+    public async Task OlderSupportLocationDoesNotOverwriteLatestSample()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+        _user.IsAvailableForSupport = true;
+        _user.SupportLocation = new NetTopologySuite.Geometries.Point(106.8, 10.8) { SRID = 4326 };
+        _user.SupportLocationCapturedAt = DateTime.UtcNow.AddSeconds(-5);
+
+        await Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
+            new UpdateSupportLocationRequest(10.7, 106.7, 15m,
+                new DateTimeOffset(_user.SupportLocationCapturedAt.Value.AddSeconds(-1), TimeSpan.Zero)));
+
+        Assert.AreEqual(106.8, _user.SupportLocation.X, 0.000001);
+        Assert.AreEqual(10.8, _user.SupportLocation.Y, 0.000001);
+        Assert.AreEqual(0, _lastUserRepository!.Saves);
+    }
+    [TestMethod]
     public async Task ConflictingClearAndReplacement_IsRejected()
     {
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true, PhoneNumber = "0912345678" }));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearAddress = true, Address = "Address" }));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearDateOfBirth = true, DateOfBirth = new DateOnly(2000,1,1) }));
-        Assert.AreEqual("Old address", _user.Address);
+        Assert.AreEqual("Vĩnh Long - Trà Ôn", _user.Address);
     }
     private static UpdateProfileRequest Photo(byte[]? content = null, string name = "photo.png", long? declared = null) => new()
     { Avatar = new MemoryStream(content ?? Png), AvatarFileName = name, AvatarSizeBytes = declared ?? (content ?? Png).Length, AvatarContentType = "application/octet-stream" };
+    [TestMethod]
+    [DataRow("phone")]
+    [DataRow("address")]
+    [DataRow("gender")]
+    [DataRow("dob")]
+    public async Task UpdateRequiresCompleteProfileBeforeUploadingAvatar(string missing)
+    {
+        if (missing == "phone") _user.PhoneNumber = null;
+        if (missing == "address") _user.Address = "Legacy address";
+        if (missing == "gender") _user.Gender = null;
+        if (missing == "dob") _user.DateOfBirth = null;
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            Service().UpdateProfileAsync(_user.AppUserId, "USER", Photo()));
+        Assert.HasCount(0, _storage.Uploaded);
+        Assert.AreEqual("https://example.test/old.png", _user.AvatarUrl);
+    }
     [TestMethod]
     [DataRow(false, true)]
     [DataRow(true, true)]
@@ -167,10 +269,10 @@ public sealed class ProfileServiceTests
     public async Task EmptyFields_DoNotEraseExistingValues()
     {
         await Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { FullName = " ", PhoneNumber = "", Address = "", Gender = "" });
-        Assert.AreEqual("Old", _user.FullName); Assert.AreEqual("Old address", _user.Address);
+        Assert.AreEqual("Old", _user.FullName); Assert.AreEqual("Vĩnh Long - Trà Ôn", _user.Address);
         Assert.AreEqual("0912345678", _user.PhoneNumber); Assert.AreEqual(new DateOnly(2000,1,1), _user.DateOfBirth);
-        await Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { FullName = " New ", Address = " New address " });
-        Assert.AreEqual("New", _user.FullName); Assert.AreEqual("New address", _user.Address);
+        await Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { FullName = " New ", Address = " vĩnh long - trà ôn " });
+        Assert.AreEqual("New", _user.FullName); Assert.AreEqual("Vĩnh Long - Trà Ôn", _user.Address);
     }
     [TestMethod]
     public async Task Images_RejectWrongExtensionsSignaturesAndSize()
@@ -182,7 +284,8 @@ public sealed class ProfileServiceTests
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.UpdateProfileAsync(_user.AppUserId, "USER", Photo(declared: 5 * 1024 * 1024 + 1)));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.UpdateProfileAsync(_user.AppUserId, "USER", Photo(new byte[5 * 1024 * 1024 + 1], declared: 1)));
         Assert.AreEqual(0, _storage.Uploaded.Count);
-        new UpdateProfileRequestValidator().ValidateAndThrow(Photo(declared: 5 * 1024 * 1024));
+        new UpdateProfileRequestValidator(SOS.API.Configurations.ProfileAddressConfiguration.Load(AppContext.BaseDirectory))
+            .ValidateAndThrow(Photo(declared: 5 * 1024 * 1024));
         Assert.AreEqual("image/jpeg", UpdateProfileRequestValidator.ValidateImage(new byte[] {255,216,255,217}, "PHOTO.JPEG", "image/jpeg"));
     }
     [TestMethod]

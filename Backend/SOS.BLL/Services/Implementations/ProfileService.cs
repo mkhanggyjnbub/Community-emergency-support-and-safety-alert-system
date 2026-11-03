@@ -7,11 +7,13 @@ using SOS.BLL.Validators;
 using SOS.DAL.Exceptions;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
+using NetTopologySuite.Geometries;
 
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class ProfileService(IUserRepository users, IStaffRepository staff, IAvatarStorage avatars,
-    IRequestValidator<UpdateProfileRequest> validator, ILogger<ProfileService> logger, IAuthUnitOfWork unitOfWork) : IProfileService
+    IRequestValidator<UpdateProfileRequest> validator, ILogger<ProfileService> logger, IAuthUnitOfWork unitOfWork,
+    ProfileAddressCatalog addresses) : IProfileService
 {
     public async Task<ProfileResponse> GetProfileAsync(Guid userId, string loginType, CancellationToken cancellationToken = default)
     {
@@ -28,6 +30,8 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
     public async Task<ProfileResponse> UpdateProfileAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken = default)
     {
         validator.ValidateAndThrow(request);
+        if (!string.IsNullOrWhiteSpace(request.Address))
+            request = request with { Address = addresses.Canonicalize(request.Address) };
         return await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", ct => UpdateCoreAsync(userId, loginType, request, ct), cancellationToken);
     }
     public async Task<UserProfileResponse> UpdateSupportAvailabilityAsync(Guid userId, string loginType, bool isAvailable, CancellationToken cancellationToken = default)
@@ -44,9 +48,48 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
                 throw new InvalidOperationException("Only active Supporters can receive support requests.");
 
             user.IsAvailableForSupport = isAvailable;
+            if (!isAvailable)
+            {
+                user.SupportLocation = null;
+                user.SupportLocationCapturedAt = null;
+                user.SupportLocationAccuracyM = null;
+            }
             user.UpdatedAt = DateTime.UtcNow;
             await users.SaveChangesAsync(ct);
             return (UserProfileResponse)user.ToProfileResponse();
+        }, cancellationToken);
+    }
+    public async Task UpdateSupportLocationAsync(Guid userId, string loginType, UpdateSupportLocationRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (loginType != "USER") throw new UnauthorizedAccessException("Only Supporters can update a support location.");
+        if (!double.IsFinite(request.Latitude) || request.Latitude is < -90 or > 90 ||
+            !double.IsFinite(request.Longitude) || request.Longitude is < -180 or > 180 ||
+            request.AccuracyM is < 0 or > 10000)
+            throw new RequestValidationException("The support location is invalid.");
+
+        var capturedAt = request.CapturedAt.UtcDateTime;
+        var now = DateTime.UtcNow;
+        if (capturedAt < now.AddMinutes(-10) || capturedAt > now.AddMinutes(2))
+            throw new RequestValidationException("The support location timestamp is stale or in the future.");
+
+        await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", async ct =>
+        {
+            var user = await users.FirstOrDefaultAsync(u => u.AppUserId == userId, ct)
+                ?? throw new KeyNotFoundException("Profile not found.");
+            if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
+                throw new UnauthorizedAccessException("Only Supporters can update a support location.");
+            if (!user.IsAvailableForSupport)
+                throw new InvalidOperationException("Enable support availability before updating location.");
+            if (user.SupportLocationCapturedAt >= capturedAt)
+                return true;
+
+            user.SupportLocation = new Point(request.Longitude, request.Latitude) { SRID = 4326 };
+            user.SupportLocationCapturedAt = capturedAt;
+            user.SupportLocationAccuracyM = request.AccuracyM;
+            user.UpdatedAt = now;
+            await users.SaveChangesAsync(ct);
+            return true;
         }, cancellationToken);
     }
     private async Task<ProfileResponse> UpdateCoreAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken)
@@ -55,6 +98,22 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
         var employee = loginType == "STAFF" ? await staff.FirstOrDefaultAsync(s => s.StaffId == userId, cancellationToken) : null;
         if (loginType is not ("USER" or "STAFF")) throw new RequestValidationException("Unsupported login type.");
         if (user is null && employee is null) throw new KeyNotFoundException("Profile not found.");
+        var effectiveName = string.IsNullOrWhiteSpace(request.FullName) ? user?.FullName ?? employee?.FullName : request.FullName.Trim();
+        var effectivePhone = request.ClearPhoneNumber ? null
+            : string.IsNullOrWhiteSpace(request.PhoneNumber) ? user?.PhoneNumber ?? employee?.PhoneNumber : request.PhoneNumber.Trim();
+        if (string.IsNullOrWhiteSpace(effectiveName) || string.IsNullOrWhiteSpace(effectivePhone)
+            || !System.Text.RegularExpressions.Regex.IsMatch(effectivePhone.Trim(), @"^\+?[0-9][0-9 ]{7,18}[0-9]$"))
+            throw new RequestValidationException("Full name and phone number are required to update your profile.");
+        if (user is not null)
+        {
+            var effectiveAddress = request.ClearAddress ? null : string.IsNullOrWhiteSpace(request.Address) ? user.Address : request.Address;
+            var effectiveGender = string.IsNullOrWhiteSpace(request.Gender) ? user.Gender : request.Gender;
+            var effectiveDob = request.ClearDateOfBirth ? null : request.DateOfBirth ?? user.DateOfBirth;
+            if (addresses.Canonicalize(effectiveAddress) is null || string.IsNullOrWhiteSpace(effectiveGender)
+                || !new[] { "Male", "Female", "Other" }.Contains(effectiveGender.Trim(), StringComparer.OrdinalIgnoreCase)
+                || effectiveDob is null || effectiveDob > DateOnly.FromDateTime(DateTime.UtcNow))
+                throw new RequestValidationException("Gender, date of birth, province/city and ward/commune are required to update your profile.");
+        }
         var phone = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim().Replace(" ", "");
         if (phone is not null && (user is not null
             ? await users.ExistsAsync(u => u.AppUserId != userId && u.PhoneNumber == phone, cancellationToken)

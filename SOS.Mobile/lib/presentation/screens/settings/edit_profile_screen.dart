@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../../providers/profile_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../components/notification_bell.dart';
+import '../../components/profile_address_fields.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
@@ -20,7 +21,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   final _fullNameController = TextEditingController();
   final _phoneNumberController = TextEditingController();
-  final _addressController = TextEditingController();
+  bool _addressChanged = false;
+  String? _selectedAddress;
 
   String? _selectedGender;
   DateTime? _selectedDob;
@@ -28,6 +30,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   bool _isSaving = false;
   bool _isPickingImage = false;
+  bool _validateRequired = false;
 
   @override
   void initState() {
@@ -37,7 +40,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       if (user != null) {
         _fullNameController.text = user.fullName;
         _phoneNumberController.text = user.phoneNumber ?? '';
-        _addressController.text = user.address ?? '';
         setState(() {
           _selectedGender = user.gender;
           if (user.dateOfBirth != null) {
@@ -52,7 +54,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   void dispose() {
     _fullNameController.dispose();
     _phoneNumberController.dispose();
-    _addressController.dispose();
     super.dispose();
   }
 
@@ -101,7 +102,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   Future<void> _save() async {
     if (_isSaving || _isPickingImage) return;
-    if (!_formKey.currentState!.validate()) return;
+    setState(() => _validateRequired = true);
+    if (!_formKey.currentState!.validate() || _selectedDob == null) return;
 
     setState(() => _isSaving = true);
 
@@ -109,13 +111,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       'fullName': _fullNameController.text.trim(),
       'phoneNumber': _phoneNumberController.text.trim(),
       'clearPhoneNumber': '${_phoneNumberController.text.trim().isEmpty}',
-      'clearAddress': '${_addressController.text.trim().isEmpty}',
+      if (_addressChanged)
+        'clearAddress': '${_selectedAddress?.isEmpty == true}',
       'clearDateOfBirth': '${_selectedDob == null}',
       'gender': ?_selectedGender,
       if (_selectedDob != null)
         'dateOfBirth':
             "${_selectedDob!.year.toString().padLeft(4, '0')}-${_selectedDob!.month.toString().padLeft(2, '0')}-${_selectedDob!.day.toString().padLeft(2, '0')}",
-      'address': _addressController.text.trim(),
+      if (_addressChanged && _selectedAddress?.isNotEmpty == true)
+        'address': _selectedAddress!,
     };
 
     try {
@@ -222,7 +226,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         labelText: 'Full Name',
                         prefixIcon: Icon(Icons.person_outline),
                       ),
-                      validator: (value) => (value == null || value.isEmpty)
+                      validator: (value) =>
+                          (value == null || value.trim().isEmpty)
                           ? 'Please enter your full name'
                           : null,
                     ),
@@ -234,9 +239,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         prefixIcon: Icon(Icons.phone_outlined),
                       ),
                       keyboardType: TextInputType.phone,
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Please enter your phone number.';
+                        }
+                        return RegExp(
+                              r'^\+?[0-9][0-9 ]{7,18}[0-9]$',
+                            ).hasMatch(value.trim())
+                            ? null
+                            : 'Please enter a valid phone number.';
+                      },
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
+                      validator: (value) =>
+                          value == null ? 'Please select your gender.' : null,
                       initialValue: _selectedGender,
                       decoration: const InputDecoration(
                         labelText: 'Gender',
@@ -259,6 +276,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       child: InputDecorator(
                         decoration: InputDecoration(
                           labelText: 'Date of Birth',
+                          errorText: _validateRequired && _selectedDob == null
+                              ? 'Please select your date of birth.'
+                              : null,
                           prefixIcon: const Icon(Icons.calendar_today_outlined),
                           suffixIcon: _selectedDob == null
                               ? null
@@ -279,12 +299,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _addressController,
-                      decoration: const InputDecoration(
-                        labelText: 'Address',
-                        prefixIcon: Icon(Icons.home_outlined),
-                      ),
+                    ProfileAddressFields(
+                      initialAddress: user.address ?? '',
+                      enabled: !_isSaving,
+                      onChanged: (value) {
+                        _addressChanged = true;
+                        _selectedAddress = value;
+                      },
                     ),
                     const SizedBox(height: 32),
                     SizedBox(
