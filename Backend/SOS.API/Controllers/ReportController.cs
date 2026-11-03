@@ -67,7 +67,7 @@ public sealed class ReportController : ControllerBase
         await using var stream = form.Image?.OpenReadStream();
         return await Create(new CreateReportRequest(form.TargetType, form.TargetId, form.Reason)
         {
-            Image = stream, ImageFileName = form.Image?.FileName,
+            BehaviorId = form.BehaviorId, Image = stream, ImageFileName = form.Image?.FileName,
             ImageContentType = form.Image?.ContentType, ImageSizeBytes = form.Image?.Length ?? 0
         }, cancellationToken);
     }
@@ -80,6 +80,8 @@ public sealed class ReportController : ControllerBase
     {
         var reporter = ResolveSubject(AuthConstants.UserLoginType);
         if (reporter is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        if (request.BehaviorId is null || request.BehaviorId == Guid.Empty)
+            return BadRequest(ApiResponse<object>.Fail("Select a violation behavior before submitting your report."));
         try
         {
             var result = await _reportService.CreateAsync(reporter.Value, request, cancellationToken);
@@ -122,6 +124,16 @@ public sealed class ReportController : ControllerBase
         {
             return Ok(ApiResponse<ReportDetailResponse>.Ok(await _reportService.GetByIdAsync(reportId, cancellationToken)));
         }
+        catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
+        catch (KeyNotFoundException exception) { return NotFound(ApiResponse<object>.Fail(exception.Message)); }
+    }
+
+    [Authorize(Roles = "Administrator")]
+    [HttpGet("{reportId:guid}/profiles/{participant}")]
+    public async Task<IActionResult> GetParticipantProfile(Guid reportId, string participant, CancellationToken cancellationToken)
+    {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null) return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try { return Ok(ApiResponse<ReportParticipantProfileResponse>.Ok(await _reportService.GetParticipantProfileAsync(reportId, participant, cancellationToken))); }
         catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
         catch (KeyNotFoundException exception) { return NotFound(ApiResponse<object>.Fail(exception.Message)); }
     }
