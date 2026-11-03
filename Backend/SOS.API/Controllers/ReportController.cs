@@ -22,6 +22,24 @@ public sealed class ReportController : ControllerBase
     }
 
     [Authorize(Roles = "Administrator")]
+    [HttpGet("subjects")]
+    public async Task<IActionResult> GetSubjects([FromQuery] ReportSubjectsRequest request, CancellationToken cancellationToken)
+    {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null) return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try { return Ok(ApiResponse<ReportSubjectsResponse>.Ok(await _reportService.GetSubjectsAsync(request, cancellationToken))); }
+        catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
+    }
+
+    [Authorize(Roles = "Administrator")]
+    [HttpGet("subjects/{accountType}/{subjectId:guid}")]
+    public async Task<IActionResult> GetSubjectReports(string accountType, Guid subjectId, [FromQuery] SubjectReportsRequest request, CancellationToken cancellationToken)
+    {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null) return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try { return Ok(ApiResponse<ReportListResponse>.Ok(await _reportService.GetSubjectReportsAsync(accountType, subjectId, request, cancellationToken))); }
+        catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
+    }
+
+    [Authorize(Roles = "Administrator")]
     [HttpGet]
     [ProducesResponseType<ApiResponse<ReportListResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get([FromQuery] ReportListRequest request, CancellationToken cancellationToken)

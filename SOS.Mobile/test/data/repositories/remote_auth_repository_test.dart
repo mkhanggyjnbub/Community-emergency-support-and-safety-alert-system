@@ -9,6 +9,74 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test(
+    'an unexpected STAFF success response is rejected before a Mobile session is created',
+    () async {
+      final api = AuthApi(
+        ApiClient(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'loginType': 'STAFF',
+                  'role': 'Administrator',
+                  'token': 'test-token',
+                  'refreshToken': 'test-refresh',
+                  'userId': 'staff',
+                  'fullName': 'Test',
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            ),
+          ),
+        ),
+      );
+      final repository = RemoteAuthRepository(
+        api,
+        googleTokenProvider: () async => 'test-google-token',
+      );
+      await expectLater(
+        repository.loginWithGoogle(),
+        throwsA(
+          isA<AppFailure>().having(
+            (e) => e.message,
+            'message',
+            'You do not have permission to access this application.',
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'Google login uses USER domain and preserves the access denied error',
+    () async {
+      const message = 'You do not have permission to access this application.';
+      final api = AuthApi(
+        ApiClient(
+          client: MockClient((request) async {
+            expect((jsonDecode(request.body) as Map)['loginType'], 'USER');
+            return http.Response(
+              jsonEncode({'success': false, 'message': message}),
+              403,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
+        ),
+      );
+      final repository = RemoteAuthRepository(
+        api,
+        googleTokenProvider: () async => 'test-token',
+      );
+      await expectLater(
+        repository.loginWithGoogle(),
+        throwsA(isA<AppFailure>().having((e) => e.message, 'message', message)),
+      );
+    },
+  );
+
   test('password status is read from the shared profile endpoint', () async {
     final api = AuthApi(
       ApiClient(

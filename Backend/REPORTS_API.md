@@ -195,3 +195,36 @@ transition to Supporter. It records the adjustment in support_point_history.
 Existing users are not backfilled; ordinary profile edits never reset points.
 
 The Web report form accepts camera captures only through getUserMedia and a canvas JPEG snapshot. It has no file picker. Camera access requires a secure browser context (HTTPS or localhost). This is a UI capture restriction; the API cannot cryptographically prove camera provenance of uploaded bytes.
+
+## Administrator reported-account overview
+
+- `GET /api/report/subjects?search=&role=&page=1&pageSize=20`
+- `GET /api/report/subjects/{accountType}/{subjectId}?status=active&page=1&pageSize=20`
+
+Both endpoints require Administrator and LoginType=STAFF. No schema changes are
+needed for this overview. It uses the existing report/SOS/image mappings.
+
+The overview includes only accounts with at least one pending/reviewing report.
+Each row exposes subjectId, accountType, code, fullName, email, role, reportCount,
+pendingCount, reviewingCount and lastReportedAt. Count = Pending + Reviewing.
+Grouping, counts, descending count sort, tie breakers and pagination run in SQL,
+not after fetching one page. Ties use most recent report first, accountType, ID.
+Search matches name/email/code (case insensitive); role is an exact current role.
+
+Attribution: direct user/staff report -> that account; checkpoint/route -> creator;
+zone -> creator staff; comment -> author; SOS -> requester. Reporter and content
+reviewer are not treated as the reported account. Missing/automatic owners are
+one `unassigned` row with subjectId all-zero UUID, role/name Unassigned. Attribution
+and roles reflect current stored ownership; no historic ownership snapshot is added.
+
+Drilldown status defaults to `active` (pending + reviewing), and accepts pending,
+reviewing, valid, invalid, all. Unassigned must use the all-zero ID; user/staff
+must use a non-empty ID. Response uses the existing ReportListResponse envelope.
+Administrator detail/status endpoints retain their existing optimistic concurrency
+checks. Concluding a report updates the overview on refresh and removes that
+report from the active count. Reports remain available through terminal-status
+filters while an account's active drilldown is open.
+
+Web: `/pages/report/report-management.html`, Administrator-only sidebar entry.
+The detail dialog shows reason, reported content, optional photo, review note,
+status history and allowed next states. A 409 disables re-submission until reload.

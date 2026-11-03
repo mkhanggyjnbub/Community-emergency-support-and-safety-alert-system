@@ -44,11 +44,15 @@ public sealed class AuthService(
         LimitAttempts($"GOOGLE_{identity.Subject}", 10, TimeSpan.FromMinutes(1));
         if (type == AuthConstants.StaffLoginType)
             return await GoogleStaffLoginAsync(request, identity, email, cancellationToken);
+        if (await staffs.ExistsAsync(s => s.GoogleSub == identity.Subject || s.Email.ToLower() == email, cancellationToken))
+            throw new LoginAccessDeniedException();
         var discovered = await users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Subject, cancellationToken)
             ?? await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, cancellationToken);
         var lockKey = discovered is null ? RegistrationKey(email) : OwnerKey(discovered.AppUserId);
         return await unitOfWork.ExecuteAsync($"auth:email-write|{lockKey}", async ct =>
         {
+            if (await staffs.ExistsAsync(s => s.GoogleSub == identity.Subject || s.Email.ToLower() == email, ct))
+                throw new LoginAccessDeniedException();
             var user = await users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Subject, ct);
             if (user is null)
             {
@@ -69,7 +73,7 @@ public sealed class AuthService(
                 else
                 {
                     if (await staffs.ExistsAsync(s => s.Email.ToLower() == email, ct))
-                        throw new ConflictException("This email belongs to a staff account. Please use Staff Login.");
+                        throw new LoginAccessDeniedException();
                     var name = string.IsNullOrWhiteSpace(identity.Name) ? email : identity.Name.Trim();
                     user = AuthMappings.ToNewCustomer(name[..Math.Min(name.Length, RegisterRequestValidator.FullNameMaxLength)], email, null, null, Now);
                     user.GoogleSub = identity.Subject;
@@ -92,8 +96,13 @@ public sealed class AuthService(
     private async Task<LoginResponse> GoogleStaffLoginAsync(GoogleLoginRequest request, GoogleIdentity identity, string email, CancellationToken cancellationToken)
     {
         var discovered = await staffs.FirstOrDefaultAsync(s => s.GoogleSub == identity.Subject, cancellationToken)
-            ?? await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, cancellationToken)
-            ?? throw new AuthenticationFailedException();
+            ?? await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, cancellationToken);
+        if (discovered is null)
+        {
+            if (await users.ExistsAsync(u => u.GoogleSub == identity.Subject || u.Email.ToLower() == email, cancellationToken))
+                throw new LoginAccessDeniedException();
+            throw new AuthenticationFailedException();
+        }
         return await unitOfWork.ExecuteAsync(OwnerKey(discovered.StaffId), async ct =>
         {
             var staff = await staffs.FirstOrDefaultAsync(s => s.GoogleSub == identity.Subject, ct)

@@ -119,6 +119,46 @@ public sealed class MapController : ControllerBase
         }
     }
 
+    [HttpGet("directions")]
+    [ProducesResponseType<MapDirectionsResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<MapDirectionsResponse>> GetDirections(
+        [FromQuery] double originLatitude,
+        [FromQuery] double originLongitude,
+        [FromQuery] double destinationLatitude,
+        [FromQuery] double destinationLongitude,
+        [FromQuery] string profile = "driving",
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var route = await _mapService.GetDirectionsAsync(
+                new MapDirectionsRequest(
+                    originLatitude,
+                    originLongitude,
+                    destinationLatitude,
+                    destinationLongitude,
+                    profile),
+                cancellationToken);
+            return route is null
+                ? NotFound(ApiResponse<object>.Fail(
+                    "No route was found between the selected locations."))
+                : Ok(route);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (ExternalServiceUnavailableException exception)
+        {
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
     [HttpGet("checkpoints")]
     [ProducesResponseType<IReadOnlyList<CheckpointResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<CheckpointResponse>>> GetCheckpoints(
@@ -194,7 +234,9 @@ public sealed class MapController : ControllerBase
                 form.Longitude,
                 form.CurrentLatitude,
                 form.CurrentLongitude,
-                form.RiskLevel);
+                form.RiskLevel,
+                form.Visibility,
+                form.ExpiresAt);
             var checkpoint = await _mapService.CreateCheckpointAsync(
                 userId.Value,
                 request,
@@ -288,7 +330,9 @@ public sealed class MapController : ControllerBase
                 form.Latitude,
                 form.Longitude,
                 form.RiskLevel,
-                form.Status);
+                form.Status,
+                form.Visibility,
+                form.ExpiresAt);
             var checkpoint = await _mapService.CreateManagedCheckpointAsync(
                 staffId.Value,
                 request,
@@ -321,7 +365,8 @@ public sealed class MapController : ControllerBase
                 if (userId is null)
                     return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
                 if (form.Image is not null)
-                    return BadRequest(ApiResponse<object>.Fail("Users can only change the checkpoint name and description."));
+                    return BadRequest(ApiResponse<object>.Fail(
+                        "Users can change checkpoint details, visibility, and expiry, but cannot replace the photo."));
 
                 var changeRequest = await _mapService.CreateCheckpointChangeRequestAsync(
                     checkpointId,
@@ -332,7 +377,9 @@ public sealed class MapController : ControllerBase
                         form.Description,
                         null,
                         null,
-                        null),
+                        null,
+                        form.Visibility,
+                        form.ExpiresAt),
                     null,
                     null,
                     null,
@@ -350,7 +397,9 @@ public sealed class MapController : ControllerBase
                 form.Latitude,
                 form.Longitude,
                 form.RiskLevel,
-                form.Status);
+                form.Status,
+                form.Visibility,
+                form.ExpiresAt);
             return Ok(await _mapService.UpdateCheckpointAsync(
                 checkpointId,
                 staffId.Value,
@@ -486,7 +535,9 @@ public sealed class MapController : ControllerBase
                 form.EndLatitude,
                 form.EndLongitude,
                 form.RiskLevel,
-                ParseDangerousRoutePath(form.PathCoordinates));
+                ParseDangerousRoutePath(form.PathCoordinates),
+                form.ExpiresAt,
+                form.Visibility);
             var route = await _mapService.CreateDangerousRouteAsync(
                 userId.Value,
                 request,
@@ -530,7 +581,9 @@ public sealed class MapController : ControllerBase
                 form.EndLongitude,
                 form.RiskLevel,
                 form.Status,
-                ParseDangerousRoutePath(form.PathCoordinates));
+                ParseDangerousRoutePath(form.PathCoordinates),
+                form.ExpiresAt,
+                form.Visibility);
             var route = await _mapService.CreateManagedDangerousRouteAsync(
                 staffId.Value,
                 request,
@@ -568,7 +621,7 @@ public sealed class MapController : ControllerBase
                         "update", request.RouteName, request.Description,
                         request.StartLatitude, request.StartLongitude,
                         request.EndLatitude, request.EndLongitude, request.RiskLevel,
-                        request.PathCoordinates),
+                        request.PathCoordinates, request.ExpiresAt, request.Visibility),
                     cancellationToken);
                 return Accepted(change);
             }
@@ -618,7 +671,9 @@ public sealed class MapController : ControllerBase
                 form.EndLongitude,
                 form.RiskLevel,
                 form.Status,
-                ParseDangerousRoutePath(form.PathCoordinates));
+                ParseDangerousRoutePath(form.PathCoordinates),
+                form.ExpiresAt,
+                form.Visibility);
             return Ok(await _mapService.UpdateDangerousRouteAsync(
                 routeId,
                 staffId.Value,
@@ -759,7 +814,8 @@ public sealed class MapController : ControllerBase
                 form.Description,
                 ParseDangerZoneBoundary(form.Boundary),
                 form.RiskLevel,
-                form.Status);
+                form.Status,
+                form.ExpiresAt);
             var zone = await _mapService.CreateDangerZoneAsync(
                 staffId.Value,
                 request,
@@ -794,7 +850,8 @@ public sealed class MapController : ControllerBase
                 form.Description,
                 ParseDangerZoneBoundary(form.Boundary),
                 form.RiskLevel,
-                form.Status);
+                form.Status,
+                form.ExpiresAt);
             return Ok(await _mapService.UpdateDangerZoneAsync(
                 zoneId,
                 staffId.Value,
@@ -894,6 +951,8 @@ public sealed class CreateCheckpointForm
     public double CurrentLatitude { get; init; }
     public double CurrentLongitude { get; init; }
     public string RiskLevel { get; init; } = "unknown";
+    public string Visibility { get; init; } = "public";
+    public DateTime? ExpiresAt { get; init; }
     public IFormFile? Image { get; init; }
 }
 
@@ -905,6 +964,8 @@ public sealed class CreateManagedCheckpointForm
     public double Longitude { get; init; }
     public string RiskLevel { get; init; } = "unknown";
     public string Status { get; init; } = "pending";
+    public string Visibility { get; init; } = "public";
+    public DateTime? ExpiresAt { get; init; }
     public IFormFile? Image { get; init; }
 }
 
@@ -916,6 +977,8 @@ public sealed class UpdateCheckpointForm
     public double Longitude { get; init; }
     public string RiskLevel { get; init; } = "unknown";
     public string Status { get; init; } = "pending";
+    public string Visibility { get; init; } = "public";
+    public DateTime? ExpiresAt { get; init; }
     public IFormFile? Image { get; init; }
 }
 
@@ -928,6 +991,8 @@ public sealed class CreateDangerousRouteForm
     public double EndLatitude { get; init; }
     public double EndLongitude { get; init; }
     public string RiskLevel { get; init; } = "unknown";
+    public DateTime? ExpiresAt { get; init; }
+    public string Visibility { get; init; } = "public";
     public string? PathCoordinates { get; init; }
     public IFormFile? Image { get; init; }
 }
@@ -942,6 +1007,8 @@ public class CreateManagedDangerousRouteForm
     public double EndLongitude { get; init; }
     public string RiskLevel { get; init; } = "unknown";
     public string Status { get; init; } = "pending";
+    public DateTime? ExpiresAt { get; init; }
+    public string Visibility { get; init; } = "public";
     public string? PathCoordinates { get; init; }
     public IFormFile? Image { get; init; }
 }
@@ -957,6 +1024,7 @@ public class CreateDangerZoneForm
     public string? Boundary { get; init; }
     public string RiskLevel { get; init; } = "unknown";
     public string Status { get; init; } = "pending";
+    public DateTime? ExpiresAt { get; init; }
     public IFormFile? Image { get; init; }
 }
 

@@ -161,6 +161,45 @@ class ProfileIdentityCard extends StatelessWidget {
                         color: AppPalette.textMuted,
                       ),
                     ),
+                    if (['Customer', 'Supporter'].contains(user.userType)) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.location_on_outlined,
+                            size: 18,
+                            color: AppPalette.textMuted,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Address',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppPalette.textMuted,
+                                  ),
+                                ),
+                                Text(
+                                  user.address?.trim().isNotEmpty == true
+                                      ? user.address!
+                                      : 'Not provided',
+                                  key: const ValueKey('profile-address'),
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    height: 1.4,
+                                    color: AppPalette.text,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),

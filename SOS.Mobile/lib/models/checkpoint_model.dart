@@ -7,6 +7,7 @@ class CheckpointModel {
     required this.riskLevel,
     required this.status,
     required this.createdAt,
+    this.visibility = 'public',
     this.description,
     this.imageUrl,
     this.createdBy,
@@ -14,6 +15,7 @@ class CheckpointModel {
     this.pendingChangeType,
     this.pendingChangeStatus,
     this.updatedAt,
+    this.expiresAt,
   });
 
   factory CheckpointModel.fromJson(Map<String, Object?> json) {
@@ -25,6 +27,7 @@ class CheckpointModel {
       longitude: (json['longitude'] as num?)?.toDouble() ?? double.nan,
       riskLevel: json['riskLevel'] as String? ?? 'unknown',
       status: json['status'] as String? ?? '',
+      visibility: json['visibility'] as String? ?? 'public',
       imageUrl: json['imageUrl'] as String?,
       createdBy: json['createdBy'] as String?,
       isOwnedByCurrentUser: json['isOwnedByCurrentUser'] as bool? ?? false,
@@ -34,6 +37,7 @@ class CheckpointModel {
           DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
+      expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? ''),
     );
   }
 
@@ -44,6 +48,7 @@ class CheckpointModel {
   final double longitude;
   final String riskLevel;
   final String status;
+  final String visibility;
   final String? imageUrl;
   final String? createdBy;
   final bool isOwnedByCurrentUser;
@@ -51,6 +56,7 @@ class CheckpointModel {
   final String? pendingChangeStatus;
   final DateTime createdAt;
   final DateTime? updatedAt;
+  final DateTime? expiresAt;
 
   bool get hasValidCoordinates =>
       latitude.isFinite &&
@@ -92,10 +98,14 @@ class UpdateCheckpointInput {
   const UpdateCheckpointInput({
     required this.name,
     this.description,
+    this.visibility = 'public',
+    this.expiresAt,
   });
 
   final String name;
   final String? description;
+  final String visibility;
+  final DateTime? expiresAt;
 }
 
 class CreateCheckpointInput {
@@ -109,6 +119,8 @@ class CreateCheckpointInput {
     required this.riskLevel,
     required this.imagePath,
     this.description,
+    this.visibility = 'public',
+    this.expiresAt,
   });
 
   final String clientRequestId;
@@ -120,4 +132,6 @@ class CreateCheckpointInput {
   final double currentLongitude;
   final String riskLevel;
   final String imagePath;
+  final String visibility;
+  final DateTime? expiresAt;
 }
