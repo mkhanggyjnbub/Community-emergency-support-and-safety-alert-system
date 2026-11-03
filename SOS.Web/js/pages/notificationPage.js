@@ -224,6 +224,7 @@ export function mountNotificationPage(root, loginUrl, session) {
   async function openCompose(notification = null) {
     editingId = notification?.notificationId ?? null;
     composeForm.reset();
+    compose.classList.toggle("notification-compose--emergency", session.role === "Dispatcher");
     compose.querySelector("[data-compose-error]").hidden = true;
     compose.querySelector("[data-compose-title]").textContent = editingId ? "Edit Scheduled Notification" : createButton.textContent;
     compose.querySelector("[data-compose-kind]").textContent = session.role === "Dispatcher"
@@ -258,6 +259,7 @@ export function mountNotificationPage(root, loginUrl, session) {
         fillCommunes("");
       }
       syncComposeFields();
+      updateComposeCharacterCounts();
       compose.showModal();
       composeForm.elements.title.focus();
     } catch (requestError) {
@@ -273,6 +275,13 @@ export function mountNotificationPage(root, loginUrl, session) {
     const scheduledLabel = compose.querySelector("[data-scheduled-at]");
     scheduledLabel.hidden = !scheduled;
     composeForm.elements.scheduledAt.required = scheduled;
+  }
+
+  function updateComposeCharacterCounts() {
+    compose.querySelector("[data-title-count]").textContent =
+      `${composeForm.elements.title.value.length} / 150`;
+    compose.querySelector("[data-content-count]").textContent =
+      `${composeForm.elements.content.value.length} / 4000`;
   }
 
   async function submitCompose(event) {
@@ -570,6 +579,7 @@ export function mountNotificationPage(root, loginUrl, session) {
   composeForm?.addEventListener("input", (event) => {
     if (event.target.name === "provinceSearch") syncProvinceSelection(true);
     if (event.target.name === "communeSearch") syncCommuneSelection();
+    if (["title", "content"].includes(event.target.name)) updateComposeCharacterCounts();
   });
   composeForm?.addEventListener("change", () => {
     syncComposeFields();
