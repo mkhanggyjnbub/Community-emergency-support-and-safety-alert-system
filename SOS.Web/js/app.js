@@ -22,6 +22,7 @@ const routes = Object.freeze({
   contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
   evidence: new URL("pages/evidence/evidence.html", webRoot).href,
   violationBehaviors: new URL("pages/admin/violation-behaviors.html", webRoot).href,
+  reports: new URL("pages/report/report-management.html", webRoot).href,
   penalties: new URL("pages/admin/penalties.html", webRoot).href,
 });
 
@@ -151,9 +152,10 @@ async function bootstrap() {
   let activeLoginType = "USER";
   let session = null;
   const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
+  const reportPage = window.location.pathname.includes("/pages/report/");
   if (document.querySelector(".app-shell")) {
     const shell = document.querySelector(".app-shell");
-    const staffPage = accountPage || [
+    const staffPage = accountPage || reportPage || [
       routes.dashboard,
       routes.sos,
       routes.map,
@@ -161,6 +163,7 @@ async function bootstrap() {
       routes.dangerousRouteModeration,
       routes.violationBehaviors,
       routes.penalties,
+      routes.reports,
     ].includes(window.location.href);
     activeLoginType = staffPage ? "STAFF" : "USER";
     shell.hidden = true;
@@ -174,6 +177,9 @@ async function bootstrap() {
           || (/\/user-create(?:\.html)?$/.test(window.location.pathname) && session.role !== "Administrator"))) {
         window.location.replace(roleDestination(session) ?? loginPage("STAFF"));
         return;
+      }
+      if (reportPage && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
+        window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       activeLoginType = session.loginType;
     } catch (error) {
@@ -198,7 +204,7 @@ async function bootstrap() {
 
   await mountLayout(document.querySelector(".app-shell") ?? document, session);
   if (session?.role !== "Administrator") {
-    document.querySelectorAll("[data-violation-viewer], [data-penalty-viewer]").forEach((link) => link.remove());
+    document.querySelectorAll("[data-violation-viewer], [data-penalty-viewer], [data-report-management]").forEach((link) => link.remove());
   }
 
   document.querySelectorAll("[data-logout]").forEach((link) => {
