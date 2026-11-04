@@ -35,6 +35,25 @@ test('emergency popup renders notification content as text', () => {
   assert.equal(dialog.querySelector('.managed-notification-popup__content').textContent, notification.summary);
 });
 
+test('acknowledging an emergency popup persists the read state before closing', async () => {
+  const dom = new JSDOM('<!doctype html><body></body>');
+  const emergency = { ...notification, notificationType: 'emergency' };
+  let acknowledged = false;
+  let closed = false;
+  const dialog = createManagedNotificationDialog(
+    emergency,
+    dom.window.document,
+    async () => { acknowledged = true; },
+  );
+  dialog.close = () => { closed = true; };
+
+  dialog.querySelector('button').click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  assert.equal(acknowledged, true);
+  assert.equal(closed, true);
+});
+
 test('home page starts the application notification runtime after personalization', async () => {
   const source = await readFile(new URL('../js/pages/homePage.js', import.meta.url), 'utf8');
   assert.match(source, /personalizeHome\(\)\.finally\(\(\) => import\("\.\.\/app\.js"\)\)/);

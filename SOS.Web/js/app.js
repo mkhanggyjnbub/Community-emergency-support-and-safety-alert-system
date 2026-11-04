@@ -89,7 +89,10 @@ function showManagedNotification(notification) {
     ? wasManagedNotificationShown(notification.notificationId)
     : false;
   if (!shouldShowManagedNotificationPopup(notification, activeSession?.role, alreadyShown)) return;
-  const dialog = createManagedNotificationDialog(notification);
+  const dialog = createManagedNotificationDialog(notification, document, async () => {
+    await notificationService.getNotificationDetail(notification.notificationId);
+    document.dispatchEvent(new Event("sos:notification-read"));
+  });
   document.body.append(dialog);
   try {
     dialog.showModal();

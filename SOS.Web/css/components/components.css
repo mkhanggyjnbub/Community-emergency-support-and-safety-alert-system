@@ -129,6 +129,14 @@
   font-size: 0.875rem;
 }
 
+.managed-notification-popup__error {
+  margin: 0 0 0.75rem;
+  color: var(--danger, #b42318);
+  font-size: 0.88rem;
+}
+
+.managed-notification-popup__error[hidden] { display: none; }
+
 .managed-notification-popup button {
   width: 100%;
   margin-top: 0.75rem;
