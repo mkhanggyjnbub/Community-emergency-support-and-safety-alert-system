@@ -18,7 +18,9 @@ public sealed record SafetyVerificationResponse(
     int UnknownCount,
     string Assessment,
     bool TargetArchived,
-    DateTime RecordedAt);
+    DateTime RecordedAt,
+    bool TargetExtended = false,
+    DateTime? ExtendedUntil = null);
 
 public sealed record SafetyVerificationTargetResponse(
     string TargetType,

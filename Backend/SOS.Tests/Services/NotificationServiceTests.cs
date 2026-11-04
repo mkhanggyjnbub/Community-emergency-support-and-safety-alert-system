@@ -343,6 +343,72 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    public async Task NotifyMapModerationResult_PersistsAndPublishesToCreator()
+    {
+        var reviewerId = Guid.NewGuid();
+        var creatorId = Guid.NewGuid();
+        var checkpointId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository,
+            new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(),
+            new StaffRepositoryStub(),
+            publisher,
+            NullLogger<NotificationService>.Instance);
+
+        var response = await service.NotifyMapModerationResultAsync(
+            reviewerId,
+            creatorId,
+            NotificationConstants.CheckpointTarget,
+            checkpointId,
+            "Flooded crossing",
+            true,
+            "Verified photo and location");
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.MapModerationResultType,
+            repository.Added.NotificationType);
+        Assert.AreEqual(reviewerId, repository.Added.CreatedByStaffId);
+        Assert.AreEqual(NotificationConstants.CheckpointTarget, repository.Added.TargetType);
+        Assert.AreEqual(checkpointId, repository.Added.TargetId);
+        Assert.AreEqual(creatorId, repository.Added.NotificationRecipients.Single().AppUserId);
+        StringAssert.Contains(repository.Added.Content, "Flooded crossing");
+        StringAssert.Contains(repository.Added.Content, "approved");
+        Assert.AreEqual(1, repository.SaveCount);
+        CollectionAssert.Contains(publisher.PublishedRecipientIds, creatorId);
+        Assert.AreEqual(repository.Added.NotificationId, response.NotificationId);
+    }
+
+    [TestMethod]
+    [DataRow("update", "Map update request approved", "approved changes are now applied")]
+    [DataRow("delete", "Map deletion request approved", "removed from the active map")]
+    public async Task NotifyMapModerationResult_ForChangeRequest_DescribesReviewedAction(
+        string changeRequestType,
+        string expectedTitle,
+        string expectedContent)
+    {
+        var repository = new NotificationRepositoryStub();
+        var service = CreateService(repository);
+
+        await service.NotifyMapModerationResultAsync(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            NotificationConstants.CheckpointTarget,
+            Guid.NewGuid(),
+            "Flooded crossing",
+            true,
+            "Confirmed by moderator",
+            changeRequestType);
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(expectedTitle, repository.Added.Title);
+        StringAssert.Contains(repository.Added.Content, expectedContent);
+        StringAssert.Contains(repository.Added.Content, "Confirmed by moderator");
+    }
+
+    [TestMethod]
     [DataRow(true, "approved")]
     [DataRow(false, "declined")]
     public async Task QueueSafetyCircleRequestResult_StagesOneNotificationForRequester(

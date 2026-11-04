@@ -20,6 +20,7 @@ void main() {
       'isOwnedByCurrentUser': true,
       'createdAt': '2026-10-27T00:00:00Z',
       'expiresAt': '2026-10-28T00:00:00Z',
+      'verificationEligibleAt': '2026-10-27T20:00:00Z',
       'visibility': 'private',
     });
 
@@ -29,6 +30,10 @@ void main() {
     expect(route.displayPath, hasLength(3));
     expect(route.expiresAt, DateTime.utc(2026, 10, 28));
     expect(route.visibility, 'private');
+    expect(
+      route.isSafetyVerificationDue(DateTime.utc(2026, 10, 27, 22)),
+      isTrue,
+    );
   });
 
   test('rejects a route whose two points are identical', () {
