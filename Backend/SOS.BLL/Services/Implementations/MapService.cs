@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Mappings;
 using SOS.DAL.ExternalServices.Interfaces;
@@ -5,6 +6,7 @@ using SOS.BLL.DTOs.Map;
 using SOS.DAL.ExternalServices.Models;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
+using SOS.Shared.Constants;
 using SOS.Shared.Exceptions;
 
 namespace SOS.BLL.Services.Implementations;
@@ -24,6 +26,8 @@ public sealed class MapService : IMapService
     private readonly IDangerZoneImageStorage? _dangerZoneImageStorage;
     private readonly IDangerZoneRealtimePublisher? _dangerZoneRealtimePublisher;
     private readonly IMapDirectionsClient? _mapDirectionsClient;
+    private readonly IMapModerationNotifier? _mapModerationNotifier;
+    private readonly ILogger<MapService>? _logger;
 
     private static readonly HashSet<string> RiskLevels =
         new(StringComparer.OrdinalIgnoreCase) { "unknown", "low", "medium", "high", "critical" };
@@ -33,7 +37,14 @@ public sealed class MapService : IMapService
     private const double MaximumCheckpointVerificationDistanceMeters = 250;
     private const double MaximumRouteVerificationDistanceMeters = 150;
     private const int MinimumDecisiveSafetyResponses = 3;
+    private const int MinimumDangerousExtensionResponses = 2;
     private const double SafeArchiveRatio = 2d / 3d;
+    private const double DangerousExtensionRatio = 2d / 3d;
+    private static readonly TimeSpan MinimumVerificationLifetime = TimeSpan.FromHours(1);
+    private static readonly TimeSpan MinimumVerificationWindow = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan MaximumVerificationWindow = TimeSpan.FromHours(6);
+    private static readonly TimeSpan CheckpointDangerExtension = TimeSpan.FromHours(6);
+    private static readonly TimeSpan DangerousRouteExtension = TimeSpan.FromHours(12);
     private const long MaximumImageSizeBytes = 10 * 1024 * 1024;
 
     public MapService(
@@ -49,7 +60,9 @@ public sealed class MapService : IMapService
         IDangerZoneRepository? dangerZoneRepository = null,
         IDangerZoneImageStorage? dangerZoneImageStorage = null,
         IDangerZoneRealtimePublisher? dangerZoneRealtimePublisher = null,
-        IMapDirectionsClient? mapDirectionsClient = null)
+        IMapDirectionsClient? mapDirectionsClient = null,
+        IMapModerationNotifier? mapModerationNotifier = null,
+        ILogger<MapService>? logger = null)
     {
         _providerConfiguration = providerConfiguration;
         _mapPlacesClient = mapPlacesClient;
@@ -64,6 +77,8 @@ public sealed class MapService : IMapService
         _dangerZoneImageStorage = dangerZoneImageStorage;
         _dangerZoneRealtimePublisher = dangerZoneRealtimePublisher;
         _mapDirectionsClient = mapDirectionsClient;
+        _mapModerationNotifier = mapModerationNotifier;
+        _logger = logger;
     }
 
     public async Task<IReadOnlyList<DangerZoneResponse>> GetDangerZonesAsync(
@@ -465,6 +480,8 @@ public sealed class MapService : IMapService
         var visibility = NormalizeVisibility(request.Visibility);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now);
+        var previous = await Repository.GetDetailAsync(
+            checkpointId, true, cancellationToken) ?? throw new KeyNotFoundException();
         var storedImage = await UploadOptionalCheckpointImageAsync(
             reviewerStaffId,
             image,
@@ -508,6 +525,18 @@ public sealed class MapService : IMapService
             result.WasPublic,
             result.Checkpoint.CreatedByAppUserId,
             cancellationToken);
+        if (ShouldNotifyModerationResult(previous.Status, status)
+            && result.Checkpoint.CreatedByAppUserId is { } recipientUserId)
+        {
+            await NotifyMapModerationResultAsync(
+                reviewerStaffId,
+                recipientUserId,
+                NotificationConstants.CheckpointTarget,
+                result.Checkpoint.CheckpointId,
+                result.Checkpoint.CheckpointName,
+                status == "approved",
+                cancellationToken);
+        }
         return response;
     }
 
@@ -698,6 +727,16 @@ public sealed class MapService : IMapService
                 result.WasPublic,
                 result.Checkpoint.CreatedByAppUserId,
                 cancellationToken);
+        await NotifyMapModerationResultAsync(
+            reviewerStaffId,
+            result.Request.RequestedByAppUserId,
+            NotificationConstants.CheckpointTarget,
+            result.Checkpoint.CheckpointId,
+            result.Checkpoint.CheckpointName,
+            request.Approved,
+            cancellationToken,
+            note,
+            result.Request.RequestType);
         return ToChangeRequestResponse(result.Request);
     }
 
@@ -878,6 +917,9 @@ public sealed class MapService : IMapService
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now);
         var visibility = NormalizeVisibility(request.Visibility);
+        var status = NormalizeStatus(request.Status);
+        var previous = await DangerousRouteRepository.GetDetailAsync(
+            routeId, true, cancellationToken) ?? throw new KeyNotFoundException();
         var storedImage = await UploadOptionalDangerousRouteImageAsync(
             reviewerStaffId, image, imageFileName, imageContentType, imageSizeBytes, cancellationToken);
         DangerousRouteUpdateResult result;
@@ -887,7 +929,7 @@ public sealed class MapService : IMapService
                 new UpdateDangerousRouteData(
                     routeId, request.RouteName.Trim(), NormalizeDescription(request.Description),
                     request.StartLatitude, request.StartLongitude, request.EndLatitude, request.EndLongitude,
-                    path, NormalizeRisk(request.RiskLevel), NormalizeStatus(request.Status), reviewerStaffId,
+                    path, NormalizeRisk(request.RiskLevel), status, reviewerStaffId,
                     storedImage?.FileName, storedImage is null ? null : reviewerStaffId,
                     now, expiresAt, visibility),
                 cancellationToken) ?? throw new KeyNotFoundException();
@@ -908,6 +950,18 @@ public sealed class MapService : IMapService
             result.WasPublic,
             result.Route.CreatedByAppUserId,
             cancellationToken);
+        if (ShouldNotifyModerationResult(previous.Status, status)
+            && result.Route.CreatedByAppUserId is { } recipientUserId)
+        {
+            await NotifyMapModerationResultAsync(
+                reviewerStaffId,
+                recipientUserId,
+                NotificationConstants.DangerousRouteTarget,
+                result.Route.RouteId,
+                result.Route.RouteName,
+                status == "approved",
+                cancellationToken);
+        }
         return response;
     }
 
@@ -1129,11 +1183,12 @@ public sealed class MapService : IMapService
             throw new ArgumentException("A dangerous route change request id is required.", nameof(changeRequestId));
         if (reviewerStaffId == Guid.Empty)
             throw new ArgumentException("A staff id is required.", nameof(reviewerStaffId));
+        var note = NormalizeReviewNote(request.ReviewNote);
         var result = await DangerousRouteRepository.ReviewChangeRequestAsync(
             changeRequestId,
             reviewerStaffId,
             request.Approved,
-            NormalizeReviewNote(request.ReviewNote),
+            note,
             _timeProvider.GetUtcNow().UtcDateTime,
             cancellationToken) ?? throw new KeyNotFoundException();
         var response = ToChangeRequestResponse(result.Request);
@@ -1142,6 +1197,16 @@ public sealed class MapService : IMapService
             result.WasPublic,
             result.Route.CreatedByAppUserId,
             cancellationToken);
+        await NotifyMapModerationResultAsync(
+            reviewerStaffId,
+            result.Request.RequestedByAppUserId,
+            NotificationConstants.DangerousRouteTarget,
+            result.Route.RouteId,
+            result.Route.RouteName,
+            request.Approved,
+            cancellationToken,
+            note,
+            result.Request.RequestType);
         return response;
     }
 
@@ -1182,6 +1247,13 @@ public sealed class MapService : IMapService
         {
             var checkpoint = await Repository.GetDetailAsync(request.TargetId, false, cancellationToken)
                 ?? throw new KeyNotFoundException();
+            EnsureSafetyVerificationIsOpen(
+                checkpoint.Status,
+                checkpoint.Visibility,
+                checkpoint.CreatedAt,
+                checkpoint.UpdatedAt,
+                checkpoint.ExpiresAt,
+                now);
             if (DistanceMeters(
                     request.Latitude,
                     request.Longitude,
@@ -1193,6 +1265,13 @@ public sealed class MapService : IMapService
         {
             var route = await DangerousRouteRepository.GetDetailAsync(
                 request.TargetId, false, cancellationToken) ?? throw new KeyNotFoundException();
+            EnsureSafetyVerificationIsOpen(
+                route.Status,
+                route.Visibility,
+                route.CreatedAt,
+                route.UpdatedAt,
+                route.ExpiresAt,
+                now);
             if (DistanceToRouteMeters(request.Latitude, request.Longitude, route.PathCoordinates)
                 > MaximumRouteVerificationDistanceMeters)
                 throw new ArgumentException("Move closer to the dangerous route before verifying it.", nameof(request));
@@ -1220,7 +1299,18 @@ public sealed class MapService : IMapService
             && (double)summary.SafeCount / decisiveCount >= SafeArchiveRatio;
         var archived = shouldArchive && await verificationRepository.ArchiveTargetAsync(
             targetType, request.TargetId, now, cancellationToken);
-        if (archived && targetType == "checkpoint")
+        var shouldExtend = !archived
+            && decisiveCount >= MinimumDangerousExtensionResponses
+            && (double)summary.DangerousCount / decisiveCount >= DangerousExtensionRatio;
+        var extendedUntil = shouldExtend
+            ? now.Add(targetType == "checkpoint"
+                ? CheckpointDangerExtension
+                : DangerousRouteExtension)
+            : (DateTime?)null;
+        var extended = extendedUntil is not null
+            && await verificationRepository.ExtendTargetExpirationAsync(
+                targetType, request.TargetId, extendedUntil.Value, now, cancellationToken);
+        if ((archived || extended) && targetType == "checkpoint")
         {
             var checkpoint = await Repository.GetDetailAsync(request.TargetId, true, cancellationToken);
             if (checkpoint is not null)
@@ -1230,7 +1320,7 @@ public sealed class MapService : IMapService
                     checkpoint.CreatedByAppUserId,
                     cancellationToken);
         }
-        else if (archived)
+        else if (archived || extended)
         {
             var route = await DangerousRouteRepository.GetDetailAsync(request.TargetId, true, cancellationToken);
             if (route is not null)
@@ -1240,7 +1330,8 @@ public sealed class MapService : IMapService
                     route.CreatedByAppUserId,
                     cancellationToken);
         }
-        return BuildSafetyVerificationResponse(verification, summary, archived);
+        return BuildSafetyVerificationResponse(
+            verification, summary, archived, extended, extended ? extendedUntil : null);
     }
 
     public async Task<IReadOnlyList<SafetyVerificationTargetResponse>> GetSubmittedSafetyVerificationsAsync(
@@ -1387,7 +1478,13 @@ public sealed class MapService : IMapService
         checkpoint.CreatedAt,
         checkpoint.UpdatedAt,
         checkpoint.Visibility,
-        checkpoint.ExpiresAt);
+        checkpoint.ExpiresAt,
+        GetSafetyVerificationEligibleAt(
+            checkpoint.Status,
+            checkpoint.Visibility,
+            checkpoint.CreatedAt,
+            checkpoint.UpdatedAt,
+            checkpoint.ExpiresAt));
 
     private static CheckpointChangeRequestResponse ToChangeRequestResponse(
         CheckpointChangeRequestData request,
@@ -1431,7 +1528,13 @@ public sealed class MapService : IMapService
         route.CreatedAt,
         route.UpdatedAt,
         route.ExpiresAt,
-        route.Visibility);
+        route.Visibility,
+        GetSafetyVerificationEligibleAt(
+            route.Status,
+            route.Visibility,
+            route.CreatedAt,
+            route.UpdatedAt,
+            route.ExpiresAt));
 
     private static DangerZoneResponse ToResponse(DangerZoneData zone) => new(
         zone.ZoneId,
@@ -1670,12 +1773,16 @@ public sealed class MapService : IMapService
     private static SafetyVerificationResponse BuildSafetyVerificationResponse(
         SafetyVerificationData verification,
         SafetyVerificationSummaryData summary,
-        bool archived)
+        bool archived,
+        bool extended = false,
+        DateTime? extendedUntil = null)
     {
         var decisiveCount = summary.DangerousCount + summary.SafeCount;
         var assessment = archived
             ? "safe"
-            : decisiveCount >= MinimumDecisiveSafetyResponses
+            : extended
+                ? "dangerous"
+                : decisiveCount >= MinimumDecisiveSafetyResponses
                 && (double)summary.DangerousCount / decisiveCount >= SafeArchiveRatio
                     ? "dangerous"
                     : "inconclusive";
@@ -1689,7 +1796,94 @@ public sealed class MapService : IMapService
             summary.UnknownCount,
             assessment,
             archived,
-            verification.CreatedAt);
+            verification.CreatedAt,
+            extended,
+            extendedUntil);
+    }
+
+    private static void EnsureSafetyVerificationIsOpen(
+        string status,
+        string visibility,
+        DateTime createdAt,
+        DateTime updatedAt,
+        DateTime? expiresAt,
+        DateTime now)
+    {
+        var eligibleAt = GetSafetyVerificationEligibleAt(
+            status, visibility, createdAt, updatedAt, expiresAt);
+        if (eligibleAt is null || now < eligibleAt || expiresAt <= now)
+            throw new InvalidOperationException(
+                "Safety verification opens only when this warning is near expiration.");
+    }
+
+    private static DateTime? GetSafetyVerificationEligibleAt(
+        string status,
+        string visibility,
+        DateTime createdAt,
+        DateTime updatedAt,
+        DateTime? expiresAt)
+    {
+        if (!string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(visibility, "public", StringComparison.OrdinalIgnoreCase)
+            || expiresAt is null)
+            return null;
+
+        var activeFrom = updatedAt > createdAt ? updatedAt : createdAt;
+        var lifetime = expiresAt.Value - activeFrom;
+        if (lifetime < MinimumVerificationLifetime) return null;
+
+        var windowTicks = (long)(lifetime.Ticks * 0.2d);
+        var window = TimeSpan.FromTicks(Math.Clamp(
+            windowTicks,
+            MinimumVerificationWindow.Ticks,
+            MaximumVerificationWindow.Ticks));
+        return expiresAt.Value - window;
+    }
+
+    private static bool ShouldNotifyModerationResult(
+        string previousStatus,
+        string currentStatus) =>
+        string.Equals(previousStatus, "pending", StringComparison.OrdinalIgnoreCase)
+        && (string.Equals(currentStatus, "approved", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(currentStatus, "rejected", StringComparison.OrdinalIgnoreCase));
+
+    private async Task NotifyMapModerationResultAsync(
+        Guid reviewerStaffId,
+        Guid recipientUserId,
+        string targetType,
+        Guid targetId,
+        string targetName,
+        bool approved,
+        CancellationToken cancellationToken,
+        string? reviewNote = null,
+        string? changeRequestType = null)
+    {
+        if (_mapModerationNotifier is null) return;
+        try
+        {
+            await _mapModerationNotifier.NotifyMapModerationResultAsync(
+                reviewerStaffId,
+                recipientUserId,
+                targetType,
+                targetId,
+                targetName,
+                approved,
+                reviewNote,
+                changeRequestType,
+                cancellationToken: cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(
+                exception,
+                "Map moderation notification for {TargetType} {TargetId} could not be queued.",
+                targetType,
+                targetId);
+        }
     }
 
     private static double DistanceToRouteMeters(

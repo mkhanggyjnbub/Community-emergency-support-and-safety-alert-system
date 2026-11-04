@@ -1,4 +1,4 @@
-import { mapApi } from "../api/mapApi.js?v=20261101.2";
+import { mapApi } from "../api/mapApi.js?v=20261104.2";
 
 function normalizePlaces(response) {
   return Array.isArray(response) ? response : [];
@@ -38,6 +38,24 @@ export const mapService = {
       destinationLatitude: Number(destination.latitude),
       destinationLongitude: Number(destination.longitude),
       profile: "driving",
+    });
+  },
+
+  async loadSubmittedSafetyVerifications() {
+    return normalizePlaces(await mapApi.getSubmittedSafetyVerifications());
+  },
+
+  submitSafetyVerification({ targetType, targetId, response, latitude, longitude }) {
+    if (!targetType || !targetId || !["dangerous", "safe", "unknown"].includes(response)) {
+      throw new TypeError("The safety verification request is invalid.");
+    }
+    return mapApi.submitSafetyVerification({
+      clientResponseId: crypto.randomUUID(),
+      targetType,
+      targetId,
+      response,
+      latitude: Number(latitude),
+      longitude: Number(longitude),
     });
   },
 

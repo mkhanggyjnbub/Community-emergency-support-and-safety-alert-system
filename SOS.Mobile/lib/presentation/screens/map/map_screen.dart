@@ -28,6 +28,7 @@ import '../../../utils/live_location_presentation.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
+import '../../components/safety_verification_dialog.dart';
 import 'checkpoint_form_sheet.dart';
 import 'dangerous_route_form_sheet.dart';
 
@@ -366,13 +367,16 @@ class _MapScreenState extends State<MapScreen> {
     String? targetType;
     String? targetId;
     String? targetName;
+    DateTime? targetExpiresAt;
     var nearestDistance = double.infinity;
     final provider = _provider;
     if (provider == null) return;
+    final now = DateTime.now();
     for (final checkpoint in provider.checkpoints) {
       final key = 'checkpoint:${checkpoint.id}';
       if (checkpoint.status != 'approved' ||
           checkpoint.visibility != 'public' ||
+          !checkpoint.isSafetyVerificationDue(now) ||
           !provider.canSubmitSafetyVerification('checkpoint', checkpoint.id) ||
           _promptedSafetyTargets.contains(key)) {
         continue;
@@ -388,12 +392,14 @@ class _MapScreenState extends State<MapScreen> {
         targetType = 'checkpoint';
         targetId = checkpoint.id;
         targetName = checkpoint.name;
+        targetExpiresAt = checkpoint.expiresAt;
       }
     }
     for (final route in provider.dangerousRoutes) {
       final key = 'dangerous_route:${route.id}';
       if (route.status != 'approved' ||
           route.visibility != 'public' ||
+          !route.isSafetyVerificationDue(now) ||
           !provider.canSubmitSafetyVerification('dangerous_route', route.id) ||
           _promptedSafetyTargets.contains(key)) {
         continue;
@@ -405,6 +411,7 @@ class _MapScreenState extends State<MapScreen> {
         targetType = 'dangerous_route';
         targetId = route.id;
         targetName = route.name;
+        targetExpiresAt = route.expiresAt;
       }
     }
     if (targetType == null || targetId == null) return;
@@ -415,43 +422,10 @@ class _MapScreenState extends State<MapScreen> {
     _lastVerificationPromptAt = DateTime.now();
     final answer = await showDialog<SafetyVerificationAnswer>(
       context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('Is this location still dangerous?'),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-            child: Text(targetName ?? 'Nearby warning'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(
-              dialogContext,
-              SafetyVerificationAnswer.dangerous,
-            ),
-            child: const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.warning_amber_rounded, color: Colors.red),
-              title: Text('Still dangerous'),
-            ),
-          ),
-          SimpleDialogOption(
-            onPressed: () =>
-                Navigator.pop(dialogContext, SafetyVerificationAnswer.safe),
-            child: const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.verified_outlined, color: Colors.green),
-              title: Text('Now safe'),
-            ),
-          ),
-          SimpleDialogOption(
-            onPressed: () =>
-                Navigator.pop(dialogContext, SafetyVerificationAnswer.unknown),
-            child: const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.help_outline),
-              title: Text('Not sure'),
-            ),
-          ),
-        ],
+      builder: (_) => SafetyVerificationDialog(
+        targetName: targetName ?? 'Nearby warning',
+        targetType: targetType!,
+        expiresAt: targetExpiresAt,
       ),
     );
     _verificationPromptOpen = false;
@@ -470,6 +444,8 @@ class _MapScreenState extends State<MapScreen> {
               ? provider.viewError ?? 'Unable to submit your verification.'
               : result.targetArchived
               ? 'Thank you. This warning is now marked as safe.'
+              : result.targetExtended
+              ? 'Thank you. This warning has been extended.'
               : 'Thank you. Your verification has been recorded.',
         ),
       ),

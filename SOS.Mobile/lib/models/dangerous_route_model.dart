@@ -39,6 +39,7 @@ class DangerousRouteModel {
     this.updatedAt,
     this.expiresAt,
     this.visibility = 'public',
+    this.verificationEligibleAt,
   });
 
   factory DangerousRouteModel.fromJson(
@@ -74,6 +75,9 @@ class DangerousRouteModel {
     updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
     expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? ''),
     visibility: json['visibility'] as String? ?? 'public',
+    verificationEligibleAt: DateTime.tryParse(
+      json['verificationEligibleAt'] as String? ?? '',
+    ),
   );
 
   final String id;
@@ -95,6 +99,13 @@ class DangerousRouteModel {
   final DateTime? updatedAt;
   final DateTime? expiresAt;
   final String visibility;
+  final DateTime? verificationEligibleAt;
+
+  bool isSafetyVerificationDue(DateTime now) =>
+      verificationEligibleAt != null &&
+      !now.isBefore(verificationEligibleAt!) &&
+      expiresAt != null &&
+      now.isBefore(expiresAt!);
 
   bool get hasValidCoordinates =>
       _valid(startLatitude, startLongitude) &&

@@ -12,7 +12,7 @@ using SOS.BLL.DTOs.Notifications;
 
 namespace SOS.BLL.Services.Implementations;
 
-public sealed class NotificationService : INotificationService
+public sealed class NotificationService : INotificationService, IMapModerationNotifier
 {
     private readonly INotificationRepository _notificationRepository;
     private readonly ISafetyCircleRepository _safetyCircleRepository;
@@ -384,6 +384,81 @@ public sealed class NotificationService : INotificationService
         };
         await _notificationRepository.AddAsync(notification, cancellationToken);
         return notification.ToQueuedResponse();
+    }
+
+    public async Task<NotificationResponse> NotifyMapModerationResultAsync(
+        Guid reviewerStaffId,
+        Guid recipientUserId,
+        string targetType,
+        Guid targetId,
+        string targetName,
+        bool approved,
+        string? reviewNote = null,
+        string? changeRequestType = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (reviewerStaffId == Guid.Empty || recipientUserId == Guid.Empty
+            || targetId == Guid.Empty || string.IsNullOrWhiteSpace(targetName)
+            || targetType is not (NotificationConstants.CheckpointTarget
+                or NotificationConstants.DangerousRouteTarget))
+        {
+            throw new ArgumentException("Map moderation notification context is invalid.");
+        }
+
+        var itemLabel = targetType == NotificationConstants.CheckpointTarget
+            ? "checkpoint"
+            : "dangerous route";
+        var decision = approved ? "approved" : "rejected";
+        var normalizedChangeType = changeRequestType?.Trim().ToLowerInvariant();
+        if (normalizedChangeType is not (null or "update" or "delete"))
+            throw new ArgumentException("Map change request type is invalid.", nameof(changeRequestType));
+        var note = string.IsNullOrWhiteSpace(reviewNote)
+            ? string.Empty
+            : $" Reviewer note: {reviewNote.Trim()}";
+        var (title, content) = normalizedChangeType switch
+        {
+            "update" => (
+                approved ? "Map update request approved" : "Map update request rejected",
+                $"Your request to update the {itemLabel} '{targetName.Trim()}' was {decision}."
+                + (approved ? " The approved changes are now applied." : " No changes were applied.")
+                + note),
+            "delete" => (
+                approved ? "Map deletion request approved" : "Map deletion request rejected",
+                $"Your request to delete the {itemLabel} '{targetName.Trim()}' was {decision}."
+                + (approved ? " The warning has been removed from the active map." : " The warning remains active.")
+                + note),
+            _ => (
+                approved ? "Map warning approved" : "Map warning rejected",
+                $"Your {itemLabel} '{targetName.Trim()}' was {decision}.{note}")
+        };
+        var notificationId = Guid.CreateVersion7();
+        var notification = new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByStaffId = reviewerStaffId,
+            NotificationType = NotificationConstants.MapModerationResultType,
+            Title = title,
+            Content = content,
+            TargetType = targetType,
+            TargetId = targetId,
+            CreatedAt = UtcNow,
+            NotificationRecipients =
+            [
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    AppUserId = recipientUserId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                }
+            ]
+        };
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+        var response = notification.ToQueuedResponse();
+        await PublishUserNotificationAsync(recipientUserId, response, cancellationToken);
+        return response;
     }
 
     public async Task<NotificationResponse> QueueSafetyCircleRequestResultAsync(

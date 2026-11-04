@@ -1,11 +1,12 @@
 import { reportContextId } from '../utils/reportNavigation.js';
-import { mapService } from "../services/mapService.js?v=20261101.2";
+import { mapService } from "../services/mapService.js?v=20261104.2";
 import { createReportButton } from "../components/reportForm.js";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261104.1";
 import { mountDirectionsPlanner } from "./directionsPlanner.js?v=20261101.2";
 import { createMapComments } from "../components/mapComments.js?v=20261101.2";
+import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261104.2";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -159,6 +160,12 @@ export async function mountMap(root, session) {
     await initializeCheckpoints(elements, state);
     await initializeDangerZones(elements, state);
     await initializeDangerousRoutes(elements, state);
+    if (["Customer", "Supporter"].includes(session?.role)) {
+      state.safetyVerification = await mountMapSafetyVerification(root, {
+        getCheckpoints: () => state.checkpoints,
+        getDangerousRoutes: () => state.dangerousRoutes,
+      });
+    }
     if (!state.canManageCheckpoints) {
       window.setInterval(() => removeExpiredMapItems(elements, state), 30_000);
     }

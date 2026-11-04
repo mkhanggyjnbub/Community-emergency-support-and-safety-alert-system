@@ -16,6 +16,7 @@ class CheckpointModel {
     this.pendingChangeStatus,
     this.updatedAt,
     this.expiresAt,
+    this.verificationEligibleAt,
   });
 
   factory CheckpointModel.fromJson(Map<String, Object?> json) {
@@ -38,6 +39,9 @@ class CheckpointModel {
           DateTime.fromMillisecondsSinceEpoch(0),
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
       expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? ''),
+      verificationEligibleAt: DateTime.tryParse(
+        json['verificationEligibleAt'] as String? ?? '',
+      ),
     );
   }
 
@@ -57,6 +61,13 @@ class CheckpointModel {
   final DateTime createdAt;
   final DateTime? updatedAt;
   final DateTime? expiresAt;
+  final DateTime? verificationEligibleAt;
+
+  bool isSafetyVerificationDue(DateTime now) =>
+      verificationEligibleAt != null &&
+      !now.isBefore(verificationEligibleAt!) &&
+      expiresAt != null &&
+      now.isBefore(expiresAt!);
 
   bool get hasValidCoordinates =>
       latitude.isFinite &&
