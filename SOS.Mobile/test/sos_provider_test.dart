@@ -189,6 +189,8 @@ void main() {
     expect(repository.requests.single.messageSnapshot, 'Please help me now');
     expect(repository.requests.single.settingsSnapshot['shortcut'], 'Medical');
     expect(provider.triggerState, SosTriggerState.saved);
+    expect(provider.activationSerial, 1);
+    expect(provider.activeSos?.id, repository.requests.single.id);
     provider.dispose();
   });
 

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/routes.dart';
 import '../../../models/app_failure.dart';
+import '../../../models/rescue_model.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/profile_provider.dart';
+import '../../../providers/rescue_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../services/location_service.dart';
 import '../../components/notification_bell.dart';
@@ -25,6 +28,12 @@ class _RescueScreenState extends State<RescueScreen> {
   Future<void> _refresh() async {
     if (!mounted || !context.read<ConnectivityProvider>().isOnline) return;
     await context.read<ProfileProvider>().fetchProfile(force: true);
+    if (!mounted) return;
+    final user = context.read<SessionProvider>().currentUser;
+    if (user?.userType.toLowerCase() == 'supporter' &&
+        user?.isAvailableForSupport == true) {
+      await context.read<RescueProvider>().load();
+    }
   }
 
   Future<void> _setAvailability(bool value) async {
@@ -36,6 +45,8 @@ class _RescueScreenState extends State<RescueScreen> {
 
     try {
       await context.read<ProfileProvider>().updateSupportAvailability(value);
+      if (!mounted) return;
+      if (value) await context.read<RescueProvider>().load();
       if (!mounted) return;
       _showMessage(
         value
@@ -100,6 +111,7 @@ class _RescueScreenState extends State<RescueScreen> {
   Widget build(BuildContext context) {
     final connectivity = context.watch<ConnectivityProvider>();
     final profile = context.watch<ProfileProvider>();
+    final rescue = context.watch<RescueProvider>();
     final user = context.watch<SessionProvider>().currentUser;
     final isSupporter = user?.userType.toLowerCase() == 'supporter';
     final isAvailable = user?.isAvailableForSupport ?? false;
@@ -145,6 +157,15 @@ class _RescueScreenState extends State<RescueScreen> {
                 isSaving: profile.isSaving,
                 onChanged: canChange ? _setAvailability : null,
               ),
+            if (isSupporter && isAvailable) ...[
+              const SizedBox(height: 28),
+              _RescueRequestSection(
+                provider: rescue,
+                onRefresh: rescue.load,
+                onAccept: _acceptRequest,
+                onOpenMap: () => Navigator.pushNamed(context, AppRoutes.map),
+              ),
+            ],
             if (profile.isLoading && !profile.isSaving) ...[
               const SizedBox(height: 16),
               const LinearProgressIndicator(),
@@ -163,6 +184,292 @@ class _RescueScreenState extends State<RescueScreen> {
       ),
     );
   }
+
+  Future<void> _acceptRequest(RescueModel request) async {
+    try {
+      await context.read<RescueProvider>().accept(request.sosRequestId);
+      if (!mounted) return;
+      _showMessage(
+        'You are now supporting ${request.requesterName}. Open the map for their SOS location.',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage(
+        context.read<RescueProvider>().error ??
+            'Could not accept this SOS request.',
+      );
+    }
+  }
+}
+
+class _RescueRequestSection extends StatelessWidget {
+  const _RescueRequestSection({
+    required this.provider,
+    required this.onRefresh,
+    required this.onAccept,
+    required this.onOpenMap,
+  });
+
+  final RescueProvider provider;
+  final Future<void> Function() onRefresh;
+  final Future<void> Function(RescueModel request) onAccept;
+  final VoidCallback onOpenMap;
+
+  @override
+  Widget build(BuildContext context) {
+    final requests = provider.requests;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'People needing help',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Refresh SOS requests',
+              onPressed: provider.loading ? null : onRefresh,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
+        ),
+        Text(
+          requests.isEmpty
+              ? 'Active SOS requests near your support area appear here.'
+              : '${requests.length} active SOS ${requests.length == 1 ? 'request' : 'requests'}',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (provider.loading && requests.isEmpty)
+          const _RescueLoadingPanel()
+        else if (provider.error != null && requests.isEmpty)
+          _RescueErrorPanel(message: provider.error!, onRetry: onRefresh)
+        else if (requests.isEmpty)
+          const _EmptyRescuePanel()
+        else ...[
+          if (provider.error != null) ...[
+            _RescueErrorPanel(message: provider.error!, onRetry: onRefresh),
+            const SizedBox(height: 10),
+          ],
+          for (var index = 0; index < requests.length; index++) ...[
+            _RescueRequestRow(
+              request: requests[index],
+              accepting: provider.isAccepting(requests[index].sosRequestId),
+              onAccept: () => onAccept(requests[index]),
+              onOpenMap: onOpenMap,
+            ),
+            if (index != requests.length - 1) const SizedBox(height: 10),
+          ],
+        ],
+      ],
+    );
+  }
+}
+
+class _RescueRequestRow extends StatelessWidget {
+  const _RescueRequestRow({
+    required this.request,
+    required this.accepting,
+    required this.onAccept,
+    required this.onOpenMap,
+  });
+
+  final RescueModel request;
+  final bool accepting;
+  final VoidCallback onAccept;
+  final VoidCallback onOpenMap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      key: ValueKey('rescue-request-${request.sosRequestId}'),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE3E8DF)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 15, 12, 15),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          request.requesterName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _DangerLabel(level: request.dangerLevel),
+                    ],
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    '${_relativeTime(request.triggeredAt)} · ${_dangerText(request.dangerLevel)}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      height: 1.35,
+                    ),
+                  ),
+                  if (request.isSupporting) ...[
+                    const SizedBox(height: 6),
+                    const Text(
+                      'You accepted this request.',
+                      style: TextStyle(
+                        color: Color(0xFF2E641F),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            SizedBox(
+              height: 40,
+              child: request.isSupporting
+                  ? OutlinedButton(
+                      key: ValueKey('open-rescue-${request.sosRequestId}'),
+                      onPressed: onOpenMap,
+                      child: const Text('Open map'),
+                    )
+                  : FilledButton(
+                      key: ValueKey('accept-rescue-${request.sosRequestId}'),
+                      onPressed: accepting ? null : onAccept,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF263D1B),
+                      ),
+                      child: accepting
+                          ? const SizedBox.square(
+                              dimension: 17,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Support'),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DangerLabel extends StatelessWidget {
+  const _DangerLabel({required this.level});
+
+  final String level;
+
+  @override
+  Widget build(BuildContext context) {
+    final high = level.toLowerCase() == 'high';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: high ? const Color(0xFFFFECEB) : const Color(0xFFFFF7E6),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        _dangerText(level),
+        style: TextStyle(
+          color: high ? const Color(0xFF9D201B) : const Color(0xFF795B22),
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyRescuePanel extends StatelessWidget {
+  const _EmptyRescuePanel();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('empty-rescue-requests'),
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: const Text(
+      'No active SOS requests are available right now. Keep Ready to help on to receive new requests.',
+      style: TextStyle(height: 1.45),
+    ),
+  );
+}
+
+class _RescueLoadingPanel extends StatelessWidget {
+  const _RescueLoadingPanel();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('loading-rescue-requests'),
+    height: 76,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: const CircularProgressIndicator(strokeWidth: 2.5),
+  );
+}
+
+class _RescueErrorPanel extends StatelessWidget {
+  const _RescueErrorPanel({required this.message, required this.onRetry});
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFFF7E6),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: const Color(0xFFF2D39A)),
+    ),
+    child: Row(
+      children: [
+        Expanded(child: Text(message, style: const TextStyle(fontSize: 12))),
+        TextButton(onPressed: onRetry, child: const Text('Retry')),
+      ],
+    ),
+  );
+}
+
+String _dangerText(String level) => switch (level.toLowerCase()) {
+  'high' => 'High danger',
+  'medium' => 'Medium danger',
+  'low' => 'Low danger',
+  _ => 'SOS',
+};
+
+String _relativeTime(DateTime value) {
+  final elapsed = DateTime.now().toUtc().difference(value.toUtc());
+  if (elapsed.inMinutes < 1) return 'Just now';
+  if (elapsed.inMinutes < 60) return '${elapsed.inMinutes} min ago';
+  return '${elapsed.inHours} h ago';
 }
 
 class _AvailabilityPanel extends StatelessWidget {

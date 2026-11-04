@@ -77,6 +77,10 @@ class SosProvider extends ChangeNotifier {
   bool isStoppingSos = false;
   double? activeLatitude;
   double? activeLongitude;
+  SosModel? activeSos;
+  bool activeSosAccepted = false;
+  int _activationSerial = 0;
+  int get activationSerial => _activationSerial;
   String? _activeOwnerUserId;
   int _attemptSerial = 0;
   int _shortcutRevision = 0;
@@ -103,6 +107,8 @@ class SosProvider extends ChangeNotifier {
       if (_disposed || _initializedOwnerUserId != ownerUserId) return;
       if (active.isNotEmpty) {
         final latest = active.first;
+        activeSos = latest;
+        activeSosAccepted = latest.serverSosId != null;
         lastSosId = latest.id;
         _activeOwnerUserId = latest.ownerUserId;
         isSosActive = true;
@@ -150,6 +156,8 @@ class SosProvider extends ChangeNotifier {
     isStoppingSos = false;
     activeLatitude = null;
     activeLongitude = null;
+    activeSos = null;
+    activeSosAccepted = false;
     _activeOwnerUserId = null;
   }
 
@@ -357,6 +365,9 @@ class SosProvider extends ChangeNotifier {
       if (attempt != _attemptSerial || _disposed) return;
 
       lastSosId = sos.id;
+      activeSos = sos;
+      activeSosAccepted = false;
+      _activationSerial++;
       _activeOwnerUserId = profile.id;
       isSosActive = true;
       activeLatitude = position.latitude;
@@ -450,6 +461,8 @@ class SosProvider extends ChangeNotifier {
       isSosActive = false;
       activeLatitude = null;
       activeLongitude = null;
+      activeSos = null;
+      activeSosAccepted = false;
       isStoppingSos = false;
       _activeOwnerUserId = null;
       _notify();
@@ -482,6 +495,7 @@ class SosProvider extends ChangeNotifier {
           : await _repository.getLastSyncError(lastSosId!);
       if (!_isCurrentOwner(ownerUserId)) return;
       if (count > 0) {
+        activeSosAccepted = isSosActive;
         syncState = SosSyncState.success;
         syncErrorMessage = null;
       } else if (lastError != null) {

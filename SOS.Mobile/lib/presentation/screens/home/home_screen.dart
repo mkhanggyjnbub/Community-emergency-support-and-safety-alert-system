@@ -43,6 +43,8 @@ class HomeScreen extends StatelessWidget {
                     ),
                     onRescue: () =>
                         Navigator.pushNamed(context, AppRoutes.rescue),
+                    onSosStatus: () =>
+                        Navigator.pushNamed(context, AppRoutes.sosTracking),
                     onCircle: () =>
                         Navigator.pushNamed(context, AppRoutes.safetyCircle),
                   ),
@@ -453,11 +455,13 @@ class _QuickActionsSection extends StatelessWidget {
   const _QuickActionsSection({
     required this.onEvidence,
     required this.onRescue,
+    required this.onSosStatus,
     required this.onCircle,
   });
 
   final VoidCallback onEvidence;
   final VoidCallback onRescue;
+  final VoidCallback onSosStatus;
   final VoidCallback onCircle;
 
   @override
@@ -486,6 +490,15 @@ class _QuickActionsSection extends StatelessWidget {
             iconColor: const Color(0xFF1F3A14),
             backgroundColor: const Color(0xFFF7FBF3),
             onTap: onRescue,
+          ),
+          _QuickActionTile(
+            key: const ValueKey('quick-action-sos-status'),
+            title: 'SOS Tracking',
+            icon: Icons.track_changes_rounded,
+            iconKey: const ValueKey('quick-action-sos-status-icon'),
+            iconColor: const Color(0xFF1F3A14),
+            backgroundColor: const Color(0xFFF7FBF3),
+            onTap: onSosStatus,
           ),
           _QuickActionTile(
             key: const ValueKey('quick-action-circle'),

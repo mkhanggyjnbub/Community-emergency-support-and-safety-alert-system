@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../app/routes.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/safety_circle_provider.dart';
 import '../../providers/session_provider.dart';
@@ -37,16 +38,30 @@ class _MainTabsState extends State<MainTabs> {
   int? _prefetchVersion;
   bool _prefetchRunning = false;
   bool _retryPrefetch = false;
+  late int _observedActivationSerial;
 
   @override
   void initState() {
     super.initState();
     _sos = context.read<SosProvider>();
     _session = context.read<SessionProvider>();
-    _sos.addListener(_checkPrefetch);
+    _observedActivationSerial = _sos.activationSerial;
+    _sos.addListener(_onSosChanged);
     _session.addListener(_checkPrefetch);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _checkPrefetch();
+    });
+  }
+
+  void _onSosChanged() {
+    _checkPrefetch();
+    final serial = _sos.activationSerial;
+    if (serial == _observedActivationSerial) return;
+    _observedActivationSerial = serial;
+    if (!_sos.isSosActive) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_sos.isSosActive) return;
+      Navigator.of(context).pushNamed(AppRoutes.sosTracking);
     });
   }
 
@@ -93,7 +108,7 @@ class _MainTabsState extends State<MainTabs> {
 
   @override
   void dispose() {
-    _sos.removeListener(_checkPrefetch);
+    _sos.removeListener(_onSosChanged);
     _session.removeListener(_checkPrefetch);
     super.dispose();
   }
