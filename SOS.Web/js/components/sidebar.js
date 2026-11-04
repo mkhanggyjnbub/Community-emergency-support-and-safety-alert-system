@@ -11,6 +11,7 @@ export async function mountSidebar(element, session = null) {
     link.href = new URL(link.getAttribute("href").slice(1), webRoot).href;
   });
   if (!["Administrator", "Dispatcher", "MapModerator"].includes(session?.role)) element.querySelectorAll("[data-report-management]").forEach(link => link.remove());
+  if (!isStaff || session?.role !== 'Administrator') element.querySelectorAll('[data-statistics-management]').forEach(link => link.remove());
   if (isStaff) {
     if (session?.role !== "MapModerator") {
       element.querySelectorAll("[data-map-moderator-only]").forEach((link) => link.remove());
