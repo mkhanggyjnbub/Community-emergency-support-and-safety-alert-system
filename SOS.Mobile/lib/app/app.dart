@@ -14,6 +14,9 @@ import '../data/local/database.dart';
 import '../data/local/evidence_file_outbox.dart';
 import '../data/local/evidence_access_cache.dart';
 import '../data/remote/api_client.dart';
+import '../data/remote/ekyc_api.dart';
+import '../data/repositories/ekyc_repository.dart';
+import '../providers/ekyc_provider.dart';
 import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
 import '../data/remote/credibility_api_service.dart';
@@ -345,6 +348,12 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider.value(value: _connectivityProvider),
         ChangeNotifierProvider.value(value: _sessionProvider),
         ChangeNotifierProvider.value(value: _authProvider),
+        ChangeNotifierProvider(
+          create: (context) => EkycProvider(
+            RemoteEkycRepository(EkycApi(_apiClient)),
+            context.read<SessionProvider>(),
+          ),
+        ),
         ChangeNotifierProvider.value(value: _liveSharing),
         ChangeNotifierProvider.value(value: _safetyCircleProvider),
         ChangeNotifierProvider.value(value: _notificationProvider),

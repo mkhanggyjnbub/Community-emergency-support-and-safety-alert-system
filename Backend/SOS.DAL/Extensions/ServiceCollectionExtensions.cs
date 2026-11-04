@@ -1,3 +1,4 @@
+using SOS.DAL.ExternalServices.Ekyc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
@@ -159,6 +160,18 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();
         services.AddScoped<ISupporterPerformanceRepository, SupporterPerformanceRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
+        services.AddScoped<IEkycRepository, EkycRepository>();
+        services.Configure<EkycOptions>(configuration.GetSection("Ekyc"));
+        services.Configure<VnptEkycOptions>(configuration.GetSection("Vnpt"));
+        services.AddHttpClient<VnptEkycProvider>(client => client.Timeout = TimeSpan.FromSeconds(20))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+            .RemoveAllLoggers();
+        services.AddScoped<MockEkycProvider>();
+        services.AddScoped<IEkycProvider>(sp => {
+            var mode = configuration["Ekyc:Provider"] ?? "Mock";
+            return mode switch { "Mock" => sp.GetRequiredService<MockEkycProvider>(), "VNPT" => sp.GetRequiredService<VnptEkycProvider>(),
+                _ => throw new InvalidOperationException("Ekyc:Provider must be Mock or VNPT.") };
+        });
         services.AddScoped<IStatisticsRepository, StatisticsRepository>();
         services.AddScoped<ICommentRepository, CommentRepository>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();

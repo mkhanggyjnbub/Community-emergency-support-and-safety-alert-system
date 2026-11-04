@@ -309,6 +309,7 @@ async function bootstrap() {
   }
 
   if (!homePage) await mountLayout(shell ?? document, session);
+  document.querySelectorAll('[data-ekyc-user-entry]').forEach(link => { link.hidden = session?.loginType !== 'USER'; });
   if (session?.role !== "Administrator") {
     document.querySelectorAll("[data-violation-viewer], [data-penalty-viewer]").forEach((link) => link.remove());
   }

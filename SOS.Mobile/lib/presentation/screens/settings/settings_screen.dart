@@ -295,6 +295,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     icon: Icons.verified_user_outlined,
                   ),
                   const SizedBox(height: 10),
+                  if (user != null &&
+                      [
+                        'customer',
+                        'supporter',
+                      ].contains(user.userType.toLowerCase()))
+                    ProfileActionTile(
+                      icon: Icons.badge_outlined,
+                      title: 'Identity verification · eKYC',
+                      subtitle: 'Document and face checks · review status',
+                      onTap: () => Navigator.pushNamed(context, AppRoutes.ekyc),
+                    ),
                   ProfileActionTile(
                     key: const ValueKey('community-credibility-tile'),
                     icon: Icons.verified_user_outlined,

@@ -1,0 +1,111 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+using SOS.DAL.ExternalServices.Ekyc;
+namespace SOS.Tests.ExternalServices;
+[TestClass]
+public sealed class EkycAdapterTests
+{
+    private static VnptEkycProvider Provider(HttpClient http) => new(http, Options.Create(new VnptEkycOptions {
+        BaseUrl = "https://vnpt.invalid/", AccessToken = "Bearer unit-test-token", TokenId = "unit-id", TokenKey = "unit-key" }));
+    private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+    private static EkycImages Images() => new(new([255,216,255,0,0,0,0,0,0,0,0,0],"front.jpg","image/jpeg"),
+        new([255,216,255,0,0,0,0,0,0,0,0,0],"back.jpg","image/jpeg"),new([255,216,255,0,0,0,0,0,0,0,0,0],"selfie.jpg","image/jpeg"));
+    [TestMethod]
+    public async Task FullFlow_UploadsEachImageOnceAndSendsOpaqueSessionTokenWithExactPayloads()
+    {
+        var id = Guid.NewGuid(); var paths = new List<string>(); var upload = 0;
+        using var handler = new Handler(async request => {
+            Assert.AreEqual("Bearer", request.Headers.Authorization!.Scheme); Assert.AreEqual("unit-test-token", request.Headers.Authorization.Parameter);
+            Assert.AreEqual("unit-id", request.Headers.GetValues("Token-id").Single()); Assert.AreEqual("unit-key", request.Headers.GetValues("Token-key").Single());
+            var path = request.RequestUri!.AbsolutePath; paths.Add(path);
+            if (path == "/file-service/addFile") {
+                var form = (MultipartFormDataContent)request.Content!; var fields = form.ToDictionary(x => x.Headers.ContentDisposition!.Name!.Trim('"'));
+                Assert.AreEqual(3, fields.Count); Assert.AreEqual("image/jpeg", fields["file"].Headers.ContentType!.MediaType);
+                Assert.AreEqual("ekyc", await fields["description"].ReadAsStringAsync());
+                return Json($"{{\"object\":{{\"hash\":\"hash-{++upload}\"}}}}");
+            }
+            var text = await request.Content!.ReadAsStringAsync(); Assert.IsFalse(text.Contains("unit-test-token"));
+            using var document = JsonDocument.Parse(text); var body = document.RootElement;
+            Assert.AreEqual($"sos-{id:N}", body.GetProperty("token").GetString()); Assert.AreEqual(body.GetProperty("token").GetString(), body.GetProperty("client_session").GetString());
+            if (path == "/ai/v1/ocr/id") {
+                Assert.AreEqual(7, body.EnumerateObject().Count()); Assert.AreEqual("hash-1", body.GetProperty("img_front").GetString()); Assert.AreEqual("hash-2", body.GetProperty("img_back").GetString());
+                Assert.AreEqual(0, body.GetProperty("step_id").GetInt32()); Assert.IsFalse(body.GetProperty("validate_postcode").GetBoolean()); Assert.AreEqual("0,0",body.GetProperty("crop_param").GetString());
+                return Json("{\"object\":{\"id\":\"SYNTHETIC-TEST-ONLY\"}}");
+            }
+            if (path == "/ai/v1/face/compare") {
+                Assert.AreEqual(4,body.EnumerateObject().Count()); Assert.AreEqual("hash-1",body.GetProperty("img_front").GetString()); Assert.AreEqual("hash-3",body.GetProperty("img_face").GetString());
+                return Json("{\"object\":{\"msg\":\"MATCH\"}}");
+            }
+            Assert.AreEqual(path.Contains("card") ? 4 : 3,body.EnumerateObject().Count());
+            Assert.AreEqual(path.Contains("face") ? "hash-3" : paths.Count == 4 ? "hash-1" : "hash-2", body.GetProperty("img").GetString());
+            return Json("{\"object\":{\"liveness\":\"success\"}}");
+        });
+        using var client = new HttpClient(handler); using var images = Images();
+        var result = await Provider(client).VerifyAsync(id,images,default);
+        Assert.AreEqual(3,upload); Assert.AreEqual(8,paths.Count); Assert.IsTrue(EkycVerdicts.AllPassed(result.Steps));
+        Assert.IsFalse(JsonSerializer.Serialize(result).Contains("SYNTHETIC-TEST-ONLY")); // Raw OCR was discarded.
+    }
+    [TestMethod]
+    public async Task RecognizedIdgEnvelopeDoesNotDiscardValidUploadOrStepPayloads()
+    {
+        using var handler = new Handler(request => Task.FromResult(Json(request.RequestUri!.AbsolutePath switch {
+            "/file-service/addFile" => "{\"message\":\"IDG-00000000\",\"object\":{\"hash\":\"synthetic-upload\"}}",
+            "/ai/v1/ocr/id" => "{\"message\":\"IDG-00000000\",\"object\":{\"id\":\"SYNTHETIC\"}}",
+            "/ai/v1/face/compare" => "{\"message\":\"IDG-00000000\",\"object\":{\"msg\":\"MATCH\"}}",
+            _ => "{\"message\":\"IDG-00000000\",\"object\":{\"liveness\":\"success\"}}"
+        })));
+        using var client = new HttpClient(handler); using var images = Images();
+        var result = await Provider(client).VerifyAsync(Guid.NewGuid(),images,default);
+        Assert.IsNull(result.ErrorCode); Assert.IsTrue(EkycVerdicts.AllPassed(result.Steps));
+    }
+    [TestMethod]
+    [DataRow("{\"message\":\"IDG-00000000\",\"object\":{\"ok\":false,\"error_code\":408}}", "PROVIDER_BUSINESS_ERROR")]
+    [DataRow("{\"message\":\"IDG-00000000\",\"object\":{}}", "PROVIDER_UPLOAD_UNKNOWN")]
+    [DataRow("{\"message\":\"IDG-99999999\",\"object\":{\"hash\":\"synthetic\"}}", "PROVIDER_BUSINESS_ERROR")]
+    public async Task IdgEnvelopeAloneNeverProvesSuccess(string body, string error)
+    {
+        using var handler = new Handler(_=>Task.FromResult(Json(body))); using var client = new HttpClient(handler); using var images = Images();
+        var result = await Provider(client).VerifyAsync(Guid.NewGuid(),images,default);
+        Assert.AreEqual(error,result.ErrorCode); Assert.IsFalse(EkycVerdicts.AllPassed(result.Steps));
+    }
+    [TestMethod]
+    [DataRow(401,"PROVIDER_AUTH_REQUIRED")]
+    [DataRow(403,"PROVIDER_PERMISSION")]
+    [DataRow(429,"PROVIDER_QUOTA")]
+    [DataRow(500,"PROVIDER_UNAVAILABLE")]
+    public async Task HttpFailuresAreSafeAndNeverPassed(int status, string code)
+    {
+        using var handler = new Handler(_ => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent("DO NOT EXPOSE RAW RESPONSE") }));
+        using var client = new HttpClient(handler); using var images = Images();
+        var result = await Provider(client).VerifyAsync(Guid.NewGuid(),images,default);
+        Assert.AreEqual(code,result.ErrorCode); Assert.IsTrue(result.Steps.All(s => s.Status == "Inconclusive")); Assert.IsFalse(JsonSerializer.Serialize(result).Contains("RAW RESPONSE"));
+    }
+    [TestMethod]
+    [DataRow("{\"success\":false,\"object\":{\"liveness\":\"success\"}}")]
+    [DataRow("{\"code\":999,\"object\":{\"msg\":\"MATCH\"}}")]
+    [DataRow("{\"messageFields\":[{\"fieldName\":\"token\"}],\"hash\":\"hash\"}")]
+    public async Task Http200BusinessErrorsAreNotSuccess(string body)
+    {
+        using var handler = new Handler(_ => Task.FromResult(Json(body))); using var client = new HttpClient(handler); using var images = Images();
+        var result = await Provider(client).VerifyAsync(Guid.NewGuid(),images,default); Assert.AreEqual("PROVIDER_BUSINESS_ERROR",result.ErrorCode);
+    }
+    [TestMethod]
+    public async Task UnknownMappingAndMissingHashStayInconclusive()
+    {
+        Assert.AreEqual("Inconclusive",EkycVerdicts.Map("face-compare",JsonSerializer.SerializeToElement(new { score = 99.9 })));
+        using var handler = new Handler(_ => Task.FromResult(Json("{}"))); using var client = new HttpClient(handler); using var images = Images();
+        Assert.AreEqual("PROVIDER_UPLOAD_UNKNOWN",(await Provider(client).VerifyAsync(Guid.NewGuid(),images,default)).ErrorCode);
+        var mock = await new MockEkycProvider().VerifyAsync(Guid.NewGuid(),images,default); Assert.IsTrue(mock.IsMock); Assert.IsTrue(mock.Steps.All(s => s.Status == "DemoOnly"));
+    }
+    [TestMethod]
+    public async Task TimeoutIsNotAnApproval()
+    {
+        using var handler = new Handler(_ => throw new TaskCanceledException()); using var client = new HttpClient(handler); using var images = Images();
+        Assert.AreEqual("PROVIDER_TIMEOUT",(await Provider(client).VerifyAsync(Guid.NewGuid(),images,default)).ErrorCode);
+    }
+    private sealed class Handler(Func<HttpRequestMessage,Task<HttpResponseMessage>> respond) : HttpMessageHandler {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct) => respond(request);
+    }
+}

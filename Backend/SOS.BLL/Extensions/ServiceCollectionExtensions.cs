@@ -42,6 +42,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
         services.AddScoped<IPenaltyService, PenaltyService>();
         services.AddScoped<IReportService, ReportService>();
+        services.AddSingleton<EkycJobQueue>();
+        services.AddHostedService<EkycWorker>();
+        services.AddScoped<IEkycService, EkycService>();
         services.AddScoped<IStatisticsService, StatisticsService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
