@@ -160,6 +160,28 @@ class ApiClient {
     String fileField = 'file',
   }) => _multipart('POST', path, fields, filePath, fileField);
 
+  /// Sends memory-only attachments; rebuilds the request after token refresh.
+  Future<Object?> postMultipartBytes(
+    String path, {
+    required Map<String, List<int>> files,
+  }) async {
+    final response = await _perform(path, () async {
+      final request = http.MultipartRequest('POST', _uri(path))
+        ..headers['Accept'] = 'application/json';
+      for (final entry in files.entries) {
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            entry.key,
+            entry.value,
+            filename: '${entry.key}.bin',
+          ),
+        );
+      }
+      return request;
+    });
+    return _decode(response);
+  }
+
   Future<Object?> _multipart(
     String method,
     String path,
