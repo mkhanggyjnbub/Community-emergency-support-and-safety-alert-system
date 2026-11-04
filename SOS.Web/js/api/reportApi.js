@@ -11,6 +11,7 @@ export const reportApi = {
   submit: form => apiClient.post("/report/submit", form),
   getAll: () => apiClient.get("/report"),
   getParticipantProfile: (id, participant) => apiClient.get(`/report/${encodeURIComponent(id)}/profiles/${encodeURIComponent(participant)}`),
+  getTarget: id => apiClient.get(`/report/${encodeURIComponent(id)}/target`),
   getById: (reportId) => apiClient.get(`/report/${encodeURIComponent(reportId)}`),
   updateStatus: (reportId, request) => apiClient.patch(`/report/${encodeURIComponent(reportId)}/status`, request),
   getCommentReports({ commentId, status = "pending", page = 1, pageSize = 100 } = {}) {

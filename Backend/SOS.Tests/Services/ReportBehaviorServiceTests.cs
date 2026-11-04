@@ -27,10 +27,10 @@ public sealed class ReportBehaviorServiceTests
     {
         behaviors.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ViolationBehavior { BehaviorId = behaviorId, BehaviorName = "Thông tin sai lệch", IsActive = true });
-        reports.Setup(r => r.CreateIfNoActiveReportAsync(user, "checkpoint", target, "Thông tin sai lệch - Wrong location", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        reports.Setup(r => r.CreateWithBehaviorAsync(user, "checkpoint", target, "Thông tin sai lệch - Wrong location", It.IsAny<DateTime>(), behaviorId, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Report { ReportId = Guid.NewGuid(), Status = "pending" });
         await Service().CreateAsync(user, new("checkpoint", target, "  Wrong location  ") { BehaviorId = behaviorId }, default);
-        reports.Verify(r => r.CreateIfNoActiveReportAsync(user, "checkpoint", target, "Thông tin sai lệch - Wrong location", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        reports.Verify(r => r.CreateWithBehaviorAsync(user, "checkpoint", target, "Thông tin sai lệch - Wrong location", It.IsAny<DateTime>(), behaviorId, null, It.IsAny<CancellationToken>()), Times.Once);
     }
     [TestMethod]
     [DataRow(false)] [DataRow(true)]

@@ -16,7 +16,7 @@ public sealed class MapController : ControllerBase
 {
     private const string CheckpointManagerRole = "MapModerator";
     private const string SafetyVerifierRoles = "Customer,Supporter";
-    private const string DangerZoneViewerRoles = "Customer,Supporter,MapModerator";
+    private const string DangerZoneViewerRoles = "Customer,Supporter,Administrator,Dispatcher,MapModerator";
     private readonly IMapService _mapService;
 
     public MapController(IMapService mapService)

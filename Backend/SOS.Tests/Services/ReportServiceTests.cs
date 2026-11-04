@@ -196,19 +196,33 @@ public sealed class ReportServiceTests
     }
 
     [TestMethod]
-    [DataRow("active", 59, false)]
-    [DataRow("active", 60, true)]
-    [DataRow("resolved", 1, true)]
-    public async Task CreateSos_RequiresResolvedOrOneHourSinceTriggered(string status, int minutes, bool allowed)
+    [DataRow("Customer", "completed")]
+    [DataRow("Supporter", "pending")]
+    [DataRow("Supporter", "declined")]
+    public async Task CreateSos_RejectsNonParticipatingReporters(string userType, string rescueStatus)
     {
         _sos.Setup(r => r.GetByRequestIdAsync(_targetId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SosRequest { SosRequestId = _targetId, Status = status, TriggeredAt = _now.UtcDateTime.AddMinutes(-minutes) });
+            .ReturnsAsync(new SosRequest { Status = "resolved", RescueRequests = new List<RescueRequest> {
+                new() { SupporterUserId = _userId, Status = rescueStatus } } });
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Service(userType: userType)
+            .CreateAsync(_userId, new("sos", _targetId, "Reason"), default));
+        AssertNoCreate();
+    }
+
+    [TestMethod]
+    [DataRow("active", 14, false)]
+    [DataRow("active", 15, true)]
+    [DataRow("resolved", 1, true)]
+    public async Task CreateSos_RequiresResolvedOrFifteenMinutesSinceTriggered(string status, int minutes, bool allowed)
+    {
+        _sos.Setup(r => r.GetByRequestIdAsync(_targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SosRequest { SosRequestId = _targetId, Status = status, TriggeredAt = _now.UtcDateTime.AddMinutes(-minutes), RescueRequests = new List<RescueRequest> { new() { SupporterUserId = _userId, Status = "accepted" } } });
         AllowCreate("sos");
         if (allowed)
-            Assert.AreEqual("sos", (await Service().CreateAsync(_userId, new("sos", _targetId, "Reason"), default)).TargetType);
+            Assert.AreEqual("sos", (await Service(userType: "Supporter").CreateAsync(_userId, new("sos", _targetId, "Reason"), default)).TargetType);
         else
         {
-            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Service().CreateAsync(_userId, new("sos", _targetId, "Reason"), default));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Service(userType: "Supporter").CreateAsync(_userId, new("sos", _targetId, "Reason"), default));
             AssertNoCreate();
         }
     }

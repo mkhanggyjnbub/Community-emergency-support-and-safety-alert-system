@@ -107,7 +107,7 @@ export function openReportForm(target, trigger) {
     });
     body.append(photoLabel, camera, node("small", "report-form__hint", "Use your camera to take a photo. Existing images cannot be selected."), video, capture, stop, preview, remove);
   }
-  if (target.targetType === "sos") body.append(node("p", "report-form__hint", "SOS reports are available once the SOS is resolved or one hour after it was triggered."));
+  if (target.targetType === "sos") body.append(node("p", "report-form__hint", "Only Supporters who participated in this rescue can report it, once resolved or 15 minutes after it was triggered. These reports are reviewed automatically."));
   const status = node("p", "report-form__status"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); body.append(status);
   const footer = node("footer", "report-form__footer");
   const cancel = node("button", "report-form__cancel", "Cancel"); cancel.type = "button";
@@ -156,8 +156,8 @@ export function openReportForm(target, trigger) {
     busy = true; behaviorSelect.disabled = true; submit.disabled = true; cancel.disabled = true; close.disabled = true; reason.disabled = true; stopCamera(); if (camera) camera.disabled = true; if (capture) capture.disabled = true; if (remove) remove.disabled = true;
     submit.textContent = "Submitting…"; status.textContent = "";
     try {
-      await reportService.submit({ ...target, behaviorId: behaviorSelect.value, reason: reason.value, image: selectedImage });
-      submitted = true; status.textContent = "Your report has been submitted and is pending review."; status.classList.add("is-success");
+      const result = await reportService.submit({ ...target, behaviorId: behaviorSelect.value, reason: reason.value, image: selectedImage });
+      submitted = true; status.textContent = result?.status === "valid" ? "Your report has been submitted and automatically approved." : "Your report has been submitted and is pending review."; status.classList.add("is-success");
       submit.hidden = true; cancel.textContent = "Done";
     } catch (error) { status.textContent = error.message || "Unable to submit your report. Please try again."; }
     finally { busy = false; submit.disabled = false; cancel.disabled = false; close.disabled = false; reason.disabled = submitted; if (camera) camera.disabled = submitted || openingCamera; if (capture) capture.disabled = submitted; if (remove) remove.disabled = submitted; submit.textContent = "Submit report"; updateBehavior(); }

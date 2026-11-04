@@ -30,7 +30,7 @@ public sealed record ReportListResponse(
 
 public sealed record ReportTargetResponse(
     string Type, Guid Id, bool IsAvailable, string? Name, string? Content, string? Status,
-    Guid? AuthorUserId = null, string? AuthorName = null, string? ParentType = null, Guid? ParentId = null);
+    Guid? AuthorUserId = null, string? AuthorName = null, string? ParentType = null, Guid? ParentId = null, double? Latitude = null, double? Longitude = null);
 
 public sealed record ReportStatusHistoryResponse(
     Guid ActivityId, string? PreviousStatus, string Status, Guid? ReviewerStaffId,
@@ -38,10 +38,14 @@ public sealed record ReportStatusHistoryResponse(
 
 public sealed record ReportDetailResponse(
     ReportListItemResponse Report, ReportTargetResponse Target, string? ReviewerName,
-    IReadOnlyList<string> AllowedNextStatuses, IReadOnlyList<ReportStatusHistoryResponse> History, string? ImageUrl = null);
+    IReadOnlyList<string> AllowedNextStatuses, IReadOnlyList<ReportStatusHistoryResponse> History, string? ImageUrl = null,
+    bool CanDeductCredibility = false, Guid? ReportedBehaviorId = null, ReportPenaltySummary? Penalty = null);
+
+public sealed record ReportPenaltySummary(Guid? ViolationRecordId, int DeductedPoints, int? BalanceAfter,
+    bool AlreadyApplied, string? SkippedReason = null);
 
 public sealed record UpdateReportStatusRequest(
-    string Status, string ExpectedStatus, DateTime? ExpectedReviewedAt = null, string? ReviewNote = null);
+    string Status, string ExpectedStatus, DateTime? ExpectedReviewedAt = null, string? ReviewNote = null, Guid? BehaviorId = null, Guid? PenaltyId = null, int? ExpectedCredibilityDeduction = null);
 
 public sealed record UpdatedReportStatusResponse(
-    Guid ReportId, string Status, Guid ReviewedByStaffId, string? ReviewNote, DateTime ReviewedAt);
+    Guid ReportId, string Status, Guid ReviewedByStaffId, string? ReviewNote, DateTime ReviewedAt, ReportPenaltySummary? Penalty = null);

@@ -29,6 +29,16 @@ test("comment reports omit the photo field and submit a null image", async () =>
   await vi.waitFor(() => expect(dialog.textContent).toContain("pending review"));
   expect(reportService.submit).toHaveBeenCalledWith(expect.objectContaining({ image: null, reason: "Reason" }));
 });
+
+test("automatically approved reports show the returned outcome", async () => {
+  reportService.submit.mockResolvedValue({ reportId: "report", status: "valid" });
+  const dialog = openReportForm(target);
+  await selectBehavior(dialog);
+  dialog.querySelector("textarea").value = "Reason";
+  dialog.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() => expect(dialog.textContent).toContain("automatically approved"));
+  expect(dialog.textContent).not.toContain("pending review");
+});
 test("a rejected request preserves the reason and allows retry without duplicate requests", async () => {
   let reject;
   reportService.submit.mockReturnValue(new Promise((_, fail) => { reject = fail; }));

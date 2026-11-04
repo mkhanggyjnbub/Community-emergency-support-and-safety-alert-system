@@ -15,15 +15,15 @@ namespace SOS.Tests.Controllers;
 public sealed class ReportControllerTests
 {
     [TestMethod]
-    [DataRow(nameof(ReportController.Get), "Administrator")]
-    [DataRow(nameof(ReportController.GetSubjects), "Administrator")]
-    [DataRow(nameof(ReportController.GetSubjectReports), "Administrator")]
-    [DataRow(nameof(ReportController.GetCommentReports), "Administrator")]
-    [DataRow(nameof(ReportController.ReviewCommentReport), "Administrator")]
+    [DataRow(nameof(ReportController.Get), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.GetSubjects), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.GetSubjectReports), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.GetCommentReports), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.ReviewCommentReport), "Administrator,Dispatcher,MapModerator")]
     [DataRow(nameof(ReportController.Create), "Customer,Supporter")]
-    [DataRow(nameof(ReportController.GetById), "Administrator")]
-    [DataRow(nameof(ReportController.GetParticipantProfile), "Administrator")]
-    [DataRow(nameof(ReportController.UpdateStatus), "Administrator")]
+    [DataRow(nameof(ReportController.GetById), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.GetParticipantProfile), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.UpdateStatus), "Administrator,Dispatcher,MapModerator")]
     public void Endpoints_RestrictRoles(string method, string roles)
     {
         var attribute = typeof(ReportController).GetMethod(method)!.GetCustomAttribute<AuthorizeAttribute>();

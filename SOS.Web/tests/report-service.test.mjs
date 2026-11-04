@@ -28,13 +28,13 @@ test("status updates include optimistic concurrency fields and require a conclus
   expect(reportApi.updateStatus).toHaveBeenCalledWith('r1', { status: 'valid', expectedStatus: 'reviewing', expectedReviewedAt: snapshot.reviewedAt, reviewNote: 'Evidence checked' });
 });
 
-test("report management requires Administrator in the staff login domain", async () => {
+test("report management accepts the three staff roles only", async () => {
   authService.getSession.mockResolvedValue({ role: 'Dispatcher', loginType: 'STAFF' });
-  await expect(reportService.requireAdmin()).rejects.toMatchObject({ status: 403 });
+  await expect(reportService.requireAccess()).resolves.toMatchObject({ role: 'Dispatcher' });
   authService.getSession.mockResolvedValue({ role: 'Administrator', loginType: 'USER' });
-  await expect(reportService.requireAdmin()).rejects.toMatchObject({ status: 403 });
+  await expect(reportService.requireAccess()).rejects.toMatchObject({ status: 403 });
   authService.getSession.mockResolvedValue({ role: 'Administrator', loginType: 'STAFF' });
-  await expect(reportService.requireAdmin()).resolves.toMatchObject({ role: 'Administrator' });
+  await expect(reportService.requireAccess()).resolves.toMatchObject({ role: 'Administrator' });
 });
 
 test("active behavior catalog loads every page and omits inactive entries", async () => {

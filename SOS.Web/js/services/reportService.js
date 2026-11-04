@@ -1,3 +1,4 @@
+import { penaltyService } from "./penaltyService.js";
 import { reportApi } from "../api/reportApi.js";
 import { violationBehaviorService } from "./violationBehaviorService.js";
 import { authService } from "./authService.js";
@@ -23,18 +24,29 @@ export const reportService = {
     } while (pageNumber <= totalPages);
     return items;
   },
-  async requireAdmin() {
+  async getPenalties(behaviorId) {
+    const items = []; let pageNumber = 1, totalPages;
+    do {
+      const result = await penaltyService.list({ behaviorId, isActive: true, pageNumber, pageSize: 100 });
+      if (!Number.isInteger(result.totalPages) || result.totalPages < 0) throw new Error('The penalty list is invalid.');
+      totalPages = result.totalPages;
+      items.push(...result.items.filter(p => p.isActive && p.behaviorId === behaviorId)); pageNumber++;
+    } while (pageNumber <= totalPages);
+    return items;
+  },
+  async requireAccess() {
     const session = await authService.getSession();
-    if (session?.loginType !== 'STAFF' || session.role !== 'Administrator') {
-      const error = new Error('Only Administrators can manage reports.'); error.status = session ? 403 : 401; throw error;
+    if (session?.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role)) {
+      const error = new Error('Only authorized staff can access report management.'); error.status = session ? 403 : 401; throw error;
     }
     return session;
   },
   async getSubjects(filters, options) { return page(await reportApi.getSubjects(filters, options)); },
   async getSubjectReports(type, id, filters, options) { return page(await reportApi.getSubjectReports(type, id, filters, options)); },
   async getParticipantProfile(id, participant) { return data(await reportApi.getParticipantProfile(id, participant)); },
+  async getTarget(id) { return data(await reportApi.getTarget(id)); },
   async getDetail(id) { return data(await reportApi.getById(id)); },
-  async updateStatus(snapshot, status, reviewNote) {
+  async updateStatus(snapshot, status, reviewNote, enforcement) {
     const note = reviewNote.trim();
     if (!['pending', 'reviewing'].includes(snapshot.status)) throw new Error('This report has already been concluded.');
     if (!(snapshot.status === 'pending' ? ['reviewing'] : ['valid', 'invalid']).includes(status)) throw new Error('Select an allowed report status.');
@@ -42,6 +54,7 @@ export const reportService = {
     if (note.length > 1000) throw new Error('Review note cannot exceed 1000 characters.');
     return data(await reportApi.updateStatus(snapshot.reportId, {
       status, expectedStatus: snapshot.status, expectedReviewedAt: snapshot.reviewedAt, reviewNote: note || null,
+      ...(status === 'valid' && enforcement ? { behaviorId: enforcement.behaviorId, penaltyId: enforcement.penaltyId, expectedCredibilityDeduction: enforcement.expectedCredibilityDeduction } : {}),
     }));
   },
   async submit({ targetType, targetId, behaviorId, reason, image = null }) {
