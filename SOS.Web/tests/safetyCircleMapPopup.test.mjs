@@ -21,11 +21,11 @@ test("location is Live only while fresh, active, and realtime is connected", () 
 });
 
 test("popup formats friendly relative update times", () => {
-  expect(formatLiveLocationAge(location.capturedAt, now)).toBe("15 giây trước");
-  expect(formatLiveLocationAge("2026-11-04T11:58:00Z", now)).toBe("2 phút trước");
-  expect(formatLiveLocationAge("2026-11-04T11:00:00Z", now)).toBe("1 giờ trước");
+  expect(formatLiveLocationAge(location.capturedAt, now)).toBe("15 seconds ago");
+  expect(formatLiveLocationAge("2026-11-04T11:58:00Z", now)).toBe("2 minutes ago");
+  expect(formatLiveLocationAge("2026-11-04T11:00:00Z", now)).toBe("1 hour ago");
 });
 
-test("popup uses the required address fallback without reverse geocoding", () => {
+test("Vietnamese address fallback remains localized", () => {
   expect(UNKNOWN_LIVE_LOCATION_ADDRESS).toBe("Không xác định được địa chỉ");
 });

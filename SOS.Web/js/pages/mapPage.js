@@ -1,9 +1,9 @@
 import { reportContextId } from '../utils/reportNavigation.js';
-import { mapService } from "../services/mapService.js?v=20261104.2";
+import { mapService } from "../services/mapService.js?v=20261104.3";
 import { createReportButton } from "../components/reportForm.js";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
-import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261104.1";
+import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261104.3";
 import { mountDirectionsPlanner } from "./directionsPlanner.js?v=20261101.2";
 import { createMapComments } from "../components/mapComments.js?v=20261101.2";
 import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261104.2";
@@ -179,7 +179,7 @@ export async function mountMap(root, session) {
       await initializeActiveSos(state);
     }
     if (["Customer", "Supporter"].includes(session?.role)) {
-      mountSafetyCircleMapOverlay(root, map, session.userId);
+      mountSafetyCircleMapOverlay(root, map, session.userId, configuration.apiKey);
     }
     await focusReportedTarget(elements, state);
   } catch (error) {

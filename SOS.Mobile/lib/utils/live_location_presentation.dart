@@ -13,9 +13,15 @@ bool isLiveLocation(
 
 String formatLiveLocationAge(DateTime capturedAt, {DateTime? now}) {
   final elapsed = (now ?? DateTime.now()).difference(capturedAt.toLocal());
-  if (elapsed.isNegative || elapsed.inSeconds < 5) return 'vừa cập nhật';
-  if (elapsed.inSeconds < 60) return '${elapsed.inSeconds} giây trước';
-  if (elapsed.inMinutes < 60) return '${elapsed.inMinutes} phút trước';
-  if (elapsed.inHours < 24) return '${elapsed.inHours} giờ trước';
-  return '${elapsed.inDays} ngày trước';
+  if (elapsed.isNegative || elapsed.inSeconds < 5) return 'just updated';
+  if (elapsed.inSeconds < 60) {
+    return '${elapsed.inSeconds} ${elapsed.inSeconds == 1 ? 'second' : 'seconds'} ago';
+  }
+  if (elapsed.inMinutes < 60) {
+    return '${elapsed.inMinutes} ${elapsed.inMinutes == 1 ? 'minute' : 'minutes'} ago';
+  }
+  if (elapsed.inHours < 24) {
+    return '${elapsed.inHours} ${elapsed.inHours == 1 ? 'hour' : 'hours'} ago';
+  }
+  return '${elapsed.inDays} ${elapsed.inDays == 1 ? 'day' : 'days'} ago';
 }
