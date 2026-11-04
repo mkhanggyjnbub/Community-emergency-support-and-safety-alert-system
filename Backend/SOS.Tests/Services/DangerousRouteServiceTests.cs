@@ -70,6 +70,43 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
+    public async Task GetDangerousRoutesAsync_ModerationView_HidesPrivateRoute()
+    {
+        var privateRoute = CreateRoute("approved") with
+        {
+            CreatedByAppUserId = UserId,
+            Visibility = "private"
+        };
+
+        var result = await CreateService(new DangerousRouteRepositoryStub(privateRoute))
+            .GetDangerousRoutesAsync(true);
+
+        Assert.IsEmpty(result);
+    }
+
+    [TestMethod]
+    public async Task UpdateOwnedPrivateDangerousRouteAsync_PrivateTarget_UpdatesWithoutChangeRequest()
+    {
+        var route = CreateRoute("approved") with
+        {
+            CreatedByAppUserId = UserId,
+            Visibility = "private"
+        };
+        var repository = new DangerousRouteRepositoryStub(route);
+
+        var result = await CreateService(repository).UpdateOwnedPrivateDangerousRouteAsync(
+            route.RouteId,
+            UserId,
+            new UpdateDangerousRouteRequest(
+                "My updated route", "Private notes", 10, 106, 10.2, 106.2,
+                "high", "approved", null, null, "private"));
+
+        Assert.AreEqual("My updated route", result.RouteName);
+        Assert.AreEqual("private", result.Visibility);
+        Assert.IsEmpty(repository.Changes);
+    }
+
+    [TestMethod]
     public async Task CreateDangerousRouteAsync_InvalidVisibility_IsRejectedBeforeUpload()
     {
         var storage = new FileStorageStub();
