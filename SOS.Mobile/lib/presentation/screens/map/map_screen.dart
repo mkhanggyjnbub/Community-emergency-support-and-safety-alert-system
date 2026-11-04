@@ -3282,6 +3282,26 @@ class _CircleMemberLocationSheetState
     });
   }
 
+  String _circleLabelFor(
+    CircleLiveLocation location,
+    SafetyCircleProvider circles,
+  ) {
+    final own = circles.ownCircle;
+    if (own?.id == location.circleId) {
+      return own!.owner.id == location.userId
+          ? 'Owner Circle'
+          : '${own.owner.name}\'s Circle';
+    }
+    for (final membership in circles.memberships) {
+      if (membership.id != location.circleId) continue;
+      return membership.ownerName.trim().toLowerCase() ==
+              location.name.trim().toLowerCase()
+          ? 'Owner Circle'
+          : '${membership.ownerName}\'s Circle';
+    }
+    return 'Safety Circle';
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<MapProvider>();
@@ -3299,6 +3319,10 @@ class _CircleMemberLocationSheetState
       location,
       now: now,
       realtimeConnected: provider.circleRealtimeConnected,
+    );
+    final circleLabel = _circleLabelFor(
+      location,
+      context.watch<SafetyCircleProvider>(),
     );
     final displayName = location.name.trim().isEmpty
         ? 'Safety Circle member'
@@ -3341,7 +3365,7 @@ class _CircleMemberLocationSheetState
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 6),
-                        _LocationStatusChip(live: live),
+                        _LocationStatusChip(live: live, label: circleLabel),
                       ],
                     ),
                   ),
@@ -3383,7 +3407,7 @@ class _CircleMemberLocationSheetState
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Vị trí cuối cùng có thể không còn chính xác.',
+                          'The last known location may no longer be accurate.',
                           style: TextStyle(color: Color(0xFF714200)),
                         ),
                       ),
@@ -3445,9 +3469,10 @@ class _MemberInfoAvatar extends StatelessWidget {
 }
 
 class _LocationStatusChip extends StatelessWidget {
-  const _LocationStatusChip({required this.live});
+  const _LocationStatusChip({required this.live, required this.label});
 
   final bool live;
+  final String label;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -3457,7 +3482,7 @@ class _LocationStatusChip extends StatelessWidget {
       borderRadius: BorderRadius.circular(999),
     ),
     child: Text(
-      live ? 'Live' : 'Last Known',
+      label,
       style: TextStyle(
         color: live ? const Color(0xFF087A55) : const Color(0xFF59635F),
         fontWeight: FontWeight.w700,
