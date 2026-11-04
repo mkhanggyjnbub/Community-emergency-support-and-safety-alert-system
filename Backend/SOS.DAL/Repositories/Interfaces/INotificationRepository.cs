@@ -11,6 +11,8 @@ public interface INotificationRepository : IGenericRepository<Notification>
         Guid notificationId, Guid actorId, bool isStaff,
         CancellationToken cancellationToken = default);
 
+    void DeleteRecipient(NotificationRecipient recipient);
+
     Task<IReadOnlyList<Notification>> GetCreatedNotificationsAsync(
         Guid staffId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 

@@ -60,6 +60,7 @@ import '../providers/sos_provider.dart';
 import '../providers/safety_circle_provider.dart';
 import '../providers/user_provider.dart';
 import '../providers/violation_behavior_provider.dart';
+import '../presentation/components/managed_notification_popup.dart';
 import '../presentation/screens/auth/auth_gate.dart';
 import '../services/location_service.dart';
 import '../services/live_location_sharing_service.dart';
@@ -120,7 +121,7 @@ class _SosAppState extends State<SosApp> {
   late final EmergencyCommunicationGateway _emergencyCommunication;
   late final EmergencyContactDispatcher _emergencyContactDispatcher;
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
-  final Set<String> _shownEmergencyIds = <String>{};
+  final Set<String> _shownManagedNotificationIds = <String>{};
 
   @override
   void initState() {
@@ -175,8 +176,8 @@ class _SosAppState extends State<SosApp> {
         if (notification.type.startsWith('safety_circle_')) {
           unawaited(_safetyCircleProvider.refreshFromRealtime());
         }
-        if (notification.type == 'emergency') {
-          _showEmergencyPopup(notification);
+        if (shouldShowManagedNotificationPopup(notification)) {
+          _showManagedNotificationPopup(notification);
         }
       },
     );
@@ -219,8 +220,11 @@ class _SosAppState extends State<SosApp> {
     _commentProvider = CommentProvider(
       RemoteCommentRepository(CommentApi(_apiClient)),
       realtime: _mapRealtime,
-      canUseRealtime: () => const {'Customer', 'Supporter', 'MapModerator'}
-          .contains(_sessionProvider.currentUser?.userType),
+      canUseRealtime: () => const {
+        'Customer',
+        'Supporter',
+        'MapModerator',
+      }.contains(_sessionProvider.currentUser?.userType),
     );
     _mapProvider = MapProvider(
       _mapRepository,
@@ -254,7 +258,7 @@ class _SosAppState extends State<SosApp> {
         _boundSessionVersion != _sessionProvider.sessionVersion) {
       final previousOwner = _boundSessionUserId;
       _boundSessionVersion = _sessionProvider.sessionVersion;
-      _shownEmergencyIds.clear();
+      _shownManagedNotificationIds.clear();
       _apiClient.cancelBackgroundReads();
       _apiClient.setBackgroundPaused(false);
       _boundSessionUserId = boundUserId;
@@ -292,65 +296,28 @@ class _SosAppState extends State<SosApp> {
       unawaited(_liveSharing.restore(remoteUserId));
       unawaited(_notificationProvider.load());
       unawaited(_notificationProvider.startRealtime());
-      if (const {'Customer', 'Supporter'}.contains(_sessionProvider.currentUser?.userType)) {
-        unawaited(_deviceNotificationService.start((notification) {
-          _notificationProvider.receiveExternalNotification(notification);
-        }));
+      if (const {
+        'Customer',
+        'Supporter',
+      }.contains(_sessionProvider.currentUser?.userType)) {
+        unawaited(
+          _deviceNotificationService.start((notification) {
+            _notificationProvider.receiveExternalNotification(notification);
+          }),
+        );
       }
     }
   }
 
-  void _showEmergencyPopup(NotificationModel notification) {
-    if (!_shownEmergencyIds.add(notification.id)) return;
+  void _showManagedNotificationPopup(NotificationModel notification) {
+    if (!_shownManagedNotificationIds.add(notification.id)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final context = _navigatorKey.currentContext;
       if (!mounted || context == null) {
-        _shownEmergencyIds.remove(notification.id);
+        _shownManagedNotificationIds.remove(notification.id);
         return;
       }
-      final vietnamTime = notification.createdAt.toUtc().add(
-        const Duration(hours: 7),
-      );
-      final minute = vietnamTime.minute.toString().padLeft(2, '0');
-      unawaited(
-        showDialog<void>(
-          context: context,
-          barrierDismissible: true,
-          builder: (dialog) => AlertDialog(
-            icon: const Icon(
-              Icons.warning_amber_rounded,
-              color: Colors.red,
-              size: 56,
-            ),
-            title: Text(notification.title),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'From: ${notification.senderName} (${notification.senderRole})',
-                  style: Theme.of(dialog).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 8),
-                Text(notification.summary),
-                const SizedBox(height: 12),
-                Text(
-                  'Alert time: ${vietnamTime.day.toString().padLeft(2, '0')}/'
-                  '${vietnamTime.month.toString().padLeft(2, '0')}/${vietnamTime.year} '
-                  '${vietnamTime.hour.toString().padLeft(2, '0')}:$minute (UTC+7)',
-                  style: Theme.of(dialog).textTheme.bodySmall,
-                ),
-              ],
-            ),
-            actions: [
-              FilledButton(
-                onPressed: () => Navigator.pop(dialog),
-                child: const Text('Acknowledge'),
-              ),
-            ],
-          ),
-        ),
-      );
+      unawaited(showManagedNotificationPopup(context, notification));
     });
   }
 

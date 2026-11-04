@@ -121,6 +121,24 @@ public sealed class NotificationService : INotificationService
             DateTime.UtcNow, safetyCircleRequest, safetyCircleRemoval);
     }
 
+    public async Task DeleteNotificationAsync(
+        Guid notificationId, Guid actorId, string loginType,
+        CancellationToken cancellationToken = default)
+    {
+        if (notificationId == Guid.Empty)
+            throw new ArgumentException(null, nameof(notificationId));
+
+        var isStaff = ValidateActor(actorId, loginType);
+        var recipient = await _notificationRepository.GetRecipientNotificationAsync(
+            notificationId, actorId, isStaff, cancellationToken)
+            ?? throw new KeyNotFoundException("Notification not found.");
+        if (isStaff)
+            recipient.IsHidden = true;
+        else
+            _notificationRepository.DeleteRecipient(recipient);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<CreatedNotificationResponse> CreateManagedNotificationAsync(
         Guid staffId, CreateNotificationRequest request,
         CancellationToken cancellationToken = default)
@@ -148,8 +166,9 @@ public sealed class NotificationService : INotificationService
             DeliveryAttempts = scheduled ? 0 : 1
         };
         await _notificationRepository.AddAsync(notification, cancellationToken);
-        if (!scheduled)
-            await AddResolvedRecipientsAsync(notification, input.CanonicalAddress, cancellationToken);
+        // Resolve a stable recipient snapshot while the request is being validated.
+        // Scheduled delivery must not depend on rebuilding the audience later in a worker scope.
+        await AddResolvedRecipientsAsync(notification, input.CanonicalAddress, cancellationToken);
         await _notificationRepository.SaveChangesAsync(cancellationToken);
         if (!scheduled)
             await DispatchManagedNotificationAsync(notification, cancellationToken);
@@ -173,6 +192,19 @@ public sealed class NotificationService : INotificationService
         return notification?.ToCreatedResponse();
     }
 
+    public async Task DeleteCreatedNotificationAsync(
+        Guid notificationId, Guid staffId, CancellationToken cancellationToken = default)
+    {
+        if (notificationId == Guid.Empty)
+            throw new ArgumentException(null, nameof(notificationId));
+        await GetManagedNotificationActorAsync(staffId, cancellationToken);
+        var notification = await _notificationRepository.GetCreatedNotificationAsync(
+            notificationId, staffId, true, cancellationToken)
+            ?? throw new KeyNotFoundException("Notification not found.");
+        notification.IsHiddenByCreator = true;
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<CreatedNotificationResponse> UpdateScheduledNotificationAsync(
         Guid notificationId, Guid staffId, UpdateScheduledNotificationRequest request,
         CancellationToken cancellationToken = default)
@@ -194,6 +226,8 @@ public sealed class NotificationService : INotificationService
         notification.CommuneCode = input.CommuneCode;
         notification.ScheduledAt = input.ScheduledAt;
         notification.FailureReason = null;
+        await AddResolvedRecipientsAsync(
+            notification, input.CanonicalAddress, cancellationToken, replaceExisting: true);
         try
         {
             await _notificationRepository.SaveChangesAsync(cancellationToken);
@@ -675,9 +709,9 @@ public sealed class NotificationService : INotificationService
 
     private async Task AddResolvedRecipientsAsync(
         Notification notification, string? canonicalAddress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool replaceExisting = false)
     {
-        if (notification.NotificationRecipients.Count > 0) return;
+        if (!replaceExisting && notification.NotificationRecipients.Count > 0) return;
         var targets = await _notificationRepository.ResolveTargetsAsync(
             notification.TargetAudiences,
             notification.ProvinceCode,
@@ -691,7 +725,26 @@ public sealed class NotificationService : INotificationService
             .ToArray();
         if (userIds.Length == 0 && staffIds.Length == 0)
             throw new RequestValidationException("No active eligible recipients match the selected audience and location.");
-        foreach (var userId in userIds)
+
+        if (replaceExisting)
+        {
+            var desiredUserIds = userIds.ToHashSet();
+            var desiredStaffIds = staffIds.ToHashSet();
+            foreach (var recipient in notification.NotificationRecipients.Where(recipient =>
+                         recipient.AppUserId is Guid userId && !desiredUserIds.Contains(userId) ||
+                         recipient.StaffId is Guid staffId && !desiredStaffIds.Contains(staffId)).ToArray())
+                notification.NotificationRecipients.Remove(recipient);
+        }
+
+        var existingUserIds = notification.NotificationRecipients
+            .Where(recipient => recipient.AppUserId.HasValue)
+            .Select(recipient => recipient.AppUserId!.Value)
+            .ToHashSet();
+        var existingStaffIds = notification.NotificationRecipients
+            .Where(recipient => recipient.StaffId.HasValue)
+            .Select(recipient => recipient.StaffId!.Value)
+            .ToHashSet();
+        foreach (var userId in userIds.Where(userId => !existingUserIds.Contains(userId)))
             notification.NotificationRecipients.Add(new NotificationRecipient
             {
                 RecipientId = Guid.CreateVersion7(),
@@ -699,7 +752,7 @@ public sealed class NotificationService : INotificationService
                 AppUserId = userId,
                 DeliveryStatus = NotificationConstants.PendingDeliveryStatus
             });
-        foreach (var staffId in staffIds)
+        foreach (var staffId in staffIds.Where(staffId => !existingStaffIds.Contains(staffId)))
             notification.NotificationRecipients.Add(new NotificationRecipient
             {
                 RecipientId = Guid.CreateVersion7(),

@@ -399,7 +399,8 @@ CREATE TABLE notification (
     target_type varchar(30),
     target_id uuid,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    expires_at timestamptz
+    expires_at timestamptz,
+    is_hidden_by_creator boolean NOT NULL DEFAULT false
 );
 
 CREATE TABLE notification_recipient (

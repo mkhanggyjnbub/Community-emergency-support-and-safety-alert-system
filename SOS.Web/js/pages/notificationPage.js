@@ -2,6 +2,12 @@ import { notificationService } from "../services/notificationService.js";
 import { safetyCircleService } from "../services/safetyCircleService.js";
 import { createModal } from "../components/modal.js";
 import { formatter } from "../utils/formatter.js";
+import { canEditScheduledNotification } from "../utils/notificationSchedule.js";
+import {
+  NOTIFICATION_PAGE_SIZE,
+  nextNotificationVisibleCount,
+  paginateNotifications,
+} from "../utils/notificationPagination.js";
 import { createSosProfileTrigger } from '../components/sosUserProfile.js';
 
 function makeElement(tag, className, text) {
@@ -28,6 +34,9 @@ export function mountNotificationPage(root, loginUrl, session) {
   signIn.href = loginUrl;
   const empty = root.querySelector("[data-empty]");
   const list = root.querySelector("[data-list]");
+  const listPanel = root.querySelector("[data-list-panel]");
+  const loadMore = root.querySelector("[data-load-more]");
+  const loadMoreFooter = root.querySelector("[data-load-more-footer]");
   const tabs = [...root.querySelectorAll("[data-tab]")];
   const createdTab = root.querySelector('[data-tab="created"]');
   const createButton = root.querySelector("[data-create]");
@@ -38,19 +47,29 @@ export function mountNotificationPage(root, loginUrl, session) {
   let editingId = null;
   let addressOptions = null;
   let loadSequence = 0;
+  let silentLoadPending = false;
+  let editExpiryTimers = [];
+  const initialVisibleCount = canCreate ? NOTIFICATION_PAGE_SIZE : Number.MAX_SAFE_INTEGER;
+  const viewState = {
+    received: { notifications: [], visibleCount: initialVisibleCount },
+    created: { notifications: [], visibleCount: initialVisibleCount },
+  };
 
   if (canCreate) {
+    listPanel.classList.add("notification-list-panel--managed");
     createdTab.hidden = false;
     createButton.hidden = false;
     createButton.textContent = session.role === "Dispatcher" ? "Create Emergency Notification" : "Create Notification";
   }
 
   function render(notifications) {
+    editExpiryTimers.forEach(timer => window.clearTimeout(timer));
+    editExpiryTimers = [];
+    const state = viewState[currentView];
+    state.notifications = notifications;
+    const page = paginateNotifications(notifications, state.visibleCount);
     list.replaceChildren();
-    const seen = new Set();
-    for (const notification of notifications) {
-      if (seen.has(notification.notificationId)) continue;
-      seen.add(notification.notificationId);
+    for (const notification of page.items) {
       const item = makeElement("li");
       const button = makeElement("button", "notification-item");
       button.type = "button";
@@ -63,7 +82,7 @@ export function mountNotificationPage(root, loginUrl, session) {
             `${notification.notificationType} · ${formatter.dateTime(notification.createdAt)} · ${notification.isRead ? "Read" : "Unread"}`),
           makeElement("span", "notification-item__summary", notification.summary),
         );
-        button.addEventListener("click", () => openDetail(notification.notificationId, button));
+        button.addEventListener("click", () => openDetail(notification, button));
         item.append(button);
       } else {
         button.append(
@@ -78,25 +97,48 @@ export function mountNotificationPage(root, loginUrl, session) {
               ? `Scheduled: ${formatVietnam(notification.scheduledAt)}`
               : `Created: ${formatter.dateTime(notification.createdAt)}`),
         );
-        button.addEventListener("click", () => openCreatedDetail(notification.notificationId, button));
+        button.addEventListener("click", () => openCreatedDetail(notification, button));
         item.append(button);
-        if (notification.canEdit) {
-          const edit = makeElement("button", "btn-outline notification-item__edit", "Edit");
-          edit.type = "button";
-          edit.addEventListener("click", () => openCompose(notification));
-          item.append(edit);
+      }
+
+      const actions = makeElement("div", "notification-item__actions");
+      if (currentView === "created" && canEditScheduledNotification(notification)) {
+        const edit = makeElement("button", "btn-outline notification-item__edit", "Edit");
+        edit.type = "button";
+        edit.addEventListener("click", () => openCompose(notification));
+        actions.append(edit);
+        const remaining = Date.parse(notification.scheduledAt) - Date.now();
+        if (remaining <= 2_147_483_647) {
+          editExpiryTimers.push(window.setTimeout(() => edit.remove(), Math.max(remaining, 0)));
         }
       }
+
+      const remove = makeElement("button", "btn-outline notification-item__delete", "🗑");
+      remove.type = "button";
+      remove.title = "Delete notification";
+      remove.setAttribute("aria-label", "Delete notification");
+      remove.addEventListener("click", () => deleteNotification(notification, remove));
+      actions.append(remove);
+      item.append(actions);
       list.append(item);
     }
-    empty.hidden = seen.size > 0;
-    list.hidden = seen.size === 0;
+    empty.hidden = page.total > 0;
+    listPanel.hidden = page.total === 0;
+    loadMore.hidden = !page.hasMore;
+    loadMoreFooter.hidden = !page.hasMore;
+    if (page.hasMore) {
+      loadMore.textContent = `View more (${Math.min(NOTIFICATION_PAGE_SIZE, page.remaining)})`;
+    }
   }
 
-  async function load() {
+  async function load({ silent = false } = {}) {
+    if (silent && (silentLoadPending || !loading.hidden)) return;
+    if (silent) silentLoadPending = true;
     const sequence = ++loadSequence;
-    loading.hidden = false;
-    error.hidden = true;
+    if (!silent) {
+      loading.hidden = false;
+      error.hidden = true;
+    }
     try {
       const notifications = currentView === "created"
         ? await notificationService.listCreatedNotifications()
@@ -106,7 +148,8 @@ export function mountNotificationPage(root, loginUrl, session) {
       render(notifications);
     } catch (requestError) {
       if (sequence !== loadSequence) return;
-      list.hidden = true;
+      if (silent) return;
+      listPanel.hidden = true;
       empty.hidden = true;
       error.hidden = false;
       errorMessage.textContent = requestError?.status === 401
@@ -117,7 +160,8 @@ export function mountNotificationPage(root, loginUrl, session) {
       retry.hidden = requestError?.status === 401 || requestError?.status === 403;
       signIn.hidden = requestError?.status !== 401;
     } finally {
-      if (sequence === loadSequence) loading.hidden = true;
+      if (silent) silentLoadPending = false;
+      if (!silent && sequence === loadSequence) loading.hidden = true;
     }
   }
 
@@ -180,6 +224,7 @@ export function mountNotificationPage(root, loginUrl, session) {
   async function openCompose(notification = null) {
     editingId = notification?.notificationId ?? null;
     composeForm.reset();
+    compose.classList.toggle("notification-compose--emergency", session.role === "Dispatcher");
     compose.querySelector("[data-compose-error]").hidden = true;
     compose.querySelector("[data-compose-title]").textContent = editingId ? "Edit Scheduled Notification" : createButton.textContent;
     compose.querySelector("[data-compose-kind]").textContent = session.role === "Dispatcher"
@@ -214,6 +259,7 @@ export function mountNotificationPage(root, loginUrl, session) {
         fillCommunes("");
       }
       syncComposeFields();
+      updateComposeCharacterCounts();
       compose.showModal();
       composeForm.elements.title.focus();
     } catch (requestError) {
@@ -229,6 +275,13 @@ export function mountNotificationPage(root, loginUrl, session) {
     const scheduledLabel = compose.querySelector("[data-scheduled-at]");
     scheduledLabel.hidden = !scheduled;
     composeForm.elements.scheduledAt.required = scheduled;
+  }
+
+  function updateComposeCharacterCounts() {
+    compose.querySelector("[data-title-count]").textContent =
+      `${composeForm.elements.title.value.length} / 150`;
+    compose.querySelector("[data-content-count]").textContent =
+      `${composeForm.elements.content.value.length} / 4000`;
   }
 
   async function submitCompose(event) {
@@ -274,9 +327,17 @@ export function mountNotificationPage(root, loginUrl, session) {
       else await notificationService.createNotification(payload);
       compose.close();
       currentView = "created";
+      viewState.created.visibleCount = NOTIFICATION_PAGE_SIZE;
       tabs.forEach(tab => tab.setAttribute("aria-selected", String(tab.dataset.tab === currentView)));
       await load();
     } catch (requestError) {
+      if (requestError?.status === 409) {
+        compose.close();
+        currentView = "created";
+        viewState.created.visibleCount = NOTIFICATION_PAGE_SIZE;
+        await load();
+        return;
+      }
       feedback.textContent = requestError.message || "Unable to save the notification.";
       feedback.hidden = false;
     } finally {
@@ -284,33 +345,76 @@ export function mountNotificationPage(root, loginUrl, session) {
     }
   }
 
-  async function openCreatedDetail(notificationId, trigger) {
+  async function deleteNotification(notification, trigger) {
+    if (!window.confirm("Delete this notification?")) return;
+    const deletingView = currentView;
+    trigger.disabled = true;
+    try {
+      if (deletingView === "created") {
+        await notificationService.deleteCreatedNotification(notification.notificationId);
+      } else {
+        await notificationService.deleteNotification(notification.notificationId);
+      }
+      const state = viewState[deletingView];
+      state.notifications = state.notifications.filter(
+        item => item.notificationId !== notification.notificationId,
+      );
+      if (currentView === deletingView) render(state.notifications);
+      if (deletingView === "received") {
+        document.dispatchEvent(new Event("sos:notification-read"));
+      }
+    } catch (requestError) {
+      trigger.disabled = false;
+      window.alert(requestError?.status === 404
+        ? "This notification is no longer available."
+        : requestError?.message || "Unable to delete the notification.");
+    }
+  }
+
+  async function openCreatedDetail(notification, trigger) {
+    const notificationId = notification.notificationId;
+    const dialog = createModal({ title: notification.title, content: notification.content });
+    dialog.classList.add("notification-detail");
+    const content = dialog.querySelector(".modal__content");
+    content.append(
+      makeElement("p", "notification-item__meta", `${notification.notificationType} · ${notification.lifecycleStatus}`),
+      makeElement("p", "notification-item__sender", `Created by: ${notification.senderName} (${notification.senderRole})`),
+      makeElement("p", "notification-item__meta", `Audience: ${notification.targetAudiences.join(", ")} · ${notification.recipientCount} recipients`),
+    );
+    const close = makeElement("button", "btn-outline", "Close");
+    close.type = "button";
+    close.addEventListener("click", () => dialog.close());
+    dialog.append(close);
+    document.body.append(dialog);
+    dialog.addEventListener("close", () => { dialog.remove(); trigger?.focus(); }, { once: true });
+    dialog.showModal();
     try {
       const detail = await notificationService.getCreatedNotification(notificationId);
-      const dialog = createModal({ title: detail.title, content: detail.content });
-      dialog.classList.add("notification-detail");
-      const content = dialog.querySelector(".modal__content");
-      content.append(
+      if (!dialog.isConnected) return;
+      dialog.querySelector("h2").textContent = detail.title;
+      content.replaceChildren(
+        makeElement("p", "notification-detail__content", detail.content),
         makeElement("p", "notification-item__meta", `${detail.notificationType} · ${detail.lifecycleStatus}`),
         makeElement("p", "notification-item__sender", `Created by: ${detail.senderName} (${detail.senderRole})`),
         makeElement("p", "notification-item__meta", `Audience: ${detail.targetAudiences.join(", ")} · ${detail.recipientCount} recipients`),
       );
-      const close = makeElement("button", "btn-outline", "Close");
-      close.type = "button";
-      close.addEventListener("click", () => dialog.close());
-      dialog.append(close);
-      document.body.append(dialog);
-      dialog.addEventListener("close", () => { dialog.remove(); trigger?.focus(); }, { once: true });
-      dialog.showModal();
     } catch (requestError) {
-      window.alert(requestError.message || "Unable to load notification details.");
+      if (!dialog.isConnected) return;
+      content.append(makeElement("p", "notification-detail__error",
+        requestError.message || "Unable to refresh notification details."));
     }
   }
 
-  async function openDetail(notificationId, trigger) {
-    const dialog = createModal({ title: "Notification details", content: "Loading notification…" });
+  async function openDetail(notification, trigger) {
+    const notificationId = notification.notificationId;
+    const dialog = createModal({ title: notification.title, content: notification.summary });
     dialog.classList.add("notification-detail");
     const content = dialog.querySelector(".modal__content");
+    content.append(
+      makeElement("p", "notification-item__sender", `From: ${notification.senderName} (${notification.senderRole})`),
+      makeElement("p", "notification-item__meta",
+        `${notification.notificationType} · ${formatter.dateTime(notification.createdAt)}`),
+    );
     const close = makeElement("button", "btn-outline", "Close");
     close.type = "button";
     close.addEventListener("click", () => dialog.close());
@@ -447,25 +551,35 @@ export function mountNotificationPage(root, loginUrl, session) {
         retryDetail.type = "button";
         retryDetail.addEventListener("click", () => {
           dialog.close();
-          window.setTimeout(() => openDetail(notificationId, trigger), 0);
+          window.setTimeout(() => openDetail(notification, trigger), 0);
         });
         content.append(retryDetail);
       }
     }
   }
 
-  retry.addEventListener("click", load);
+  retry.addEventListener("click", () => {
+    viewState[currentView].visibleCount = initialVisibleCount;
+    void load();
+  });
   tabs.forEach(tab => tab.addEventListener("click", () => {
     currentView = tab.dataset.tab;
+    viewState[currentView].visibleCount = initialVisibleCount;
     tabs.forEach(item => item.setAttribute("aria-selected", String(item === tab)));
     void load();
   }));
+  loadMore.addEventListener("click", () => {
+    const state = viewState[currentView];
+    state.visibleCount = nextNotificationVisibleCount(state.visibleCount);
+    render(state.notifications);
+  });
   createButton?.addEventListener("click", () => openCompose());
   compose?.querySelector("[data-compose-close]")?.addEventListener("click", () => compose.close());
   compose?.querySelector("[data-compose-cancel]")?.addEventListener("click", () => compose.close());
   composeForm?.addEventListener("input", (event) => {
     if (event.target.name === "provinceSearch") syncProvinceSelection(true);
     if (event.target.name === "communeSearch") syncCommuneSelection();
+    if (["title", "content"].includes(event.target.name)) updateComposeCharacterCounts();
   });
   composeForm?.addEventListener("change", () => {
     syncComposeFields();
@@ -473,5 +587,14 @@ export function mountNotificationPage(root, loginUrl, session) {
   composeForm?.addEventListener("submit", submitCompose);
   document.addEventListener("sos:notification-received", load);
   document.addEventListener("sos:notification-sync", load);
+  const createdNotificationRefreshTimer = window.setInterval(() => {
+    if (currentView === "created" && !document.hidden) void load({ silent: true });
+  }, 10000);
+  window.addEventListener("pagehide", () => {
+    window.clearInterval(createdNotificationRefreshTimer);
+  }, { once: true });
+  document.addEventListener("visibilitychange", () => {
+    if (currentView === "created" && !document.hidden) void load({ silent: true });
+  });
   void load();
 }
