@@ -3,7 +3,7 @@ import { mapService } from "../services/mapService.js?v=20261101.2";
 import { createReportButton } from "../components/reportForm.js";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
-import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js";
+import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261104.1";
 import { mountDirectionsPlanner } from "./directionsPlanner.js?v=20261101.2";
 import { createMapComments } from "../components/mapComments.js?v=20261101.2";
 
