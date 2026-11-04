@@ -317,7 +317,15 @@ class _SosAppState extends State<SosApp> {
         _shownManagedNotificationIds.remove(notification.id);
         return;
       }
-      unawaited(showManagedNotificationPopup(context, notification));
+      unawaited(
+        showManagedNotificationPopup(
+          context,
+          notification,
+          onAcknowledge: () async {
+            await _notificationProvider.open(notification.id);
+          },
+        ),
+      );
     });
   }
 

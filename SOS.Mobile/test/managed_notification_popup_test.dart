@@ -29,6 +29,7 @@ void main() {
 
   testWidgets('emergency notification opens a mobile dialog', (tester) async {
     late BuildContext context;
+    var acknowledged = false;
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -43,6 +44,7 @@ void main() {
     final shown = showManagedNotificationPopup(
       context,
       notification('emergency'),
+      onAcknowledge: () async => acknowledged = true,
     );
     await tester.pumpAndSettle();
 
@@ -51,5 +53,6 @@ void main() {
     await tester.tap(find.text('Acknowledge'));
     await tester.pumpAndSettle();
     await shown;
+    expect(acknowledged, isTrue);
   });
 }

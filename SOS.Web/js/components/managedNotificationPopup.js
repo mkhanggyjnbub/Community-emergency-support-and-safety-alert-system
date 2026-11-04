@@ -4,12 +4,17 @@ export function shouldShowManagedNotificationPopup(notification, role, alreadySh
   return Boolean(
     notification?.notificationId &&
     notification.notificationType === "emergency" &&
+    notification.isRead !== true &&
     popupRecipientRoles.has(role) &&
     !alreadyShown
   );
 }
 
-export function createManagedNotificationDialog(notification, documentRef = document) {
+export function createManagedNotificationDialog(
+  notification,
+  documentRef = document,
+  onAcknowledge = null,
+) {
   const emergency = notification.notificationType === "emergency";
   const dialog = documentRef.createElement("dialog");
   dialog.className = `managed-notification-popup managed-notification-popup--${emergency ? "emergency" : "normal"}`;
@@ -38,9 +43,25 @@ export function createManagedNotificationDialog(notification, documentRef = docu
   const close = documentRef.createElement("button");
   close.type = "button";
   close.textContent = emergency ? "Acknowledge" : "Close";
-  close.addEventListener("click", () => dialog.close());
+  const error = documentRef.createElement("p");
+  error.className = "managed-notification-popup__error";
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  close.addEventListener("click", async () => {
+    if (close.disabled) return;
+    close.disabled = true;
+    error.hidden = true;
+    try {
+      await onAcknowledge?.();
+      dialog.close();
+    } catch {
+      error.textContent = "Could not acknowledge this notification. Please try again.";
+      error.hidden = false;
+      close.disabled = false;
+    }
+  });
 
-  dialog.append(badge, title, sender, content, time, close);
+  dialog.append(badge, title, sender, content, time, error, close);
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   return dialog;
 }
