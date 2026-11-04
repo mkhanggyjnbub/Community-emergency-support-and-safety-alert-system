@@ -282,6 +282,10 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         var checkpoints = await Repository.GetVisibleAsync(includeUnapproved, cancellationToken);
+        if (includeUnapproved)
+            checkpoints = checkpoints
+                .Where(item => string.Equals(item.Visibility, "public", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
         return checkpoints.Select(item => ToResponse(item)).ToArray();
     }
 
@@ -507,6 +511,46 @@ public sealed class MapService : IMapService
         return response;
     }
 
+    public async Task<CheckpointResponse> UpdateOwnedPrivateCheckpointAsync(
+        Guid checkpointId,
+        Guid userId,
+        UpdateCheckpointRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (checkpointId == Guid.Empty) throw new ArgumentException("A checkpoint id is required.", nameof(checkpointId));
+        if (userId == Guid.Empty) throw new ArgumentException("A user id is required.", nameof(userId));
+        ValidateCommon(request.CheckpointName, request.Latitude, request.Longitude, request.RiskLevel);
+        if (NormalizeVisibility(request.Visibility) != "private")
+            throw new ArgumentException("A public checkpoint change requires map moderator approval.", nameof(request));
+
+        var checkpoint = (await Repository.GetOwnedByUserAsync(userId, cancellationToken))
+            .FirstOrDefault(item => item.CheckpointId == checkpointId)
+            ?? throw new KeyNotFoundException();
+        if (await Repository.GetPendingChangeRequestAsync(checkpointId, cancellationToken) is not null)
+            throw new InvalidOperationException("This checkpoint already has a pending change request.");
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var result = await Repository.UpdateAsync(
+            new UpdateCheckpointData(
+                checkpointId,
+                request.CheckpointName.Trim(),
+                NormalizeDescription(request.Description),
+                checkpoint.Latitude,
+                checkpoint.Longitude,
+                checkpoint.RiskLevel,
+                "approved",
+                null,
+                null,
+                null,
+                now,
+                "private",
+                NormalizeExpiresAt(request.ExpiresAt, now)),
+            cancellationToken) ?? throw new KeyNotFoundException();
+        var response = ToResponse(result.Checkpoint, userId);
+        await PublishChangedAsync(response, result.WasPublic, userId, cancellationToken);
+        return response;
+    }
+
     public async Task<bool> DeleteCheckpointAsync(
         Guid checkpointId,
         CancellationToken cancellationToken = default)
@@ -524,6 +568,20 @@ public sealed class MapService : IMapService
                 cancellationToken);
         }
         return true;
+    }
+
+    public async Task<bool> DeleteOwnedPrivateCheckpointAsync(
+        Guid checkpointId,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (checkpointId == Guid.Empty) throw new ArgumentException("A checkpoint id is required.", nameof(checkpointId));
+        if (userId == Guid.Empty) throw new ArgumentException("A user id is required.", nameof(userId));
+        var checkpoint = (await Repository.GetOwnedByUserAsync(userId, cancellationToken))
+            .FirstOrDefault(item => item.CheckpointId == checkpointId)
+            ?? throw new KeyNotFoundException();
+        return string.Equals(checkpoint.Visibility, "private", StringComparison.OrdinalIgnoreCase)
+            && await DeleteCheckpointAsync(checkpointId, cancellationToken);
     }
 
     public async Task<CheckpointChangeRequestResponse> CreateCheckpointChangeRequestAsync(
@@ -603,7 +661,10 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         var requests = await Repository.GetPendingChangeRequestsAsync(cancellationToken);
-        return requests.Select(item => ToChangeRequestResponse(item)).ToArray();
+        return requests
+            .Where(IsModeratorVisible)
+            .Select(item => ToChangeRequestResponse(item))
+            .ToArray();
     }
 
     public async Task<CheckpointChangeRequestResponse> ReviewCheckpointChangeRequestAsync(
@@ -662,6 +723,10 @@ public sealed class MapService : IMapService
             checkpointId,
             includeUnapproved,
             cancellationToken);
+        if (checkpoint is not null
+            && string.Equals(checkpoint.Visibility, "private", StringComparison.OrdinalIgnoreCase)
+            && checkpoint.CreatedByAppUserId != requestingUserId)
+            checkpoint = null;
         if (checkpoint is null && requestingUserId is not null)
         {
             var owned = await Repository.GetDetailAsync(checkpointId, true, cancellationToken);
@@ -678,6 +743,10 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         var routes = await DangerousRouteRepository.GetVisibleAsync(includeUnapproved, cancellationToken);
+        if (includeUnapproved)
+            routes = routes
+                .Where(item => string.Equals(item.Visibility, "public", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
         return routes.Select(item => ToResponse(item)).ToArray();
     }
 
@@ -842,6 +911,40 @@ public sealed class MapService : IMapService
         return response;
     }
 
+    public async Task<DangerousRouteResponse> UpdateOwnedPrivateDangerousRouteAsync(
+        Guid routeId,
+        Guid userId,
+        UpdateDangerousRouteRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (routeId == Guid.Empty) throw new ArgumentException("A dangerous route id is required.", nameof(routeId));
+        if (userId == Guid.Empty) throw new ArgumentException("A user id is required.", nameof(userId));
+        if (NormalizeVisibility(request.Visibility) != "private")
+            throw new ArgumentException("A public dangerous route change requires map moderator approval.", nameof(request));
+        ValidateDangerousRoute(request.RouteName, request.StartLatitude, request.StartLongitude,
+            request.EndLatitude, request.EndLongitude, request.RiskLevel);
+        var path = NormalizeDangerousRoutePath(request.PathCoordinates, request.StartLatitude,
+            request.StartLongitude, request.EndLatitude, request.EndLongitude);
+
+        _ = (await DangerousRouteRepository.GetOwnedByUserAsync(userId, cancellationToken))
+            .FirstOrDefault(item => item.RouteId == routeId)
+            ?? throw new KeyNotFoundException();
+        if (await DangerousRouteRepository.GetPendingChangeRequestAsync(routeId, cancellationToken) is not null)
+            throw new InvalidOperationException("This dangerous route already has a pending change request.");
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var result = await DangerousRouteRepository.UpdateAsync(
+            new UpdateDangerousRouteData(
+                routeId, request.RouteName.Trim(), NormalizeDescription(request.Description),
+                request.StartLatitude, request.StartLongitude, request.EndLatitude, request.EndLongitude,
+                path, NormalizeRisk(request.RiskLevel), "approved", null, null, null,
+                now, NormalizeExpiresAt(request.ExpiresAt, now), "private"),
+            cancellationToken) ?? throw new KeyNotFoundException();
+        var response = ToResponse(result.Route, userId);
+        await PublishDangerousRouteChangedAsync(response, result.WasPublic, userId, cancellationToken);
+        return response;
+    }
+
     public async Task<bool> DeleteDangerousRouteAsync(
         Guid routeId,
         CancellationToken cancellationToken = default)
@@ -855,6 +958,20 @@ public sealed class MapService : IMapService
         return true;
     }
 
+    public async Task<bool> DeleteOwnedPrivateDangerousRouteAsync(
+        Guid routeId,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (routeId == Guid.Empty) throw new ArgumentException("A dangerous route id is required.", nameof(routeId));
+        if (userId == Guid.Empty) throw new ArgumentException("A user id is required.", nameof(userId));
+        var route = (await DangerousRouteRepository.GetOwnedByUserAsync(userId, cancellationToken))
+            .FirstOrDefault(item => item.RouteId == routeId)
+            ?? throw new KeyNotFoundException();
+        return string.Equals(route.Visibility, "private", StringComparison.OrdinalIgnoreCase)
+            && await DeleteDangerousRouteAsync(routeId, cancellationToken);
+    }
+
     public async Task<CheckpointImageResponse?> GetDangerousRouteImageAsync(
         Guid routeId,
         bool includeUnapproved = false,
@@ -862,6 +979,10 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         var route = await DangerousRouteRepository.GetDetailAsync(routeId, includeUnapproved, cancellationToken);
+        if (route is not null
+            && string.Equals(route.Visibility, "private", StringComparison.OrdinalIgnoreCase)
+            && route.CreatedByAppUserId != requestingUserId)
+            route = null;
         if (route is null && requestingUserId is not null)
         {
             var owned = await DangerousRouteRepository.GetDetailAsync(routeId, true, cancellationToken);
@@ -949,7 +1070,10 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         var requests = await DangerousRouteRepository.GetPendingChangeRequestsAsync(cancellationToken);
-        return requests.Select(item => ToChangeRequestResponse(item)).ToArray();
+        return requests
+            .Where(IsModeratorVisible)
+            .Select(item => ToChangeRequestResponse(item))
+            .ToArray();
     }
 
     public async Task<IReadOnlyList<DangerousRouteModerationRequestResponse>> GetPendingDangerousRouteModerationRequestsAsync(
@@ -957,7 +1081,9 @@ public sealed class MapService : IMapService
     {
         var routes = await DangerousRouteRepository.GetVisibleAsync(true, cancellationToken);
         var creations = routes
-            .Where(route => route.Status == "pending" && route.CreatedByAppUserId is not null)
+            .Where(route => route.Status == "pending"
+                && route.CreatedByAppUserId is not null
+                && string.Equals(route.Visibility, "public", StringComparison.OrdinalIgnoreCase))
             .Select(route => new DangerousRouteModerationRequestResponse(
                 route.RouteId,
                 "create",
@@ -972,7 +1098,8 @@ public sealed class MapService : IMapService
                 route.RiskLevel,
                 route.CreatedAt,
                 ToResponse(route)));
-        var changes = await DangerousRouteRepository.GetPendingChangeRequestsAsync(cancellationToken);
+        var changes = (await DangerousRouteRepository.GetPendingChangeRequestsAsync(cancellationToken))
+            .Where(IsModeratorVisible);
         return creations
             .Concat(changes.Select(request => new DangerousRouteModerationRequestResponse(
                 request.ChangeRequestId,
@@ -1465,6 +1592,14 @@ public sealed class MapService : IMapService
         string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase)
         && string.Equals(visibility, "public", StringComparison.OrdinalIgnoreCase)
         && (expiresAt is null || expiresAt > now);
+
+    private static bool IsModeratorVisible(CheckpointChangeRequestData request) =>
+        string.Equals(request.Checkpoint.Visibility, "public", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(request.ProposedVisibility, "public", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsModeratorVisible(DangerousRouteChangeRequestData request) =>
+        string.Equals(request.Route.Visibility, "public", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(request.ProposedVisibility, "public", StringComparison.OrdinalIgnoreCase);
 
     private Task PublishDangerZoneChangedAsync(
         DangerZoneResponse zone,

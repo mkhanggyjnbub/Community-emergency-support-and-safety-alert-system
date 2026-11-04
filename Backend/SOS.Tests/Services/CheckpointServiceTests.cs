@@ -60,6 +60,46 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    public async Task GetCheckpointsAsync_ModerationView_HidesPrivateCheckpoint()
+    {
+        var privateCheckpoint = CreateEntity("approved") with
+        {
+            CreatedByAppUserId = UserId,
+            Visibility = "private"
+        };
+
+        var result = await CreateService(
+            new CheckpointRepositoryStub(privateCheckpoint),
+            new FileStorageStub()).GetCheckpointsAsync(true);
+
+        Assert.IsEmpty(result);
+    }
+
+    [TestMethod]
+    public async Task UpdateOwnedPrivateCheckpointAsync_PrivateTarget_UpdatesWithoutChangeRequest()
+    {
+        var checkpoint = CreateEntity("approved") with
+        {
+            CreatedByAppUserId = UserId,
+            Visibility = "private"
+        };
+        var repository = new CheckpointRepositoryStub(checkpoint);
+
+        var result = await CreateService(repository, new FileStorageStub())
+            .UpdateOwnedPrivateCheckpointAsync(
+                checkpoint.CheckpointId,
+                UserId,
+                new UpdateCheckpointRequest(
+                    "My updated checkpoint", "Private notes", checkpoint.Latitude,
+                    checkpoint.Longitude, checkpoint.RiskLevel, "approved", "private"));
+
+        Assert.AreEqual("My updated checkpoint", result.CheckpointName);
+        Assert.AreEqual("private", result.Visibility);
+        Assert.IsEmpty(repository.Changes);
+        Assert.AreEqual(1, repository.UpdateCallCount);
+    }
+
+    [TestMethod]
     public async Task CreateCheckpointAsync_PastExpiry_IsRejectedBeforeUpload()
     {
         var repository = new CheckpointRepositoryStub();
