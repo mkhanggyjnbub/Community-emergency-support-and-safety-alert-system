@@ -16,6 +16,8 @@ public sealed class ReportControllerTests
 {
     [TestMethod]
     [DataRow(nameof(ReportController.Get), "Administrator")]
+    [DataRow(nameof(ReportController.GetSubjects), "Administrator")]
+    [DataRow(nameof(ReportController.GetSubjectReports), "Administrator")]
     [DataRow(nameof(ReportController.GetCommentReports), "Administrator")]
     [DataRow(nameof(ReportController.ReviewCommentReport), "Administrator")]
     [DataRow(nameof(ReportController.Create), "Customer,Supporter")]

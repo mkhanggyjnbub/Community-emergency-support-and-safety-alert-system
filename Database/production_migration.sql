@@ -59,7 +59,6 @@ CREATE TABLE app_user (
     is_available_for_support boolean NOT NULL DEFAULT false,
     support_location geometry(Point, 4326),
     support_location_captured_at timestamptz,
-    support_location_accuracy_m numeric(8,2) CHECK (support_location_accuracy_m IS NULL OR support_location_accuracy_m >= 0),
     email varchar(254) NOT NULL UNIQUE,
     phone_number varchar(20) UNIQUE,
     full_name varchar(150) NOT NULL,
@@ -306,6 +305,8 @@ CREATE TABLE checkpoint (
     location geometry(Point, 4326) NOT NULL,
     risk_level varchar(30) NOT NULL CHECK (risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'archived')),
+    visibility varchar(20) NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'private')),
+    expires_at timestamptz,
     client_request_id uuid,
     image_file_name varchar(255),
     image_owner_id uuid,
@@ -324,6 +325,8 @@ CREATE TABLE dangerous_route (
     path_geometry geometry(LineString, 4326) NOT NULL,
     risk_level varchar(30) NOT NULL CHECK (risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'archived')),
+    visibility varchar(20) NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'private')),
+    expires_at timestamptz,
     image_file_name varchar(255),
     image_owner_id uuid,
     created_by_app_user_id uuid,
@@ -343,6 +346,7 @@ CREATE TABLE danger_zone (
     boundary_geometry geometry(Polygon, 4326) NOT NULL,
     risk_level varchar(30) NOT NULL CHECK (risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'archived')),
+    expires_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT ck_zone_creator CHECK ((created_type = 'MANUAL' AND created_by_staff_id IS NOT NULL) OR (created_type = 'AUTOMATIC' AND created_by_staff_id IS NULL))
@@ -683,12 +687,17 @@ CREATE INDEX ix_evidence_attachment_evidence ON evidence_attachment (evidence_id
 CREATE UNIQUE INDEX uq_evidence_attachment_one_audio ON evidence_attachment (evidence_id) WHERE media_type = 'audio';
 CREATE INDEX ix_checkpoint_location ON checkpoint USING gist (location);
 CREATE INDEX ix_checkpoint_status_risk ON checkpoint (status, risk_level);
+CREATE INDEX ix_checkpoint_visibility_status ON checkpoint (visibility, status);
+CREATE INDEX ix_checkpoint_expires_at ON checkpoint (expires_at);
 CREATE UNIQUE INDEX ux_checkpoint_client_request_id ON checkpoint (client_request_id)
     WHERE client_request_id IS NOT NULL;
 CREATE INDEX ix_route_geometry ON dangerous_route USING gist (path_geometry);
 CREATE INDEX ix_route_status_risk ON dangerous_route (status, risk_level);
+CREATE INDEX ix_route_visibility_status ON dangerous_route (visibility, status);
+CREATE INDEX ix_route_active_expiry ON dangerous_route (expires_at) WHERE status = 'approved';
 CREATE INDEX ix_zone_geometry ON danger_zone USING gist (boundary_geometry);
 CREATE INDEX ix_zone_status_risk ON danger_zone (status, risk_level);
+CREATE INDEX ix_zone_active_expiry ON danger_zone (expires_at) WHERE status = 'approved';
 CREATE INDEX ix_comment_checkpoint ON comment (checkpoint_id, created_at DESC);
 CREATE INDEX ix_comment_route ON comment (route_id, created_at DESC);
 CREATE INDEX ix_comment_zone ON comment (zone_id, created_at DESC);

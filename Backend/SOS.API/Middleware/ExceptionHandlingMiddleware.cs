@@ -73,7 +73,10 @@ public sealed class ExceptionHandlingMiddleware(
             AuthenticationFailedException or InvalidAuthTokenException => (
                 StatusCodes.Status401Unauthorized,
                 ApiResponse<object>.Fail(exception.Message)),
-            AccountDisabledException => (
+            LoginAccessDeniedException or AccountDisabledException => (
+                StatusCodes.Status403Forbidden,
+                ApiResponse<object>.Fail(exception.Message)),
+            ForbiddenException => (
                 StatusCodes.Status403Forbidden,
                 ApiResponse<object>.Fail(exception.Message)),
             KeyNotFoundException => (

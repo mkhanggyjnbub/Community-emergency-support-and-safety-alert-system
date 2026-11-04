@@ -98,6 +98,10 @@ class ProfileProvider extends ChangeNotifier {
     String? avatarPath,
   }) =>
       _run(() => _repository.updateProfile(data, avatarPath: avatarPath), true);
+
+  Future<bool> openLocationPermissionSettings() =>
+      _locationService.openAppSettings();
+
   Future<void> updateSupportAvailability(bool isAvailable) async {
     if (isAvailable) {
       await _locationService.ensureSharingPermission();
@@ -115,7 +119,6 @@ class ProfileProvider extends ChangeNotifier {
         await _repository.updateSupportLocation(
           latitude: position.latitude,
           longitude: position.longitude,
-          accuracyM: position.accuracy,
           capturedAt: position.timestamp,
         );
         _lastSupportLocationSentAt = DateTime.now();
@@ -183,7 +186,6 @@ class ProfileProvider extends ChangeNotifier {
       await _repository.updateSupportLocation(
         latitude: position.latitude,
         longitude: position.longitude,
-        accuracyM: position.accuracy,
         capturedAt: position.timestamp,
       );
     } catch (_) {

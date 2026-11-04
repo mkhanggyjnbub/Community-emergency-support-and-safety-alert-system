@@ -47,6 +47,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddHostedService<EvidenceRetentionWorker>();
+        services.AddHostedService<ScheduledNotificationWorker>();
         services.AddScoped<ISystemHealthService, SystemHealthService>();
         services.AddSingleton<IRequestValidator<SOS.BLL.DTOs.Profile.UpdateProfileRequest>, UpdateProfileRequestValidator>();
         services.AddScoped<IProfileService, ProfileService>();

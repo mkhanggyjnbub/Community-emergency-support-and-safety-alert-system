@@ -109,6 +109,12 @@
                   <input type="hidden" name="checkpointId">
                   <label>Name <input name="checkpointName" maxlength="150" required></label>
                   <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
+                  <label data-checkpoint-manager-field>Visibility
+                    <select name="visibility">
+                      <option value="public">Public - visible to everyone</option>
+                      <option value="private">Private - only visible to the owner</option>
+                    </select>
+                  </label>
                   <label class="checkpoint-image-field" data-checkpoint-manager-field>
                     <span>Checkpoint photo</span>
                     <input
@@ -165,6 +171,16 @@
                   <input type="hidden" name="routeId">
                   <label>Name <input name="routeName" maxlength="150" required></label>
                   <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
+                  <label data-dangerous-route-manager-field>Visibility
+                    <select name="visibility">
+                      <option value="public">Public - visible to everyone</option>
+                      <option value="private">Private - only visible to the owner</option>
+                    </select>
+                  </label>
+                  <label>Automatically hide at
+                    <input name="expiresAt" type="datetime-local">
+                    <small>Leave empty to keep active until it is turned off manually.</small>
+                  </label>
                   <label class="checkpoint-form__file" data-dangerous-route-manager-field>
                     Photo from computer (optional)
                     <input name="image" type="file" accept="image/jpeg,image/png,image/webp">
@@ -204,6 +220,10 @@
                   <input type="hidden" name="zoneId">
                   <label>Name <input name="zoneName" maxlength="150" required></label>
                   <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
+                  <label>Automatically hide at
+                    <input name="expiresAt" type="datetime-local">
+                    <small>Leave empty to keep active until it is turned off manually.</small>
+                  </label>
                   <label class="checkpoint-image-field">
                     <span>Danger zone image</span>
                     <input name="image" type="file" accept="image/jpeg,image/png,image/webp" data-danger-zone-image>

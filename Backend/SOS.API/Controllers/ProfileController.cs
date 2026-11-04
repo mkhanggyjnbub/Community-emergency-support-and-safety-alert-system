@@ -37,7 +37,8 @@ public sealed class ProfileController(IProfileService profileService, ProfileAdd
         {
             ClearPhoneNumber = form.ClearPhoneNumber, ClearAddress = form.ClearAddress, ClearDateOfBirth = form.ClearDateOfBirth,
             FullName = form.FullName, PhoneNumber = form.PhoneNumber, Gender = form.Gender,
-            DateOfBirth = form.DateOfBirth, Address = form.Address, Avatar = stream,
+            DateOfBirth = form.DateOfBirth, Address = form.Address,
+            ProvinceCode = form.ProvinceCode, CommuneCode = form.CommuneCode, Avatar = stream,
             AvatarFileName = form.Avatar?.FileName, AvatarSizeBytes = form.Avatar?.Length ?? 0,
             AvatarContentType = form.Avatar?.ContentType
         }, cancellationToken);

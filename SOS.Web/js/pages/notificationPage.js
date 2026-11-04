@@ -19,7 +19,7 @@ function displayValue(value) {
   return typeof value === "string" && value.trim() ? value.trim() : "Not provided";
 }
 
-export function mountNotificationPage(root, loginUrl) {
+export function mountNotificationPage(root, loginUrl, session) {
   const loading = root.querySelector("[data-loading]");
   const error = root.querySelector("[data-error]");
   const errorMessage = root.querySelector("[data-error-message]");
@@ -28,7 +28,22 @@ export function mountNotificationPage(root, loginUrl) {
   signIn.href = loginUrl;
   const empty = root.querySelector("[data-empty]");
   const list = root.querySelector("[data-list]");
+  const tabs = [...root.querySelectorAll("[data-tab]")];
+  const createdTab = root.querySelector('[data-tab="created"]');
+  const createButton = root.querySelector("[data-create]");
+  const compose = document.querySelector("[data-compose]");
+  const composeForm = compose?.querySelector("[data-compose-form]");
+  const canCreate = session?.loginType === "STAFF" && ["Administrator", "Dispatcher"].includes(session?.role);
+  let currentView = "received";
+  let editingId = null;
+  let addressOptions = null;
   let loadSequence = 0;
+
+  if (canCreate) {
+    createdTab.hidden = false;
+    createButton.hidden = false;
+    createButton.textContent = session.role === "Dispatcher" ? "Create Emergency Notification" : "Create Notification";
+  }
 
   function render(notifications) {
     list.replaceChildren();
@@ -39,15 +54,39 @@ export function mountNotificationPage(root, loginUrl) {
       const item = makeElement("li");
       const button = makeElement("button", "notification-item");
       button.type = "button";
-      if (!notification.isRead) button.classList.add("notification-item--unread");
-      button.append(
-        makeElement("span", "notification-item__title", notification.title),
-        makeElement("span", "notification-item__meta",
-          `${notification.notificationType} · ${formatter.dateTime(notification.createdAt)} · ${notification.isRead ? "Read" : "Unread"}`),
-        makeElement("span", "notification-item__summary", notification.summary),
-      );
-      button.addEventListener("click", () => openDetail(notification.notificationId, button));
-      item.append(button);
+      if (currentView === "received") {
+        if (!notification.isRead) button.classList.add("notification-item--unread");
+        button.append(
+          makeElement("span", "notification-item__title", notification.title),
+          makeElement("span", "notification-item__sender", `From: ${notification.senderName} (${notification.senderRole})`),
+          makeElement("span", "notification-item__meta",
+            `${notification.notificationType} · ${formatter.dateTime(notification.createdAt)} · ${notification.isRead ? "Read" : "Unread"}`),
+          makeElement("span", "notification-item__summary", notification.summary),
+        );
+        button.addEventListener("click", () => openDetail(notification.notificationId, button));
+        item.append(button);
+      } else {
+        button.append(
+          makeElement("span", "notification-item__title", notification.title),
+          makeElement("span", "notification-item__sender", `Created by: ${notification.senderName} (${notification.senderRole})`),
+          makeElement("span", `notification-status notification-status--${notification.lifecycleStatus}`, notification.lifecycleStatus),
+          makeElement("span", "notification-item__meta",
+            `${notification.notificationType} · ${notification.targetAudiences.join(", ")} · ${notification.recipientCount} recipients`),
+          makeElement("span", "notification-item__summary", notification.content),
+          makeElement("span", "notification-item__meta",
+            notification.scheduledAt
+              ? `Scheduled: ${formatVietnam(notification.scheduledAt)}`
+              : `Created: ${formatter.dateTime(notification.createdAt)}`),
+        );
+        button.addEventListener("click", () => openCreatedDetail(notification.notificationId, button));
+        item.append(button);
+        if (notification.canEdit) {
+          const edit = makeElement("button", "btn-outline notification-item__edit", "Edit");
+          edit.type = "button";
+          edit.addEventListener("click", () => openCompose(notification));
+          item.append(edit);
+        }
+      }
       list.append(item);
     }
     empty.hidden = seen.size > 0;
@@ -59,7 +98,9 @@ export function mountNotificationPage(root, loginUrl) {
     loading.hidden = false;
     error.hidden = true;
     try {
-      const notifications = await notificationService.listNotifications();
+      const notifications = currentView === "created"
+        ? await notificationService.listCreatedNotifications()
+        : await notificationService.listNotifications();
       if (sequence !== loadSequence) return;
       if (!Array.isArray(notifications)) throw new Error("Invalid notification response.");
       render(notifications);
@@ -72,11 +113,197 @@ export function mountNotificationPage(root, loginUrl) {
         ? "Your session has expired. Please sign in again."
         : requestError?.status === 403
           ? "You do not have access to notifications."
-          : "Unable to load notifications.";
+          : `Unable to load ${currentView === "created" ? "created notifications" : "notifications"}.`;
       retry.hidden = requestError?.status === 401 || requestError?.status === 403;
       signIn.hidden = requestError?.status !== 401;
     } finally {
       if (sequence === loadSequence) loading.hidden = true;
+    }
+  }
+
+  function formatVietnam(value) {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium", timeStyle: "short",
+    }).format(new Date(value));
+  }
+
+  function toVietnamInput(value) {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).formatToParts(new Date(value)).reduce((result, part) => ({ ...result, [part.type]: part.value }), {});
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+  }
+
+  async function ensureAddressOptions() {
+    if (!addressOptions) addressOptions = await notificationService.getAddressOptions();
+    return addressOptions;
+  }
+
+  function findProvince(value) {
+    const normalized = value?.trim().toLocaleLowerCase("vi") ?? "";
+    return addressOptions?.find(item => item.code === value || item.name.toLocaleLowerCase("vi") === normalized) ?? null;
+  }
+
+  function fillCommunes(provinceCode, selectedCode = "") {
+    const datalist = compose.querySelector("#notification-communes");
+    datalist.replaceChildren();
+    const province = addressOptions?.find(item => item.code === provinceCode);
+    for (const item of province?.communes ?? []) {
+      const option = document.createElement("option");
+      option.value = item.name;
+      option.dataset.code = item.code;
+      datalist.append(option);
+    }
+    const selected = province?.communes?.find(item => item.code === selectedCode);
+    composeForm.elements.communeSearch.value = selected?.name ?? "";
+    composeForm.elements.communeCode.value = selected?.code ?? "";
+  }
+
+  function syncProvinceSelection(resetCommune = true) {
+    const province = findProvince(composeForm.elements.provinceSearch.value);
+    composeForm.elements.provinceCode.value = province?.code ?? "";
+    if (resetCommune) fillCommunes(province?.code ?? "");
+    return province;
+  }
+
+  function syncCommuneSelection() {
+    const province = addressOptions?.find(item => item.code === composeForm.elements.provinceCode.value);
+    const value = composeForm.elements.communeSearch.value.trim().toLocaleLowerCase("vi");
+    const commune = value
+      ? province?.communes?.find(item => item.name.toLocaleLowerCase("vi") === value) ?? null
+      : null;
+    composeForm.elements.communeCode.value = commune?.code ?? "";
+    return commune;
+  }
+
+  async function openCompose(notification = null) {
+    editingId = notification?.notificationId ?? null;
+    composeForm.reset();
+    compose.querySelector("[data-compose-error]").hidden = true;
+    compose.querySelector("[data-compose-title]").textContent = editingId ? "Edit Scheduled Notification" : createButton.textContent;
+    compose.querySelector("[data-compose-kind]").textContent = session.role === "Dispatcher"
+      ? "Emergency notification · Customer and Supporter only"
+      : "Normal notification · Staff, Customer and Supporter";
+    compose.querySelector("[data-audience-staff]").hidden = session.role !== "Administrator";
+    compose.querySelector("[data-compose-submit]").textContent = editingId ? "Save Schedule" : "Send Notification";
+    try {
+      await ensureAddressOptions();
+      const provinceList = compose.querySelector("#notification-provinces");
+      provinceList.replaceChildren();
+      for (const item of addressOptions) {
+        const option = document.createElement("option");
+        option.value = item.name;
+        option.dataset.code = item.code;
+        provinceList.append(option);
+      }
+      if (notification) {
+        composeForm.elements.title.value = notification.title;
+        composeForm.elements.content.value = notification.content;
+        for (const checkbox of composeForm.querySelectorAll('[name="audience"]')) {
+          checkbox.checked = notification.targetAudiences.includes(checkbox.value);
+        }
+        composeForm.elements.recipientScope.value = notification.recipientScope;
+        const province = addressOptions.find(item => item.code === notification.provinceCode);
+        composeForm.elements.provinceSearch.value = province?.name ?? "";
+        composeForm.elements.provinceCode.value = province?.code ?? "";
+        fillCommunes(province?.code ?? "", notification.communeCode ?? "");
+        composeForm.elements.delivery.value = "scheduled";
+        composeForm.elements.scheduledAt.value = toVietnamInput(notification.scheduledAt);
+      } else {
+        fillCommunes("");
+      }
+      syncComposeFields();
+      compose.showModal();
+      composeForm.elements.title.focus();
+    } catch (requestError) {
+      window.alert(requestError.message || "Unable to open the notification form.");
+    }
+  }
+
+  function syncComposeFields() {
+    const byLocation = composeForm.elements.recipientScope.value === "by_location";
+    compose.querySelector("[data-location]").hidden = !byLocation;
+    composeForm.elements.provinceSearch.required = byLocation;
+    const scheduled = composeForm.elements.delivery.value === "scheduled";
+    const scheduledLabel = compose.querySelector("[data-scheduled-at]");
+    scheduledLabel.hidden = !scheduled;
+    composeForm.elements.scheduledAt.required = scheduled;
+  }
+
+  async function submitCompose(event) {
+    event.preventDefault();
+    const feedback = compose.querySelector("[data-compose-error]");
+    const submit = compose.querySelector("[data-compose-submit]");
+    const audiences = [...composeForm.querySelectorAll('[name="audience"]:checked')].map(input => input.value);
+    if (!audiences.length) {
+      feedback.textContent = "Select at least one target audience.";
+      feedback.hidden = false;
+      return;
+    }
+    const byLocation = composeForm.elements.recipientScope.value === "by_location";
+    if (byLocation) {
+      const province = syncProvinceSelection(false);
+      const typedCommune = composeForm.elements.communeSearch.value.trim();
+      const commune = syncCommuneSelection();
+      if (!province) {
+        feedback.textContent = "Choose a province from the suggestions.";
+        feedback.hidden = false;
+        return;
+      }
+      if (typedCommune && !commune) {
+        feedback.textContent = "Choose a commune belonging to the selected province, or leave it blank for the entire province.";
+        feedback.hidden = false;
+        return;
+      }
+    }
+    const scheduled = composeForm.elements.delivery.value === "scheduled";
+    const payload = {
+      title: composeForm.elements.title.value.trim(),
+      content: composeForm.elements.content.value.trim(),
+      targetAudiences: audiences,
+      recipientScope: composeForm.elements.recipientScope.value,
+      provinceCode: byLocation ? composeForm.elements.provinceCode.value : null,
+      communeCode: byLocation && composeForm.elements.communeCode.value ? composeForm.elements.communeCode.value : null,
+      scheduledAt: scheduled ? new Date(`${composeForm.elements.scheduledAt.value}:00+07:00`).toISOString() : null,
+    };
+    submit.disabled = true;
+    feedback.hidden = true;
+    try {
+      if (editingId) await notificationService.updateScheduledNotification(editingId, payload);
+      else await notificationService.createNotification(payload);
+      compose.close();
+      currentView = "created";
+      tabs.forEach(tab => tab.setAttribute("aria-selected", String(tab.dataset.tab === currentView)));
+      await load();
+    } catch (requestError) {
+      feedback.textContent = requestError.message || "Unable to save the notification.";
+      feedback.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  async function openCreatedDetail(notificationId, trigger) {
+    try {
+      const detail = await notificationService.getCreatedNotification(notificationId);
+      const dialog = createModal({ title: detail.title, content: detail.content });
+      dialog.classList.add("notification-detail");
+      const content = dialog.querySelector(".modal__content");
+      content.append(
+        makeElement("p", "notification-item__meta", `${detail.notificationType} · ${detail.lifecycleStatus}`),
+        makeElement("p", "notification-item__sender", `Created by: ${detail.senderName} (${detail.senderRole})`),
+        makeElement("p", "notification-item__meta", `Audience: ${detail.targetAudiences.join(", ")} · ${detail.recipientCount} recipients`),
+      );
+      const close = makeElement("button", "btn-outline", "Close");
+      close.type = "button";
+      close.addEventListener("click", () => dialog.close());
+      dialog.append(close);
+      document.body.append(dialog);
+      dialog.addEventListener("close", () => { dialog.remove(); trigger?.focus(); }, { once: true });
+      dialog.showModal();
+    } catch (requestError) {
+      window.alert(requestError.message || "Unable to load notification details.");
     }
   }
 
@@ -100,6 +327,7 @@ export function mountNotificationPage(root, loginUrl) {
       if (!dialog.isConnected) return;
       dialog.querySelector("h2").textContent = detail.title;
       content.replaceChildren(
+        makeElement("p", "notification-item__sender", `From: ${detail.senderName} (${detail.senderRole})`),
         makeElement("p", "notification-item__meta",
           `${detail.notificationType} · ${formatter.dateTime(detail.createdAt)}${detail.isExpired ? " · Expired" : ""}`),
         makeElement("p", "notification-detail__content", detail.content),
@@ -227,6 +455,22 @@ export function mountNotificationPage(root, loginUrl) {
   }
 
   retry.addEventListener("click", load);
+  tabs.forEach(tab => tab.addEventListener("click", () => {
+    currentView = tab.dataset.tab;
+    tabs.forEach(item => item.setAttribute("aria-selected", String(item === tab)));
+    void load();
+  }));
+  createButton?.addEventListener("click", () => openCompose());
+  compose?.querySelector("[data-compose-close]")?.addEventListener("click", () => compose.close());
+  compose?.querySelector("[data-compose-cancel]")?.addEventListener("click", () => compose.close());
+  composeForm?.addEventListener("input", (event) => {
+    if (event.target.name === "provinceSearch") syncProvinceSelection(true);
+    if (event.target.name === "communeSearch") syncCommuneSelection();
+  });
+  composeForm?.addEventListener("change", () => {
+    syncComposeFields();
+  });
+  composeForm?.addEventListener("submit", submitCompose);
   document.addEventListener("sos:notification-received", load);
   document.addEventListener("sos:notification-sync", load);
   void load();

@@ -91,7 +91,6 @@ public sealed class ProfileServiceTests
         _user.IsAvailableForSupport = true;
         _user.SupportLocation = new NetTopologySuite.Geometries.Point(106.7, 10.776) { SRID = 4326 };
         _user.SupportLocationCapturedAt = DateTime.UtcNow;
-        _user.SupportLocationAccuracyM = 10m;
 
         var result = await Service().UpdateSupportAvailabilityAsync(
             _user.AppUserId, "USER", false);
@@ -99,7 +98,6 @@ public sealed class ProfileServiceTests
         Assert.IsFalse(result.IsAvailableForSupport);
         Assert.IsNull(_user.SupportLocation);
         Assert.IsNull(_user.SupportLocationCapturedAt);
-        Assert.IsNull(_user.SupportLocationAccuracyM);
         Assert.AreEqual(1, _lastUserRepository!.Saves);
     }
     [TestMethod]
@@ -112,12 +110,11 @@ public sealed class ProfileServiceTests
         var capturedAt = DateTimeOffset.UtcNow.AddSeconds(-5);
 
         await Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
-            new UpdateSupportLocationRequest(10.776, 106.7, 12.5m, capturedAt));
+            new UpdateSupportLocationRequest(10.776, 106.7, capturedAt));
 
         Assert.IsNotNull(_user.SupportLocation);
         Assert.AreEqual(106.7, _user.SupportLocation.X, 0.000001);
         Assert.AreEqual(10.776, _user.SupportLocation.Y, 0.000001);
-        Assert.AreEqual(12.5m, _user.SupportLocationAccuracyM);
         Assert.AreEqual(capturedAt.UtcDateTime, _user.SupportLocationCapturedAt);
         Assert.AreEqual(1, _lastUserRepository!.Saves);
     }
@@ -132,7 +129,7 @@ public sealed class ProfileServiceTests
 
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
-                new UpdateSupportLocationRequest(10.776, 106.7, 10m, DateTimeOffset.UtcNow)));
+                new UpdateSupportLocationRequest(10.776, 106.7, DateTimeOffset.UtcNow)));
 
         Assert.IsNull(_user.SupportLocation);
         Assert.AreEqual(0, _lastUserRepository!.Saves);
@@ -143,7 +140,7 @@ public sealed class ProfileServiceTests
     {
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
             Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
-                new UpdateSupportLocationRequest(10.776, 106.7, 10m, DateTimeOffset.UtcNow.AddMinutes(-11))));
+                new UpdateSupportLocationRequest(10.776, 106.7, DateTimeOffset.UtcNow.AddMinutes(-11))));
 
         Assert.AreEqual(0, _lastUserRepository!.Saves);
     }
@@ -158,7 +155,7 @@ public sealed class ProfileServiceTests
         _user.SupportLocationCapturedAt = DateTime.UtcNow.AddSeconds(-5);
 
         await Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
-            new UpdateSupportLocationRequest(10.7, 106.7, 15m,
+            new UpdateSupportLocationRequest(10.7, 106.7,
                 new DateTimeOffset(_user.SupportLocationCapturedAt.Value.AddSeconds(-1), TimeSpan.Zero)));
 
         Assert.AreEqual(106.8, _user.SupportLocation.X, 0.000001);

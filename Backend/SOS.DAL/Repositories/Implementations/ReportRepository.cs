@@ -7,7 +7,7 @@ using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Implementations;
 
-public sealed class ReportRepository : GenericRepository<Report>, IReportRepository
+public sealed partial class ReportRepository : GenericRepository<Report>, IReportRepository
 {
     private readonly SosDbContext _dbContext;
 
@@ -22,7 +22,7 @@ public sealed class ReportRepository : GenericRepository<Report>, IReportReposit
             .Include(r => r.ReporterUser).Include(r => r.ReviewedByStaff)
             .Include(r => r.Checkpoint).Include(r => r.Route).Include(r => r.Zone)
             .Include(r => r.Comment).ThenInclude(c => c!.AuthorUser)
-            .Include(r => r.ReportedAppUser).Include(r => r.ReportedStaff)
+            .Include(r => r.ReportedAppUser).Include(r => r.ReportedStaff).Include(r => r.SosRequest)
             .SingleOrDefaultAsync(r => r.ReportId == reportId, cancellationToken);
 
     public async Task<IReadOnlyList<SystemActivityLog>> GetStatusHistoryAsync(Guid reportId,
@@ -69,7 +69,12 @@ public sealed class ReportRepository : GenericRepository<Report>, IReportReposit
 
     public async Task<Report?> CreateIfNoActiveReportAsync(
         Guid reporterUserId, string targetType, Guid targetId, string reason,
-        DateTime createdAt, CancellationToken cancellationToken)
+        DateTime createdAt, CancellationToken cancellationToken) =>
+        await CreateWithImageIfNoActiveReportAsync(reporterUserId, targetType, targetId, reason, createdAt, null, cancellationToken);
+
+    public async Task<Report?> CreateWithImageIfNoActiveReportAsync(
+        Guid reporterUserId, string targetType, Guid targetId, string reason,
+        DateTime createdAt, string? imageUrl, CancellationToken cancellationToken)
     {
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         // All create entry points share this transaction lock, including the legacy
@@ -104,6 +109,9 @@ public sealed class ReportRepository : GenericRepository<Report>, IReportReposit
             "danger_zone" => (await _dbContext.DangerZones.FromSqlInterpolated(
                 $"SELECT * FROM danger_zone WHERE zone_id = {mapId} AND status = 'approved' FOR SHARE")
                 .AsNoTracking().ToListAsync(cancellationToken)).Count != 0,
+            "sos" => (await _dbContext.SosRequests.FromSqlInterpolated(
+                $"SELECT * FROM sos_request WHERE sos_request_id = {mapId} AND (status = 'resolved' OR triggered_at <= {createdAt.AddHours(-1)}) FOR SHARE")
+                .AsNoTracking().ToListAsync(cancellationToken)).Count != 0,
             _ => false
         };
         if (!visible) throw new KeyNotFoundException("The report target is unavailable.");
@@ -124,6 +132,7 @@ public sealed class ReportRepository : GenericRepository<Report>, IReportReposit
             RouteId = targetType == "dangerous_route" ? targetId : null,
             ZoneId = targetType == "danger_zone" ? targetId : null,
             CommentId = targetType == "comment" ? targetId : null,
+            SosRequestId = targetType == "sos" ? targetId : null, ImageUrl = imageUrl,
             Reason = reason, Status = "pending", CreatedAt = createdAt
         };
         _dbContext.Reports.Add(report);
@@ -143,13 +152,14 @@ public sealed class ReportRepository : GenericRepository<Report>, IReportReposit
             .Skip(checked((page - 1) * pageSize)).Take(pageSize)
             .Select(r => new ReportListData(r.ReportId, r.CheckpointId, r.RouteId, r.ZoneId, r.CommentId,
                 r.ReportedAppUserId, r.ReportedStaffId, r.Reason, r.Status, r.ReporterUserId,
-                r.ReporterUser.FullName, r.CreatedAt, r.ReviewedByStaffId, r.ReviewNote, r.ReviewedAt))
+                r.ReporterUser.FullName, r.CreatedAt, r.ReviewedByStaffId, r.ReviewNote, r.ReviewedAt, r.SosRequestId))
             .ToListAsync(cancellationToken);
         return (items, total);
     }
 
     private IQueryable<Report> TargetReports(string type, Guid? id) => type switch
     {
+        "sos" => _dbContext.Reports.AsNoTracking().Where(r => r.SosRequestId != null && (!id.HasValue || r.SosRequestId == id)),
         "checkpoint" => _dbContext.Reports.AsNoTracking().Where(r => r.CheckpointId != null && (!id.HasValue || r.CheckpointId == id)),
         "dangerous_route" => _dbContext.Reports.AsNoTracking().Where(r => r.RouteId != null && (!id.HasValue || r.RouteId == id)),
         "danger_zone" => _dbContext.Reports.AsNoTracking().Where(r => r.ZoneId != null && (!id.HasValue || r.ZoneId == id)),

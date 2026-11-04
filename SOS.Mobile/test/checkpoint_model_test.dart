@@ -2,6 +2,21 @@ import 'package:community_emergency_sos/models/checkpoint_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('parses checkpoint expiry time', () {
+    final checkpoint = CheckpointModel.fromJson({
+      'checkpointId': 'checkpoint-1',
+      'checkpointName': 'Checkpoint',
+      'latitude': 10.0,
+      'longitude': 106.0,
+      'riskLevel': 'low',
+      'status': 'approved',
+      'createdAt': '2026-11-01T00:00:00Z',
+      'expiresAt': '2026-11-03T12:30:00Z',
+    });
+
+    expect(checkpoint.expiresAt, DateTime.utc(2026, 11, 3, 12, 30));
+  });
+
   test('accepts only finite coordinates inside geographic bounds', () {
     CheckpointModel checkpoint(double latitude, double longitude) {
       return CheckpointModel(
@@ -34,11 +49,13 @@ void main() {
       'isOwnedByCurrentUser': true,
       'pendingChangeType': 'delete',
       'pendingChangeStatus': 'pending',
+      'visibility': 'private',
     });
 
     expect(checkpoint.isOwnedByCurrentUser, isTrue);
     expect(checkpoint.pendingChangeType, 'delete');
     expect(checkpoint.pendingChangeStatus, 'pending');
     expect(checkpoint.updatedAt, DateTime.utc(2026, 10, 21, 9));
+    expect(checkpoint.visibility, 'private');
   });
 }

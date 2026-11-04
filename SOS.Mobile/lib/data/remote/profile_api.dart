@@ -35,14 +35,12 @@ class ProfileApi {
   Future<Object?> updateSupportLocation({
     required double latitude,
     required double longitude,
-    required double accuracyM,
     required DateTime capturedAt,
   }) => _client.put(
     '${ApiConstants.profile}/support-location',
     body: {
       'latitude': latitude,
       'longitude': longitude,
-      'accuracyM': accuracyM,
       'capturedAt': capturedAt.toUtc().toIso8601String(),
     },
   );

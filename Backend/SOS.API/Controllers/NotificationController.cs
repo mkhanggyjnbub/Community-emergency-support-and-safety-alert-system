@@ -42,6 +42,63 @@ public sealed class NotificationController : ControllerBase
         return detail is null ? NotFound() : Ok(detail);
     }
 
+    [HttpPost("created")]
+    [Authorize(Roles = "Administrator,Dispatcher")]
+    [ProducesResponseType<CreatedNotificationResponse>(StatusCodes.Status201Created)]
+    public async Task<ActionResult<CreatedNotificationResponse>> CreateNotification(
+        [FromBody] CreateNotificationRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetStaff(out var staffId)) return Forbid();
+        var created = await _notificationService.CreateManagedNotificationAsync(
+            staffId, request, cancellationToken);
+        return CreatedAtAction(nameof(GetCreatedNotification),
+            new { notificationId = created.NotificationId }, created);
+    }
+
+    [HttpGet("created")]
+    [Authorize(Roles = "Administrator,Dispatcher")]
+    public async Task<ActionResult<IReadOnlyList<CreatedNotificationResponse>>> GetCreatedNotifications(
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetStaff(out var staffId)) return Forbid();
+        return Ok(await _notificationService.GetCreatedNotificationsAsync(staffId, cancellationToken));
+    }
+
+    [HttpGet("created/{notificationId:guid}")]
+    [Authorize(Roles = "Administrator,Dispatcher")]
+    public async Task<ActionResult<CreatedNotificationResponse>> GetCreatedNotification(
+        Guid notificationId, CancellationToken cancellationToken)
+    {
+        if (!TryGetStaff(out var staffId)) return Forbid();
+        var notification = await _notificationService.GetCreatedNotificationAsync(
+            notificationId, staffId, cancellationToken);
+        return notification is null ? NotFound() : Ok(notification);
+    }
+
+    [HttpPut("created/{notificationId:guid}")]
+    [Authorize(Roles = "Administrator,Dispatcher")]
+    public async Task<ActionResult<CreatedNotificationResponse>> UpdateScheduledNotification(
+        Guid notificationId, [FromBody] UpdateScheduledNotificationRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetStaff(out var staffId)) return Forbid();
+        return Ok(await _notificationService.UpdateScheduledNotificationAsync(
+            notificationId, staffId, request, cancellationToken));
+    }
+
+    [HttpPut("push-token")]
+    [Authorize(Roles = "Customer,Supporter")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> RegisterPushToken(
+        [FromBody] RegisterPushTokenRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actorId, out var loginType) ||
+            !Guid.TryParse(User.FindFirstValue(AuthConstants.SessionIdClaim), out var sessionId)) return Unauthorized();
+        await _notificationService.RegisterPushTokenAsync(
+            actorId, loginType, sessionId, request, cancellationToken);
+        return NoContent();
+    }
+
     private bool TryGetActor(out Guid actorId, out string loginType)
     {
         var claimValue = User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -51,4 +108,7 @@ public sealed class NotificationController : ControllerBase
             && actorId != Guid.Empty
             && loginType is AuthConstants.UserLoginType or AuthConstants.StaffLoginType;
     }
+
+    private bool TryGetStaff(out Guid staffId) =>
+        TryGetActor(out staffId, out var loginType) && loginType == AuthConstants.StaffLoginType;
 }

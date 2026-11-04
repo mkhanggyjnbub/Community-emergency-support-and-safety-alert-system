@@ -60,6 +60,7 @@ class RemoteAuthRepository implements AuthRepository {
       () => _api.googleLogin({
         ...deviceInfo,
         'idToken': token,
+        'loginType': 'USER',
         'existingPassword': existingPassword,
       }),
     );
@@ -300,6 +301,16 @@ class RemoteAuthRepository implements AuthRepository {
 
   LoginResult _parseLogin(Object? response, String fallbackEmail) {
     final data = _requireData(response, 'Login failed');
+    final loginType = _string(data['loginType']);
+    final role = _string(data['role']);
+    if ((loginType != null && loginType != 'USER') ||
+        (role != null && !['Customer', 'Supporter'].contains(role))) {
+      throw const AppFailure(
+        FailureKind.unauthorized,
+        'You do not have permission to access this application.',
+        statusCode: 403,
+      );
+    }
     final token = data['token'];
     final refreshToken = data['refreshToken'];
     final userId = data['userId'];
@@ -373,9 +384,12 @@ class RemoteAuthRepository implements AuthRepository {
         'Invalid email or password.',
         statusCode: 401,
       ),
-      403 => const AppFailure(
+      403 => AppFailure(
         FailureKind.unauthorized,
-        'Your account has been disabled.',
+        _errorMessage(error.message) ==
+                'You do not have permission to access this application.'
+            ? _errorMessage(error.message)
+            : 'Your account has been disabled.',
         statusCode: 403,
       ),
       429 => AppFailure(

@@ -55,6 +55,7 @@ public static class AuthMappings
             FullName = fullName,
             PasswordHash = passwordHash,
             UserType = AuthConstants.CustomerUserType,
+            CredibilityScore = 100,
             Status = AuthConstants.ActiveStatus,
             ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
             CreatedAt = now,

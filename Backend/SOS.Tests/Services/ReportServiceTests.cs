@@ -16,13 +16,15 @@ public sealed class ReportServiceTests
     private readonly Mock<IReportRepository> _reports = new();
     private readonly Mock<ICommentRepository> _comments = new();
     private readonly Mock<IUserRepository> _users = new();
+    private readonly Mock<ISosRequestRepository> _sos = new();
+    private readonly Mock<SOS.DAL.ExternalServices.Interfaces.IReportImageStorage> _images = new();
     private readonly DateTimeOffset _now = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
 
     private ReportService Service(string userStatus = "active", string userType = "Customer")
     {
         _users.Setup(r => r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser, bool>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AppUser { AppUserId = _userId, Status = userStatus, UserType = userType });
-        return new(_reports.Object, _comments.Object, new FixedTime(_now), _users.Object);
+        return new(_reports.Object, _comments.Object, new FixedTime(_now), _users.Object, _sos.Object, _images.Object);
     }
 
     private void VisibleTarget(string type, string status = "approved") =>
@@ -101,7 +103,6 @@ public sealed class ReportServiceTests
     }
 
     [TestMethod]
-    [DataRow("sos")]
     [DataRow("sos_request")]
     [DataRow("app_user")]
     [DataRow("staff")]
@@ -192,6 +193,62 @@ public sealed class ReportServiceTests
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.GetAsync(new(Status: "resolved"), default));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.GetAsync(new(TargetId: _targetId), default));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.GetAsync(new(TargetType: "checkpoint", TargetId: Guid.Empty), default));
+    }
+
+    [TestMethod]
+    [DataRow("active", 59, false)]
+    [DataRow("active", 60, true)]
+    [DataRow("resolved", 1, true)]
+    public async Task CreateSos_RequiresResolvedOrOneHourSinceTriggered(string status, int minutes, bool allowed)
+    {
+        _sos.Setup(r => r.GetByRequestIdAsync(_targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SosRequest { SosRequestId = _targetId, Status = status, TriggeredAt = _now.UtcDateTime.AddMinutes(-minutes) });
+        AllowCreate("sos");
+        if (allowed)
+            Assert.AreEqual("sos", (await Service().CreateAsync(_userId, new("sos", _targetId, "Reason"), default)).TargetType);
+        else
+        {
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Service().CreateAsync(_userId, new("sos", _targetId, "Reason"), default));
+            AssertNoCreate();
+        }
+    }
+
+    [TestMethod]
+    public async Task Create_ImageCleanupWhenDuplicateReportRejected()
+    {
+        VisibleTarget("checkpoint");
+        _images.Setup(i => i.UploadAsync(It.IsAny<string>(), It.IsAny<Stream>(), "photo.jpg", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("https://res.cloudinary.com/test/report.jpg");
+        using var file = new MemoryStream([255, 216, 255, 217]);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Service().CreateAsync(_userId,
+            new("checkpoint", _targetId, "Reason") { Image = file, ImageFileName = "photo.jpg", ImageContentType = "image/jpeg", ImageSizeBytes = 4 }, default));
+        _images.Verify(i => i.DeleteAsync(It.IsAny<string>(), CancellationToken.None), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Create_ValidImageUrlIsPersisted()
+    {
+        VisibleTarget("checkpoint");
+        const string url = "https://res.cloudinary.com/test/report.jpg";
+        _images.Setup(i => i.UploadAsync(It.IsAny<string>(), It.IsAny<Stream>(), "photo.jpg", It.IsAny<CancellationToken>())).ReturnsAsync(url);
+        _reports.Setup(r => r.CreateWithImageIfNoActiveReportAsync(_userId, "checkpoint", _targetId, "Reason", _now.UtcDateTime, url, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Report { ReportId = Guid.NewGuid(), Status = "pending", CreatedAt = _now.UtcDateTime, ImageUrl = url });
+        using var file = new MemoryStream([255, 216, 255, 217]);
+        var result = await Service().CreateAsync(_userId, new("checkpoint", _targetId, "Reason")
+            { Image = file, ImageFileName = "photo.jpg", ImageContentType = "image/jpeg", ImageSizeBytes = 4 }, default);
+        Assert.AreEqual("pending", result.Status);
+        _images.Verify(i => i.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Create_InvalidImageRejectedBeforeUpload()
+    {
+        VisibleTarget("checkpoint");
+        using var file = new MemoryStream([1, 2, 3, 4]);
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().CreateAsync(_userId,
+            new("checkpoint", _targetId, "Reason") { Image = file, ImageFileName = "photo.jpg", ImageContentType = "image/jpeg", ImageSizeBytes = 4 }, default));
+        _images.Verify(i => i.UploadAsync(It.IsAny<string>(), It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        AssertNoCreate();
     }
 
     private void AssertNoCreate() => _reports.Verify(r => r.CreateIfNoActiveReportAsync(It.IsAny<Guid>(),

@@ -10,7 +10,7 @@ function renderAccountMessage(body, message, type) {
   row.append(cell); body.replaceChildren(row);
 }
 
-export function renderAccountRows(body, accounts, type, onAction, session = null) {
+export function renderAccountRows(body, accounts, type, onAction, session = null, onPromote = null) {
   body.replaceChildren();
   if (!accounts.length) { renderAccountMessage(body, 'No accounts found.', type); return; }
   for (const account of accounts) {
@@ -18,6 +18,26 @@ export function renderAccountRows(body, accounts, type, onAction, session = null
     for (const value of [account.code, account.fullName, account.email, account.role, account.status,
       ...(type === 'user' ? [account.hasEkyc ? 'Confirmed' : 'Unconfirmed'] : [])]) {
       const cell = document.createElement('td'); cell.textContent = value ?? ''; row.append(cell);
+    }
+    if (type === 'user' && session?.role === 'Administrator' && session?.loginType === 'STAFF'
+        && ['Customer', 'Supporter'].includes(account.role)) {
+      const roleCell = row.children[3];
+      const toggle = document.createElement('button');
+      toggle.type = 'button'; toggle.className = 'account-role-switch'; toggle.setAttribute('role', 'switch');
+      toggle.setAttribute('aria-checked', String(account.role === 'Supporter'));
+      toggle.setAttribute('aria-label', `Supporter role for ${account.fullName || account.code}`);
+      toggle.disabled = account.role === 'Supporter' || account.status !== 'active' || !onPromote;
+      toggle.title = account.role === 'Supporter' ? 'Already a Supporter' : account.status !== 'active'
+        ? 'Only active Customers can be promoted' : 'Promote to Supporter';
+      const track = document.createElement('span'); track.className = 'account-role-switch__track'; track.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span'); label.textContent = account.role;
+      toggle.append(track, label); roleCell.replaceChildren(toggle);
+      toggle.addEventListener('click', async () => {
+        if (toggle.disabled) return;
+        toggle.disabled = true;
+        try { await onPromote(account); }
+        finally { toggle.disabled = account.role === 'Supporter' || account.status !== 'active'; }
+      });
     }
     const statusCell = row.children[4];
     const statusBadge = document.createElement('span');
@@ -44,6 +64,27 @@ export function renderAccountRows(body, accounts, type, onAction, session = null
     if (session?.role === 'Administrator' && !(type === 'staff' && account.id === session.userId)) actions.append(button);
     row.append(actions); body.append(row);
   }
+}
+
+export function confirmPromotion(account) {
+  return new Promise(resolve => {
+    const dialog = document.createElement('dialog'); dialog.className = 'account-promotion-dialog';
+    dialog.setAttribute('aria-label', 'Promote to Supporter');
+    const heading = document.createElement('h2'); heading.textContent = 'Promote to Supporter';
+    const message = document.createElement('p');
+    message.textContent = `Are you sure you want to promote ${account.fullName || account.code} from Customer to Supporter?`;
+    const hint = document.createElement('p'); hint.className = 'account-promotion-dialog__hint';
+    hint.textContent = 'The user will need to sign in again after the role is updated.';
+    const actions = document.createElement('div'); actions.className = 'account-promotion-dialog__actions';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-outline'; cancel.textContent = 'Cancel';
+    const confirm = document.createElement('button'); confirm.type = 'button'; confirm.className = 'btn-primary'; confirm.textContent = 'Promote to Supporter';
+    let confirmed = false;
+    cancel.addEventListener('click', () => dialog.close());
+    confirm.addEventListener('click', () => { confirmed = true; dialog.close(); });
+    dialog.addEventListener('close', () => { dialog.remove(); resolve(confirmed); }, { once: true });
+    actions.append(cancel, confirm); dialog.append(heading, message, hint, actions); document.body.append(dialog);
+    dialog.showModal(); cancel.focus();
+  });
 }
 
 export async function mountAccountManagement(root = document) {
@@ -87,11 +128,20 @@ export async function mountAccountManagement(root = document) {
       if (current !== sequence) return;
       total = result.totalCount;
       if (page > 1 && !result.items.length) { page = Math.max(1, Math.ceil(total / pageSize)); return load(); }
-      renderAccountRows(body, result.items, requestedType, changeStatus, session); pagination();
+      renderAccountRows(body, result.items, requestedType, changeStatus, session, promoteAccount); pagination();
     } catch (error) {
       if (current !== sequence || error.name === 'AbortError') return;
       renderAccountMessage(body, error.message || 'Could not load accounts. Press Search to retry.', requestedType);
     }
+  }
+  async function promoteAccount(account) {
+    if (session.role !== 'Administrator' || session.loginType !== 'STAFF') return;
+    if (!await confirmPromotion(account)) return;
+    try {
+      await accountService.promoteToSupporter(account.code);
+      account.role = 'Supporter';
+      await load();
+    } catch (error) { alert(error.message || 'Could not promote this account. Please try again.'); }
   }
   async function changeStatus(code, accountType, value) {
     if (!confirm(`Are you sure you want to ${value === 'deleted' ? 'delete' : 'restore'} this account?`)) return;

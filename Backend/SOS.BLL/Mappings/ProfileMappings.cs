@@ -24,6 +24,8 @@ internal static class ProfileMappings
         DateOfBirth = user.DateOfBirth,
         Gender = user.Gender,
         Address = user.Address,
+        ProvinceCode = user.ProvinceCode,
+        CommuneCode = user.CommuneCode,
         SupporterStatus = user.SupporterStatus,
         IsAvailableForSupport = user.IsAvailableForSupport
     };

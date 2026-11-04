@@ -1,6 +1,12 @@
 # Profile address catalog
 
 `profile-addresses.json` is the runtime source of province and ward options.
+
+The catalog also includes the two-digit province code and five-digit commune
+code used by managed notification targeting. Administrative codes originate
+from Decision 19/2025/QD-TTg and are packaged from the CC BY 4.0 open dataset
+published by Dia Chi Viet (https://diachiviet.com/du-lieu-mo/). Keep codes as
+strings so leading zeroes are preserved.
 It is a top-level array of objects: `[{ "name": "Vĩnh Long", "wards": ["Trà Ôn"] }]`.
 The current supplied catalog contains 34 provinces/cities and 3321 wards/communes/
 special administrative units. Names omit administrative prefixes for storage.

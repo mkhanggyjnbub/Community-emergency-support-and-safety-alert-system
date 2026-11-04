@@ -22,6 +22,24 @@ public sealed class ReportController : ControllerBase
     }
 
     [Authorize(Roles = "Administrator")]
+    [HttpGet("subjects")]
+    public async Task<IActionResult> GetSubjects([FromQuery] ReportSubjectsRequest request, CancellationToken cancellationToken)
+    {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null) return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try { return Ok(ApiResponse<ReportSubjectsResponse>.Ok(await _reportService.GetSubjectsAsync(request, cancellationToken))); }
+        catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
+    }
+
+    [Authorize(Roles = "Administrator")]
+    [HttpGet("subjects/{accountType}/{subjectId:guid}")]
+    public async Task<IActionResult> GetSubjectReports(string accountType, Guid subjectId, [FromQuery] SubjectReportsRequest request, CancellationToken cancellationToken)
+    {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null) return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try { return Ok(ApiResponse<ReportListResponse>.Ok(await _reportService.GetSubjectReportsAsync(accountType, subjectId, request, cancellationToken))); }
+        catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
+    }
+
+    [Authorize(Roles = "Administrator")]
     [HttpGet]
     [ProducesResponseType<ApiResponse<ReportListResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get([FromQuery] ReportListRequest request, CancellationToken cancellationToken)
@@ -36,6 +54,22 @@ public sealed class ReportController : ControllerBase
         {
             return BadRequest(ApiResponse<object>.Fail(exception.Message));
         }
+    }
+
+    [Authorize(Roles = "Customer,Supporter")]
+    [EnableRateLimiting("reports")]
+    [HttpPost("submit")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 6 * 1024 * 1024)]
+    public async Task<IActionResult> Submit([FromForm] SOS.API.Contracts.Reports.CreateReportForm form, CancellationToken cancellationToken)
+    {
+        await using var stream = form.Image?.OpenReadStream();
+        return await Create(new CreateReportRequest(form.TargetType, form.TargetId, form.Reason)
+        {
+            Image = stream, ImageFileName = form.Image?.FileName,
+            ImageContentType = form.Image?.ContentType, ImageSizeBytes = form.Image?.Length ?? 0
+        }, cancellationToken);
     }
 
     [Authorize(Roles = "Customer,Supporter")]

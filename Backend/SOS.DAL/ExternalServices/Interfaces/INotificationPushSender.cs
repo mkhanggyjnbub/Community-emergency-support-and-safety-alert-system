@@ -1,0 +1,11 @@
+namespace SOS.DAL.ExternalServices.Interfaces;
+
+public interface INotificationPushSender
+{
+    Task<PushSendResult> SendEmergencyAsync(
+        IReadOnlyCollection<string> tokens, Guid notificationId,
+        string title, string content, string senderName, string senderRole, DateTime createdAt,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed record PushSendResult(int AcceptedCount, int FailedCount, string? Error);

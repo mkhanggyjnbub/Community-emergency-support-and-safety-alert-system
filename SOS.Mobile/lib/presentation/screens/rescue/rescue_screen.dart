@@ -5,6 +5,7 @@ import '../../../models/app_failure.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/profile_provider.dart';
 import '../../../providers/session_provider.dart';
+import '../../../services/location_service.dart';
 import '../../components/notification_bell.dart';
 
 class RescueScreen extends StatefulWidget {
@@ -41,6 +42,9 @@ class _RescueScreenState extends State<RescueScreen> {
             ? 'You are now available to receive support requests.'
             : 'Receiving support requests has been paused.',
       );
+    } on LocationPermissionSettingsRequired catch (error) {
+      if (!mounted) return;
+      await _showLocationSettingsDialog(error.message);
     } catch (error) {
       if (!mounted) return;
       _showMessage(
@@ -49,6 +53,38 @@ class _RescueScreenState extends State<RescueScreen> {
             : error is StateError
             ? error.message.toString()
             : 'Could not update your availability. Please try again.',
+      );
+    }
+  }
+
+  Future<void> _showLocationSettingsDialog(String message) async {
+    final shouldOpen = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Allow background location'),
+        content: Text(
+          '$message\n\nAfter granting permission, return to the app and turn support availability on again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Open settings'),
+          ),
+        ],
+      ),
+    );
+    if (shouldOpen != true || !mounted) return;
+
+    final opened = await context
+        .read<ProfileProvider>()
+        .openLocationPermissionSettings();
+    if (!opened && mounted) {
+      _showMessage(
+        'Could not open app settings. Open it manually to allow location access.',
       );
     }
   }

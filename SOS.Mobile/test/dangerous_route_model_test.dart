@@ -19,12 +19,16 @@ void main() {
       'status': 'pending',
       'isOwnedByCurrentUser': true,
       'createdAt': '2026-10-27T00:00:00Z',
+      'expiresAt': '2026-10-28T00:00:00Z',
+      'visibility': 'private',
     });
 
     expect(route.hasValidCoordinates, isTrue);
     expect(route.isOwnedByCurrentUser, isTrue);
     expect(route.endLongitude, 106.2);
     expect(route.displayPath, hasLength(3));
+    expect(route.expiresAt, DateTime.utc(2026, 10, 28));
+    expect(route.visibility, 'private');
   });
 
   test('rejects a route whose two points are identical', () {

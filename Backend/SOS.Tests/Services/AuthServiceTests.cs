@@ -2598,6 +2598,19 @@ public sealed class AuthServiceTests
         Assert.AreEqual("STAFF", refreshed.LoginType); Assert.AreEqual(staff.StaffId, refreshed.UserId);
     }
     [TestMethod]
+    [DataRow("Customer")]
+    [DataRow("Supporter")]
+    public async Task GoogleLogin_UserCannotAccessStaffLogin(string role)
+    {
+        var user = new AppUser { AppUserId = Guid.NewGuid(), Email = "user@gmail.com", GoogleSub = "user-sub", UserType = role, Status = "active" };
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            google: new GoogleVerifierStub(new("user-sub", user.Email, "Name", true, true)));
+        var error = await Assert.ThrowsExactlyAsync<LoginAccessDeniedException>(() => service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "token" }));
+        Assert.AreEqual("You do not have permission to access this application.", error.Message);
+        Assert.AreEqual(role, user.UserType);
+    }
+
+    [TestMethod]
     public async Task GoogleLogin_StaffMustExistAndDoesNotCreateUserFallback()
     {
         var users = new UserRepositoryStub(null);
@@ -2662,7 +2675,7 @@ public sealed class AuthServiceTests
             new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Name", true, true)));
 
-        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
+        await Assert.ThrowsExactlyAsync<LoginAccessDeniedException>(() => service.GoogleLoginAsync(new() { IdToken = "token" }));
         Assert.IsNull(users.Added);
     }
     [TestMethod]

@@ -39,6 +39,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IEvidenceFileStorage, CloudinaryEvidenceStorage>();
         services.AddSingleton<IDangerZoneImageStorage, CloudinaryDangerZoneImageStorage>();
         services.AddSingleton<IAvatarStorage, CloudinaryAvatarStorage>();
+        services.AddSingleton<IReportImageStorage, CloudinaryReportImageStorage>();
         services.AddHttpClient("CloudinaryEvidence");
         services.AddHttpClient("CloudinaryDangerZone");
         services.AddSingleton(TimeProvider.System);
@@ -55,6 +56,12 @@ public static class ServiceCollectionExtensions
             .ValidateOnStart();
         services.AddSingleton<IMapProviderConfiguration, MapboxProviderConfiguration>();
         services.AddHttpClient<MapboxPlacesClient>((provider, client) =>
+        {
+            var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<MapboxOptions>>().Value;
+            client.BaseAddress = new Uri("https://api.mapbox.com/");
+            client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
+        });
+        services.AddHttpClient<IMapDirectionsClient, MapboxDirectionsClient>((provider, client) =>
         {
             var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<MapboxOptions>>().Value;
             client.BaseAddress = new Uri("https://api.mapbox.com/");
@@ -137,6 +144,9 @@ public static class ServiceCollectionExtensions
 
         services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.Configure<FirebaseMessagingOptions>(configuration.GetSection(FirebaseMessagingOptions.SectionName));
+        services.AddHttpClient<INotificationPushSender, FirebaseNotificationPushSender>(client =>
+            client.Timeout = TimeSpan.FromSeconds(15));
 
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
 

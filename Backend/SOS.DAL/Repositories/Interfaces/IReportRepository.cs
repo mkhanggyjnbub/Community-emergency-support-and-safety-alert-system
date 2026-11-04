@@ -5,11 +5,18 @@ namespace SOS.DAL.Repositories.Interfaces;
 
 public interface IReportRepository : IGenericRepository<Report>
 {
+    Task<(IReadOnlyList<ReportSubjectData> Items, int TotalCount)> GetSubjectsAsync(string? search, string? role,
+        int page, int pageSize, CancellationToken cancellationToken);
+    Task<(IReadOnlyList<ReportListData> Items, int TotalCount)> GetSubjectReportsAsync(string accountType, Guid subjectId,
+        string? status, int page, int pageSize, CancellationToken cancellationToken);
     Task<Report?> GetDetailAsync(Guid reportId, CancellationToken cancellationToken);
     Task<IReadOnlyList<SystemActivityLog>> GetStatusHistoryAsync(Guid reportId, CancellationToken cancellationToken);
     Task<ReportStatusWriteResult> UpdateStatusAsync(Guid reportId, Guid reviewerStaffId,
         string expectedStatus, DateTime? expectedReviewedAt, string status, string? reviewNote,
         DateTime reviewedAt, CancellationToken cancellationToken);
+
+    Task<Report?> CreateWithImageIfNoActiveReportAsync(Guid reporterUserId, string targetType, Guid targetId,
+        string reason, DateTime createdAt, string? imageUrl, CancellationToken cancellationToken);
 
     Task<Report?> CreateIfNoActiveReportAsync(
         Guid reporterUserId, string targetType, Guid targetId, string reason,

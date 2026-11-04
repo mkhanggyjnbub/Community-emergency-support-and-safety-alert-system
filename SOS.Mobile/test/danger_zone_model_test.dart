@@ -9,6 +9,7 @@ void main() {
       'riskLevel': 'high',
       'status': 'approved',
       'updatedAt': '2026-10-28T12:00:00Z',
+      'expiresAt': '2026-10-29T12:00:00Z',
       'boundary': [
         {'latitude': 10.0, 'longitude': 106.0},
         {'latitude': 10.0, 'longitude': 106.1},
@@ -19,5 +20,6 @@ void main() {
 
     expect(zone.id, 'zone-1');
     expect(zone.hasValidBoundary, isTrue);
+    expect(zone.expiresAt, DateTime.utc(2026, 10, 29, 12));
   });
 }

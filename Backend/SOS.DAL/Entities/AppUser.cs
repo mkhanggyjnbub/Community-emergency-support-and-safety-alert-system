@@ -20,6 +20,10 @@ public partial class AppUser
 
     public string? Address { get; set; }
 
+    public string? ProvinceCode { get; set; }
+
+    public string? CommuneCode { get; set; }
+
     public string? SupporterStatus { get; set; }
 
     public bool IsAvailableForSupport { get; set; }
@@ -27,8 +31,6 @@ public partial class AppUser
     public Point? SupportLocation { get; set; }
 
     public DateTime? SupportLocationCapturedAt { get; set; }
-
-    public decimal? SupportLocationAccuracyM { get; set; }
 
     public string Email { get; set; } = null!;
 

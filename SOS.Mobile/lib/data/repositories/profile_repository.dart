@@ -25,7 +25,6 @@ abstract interface class ProfileRepository {
   Future<void> updateSupportLocation({
     required double latitude,
     required double longitude,
-    required double accuracyM,
     required DateTime capturedAt,
   });
 }
@@ -228,14 +227,12 @@ class RemoteProfileRepository implements ProfileRepository {
   Future<void> updateSupportLocation({
     required double latitude,
     required double longitude,
-    required double accuracyM,
     required DateTime capturedAt,
   }) async {
     final response = await _request(
       () => _api.updateSupportLocation(
         latitude: latitude,
         longitude: longitude,
-        accuracyM: accuracyM,
         capturedAt: capturedAt,
       ),
     );
