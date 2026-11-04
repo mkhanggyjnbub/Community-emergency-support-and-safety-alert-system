@@ -56,6 +56,54 @@ public sealed class AccountServiceTests
         _staff.Add(staff);
         return staff;
     }
+    [TestMethod]
+    public async Task CreateUser_InitialCredibilityIs100()
+    {
+        await Service().CreateAccountAsync(Create("User", "Customer", "StrongPass1!"));
+        Assert.AreEqual(100, _users.Single().CredibilityScore);
+    }
+
+    [TestMethod]
+    public async Task PromoteCustomer_ChangesRoleAndRevokesOldSessions()
+    {
+        var user = AddUser(); user.CredibilityScore = 73;
+        var result = await Service().PromoteToSupporterAsync(user.ConnectionCode);
+        Assert.IsNotNull(result); Assert.IsTrue(result.Changed);
+        Assert.AreEqual("Supporter", user.UserType); Assert.AreEqual("active", user.SupporterStatus);
+        Assert.AreEqual(73, user.CredibilityScore);
+        Assert.IsTrue(_devices.All(d => d.RevokedAt is not null));
+    }
+
+    [TestMethod]
+    public async Task PromoteSupporter_RetryDoesNotResetPointsOrSupporterStatus()
+    {
+        var user = AddUser(role: "Supporter"); user.SupporterStatus = "suspended";
+        user.SupporterPerformance = new() { CurrentSupportPoints = 42 };
+        var result = await Service().PromoteToSupporterAsync(user.ConnectionCode);
+        Assert.IsNotNull(result); Assert.IsFalse(result.Changed);
+        Assert.AreEqual(42, user.SupporterPerformance.CurrentSupportPoints);
+        Assert.AreEqual("suspended", user.SupporterStatus);
+        Assert.IsTrue(_devices.All(d => d.RevokedAt is null));
+    }
+
+    [TestMethod]
+    [DataRow("pending")]
+    [DataRow("suspended")]
+    [DataRow("inactive")]
+    [DataRow("deleted")]
+    public async Task PromoteCustomer_RejectsInactiveAccount(string status)
+    {
+        var user = AddUser(status: status);
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().PromoteToSupporterAsync(user.ConnectionCode));
+        Assert.AreEqual("Customer", user.UserType);
+    }
+
+    [TestMethod]
+    public async Task PromoteCustomer_MissingAccountReturnsNull()
+    {
+        Assert.IsNull(await Service().PromoteToSupporterAsync("missing"));
+    }
+
     private static CreateAccountRequest Create(string type = "Staff", string role = "Dispatcher", string password = "123456") => new()
     { AccountType = type, Role = role, Password = password, FullName = " Test ", Email = " STAFF@Example.com ", PhoneNumber = "0912345678" };
 
@@ -1151,7 +1199,7 @@ public sealed class AccountServiceTests
     [TestMethod]
     public void AccountMutations_RequireAdministrator()
     {
-        foreach (var name in new[] { "UpdateAccountBasicInfo", "UpdateAccountStatus" })
+        foreach (var name in new[] { "UpdateAccountBasicInfo", "UpdateAccountStatus", "PromoteToSupporter" })
             Assert.AreEqual("Administrator", typeof(AccountController).GetMethod(name)!.GetCustomAttribute<AuthorizeAttribute>()!.Roles);
     }
     // UT015-07 (Abnormal): an unverified USER cannot be activated.

@@ -202,6 +202,53 @@ void main() {
     );
   });
 
+  testWidgets('Supporter personal information shows the original DB address', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const PersonalInformationScreen(
+          user: UserModel(
+            id: 'supporter',
+            fullName: 'Test',
+            email: 'test@example.invalid',
+            userType: 'Supporter',
+            address: 'Vĩnh Long - Trà Ôn',
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Address'), findsOneWidget);
+    expect(find.text('Vĩnh Long - Trà Ôn'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Profile identity card keeps address in personal information only',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              child: ProfileIdentityCard(
+                user: UserModel(
+                  id: 's',
+                  fullName: 'Test',
+                  email: 'test@example.invalid',
+                  userType: 'Supporter',
+                  address: 'Vĩnh Long - Trà Ôn',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Address'), findsNothing);
+      expect(find.text('Vĩnh Long - Trà Ôn'), findsNothing);
+    },
+  );
+
   testWidgets('profile visual preview', (tester) async {
     const output = String.fromEnvironment('PROFILE_PREVIEW_PATH');
     if (output.isEmpty) return;

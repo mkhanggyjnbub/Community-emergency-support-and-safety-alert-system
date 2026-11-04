@@ -45,7 +45,7 @@ export function mountContactSettingsPage(root) {
       heading.append(avatar, identity);
       card.append(heading,
         element("p", "contacts__status", `SMS: ${contact.smsEnabled ? "On" : "Off"} · Calls: ${contact.callEnabled ? "On" : "Off"}`),
-        element("p", "contacts__status", `Location sharing: ${contact.shareLocation ? "On" : "Off"} · Priority: ${contact.priorityOrder}`));
+        element("p", "contacts__status", `Priority: ${contact.priorityOrder}`));
       list.append(card);
     }
   }

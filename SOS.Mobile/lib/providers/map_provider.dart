@@ -126,6 +126,7 @@ class MapProvider extends ChangeNotifier {
   bool _checkpointHandlerAdded = false;
   bool _dangerousRouteHandlerAdded = false;
   bool _dangerZoneHandlerAdded = false;
+  bool _realtimeLifecycleHandlersAdded = false;
   bool _realtimeConnected = false;
   Future<void>? _realtimeStart;
   bool _checkpointRefreshInFlight = false;
@@ -134,6 +135,7 @@ class MapProvider extends ChangeNotifier {
   bool circleLocationsEnabled = false;
   String? circleLocationsError;
   List<CircleLiveLocation> circleLocations = const [];
+  bool circleRealtimeConnected = false;
   final Set<String> _visibleCircleIds = {};
 
   bool isCircleVisible(String circleId) => _visibleCircleIds.contains(circleId);
@@ -211,8 +213,10 @@ class MapProvider extends ChangeNotifier {
       circleLocations = locations
           .where(
             (item) =>
-                _visibleCircleIds.isEmpty ||
-                _visibleCircleIds.contains(item.circleId),
+                (_visibleCircleIds.isEmpty ||
+                    _visibleCircleIds.contains(item.circleId)) &&
+                (item.expiresAt == null ||
+                    item.expiresAt!.isAfter(DateTime.now())),
           )
           .toList();
       circleLocationsError = null;
@@ -538,9 +542,16 @@ class MapProvider extends ChangeNotifier {
 
   Future<void> startRealtime() {
     final realtime = _realtime;
-    if (realtime == null || _disposed || _realtimeConnected) {
+    if (realtime == null || _disposed) {
       return Future<void>.value();
     }
+    if (!_realtimeLifecycleHandlersAdded) {
+      realtime.onReconnecting(_handleRealtimeDisconnected);
+      realtime.onClosed(_handleRealtimeDisconnected);
+      realtime.onReconnected(_handleRealtimeReconnected);
+      _realtimeLifecycleHandlersAdded = true;
+    }
+    if (_realtimeConnected) return Future<void>.value();
     if (!_checkpointHandlerAdded) {
       realtime.onCheckpointChanged(_handleCheckpointChanged);
       _checkpointHandlerAdded = true;
@@ -562,10 +573,31 @@ class MapProvider extends ChangeNotifier {
         return;
       }
       _realtimeConnected = true;
+      circleRealtimeConnected = true;
+      _notify();
       await refreshCheckpoints();
       await refreshDangerousRoutes();
       await refreshDangerZones();
     })().whenComplete(() => _realtimeStart = null);
+  }
+
+  void _handleRealtimeDisconnected() {
+    if (_disposed) return;
+    _realtimeConnected = false;
+    if (!circleRealtimeConnected) return;
+    circleRealtimeConnected = false;
+    _notify();
+  }
+
+  void _handleRealtimeReconnected() {
+    if (_disposed) return;
+    _realtimeConnected = true;
+    circleRealtimeConnected = true;
+    _notify();
+    unawaited(refreshCircleLocations());
+    unawaited(refreshCheckpoints());
+    unawaited(refreshDangerousRoutes());
+    unawaited(refreshDangerZones());
   }
 
   Future<void> _startRealtimeSafely() async {
@@ -584,6 +616,7 @@ class MapProvider extends ChangeNotifier {
 
   Future<void> stopRealtime() async {
     _realtimeConnected = false;
+    circleRealtimeConnected = false;
     await _realtime?.disconnect();
   }
 
@@ -592,6 +625,7 @@ class MapProvider extends ChangeNotifier {
     _circleRefresh?.cancel();
     circleLocationsEnabled = false;
     circleLocations = const [];
+    circleRealtimeConnected = false;
     circleLocationsError = null;
     _viewStatus = MapViewStatus.idle;
     _checkpoints = const [];

@@ -28,6 +28,7 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
     {
         return Entities
             .AsNoTracking()
+            .Include(request => request.RescueRequests)
             .SingleOrDefaultAsync(
                 request => request.SosRequestId == sosRequestId,
                 cancellationToken);

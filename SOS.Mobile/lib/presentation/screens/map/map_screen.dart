@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../../../app/theme.dart';
 import '../../../config/api_config.dart';
+import '../../widgets/map_comment_section.dart';
 import '../../../models/checkpoint_model.dart';
 import '../../../models/dangerous_route_model.dart';
 import '../../../models/danger_zone_model.dart';
@@ -23,6 +24,7 @@ import '../../../providers/map_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
+import '../../../utils/live_location_presentation.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
@@ -766,6 +768,25 @@ class _MapScreenState extends State<MapScreen> {
       ),
       MapAnimationOptions(duration: 900),
     );
+    _queueLocationProjection();
+  }
+
+  Future<void> _openCircleLocationSheet(CircleLiveLocation location) async {
+    await _focusCircleLocation(location);
+    if (!mounted ||
+        !(_provider?.circleLocations.any((item) => item.key == location.key) ??
+            false)) {
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _CircleMemberLocationSheet(locationKey: location.key),
+    );
+    if (!mounted || _selectedCircleKey != location.key) return;
+    setState(() => _selectedCircleKey = null);
     _queueLocationProjection();
   }
 
@@ -1972,6 +1993,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: MainPageHeader(
         title: 'Map',
         leading: BackButton(
@@ -2002,9 +2024,6 @@ class _MapScreenState extends State<MapScreen> {
                         location.key: location,
                     }.values.toList()
                   : const <CircleLiveLocation>[];
-              final selectedCircle = circleLocations
-                  .where((location) => location.key == _selectedCircleKey)
-                  .firstOrNull;
               return Stack(
                 children: [
                   Positioned.fill(child: _buildMap(provider)),
@@ -2017,10 +2036,16 @@ class _MapScreenState extends State<MapScreen> {
                         top: projected.position.dy - 22,
                         child: _CircleMemberAvatar(
                           name: location.name,
-                          avatarUrl: _avatarUrlFor(location, circles),
-                          fresh: DateTime.now().isBefore(location.freshUntil),
+                          avatarUrl:
+                              location.avatarUrl ??
+                              _avatarUrlFor(location, circles),
+                          fresh: isLiveLocation(
+                            location,
+                            realtimeConnected: provider.circleRealtimeConnected,
+                          ),
                           edge: projected.isEdge,
-                          onTap: () => _focusCircleLocation(location),
+                          onTap: () =>
+                              unawaited(_openCircleLocationSheet(location)),
                         ),
                       ),
                   if (!provider.directionsOpen)
@@ -2299,38 +2324,6 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                         ),
                       ),
-                    )
-                  else if (selectedCircle != null)
-                    Positioned(
-                      left: 12,
-                      right: 12,
-                      bottom: 12,
-                      child: Card(
-                        elevation: 7,
-                        child: ListTile(
-                          leading: const Icon(Icons.location_on),
-                          title: Text(
-                            selectedCircle.name.isEmpty
-                                ? 'Safety Circle member'
-                                : selectedCircle.name,
-                          ),
-                          subtitle: Text(
-                            '${selectedCircle.latitude.toStringAsFixed(6)}, '
-                            '${selectedCircle.longitude.toStringAsFixed(6)}\n'
-                            '${selectedCircle.accuracy == null ? '' : 'Accuracy ±${selectedCircle.accuracy!.round()} m\n'}'
-                            'Updated ${selectedCircle.capturedAt.toLocal()}',
-                          ),
-                          isThreeLine: true,
-                          trailing: IconButton(
-                            tooltip: 'Close member location',
-                            onPressed: () {
-                              setState(() => _selectedCircleKey = null);
-                              _queueLocationProjection();
-                            },
-                            icon: const Icon(Icons.close),
-                          ),
-                        ),
-                      ),
                     ),
                 ],
               );
@@ -2554,6 +2547,140 @@ class _MapScreenState extends State<MapScreen> {
   }
 }
 
+class _StickyCommentSheetBody extends StatefulWidget {
+  const _StickyCommentSheetBody({
+    required this.padding,
+    required this.horizontalPadding,
+    required this.commentsEnabled,
+    required this.builder,
+    super.key,
+  });
+
+  final EdgeInsetsGeometry padding;
+  final double horizontalPadding;
+  final bool commentsEnabled;
+  final Widget Function(BuildContext context, GlobalKey commentsKey) builder;
+
+  @override
+  State<_StickyCommentSheetBody> createState() =>
+      _StickyCommentSheetBodyState();
+}
+
+class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _viewportKey = GlobalKey();
+  final GlobalKey _commentsKey = GlobalKey();
+  bool _commentsActive = false;
+  bool _visibilityCheckScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_scheduleVisibilityCheck);
+  }
+
+  @override
+  void didUpdateWidget(covariant _StickyCommentSheetBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.commentsEnabled && _commentsActive) {
+      _commentsActive = false;
+    }
+    _scheduleVisibilityCheck();
+  }
+
+  void _scheduleVisibilityCheck() {
+    if (_visibilityCheckScheduled) return;
+    _visibilityCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibilityCheckScheduled = false;
+      if (mounted) _updateCommentVisibility();
+    });
+  }
+
+  void _updateCommentVisibility() {
+    if (!widget.commentsEnabled) return;
+    final commentsBox = _commentsKey.currentContext?.findRenderObject();
+    final viewportBox = _viewportKey.currentContext?.findRenderObject();
+    if (commentsBox is! RenderBox ||
+        viewportBox is! RenderBox ||
+        !commentsBox.hasSize ||
+        !viewportBox.hasSize) {
+      return;
+    }
+    final commentsTop = commentsBox.localToGlobal(Offset.zero).dy;
+    final commentsBottom = commentsTop + commentsBox.size.height;
+    final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
+    final viewportBottom = viewportTop + viewportBox.size.height;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final nextActive = keyboardVisible && _commentsActive
+        ? true
+        : _commentsActive
+        ? commentsBottom > viewportTop && commentsTop < viewportBottom + 96
+        : commentsBottom > viewportTop && commentsTop < viewportBottom;
+    if (nextActive != _commentsActive) {
+      setState(() => _commentsActive = nextActive);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController
+      ..removeListener(_scheduleVisibilityCheck)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final userType = context.select<SessionProvider, String?>(
+      (provider) => provider.currentUser?.userType,
+    );
+    final canCreateComment =
+        widget.commentsEnabled &&
+        (userType == 'Customer' || userType == 'Supporter');
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    _scheduleVisibilityCheck();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            key: _viewportKey,
+            controller: _scrollController,
+            padding: widget.padding,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: widget.builder(context, _commentsKey),
+          ),
+        ),
+        if (canCreateComment)
+          Offstage(
+            offstage: !_commentsActive,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                border: Border(
+                  top: BorderSide(color: Theme.of(context).dividerColor),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                minimum: EdgeInsets.fromLTRB(
+                  widget.horizontalPadding,
+                  0,
+                  widget.horizontalPadding,
+                  MainBottomNavigation.sosBodyOverlap +
+                      (keyboardVisible ? 4 : 8),
+                ),
+                child: const MapCommentComposer(),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _DangerousRouteDetailsSheet extends StatelessWidget {
   const _DangerousRouteDetailsSheet({
     required this.route,
@@ -2572,107 +2699,123 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
     elevation: 16,
     color: Theme.of(context).colorScheme.surface,
     borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  route.name,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                ),
-              ),
-              IconButton(
-                onPressed: onClose,
-                icon: const Icon(Icons.close),
-                tooltip: 'Close route details',
-              ),
-            ],
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              _DetailChip(
-                icon: Icons.warning_amber_rounded,
-                label: '${route.riskLevel} risk',
-                color: Color(_MapScreenState._riskColor(route.riskLevel)),
-              ),
-              _DetailChip(
-                icon: Icons.fact_check_outlined,
-                label: route.status,
-                color: const Color(0xFF356B8C),
-              ),
-              _DetailChip(
-                icon: route.visibility == 'private'
-                    ? Icons.lock_outline
-                    : Icons.public,
-                label: route.visibility,
-                color: const Color(0xFF6B5B95),
-              ),
-            ],
-          ),
-          if (route.imageUrl case final imageUrl?) ...[
-            const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Image.network(
-                imageUrl.startsWith('http')
-                    ? imageUrl
-                    : '${ApiConfig.baseUrl}$imageUrl',
-                height: 180,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
-                  height: 96,
-                  alignment: Alignment.center,
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  child: const Text('Route photo unavailable'),
-                ),
-              ),
-            ),
-          ],
-          if (route.description?.isNotEmpty == true) ...[
-            const SizedBox(height: 14),
-            Text(route.description!),
-          ],
-          const SizedBox(height: 10),
-          Text(
-            route.expiresAt == null
-                ? 'Active until manually turned off'
-                : 'Active until ${_formatMapExpiry(route.expiresAt!)}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          if (route.pendingChangeStatus == 'pending')
-            const Text('A route change is waiting for moderator approval.'),
-          if (onEdit != null || onDelete != null) ...[
-            const SizedBox(height: 12),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+      ),
+      child: _StickyCommentSheetBody(
+        key: ValueKey('route-comments-${route.id}'),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        horizontalPadding: 20,
+        commentsEnabled: route.status.toLowerCase() == 'approved',
+        builder: (context, commentsKey) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Edit'),
+                  child: Text(
+                    route.name,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onDelete,
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Delete'),
-                  ),
+                IconButton(
+                  onPressed: onClose,
+                  icon: const Icon(Icons.close),
+                  tooltip: 'Close route details',
                 ),
               ],
             ),
+            Wrap(
+              spacing: 8,
+              children: [
+                _DetailChip(
+                  icon: Icons.warning_amber_rounded,
+                  label: '${route.riskLevel} risk',
+                  color: Color(_MapScreenState._riskColor(route.riskLevel)),
+                ),
+                _DetailChip(
+                  icon: Icons.fact_check_outlined,
+                  label: route.status,
+                  color: const Color(0xFF356B8C),
+                ),
+                _DetailChip(
+                  icon: route.visibility == 'private'
+                      ? Icons.lock_outline
+                      : Icons.public,
+                  label: route.visibility,
+                  color: const Color(0xFF6B5B95),
+                ),
+              ],
+            ),
+            if (route.imageUrl case final imageUrl?) ...[
+              const SizedBox(height: 14),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Image.network(
+                  imageUrl.startsWith('http')
+                      ? imageUrl
+                      : '${ApiConfig.baseUrl}$imageUrl',
+                  height: 180,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    height: 96,
+                    alignment: Alignment.center,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    child: const Text('Route photo unavailable'),
+                  ),
+                ),
+              ),
+            ],
+            if (route.description?.isNotEmpty == true) ...[
+              const SizedBox(height: 14),
+              Text(route.description!),
+            ],
+            const SizedBox(height: 10),
+            Text(
+              route.expiresAt == null
+                  ? 'Active until manually turned off'
+                  : 'Active until ${_formatMapExpiry(route.expiresAt!)}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (route.pendingChangeStatus == 'pending')
+              const Text('A route change is waiting for moderator approval.'),
+            if (onEdit != null || onDelete != null) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Edit'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onDelete,
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Delete'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (route.status.toLowerCase() == 'approved')
+              MapCommentSection(
+                key: commentsKey,
+                targetType: 'dangerous_route',
+                targetId: route.id,
+              ),
           ],
-        ],
+        ),
       ),
     ),
   );
@@ -2693,57 +2836,71 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
       child: Card(
         margin: const EdgeInsets.all(12),
         elevation: 8,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.warning_amber_rounded, color: color),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      zone.name,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+          ),
+          child: _StickyCommentSheetBody(
+            key: ValueKey('zone-comments-${zone.id}'),
+            padding: const EdgeInsets.all(16),
+            horizontalPadding: 16,
+            commentsEnabled: zone.status.toLowerCase() == 'approved',
+            builder: (context, commentsKey) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded, color: color),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        zone.name,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: onClose,
-                    tooltip: 'Close danger zone details',
-                    icon: const Icon(Icons.close),
+                    IconButton(
+                      onPressed: onClose,
+                      tooltip: 'Close danger zone details',
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  children: [Chip(label: Text('${zone.riskLevel} risk'))],
+                ),
+                if (zone.description?.isNotEmpty == true) ...[
+                  const SizedBox(height: 8),
+                  Text(zone.description!),
+                ],
+                if (updated != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Updated ${updated.day.toString().padLeft(2, '0')}/'
+                    '${updated.month.toString().padLeft(2, '0')}/${updated.year} '
+                    '${updated.hour.toString().padLeft(2, '0')}:'
+                    '${updated.minute.toString().padLeft(2, '0')}',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-              ),
-              Wrap(
-                spacing: 8,
-                children: [Chip(label: Text('${zone.riskLevel} risk'))],
-              ),
-              if (zone.description?.isNotEmpty == true) ...[
-                const SizedBox(height: 8),
-                Text(zone.description!),
-              ],
-              if (updated != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 6),
                 Text(
-                  'Updated ${updated.day.toString().padLeft(2, '0')}/'
-                  '${updated.month.toString().padLeft(2, '0')}/${updated.year} '
-                  '${updated.hour.toString().padLeft(2, '0')}:'
-                  '${updated.minute.toString().padLeft(2, '0')}',
+                  zone.expiresAt == null
+                      ? 'Active until manually turned off'
+                      : 'Active until ${_formatMapExpiry(zone.expiresAt!)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+                if (zone.status.toLowerCase() == 'approved')
+                  MapCommentSection(
+                    key: commentsKey,
+                    targetType: 'danger_zone',
+                    targetId: zone.id,
+                  ),
               ],
-              const SizedBox(height: 6),
-              Text(
-                zone.expiresAt == null
-                    ? 'Active until manually turned off'
-                    : 'Active until ${_formatMapExpiry(zone.expiresAt!)}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -2782,10 +2939,15 @@ class _CheckpointDetailsSheet extends StatelessWidget {
       borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 430),
-        child: SingleChildScrollView(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+        ),
+        child: _StickyCommentSheetBody(
+          key: ValueKey('checkpoint-comments-${checkpoint.id}'),
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-          child: Column(
+          horizontalPadding: 20,
+          commentsEnabled: checkpoint.status.toLowerCase() == 'approved',
+          builder: (context, commentsKey) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Center(
@@ -2955,6 +3117,12 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ],
                 ),
               ],
+              if (checkpoint.status.toLowerCase() == 'approved')
+                MapCommentSection(
+                  key: commentsKey,
+                  targetType: 'checkpoint',
+                  targetId: checkpoint.id,
+                ),
             ],
           ),
         ),
@@ -3099,6 +3267,263 @@ class _ProjectedCircleLocation {
 
   final Offset position;
   final bool isEdge;
+}
+
+class _CircleMemberLocationSheet extends StatefulWidget {
+  const _CircleMemberLocationSheet({required this.locationKey});
+
+  final String locationKey;
+
+  @override
+  State<_CircleMemberLocationSheet> createState() =>
+      _CircleMemberLocationSheetState();
+}
+
+class _CircleMemberLocationSheetState
+    extends State<_CircleMemberLocationSheet> {
+  Timer? _clock;
+  bool _closeScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  void _closeAfterBuild() {
+    if (_closeScheduled) return;
+    _closeScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).maybePop();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<MapProvider>();
+    final location = provider.circleLocations
+        .where((item) => item.key == widget.locationKey)
+        .firstOrNull;
+    final now = DateTime.now();
+    if (location == null ||
+        (location.expiresAt != null && !location.expiresAt!.isAfter(now))) {
+      _closeAfterBuild();
+      return const SizedBox.shrink();
+    }
+
+    final live = isLiveLocation(
+      location,
+      now: now,
+      realtimeConnected: provider.circleRealtimeConnected,
+    );
+    final displayName = location.name.trim().isEmpty
+        ? 'Safety Circle member'
+        : location.name.trim();
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _MemberInfoAvatar(
+                    name: displayName,
+                    avatarUrl: location.avatarUrl,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          displayName,
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        _LocationStatusChip(live: live),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close member information',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              _MemberLocationRow(
+                icon: Icons.schedule_outlined,
+                label: 'Last Updated',
+                value: formatLiveLocationAge(location.capturedAt, now: now),
+              ),
+              const SizedBox(height: 12),
+              const _MemberLocationRow(
+                icon: Icons.location_on_outlined,
+                label: 'Address',
+                value: unknownLiveLocationAddress,
+              ),
+              if (!live) ...[
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF4E5),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        color: Color(0xFF9A5B00),
+                      ),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Vị trí cuối cùng có thể không còn chính xác.',
+                          style: TextStyle(color: Color(0xFF714200)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MemberInfoAvatar extends StatelessWidget {
+  const _MemberInfoAvatar({required this.name, required this.avatarUrl});
+
+  final String name;
+  final String? avatarUrl;
+
+  String get _initial {
+    final trimmed = name.trim();
+    return trimmed.isEmpty
+        ? '?'
+        : String.fromCharCode(trimmed.runes.first).toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      color: const Color(0xFFD5F5EA),
+      alignment: Alignment.center,
+      child: Text(
+        _initial,
+        style: const TextStyle(
+          color: Color(0xFF0F766E),
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    final url = avatarUrl?.trim();
+    return ClipOval(
+      child: SizedBox.square(
+        dimension: 64,
+        child: url == null || url.isEmpty
+            ? fallback
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                loadingBuilder: (_, image, progress) =>
+                    progress == null ? image : fallback,
+                errorBuilder: (_, _, _) => fallback,
+              ),
+      ),
+    );
+  }
+}
+
+class _LocationStatusChip extends StatelessWidget {
+  const _LocationStatusChip({required this.live});
+
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+      color: live ? const Color(0xFFDDF8EC) : const Color(0xFFE9ECEB),
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      live ? 'Live' : 'Last Known',
+      style: TextStyle(
+        color: live ? const Color(0xFF087A55) : const Color(0xFF59635F),
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+}
+
+class _MemberLocationRow extends StatelessWidget {
+  const _MemberLocationRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icon, size: 22, color: Theme.of(context).colorScheme.primary),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(value, style: Theme.of(context).textTheme.bodyLarge),
+          ],
+        ),
+      ),
+    ],
+  );
 }
 
 class _CircleMemberAvatar extends StatelessWidget {

@@ -20,7 +20,7 @@ public sealed class MapControllerAuthorizationTests
     [DataRow(nameof(MapController.GetDangerZones))]
     [DataRow(nameof(MapController.GetDangerZone))]
     [DataRow(nameof(MapController.GetDangerZoneImage))]
-    public void DangerZoneViewingEndpoints_AllowUsersAndMapModerator(string methodName)
+    public void DangerZoneViewingEndpoints_AllowCommunityAndReportReviewStaff(string methodName)
     {
         var method = typeof(MapController).GetMethod(methodName)
             ?? throw new InvalidOperationException($"Method {methodName} was not found.");
@@ -28,7 +28,7 @@ public sealed class MapControllerAuthorizationTests
 
         Assert.IsNotNull(authorize);
         CollectionAssert.AreEquivalent(
-            new[] { "Customer", "Supporter", "MapModerator" },
+            new[] { "Customer", "Supporter", "Administrator", "Dispatcher", "MapModerator" },
             authorize.Roles?.Split(',', StringSplitOptions.RemoveEmptyEntries)
                 ?? Array.Empty<string>());
     }

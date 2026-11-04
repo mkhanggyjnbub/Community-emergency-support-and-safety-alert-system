@@ -1,3 +1,4 @@
+@import url("./report-form.css?v=20261102.1");
 /* Shared navigation and footer. Used by both the public site and every app shell. */
 .navbar__content { display:flex; align-items:center; gap:0; min-height:76px; max-width:1440px; margin-inline:auto; padding:12px 40px; background:var(--surface); }
 [data-component="navbar"] { position:sticky; z-index:1100; top:0; border-bottom:1px solid var(--border); background:var(--surface); }
@@ -70,3 +71,74 @@
 .logout-confirmation__actions button { min-height:44px; padding:10px 20px; border:1px solid #c4ccb8; border-radius:24px; background:white; color:#293318; font:inherit; font-weight:600; cursor:pointer; }
 .logout-confirmation__actions [data-action="confirm"] { border-color:#dc2626; background:#dc2626; color:white; }
 .logout-confirmation__actions button:focus-visible { outline:3px solid #647648; outline-offset:3px; }
+.managed-notification-popup {
+  width: min(100% - 2rem, 34rem);
+  padding: 1.75rem;
+  border: 2px solid #647648;
+  border-radius: 1rem;
+  background: #fbfdf7;
+  color: var(--text);
+  box-shadow: 0 1.5rem 4rem rgb(72 15 9 / 35%);
+}
+
+.managed-notification-popup--emergency {
+  border-color: #b42318;
+  background: #fff8f6;
+  color: #29100d;
+}
+
+.managed-notification-popup::backdrop {
+  background: rgb(35 8 5 / 68%);
+}
+
+.managed-notification-popup__badge {
+  display: inline-block;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  background: #647648;
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.managed-notification-popup--emergency .managed-notification-popup__badge,
+.managed-notification-popup--emergency button {
+  background: #b42318;
+}
+
+.managed-notification-popup h2 {
+  margin: 1rem 0 0.4rem;
+}
+
+.managed-notification-popup__sender {
+  color: #52613b;
+  font-weight: 700;
+}
+
+.managed-notification-popup--emergency .managed-notification-popup__sender {
+  color: #7a271a;
+}
+
+.managed-notification-popup__content {
+  white-space: pre-wrap;
+}
+
+.managed-notification-popup__time {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.managed-notification-popup__error {
+  margin: 0 0 0.75rem;
+  color: var(--danger, #b42318);
+  font-size: 0.88rem;
+}
+
+.managed-notification-popup__error[hidden] { display: none; }
+
+.managed-notification-popup button {
+  width: 100%;
+  margin-top: 0.75rem;
+  background: #647648;
+}

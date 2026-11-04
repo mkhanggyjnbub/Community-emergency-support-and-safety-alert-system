@@ -212,6 +212,8 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("app_user_id");
             entity.Property(e => e.Address).HasColumnName("address");
+            entity.Property(e => e.ProvinceCode).HasMaxLength(2).HasColumnName("province_code");
+            entity.Property(e => e.CommuneCode).HasMaxLength(5).HasColumnName("commune_code");
             entity.Property(e => e.AutoRecordEvidence).HasColumnName("auto_record_evidence");
             entity.Property(e => e.AvatarUrl)
                 .HasMaxLength(2048)
@@ -398,6 +400,18 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.ZoneId, e.CreatedAt }, "ix_comment_zone").IsDescending(false, true);
 
+            entity.HasIndex(e => new { e.CheckpointId, e.Status, e.CreatedAt }, "ix_comment_checkpoint_published")
+                .HasFilter("checkpoint_id IS NOT NULL AND status = 'published'")
+                .IsDescending(false, false, true);
+
+            entity.HasIndex(e => new { e.RouteId, e.Status, e.CreatedAt }, "ix_comment_route_published")
+                .HasFilter("route_id IS NOT NULL AND status = 'published'")
+                .IsDescending(false, false, true);
+
+            entity.HasIndex(e => new { e.ZoneId, e.Status, e.CreatedAt }, "ix_comment_zone_published")
+                .HasFilter("zone_id IS NOT NULL AND status = 'published'")
+                .IsDescending(false, false, true);
+
             entity.Property(e => e.CommentId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("comment_id");
@@ -411,7 +425,7 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.RouteId).HasColumnName("route_id");
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
-                .HasDefaultValueSql("'pending'::character varying")
+                .HasDefaultValueSql("'published'::character varying")
                 .HasColumnName("status");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
@@ -950,6 +964,8 @@ public partial class SosDbContext : DbContext
                 .HasMaxLength(64)
                 .HasColumnName("refresh_token_hash");
             entity.Property(e => e.RevokedAt).HasColumnName("revoked_at");
+            entity.Property(e => e.PushToken).HasMaxLength(4096).HasColumnName("push_token");
+            entity.Property(e => e.PushTokenUpdatedAt).HasColumnName("push_token_updated_at");
             entity.Property(e => e.StaffId).HasColumnName("staff_id");
 
             entity.HasOne(d => d.AppUser).WithMany(p => p.LoginDevices)
@@ -970,6 +986,7 @@ public partial class SosDbContext : DbContext
             entity.ToTable("notification");
 
             entity.HasIndex(e => e.ExpiresAt, "ix_notification_expiry");
+            entity.HasIndex(e => new { e.LifecycleStatus, e.ScheduledAt }, "ix_notification_scheduled_due");
 
             entity.Property(e => e.NotificationId)
                 .HasDefaultValueSql("uuidv7()")
@@ -981,6 +998,18 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.CreatedByAppUserId).HasColumnName("created_by_app_user_id");
             entity.Property(e => e.CreatedByStaffId).HasColumnName("created_by_staff_id");
             entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.LifecycleStatus).HasMaxLength(20).HasDefaultValue("sent").HasColumnName("lifecycle_status");
+            entity.Property(e => e.TargetAudiences).HasColumnType("text[]").HasColumnName("target_audiences");
+            entity.Property(e => e.RecipientScope).HasMaxLength(20).HasDefaultValue("all").HasColumnName("recipient_scope");
+            entity.Property(e => e.ProvinceCode).HasMaxLength(2).HasColumnName("province_code");
+            entity.Property(e => e.CommuneCode).HasMaxLength(5).HasColumnName("commune_code");
+            entity.Property(e => e.ScheduledAt).HasColumnName("scheduled_at");
+            entity.Property(e => e.ProcessingStartedAt).HasColumnName("processing_started_at");
+            entity.Property(e => e.SentAt).HasColumnName("sent_at");
+            entity.Property(e => e.FailedAt).HasColumnName("failed_at");
+            entity.Property(e => e.FailureReason).HasMaxLength(1000).HasColumnName("failure_reason");
+            entity.Property(e => e.DeliveryAttempts).HasDefaultValue(0).HasColumnName("delivery_attempts");
+            entity.Property(e => e.IsHiddenByCreator).HasColumnName("is_hidden_by_creator");
             entity.Property(e => e.NotificationType)
                 .HasMaxLength(30)
                 .HasColumnName("notification_type");
@@ -1027,6 +1056,7 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("'pending'::character varying")
                 .HasColumnName("delivery_status");
             entity.Property(e => e.IsHidden).HasColumnName("is_hidden");
+            entity.Property(e => e.LastError).HasMaxLength(1000).HasColumnName("last_error");
             entity.Property(e => e.NotificationId).HasColumnName("notification_id");
             entity.Property(e => e.ReadAt).HasColumnName("read_at");
             entity.Property(e => e.StaffId).HasColumnName("staff_id");
@@ -1143,6 +1173,9 @@ public partial class SosDbContext : DbContext
             entity.ToTable("report");
 
             entity.HasIndex(e => new { e.Status, e.CreatedAt }, "ix_report_status");
+
+            entity.HasIndex(e => new { e.CommentId, e.Status, e.ReporterUserId }, "ix_report_comment_status")
+                .HasFilter("comment_id IS NOT NULL");
 
             entity.Property(e => e.ReportId)
                 .HasDefaultValueSql("uuidv7()")
@@ -1666,7 +1699,7 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("created_at");
-            entity.Property(e => e.HandledByStaffId).HasColumnName("handled_by_staff_id");
+            entity.Property(e => e.HandledByStaffId).IsRequired(false).HasColumnName("handled_by_staff_id");
             entity.Property(e => e.PenaltyId).HasColumnName("penalty_id");
             entity.Property(e => e.Reason).HasColumnName("reason");
             entity.Property(e => e.ResolvedAt).HasColumnName("resolved_at");

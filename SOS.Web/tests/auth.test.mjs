@@ -483,3 +483,11 @@ test("reset page restarts OTP only for an expired reset session", async () => {
     window.location = originalLocation;
   }
 });
+
+test("Google login rejects the opposite account domain before storing tokens", async () => {
+  for (const loginType of ['USER', 'STAFF']) {
+    globalThis.fetch = async () => json({ success: true, data: { token: 'other-token', refreshToken: 'other-refresh', loginType: loginType === 'USER' ? 'STAFF' : 'USER', userId: 'id', expiresAt: new Date(Date.now() + 60000).toISOString() } });
+    await assert.rejects(authService.googleLogin('google-test-token', undefined, loginType), /You do not have permission to access this application/);
+    assert.equal(values.has('accessToken'), false);
+  }
+});

@@ -17,6 +17,8 @@ import '../data/remote/api_client.dart';
 import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
 import '../data/remote/credibility_api_service.dart';
+import '../data/remote/contact_api.dart';
+import '../data/remote/comment_api.dart';
 import '../data/remote/map_api.dart';
 import '../data/remote/notification_api.dart';
 import '../data/remote/penalty_api.dart';
@@ -27,6 +29,7 @@ import '../data/remote/safety_circle_api.dart';
 import '../data/remote/violation_behavior_api.dart';
 import '../data/repositories/cached_contact_repository.dart';
 import '../data/repositories/connectivity_repository.dart';
+import '../data/repositories/comment_repository.dart';
 import '../data/repositories/credibility_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
 import '../data/repositories/sos_shortcut_repository.dart';
@@ -40,6 +43,7 @@ import '../data/repositories/remote_auth_repository.dart';
 import '../data/repositories/session_repository.dart';
 import '../data/repositories/profile_repository.dart';
 import '../data/repositories/violation_behavior_repository.dart';
+import '../models/notification_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/credibility_provider.dart';
 import '../providers/evidence_provider.dart';
@@ -48,6 +52,7 @@ import '../providers/notification_provider.dart';
 import '../providers/penalty_provider.dart';
 import '../providers/supporter_performance_provider.dart';
 import '../providers/contact_provider.dart';
+import '../providers/comment_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/profile_provider.dart';
 import '../providers/session_provider.dart';
@@ -55,12 +60,15 @@ import '../providers/sos_provider.dart';
 import '../providers/safety_circle_provider.dart';
 import '../providers/user_provider.dart';
 import '../providers/violation_behavior_provider.dart';
+import '../presentation/components/managed_notification_popup.dart';
 import '../presentation/screens/auth/auth_gate.dart';
 import '../services/location_service.dart';
 import '../services/live_location_sharing_service.dart';
 import '../services/signalr_service.dart';
 import '../services/emergency_communication_service.dart';
 import '../services/emergency_contact_dispatcher.dart';
+import '../services/firebase_service.dart';
+import '../services/notification_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/sos_evidence_recorder.dart';
 import '../services/storage_service.dart';
@@ -96,6 +104,7 @@ class _SosAppState extends State<SosApp> {
   late final EvidenceProvider _evidenceProvider;
   late final RemoteMapRepository _mapRepository;
   late final MapProvider _mapProvider;
+  late final CommentProvider _commentProvider;
   late final RemoteProfileRepository _profileRepository;
   late final CachedContactRepository _contactRepository;
   late final CachedSafetyCircleRepository _safetyCircleRepository;
@@ -103,11 +112,16 @@ class _SosAppState extends State<SosApp> {
   late final LiveLocationSharingService _liveSharing;
   late final SafetyCircleProvider _safetyCircleProvider;
   late final NotificationProvider _notificationProvider;
+  late final NotificationApi _notificationApi;
+  late final NotificationService _deviceNotificationService;
   late final SignalRService _notificationRealtime;
+  late final SignalRService _mapRealtime;
   String? _boundSessionUserId;
   String? _liveSharingUserId;
   late final EmergencyCommunicationGateway _emergencyCommunication;
   late final EmergencyContactDispatcher _emergencyContactDispatcher;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final Set<String> _shownManagedNotificationIds = <String>{};
 
   @override
   void initState() {
@@ -150,12 +164,20 @@ class _SosAppState extends State<SosApp> {
     _notificationRealtime = SignalRService(
       accessTokenProvider: _secureStorageService.readAccessToken,
     );
+    _notificationApi = NotificationApi(_apiClient);
+    _deviceNotificationService = NotificationService(
+      FirebaseService(),
+      _notificationApi,
+    );
     _notificationProvider = NotificationProvider(
-      RemoteNotificationRepository(NotificationApi(_apiClient)),
+      RemoteNotificationRepository(_notificationApi),
       realtime: _notificationRealtime,
       onRealtimeNotification: (notification) {
         if (notification.type.startsWith('safety_circle_')) {
           unawaited(_safetyCircleProvider.refreshFromRealtime());
+        }
+        if (shouldShowManagedNotificationPopup(notification)) {
+          _showManagedNotificationPopup(notification);
         }
       },
     );
@@ -192,18 +214,29 @@ class _SosAppState extends State<SosApp> {
       ),
     );
     _mapRepository = RemoteMapRepository(MapApi(_apiClient));
+    _mapRealtime = SignalRService(
+      accessTokenProvider: _secureStorageService.readAccessToken,
+    );
+    _commentProvider = CommentProvider(
+      RemoteCommentRepository(CommentApi(_apiClient)),
+      realtime: _mapRealtime,
+      canUseRealtime: () => const {
+        'Customer',
+        'Supporter',
+        'MapModerator',
+      }.contains(_sessionProvider.currentUser?.userType),
+    );
     _mapProvider = MapProvider(
       _mapRepository,
       dangerousRouteRepository: _mapRepository,
       safetyCircles: _safetyCircleRepository,
       sosRepository: _sosRepository,
-      realtime: SignalRService(
-        accessTokenProvider: _secureStorageService.readAccessToken,
-      ),
+      realtime: _mapRealtime,
     );
     _profileRepository = RemoteProfileRepository(ProfileApi(_apiClient));
     _contactRepository = CachedContactRepository(
       ContactDao(LocalDatabase.shared),
+      ContactApi(_apiClient),
     );
     _emergencyCommunication = const AndroidEmergencyCommunicationService();
     _emergencyContactDispatcher = DeviceEmergencyContactDispatcher(
@@ -225,6 +258,7 @@ class _SosAppState extends State<SosApp> {
         _boundSessionVersion != _sessionProvider.sessionVersion) {
       final previousOwner = _boundSessionUserId;
       _boundSessionVersion = _sessionProvider.sessionVersion;
+      _shownManagedNotificationIds.clear();
       _apiClient.cancelBackgroundReads();
       _apiClient.setBackgroundPaused(false);
       _boundSessionUserId = boundUserId;
@@ -242,6 +276,7 @@ class _SosAppState extends State<SosApp> {
       }
       _mapProvider.clearViewport();
       unawaited(_mapProvider.resetForAccount());
+      _commentProvider.reset();
       unawaited(_mapProvider.setCircleLocationsEnabled(false));
       _mapProvider.clearActiveSos();
       _notificationProvider.clearSession();
@@ -252,6 +287,7 @@ class _SosAppState extends State<SosApp> {
     if (remoteUserId == _liveSharingUserId) return;
     _liveSharingUserId = remoteUserId;
     if (remoteUserId == null) {
+      unawaited(_deviceNotificationService.stop());
       unawaited(_mapProvider.stopRealtime());
       unawaited(_liveSharing.clearSession());
     } else {
@@ -260,7 +296,37 @@ class _SosAppState extends State<SosApp> {
       unawaited(_liveSharing.restore(remoteUserId));
       unawaited(_notificationProvider.load());
       unawaited(_notificationProvider.startRealtime());
+      if (const {
+        'Customer',
+        'Supporter',
+      }.contains(_sessionProvider.currentUser?.userType)) {
+        unawaited(
+          _deviceNotificationService.start((notification) {
+            _notificationProvider.receiveExternalNotification(notification);
+          }),
+        );
+      }
     }
+  }
+
+  void _showManagedNotificationPopup(NotificationModel notification) {
+    if (!_shownManagedNotificationIds.add(notification.id)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = _navigatorKey.currentContext;
+      if (!mounted || context == null) {
+        _shownManagedNotificationIds.remove(notification.id);
+        return;
+      }
+      unawaited(
+        showManagedNotificationPopup(
+          context,
+          notification,
+          onAcknowledge: () async {
+            await _notificationProvider.open(notification.id);
+          },
+        ),
+      );
+    });
   }
 
   @override
@@ -268,7 +334,9 @@ class _SosAppState extends State<SosApp> {
     _sessionProvider.removeListener(_syncLiveSharingSession);
     _safetyCircleProvider.dispose();
     _notificationProvider.dispose();
+    unawaited(_deviceNotificationService.stop());
     _evidenceProvider.dispose();
+    _commentProvider.dispose();
     _mapProvider.dispose();
     _liveSharing.dispose();
     _apiClient.close();
@@ -318,6 +386,7 @@ class _SosAppState extends State<SosApp> {
         ),
         ChangeNotifierProvider.value(value: _evidenceProvider),
         ChangeNotifierProvider.value(value: _mapProvider),
+        ChangeNotifierProvider.value(value: _commentProvider),
         ChangeNotifierProvider(
           create: (_) => SosProvider(
             _sosRepository,
@@ -347,6 +416,7 @@ class _SosAppState extends State<SosApp> {
         ),
       ],
       child: MaterialApp(
+        navigatorKey: _navigatorKey,
         title: 'Community SOS',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,

@@ -11,6 +11,8 @@ const eventNames = Object.freeze({
   locationAccessRevoked: "LocationAccessRevoked",
   checkpointChanged: "CheckpointChanged",
   dangerousRouteChanged: "DangerousRouteChanged",
+  commentCreated: "CommentCreated",
+  commentDeleted: "CommentDeleted",
 });
 
 export function createSignalRClient(signalR = globalThis.signalR) {
@@ -38,8 +40,15 @@ export function createSignalRClient(signalR = globalThis.signalR) {
     onLocationAccessRevoked: (handler) => connection.on(eventNames.locationAccessRevoked, handler),
     onCheckpointChanged: (handler) => connection.on(eventNames.checkpointChanged, handler),
     onDangerousRouteChanged: (handler) => connection.on(eventNames.dangerousRouteChanged, handler),
+    onCommentCreated: (handler) => connection.on(eventNames.commentCreated, handler),
+    onCommentDeleted: (handler) => connection.on(eventNames.commentDeleted, handler),
     onReconnected: (handler) => connection.onreconnected(handler),
+    onReconnecting: (handler) => connection.onreconnecting(handler),
     onClosed: (handler) => connection.onclose(handler),
+    joinCommentGroup: (targetType, targetId) =>
+      connection.invoke("JoinCommentGroup", targetType, targetId),
+    leaveCommentGroup: (targetType, targetId) =>
+      connection.invoke("LeaveCommentGroup", targetType, targetId),
     start: () => connection.start(),
     stop: () => connection.stop(),
   };

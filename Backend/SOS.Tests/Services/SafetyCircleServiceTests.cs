@@ -576,6 +576,37 @@ public sealed class SafetyCircleServiceTests
             Guid notificationId, Guid actorId, string loginType,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<NotificationDetailResponse?>(null);
+
+        public Task DeleteNotificationAsync(
+            Guid notificationId, Guid actorId, string loginType,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<CreatedNotificationResponse> CreateManagedNotificationAsync(
+            Guid staffId, CreateNotificationRequest request,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<CreatedNotificationResponse>> GetCreatedNotificationsAsync(
+            Guid staffId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CreatedNotificationResponse>>([]);
+
+        public Task<CreatedNotificationResponse?> GetCreatedNotificationAsync(
+            Guid notificationId, Guid staffId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<CreatedNotificationResponse?>(null);
+
+        public Task DeleteCreatedNotificationAsync(
+            Guid notificationId, Guid staffId,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<CreatedNotificationResponse> UpdateScheduledNotificationAsync(
+            Guid notificationId, Guid staffId, UpdateScheduledNotificationRequest request,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task RegisterPushTokenAsync(
+            Guid actorId, string loginType, Guid sessionId, RegisterPushTokenRequest request,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task ProcessDueScheduledNotificationsAsync(
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class CircleRepositoryStub : ISafetyCircleRepository

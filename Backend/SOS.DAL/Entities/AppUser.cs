@@ -19,6 +19,10 @@ public partial class AppUser
 
     public string? Address { get; set; }
 
+    public string? ProvinceCode { get; set; }
+
+    public string? CommuneCode { get; set; }
+
     public string? SupporterStatus { get; set; }
 
     public string Email { get; set; } = null!;

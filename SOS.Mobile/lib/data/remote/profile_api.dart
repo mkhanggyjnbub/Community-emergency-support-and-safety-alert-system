@@ -14,6 +14,8 @@ class ProfileApi {
 
   Future<Object?> getProfile() =>
       _client.get(ApiConstants.profile, background: true);
+  Future<Object?> getAddressOptions() =>
+      _client.get('${ApiConstants.profile}/address-options', background: true);
 
   Future<Object?> updateProfile(
     Map<String, String> data, {

@@ -12,27 +12,60 @@ class NotificationProvider extends ChangeNotifier {
     this.repository, {
     SignalRService? realtime,
     ValueChanged<NotificationModel>? onRealtimeNotification,
+    Duration reconnectDelay = const Duration(seconds: 5),
+    Duration syncInterval = const Duration(seconds: 15),
   }) : _realtime = realtime,
-       _onRealtimeNotification = onRealtimeNotification;
+       _onRealtimeNotification = onRealtimeNotification,
+       _reconnectDelay = reconnectDelay,
+       _syncInterval = syncInterval;
 
   final NotificationRepository repository;
   final SignalRService? _realtime;
   final ValueChanged<NotificationModel>? _onRealtimeNotification;
+  final Duration _reconnectDelay;
+  final Duration _syncInterval;
   List<NotificationModel> notifications = const [];
   bool loading = false;
   bool busy = false;
+  final Set<String> deletingIds = <String>{};
   String? error;
   int _revision = 0;
   bool _realtimeHandlerAdded = false;
+  bool _realtimeEnabled = false;
+  Timer? _reconnectTimer;
+  Timer? _syncTimer;
+  bool _notificationBaselineLoaded = false;
+  final Set<String> _knownNotificationIds = <String>{};
 
   Future<void> startRealtime() async {
     final realtime = _realtime;
     if (realtime == null) return;
+    _realtimeEnabled = true;
+    _syncTimer ??= Timer.periodic(_syncInterval, (_) => unawaited(load()));
     if (!_realtimeHandlerAdded) {
       realtime.onNotification(_receiveRealtimeNotification);
+      realtime.onReconnected(() {
+        if (_realtimeEnabled) unawaited(load());
+      });
+      realtime.onClosed(_scheduleRealtimeReconnect);
       _realtimeHandlerAdded = true;
     }
-    await realtime.connect();
+    try {
+      await realtime.connect();
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+    } catch (error) {
+      debugPrint('Notification realtime connection is unavailable: $error');
+      _scheduleRealtimeReconnect();
+    }
+  }
+
+  void _scheduleRealtimeReconnect() {
+    if (!_realtimeEnabled || _reconnectTimer?.isActive == true) return;
+    _reconnectTimer = Timer(_reconnectDelay, () {
+      _reconnectTimer = null;
+      if (_realtimeEnabled) unawaited(startRealtime());
+    });
   }
 
   void _receiveRealtimeNotification(List<Object?>? arguments) {
@@ -42,6 +75,11 @@ class NotificationProvider extends ChangeNotifier {
     final notification = NotificationModel.fromJson(
       Map<String, dynamic>.from(arguments.first! as Map),
     );
+    receiveExternalNotification(notification);
+  }
+
+  void receiveExternalNotification(NotificationModel notification) {
+    _knownNotificationIds.add(notification.id);
     notifications = [
       notification,
       ...notifications.where((item) => item.id != notification.id),
@@ -54,11 +92,21 @@ class NotificationProvider extends ChangeNotifier {
     if (loading) return;
     loading = true;
     final revision = _revision;
+    var newlyDiscovered = const <NotificationModel>[];
     error = null;
     notifyListeners();
     try {
       final loaded = await repository.getNotifications();
-      if (revision == _revision) notifications = loaded;
+      if (revision == _revision) {
+        if (_notificationBaselineLoaded) {
+          newlyDiscovered = loaded
+              .where((item) => !_knownNotificationIds.contains(item.id))
+              .toList(growable: false);
+        }
+        _knownNotificationIds.addAll(loaded.map((item) => item.id));
+        _notificationBaselineLoaded = true;
+        notifications = loaded;
+      }
     } catch (failure) {
       if (revision == _revision) {
         error = failure is AppFailure
@@ -69,6 +117,9 @@ class NotificationProvider extends ChangeNotifier {
       if (revision == _revision) {
         loading = false;
         notifyListeners();
+        for (final notification in newlyDiscovered) {
+          _onRealtimeNotification?.call(notification);
+        }
       }
     }
   }
@@ -93,11 +144,36 @@ class NotificationProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> deleteNotification(String id) async {
+    if (!deletingIds.add(id)) return;
+    final revision = _revision;
+    notifyListeners();
+    try {
+      await repository.deleteNotification(id);
+      if (revision == _revision) {
+        notifications = notifications.where((item) => item.id != id).toList();
+      }
+    } finally {
+      if (revision == _revision) {
+        deletingIds.remove(id);
+        notifyListeners();
+      }
+    }
+  }
+
   void clearSession() {
     _revision++;
+    _realtimeEnabled = false;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _syncTimer?.cancel();
+    _syncTimer = null;
+    _notificationBaselineLoaded = false;
+    _knownNotificationIds.clear();
     notifications = const [];
     loading = false;
     busy = false;
+    deletingIds.clear();
     error = null;
     unawaited(_realtime?.disconnect());
     notifyListeners();
@@ -105,6 +181,9 @@ class NotificationProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _realtimeEnabled = false;
+    _reconnectTimer?.cancel();
+    _syncTimer?.cancel();
     unawaited(_realtime?.disconnect());
     super.dispose();
   }

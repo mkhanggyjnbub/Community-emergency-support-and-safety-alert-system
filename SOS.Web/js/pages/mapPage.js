@@ -1,8 +1,11 @@
+import { reportContextId } from '../utils/reportNavigation.js';
 import { mapService } from "../services/mapService.js?v=20261101.2";
+import { createReportButton } from "../components/reportForm.js";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
-import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js";
+import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261104.1";
 import { mountDirectionsPlanner } from "./directionsPlanner.js?v=20261101.2";
+import { createMapComments } from "../components/mapComments.js?v=20261101.2";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -148,6 +151,7 @@ export async function mountMap(root, session) {
       dangerZoneCenterMarker: null,
       dangerZoneImagePreviewUrl: null,
       editingDangerZone: null,
+      session,
     };
     bindDetailPanel(elements, state);
     bindSearch(elements, state);
@@ -170,6 +174,7 @@ export async function mountMap(root, session) {
     if (["Customer", "Supporter"].includes(session?.role)) {
       mountSafetyCircleMapOverlay(root, map, session.userId);
     }
+    await focusReportedTarget(elements, state);
   } catch (error) {
     const displayError = normalizeMapInitializationError(error);
     console.error("Failed to initialize Mapbox.", error);
@@ -177,6 +182,52 @@ export async function mountMap(root, session) {
     elements.retryButton.addEventListener("click", () => window.location.reload(), { once: true });
   } finally {
     setLoading(elements, false);
+  }
+}
+
+async function focusReportedTarget(elements, state) {
+  const reportId = reportContextId(window.location.search, window.location.hash);
+  if (!reportId) return;
+  try {
+    const { reportService } = await import('../services/reportService.js');
+    const target = await reportService.getTarget(reportId);
+    if (!target.isAvailable) throw new Error('The reported target is no longer available.');
+    const kind = target.type === 'comment' ? target.parentType : target.type;
+    const id = target.type === 'comment' ? target.parentId : target.id;
+    if (kind === 'checkpoint') {
+      const item = state.checkpoints.find(item => item.checkpointId === id);
+      if (!item) throw new Error('This checkpoint is not available on the map.');
+      showCheckpointDetails(elements, state, item);
+    } else if (kind === 'dangerous_route') {
+      const item = state.dangerousRoutes.find(item => item.routeId === id);
+      if (!item) throw new Error('This route is not available on the map.');
+      showDangerousRouteDetails(elements, state, item);
+    } else if (kind === 'danger_zone') {
+      const item = state.dangerZones.find(item => item.zoneId === id);
+      if (!item) throw new Error('This zone is not available on the map.');
+      showDangerZoneDetails(elements, state, item);
+    } else if (kind === 'sos' && target.latitude != null && target.longitude != null && isCoordinate(target.latitude, target.longitude)) {
+      const article = document.createElement('article'); article.className = 'map-detail-card';
+      const heading = document.createElement('h2'); heading.textContent = 'Reported SOS';
+      const message = document.createElement('p'); message.textContent = target.content || 'SOS request';
+      const status = document.createElement('p'); status.textContent = `Status: ${target.status || 'Unknown'}`;
+      article.append(heading, message, status); openDetailPanel(elements, article);
+      new window.mapboxgl.Marker({ color: '#d5342b' }).setLngLat([target.longitude, target.latitude]).addTo(state.map);
+      state.map.flyTo({ center: [target.longitude, target.latitude], zoom: 15, padding: detailPanelPadding() });
+    } else throw new Error('The reported target cannot be opened on this map.');
+    if (target.type === 'comment') {
+      const context = document.createElement('section'); context.className = 'reported-comment-context';
+      const heading = document.createElement('h3'); heading.textContent = 'Reported comment';
+      const text = document.createElement('p'); text.textContent = target.content || 'This comment is unavailable.';
+      const status = document.createElement('p'); status.textContent = `Status: ${target.status || 'Unknown'}`;
+      context.append(heading, text, status); elements.detailContent.prepend(context);
+    }
+  } catch (error) {
+    const article = document.createElement('article'); article.className = 'map-detail-card';
+    const heading = document.createElement('h2'); heading.textContent = 'Reported target';
+    const message = document.createElement('p'); message.textContent = error.status === 403
+      ? 'You do not have permission to view this reported target.' : error.message || 'Could not open the reported target.';
+    article.append(heading, message); openDetailPanel(elements, article);
   }
 }
 
@@ -230,6 +281,8 @@ function renderActiveSosMarkers(state, requests) {
       const description = document.createElement('p');
       description.textContent = `SOS ${request.status || 'active'} · ${Number(request.latitude).toFixed(6)}, ${Number(request.longitude).toFixed(6)}`;
       popupContent.append(name, description);
+      const reportButton = createReportButton({ targetType: "sos", targetId: request.sosRequestId, name: request.requesterName || "SOS request" }, state.session);
+      if (reportButton) popupContent.append(reportButton);
       const popup = new window.mapboxgl.Popup({ offset: 28 }).setDOMContent(popupContent);
       return new window.mapboxgl.Marker({ element, anchor: "center" })
         .setLngLat([Number(request.longitude), Number(request.latitude)])
@@ -433,6 +486,8 @@ function createCheckpointMarkerElement(checkpoint) {
 function showCheckpointDetails(elements, state, checkpoint) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
+  const reportButton = createReportButton({ targetType: "checkpoint", targetId: checkpoint.checkpointId, name: checkpoint.checkpointName }, state.session, { sidebar: true });
+  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Community checkpoint";
@@ -528,6 +583,9 @@ function showCheckpointDetails(elements, state, checkpoint) {
 
     actions.append(edit, remove);
     article.append(actions);
+  }
+  if (checkpoint.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
+    article.append(createMapComments("checkpoint", checkpoint.checkpointId, state.session));
   }
   openDetailPanel(elements, article);
   state.map.flyTo({
@@ -753,6 +811,8 @@ function renderDangerZones(elements, state) {
 function showDangerZoneDetails(elements, state, zone) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
+  const reportButton = createReportButton({ targetType: "danger_zone", targetId: zone.zoneId, name: zone.zoneName }, state.session, { sidebar: true });
+  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Danger zone";
@@ -827,6 +887,9 @@ function showDangerZoneDetails(elements, state, zone) {
     });
     actions.append(edit, remove);
     article.append(actions);
+  }
+  if (zone.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
+    article.append(createMapComments("danger_zone", zone.zoneId, state.session));
   }
   openDetailPanel(elements, article);
   focusDangerZone(state, zone);
@@ -1280,6 +1343,8 @@ function showDangerousRoutePicker(elements, state, routes) {
 function showDangerousRouteDetails(elements, state, route) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
+  const reportButton = createReportButton({ targetType: "dangerous_route", targetId: route.routeId, name: route.routeName }, state.session, { sidebar: true });
+  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Dangerous route";
@@ -1343,6 +1408,9 @@ function appendDangerousRouteDetailContent(container, elements, state, route) {
     remove.type = "button"; remove.className = "map-button map-button--danger"; remove.textContent = "Delete route";
     remove.addEventListener("click", () => deleteDangerousRoute(elements, state, route));
     actions.append(edit, remove); container.append(actions);
+  }
+  if (route.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
+    container.append(createMapComments("dangerous_route", route.routeId, state.session));
   }
 }
 
