@@ -26,6 +26,95 @@
           <button type="button" role="tab" aria-selected="true" data-tab="received">Received</button>
           <button type="button" role="tab" aria-selected="false" data-tab="created" hidden>Created / Sent</button>
         </div>
+        <div class="notification-filters" data-filters hidden>
+          <form class="notification-filter" data-filter-view="received" aria-label="Filter received notifications">
+            <label class="notification-filter__search">
+              <span>Search</span>
+              <input type="search" name="search" maxlength="200" placeholder="Search title or content">
+            </label>
+            <label>
+              <span>Read status</span>
+              <select name="readStatus">
+                <option value="all">All</option>
+                <option value="read">Read</option>
+                <option value="unread">Unread</option>
+              </select>
+            </label>
+            <label>
+              <span>From date</span>
+              <input type="date" name="fromDate">
+            </label>
+            <label>
+              <span>To date</span>
+              <input type="date" name="toDate">
+            </label>
+            <label>
+              <span>Sender actor</span>
+              <select name="senderActor">
+                <option value="all">All</option>
+                <option value="system">System</option>
+                <option value="administrator">Administrator</option>
+                <option value="dispatcher">Dispatcher</option>
+                <option value="mapmoderator">Map Moderator</option>
+                <option value="customer">Customer</option>
+                <option value="supporter">Supporter</option>
+              </select>
+            </label>
+            <button type="button" class="btn-outline notification-filter__clear" data-clear-filters>Clear Filters</button>
+          </form>
+          <form class="notification-filter" data-filter-view="created" aria-label="Filter created notifications" hidden>
+            <label class="notification-filter__search">
+              <span>Search</span>
+              <input type="search" name="search" maxlength="200" placeholder="Search title or content">
+            </label>
+            <label>
+              <span>Sending type</span>
+              <select name="sendingType">
+                <option value="all">All</option>
+                <option value="immediate">Immediate</option>
+                <option value="scheduled">Scheduled</option>
+              </select>
+            </label>
+            <label>
+              <span>Status</span>
+              <select name="status">
+                <option value="all">All</option>
+                <option value="scheduled">Scheduled</option>
+                <option value="processing">Processing</option>
+                <option value="sent">Sent</option>
+                <option value="failed">Failed</option>
+              </select>
+            </label>
+            <label>
+              <span>Date type</span>
+              <select name="dateType">
+                <option value="created">Created Date</option>
+                <option value="scheduled">Scheduled Date</option>
+                <option value="sent">Sent Date</option>
+              </select>
+            </label>
+            <label>
+              <span>From date</span>
+              <input type="date" name="fromDate">
+            </label>
+            <label>
+              <span>To date</span>
+              <input type="date" name="toDate">
+            </label>
+            <label>
+              <span>Recipient actor</span>
+              <select name="recipientActor">
+                <option value="all">All</option>
+                <option value="customer">Customer</option>
+                <option value="supporter">Supporter</option>
+                <option value="dispatcher">Dispatcher</option>
+                <option value="mapmoderator">Map Moderator</option>
+                <option value="administrator">Administrator</option>
+              </select>
+            </label>
+            <button type="button" class="btn-outline notification-filter__clear" data-clear-filters>Clear Filters</button>
+          </form>
+        </div>
         <p class="loading-indicator" data-loading role="status">Loading notifications…</p>
         <div data-error hidden role="alert">
           <p data-error-message>Unable to load notifications.</p>
@@ -35,8 +124,10 @@
         <p data-empty hidden>No notifications yet.</p>
         <div class="notification-list-panel" data-list-panel hidden>
           <ul class="notification-list" data-list></ul>
-          <div class="notification-list-panel__footer" data-load-more-footer hidden>
-            <button type="button" class="btn-outline notification-list-panel__more" data-load-more hidden>View more</button>
+          <div class="notification-list-panel__footer" data-pagination hidden>
+            <button type="button" class="btn-outline" data-page-previous>Previous</button>
+            <span data-page-summary aria-live="polite"></span>
+            <button type="button" class="btn-outline" data-page-next>Next</button>
           </div>
         </div>
       </section>

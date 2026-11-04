@@ -22,6 +22,7 @@ internal static class NotificationMappings
             SenderName = sender.Name,
             SenderRole = sender.Role,
             CreatedAt = notification.CreatedAt,
+            ReceivedAt = recipient.DeliveredAt ?? notification.SentAt ?? notification.CreatedAt,
             IsRead = recipient.ReadAt is not null,
             ReadAt = recipient.ReadAt,
             TargetType = notification.TargetType,
@@ -49,6 +50,7 @@ internal static class NotificationMappings
             SenderName = sender.Name,
             SenderRole = sender.Role,
             CreatedAt = notification.CreatedAt,
+            ReceivedAt = recipient.DeliveredAt ?? notification.SentAt ?? notification.CreatedAt,
             IsRead = recipient.ReadAt is not null,
             ReadAt = recipient.ReadAt
         };
@@ -79,6 +81,7 @@ internal static class NotificationMappings
         SenderName = GetSender(notification).Name,
         SenderRole = GetSender(notification).Role,
         LifecycleStatus = notification.LifecycleStatus,
+        SendingType = notification.ScheduledAt.HasValue ? "scheduled" : "immediate",
         TargetAudiences = notification.TargetAudiences,
         RecipientScope = notification.RecipientScope,
         ProvinceCode = notification.ProvinceCode,

@@ -58,6 +58,36 @@ public sealed class NotificationService : INotificationService
         return recipients.Select(recipient => recipient.ToListResponse()).ToList();
     }
 
+    public async Task<NotificationPageResponse<NotificationResponse>> SearchReceivedNotificationsAsync(
+        Guid staffId, ReceivedNotificationQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        await GetManagedNotificationActorAsync(staffId, cancellationToken);
+        var (page, pageSize) = NormalizePage(query.Page, query.PageSize);
+        var search = NormalizeSearch(query.Search);
+        var readStatus = NormalizeOption(query.ReadStatus);
+        bool? isRead = readStatus switch
+        {
+            null => null,
+            "read" => true,
+            "unread" => false,
+            _ => throw new RequestValidationException("ReadStatus must be all, read or unread.")
+        };
+        var senderActor = NormalizeAllowedOption(query.SenderActor,
+            ["system", "administrator", "dispatcher", "mapmoderator", "customer", "supporter"],
+            "SenderActor is invalid.");
+        ValidateDateRange(query.FromDate, query.ToDate);
+
+        var result = await _notificationRepository.SearchReceivedNotificationsAsync(
+            staffId,
+            new ReceivedNotificationFilter(search, isRead, query.FromDate, query.ToDate,
+                senderActor, page, pageSize),
+            cancellationToken);
+        return ToPage(result.Items.Select(item => item.ToListResponse()).ToArray(),
+            result.TotalCount, page, pageSize);
+    }
+
     public async Task<NotificationDetailResponse?> GetNotificationDetailAsync(
         Guid notificationId, Guid actorId, string loginType,
         CancellationToken cancellationToken = default)
@@ -181,6 +211,43 @@ public sealed class NotificationService : INotificationService
         await GetManagedNotificationActorAsync(staffId, cancellationToken);
         var notifications = await _notificationRepository.GetCreatedNotificationsAsync(staffId, cancellationToken);
         return notifications.Select(notification => notification.ToCreatedResponse()).ToArray();
+    }
+
+    public async Task<NotificationPageResponse<CreatedNotificationResponse>> SearchCreatedNotificationsAsync(
+        Guid staffId, CreatedNotificationQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        await GetManagedNotificationActorAsync(staffId, cancellationToken);
+        var (page, pageSize) = NormalizePage(query.Page, query.PageSize);
+        var search = NormalizeSearch(query.Search);
+        var sendingType = NormalizeOption(query.SendingType);
+        bool? isScheduled = sendingType switch
+        {
+            null => null,
+            "immediate" => false,
+            "scheduled" => true,
+            _ => throw new RequestValidationException("SendingType must be all, immediate or scheduled.")
+        };
+        var status = NormalizeAllowedOption(query.Status,
+            [NotificationConstants.ScheduledStatus, NotificationConstants.ProcessingStatus,
+                NotificationConstants.SentStatus, NotificationConstants.FailedStatus],
+            "Status is not supported by the notification lifecycle.");
+        var dateType = NormalizeOption(query.DateType) ?? "created";
+        if (dateType is not ("created" or "scheduled" or "sent"))
+            throw new RequestValidationException("DateType must be created, scheduled or sent.");
+        var recipientActor = NormalizeAllowedOption(query.RecipientActor,
+            ["customer", "supporter", "dispatcher", "mapmoderator", "administrator"],
+            "RecipientActor is invalid.");
+        ValidateDateRange(query.FromDate, query.ToDate);
+
+        var result = await _notificationRepository.SearchCreatedNotificationsAsync(
+            staffId,
+            new CreatedNotificationFilter(search, isScheduled, status, dateType,
+                query.FromDate, query.ToDate, recipientActor, page, pageSize),
+            cancellationToken);
+        return ToPage(result.Items.Select(item => item.ToCreatedResponse()).ToArray(),
+            result.TotalCount, page, pageSize);
     }
 
     public async Task<CreatedNotificationResponse?> GetCreatedNotificationAsync(
@@ -832,6 +899,54 @@ public sealed class NotificationService : INotificationService
             : null;
 
     private DateTime UtcNow => _timeProvider.GetUtcNow().UtcDateTime;
+
+    private static (int Page, int PageSize) NormalizePage(int page, int pageSize)
+    {
+        if (page < 1) throw new RequestValidationException("Page must be greater than zero.");
+        if (pageSize is < 1 or > 50)
+            throw new RequestValidationException("PageSize must be between 1 and 50.");
+        return (page, pageSize);
+    }
+
+    private static string? NormalizeSearch(string? value)
+    {
+        var normalized = value?.Trim();
+        if (string.IsNullOrEmpty(normalized)) return null;
+        if (normalized.Length > 200)
+            throw new RequestValidationException("Search must not exceed 200 characters.");
+        return normalized;
+    }
+
+    private static string? NormalizeOption(string? value)
+    {
+        var normalized = value?.Trim().ToLowerInvariant();
+        return string.IsNullOrEmpty(normalized) || normalized == "all" ? null : normalized;
+    }
+
+    private static string? NormalizeAllowedOption(
+        string? value, IReadOnlyCollection<string> allowed, string error)
+    {
+        var normalized = NormalizeOption(value);
+        if (normalized is not null && !allowed.Contains(normalized, StringComparer.Ordinal))
+            throw new RequestValidationException(error);
+        return normalized;
+    }
+
+    private static void ValidateDateRange(DateTime? fromDate, DateTime? toDate)
+    {
+        if (fromDate.HasValue && toDate.HasValue && fromDate.Value > toDate.Value)
+            throw new RequestValidationException("FromDate must not be later than ToDate.");
+    }
+
+    private static NotificationPageResponse<T> ToPage<T>(
+        IReadOnlyList<T> items, int totalCount, int page, int pageSize) => new()
+    {
+        Items = items,
+        Page = page,
+        PageSize = pageSize,
+        TotalCount = totalCount,
+        TotalPages = totalCount == 0 ? 0 : (int)Math.Ceiling(totalCount / (double)pageSize)
+    };
 
     private static bool ValidateActor(Guid actorId, string loginType)
     {

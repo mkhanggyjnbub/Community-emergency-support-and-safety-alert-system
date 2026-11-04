@@ -34,6 +34,64 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<(IReadOnlyList<NotificationRecipient> Items, int TotalCount)> SearchReceivedNotificationsAsync(
+        Guid staffId, ReceivedNotificationFilter filter,
+        CancellationToken cancellationToken = default)
+    {
+        var query = DbContext.NotificationRecipients
+            .AsNoTracking()
+            .Where(recipient => !recipient.IsHidden &&
+                recipient.StaffId == staffId &&
+                recipient.Notification.LifecycleStatus == "sent" &&
+                !(recipient.Notification.CreatedByStaffId == staffId &&
+                  (recipient.Notification.NotificationType == "normal" ||
+                   recipient.Notification.NotificationType == "emergency")));
+
+        if (!string.IsNullOrWhiteSpace(filter.SearchTerm))
+        {
+            var pattern = $"%{filter.SearchTerm}%";
+            query = query.Where(recipient =>
+                EF.Functions.ILike(recipient.Notification.Title, pattern) ||
+                EF.Functions.ILike(recipient.Notification.Content, pattern));
+        }
+        if (filter.IsRead.HasValue)
+            query = filter.IsRead.Value
+                ? query.Where(recipient => recipient.ReadAt != null)
+                : query.Where(recipient => recipient.ReadAt == null);
+        if (filter.FromDate.HasValue)
+            query = query.Where(recipient =>
+                (recipient.DeliveredAt ?? recipient.Notification.SentAt ?? recipient.Notification.CreatedAt) >= filter.FromDate.Value);
+        if (filter.ToDate.HasValue)
+            query = query.Where(recipient =>
+                (recipient.DeliveredAt ?? recipient.Notification.SentAt ?? recipient.Notification.CreatedAt) <= filter.ToDate.Value);
+        if (!string.IsNullOrWhiteSpace(filter.SenderActor))
+        {
+            var senderActor = filter.SenderActor;
+            query = senderActor == "system"
+                ? query.Where(recipient => recipient.Notification.CreatedByStaffId == null &&
+                    recipient.Notification.CreatedByAppUserId == null)
+                : query.Where(recipient =>
+                    (recipient.Notification.CreatedByStaff != null &&
+                     recipient.Notification.CreatedByStaff.Position.ToLower() == senderActor) ||
+                    (recipient.Notification.CreatedByAppUser != null &&
+                     recipient.Notification.CreatedByAppUser.UserType.ToLower() == senderActor));
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .Include(recipient => recipient.Notification)
+                .ThenInclude(notification => notification.CreatedByStaff)
+            .Include(recipient => recipient.Notification)
+                .ThenInclude(notification => notification.CreatedByAppUser)
+            .OrderByDescending(recipient =>
+                recipient.DeliveredAt ?? recipient.Notification.SentAt ?? recipient.Notification.CreatedAt)
+            .ThenByDescending(recipient => recipient.NotificationId)
+            .Skip((filter.Page - 1) * filter.PageSize)
+            .Take(filter.PageSize)
+            .ToListAsync(cancellationToken);
+        return (items, totalCount);
+    }
+
     public Task<NotificationRecipient?> GetRecipientNotificationAsync(
         Guid notificationId, Guid actorId, bool isStaff,
         CancellationToken cancellationToken = default)
@@ -70,6 +128,70 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             .OrderByDescending(notification => notification.CreatedAt)
             .ThenByDescending(notification => notification.NotificationId)
             .ToListAsync(cancellationToken);
+
+    public async Task<(IReadOnlyList<Notification> Items, int TotalCount)> SearchCreatedNotificationsAsync(
+        Guid staffId, CreatedNotificationFilter filter,
+        CancellationToken cancellationToken = default)
+    {
+        var query = Entities.AsNoTracking()
+            .Where(notification => notification.CreatedByStaffId == staffId &&
+                !notification.IsHiddenByCreator &&
+                (notification.NotificationType == "normal" || notification.NotificationType == "emergency"));
+
+        if (!string.IsNullOrWhiteSpace(filter.SearchTerm))
+        {
+            var pattern = $"%{filter.SearchTerm}%";
+            query = query.Where(notification =>
+                EF.Functions.ILike(notification.Title, pattern) ||
+                EF.Functions.ILike(notification.Content, pattern));
+        }
+        if (filter.IsScheduled.HasValue)
+            query = filter.IsScheduled.Value
+                ? query.Where(notification => notification.ScheduledAt != null)
+                : query.Where(notification => notification.ScheduledAt == null);
+        if (!string.IsNullOrWhiteSpace(filter.LifecycleStatus))
+            query = query.Where(notification => notification.LifecycleStatus == filter.LifecycleStatus);
+        if (filter.FromDate.HasValue)
+            query = ApplyCreatedDateFrom(query, filter.DateType, filter.FromDate.Value);
+        if (filter.ToDate.HasValue)
+            query = ApplyCreatedDateTo(query, filter.DateType, filter.ToDate.Value);
+        if (!string.IsNullOrWhiteSpace(filter.RecipientActor))
+        {
+            var recipientActor = filter.RecipientActor;
+            query = recipientActor is "customer" or "supporter"
+                ? query.Where(notification => notification.NotificationRecipients.Any(recipient =>
+                    recipient.AppUser != null && recipient.AppUser.UserType.ToLower() == recipientActor))
+                : query.Where(notification => notification.NotificationRecipients.Any(recipient =>
+                    recipient.Staff != null && recipient.Staff.Position.ToLower() == recipientActor));
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .Include(notification => notification.NotificationRecipients)
+            .Include(notification => notification.CreatedByStaff)
+            .OrderByDescending(notification => notification.CreatedAt)
+            .ThenByDescending(notification => notification.NotificationId)
+            .Skip((filter.Page - 1) * filter.PageSize)
+            .Take(filter.PageSize)
+            .ToListAsync(cancellationToken);
+        return (items, totalCount);
+    }
+
+    private static IQueryable<Notification> ApplyCreatedDateFrom(
+        IQueryable<Notification> query, string dateType, DateTime value) => dateType switch
+        {
+            "scheduled" => query.Where(notification => notification.ScheduledAt >= value),
+            "sent" => query.Where(notification => notification.SentAt >= value),
+            _ => query.Where(notification => notification.CreatedAt >= value)
+        };
+
+    private static IQueryable<Notification> ApplyCreatedDateTo(
+        IQueryable<Notification> query, string dateType, DateTime value) => dateType switch
+        {
+            "scheduled" => query.Where(notification => notification.ScheduledAt <= value),
+            "sent" => query.Where(notification => notification.SentAt <= value),
+            _ => query.Where(notification => notification.CreatedAt <= value)
+        };
 
     public Task<Notification?> GetCreatedNotificationAsync(
         Guid notificationId, Guid staffId, bool tracking,
