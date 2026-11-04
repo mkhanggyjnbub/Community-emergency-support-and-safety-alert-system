@@ -151,7 +151,7 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
         if (await _repository.HasDependenciesAsync(behaviorId, cancellationToken))
         {
             throw new InvalidOperationException(
-                "This violation behavior is already used by a penalty or violation record. Deactivate it instead of deleting it.");
+                "This violation behavior is already used by a report, penalty or violation record. Deactivate it instead of deleting it.");
         }
 
         _repository.Delete(behavior);

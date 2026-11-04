@@ -20,11 +20,100 @@
             <h1>Notifications</h1>
             <p>Updates and alerts for your Community SOS account.</p>
           </div>
-          <button type="button" data-create hidden>Create Notification</button>
+          <button type="button" class="btn-primary notification-create-button" data-create hidden>Create Notification</button>
         </div>
         <div class="notification-tabs" role="tablist" aria-label="Notification views">
           <button type="button" role="tab" aria-selected="true" data-tab="received">Received</button>
           <button type="button" role="tab" aria-selected="false" data-tab="created" hidden>Created / Sent</button>
+        </div>
+        <div class="notification-filters" data-filters hidden>
+          <form class="notification-filter" data-filter-view="received" aria-label="Filter received notifications">
+            <label class="notification-filter__search">
+              <span>Search</span>
+              <input type="search" name="search" maxlength="200" placeholder="Search title or content">
+            </label>
+            <label>
+              <span>Read status</span>
+              <select name="readStatus">
+                <option value="all">All</option>
+                <option value="read">Read</option>
+                <option value="unread">Unread</option>
+              </select>
+            </label>
+            <label>
+              <span>From date</span>
+              <input type="date" name="fromDate">
+            </label>
+            <label>
+              <span>To date</span>
+              <input type="date" name="toDate">
+            </label>
+            <label>
+              <span>Sender actor</span>
+              <select name="senderActor">
+                <option value="all">All</option>
+                <option value="system">System</option>
+                <option value="administrator">Administrator</option>
+                <option value="dispatcher">Dispatcher</option>
+                <option value="mapmoderator">Map Moderator</option>
+                <option value="customer">Customer</option>
+                <option value="supporter">Supporter</option>
+              </select>
+            </label>
+            <button type="button" class="btn-outline notification-filter__clear" data-clear-filters>Clear Filters</button>
+          </form>
+          <form class="notification-filter" data-filter-view="created" aria-label="Filter created notifications" hidden>
+            <label class="notification-filter__search">
+              <span>Search</span>
+              <input type="search" name="search" maxlength="200" placeholder="Search title or content">
+            </label>
+            <label>
+              <span>Sending type</span>
+              <select name="sendingType">
+                <option value="all">All</option>
+                <option value="immediate">Immediate</option>
+                <option value="scheduled">Scheduled</option>
+              </select>
+            </label>
+            <label>
+              <span>Status</span>
+              <select name="status">
+                <option value="all">All</option>
+                <option value="scheduled">Scheduled</option>
+                <option value="processing">Processing</option>
+                <option value="sent">Sent</option>
+                <option value="failed">Failed</option>
+              </select>
+            </label>
+            <label>
+              <span>Date type</span>
+              <select name="dateType">
+                <option value="created">Created Date</option>
+                <option value="scheduled">Scheduled Date</option>
+                <option value="sent">Sent Date</option>
+              </select>
+            </label>
+            <label>
+              <span>From date</span>
+              <input type="date" name="fromDate">
+            </label>
+            <label>
+              <span>To date</span>
+              <input type="date" name="toDate">
+            </label>
+            <label>
+              <span>Recipient actor</span>
+              <select name="recipientActor">
+                <option value="all">All</option>
+                <option value="customer">Customer</option>
+                <option value="supporter">Supporter</option>
+                <option value="dispatcher">Dispatcher</option>
+                <option value="mapmoderator">Map Moderator</option>
+                <option value="administrator">Administrator</option>
+              </select>
+            </label>
+            <button type="button" class="btn-outline notification-filter__clear" data-clear-filters>Clear Filters</button>
+          </form>
         </div>
         <p class="loading-indicator" data-loading role="status">Loading notifications…</p>
         <div data-error hidden role="alert">
@@ -33,44 +122,171 @@
           <a data-sign-in hidden>Sign in</a>
         </div>
         <p data-empty hidden>No notifications yet.</p>
-        <ul class="notification-list" data-list hidden></ul>
+        <div class="notification-list-panel" data-list-panel hidden>
+          <ul class="notification-list" data-list></ul>
+          <div class="notification-list-panel__footer" data-pagination hidden>
+            <button type="button" class="btn-outline" data-page-previous>Previous</button>
+            <span data-page-summary aria-live="polite"></span>
+            <button type="button" class="btn-outline" data-page-next>Next</button>
+          </div>
+        </div>
       </section>
     </main>
   </div>
   <dialog class="notification-compose" data-compose>
     <form method="dialog" data-compose-form>
       <div class="notification-compose__heading">
-        <h2 data-compose-title>Create Notification</h2>
-        <button type="button" class="btn-outline" data-compose-close aria-label="Close">×</button>
+        <div class="notification-compose__identity">
+          <span class="notification-compose__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"></path>
+              <path d="M10 21h4"></path>
+            </svg>
+          </span>
+          <div>
+            <span class="notification-compose__eyebrow">Notification center</span>
+            <h2 data-compose-title>Create Notification</h2>
+            <p>Compose a clear message and choose exactly who should receive it.</p>
+          </div>
+        </div>
+        <button type="button" class="notification-compose__close" data-compose-close aria-label="Close notification editor">×</button>
       </div>
-      <p class="notification-compose__kind" data-compose-kind></p>
-      <label>Title<input name="title" maxlength="150" required></label>
-      <label>Content<textarea name="content" maxlength="4000" rows="6" required></textarea></label>
-      <fieldset>
-        <legend>Target audience</legend>
-        <label data-audience-staff><input type="checkbox" name="audience" value="staff"> Staff</label>
-        <label><input type="checkbox" name="audience" value="customer"> Customer</label>
-        <label><input type="checkbox" name="audience" value="supporter"> Supporter</label>
-      </fieldset>
-      <fieldset>
-        <legend>Recipient scope for Customer / Supporter</legend>
-        <label><input type="radio" name="recipientScope" value="all" checked> All locations</label>
-        <label><input type="radio" name="recipientScope" value="by_location"> By province / commune</label>
-      </fieldset>
-      <div class="notification-compose__location" data-location hidden>
-        <label>Province / City<select name="provinceCode"><option value="">Select a province</option></select></label>
-        <label>Ward / Commune<select name="communeCode"><option value="">Select a commune</option></select></label>
+      <div class="notification-compose__body">
+        <div class="notification-compose__kind" data-compose-kind role="status"></div>
+
+        <section class="notification-compose__section" aria-labelledby="notification-message-heading">
+          <div class="notification-compose__section-heading">
+            <span>01</span>
+            <div>
+              <h3 id="notification-message-heading">Message content</h3>
+              <p>Keep the title concise and put the essential action in the message.</p>
+            </div>
+          </div>
+          <div class="notification-compose__fields">
+            <label class="notification-compose__field">
+              <span class="notification-compose__field-heading">
+                <span>Title</span>
+                <output data-title-count>0 / 150</output>
+              </span>
+              <input name="title" maxlength="150" required placeholder="Enter a short, descriptive title">
+            </label>
+            <label class="notification-compose__field">
+              <span class="notification-compose__field-heading">
+                <span>Message</span>
+                <output data-content-count>0 / 4000</output>
+              </span>
+              <textarea name="content" maxlength="4000" rows="6" required placeholder="Describe what happened, where, and what recipients should do next"></textarea>
+            </label>
+          </div>
+        </section>
+
+        <section class="notification-compose__section" aria-labelledby="notification-audience-heading">
+          <div class="notification-compose__section-heading">
+            <span>02</span>
+            <div>
+              <h3 id="notification-audience-heading">Target audience</h3>
+              <p>Select one or more recipient groups for this notification.</p>
+            </div>
+          </div>
+          <fieldset class="notification-compose__choice-grid notification-compose__choice-grid--audience">
+            <legend class="sr-only">Target audience</legend>
+            <label class="notification-compose__choice" data-audience-staff>
+              <input type="checkbox" name="audience" value="staff">
+              <span class="notification-compose__choice-mark" aria-hidden="true">ST</span>
+              <span><strong>Staff</strong><small>Administrators and dispatchers</small></span>
+            </label>
+            <label class="notification-compose__choice">
+              <input type="checkbox" name="audience" value="customer">
+              <span class="notification-compose__choice-mark" aria-hidden="true">CU</span>
+              <span><strong>Customer</strong><small>Community members using SOS</small></span>
+            </label>
+            <label class="notification-compose__choice">
+              <input type="checkbox" name="audience" value="supporter">
+              <span class="notification-compose__choice-mark" aria-hidden="true">SP</span>
+              <span><strong>Supporter</strong><small>Verified emergency supporters</small></span>
+            </label>
+          </fieldset>
+        </section>
+
+        <section class="notification-compose__section" aria-labelledby="notification-scope-heading">
+          <div class="notification-compose__section-heading">
+            <span>03</span>
+            <div>
+              <h3 id="notification-scope-heading">Recipient area</h3>
+              <p>Location filtering applies to Customer and Supporter recipients.</p>
+            </div>
+          </div>
+          <fieldset class="notification-compose__choice-grid notification-compose__choice-grid--two">
+            <legend class="sr-only">Recipient scope for Customer and Supporter</legend>
+            <label class="notification-compose__choice">
+              <input type="radio" name="recipientScope" value="all" checked>
+              <span class="notification-compose__choice-mark" aria-hidden="true">ALL</span>
+              <span><strong>All locations</strong><small>Send to every eligible recipient</small></span>
+            </label>
+            <label class="notification-compose__choice">
+              <input type="radio" name="recipientScope" value="by_location">
+              <span class="notification-compose__choice-mark" aria-hidden="true">LOC</span>
+              <span><strong>Specific location</strong><small>Filter by province or commune</small></span>
+            </label>
+          </fieldset>
+          <div class="notification-compose__location" data-location hidden>
+            <div class="notification-compose__location-heading">
+              <strong>Location filter</strong>
+              <span>Choose a province first, then optionally narrow it to one commune.</span>
+            </div>
+            <div class="notification-compose__location-grid">
+              <label class="notification-compose__field">Province / City
+                <span class="notification-compose__hint">Type a province name to search.</span>
+                <input name="provinceSearch" list="notification-provinces" autocomplete="off" placeholder="For example: Hà Nội">
+                <input type="hidden" name="provinceCode">
+                <datalist id="notification-provinces"></datalist>
+              </label>
+              <label class="notification-compose__field">Ward / Commune
+                <span class="notification-compose__hint">Optional — blank means the entire province.</span>
+                <input name="communeSearch" list="notification-communes" autocomplete="off" placeholder="Search a commune">
+                <input type="hidden" name="communeCode">
+                <datalist id="notification-communes"></datalist>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <section class="notification-compose__section" aria-labelledby="notification-delivery-heading">
+          <div class="notification-compose__section-heading">
+            <span>04</span>
+            <div>
+              <h3 id="notification-delivery-heading">Delivery time</h3>
+              <p>Send immediately or choose a future time in Vietnam time.</p>
+            </div>
+          </div>
+          <fieldset class="notification-compose__choice-grid notification-compose__choice-grid--two">
+            <legend class="sr-only">Delivery time</legend>
+            <label class="notification-compose__choice">
+              <input type="radio" name="delivery" value="now" checked>
+              <span class="notification-compose__choice-mark" aria-hidden="true">NOW</span>
+              <span><strong>Send now</strong><small>Deliver as soon as the form is submitted</small></span>
+            </label>
+            <label class="notification-compose__choice">
+              <input type="radio" name="delivery" value="scheduled">
+              <span class="notification-compose__choice-mark" aria-hidden="true">LATER</span>
+              <span><strong>Schedule</strong><small>Deliver automatically at a future time</small></span>
+            </label>
+          </fieldset>
+          <label class="notification-compose__scheduled notification-compose__field" data-scheduled-at hidden>
+            <span>Vietnam date and time</span>
+            <span class="notification-compose__hint">The notification can be edited until delivery begins.</span>
+            <input type="datetime-local" name="scheduledAt">
+          </label>
+        </section>
+
+        <p class="notification-compose__error" data-compose-error role="alert" tabindex="-1" hidden></p>
       </div>
-      <fieldset>
-        <legend>Delivery time</legend>
-        <label><input type="radio" name="delivery" value="now" checked> Send now</label>
-        <label><input type="radio" name="delivery" value="scheduled"> Schedule for later</label>
-      </fieldset>
-      <label data-scheduled-at hidden>Vietnam date and time<input type="datetime-local" name="scheduledAt"></label>
-      <p class="notification-compose__error" data-compose-error role="alert" hidden></p>
       <div class="notification-compose__actions">
-        <button type="button" class="btn-outline" data-compose-cancel>Cancel</button>
-        <button type="submit" data-compose-submit>Send Notification</button>
+        <p><strong>Ready to notify?</strong><span>Review the audience and delivery time before sending.</span></p>
+        <div>
+          <button type="button" class="btn-outline" data-compose-cancel>Cancel</button>
+          <button type="submit" class="btn-primary" data-compose-submit>Send Notification</button>
+        </div>
       </div>
     </form>
   </dialog>

@@ -6,6 +6,8 @@ class NotificationModel {
     required this.type,
     required this.createdAt,
     required this.isRead,
+    this.senderName = 'Community SOS',
+    this.senderRole = 'System',
   });
 
   final String id;
@@ -14,6 +16,8 @@ class NotificationModel {
   final String type;
   final DateTime createdAt;
   final bool isRead;
+  final String senderName;
+  final String senderRole;
 
   factory NotificationModel.fromJson(Map<String, dynamic> json) =>
       NotificationModel(
@@ -23,6 +27,8 @@ class NotificationModel {
         type: (json['notificationType'] ?? '').toString(),
         createdAt: DateTime.parse(json['createdAt'].toString()),
         isRead: json['isRead'] == true,
+        senderName: (json['senderName'] ?? 'Community SOS').toString(),
+        senderRole: (json['senderRole'] ?? 'System').toString(),
       );
 
   NotificationModel markRead() => NotificationModel(
@@ -32,6 +38,8 @@ class NotificationModel {
     type: type,
     createdAt: createdAt,
     isRead: true,
+    senderName: senderName,
+    senderRole: senderRole,
   );
 }
 
@@ -46,6 +54,8 @@ class NotificationDetail {
     this.targetType,
     this.safetyCircleRequest,
     this.safetyCircleRemoval,
+    this.senderName = 'Community SOS',
+    this.senderRole = 'System',
   });
 
   final String title;
@@ -56,6 +66,8 @@ class NotificationDetail {
   final String? targetId, targetType;
   final SafetyCircleJoinRequestDetail? safetyCircleRequest;
   final SafetyCircleRemovalDetail? safetyCircleRemoval;
+  final String senderName;
+  final String senderRole;
 
   factory NotificationDetail.fromJson(Map<String, dynamic> json) =>
       NotificationDetail(
@@ -64,6 +76,8 @@ class NotificationDetail {
         createdAt: DateTime.parse(json['createdAt'].toString()),
         type: (json['notificationType'] ?? '').toString(),
         isExpired: json['isExpired'] == true,
+        senderName: (json['senderName'] ?? 'Community SOS').toString(),
+        senderRole: (json['senderRole'] ?? 'System').toString(),
         targetId: json['targetId'] as String?,
         targetType: json['targetType'] as String?,
         safetyCircleRequest: json['safetyCircleRequest'] is Map

@@ -24,6 +24,7 @@ import '../../../providers/map_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
+import '../../../utils/live_location_presentation.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
@@ -770,6 +771,25 @@ class _MapScreenState extends State<MapScreen> {
     _queueLocationProjection();
   }
 
+  Future<void> _openCircleLocationSheet(CircleLiveLocation location) async {
+    await _focusCircleLocation(location);
+    if (!mounted ||
+        !(_provider?.circleLocations.any((item) => item.key == location.key) ??
+            false)) {
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _CircleMemberLocationSheet(locationKey: location.key),
+    );
+    if (!mounted || _selectedCircleKey != location.key) return;
+    setState(() => _selectedCircleKey = null);
+    _queueLocationProjection();
+  }
+
   void _queueLocationProjection() {
     if (_projectingLocations) {
       _projectionQueued = true;
@@ -1083,8 +1103,9 @@ class _MapScreenState extends State<MapScreen> {
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
             child: Text(
               '${overlapping.length} dangerous routes overlap here',
-              style: Theme.of(context).textTheme.titleLarge
-                  ?.copyWith(fontWeight: FontWeight.w800),
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
             ),
           ),
           Flexible(
@@ -2003,9 +2024,6 @@ class _MapScreenState extends State<MapScreen> {
                         location.key: location,
                     }.values.toList()
                   : const <CircleLiveLocation>[];
-              final selectedCircle = circleLocations
-                  .where((location) => location.key == _selectedCircleKey)
-                  .firstOrNull;
               return Stack(
                 children: [
                   Positioned.fill(child: _buildMap(provider)),
@@ -2018,10 +2036,16 @@ class _MapScreenState extends State<MapScreen> {
                         top: projected.position.dy - 22,
                         child: _CircleMemberAvatar(
                           name: location.name,
-                          avatarUrl: _avatarUrlFor(location, circles),
-                          fresh: DateTime.now().isBefore(location.freshUntil),
+                          avatarUrl:
+                              location.avatarUrl ??
+                              _avatarUrlFor(location, circles),
+                          fresh: isLiveLocation(
+                            location,
+                            realtimeConnected: provider.circleRealtimeConnected,
+                          ),
                           edge: projected.isEdge,
-                          onTap: () => _focusCircleLocation(location),
+                          onTap: () =>
+                              unawaited(_openCircleLocationSheet(location)),
                         ),
                       ),
                   if (!provider.directionsOpen)
@@ -2297,38 +2321,6 @@ class _MapScreenState extends State<MapScreen> {
                                 child: const Text('Cancel'),
                               ),
                             ],
-                          ),
-                        ),
-                      ),
-                    )
-                  else if (selectedCircle != null)
-                    Positioned(
-                      left: 12,
-                      right: 12,
-                      bottom: 12,
-                      child: Card(
-                        elevation: 7,
-                        child: ListTile(
-                          leading: const Icon(Icons.location_on),
-                          title: Text(
-                            selectedCircle.name.isEmpty
-                                ? 'Safety Circle member'
-                                : selectedCircle.name,
-                          ),
-                          subtitle: Text(
-                            '${selectedCircle.latitude.toStringAsFixed(6)}, '
-                            '${selectedCircle.longitude.toStringAsFixed(6)}\n'
-                            '${selectedCircle.accuracy == null ? '' : 'Accuracy ±${selectedCircle.accuracy!.round()} m\n'}'
-                            'Updated ${selectedCircle.capturedAt.toLocal()}',
-                          ),
-                          isThreeLine: true,
-                          trailing: IconButton(
-                            tooltip: 'Close member location',
-                            onPressed: () {
-                              setState(() => _selectedCircleKey = null);
-                              _queueLocationProjection();
-                            },
-                            icon: const Icon(Icons.close),
                           ),
                         ),
                       ),
@@ -2725,8 +2717,9 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
                 Expanded(
                   child: Text(
                     route.name,
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w800),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -2772,9 +2765,9 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
                   errorBuilder: (_, _, _) => Container(
                     height: 96,
                     alignment: Alignment.center,
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
                     child: const Text('Route photo unavailable'),
                   ),
                 ),
@@ -2863,8 +2856,9 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
                     Expanded(
                       child: Text(
                         zone.name,
-                        style: Theme.of(context).textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     IconButton(
@@ -3275,6 +3269,263 @@ class _ProjectedCircleLocation {
   final bool isEdge;
 }
 
+class _CircleMemberLocationSheet extends StatefulWidget {
+  const _CircleMemberLocationSheet({required this.locationKey});
+
+  final String locationKey;
+
+  @override
+  State<_CircleMemberLocationSheet> createState() =>
+      _CircleMemberLocationSheetState();
+}
+
+class _CircleMemberLocationSheetState
+    extends State<_CircleMemberLocationSheet> {
+  Timer? _clock;
+  bool _closeScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  void _closeAfterBuild() {
+    if (_closeScheduled) return;
+    _closeScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).maybePop();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<MapProvider>();
+    final location = provider.circleLocations
+        .where((item) => item.key == widget.locationKey)
+        .firstOrNull;
+    final now = DateTime.now();
+    if (location == null ||
+        (location.expiresAt != null && !location.expiresAt!.isAfter(now))) {
+      _closeAfterBuild();
+      return const SizedBox.shrink();
+    }
+
+    final live = isLiveLocation(
+      location,
+      now: now,
+      realtimeConnected: provider.circleRealtimeConnected,
+    );
+    final displayName = location.name.trim().isEmpty
+        ? 'Safety Circle member'
+        : location.name.trim();
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _MemberInfoAvatar(
+                    name: displayName,
+                    avatarUrl: location.avatarUrl,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          displayName,
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        _LocationStatusChip(live: live),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close member information',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              _MemberLocationRow(
+                icon: Icons.schedule_outlined,
+                label: 'Last Updated',
+                value: formatLiveLocationAge(location.capturedAt, now: now),
+              ),
+              const SizedBox(height: 12),
+              const _MemberLocationRow(
+                icon: Icons.location_on_outlined,
+                label: 'Address',
+                value: unknownLiveLocationAddress,
+              ),
+              if (!live) ...[
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF4E5),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        color: Color(0xFF9A5B00),
+                      ),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Vị trí cuối cùng có thể không còn chính xác.',
+                          style: TextStyle(color: Color(0xFF714200)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MemberInfoAvatar extends StatelessWidget {
+  const _MemberInfoAvatar({required this.name, required this.avatarUrl});
+
+  final String name;
+  final String? avatarUrl;
+
+  String get _initial {
+    final trimmed = name.trim();
+    return trimmed.isEmpty
+        ? '?'
+        : String.fromCharCode(trimmed.runes.first).toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      color: const Color(0xFFD5F5EA),
+      alignment: Alignment.center,
+      child: Text(
+        _initial,
+        style: const TextStyle(
+          color: Color(0xFF0F766E),
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    final url = avatarUrl?.trim();
+    return ClipOval(
+      child: SizedBox.square(
+        dimension: 64,
+        child: url == null || url.isEmpty
+            ? fallback
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                loadingBuilder: (_, image, progress) =>
+                    progress == null ? image : fallback,
+                errorBuilder: (_, _, _) => fallback,
+              ),
+      ),
+    );
+  }
+}
+
+class _LocationStatusChip extends StatelessWidget {
+  const _LocationStatusChip({required this.live});
+
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+      color: live ? const Color(0xFFDDF8EC) : const Color(0xFFE9ECEB),
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      live ? 'Live' : 'Last Known',
+      style: TextStyle(
+        color: live ? const Color(0xFF087A55) : const Color(0xFF59635F),
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+}
+
+class _MemberLocationRow extends StatelessWidget {
+  const _MemberLocationRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icon, size: 22, color: Theme.of(context).colorScheme.primary),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(value, style: Theme.of(context).textTheme.bodyLarge),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
 class _CircleMemberAvatar extends StatelessWidget {
   const _CircleMemberAvatar({
     required this.name,
@@ -3675,7 +3926,9 @@ class _DirectionsOriginPickerState extends State<_DirectionsOriginPicker> {
                       child: Padding(
                         padding: const EdgeInsets.all(24),
                         child: Text(
-                          loading ? 'Searching…' : 'Enter an address or place name, or choose a point on the map.',
+                          loading
+                              ? 'Searching…'
+                              : 'Enter an address or place name, or choose a point on the map.',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodyLarge,
                         ),

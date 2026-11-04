@@ -15,12 +15,15 @@ namespace SOS.Tests.Controllers;
 public sealed class ReportControllerTests
 {
     [TestMethod]
-    [DataRow(nameof(ReportController.Get), "Administrator")]
-    [DataRow(nameof(ReportController.GetCommentReports), "Administrator")]
-    [DataRow(nameof(ReportController.ReviewCommentReport), "Administrator")]
+    [DataRow(nameof(ReportController.Get), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.GetSubjects), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.GetSubjectReports), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.GetCommentReports), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.ReviewCommentReport), "Administrator,Dispatcher,MapModerator")]
     [DataRow(nameof(ReportController.Create), "Customer,Supporter")]
-    [DataRow(nameof(ReportController.GetById), "Administrator")]
-    [DataRow(nameof(ReportController.UpdateStatus), "Administrator")]
+    [DataRow(nameof(ReportController.GetById), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.GetParticipantProfile), "Administrator,Dispatcher,MapModerator")]
+    [DataRow(nameof(ReportController.UpdateStatus), "Administrator,Dispatcher,MapModerator")]
     public void Endpoints_RestrictRoles(string method, string roles)
     {
         var attribute = typeof(ReportController).GetMethod(method)!.GetCustomAttribute<AuthorizeAttribute>();
@@ -32,7 +35,7 @@ public sealed class ReportControllerTests
     public async Task Create_UsesAuthenticatedReporterAndReturns201()
     {
         var id = Guid.NewGuid();
-        var request = new CreateReportRequest("checkpoint", Guid.NewGuid(), "Reason");
+        var request = new CreateReportRequest("checkpoint", Guid.NewGuid(), "Reason") { BehaviorId = Guid.NewGuid() };
         var service = new Mock<IReportService>();
         service.Setup(s => s.CreateAsync(id, request, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CreatedReportResponse(Guid.NewGuid(), request.TargetType, request.TargetId, "pending", DateTime.UtcNow));
@@ -124,8 +127,17 @@ public sealed class ReportControllerTests
         service.Setup(s => s.CreateAsync(It.IsAny<Guid>(), It.IsAny<CreateReportRequest>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(error);
         var result = await Controller(service, Guid.NewGuid().ToString(), "USER")
-            .Create(new("checkpoint", Guid.NewGuid(), "Reason"), default) as ObjectResult;
+            .Create(new("checkpoint", Guid.NewGuid(), "Reason") { BehaviorId = Guid.NewGuid() }, default) as ObjectResult;
         Assert.AreEqual(expected, result?.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task Create_RequiresBehaviorBeforeCallingService()
+    {
+        var service = new Mock<IReportService>();
+        var controller = Controller(service, Guid.NewGuid().ToString(), "USER");
+        Assert.IsInstanceOfType<BadRequestObjectResult>(await controller.Create(new("checkpoint", Guid.NewGuid(), "Reason"), default));
+        service.VerifyNoOtherCalls();
     }
 
     private static ReportController Controller(Mock<IReportService> service, string id, string type) => new(service.Object)

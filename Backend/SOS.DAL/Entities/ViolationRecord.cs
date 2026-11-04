@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace SOS.DAL.Entities;
@@ -15,7 +15,7 @@ public partial class ViolationRecord
 
     public Guid? SourceReportId { get; set; }
 
-    public Guid HandledByStaffId { get; set; }
+    public Guid? HandledByStaffId { get; set; }
 
     public string Status { get; set; } = null!;
 
@@ -33,7 +33,7 @@ public partial class ViolationRecord
 
     public virtual ICollection<CredibilityHistory> CredibilityHistories { get; set; } = new List<CredibilityHistory>();
 
-    public virtual Staff HandledByStaff { get; set; } = null!;
+    public virtual Staff? HandledByStaff { get; set; }
 
     public virtual Penalty Penalty { get; set; } = null!;
 

@@ -100,7 +100,11 @@ public sealed class ViolationBehaviorRepository : IViolationBehaviorRepository
                    cancellationToken) ||
                await _dbContext.ViolationRecords.AnyAsync(
                    record => record.BehaviorId == behaviorId,
-                   cancellationToken);
+                   cancellationToken) ||
+               await _dbContext.SystemActivityLogs.AnyAsync(log => log.ActionCode == "REPORT_CREATED"
+                   && log.EntityType == "report" && log.Metadata != null
+                   && EF.Functions.JsonContains(log.Metadata, "{\"behaviorId\":\"" + behaviorId.ToString() + "\"}")
+                   && _dbContext.Reports.Any(report => report.ReportId == log.EntityId), cancellationToken);
     }
 
     public Task AddAsync(

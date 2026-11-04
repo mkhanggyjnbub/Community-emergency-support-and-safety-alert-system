@@ -243,40 +243,15 @@ export function createMapComments(targetType, targetId, session) {
       author.append(metadata);
       header.append(author);
       body.append(header, content);
-      if (session?.role === "Administrator" && Number(comment.pendingReportCount) > 0) {
+      if (['Administrator', 'Dispatcher', 'MapModerator'].includes(session?.role) && Number(comment.pendingReportCount) > 0) {
         const review = element(
           "button",
           "map-comment__action",
           `Review reports (${comment.pendingReportCount})`,
         );
         review.type = "button";
-        review.addEventListener("click", async () => {
-          review.disabled = true;
-          try {
-            const response = await commentService.listPendingReports(comment.commentId);
-            const reports = Array.isArray(response?.items) ? response.items : [];
-            for (const pending of reports) {
-              const decision = window.prompt(
-                `Report by ${pending.reporterName || "community member"}:\n${pending.reason}\n\nEnter valid or invalid:`,
-              )?.trim().toLowerCase();
-              if (!decision) continue;
-              if (!["valid", "invalid"].includes(decision)) {
-                status.textContent = "A report decision must be valid or invalid.";
-                continue;
-              }
-              const note = window.prompt("Required administrator review note:")?.trim();
-              if (!note) {
-                status.textContent = "Review notes are required to conclude a report.";
-                continue;
-              }
-              await commentService.reviewReport(pending.reportId, decision, note);
-            }
-            await load(1, false);
-            status.textContent = "Report review updated. Delete the comment separately if it violates policy.";
-          } catch (error) {
-            status.textContent = error.message || "Unable to review comment reports.";
-            review.disabled = false;
-          }
+        review.addEventListener("click", () => {
+          window.open(new URL('../../pages/report/report-management.html', import.meta.url).href, '_blank', 'noopener');
         });
         actions.append(review);
       }

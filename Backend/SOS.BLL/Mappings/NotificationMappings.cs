@@ -12,13 +12,17 @@ internal static class NotificationMappings
         SafetyCircleRemovalDetailResponse? safetyCircleRemoval = null)
     {
         var notification = recipient.Notification;
+        var sender = GetSender(notification);
         return new NotificationDetailResponse
         {
             NotificationId = notification.NotificationId,
             NotificationType = notification.NotificationType,
             Title = notification.Title,
             Content = notification.Content,
+            SenderName = sender.Name,
+            SenderRole = sender.Role,
             CreatedAt = notification.CreatedAt,
+            ReceivedAt = recipient.DeliveredAt ?? notification.SentAt ?? notification.CreatedAt,
             IsRead = recipient.ReadAt is not null,
             ReadAt = recipient.ReadAt,
             TargetType = notification.TargetType,
@@ -33,6 +37,7 @@ internal static class NotificationMappings
     public static NotificationResponse ToListResponse(this NotificationRecipient recipient)
     {
         var notification = recipient.Notification;
+        var sender = GetSender(notification);
         var summary = notification.Content.Length > 160
             ? notification.Content[..160].TrimEnd() + "…"
             : notification.Content;
@@ -42,21 +47,30 @@ internal static class NotificationMappings
             NotificationType = notification.NotificationType,
             Title = notification.Title,
             Summary = summary,
+            SenderName = sender.Name,
+            SenderRole = sender.Role,
             CreatedAt = notification.CreatedAt,
+            ReceivedAt = recipient.DeliveredAt ?? notification.SentAt ?? notification.CreatedAt,
             IsRead = recipient.ReadAt is not null,
             ReadAt = recipient.ReadAt
         };
     }
 
-    public static NotificationResponse ToQueuedResponse(this Notification notification) => new()
+    public static NotificationResponse ToQueuedResponse(this Notification notification)
     {
-        NotificationId = notification.NotificationId,
-        NotificationType = notification.NotificationType,
-        Title = notification.Title,
-        Summary = notification.Content,
-        CreatedAt = notification.CreatedAt,
-        IsRead = false
-    };
+        var sender = GetSender(notification);
+        return new NotificationResponse
+        {
+            NotificationId = notification.NotificationId,
+            NotificationType = notification.NotificationType,
+            Title = notification.Title,
+            Summary = notification.Content,
+            SenderName = sender.Name,
+            SenderRole = sender.Role,
+            CreatedAt = notification.CreatedAt,
+            IsRead = false
+        };
+    }
 
     public static CreatedNotificationResponse ToCreatedResponse(this Notification notification) => new()
     {
@@ -64,7 +78,10 @@ internal static class NotificationMappings
         NotificationType = notification.NotificationType,
         Title = notification.Title,
         Content = notification.Content,
+        SenderName = GetSender(notification).Name,
+        SenderRole = GetSender(notification).Role,
         LifecycleStatus = notification.LifecycleStatus,
+        SendingType = notification.ScheduledAt.HasValue ? "scheduled" : "immediate",
         TargetAudiences = notification.TargetAudiences,
         RecipientScope = notification.RecipientScope,
         ProvinceCode = notification.ProvinceCode,
@@ -78,4 +95,13 @@ internal static class NotificationMappings
         RecipientCount = notification.NotificationRecipients.Count,
         CanEdit = notification.LifecycleStatus == "scheduled" && notification.ProcessingStartedAt is null
     };
+
+    private static (string Name, string Role) GetSender(Notification notification)
+    {
+        if (notification.CreatedByStaff is Staff staff)
+            return (staff.FullName, staff.Position);
+        if (notification.CreatedByAppUser is AppUser user)
+            return (user.FullName, user.UserType);
+        return ("Community SOS", "System");
+    }
 }

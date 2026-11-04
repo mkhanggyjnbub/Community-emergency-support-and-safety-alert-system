@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import {
+  nextNotificationVisibleCount,
+  paginateNotifications,
+} from '../js/utils/notificationPagination.js';
+
+const notifications = Array.from({ length: 12 }, (_, index) => ({
+  notificationId: `notification-${index + 1}`,
+}));
+
+test('notification list reveals five items at a time', () => {
+  const first = paginateNotifications(notifications);
+  assert.equal(first.items.length, 5);
+  assert.equal(first.remaining, 7);
+  assert.equal(first.hasMore, true);
+
+  const second = paginateNotifications(
+    notifications,
+    nextNotificationVisibleCount(first.items.length),
+  );
+  assert.equal(second.items.length, 10);
+  assert.equal(second.remaining, 2);
+
+  const third = paginateNotifications(
+    notifications,
+    nextNotificationVisibleCount(second.items.length),
+  );
+  assert.equal(third.items.length, 12);
+  assert.equal(third.hasMore, false);
+});
+
+test('notification list does not count duplicate IDs twice', () => {
+  const page = paginateNotifications([
+    notifications[0],
+    notifications[0],
+    ...notifications.slice(1, 6),
+  ]);
+  assert.equal(page.total, 6);
+  assert.equal(page.items.length, 5);
+  assert.equal(page.remaining, 1);
+});
+
+test('staff notification page uses a dedicated scroll panel and view-more control', async () => {
+  const [html, source] = await Promise.all([
+    readFile(new URL('../pages/notification/notification.html', import.meta.url), 'utf8'),
+    readFile(new URL('../js/pages/notificationPage.js', import.meta.url), 'utf8'),
+  ]);
+  assert.match(html, /data-list-panel/);
+  assert.match(html, /data-load-more/);
+  assert.match(source, /canCreate \? NOTIFICATION_PAGE_SIZE : Number\.MAX_SAFE_INTEGER/);
+  assert.match(source, /notification-list-panel--managed/);
+});

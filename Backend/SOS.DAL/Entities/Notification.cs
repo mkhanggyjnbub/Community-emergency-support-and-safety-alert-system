@@ -47,6 +47,8 @@ public partial class Notification
 
     public int DeliveryAttempts { get; set; }
 
+    public bool IsHiddenByCreator { get; set; }
+
     public virtual AppUser? CreatedByAppUser { get; set; }
 
     public virtual Staff? CreatedByStaff { get; set; }

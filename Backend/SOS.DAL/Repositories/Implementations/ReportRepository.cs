@@ -7,7 +7,7 @@ using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Implementations;
 
-public sealed class ReportRepository : GenericRepository<Report>, IReportRepository
+public sealed partial class ReportRepository : GenericRepository<Report>, IReportRepository
 {
     private readonly SosDbContext _dbContext;
 
@@ -36,6 +36,7 @@ public sealed class ReportRepository : GenericRepository<Report>, IReportReposit
         string expectedStatus, DateTime? expectedReviewedAt, string status, string? reviewNote,
         DateTime reviewedAt, CancellationToken cancellationToken)
     {
+        if (status == "valid") throw new ArgumentException("Valid reports must use the penalty conclusion workflow.");
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         var rows = await _dbContext.Reports.FromSqlInterpolated(
             $"SELECT * FROM report WHERE report_id = {reportId} FOR UPDATE")
@@ -72,11 +73,20 @@ public sealed class ReportRepository : GenericRepository<Report>, IReportReposit
         DateTime createdAt, CancellationToken cancellationToken) =>
         await CreateWithImageIfNoActiveReportAsync(reporterUserId, targetType, targetId, reason, createdAt, null, cancellationToken);
 
-    public async Task<Report?> CreateWithImageIfNoActiveReportAsync(
+    public Task<Report?> CreateWithImageIfNoActiveReportAsync(
         Guid reporterUserId, string targetType, Guid targetId, string reason,
-        DateTime createdAt, string? imageUrl, CancellationToken cancellationToken)
+        DateTime createdAt, string? imageUrl, CancellationToken cancellationToken) =>
+        CreateCoreAsync(reporterUserId, targetType, targetId, reason, createdAt, imageUrl, null, cancellationToken);
+
+    public Task<Report?> CreateWithBehaviorAsync(Guid reporterUserId, string targetType, Guid targetId, string reason,
+        DateTime createdAt, Guid behaviorId, string? imageUrl, CancellationToken cancellationToken) =>
+        CreateCoreAsync(reporterUserId, targetType, targetId, reason, createdAt, imageUrl, behaviorId, cancellationToken);
+
+    private async Task<Report?> CreateCoreAsync(Guid reporterUserId, string targetType, Guid targetId, string reason,
+        DateTime createdAt, string? imageUrl, Guid? behaviorId, CancellationToken cancellationToken)
     {
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await LockTargetReportsAsync(targetType, targetId, cancellationToken);
         // All create entry points share this transaction lock, including the legacy
         // comment endpoint. It prevents concurrent active duplicates without a schema change.
         var key = $"report:create:{reporterUserId:N}:{targetType}:{targetId:N}";
@@ -86,6 +96,14 @@ public sealed class ReportRepository : GenericRepository<Report>, IReportReposit
                 && (r.Status == "pending" || r.Status == "reviewing"), cancellationToken))
             return null;
 
+        if (targetType == "sos")
+        {
+            var eligible = await _dbContext.AppUsers.AnyAsync(u => u.AppUserId == reporterUserId && u.Status == "active" && u.UserType == "Supporter", cancellationToken)
+                && await _dbContext.RescueRequests.AnyAsync(r => r.SosRequestId == targetId && r.SupporterUserId == reporterUserId
+                    && (r.Status == "accepted" || r.Status == "en_route" || r.Status == "arrived" || r.Status == "completed"), cancellationToken);
+            if (!eligible) throw new UnauthorizedAccessException("Only a Supporter who participated in this rescue can report this SOS.");
+            if (!behaviorId.HasValue) throw new ArgumentException("Select a violation behavior before reporting an SOS.");
+        }
         // Lock the target while inserting so deletion/unpublishing cannot race validation.
         var mapType = targetType;
         var mapId = targetId;
@@ -101,16 +119,16 @@ public sealed class ReportRepository : GenericRepository<Report>, IReportReposit
         var visible = mapType switch
         {
             "checkpoint" => (await _dbContext.Checkpoints.FromSqlInterpolated(
-                $"SELECT * FROM checkpoint WHERE checkpoint_id = {mapId} AND status = 'approved' FOR SHARE")
+                $"SELECT * FROM checkpoint WHERE checkpoint_id = {mapId} AND status = 'approved' FOR UPDATE")
                 .AsNoTracking().ToListAsync(cancellationToken)).Count != 0,
             "dangerous_route" => (await _dbContext.DangerousRoutes.FromSqlInterpolated(
-                $"SELECT * FROM dangerous_route WHERE route_id = {mapId} AND status = 'approved' FOR SHARE")
+                $"SELECT * FROM dangerous_route WHERE route_id = {mapId} AND status = 'approved' FOR UPDATE")
                 .AsNoTracking().ToListAsync(cancellationToken)).Count != 0,
             "danger_zone" => (await _dbContext.DangerZones.FromSqlInterpolated(
-                $"SELECT * FROM danger_zone WHERE zone_id = {mapId} AND status = 'approved' FOR SHARE")
+                $"SELECT * FROM danger_zone WHERE zone_id = {mapId} AND status = 'approved' FOR UPDATE")
                 .AsNoTracking().ToListAsync(cancellationToken)).Count != 0,
             "sos" => (await _dbContext.SosRequests.FromSqlInterpolated(
-                $"SELECT * FROM sos_request WHERE sos_request_id = {mapId} AND (status = 'resolved' OR triggered_at <= {createdAt.AddHours(-1)}) FOR SHARE")
+                $"SELECT * FROM sos_request WHERE sos_request_id = {mapId} AND (status = 'resolved' OR triggered_at <= {createdAt.AddMinutes(-15)}) FOR SHARE")
                 .AsNoTracking().ToListAsync(cancellationToken)).Count != 0,
             _ => false
         };
@@ -119,7 +137,7 @@ public sealed class ReportRepository : GenericRepository<Report>, IReportReposit
         {
             // Parent before child follows the map deletion lock order.
             var comments = await _dbContext.Comments.FromSqlInterpolated(
-                $"SELECT * FROM comment WHERE comment_id = {targetId} AND status = 'published' FOR SHARE")
+                $"SELECT * FROM comment WHERE comment_id = {targetId} AND status = 'published' FOR UPDATE")
                 .AsNoTracking().ToListAsync(cancellationToken);
             var comment = comments.SingleOrDefault();
             if (comment is null || (comment.CheckpointId ?? comment.RouteId ?? comment.ZoneId) != mapId)
@@ -136,7 +154,14 @@ public sealed class ReportRepository : GenericRepository<Report>, IReportReposit
             Reason = reason, Status = "pending", CreatedAt = createdAt
         };
         _dbContext.Reports.Add(report);
+        if (behaviorId.HasValue)
+            _dbContext.SystemActivityLogs.Add(new SystemActivityLog {
+                ActivityLogId = Guid.CreateVersion7(), ActorAppUserId = reporterUserId, ActionCode = "REPORT_CREATED",
+                EntityType = "report", EntityId = report.ReportId, Result = "success", CreatedAt = createdAt,
+                Metadata = JsonSerializer.Serialize(new { behaviorId })
+            });
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (behaviorId.HasValue) await AutoConcludeAsync(report, targetType, targetId, behaviorId.Value, createdAt, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return report;
     }

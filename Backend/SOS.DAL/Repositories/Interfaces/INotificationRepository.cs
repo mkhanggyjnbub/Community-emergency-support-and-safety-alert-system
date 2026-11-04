@@ -7,12 +7,22 @@ public interface INotificationRepository : IGenericRepository<Notification>
     Task<IReadOnlyList<NotificationRecipient>> GetNotificationsByRecipientAsync(
         Guid actorId, bool isStaff, CancellationToken cancellationToken = default);
 
+    Task<(IReadOnlyList<NotificationRecipient> Items, int TotalCount)> SearchReceivedNotificationsAsync(
+        Guid staffId, ReceivedNotificationFilter filter,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
     Task<NotificationRecipient?> GetRecipientNotificationAsync(
         Guid notificationId, Guid actorId, bool isStaff,
         CancellationToken cancellationToken = default);
 
+    void DeleteRecipient(NotificationRecipient recipient);
+
     Task<IReadOnlyList<Notification>> GetCreatedNotificationsAsync(
         Guid staffId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    Task<(IReadOnlyList<Notification> Items, int TotalCount)> SearchCreatedNotificationsAsync(
+        Guid staffId, CreatedNotificationFilter filter,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
     Task<Notification?> GetCreatedNotificationAsync(
         Guid notificationId, Guid staffId, bool tracking,
@@ -29,3 +39,23 @@ public interface INotificationRepository : IGenericRepository<Notification>
     Task<IReadOnlyList<string>> GetActivePushTokensAsync(
         IReadOnlyCollection<Guid> appUserIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }
+
+public sealed record ReceivedNotificationFilter(
+    string? SearchTerm,
+    bool? IsRead,
+    DateTime? FromDate,
+    DateTime? ToDate,
+    string? SenderActor,
+    int Page,
+    int PageSize);
+
+public sealed record CreatedNotificationFilter(
+    string? SearchTerm,
+    bool? IsScheduled,
+    string? LifecycleStatus,
+    string DateType,
+    DateTime? FromDate,
+    DateTime? ToDate,
+    string? RecipientActor,
+    int Page,
+    int PageSize);
