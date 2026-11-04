@@ -1699,7 +1699,7 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("created_at");
-            entity.Property(e => e.HandledByStaffId).HasColumnName("handled_by_staff_id");
+            entity.Property(e => e.HandledByStaffId).IsRequired(false).HasColumnName("handled_by_staff_id");
             entity.Property(e => e.PenaltyId).HasColumnName("penalty_id");
             entity.Property(e => e.Reason).HasColumnName("reason");
             entity.Property(e => e.ResolvedAt).HasColumnName("resolved_at");

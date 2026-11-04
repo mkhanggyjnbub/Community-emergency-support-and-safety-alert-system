@@ -10,10 +10,19 @@ public sealed class ReportSubjectServiceTests
     private readonly Mock<IReportRepository> reports = new();
     private ReportService Service() => new(reports.Object, Mock.Of<ICommentRepository>(), TimeProvider.System, Mock.Of<IUserRepository>());
     [TestMethod]
+    public async Task Subjects_ApprovedViewUsesValidReportsWithoutActiveThreshold()
+    {
+        reports.Setup(r => r.GetSubjectsAsync(null, null, 1, 20, It.IsAny<CancellationToken>(), "valid"))
+            .ReturnsAsync(((IReadOnlyList<ReportSubjectData>)new[] { new ReportSubjectData { ReportCount = 1 } }, 1));
+        var result = await Service().GetSubjectsAsync(new(View: "valid"), default);
+        Assert.AreEqual(1, result.Items.Single().ReportCount);
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().GetSubjectsAsync(new(View: "unknown"), default));
+    }
+    [TestMethod]
     public async Task Subjects_PreservesRepositoryRankingAndRoleAndNormalizesSearch()
     {
         var id = Guid.NewGuid();
-        reports.Setup(r => r.GetSubjectsAsync("test", "Supporter", 1, 20, It.IsAny<CancellationToken>()))
+        reports.Setup(r => r.GetSubjectsAsync("test", "Supporter", 1, 20, It.IsAny<CancellationToken>(), "active"))
             .ReturnsAsync(((IReadOnlyList<ReportSubjectData>)new[] { new ReportSubjectData { SubjectId = id, AccountType = "user", Role = "Supporter", FullName = "Tên từ DB", ReportCount = 5, PendingCount = 3, ReviewingCount = 2 } }, 1));
         var result = await Service().GetSubjectsAsync(new(" TEST ", "Supporter"), default);
         Assert.AreEqual(5, result.Items.Single().ReportCount); Assert.AreEqual("Tên từ DB", result.Items.Single().FullName);
