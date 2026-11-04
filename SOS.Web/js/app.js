@@ -243,7 +243,8 @@ async function bootstrap() {
   const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
   const reportPage = window.location.pathname.includes("/pages/report/");
   if (shell) {
-    const staffPage = accountPage || reportPage || [
+    const reportMapPage = document.querySelector('[data-feature="map"]') && /(?:[?#&])reportId=/.test(window.location.href);
+    const staffPage = accountPage || reportPage || reportMapPage || [
       routes.dashboard,
       routes.sos,
       routes.map,
@@ -266,7 +267,7 @@ async function bootstrap() {
         window.location.replace(roleDestination(session) ?? loginPage("STAFF"));
         return;
       }
-      if (reportPage && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
+      if (reportPage && (session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       activeLoginType = session.loginType;
@@ -305,7 +306,7 @@ async function bootstrap() {
 
   if (!homePage) await mountLayout(shell ?? document, session);
   if (session?.role !== "Administrator") {
-    document.querySelectorAll("[data-violation-viewer], [data-penalty-viewer], [data-report-management]").forEach((link) => link.remove());
+    document.querySelectorAll("[data-violation-viewer], [data-penalty-viewer]").forEach((link) => link.remove());
   }
 
   document.querySelectorAll("[data-logout]").forEach((link) => {
@@ -361,7 +362,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261102.1");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261103.2");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');

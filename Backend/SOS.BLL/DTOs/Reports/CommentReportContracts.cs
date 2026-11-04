@@ -32,4 +32,4 @@ public sealed record CommentReportListResponse(
     string Status);
 
 public sealed record ReviewCommentReportRequest(string Status, string? ReviewNote,
-    string? ExpectedStatus = null, DateTime? ExpectedReviewedAt = null);
+    string? ExpectedStatus = null, DateTime? ExpectedReviewedAt = null, Guid? BehaviorId = null, Guid? PenaltyId = null);

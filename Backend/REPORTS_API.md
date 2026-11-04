@@ -9,7 +9,7 @@ cannot authorize these requests.
 
 ## List reports
 
-`GET /api/report` requires `Administrator` and `LoginType=STAFF`.
+`GET /api/report` requires `Administrator`, `Dispatcher` or `MapModerator` and `LoginType=STAFF`.
 
 Query parameters:
 
@@ -36,6 +36,7 @@ currently active app_user record with that user type.
 
 ```json
 {
+  "behaviorId": "019a4000-0000-7000-8000-000000000002",
   "targetType": "checkpoint",
   "targetId": "019a4000-0000-7000-8000-000000000001",
   "reason": "The location information is incorrect."
@@ -51,7 +52,7 @@ comment report contract. Do not send reporter IDs, processing status, or review
 metadata: these are server-controlled and are not request fields.
 
 Success: HTTP 201, `ApiResponse.data` contains `reportId`, `targetType`, `targetId`,
-`status: pending`, and server UTC `createdAt`. Message:
+`status: pending` (or `valid` when automatically approved), and server UTC `createdAt`. Pending message:
 `Your report has been submitted and is pending review.`
 
 The same reporter cannot create another active (`pending`/`reviewing`) report
@@ -82,7 +83,7 @@ protection is transactional; the request rate limiter itself is in-memory.
 
 ## View report detail
 
-`GET /api/report/{reportId}` requires `Administrator` and `LoginType=STAFF`.
+`GET /api/report/{reportId}` requires `Administrator`, `Dispatcher` or `MapModerator` and `LoginType=STAFF`.
 HTTP 200 returns `ApiResponse.data` with:
 
 - `report`: the report summary fields, including current `status` and
@@ -105,7 +106,7 @@ Missing report: HTTP 404. Reading detail does not change processing status.
 
 ## Update report status
 
-`PATCH /api/report/{reportId}/status` requires `Administrator` and
+`PATCH /api/report/{reportId}/status` requires `Administrator`, `Dispatcher` or `MapModerator` and
 `LoginType=STAFF`. Reviewer identity comes from authenticated claims.
 
 Start review using the state read from detail:
@@ -130,7 +131,7 @@ example and must be replaced by the exact value returned by the server:
 }
 ```
 
-Workflow: `pending -> reviewing -> valid/invalid`. Direct pending-to-conclusion,
+Manual workflow: `pending -> reviewing -> valid/invalid`. Direct manual pending-to-conclusion,
 same-state writes and reopening terminal reports return HTTP 409. A conclusion
 requires a non-whitespace note of 1–1000 characters. Starting review permits an
 optional note up to 1000 characters. Expected timestamps must be UTC (`Z`).
@@ -143,7 +144,7 @@ review. PostgreSQL microsecond precision is preserved in the returned value.
 The report update and a new `REPORT_STATUS_UPDATE` entry in the existing
 `system_activity_log` are saved in one transaction. Existing history is retained.
 Failure is not reported as success; audit and status changes commit together.
-No automatic penalties, SOS state changes, content removal or notifications are
+Valid review applies the credibility penalty described below. No SOS state changes, content removal or notifications are
 performed. Current database cascade-delete behavior is unchanged.
 
 ## Existing comment endpoints
@@ -151,12 +152,12 @@ performed. Current database cascade-delete behavior is unchanged.
 - `POST /api/comments/{commentId}/reports` keeps its existing request/response
   shape and now delegates to the shared create validation and persistence.
 - `GET /api/report/comments` keeps its existing raw response shape/default
-  pending filter, but is now Administrator-only with a STAFF identity.
+  pending filter; Administrator, Dispatcher and MapModerator require a STAFF identity.
 - Existing `PATCH /api/report/{reportId}` comment review is restricted to
-  Administrator. It retains HTTP 204 on success but now requires `expectedStatus`
+  Administrator, Dispatcher and MapModerator. It retains HTTP 204 on success but now requires `expectedStatus`
   and `expectedReviewedAt` in addition to status/reviewNote, and delegates to the
   same transition/concurrency checks. It cannot bypass the new workflow.
-- The existing Web comment controls use Administrator for report review; comment
+- The existing Web comment controls allow all three staff roles for report review; comment
   removal permission remains separate and unchanged. The comment service starts
   review before submitting a conclusion and sends the returned snapshot. Its
   active queue includes both pending and reviewing comment reports. A failed
@@ -201,7 +202,7 @@ The Web report form accepts camera captures only through getUserMedia and a canv
 - `GET /api/report/subjects?search=&role=&page=1&pageSize=20`
 - `GET /api/report/subjects/{accountType}/{subjectId}?status=active&page=1&pageSize=20`
 
-Both endpoints require Administrator and LoginType=STAFF. No schema changes are
+Both endpoints allow Administrator, Dispatcher and MapModerator with LoginType=STAFF. No schema changes are
 needed for this overview. It uses the existing report/SOS/image mappings.
 
 The overview includes only accounts with at least one pending/reviewing report.
@@ -225,6 +226,103 @@ checks. Concluding a report updates the overview on refresh and removes that
 report from the active count. Reports remain available through terminal-status
 filters while an account's active drilldown is open.
 
-Web: `/pages/report/report-management.html`, Administrator-only sidebar entry.
+Web: `/pages/report/report-management.html`, sidebar entry for Administrator, Dispatcher and MapModerator.
 The detail dialog shows reason, reported content, optional photo, review note,
 status history and allowed next states. A 409 disables re-submission until reload.
+
+## Violation behavior selection on creation
+
+New submissions through `POST /api/report` and `POST /api/report/submit` require
+`behaviorId` (non-empty UUID). The multipart endpoint accepts it alongside the
+existing targetType, targetId, reason and optional camera image.
+
+The Web form loads all pages of active `GET /api/violation-behaviors` entries.
+Users must select one behavior before entering a description or capturing a
+photo. Loading/empty/error states block submission, with retry on load failure.
+Labels are English; behavior names/descriptions are displayed exactly from DB.
+
+The backend resolves behaviorId in the existing catalog and rejects inactive or
+missing entries. It stores `BehaviorName - trimmed user description` in
+`report.reason`, using the canonical server-side behavior name. Total stored
+length is limited to 1000 characters; the form reduces the description limit
+by the selected name length and separator. No text is silently truncated.
+No schema changes are required. Review permissions and automatic credibility deductions follow the workflow below.
+
+Legacy Mobile comment reporting through `/api/comments/{id}/reports` retains
+its reason-only contract until its own behavior-selection UI is updated. New
+Web comment reports use the shared submit endpoint and require behaviorId.
+The selected ID is validated for creation but is not added as a new report DB
+column. Later enforcement must use an explicit BehaviorId/PenaltyId linked by
+ViolationRecord.SourceReportId, not infer a penalty from the reason string.
+
+## Report participant mini profiles
+
+`GET /api/report/{reportId}/profiles/{participant}` accepts reporter or reviewer.
+It uses the same three-role / STAFF authorization as report detail. Profiles
+are scoped to that report; arbitrary account IDs are not accepted. Missing report
+or reviewer returns 404. The minimal response includes accountId, accountType,
+fullName, avatarUrl, role, address, nullable isVerified, and normalized status.
+Reporter verification uses approved eKYC records. Staff eKYC is not applicable
+(isVerified=null); staff private contact details are not returned.
+
+The detail UI hides Report ID but retains it internally for requests/concurrency.
+Reported by and Reviewed by open the existing shared mini-profile dialog above
+the detail dialog. An unreviewed report displays a dash without a profile button.
+
+## Report actions and target inspection
+
+The overview displays name, email, role, active report count and actions; code,
+pending count and reviewing count remain in the API but are hidden in the table.
+Status updates use direct transition buttons with confirmation, retaining the
+pending -> reviewing -> valid/invalid workflow and mandatory conclusion notes.
+A conflict displays a contextual Refresh details action; no default Reload button.
+
+`GET /api/report/{reportId}/target` allows Administrator, Dispatcher and
+MapModerator staff to inspect only the reported target. It does not grant report
+status-update permission. The existing target DTO adds optional latitude/longitude
+for reported SOS locations, loaded within this authorized endpoint.
+
+View target opens `/pages/map/map.html?reportId=...` in a new tab. Map loads the
+authorized target, focuses the matching checkpoint/route/zone and opens its detail
+panel. A comment opens its parent map object with the specific reported comment
+shown in context. SOS opens its stored location even if it is no longer active.
+Unavailable/deleted map items produce an explicit message rather than focusing
+an unrelated object. No coordinates or user content are placed in the link URL.
+
+Status history is stored in system_activity_log (entity_type=report,
+entity_id=reportId, action_code=REPORT_STATUS_UPDATE, result=success).
+actor_staff_id identifies the reviewer; metadata jsonb stores previousStatus,
+status and reviewNote; created_at is the transition timestamp. The report table
+holds only the current status/reviewed_by_staff_id/review_note/reviewed_at snapshot.
+No schema change is required for the history UI.
+
+Target links also carry `#reportId=...`. The map reads query or fragment context;
+this preserves automatic target opening when a static host redirects `.html` to
+a clean URL while discarding its query string. Links still open in a new tab.
+
+## Valid review and credibility deduction
+
+Administrator temporarily retains full report review permissions for testing, alongside Dispatcher and MapModerator. All require a STAFF session. Catalog management remains Administrator-only.
+
+For a user-owned target, `PATCH /api/report/{id}/status` with `status=valid` requires `behaviorId` and `penaltyId`. Web also sends `expectedCredibilityDeduction`, so a changed penalty amount requires refreshing and confirming again. Only active penalties belonging to the active behavior are accepted. New reports preserve the chosen behavior ID in `REPORT_CREATED` activity metadata; reviewers cannot substitute it. Legacy reports require an explicit behavior selection.
+
+The transaction updates report status, deducts at most the available credibility points, creates `violation_record` and `credibility_history`, and writes the audit entry together. The response/detail includes `penalty` with actual deducted points, remaining balance, violation record ID, and duplicate/skip outcome. Invalid reports do not deduct points. Targets without a user credibility balance are concluded without deductions.
+
+A transaction advisory lock plus unique history idempotency key prevents multiple deductions for the same owner + target object ID + behavior ID, even across different reports. Different target IDs represent different incidents. Repeated Valid reports remain auditable but return `alreadyApplied=true`. Reusing the same content ID after editing still counts as the same incident under this rule.
+
+This workflow deducts credibility only; it does not apply suspension fields from the penalty. Automatic decisions require nullable violation_record.handled_by_staff_id. Web comment review opens Report Management to select the penalty before concluding Valid.
+## Account queue views
+
+`GET /api/report/subjects?view=active` (default) only returns accounts with at least five Pending/Reviewing reports. Counts and ordering are computed in PostgreSQL before paging. `view=valid` returns accounts with Valid reports, without the five-report minimum. The Web Needs review / Approved reports tabs use these respective views and open the matching status in account drilldown.
+
+## Automatic decisions at report creation
+
+Creation now serializes all submissions/conclusions for the same target. In the same transaction it saves the report + canonical behavior ID audit, counts distinct reporters of Pending/Reviewing/Valid reports for that exact target + behavior, and automatically concludes the group's pending reports when the count reaches three. Invalid reports do not contribute. No reason-string matching is used, so legacy reports without a recorded behavior ID remain available for manual review and do not count toward automatic grouping.
+
+The behavior must have exactly one active penalty; missing/ambiguous configuration rejects the triggering submission with a configuration error and rolls back the entire transaction. No arbitrary penalty is chosen. The same ledger idempotency key is shared with manual conclusions, so the object + behavior is penalized once regardless of report count or concurrent reviews. Automatic violations have NULL handled_by_staff_id; audit metadata records automatic=true, and detail displays System as reviewer.
+
+Checkpoint, dangerous_route and danger_zone are archived; comments are hidden. Existing normal public map/comment queries exclude these statuses. SOS hiding remains deferred; rescue status and location remain unchanged. Archiving does not delete report targets or evidence. Map clients obtain the updated visibility on their next refresh; no new realtime removal event is added here.
+
+SOS is a separate immediate path: an active Supporter with an accepted/en_route/arrived/completed rescue request for that SOS may report it once it is resolved or at least 15 minutes after TriggeredAt. This automatically concludes matching reports and applies the unique behavior penalty without waiting for three reporters. Both service validation and transactional persistence recheck eligibility. Merely being assigned pending, or declining, is insufficient.
+
+`Database/migrations/20261103_report_automation_prerequisites.sql` only makes violation_record.handled_by_staff_id nullable for system decisions. The user ran this script and read-only verification confirmed nullable=YES. No SOS column or penalty index was added. Admin retains manual review permissions.

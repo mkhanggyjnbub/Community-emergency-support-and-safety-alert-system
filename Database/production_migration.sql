@@ -470,7 +470,7 @@ CREATE TABLE violation_record (
     behavior_id uuid NOT NULL,
     penalty_id uuid NOT NULL,
     source_report_id uuid,
-    handled_by_staff_id uuid NOT NULL,
+    handled_by_staff_id uuid,
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'valid', 'revoked')),
     applied_credibility_deduction integer NOT NULL CHECK (applied_credibility_deduction >= 0),
     applied_suspension_minutes integer NOT NULL CHECK (applied_suspension_minutes >= 0),

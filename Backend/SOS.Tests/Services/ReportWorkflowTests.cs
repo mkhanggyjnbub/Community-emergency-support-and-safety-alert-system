@@ -19,6 +19,23 @@ public sealed class ReportWorkflowTests
     private ReportService Service() => new(_reports.Object, Mock.Of<ICommentRepository>(),
         new FixedTime(_now), Mock.Of<IUserRepository>());
 
+    [TestMethod]
+    public async Task Update_ValidForwardsPenaltySelectionAndReturnsActualDeduction()
+    {
+        var behavior = Guid.NewGuid(); var penalty = Guid.NewGuid(); var violation = Guid.NewGuid();
+        _reports.Setup(r => r.ConcludeValidAsync(_id, _reviewer, "reviewing", null, "Confirmed", _now,
+            behavior, penalty, 20, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ReportStatusWriteResult(ReportStatusWriteOutcome.Updated,
+                new Report { ReportId = _id, Status = "valid", ReviewedAt = _now, ReviewedByStaffId = _reviewer },
+                new ReportPenaltyData(violation, 5, 0, false)));
+        var result = await Service().UpdateStatusAsync(_id, _reviewer,
+            new("valid", "reviewing", null, "Confirmed", behavior, penalty, 20), default);
+        Assert.AreEqual(5, result.Penalty!.DeductedPoints);
+        Assert.AreEqual(0, result.Penalty.BalanceAfter);
+        Assert.AreEqual(violation, result.Penalty.ViolationRecordId);
+        _reports.Verify(r => r.UpdateStatusAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(),
+            It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
     private Report Report(string type = "checkpoint", string status = "pending")
     {
         var target = Guid.NewGuid();
@@ -126,6 +143,10 @@ public sealed class ReportWorkflowTests
             .ReturnsAsync(new ReportStatusWriteResult(ReportStatusWriteOutcome.Updated,
                 new Report { ReportId = _id, Status = status, ReviewedAt = persistedAt,
                     ReviewedByStaffId = _reviewer, ReviewNote = note?.Trim() }));
+        if (status == "valid")
+            _reports.Setup(r => r.ConcludeValidAsync(_id, _reviewer, expected, seenAt, note!.Trim(), _now, null, null, null, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ReportStatusWriteResult(ReportStatusWriteOutcome.Updated,
+                    new Report { ReportId = _id, Status = status, ReviewedAt = persistedAt, ReviewedByStaffId = _reviewer, ReviewNote = note!.Trim() }));
         var result = await Service().UpdateStatusAsync(_id, _reviewer, new(status, expected, seenAt, note), default);
         Assert.AreEqual(status, result.Status);
         Assert.AreEqual(note?.Trim(), result.ReviewNote);
