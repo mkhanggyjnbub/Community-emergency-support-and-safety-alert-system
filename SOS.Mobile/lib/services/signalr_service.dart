@@ -65,6 +65,9 @@ class SignalRService {
   void onReconnected(void Function() handler) =>
       connection.onreconnected(({connectionId}) => handler());
 
+  void onReconnecting(void Function() handler) =>
+      connection.onreconnecting(({error}) => handler());
+
   void onClosed(void Function() handler) =>
       connection.onclose(({error}) => handler());
 

@@ -1,6 +1,6 @@
 import { mountLayout } from "./components/layout.js";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
-import { createSignalRClient } from "./realtime/signalrClient.js?v=20261101.2";
+import { createSignalRClient } from "./realtime/signalrClient.js?v=20261104.1";
 import { API_CONFIG } from "../config/apiConfig.js";
 import { liveLocationSharingService } from "./services/liveLocationSharingService.js";
 import { notificationService } from "./services/notificationService.js";
@@ -41,6 +41,13 @@ let activeSession = null;
 let managedNotificationSyncTimer = null;
 let managedNotificationSyncPromise = null;
 const shownManagedNotificationIds = new Set();
+
+function publishRealtimeState(connected) {
+  document.documentElement.dataset.sosRealtimeState = connected ? "connected" : "disconnected";
+  document.dispatchEvent(new Event(connected
+    ? "sos:realtime-connected"
+    : "sos:realtime-disconnected"));
+}
 
 function managedPopupStorageKey() {
   // Preserve acknowledgements stored by the previous emergency-only implementation.
@@ -187,19 +194,23 @@ async function startNotificationRealtime() {
         document.dispatchEvent(new CustomEvent("sos:comment-deleted", { detail: change }));
       });
       realtimeClient.onReconnected(() => {
+        publishRealtimeState(true);
         document.dispatchEvent(new Event("sos:notification-sync"));
         document.dispatchEvent(new Event("sos:location-sync"));
         document.dispatchEvent(new Event("sos:checkpoint-sync"));
         document.dispatchEvent(new Event("sos:dangerous-route-sync"));
         document.dispatchEvent(new Event("sos:comment-reconnected"));
       });
+      realtimeClient.onReconnecting(() => publishRealtimeState(false));
       realtimeClient.onClosed(() => {
         realtimeStarted = false;
+        publishRealtimeState(false);
         retryNotificationRealtime();
       });
     }
     await realtimeClient.start();
     realtimeStarted = true;
+    publishRealtimeState(true);
     if (restartingExistingClient) {
       document.dispatchEvent(new Event("sos:comment-reconnected"));
     }
@@ -208,6 +219,7 @@ async function startNotificationRealtime() {
     document.dispatchEvent(new Event("sos:checkpoint-sync"));
     document.dispatchEvent(new Event("sos:dangerous-route-sync"));
   })().catch(() => {
+    publishRealtimeState(false);
     // REST remains authoritative while realtime is unavailable.
     retryNotificationRealtime();
   }).finally(() => { realtimeStartPromise = null; });
@@ -344,6 +356,7 @@ async function bootstrap() {
       realtimeRetryTimer = null;
       managedNotificationSyncTimer = null;
       realtimeStarted = false;
+      publishRealtimeState(false);
       void realtimeClient?.stop();
     }, { once: true });
     if (!homePage) mountUnreadNotificationBadge();
@@ -362,7 +375,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261103.2");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261104.1");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
