@@ -242,9 +242,10 @@ async function bootstrap() {
   const shell = document.querySelector(".app-shell");
   const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
   const reportPage = window.location.pathname.includes("/pages/report/");
+  const statisticsPage = window.location.pathname.includes('/pages/statistics/');
   if (shell) {
     const reportMapPage = document.querySelector('[data-feature="map"]') && /(?:[?#&])reportId=/.test(window.location.href);
-    const staffPage = accountPage || reportPage || reportMapPage || [
+    const staffPage = accountPage || reportPage || statisticsPage || reportMapPage || [
       routes.dashboard,
       routes.sos,
       routes.map,
@@ -268,6 +269,9 @@ async function bootstrap() {
         return;
       }
       if (reportPage && (session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role))) {
+        window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
+      }
+      if (statisticsPage && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       activeLoginType = session.loginType;
