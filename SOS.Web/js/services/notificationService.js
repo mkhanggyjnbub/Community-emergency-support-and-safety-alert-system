@@ -3,9 +3,11 @@ import { profileApi } from "../api/profileApi.js";
 
 export const notificationService = {
   listNotifications: () => notificationApi.getAll(),
+  searchReceivedNotifications: (query) => notificationApi.searchReceived(query),
   getNotificationDetail: (notificationId) => notificationApi.getDetail(notificationId),
   deleteNotification: (notificationId) => notificationApi.delete(notificationId),
   listCreatedNotifications: () => notificationApi.getCreated(),
+  searchCreatedNotifications: (query) => notificationApi.searchCreated(query),
   getCreatedNotification: (notificationId) => notificationApi.getCreatedDetail(notificationId),
   deleteCreatedNotification: (notificationId) => notificationApi.deleteCreated(notificationId),
   createNotification: (request) => notificationApi.create(request),

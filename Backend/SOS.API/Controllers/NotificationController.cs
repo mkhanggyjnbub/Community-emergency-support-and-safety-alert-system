@@ -29,6 +29,28 @@ public sealed class NotificationController : ControllerBase
             actorId, loginType, cancellationToken));
     }
 
+    [HttpGet("managed/received")]
+    [Authorize(Roles = "Administrator,Dispatcher")]
+    [ProducesResponseType<NotificationPageResponse<NotificationResponse>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<NotificationPageResponse<NotificationResponse>>> SearchReceivedNotifications(
+        [FromQuery] ReceivedNotificationQuery query, CancellationToken cancellationToken)
+    {
+        if (!TryGetStaff(out var staffId)) return Forbid();
+        return Ok(await _notificationService.SearchReceivedNotificationsAsync(
+            staffId, query, cancellationToken));
+    }
+
+    [HttpGet("managed/created")]
+    [Authorize(Roles = "Administrator,Dispatcher")]
+    [ProducesResponseType<NotificationPageResponse<CreatedNotificationResponse>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<NotificationPageResponse<CreatedNotificationResponse>>> SearchCreatedNotifications(
+        [FromQuery] CreatedNotificationQuery query, CancellationToken cancellationToken)
+    {
+        if (!TryGetStaff(out var staffId)) return Forbid();
+        return Ok(await _notificationService.SearchCreatedNotificationsAsync(
+            staffId, query, cancellationToken));
+    }
+
     [HttpGet("{notificationId:guid}")]
     [ProducesResponseType<NotificationDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
