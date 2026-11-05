@@ -86,8 +86,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _openPersonalInformation(UserModel user) async {
+    await context.read<ProfileProvider>().fetchProfile(force: true);
+    if (!mounted) return;
+    final latest = context.read<SessionProvider>().currentUser;
+    if (latest == null || latest.id != user.id) return;
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => PersonalInformationScreen(user: user)),
+      MaterialPageRoute(
+        builder: (_) => PersonalInformationScreen(user: latest),
+      ),
     );
     if (!mounted) return;
     await context.read<SessionProvider>().refreshProfile();
@@ -303,8 +309,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ProfileActionTile(
                       icon: Icons.badge_outlined,
                       title: 'Identity verification · eKYC',
-                      subtitle: 'Document and face checks · review status',
+                      subtitle:
+                          'Document and face checks · verification status',
                       onTap: () => Navigator.pushNamed(context, AppRoutes.ekyc),
+                    ),
+                  if (user?.userType == 'Customer')
+                    ProfileActionTile(
+                      icon: Icons.volunteer_activism_outlined,
+                      title: 'Register as Supporter',
+                      subtitle: 'Verified identity required',
+                      onTap: () => Navigator.pushNamed(
+                        context,
+                        AppRoutes.supporterRegistration,
+                      ),
                     ),
                   ProfileActionTile(
                     key: const ValueKey('community-credibility-tile'),

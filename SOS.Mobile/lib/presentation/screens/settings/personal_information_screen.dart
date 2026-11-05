@@ -14,6 +14,16 @@ class PersonalInformationScreen extends StatelessWidget {
     final rows = <_PersonalInformationRow>[
       _PersonalInformationRow('Full name', user.fullName),
       _PersonalInformationRow('Email', user.email),
+      if (['Customer', 'Supporter'].contains(user.userType))
+        _PersonalInformationRow(
+          'eKYC',
+          user.isEkycVerified == true
+              ? 'Verified'
+              : user.isEkycVerified == false
+              ? 'Not verified'
+              : 'Not available',
+          verified: user.isEkycVerified,
+        ),
       _PersonalInformationRow(
         'Phone',
         user.phoneNumber?.trim().isNotEmpty == true
@@ -91,7 +101,9 @@ class PersonalInformationScreen extends StatelessWidget {
 }
 
 class _PersonalInformationRow {
-  const _PersonalInformationRow(this.label, this.value);
+  const _PersonalInformationRow(this.label, this.value, {this.verified});
+
+  final bool? verified;
 
   final String label;
   final String value;
@@ -121,8 +133,10 @@ class _PersonalInformationTile extends StatelessWidget {
           child: Text(
             row.value,
             textAlign: TextAlign.end,
-            style: const TextStyle(
-              color: AppPalette.text,
+            style: TextStyle(
+              color: row.verified == true
+                  ? Colors.green.shade700
+                  : AppPalette.text,
               fontSize: 14,
               fontWeight: FontWeight.w600,
             ),

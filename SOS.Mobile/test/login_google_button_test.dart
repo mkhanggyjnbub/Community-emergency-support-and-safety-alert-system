@@ -60,6 +60,27 @@ void main() {
   }
 
   testWidgets(
+    'login offers an explicit guest entry without creating a session',
+    (tester) async {
+      var entered = false;
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: auth,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: LoginScreen(onContinueAsGuest: () => entered = true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Continue as guest'));
+      await tester.tap(find.text('Continue as guest'));
+      expect(entered, isTrue);
+      expect(repository.calls, 0);
+      expect(session.hasAuthenticatedSession, isFalse);
+    },
+  );
+  testWidgets(
     'Android Google button is tappable with blank credentials and has a full touch target',
     (tester) async {
       final pending = Completer<LoginResult?>();

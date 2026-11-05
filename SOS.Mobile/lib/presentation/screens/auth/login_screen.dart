@@ -5,7 +5,9 @@ import '../../../app/routes.dart';
 import '../../../providers/auth_provider.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.onContinueAsGuest});
+
+  final VoidCallback? onContinueAsGuest;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -269,6 +271,15 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
+                        if (widget.onContinueAsGuest != null)
+                          TextButton(
+                            onPressed:
+                                context.watch<AuthProvider>().isSubmitting ||
+                                    _isGoogleSigningIn
+                                ? null
+                                : widget.onContinueAsGuest,
+                            child: const Text('Continue as guest'),
+                          ),
                         Wrap(
                           alignment: WrapAlignment.center,
                           crossAxisAlignment: WrapCrossAlignment.center,

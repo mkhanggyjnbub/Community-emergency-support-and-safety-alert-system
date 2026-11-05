@@ -20,7 +20,9 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
         {
             var (userList, _) = await users.GetPageAsync(u => u.AppUserId == userId, u => u.AppUserId, 1, 1, cancellationToken, u => u.SupporterPerformance!);
             var user = userList.FirstOrDefault() ?? await users.FirstOrDefaultAsync(u => u.AppUserId == userId, cancellationToken);
-            return (user ?? throw new KeyNotFoundException("Profile not found.")).ToProfileResponse();
+            return (user ?? throw new KeyNotFoundException("Profile not found.")).ToProfileResponse() with {
+                IsEkycVerified = await users.ExistsAsync(u => u.AppUserId == userId && u.EkycVerifications.Any(v => v.Status == "approved"), cancellationToken)
+            };
         }
         if (loginType == "STAFF") return (await staff.FirstOrDefaultAsync(s => s.StaffId == userId, cancellationToken)
             ?? throw new KeyNotFoundException("Profile not found.")).ToProfileResponse();
@@ -114,7 +116,9 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
                 }
                 if (avatarUrl is not null) user.AvatarUrl = avatarUrl;
                 user.UpdatedAt = DateTime.UtcNow; await users.SaveChangesAsync(cancellationToken);
-                return user.ToProfileResponse();
+                return user.ToProfileResponse() with {
+                    IsEkycVerified = await users.ExistsAsync(u => u.AppUserId == userId && u.EkycVerifications.Any(v => v.Status == "approved"), cancellationToken)
+                };
             }
             if (!string.IsNullOrWhiteSpace(request.FullName)) employee!.FullName = request.FullName.Trim();
             if (request.ClearPhoneNumber || phone is not null) employee!.PhoneNumber = phone;

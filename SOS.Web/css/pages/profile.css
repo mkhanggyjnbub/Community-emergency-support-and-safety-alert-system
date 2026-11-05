@@ -138,15 +138,7 @@
     align-items: flex-end;
 }
 
-.verified-tag {
-    color: var(--positive);
-    font-size: 0.7rem;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    margin-top: 0.25rem;
-}
+
 
 .card-header {
     display: flex;
@@ -530,7 +522,6 @@
 .profile-info-item--email .info-label { grid-column: 1; grid-row: 1; align-self: center; }
 .profile-info-item--email .info-value-verified { display: contents; }
 #profileEmail { grid-column: 2; grid-row: 1; min-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; line-height: 1.5; }
-#profileEmailVerified { grid-column: 2; grid-row: 2; justify-self: end; margin-top: 0; }
 
 #updateProfileModal { padding: calc(var(--profile-nav-bottom, 96px) + 12px) 16px 12px; }
 #updateProfileModal .profile-modal__panel { display: flex; flex-direction: column; width: min(680px, 100%); max-height: min(760px, calc(100dvh - var(--profile-nav-bottom, 96px) - 24px)); overflow: hidden; }
@@ -555,3 +546,17 @@
   #updateProfileModal .profile-modal__panel { border-radius: 14px; }
 }
 [data-ekyc-user-entry][hidden]{display:none!important}
+
+#itemEkyc[hidden] { display: none; }
+.profile-ekyc-status { font-size: .85rem; font-weight: 600; color: var(--text-muted); }
+.profile-ekyc-status.is-verified { color: var(--positive); }
+.profile-ekyc-status.is-verified::before { content: "\2713 "; }
+
+#registerSupporter[hidden], #supporterRegistrationDialog [hidden] { display: none !important; }
+#registerSupporter { margin: .75rem 0; }
+.supporter-registration-dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow-y: auto; border: 1px solid #dce3ce; border-radius: 24px; padding: 24px; color: #303d20; background: #fff; }
+.supporter-registration-dialog::backdrop { background: rgb(35 45 25 / 45%); }
+.supporter-registration-dialog h2 { margin: 0 0 16px; }
+.supporter-registration-dialog p { margin-bottom: 16px; }
+.supporter-registration-dialog textarea { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #bdc9ad; border-radius: 12px; margin: 8px 0 16px; font: inherit; resize: vertical; }
+.supporter-registration-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 20px; }

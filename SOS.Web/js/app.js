@@ -256,11 +256,12 @@ async function bootstrap() {
   const homePage = document.body.classList.contains("home-page");
   const shell = document.querySelector(".app-shell");
   const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
+  const supporterRegistrationPage = window.location.pathname.includes('/pages/supporter-registration/');
   const reportPage = window.location.pathname.includes("/pages/report/");
   const statisticsPage = window.location.pathname.includes('/pages/statistics/');
   if (shell) {
     const reportMapPage = document.querySelector('[data-feature="map"]') && /(?:[?#&])reportId=/.test(window.location.href);
-    const staffPage = accountPage || reportPage || statisticsPage || reportMapPage || [
+    const staffPage = supporterRegistrationPage || accountPage || reportPage || statisticsPage || reportMapPage || [
       routes.dashboard,
       routes.sos,
       routes.map,
@@ -277,6 +278,9 @@ async function bootstrap() {
       if (!session) {
         window.location.replace(loginPage(activeLoginType));
         return;
+      }
+      if (supporterRegistrationPage && (session.loginType !== 'STAFF' || !['Administrator','Dispatcher'].includes(session.role))) {
+        window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       if (accountPage && (session.loginType !== "STAFF" || !["Administrator", "Dispatcher", "MapModerator"].includes(session.role)
           || (/\/user-create(?:\.html)?$/.test(window.location.pathname) && session.role !== "Administrator"))) {

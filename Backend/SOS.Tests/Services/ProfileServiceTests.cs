@@ -246,6 +246,17 @@ public sealed class ProfileServiceTests
         Assert.IsTrue(logger.Messages.Any(message =>
             message.Contains("Could not clean up", StringComparison.Ordinal)));
     }
+    [TestMethod]
+    [DataRow("approved", true)]
+    [DataRow("pending", false)]
+    [DataRow("rejected", false)]
+    public async Task ProfileEkycFlagUsesApprovedIdentityRecord(string status, bool expected)
+    {
+        _user.EmailVerifiedAt = DateTime.UtcNow;
+        _user.EkycVerifications.Add(new EkycVerification { AppUserId = _user.AppUserId, Status = status });
+        var result = await Service().GetProfileAsync(_user.AppUserId, "USER");
+        Assert.AreEqual(expected, result.IsEkycVerified);
+    }
     private sealed class AvatarStore : IAvatarStorage
     {
         public List<string> Uploaded { get; } = [];

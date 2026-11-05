@@ -4,6 +4,7 @@ class UserModel {
     required this.fullName,
     required this.email,
     this.phoneNumber,
+    this.isEkycVerified,
     this.avatarUrl,
     this.userType = 'Customer',
     this.credibilityScore = 0,
@@ -28,6 +29,7 @@ class UserModel {
   final String id;
   final String fullName;
   final String email;
+  final bool? isEkycVerified;
   final String? phoneNumber;
   final String? avatarUrl;
   final String userType;
@@ -53,6 +55,7 @@ class UserModel {
     String? fullName,
     String? email,
     String? phoneNumber,
+    bool? isEkycVerified,
     String? avatarUrl,
     String? userType,
     int? credibilityScore,
@@ -75,6 +78,7 @@ class UserModel {
       fullName: fullName ?? this.fullName,
       email: email ?? this.email,
       phoneNumber: phoneNumber ?? this.phoneNumber,
+      isEkycVerified: isEkycVerified ?? this.isEkycVerified,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       userType: userType ?? this.userType,
       credibilityScore: credibilityScore ?? this.credibilityScore,

@@ -11,12 +11,22 @@ import '../../components/notification_bell.dart';
 import '../evidence/evidence_management_screen.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.guestMode = false, this.onSignIn});
+
+  final bool guestMode;
+  final VoidCallback? onSignIn;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: const _HomeHeader(),
+      appBar: guestMode
+          ? AppBar(
+              title: const Text('Community SOS'),
+              actions: [
+                TextButton(onPressed: onSignIn, child: const Text('Sign in')),
+              ],
+            )
+          : const _HomeHeader(),
       body: SafeArea(
         top: false,
         bottom: false,
@@ -28,28 +38,43 @@ class HomeScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _SafetyHero(onOpenCircle: () => _openTab(context, 3)),
+                  _SafetyHero(
+                    onOpenCircle: guestMode
+                        ? (onSignIn ?? () {})
+                        : () => _openTab(context, 3),
+                  ),
+                  if (guestMode)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Text(
+                        'Guest mode: emergency numbers and basic safety information. Sign in to use SOS, your profile and community features.',
+                      ),
+                    ),
                   const SizedBox(height: 16),
                   const _EmergencyNumbersSection(),
                   const SizedBox(height: 16),
-                  _QuickActionsSection(
-                    onEvidence: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const EvidenceManagementScreen(),
+                  if (!guestMode)
+                    _QuickActionsSection(
+                      onEvidence: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const EvidenceManagementScreen(),
+                        ),
                       ),
+                      onRescue: () =>
+                          Navigator.pushNamed(context, AppRoutes.rescue),
                     ),
-                    onRescue: () =>
-                        Navigator.pushNamed(context, AppRoutes.rescue),
-                  ),
                   const SizedBox(height: 12),
-                  _NearbyDangerCard(onTap: () => _openTab(context, 2)),
+                  if (!guestMode)
+                    _NearbyDangerCard(onTap: () => _openTab(context, 2)),
                 ],
               ),
             ),
           ),
         ),
       ),
-      bottomNavigationBar: const MainBottomNavigation(selectedIndex: 0),
+      bottomNavigationBar: guestMode
+          ? null
+          : const MainBottomNavigation(selectedIndex: 0),
     );
   }
 
