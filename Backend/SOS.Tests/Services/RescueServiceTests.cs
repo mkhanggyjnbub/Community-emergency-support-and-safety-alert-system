@@ -1,5 +1,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using NetTopologySuite.Geometries;
+using SOS.BLL.Exceptions;
 using SOS.BLL.DTOs.SosRequests;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
@@ -11,6 +13,91 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class RescueServiceTests
 {
+    [TestMethod]
+    public async Task GetHistoryAsync_ReturnsOnlyRepositoryPageWithMappedSosDetails()
+    {
+        var supporterId = Guid.CreateVersion7();
+        var requesterId = Guid.CreateVersion7();
+        var sosId = Guid.CreateVersion7();
+        var rescueId = Guid.CreateVersion7();
+        var assignedAt = new DateTime(2026, 11, 3, 8, 30, 0, DateTimeKind.Utc);
+        var rescues = new Mock<IRescueRepository>();
+        rescues.Setup(repository => repository.GetHistoryAsync(
+                supporterId, 2, 10, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<RescueRequest>
+            {
+                new()
+                {
+                    RescueRequestId = rescueId,
+                    SosRequestId = sosId,
+                    SupporterUserId = supporterId,
+                    Status = "completed",
+                    AssignedAt = assignedAt,
+                    RespondedAt = assignedAt.AddMinutes(1),
+                    CompletedAt = assignedAt.AddMinutes(20),
+                    SosRequest = new SosRequest
+                    {
+                        SosRequestId = sosId,
+                        RequesterUserId = requesterId,
+                        MessageSnapshot = "Need medical help",
+                        DangerLevel = "high",
+                        Status = "resolved",
+                        Location = new Point(106.7, 10.77) { SRID = 4326 },
+                        TriggeredAt = assignedAt.AddMinutes(-2),
+                        RequesterUser = new AppUser
+                        {
+                            AppUserId = requesterId,
+                            FullName = "Requester",
+                            AvatarUrl = "https://example.test/avatar.png"
+                        }
+                    }
+                }
+            }, 11));
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            Mock.Of<ISosRequestService>(),
+            TimeProvider.System);
+
+        var response = await service.GetHistoryAsync(supporterId, 2, 10);
+
+        Assert.AreEqual(11, response.TotalCount);
+        Assert.AreEqual(2, response.Page);
+        Assert.AreEqual(2, response.TotalPages);
+        Assert.HasCount(1, response.Items);
+        var item = response.Items[0];
+        Assert.AreEqual(rescueId, item.RescueRequestId);
+        Assert.AreEqual(requesterId, item.RequesterUserId);
+        Assert.AreEqual("Requester", item.RequesterName);
+        Assert.AreEqual("completed", item.RescueStatus);
+        Assert.AreEqual(10.77, item.Latitude, 0.0001);
+        Assert.AreEqual(106.7, item.Longitude, 0.0001);
+    }
+
+    [TestMethod]
+    public async Task GetHistoryAsync_InvalidPaginationIsRejectedBeforeDatabaseQuery()
+    {
+        var rescues = new Mock<IRescueRepository>();
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            Mock.Of<ISosRequestService>(),
+            TimeProvider.System);
+
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            service.GetHistoryAsync(Guid.CreateVersion7(), 0, 101));
+
+        rescues.Verify(repository => repository.GetHistoryAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<int>(),
+            It.IsAny<int>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [TestMethod]
     public async Task AcceptAsync_RecordsSupportAndActivatesPendingSos()
     {

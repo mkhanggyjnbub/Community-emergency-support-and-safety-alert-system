@@ -1260,6 +1260,9 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.SupporterUserId, e.Status }, "ix_rescue_supporter_status");
 
+            entity.HasIndex(e => new { e.SupporterUserId, e.AssignedAt }, "ix_rescue_supporter_assigned_at")
+                .IsDescending(false, true);
+
             entity.HasIndex(e => new { e.SosRequestId, e.SupporterUserId }, "ux_open_rescue_assignment")
                 .IsUnique()
                 .HasFilter("((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying])::text[]))");

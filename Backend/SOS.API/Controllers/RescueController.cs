@@ -22,6 +22,24 @@ public sealed class RescueController(IRescueService rescueService) : ControllerB
         return Ok(await rescueService.GetAvailableAsync(supporterId.Value, cancellationToken));
     }
 
+    [HttpGet("history")]
+    [ProducesResponseType<RescueHistoryResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<RescueHistoryResponse>> GetHistory(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var supporterId = ResolveSupporterId();
+        if (supporterId is null) return Unauthorized();
+        return Ok(await rescueService.GetHistoryAsync(
+            supporterId.Value,
+            page,
+            pageSize,
+            cancellationToken));
+    }
+
     [HttpPost("{sosRequestId:guid}/accept")]
     [ProducesResponseType<AcceptRescueResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

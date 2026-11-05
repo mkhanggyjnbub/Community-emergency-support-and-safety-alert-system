@@ -56,6 +56,54 @@ public sealed class RescueService(
         }).ToArray();
     }
 
+    public async Task<RescueHistoryResponse> GetHistoryAsync(
+        Guid supporterUserId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        if (supporterUserId == Guid.Empty)
+            throw new ArgumentException("A Supporter account is required.", nameof(supporterUserId));
+        if (page is < 1 or > 1_000_000 || pageSize is < 1 or > 100)
+            throw new RequestValidationException(
+                "Page must be between 1 and 1000000; pageSize must be between 1 and 100.");
+
+        var (items, totalCount) = await rescues.GetHistoryAsync(
+            supporterUserId,
+            page,
+            pageSize,
+            cancellationToken);
+        var mappedItems = items.Select(rescue =>
+        {
+            var sos = rescue.SosRequest;
+            var requester = sos.RequesterUser;
+            return new RescueHistoryItemResponse(
+                rescue.RescueRequestId,
+                rescue.SosRequestId,
+                sos.RequesterUserId,
+                requester.FullName,
+                requester.AvatarUrl,
+                sos.MessageSnapshot,
+                sos.DangerLevel,
+                sos.Status,
+                rescue.Status,
+                sos.Location.Y,
+                sos.Location.X,
+                ToDateTimeOffset(sos.TriggeredAt),
+                ToDateTimeOffset(rescue.AssignedAt),
+                ToNullableDateTimeOffset(rescue.RespondedAt),
+                ToNullableDateTimeOffset(rescue.CompletedAt),
+                rescue.CancelReason);
+        }).ToArray();
+
+        return new RescueHistoryResponse(
+            mappedItems,
+            totalCount,
+            page,
+            pageSize,
+            totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / pageSize));
+    }
+
     public async Task<AcceptRescueResponse> AcceptAsync(
         Guid supporterUserId,
         Guid sosRequestId,
@@ -166,7 +214,11 @@ public sealed class RescueService(
         rescue.RescueRequestId,
         rescue.SosRequestId,
         rescue.Status,
-        new DateTimeOffset(DateTime.SpecifyKind(
-            rescue.RespondedAt ?? rescue.AssignedAt,
-            DateTimeKind.Utc)));
+        ToDateTimeOffset(rescue.RespondedAt ?? rescue.AssignedAt));
+
+    private static DateTimeOffset ToDateTimeOffset(DateTime value) =>
+        new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    private static DateTimeOffset? ToNullableDateTimeOffset(DateTime? value) =>
+        value.HasValue ? ToDateTimeOffset(value.Value) : null;
 }

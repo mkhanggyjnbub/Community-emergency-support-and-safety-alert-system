@@ -19,3 +19,28 @@ public sealed record AcceptRescueResponse(
     Guid SosRequestId,
     string Status,
     DateTimeOffset RespondedAt);
+
+public sealed record RescueHistoryItemResponse(
+    Guid RescueRequestId,
+    Guid SosRequestId,
+    Guid RequesterUserId,
+    string RequesterName,
+    string? RequesterAvatarUrl,
+    string Message,
+    string DangerLevel,
+    string SosStatus,
+    string RescueStatus,
+    double Latitude,
+    double Longitude,
+    DateTimeOffset TriggeredAt,
+    DateTimeOffset AssignedAt,
+    DateTimeOffset? RespondedAt,
+    DateTimeOffset? CompletedAt,
+    string? CancelReason);
+
+public sealed record RescueHistoryResponse(
+    IReadOnlyList<RescueHistoryItemResponse> Items,
+    int TotalCount,
+    int Page,
+    int PageSize,
+    int TotalPages);
