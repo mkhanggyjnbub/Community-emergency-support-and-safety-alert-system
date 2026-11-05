@@ -37,30 +37,27 @@ class SessionProvider extends ChangeNotifier {
   bool get canUseRemoteServices => state == SessionState.authenticated;
 
   Future<void> initialize() async {
+    if (_disposed || _signingOut) return;
+    final version = _sessionVersion;
     state = SessionState.initializing;
     errorMessage = null;
     _notify();
     try {
       final user = await _repository.readCurrentUser();
       final storedAccessToken = await _repository.readAccessToken();
-      if (_disposed) return;
+      if (_disposed || _signingOut || version != _sessionVersion) return;
       final tokenUserId = storedAccessToken == null
           ? null
           : JwtAccessToken.activeSubject(storedAccessToken);
-      final hasDevelopmentSession =
-          kDebugMode &&
-          user != null &&
-          storedAccessToken?.isNotEmpty == true &&
-          JwtAccessToken.subject(storedAccessToken!) == null;
       currentUser = user;
-      state = user != null && (tokenUserId == user.id || hasDevelopmentSession)
-          ? SessionState.authenticated
+      // Local token inspection restores cached/offline access only. The backend
+      // must confirm the session before remote services are enabled.
+      state = user != null && tokenUserId == user.id
+          ? SessionState.authenticatedOffline
           : SessionState.unauthenticated;
-      accessToken = state == SessionState.authenticated
-          ? storedAccessToken
-          : null;
+      accessToken = null;
     } catch (_) {
-      if (_disposed) return;
+      if (_disposed || _signingOut || version != _sessionVersion) return;
       currentUser = null;
       accessToken = null;
       state = SessionState.error;
@@ -73,6 +70,7 @@ class SessionProvider extends ChangeNotifier {
     if (_disposed || _signingOut || state != SessionState.unauthenticated) {
       return false;
     }
+    final version = _sessionVersion;
     final repository = _repository;
     if (repository is! RefreshTokenSessionRepository) return false;
     final refreshRepository = repository as RefreshTokenSessionRepository;
@@ -81,14 +79,14 @@ class SessionProvider extends ChangeNotifier {
       final user = currentUser ?? await repository.readCurrentUser();
       final refreshToken = await refreshRepository.readRefreshToken();
       final storedAccessToken = await repository.readAccessToken();
-      if (_disposed || _signingOut) return false;
+      if (_disposed || _signingOut || version != _sessionVersion) return false;
       if (user == null || refreshToken == null || refreshToken.isEmpty) {
         return false;
       }
       final tokenOwner = storedAccessToken == null
           ? null
           : JwtAccessToken.subject(storedAccessToken);
-      if (tokenOwner != null && tokenOwner != user.id) return false;
+      if (tokenOwner != user.id) return false;
       currentUser = user;
       accessToken = null;
       state = SessionState.authenticatedOffline;
@@ -96,7 +94,7 @@ class SessionProvider extends ChangeNotifier {
       _notify();
       return true;
     } catch (_) {
-      if (_disposed) return false;
+      if (_disposed || _signingOut || version != _sessionVersion) return false;
       currentUser = null;
       accessToken = null;
       state = SessionState.error;
@@ -104,6 +102,61 @@ class SessionProvider extends ChangeNotifier {
       _notify();
       return false;
     }
+  }
+
+  Future<void> useOfflineSession() async {
+    if (_disposed || _signingOut) return;
+    if (state == SessionState.authenticated && currentUser != null) {
+      state = SessionState.authenticatedOffline;
+      accessToken = null;
+      _notify();
+    } else if (state == SessionState.unauthenticated) {
+      await restoreOfflineSession();
+    }
+  }
+
+  Future<bool> validateOnlineSession(AuthRepository auth) async {
+    if (_disposed || _signingOut) return false;
+    final version = _sessionVersion;
+    final user = currentUser;
+    final token = await _repository.readAccessToken();
+    if (_disposed || _signingOut || version != _sessionVersion) return false;
+    if (user != null &&
+        token != null &&
+        JwtAccessToken.activeSubject(token) == user.id &&
+        auth is AuthSessionValidator) {
+      try {
+        final owner = await (auth as AuthSessionValidator).validateSession();
+        if (_disposed || _signingOut || version != _sessionVersion) {
+          return false;
+        }
+        if (owner != user.id) {
+          await signOut();
+          return false;
+        }
+        final confirmedToken = await _repository.readAccessToken();
+        if (_disposed || _signingOut || version != _sessionVersion) {
+          return false;
+        }
+        if (confirmedToken != null &&
+            JwtAccessToken.activeSubject(confirmedToken) == user.id) {
+          accessToken = confirmedToken;
+          state = SessionState.authenticated;
+          errorMessage = null;
+          _notify();
+          return true;
+        }
+      } on AppFailure catch (error) {
+        if (error.kind != FailureKind.unauthorized) rethrow;
+        final refreshed = await attemptRefresh(
+          auth,
+          throwOnTransientError: true,
+        );
+        if (!refreshed && version == _sessionVersion) await signOut();
+        return refreshed;
+      }
+    }
+    return attemptRefresh(auth, throwOnTransientError: true);
   }
 
   Future<bool> attemptRefresh(

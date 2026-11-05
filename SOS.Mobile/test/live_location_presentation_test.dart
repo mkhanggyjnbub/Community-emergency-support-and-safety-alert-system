@@ -29,15 +29,15 @@ void main() {
   test('formats last update as friendly relative time', () {
     expect(
       formatLiveLocationAge(location.capturedAt, now: now),
-      '15 giây trước',
+      '15 seconds ago',
     );
     expect(
       formatLiveLocationAge(now.subtract(const Duration(minutes: 2)), now: now),
-      '2 phút trước',
+      '2 minutes ago',
     );
     expect(
       formatLiveLocationAge(now.subtract(const Duration(hours: 1)), now: now),
-      '1 giờ trước',
+      '1 hour ago',
     );
   });
 }

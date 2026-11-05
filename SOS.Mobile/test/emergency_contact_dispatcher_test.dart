@@ -2,6 +2,7 @@ import 'package:community_emergency_sos/data/repositories/contact_repository.dar
 import 'package:community_emergency_sos/models/contact_model.dart';
 import 'package:community_emergency_sos/services/emergency_communication_service.dart';
 import 'package:community_emergency_sos/services/emergency_contact_dispatcher.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -29,14 +30,59 @@ void main() {
       expect(result.smsFailed, 0);
       expect(result.callStarted, isTrue);
       expect(gateway.calledPhones, ['+84900000001', '+84900000002']);
-      expect(gateway.sentMessages, hasLength(2));
+      expect(gateway.sentMessages, hasLength(4));
+      expect(gateway.sentMessages.first, contains('\nVị trí hiện tại:\n'));
+      expect(gateway.sentMessages.first, contains('10.77690,106.70090'));
+      expect(gateway.sentMessages.first.length, lessThanOrEqualTo(70));
       expect(
-        gateway.sentMessages.first,
-        contains('I am in danger. Please help me!'),
+        gateway.sentMessages.where(
+          (item) => item == 'I am in danger. Please help me!',
+        ),
+        hasLength(2),
       );
-      expect(gateway.sentMessages.first, contains('10.776900,106.700900'));
     },
   );
+
+  test('keeps short SOS text and location in one SMS', () async {
+    final gateway = _EmergencyCommunicationGatewayFake();
+    final result =
+        await DeviceEmergencyContactDispatcher(
+          _EmergencyContactRepositoryFake([
+            _contact('one', '0900000001', sms: true, priority: 1),
+          ]),
+          gateway,
+        ).dispatch(
+          ownerUserId: 'user-1',
+          message: 'SOS',
+          latitude: 10.7769,
+          longitude: 106.7009,
+        );
+
+    expect(result.smsSent, 1);
+    expect(gateway.sentMessages, hasLength(1));
+    expect(gateway.sentMessages.single, startsWith('SOS\nVị trí hiện tại:'));
+  });
+
+  test('still sends SOS text if the separate location SMS fails', () async {
+    final gateway = _EmergencyCommunicationGatewayFake(
+      failingMessageContains: 'Vị trí hiện tại:',
+    );
+    final result =
+        await DeviceEmergencyContactDispatcher(
+          _EmergencyContactRepositoryFake([
+            _contact('one', '0900000001', sms: true, priority: 1),
+          ]),
+          gateway,
+        ).dispatch(
+          ownerUserId: 'user-1',
+          message: 'Tôi đang gặp nguy hiểm',
+          latitude: 10.7769,
+          longitude: 106.7009,
+        );
+
+    expect(result.smsFailed, 1);
+    expect(gateway.sentMessages.last, 'Tôi đang gặp nguy hiểm');
+  });
 
   test('does not send or call when required permissions are denied', () async {
     final gateway = _EmergencyCommunicationGatewayFake(
@@ -61,6 +107,56 @@ void main() {
     expect(result.callPermissionDenied, isTrue);
     expect(gateway.sentMessages, isEmpty);
     expect(gateway.calledPhones, isEmpty);
+  });
+
+  test(
+    'separates failed sends from sends without Android confirmation',
+    () async {
+      final gateway = _EmergencyCommunicationGatewayFake(
+        failingSms: {'0900000001'},
+        unconfirmedSms: {'0900000002'},
+      );
+      final dispatcher = DeviceEmergencyContactDispatcher(
+        _EmergencyContactRepositoryFake([
+          _contact('failed', '0900000001', sms: true, priority: 1),
+          _contact('unknown', '0900000002', sms: true, priority: 2),
+        ]),
+        gateway,
+      );
+
+      final result = await dispatcher.dispatch(
+        ownerUserId: 'user-1',
+        message: 'SOS',
+        latitude: 10,
+        longitude: 106,
+      );
+
+      expect(result.smsSent, 0);
+      expect(result.smsFailed, 1);
+      expect(result.smsUnconfirmed, 1);
+      expect(result.userMessage, contains('unconfirmed'));
+    },
+  );
+
+  test('explains missing default SMS SIM', () async {
+    final gateway = _EmergencyCommunicationGatewayFake(
+      noDefaultSimSms: {'0900000001'},
+    );
+    final result =
+        await DeviceEmergencyContactDispatcher(
+          _EmergencyContactRepositoryFake([
+            _contact('sim', '0900000001', sms: true, priority: 1),
+          ]),
+          gateway,
+        ).dispatch(
+          ownerUserId: 'user-1',
+          message: 'SOS',
+          latitude: 10,
+          longitude: 106,
+        );
+
+    expect(result.smsNeedsDefaultSim, isTrue);
+    expect(result.userMessage, contains('default SMS SIM'));
   });
 }
 
@@ -98,11 +194,19 @@ class _EmergencyCommunicationGatewayFake
     this.smsGranted = true,
     this.callGranted = true,
     this.failingCalls = const {},
+    this.failingSms = const {},
+    this.unconfirmedSms = const {},
+    this.noDefaultSimSms = const {},
+    this.failingMessageContains,
   });
 
   final bool smsGranted;
   final bool callGranted;
   final Set<String> failingCalls;
+  final Set<String> failingSms;
+  final Set<String> unconfirmedSms;
+  final Set<String> noDefaultSimSms;
+  final String? failingMessageContains;
   final List<String> sentMessages = [];
   final List<String> calledPhones = [];
 
@@ -119,6 +223,20 @@ class _EmergencyCommunicationGatewayFake
   @override
   Future<void> sendSms({required String phone, required String message}) async {
     sentMessages.add(message);
+    if (failingSms.contains(phone) ||
+        (failingMessageContains != null &&
+            message.contains(failingMessageContains!))) {
+      throw PlatformException(code: 'sms_send_failed');
+    }
+    if (unconfirmedSms.contains(phone)) {
+      throw PlatformException(code: 'sms_status_unknown');
+    }
+    if (noDefaultSimSms.contains(phone)) {
+      throw PlatformException(
+        code: 'sms_no_default_sim',
+        message: 'No default SMS SIM is selected.',
+      );
+    }
   }
 
   @override

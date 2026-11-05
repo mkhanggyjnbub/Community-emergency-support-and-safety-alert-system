@@ -56,6 +56,9 @@ CREATE TABLE app_user (
     gender varchar(20),
     address text,
     supporter_status varchar(30) CHECK (supporter_status IN ('pending', 'active', 'suspended', 'inactive')),
+    is_available_for_support boolean NOT NULL DEFAULT false,
+    support_location geometry(Point, 4326),
+    support_location_captured_at timestamptz,
     email varchar(254) NOT NULL UNIQUE,
     phone_number varchar(20) UNIQUE,
     full_name varchar(150) NOT NULL,
@@ -74,7 +77,8 @@ CREATE TABLE app_user (
     use_contact_settings boolean NOT NULL DEFAULT true,
     sos_settings_updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT ck_app_user_auth CHECK (password_hash IS NOT NULL OR google_sub IS NOT NULL),
-    CONSTRAINT ck_app_user_supporter_status CHECK (user_type = 'Supporter' OR supporter_status IS NULL)
+    CONSTRAINT ck_app_user_supporter_status CHECK (user_type = 'Supporter' OR supporter_status IS NULL),
+    CONSTRAINT ck_app_user_support_availability CHECK (user_type = 'Supporter' OR is_available_for_support = false)
 );
 
 COMMENT ON COLUMN app_user.notify_contacts IS
@@ -144,6 +148,57 @@ CREATE TABLE ekyc_verification (
     reviewed_by_staff_id uuid,
     rejection_reason text
 );
+
+-- Supporter application history
+CREATE TABLE public.supporter_registration (
+    registration_id uuid PRIMARY KEY DEFAULT uuidv7(),
+    app_user_id uuid NOT NULL,
+    status varchar(30) NOT NULL DEFAULT 'pending',
+    reason text,
+    submitted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    reviewed_at timestamptz,
+    reviewed_by_staff_id uuid,
+    rejection_reason text,
+
+    CONSTRAINT fk_supporter_registration_user
+        FOREIGN KEY (app_user_id) REFERENCES public.app_user(app_user_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_supporter_registration_reviewer
+        FOREIGN KEY (reviewed_by_staff_id) REFERENCES public.staff(staff_id) ON DELETE RESTRICT,
+    CONSTRAINT ck_supporter_registration_status
+        CHECK (status IN ('pending', 'approved', 'rejected')),
+    CONSTRAINT ck_supporter_registration_reason
+        CHECK (reason IS NULL OR char_length(btrim(reason)) BETWEEN 1 AND 1000),
+    CONSTRAINT ck_supporter_registration_review
+        CHECK (
+            (status = 'pending' AND reviewed_at IS NULL AND reviewed_by_staff_id IS NULL AND rejection_reason IS NULL)
+            OR
+            (status = 'approved' AND reviewed_at IS NOT NULL AND reviewed_by_staff_id IS NOT NULL AND rejection_reason IS NULL)
+            OR
+            (status = 'rejected' AND reviewed_at IS NOT NULL AND reviewed_by_staff_id IS NOT NULL
+                AND rejection_reason IS NOT NULL AND char_length(btrim(rejection_reason)) BETWEEN 1 AND 1000)
+        ),
+    CONSTRAINT ck_supporter_registration_review_time
+        CHECK (reviewed_at IS NULL OR reviewed_at >= submitted_at)
+);
+
+-- Enforce the pending limit even when two requests arrive concurrently.
+CREATE UNIQUE INDEX ux_supporter_registration_pending_user
+    ON public.supporter_registration (app_user_id)
+    WHERE status = 'pending';
+
+CREATE INDEX ix_supporter_registration_user_submitted
+    ON public.supporter_registration (app_user_id, submitted_at DESC, registration_id DESC);
+
+CREATE INDEX ix_supporter_registration_status_submitted
+    ON public.supporter_registration (status, submitted_at, registration_id);
+
+COMMENT ON TABLE public.supporter_registration IS
+    'Supporter application history. Role promotion and approval must be performed in one application transaction.';
+COMMENT ON COLUMN public.supporter_registration.reason IS
+    'Optional application motivation, up to 1000 trimmed characters. No identity images or biometric data.';
+COMMENT ON COLUMN public.supporter_registration.reviewed_by_staff_id IS
+    'Staff who approved/rejected the application. Authorization is enforced by the application, not by this FK.';
+
 
 -- 2. Safety circle and contacts
 CREATE TABLE safety_circle (
@@ -671,8 +726,11 @@ CREATE INDEX ix_sos_requester_status ON sos_request (requester_user_id, status);
 CREATE INDEX ix_sos_active ON sos_request (status, triggered_at) WHERE status IN ('pending', 'active');
 CREATE INDEX ix_sos_location ON sos_request USING gist (location);
 CREATE INDEX ix_sos_last_location ON sos_request USING gist (last_location);
+CREATE INDEX ix_app_user_available_support_location ON app_user USING gist (support_location)
+WHERE is_available_for_support = true AND support_location IS NOT NULL;
 CREATE INDEX ix_rescue_sos_status ON rescue_request (sos_request_id, status);
 CREATE INDEX ix_rescue_supporter_status ON rescue_request (supporter_user_id, status);
+CREATE INDEX ix_rescue_supporter_assigned_at ON rescue_request (supporter_user_id, assigned_at DESC);
 CREATE INDEX ix_evidence_owner ON evidence (owner_user_id, created_at DESC);
 CREATE INDEX ix_evidence_sos ON evidence (sos_request_id);
 CREATE UNIQUE INDEX uq_evidence_one_active_version ON evidence (evidence_group_id) WHERE version_status = 'ACTIVE';

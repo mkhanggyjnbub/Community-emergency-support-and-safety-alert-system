@@ -136,7 +136,17 @@ public sealed class SosRequestServiceTests
             ParticipantUserIds = new HashSet<Guid> { circleRequest.RequesterUserId }
         };
         var service = new SosRequestService(
-            repository, new UserRepositoryStub(), new NotificationServiceStub(), circles);
+            repository, new UserRepositoryStub
+            {
+                User = new AppUser
+                {
+                    AppUserId = viewerId,
+                    UserType = "Supporter",
+                    Status = "active",
+                    SupporterStatus = "active",
+                    IsAvailableForSupport = true
+                }
+            }, new NotificationServiceStub(), circles);
 
         var customerVisible = await service.GetActiveForMapAsync(
             viewerId, AuthConstants.UserLoginType, "Customer");
@@ -154,6 +164,37 @@ public sealed class SosRequestServiceTests
         CollectionAssert.AreEquivalent(
             new[] { supporterRequest.SosRequestId },
             dispatcherVisible.Select(item => item.SosRequestId).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetActiveForMapAsync_UnavailableSupporterDoesNotSeeCommunityAudience()
+    {
+        var viewerId = Guid.NewGuid();
+        var request = CreateActiveRequest(notifyContacts: true);
+        var repository = new SosRequestRepositoryStub
+        {
+            Entity = request,
+            ActiveRequests = [request]
+        };
+        var users = new UserRepositoryStub
+        {
+            User = new AppUser
+            {
+                AppUserId = viewerId,
+                UserType = "Supporter",
+                Status = "active",
+                SupporterStatus = "active",
+                IsAvailableForSupport = false
+            }
+        };
+        var service = new SosRequestService(
+            repository, users, new NotificationServiceStub(), new SafetyCircleRepositoryStub());
+
+        var result = await service.GetActiveForMapAsync(
+            viewerId, AuthConstants.UserLoginType, "Supporter");
+
+        Assert.HasCount(0, result);
+        Assert.AreEqual(1, users.GetByIdCallCount);
     }
 
     [TestMethod]
@@ -576,6 +617,18 @@ public sealed class SosRequestServiceTests
             Guid actorId, string loginType, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<NotificationResponse>>([]);
 
+        public Task<NotificationPageResponse<NotificationResponse>> SearchReceivedNotificationsAsync(
+            Guid staffId, ReceivedNotificationQuery query,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new NotificationPageResponse<NotificationResponse>
+            {
+                Items = [],
+                Page = query.Page,
+                PageSize = query.PageSize,
+                TotalCount = 0,
+                TotalPages = 0
+            });
+
         public Task<NotificationDetailResponse?> GetNotificationDetailAsync(
             Guid notificationId, Guid actorId, string loginType,
             CancellationToken cancellationToken = default) =>
@@ -592,6 +645,18 @@ public sealed class SosRequestServiceTests
         public Task<IReadOnlyList<CreatedNotificationResponse>> GetCreatedNotificationsAsync(
             Guid staffId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<CreatedNotificationResponse>>([]);
+
+        public Task<NotificationPageResponse<CreatedNotificationResponse>> SearchCreatedNotificationsAsync(
+            Guid staffId, CreatedNotificationQuery query,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new NotificationPageResponse<CreatedNotificationResponse>
+            {
+                Items = [],
+                Page = query.Page,
+                PageSize = query.PageSize,
+                TotalCount = 0,
+                TotalPages = 0
+            });
 
         public Task<CreatedNotificationResponse?> GetCreatedNotificationAsync(
             Guid notificationId, Guid staffId, CancellationToken cancellationToken = default) =>

@@ -13,13 +13,36 @@ import '../remote/api_client.dart';
 import '../remote/auth_api.dart';
 import 'auth_repository.dart';
 
-class RemoteAuthRepository implements AuthRepository {
+class RemoteAuthRepository implements AuthRepository, AuthSessionValidator {
   RemoteAuthRepository(
     this._api, {
     this.deviceInfoProvider,
     Future<String?> Function()? googleTokenProvider,
   }) : _googleTokenProvider =
            googleTokenProvider ?? GoogleSignInService().authenticate;
+
+  @override
+  Future<String> validateSession() async {
+    String? owner;
+    await _guardApi(() async {
+      final data = _requireData(
+        await _api.session(),
+        'Session validation failed.',
+      );
+      if (data['loginType'] != 'USER' ||
+          !['Customer', 'Supporter'].contains(data['role'])) {
+        throw const AppFailure(
+          FailureKind.unauthorized,
+          'You do not have permission to access this application.',
+        );
+      }
+      owner = data['userId'] as String?;
+      if (owner == null || owner!.isEmpty) {
+        throw const FormatException('Session owner is missing.');
+      }
+    });
+    return owner!;
+  }
 
   final Future<String?> Function() _googleTokenProvider;
 
@@ -341,6 +364,7 @@ class RemoteAuthRepository implements AuthRepository {
         userType: _string(data['role']) ?? 'Customer',
         credibilityScore: _integer(data['credibilityScore']),
         supporterStatus: _string(data['supporterStatus']),
+        isAvailableForSupport: data['isAvailableForSupport'] == true,
         contentTemplate: _string(data['contentTemplate']) ?? '',
         countdownSeconds: _integer(data['countdownSeconds'], fallback: 5),
         autoRecordEvidence: data['autoRecordEvidence'] == true,

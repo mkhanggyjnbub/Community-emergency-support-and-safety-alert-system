@@ -7,6 +7,7 @@ public partial class SosDbContext
 {
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
+        ConfigureSupporterRegistration(modelBuilder);
         modelBuilder.Entity<Report>(entity =>
         {
             entity.Property(r => r.SosRequestId).HasColumnName("sos_request_id");

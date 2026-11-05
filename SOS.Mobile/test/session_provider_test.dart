@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/data/repositories/auth_repository.dart';
 import 'package:community_emergency_sos/data/repositories/session_repository.dart';
 import 'package:community_emergency_sos/models/login_result.dart';
@@ -15,18 +16,97 @@ void main() {
     phoneNumber: '0900000000',
   );
 
-  test('restores an authenticated session through repository', () async {
-    final repository = _FakeSessionRepository(user: user, token: 'token');
+  test('restores cached token as offline until backend confirms it', () async {
+    final repository = _FakeSessionRepository(user: user, token: _jwt(user.id));
     final provider = SessionProvider(repository);
     addTearDown(provider.dispose);
 
     await provider.initialize();
 
-    expect(provider.state, SessionState.authenticated);
+    expect(provider.state, SessionState.authenticatedOffline);
+    expect(provider.canUseRemoteServices, isFalse);
     expect(provider.currentUser, user);
     expect(provider.errorMessage, isNull);
   });
 
+  test(
+    'fresh installation with no local user stays at login even with a leftover token',
+    () async {
+      final provider = SessionProvider(
+        _FakeSessionRepository(token: _jwt(user.id), refreshToken: 'refresh'),
+      );
+      addTearDown(provider.dispose);
+      await provider.initialize();
+      expect(provider.state, SessionState.unauthenticated);
+      expect(await provider.restoreOfflineSession(), isFalse);
+    },
+  );
+  for (final token in [null, 'not-a-jwt', _jwt('another-user')]) {
+    test(
+      'cached profile cannot authenticate from missing, malformed or foreign token: $token',
+      () async {
+        final provider = SessionProvider(
+          _FakeSessionRepository(
+            user: user,
+            token: token,
+            refreshToken: 'refresh',
+          ),
+        );
+        addTearDown(provider.dispose);
+        await provider.initialize();
+        expect(provider.state, SessionState.unauthenticated);
+        expect(await provider.restoreOfflineSession(), isFalse);
+      },
+    );
+  }
+  test(
+    'access token becomes online only after backend session validation',
+    () async {
+      final provider = SessionProvider(
+        _FakeSessionRepository(
+          user: user,
+          token: _jwt(user.id),
+          refreshToken: 'refresh',
+        ),
+      );
+      addTearDown(provider.dispose);
+      await provider.initialize();
+      final auth = _ValidatingRepository();
+      final pending = provider.validateOnlineSession(auth);
+      await auth.started.future;
+      expect(provider.canUseRemoteServices, isFalse);
+      auth.validation.complete(user.id);
+      expect(await pending, isTrue);
+      expect(provider.state, SessionState.authenticated);
+      await provider.useOfflineSession();
+      expect(provider.state, SessionState.authenticatedOffline);
+      expect(provider.accessToken, isNull);
+    },
+  );
+  test(
+    'backend unavailable keeps cached session offline without deleting it',
+    () async {
+      final repository = _FakeSessionRepository(
+        user: user,
+        token: _jwt(user.id),
+        refreshToken: 'refresh',
+      );
+      final provider = SessionProvider(repository);
+      addTearDown(provider.dispose);
+      await provider.initialize();
+      final auth = _ValidatingRepository();
+      final pending = provider.validateOnlineSession(auth);
+      final expected = expectLater(pending, throwsA(isA<AppFailure>()));
+      await auth.started.future;
+      auth.validation.completeError(
+        const AppFailure(FailureKind.network, 'Backend unavailable'),
+      );
+      await expected;
+      await provider.useOfflineSession();
+      expect(provider.state, SessionState.authenticatedOffline);
+      expect(repository.didClear, isFalse);
+    },
+  );
   test('exposes repository initialization failure as error state', () async {
     final provider = SessionProvider(_FakeSessionRepository(shouldFail: true));
     addTearDown(provider.dispose);
@@ -78,7 +158,10 @@ void main() {
   test('refresh upgrades an offline session to an online session', () async {
     final repository = _FakeSessionRepository(
       user: user,
-      token: null,
+      token: _jwt(
+        user.id,
+        expiresAt: DateTime.now().subtract(const Duration(minutes: 1)),
+      ),
       refreshToken: 'refresh',
     );
     final provider = SessionProvider(repository);
@@ -103,7 +186,7 @@ void main() {
   });
 
   test('sign out clears the repository and provider state', () async {
-    final repository = _FakeSessionRepository(user: user, token: 'token');
+    final repository = _FakeSessionRepository(user: user, token: _jwt(user.id));
     final provider = SessionProvider(repository);
     addTearDown(provider.dispose);
     await provider.initialize();
@@ -116,7 +199,7 @@ void main() {
   });
 
   test('updates and exposes the Safety Circle notification setting', () async {
-    final repository = _FakeSessionRepository(user: user, token: 'token');
+    final repository = _FakeSessionRepository(user: user, token: _jwt(user.id));
     final provider = SessionProvider(repository);
     addTearDown(provider.dispose);
     await provider.initialize();
@@ -276,5 +359,15 @@ class _FakeSessionRepository
       useContactSettings: useContactSettings,
     );
     return user;
+  }
+}
+
+class _ValidatingRepository extends _PendingRefreshRepository
+    implements AuthSessionValidator {
+  final Completer<String> validation = Completer<String>();
+  @override
+  Future<String> validateSession() {
+    if (!started.isCompleted) started.complete();
+    return validation.future;
   }
 }

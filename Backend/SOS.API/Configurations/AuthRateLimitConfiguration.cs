@@ -9,6 +9,9 @@ public static class AuthRateLimitConfiguration
 {
     public static void Configure(RateLimiterOptions options)
     {
+        options.AddPolicy("ekyc", context => RateLimitPartition.GetFixedWindowLimiter(
+            context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 8, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
         options.AddPolicy("reports", context => RateLimitPartition.GetFixedWindowLimiter(
             $"{context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? context.Connection.RemoteIpAddress?.ToString()}:reports",
             _ => new FixedWindowRateLimiterOptions

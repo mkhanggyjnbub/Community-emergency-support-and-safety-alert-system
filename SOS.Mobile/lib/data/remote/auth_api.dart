@@ -5,6 +5,8 @@ class AuthApi {
   const AuthApi(this._client);
 
   final ApiClient _client;
+  Future<Object?> session() => _client.get('${ApiConstants.auth}/session');
+
   Future<Object?> passwordStatus() => _client.get(ApiConstants.profile);
 
   Future<Object?> googleLogin(Map<String, Object?> request) =>

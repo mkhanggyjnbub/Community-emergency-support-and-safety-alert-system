@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 16;
+  static const version = 17;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -51,6 +51,20 @@ abstract final class LocalDatabaseSchema {
           );
         }
       }
+    }
+    if (oldVersion < 17 &&
+        newVersion >= 17 &&
+        await _tableExists(database, AppUserCacheTable.name) &&
+        !await _columnExists(
+          database,
+          AppUserCacheTable.name,
+          AppUserCacheTable.isAvailableForSupport,
+        )) {
+      await database.execute(
+        'ALTER TABLE ${AppUserCacheTable.name} '
+        'ADD COLUMN ${AppUserCacheTable.isAvailableForSupport} INTEGER NOT NULL '
+        'DEFAULT 0 CHECK(${AppUserCacheTable.isAvailableForSupport} IN (0, 1))',
+      );
     }
     if (oldVersion < 5) await _migrateEvidenceToVersion5(database);
     if (oldVersion < 6) await _migrateEvidenceAttachmentsToVersion6(database);
@@ -656,6 +670,8 @@ abstract final class LocalDatabaseSchema {
         connection_code TEXT CHECK(connection_code IS NULL OR length(connection_code) <= 50),
         created_at INTEGER,
         supporter_status TEXT CHECK(supporter_status IS NULL OR length(supporter_status) <= 30),
+        is_available_for_support INTEGER NOT NULL DEFAULT 0
+          CHECK(is_available_for_support IN (0, 1)),
         content_template TEXT NOT NULL DEFAULT ''
           CHECK(length(content_template) <= 2000),
         countdown_seconds INTEGER NOT NULL DEFAULT 5

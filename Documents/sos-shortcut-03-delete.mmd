@@ -1,0 +1,95 @@
+---
+config:
+  theme: base
+  look: classic
+  sequence:
+    actorMargin: 55
+    messageMargin: 30
+    mirrorActors: false
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    textColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    actorBkg: "#ffffff"
+    actorBorder: "#000000"
+    actorTextColor: "#000000"
+    actorLineColor: "#000000"
+    activationBkgColor: "#ffffff"
+    activationBorderColor: "#000000"
+    signalColor: "#000000"
+    signalTextColor: "#000000"
+    labelBoxBkgColor: "#ffffff"
+    labelBoxBorderColor: "#000000"
+    labelTextColor: "#000000"
+    loopTextColor: "#000000"
+    noteBkgColor: "#ffffff"
+    noteTextColor: "#000000"
+    noteBorderColor: "#000000"
+  themeCSS: ".actor{rx:0!important;ry:0!important}.note{rx:0!important;ry:0!important}.rect{fill:#fff!important;stroke:#000!important;stroke-width:1px!important}.loopLine,path.loopLine,line.loopLine,rect.loopLine,polygon.loopLine{stroke-dasharray:none!important;stroke-dashoffset:0!important;stroke-linecap:square!important}"
+---
+%% Sources: main_sos_button.dart:120-143,181-199;
+%% sos_shortcut_management_screen.dart:30-77,106-118,221-226,303-340;
+%% sos_provider.dart:190-227; sos_shortcut_repository.dart; sos_shortcut_dao.dart:45-85.
+%% Precondition: four-slot view is visible after opening from MainSosButton.
+sequenceDiagram
+    actor User
+    participant Main as #60;#60;#8203;boundary#62;#62;<br/>:MainSosButton
+    participant UI as #60;#60;#8203;boundary#62;#62;<br/>:SosShortcutManagementScreen
+    participant SP as #60;#60;#8203;provider#62;#62;<br/>:SosProvider
+    participant SR as #60;#60;#8203;repository#62;#62;<br/>:LocalFirstSosRepository
+    participant Storage as #60;#60;#8203;service#62;#62;<br/>:StorageService
+    participant Repo as #60;#60;#8203;repository#62;#62;<br/>:LocalSosShortcutRepository
+    participant DAO as #60;#60;#8203;DAO#62;#62;<br/>:SosShortcutDao
+    participant UserDAO as #60;#60;#8203;DAO#62;#62;<br/>:AppUserCacheDao
+    participant DB as #60;#60;#8203;database#62;#62;<br/>:SQLite
+
+    User->>+UI: 1. Tap Delete on an occupied slot
+    UI->>UI: 2. _deleteSlot(index); set slot to null
+    UI-->>User: 3. Show empty slot before persistence
+
+    User->>UI: 4. Save all four shortcut slots
+    UI->>+SP: 5. saveShortcuts(_shortcuts)
+    alt Shortcut repository unavailable
+        SP-->>UI: 5.1 Update memory only; return
+    else Shortcut repository available
+        SP->>+SR: 6. getCurrentUser()
+        SR->>+Storage: 7. readCurrentUser()
+        Storage-->>-SR: 8. Return user or null
+        SR-->>-SP: 9. Return user or null
+        alt User is null
+            SP-->>UI: 9.1 Update memory only; return
+        else Session owner changed
+            SP-->>UI: 9.1 Throw session error
+        else Owner matches
+            SP->>+Repo: 10. saveForOwner(user, four slots)
+            Repo->>+DAO: 11. replaceForOwner(user, four slots)
+            Note over DAO,DB: If either write throws, later writes are skipped and the error reaches UI.
+            DAO->>+UserDAO: 12. upsert(user)
+            UserDAO->>+DB: 13. Upsert app_user_cache
+            DB-->>-UserDAO: 14. Return success
+            UserDAO-->>-DAO: 15. Return success
+            DAO->>+DB: 16. Transaction deletes old rows; inserts four rows with deleted slot disabled
+            DB-->>-DAO: 17. Return success
+            DAO-->>-Repo: 18. Return success
+            Repo-->>-SP: 19. Return success
+            SP-->>UI: 20. Update memory and return
+        end
+    end
+    deactivate SP
+    alt saveShortcuts returns
+        UI-->>Main: 21. Pop with four-slot list
+        Main-->>User: 22. Show "Shortcut saved on this device."
+    else saveShortcuts throws
+        UI-->>User: 21. Show a device-save error
+    end
+    deactivate UI

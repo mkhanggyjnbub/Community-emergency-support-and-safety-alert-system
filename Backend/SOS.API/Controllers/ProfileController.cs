@@ -44,6 +44,27 @@ public sealed class ProfileController(IProfileService profileService, ProfileAdd
         }, cancellationToken);
         return Ok(ApiResponse<ProfileResponse>.Ok(result));
     }
+    [HttpPut("support-availability")]
+    [Authorize(Roles = "Supporter")]
+    public async Task<ActionResult<ApiResponse<UserProfileResponse>>> UpdateSupportAvailability(
+        [FromBody] UpdateSupportAvailabilityRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryIdentity(out var userId, out var type)) return Unauthorized(ApiResponse<object>.Fail("Invalid token claims."));
+        var result = await profileService.UpdateSupportAvailabilityAsync(
+            userId, type, request.IsAvailableForSupport, cancellationToken);
+        return Ok(ApiResponse<UserProfileResponse>.Ok(result));
+    }
+    [HttpPut("support-location")]
+    [Authorize(Roles = "Supporter")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateSupportLocation(
+        [FromBody] UpdateSupportLocationRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryIdentity(out var userId, out var type)) return Unauthorized(ApiResponse<object>.Fail("Invalid token claims."));
+        await profileService.UpdateSupportLocationAsync(userId, type, request, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }));
+    }
     private bool TryIdentity(out Guid id, out string type)
     {
         type = User.FindFirstValue(AuthConstants.LoginTypeClaim) ?? "";

@@ -1,0 +1,128 @@
+---
+config:
+  theme: base
+  look: classic
+  sequence:
+    actorMargin: 55
+    messageMargin: 30
+    mirrorActors: false
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    textColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    actorBkg: "#ffffff"
+    actorBorder: "#000000"
+    actorTextColor: "#000000"
+    actorLineColor: "#000000"
+    activationBkgColor: "#ffffff"
+    activationBorderColor: "#000000"
+    signalColor: "#000000"
+    signalTextColor: "#000000"
+    labelBoxBkgColor: "#ffffff"
+    labelBoxBorderColor: "#000000"
+    labelTextColor: "#000000"
+    loopTextColor: "#000000"
+    noteBkgColor: "#ffffff"
+    noteTextColor: "#000000"
+    noteBorderColor: "#000000"
+  themeCSS: ".actor{rx:0!important;ry:0!important}.note{rx:0!important;ry:0!important}.rect{fill:#fff!important;stroke:#000!important;stroke-width:1px!important}.loopLine,path.loopLine,line.loopLine,rect.loopLine,polygon.loopLine{stroke-dasharray:none!important;stroke-dashoffset:0!important;stroke-linecap:square!important}"
+---
+%% Sources: main_sos_button.dart:120-143,181-199;
+%% sos_shortcut_management_screen.dart:30-77,106-118,303-400,455-493;
+%% sos_provider.dart:190-227; sos_shortcut_repository.dart; sos_shortcut_dao.dart:45-85.
+%% Current entry points open createShortcut=true or an empty initialSlot.
+%% Therefore selecting an occupied slot replaces it with a blank editor; true edit is not reachable from current UI.
+sequenceDiagram
+    actor User
+    participant Main as #60;#60;#8203;boundary#62;#62;<br/>:MainSosButton
+    participant UI as #60;#60;#8203;boundary#62;#62;<br/>:SosShortcutManagementScreen
+    participant Editor as #60;#60;#8203;boundary#62;#62;<br/>:_ShortcutEditor
+    participant SP as #60;#60;#8203;provider#62;#62;<br/>:SosProvider
+    participant SR as #60;#60;#8203;repository#62;#62;<br/>:LocalFirstSosRepository
+    participant Storage as #60;#60;#8203;service#62;#62;<br/>:StorageService
+    participant Repo as #60;#60;#8203;repository#62;#62;<br/>:LocalSosShortcutRepository
+    participant DAO as #60;#60;#8203;DAO#62;#62;<br/>:SosShortcutDao
+    participant UserDAO as #60;#60;#8203;DAO#62;#62;<br/>:AppUserCacheDao
+    participant DB as #60;#60;#8203;database#62;#62;<br/>:SQLite
+
+    User->>Main: 1. Release on the Create bubble
+    Main->>+UI: 2. Navigate with createShortcut = true
+    alt An empty slot exists
+        UI->>+Editor: 3. Open blank editor for the first empty slot
+        User->>UI: 4. Tap back without saving
+        UI->>UI: 4.1 Clear editing slot
+        UI-->>User: 4.2 Show four-slot view
+        deactivate Editor
+    else All four slots occupied
+        UI-->>User: 3. Show four occupied slots
+    end
+    User->>UI: 5. Select Tạo mới on an occupied slot
+    UI->>+Editor: 6. Open editor with initialValue = null
+    Editor-->>User: 7. Show blank fields and default options
+    User->>Editor: 8. Enter replacement settings
+    opt Enable automatic evidence recording
+        Editor->>+SP: 9. requestRecordingPermission()
+        SP-->>-Editor: 10. Return granted or denied
+        opt Permission denied
+            Editor-->>User: 10.1 Show microphone permission message
+        end
+    end
+    loop Until name is valid
+        User->>Editor: 11. Submit replacement
+        opt Name invalid
+            Editor-->>User: 11.1 Show validation error
+        end
+    end
+    create participant NewItem as #60;#60;#8203;model#62;#62;<br/>:SosShortcutItem
+    Editor-->>NewItem: 12. #60;#60;create#62;#62; new SosShortcutItem(...)
+    NewItem-->>Editor: 12.1 Return the replacement item
+    Editor->>UI: 13. _saveShortcut(replacement)
+    UI-->>User: 14. Show replacement in selected slot
+    deactivate Editor
+
+    User->>UI: 15. Tap Lưu 4 vị trí
+    UI->>+SP: 16. saveShortcuts(_shortcuts)
+    alt Shortcut repository unavailable
+        SP-->>UI: 16.1 Update memory only; return
+    else Shortcut repository available
+        SP->>+SR: 17. getCurrentUser()
+        SR->>+Storage: 18. readCurrentUser()
+        Storage-->>-SR: 19. Return user or null
+        SR-->>-SP: 20. Return user or null
+        alt User is null
+            SP-->>UI: 20.1 Update memory only; return
+        else Session owner changed
+            SP-->>UI: 20.1 Throw session error
+        else Owner matches
+            SP->>+Repo: 21. saveForOwner(user, four slots)
+            Repo->>+DAO: 22. replaceForOwner(user, four slots)
+            Note over DAO,DB: If either write throws, later writes are skipped and the error reaches UI.
+            DAO->>+UserDAO: 23. upsert(user)
+            UserDAO->>+DB: 24. Upsert app_user_cache
+            DB-->>-UserDAO: 25. Return success
+            UserDAO-->>-DAO: 26. Return success
+            DAO->>+DB: 27. Transaction deletes old rows and inserts four slots with new IDs
+            DB-->>-DAO: 28. Return success
+            DAO-->>-Repo: 29. Return success
+            Repo-->>-SP: 30. Return success
+            SP-->>UI: 31. Update memory and return
+        end
+    end
+    deactivate SP
+    alt saveShortcuts returns
+        UI-->>Main: 32. Pop with four-slot list
+        Main-->>User: 33. Show "Shortcut saved on this device."
+    else saveShortcuts throws
+        UI-->>User: 32. Show "Không thể lưu shortcut trên thiết bị."
+    end
+    deactivate UI

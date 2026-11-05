@@ -1,0 +1,148 @@
+---
+config:
+  theme: base
+  look: classic
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    textColor: "#000000"
+  themeCSS: ".classGroup rect{fill:#fff!important;stroke:#000!important}.classGroup text{fill:#000!important}.relation{stroke:#000!important}.edgeLabel{color:#000!important;background:#fff!important}"
+---
+%% Enable Evidence in Settings: create a PIN if absent or verify one if present.
+%% Sources: settings_screen.dart, connectivity_provider.dart,
+%% evidence_provider.dart, local_first_evidence_repository.dart,
+%% evidence_access_cache.dart, evidence_api.dart, EvidenceController.cs,
+%% EvidenceService.cs, EvidenceRepository.cs.
+%% Only members used by the enable flow are shown.
+classDiagram
+    direction TB
+
+    class SettingsScreen {
+        <<boundary>>
+        +createState()
+    }
+    class _SettingsScreenState {
+        <<boundary>>
+        -_changeEvidenceAccess(UserModel user, EvidenceAccessStatus access, bool enabled) Future~void~
+        -_showPinDialog(bool confirm) Future
+    }
+    class _EvidencePinDialog {
+        <<boundary>>
+        +bool confirm
+    }
+    class _EvidencePinDialogState {
+        <<boundary>>
+        -_submit() void
+    }
+    class SessionProvider {
+        <<provider>>
+        +UserModel? currentUser
+    }
+    class UserModel {
+        <<model>>
+        +String id
+    }
+    class ConnectivityProvider {
+        <<provider>>
+        +bool isOnline
+    }
+    class EvidenceProvider {
+        <<provider>>
+        -EvidenceRepository _repository
+        +EvidenceAccessStatus? accessStatus
+        +createPin(String userId, String pin, String confirmation) Future~void~
+        +setAccess(String userId, bool enabled, String? pin) Future~void~
+    }
+    class EvidenceAccessStatus {
+        <<model>>
+        +bool isEnabled
+        +bool hasPin
+    }
+    class EvidenceRepositoryMobile["EvidenceRepository (Mobile)"] {
+        <<interface>>
+        +createPin(String userId, String pin, String confirmation) Future
+        +setAccess(String userId, bool enabled, String? pin) Future~void~
+    }
+    class LocalFirstEvidenceRepository {
+        <<repository>>
+        -EvidenceApi _api
+        -EvidenceAccessCache _accessCache
+        +createPin(String userId, String pin, String confirmation) Future
+        +setAccess(String userId, bool enabled, String? pin) Future~void~
+    }
+    class EvidenceAccessCache {
+        <<storage>>
+        +save(String userId, EvidenceAccessStatus status) Future~void~
+    }
+    class EvidenceApi {
+        <<remote>>
+        +setPin(String userId, String pin, String confirmation) Future
+        +setAccess(String userId, bool enabled, String? pin) Future~void~
+    }
+    class EvidenceController {
+        <<controller>>
+        -IEvidenceService _service
+        +SetPin() Task
+        +SetAccess() Task
+    }
+    class IEvidenceService {
+        <<interface>>
+        +SetPinAsync() Task
+        +SetAccessAsync() Task
+    }
+    class EvidenceService {
+        <<service>>
+        -IEvidenceRepository _repository
+        +SetPinAsync() Task
+        +SetAccessAsync() Task
+    }
+    class IEvidenceRepository {
+        <<interface>>
+        +GetPasswordAsync() Task
+        +SaveChangesAsync() Task
+    }
+    class EvidenceRepositoryBackend["EvidenceRepository (Backend)"] {
+        <<repository>>
+        -SosDbContext _dbContext
+        +GetPasswordAsync() Task
+        +SaveChangesAsync() Task
+    }
+    class EvidencePassword {
+        <<entity>>
+        +bool IsEnabled
+        +int FailedAttemptCount
+    }
+    class SosDbContext {
+        <<database>>
+        +DbSet~EvidencePassword~ EvidencePasswords
+    }
+
+    SettingsScreen *-- _SettingsScreenState
+    _SettingsScreenState --> SessionProvider
+    SessionProvider --> UserModel
+    _SettingsScreenState --> ConnectivityProvider
+    _SettingsScreenState --> _EvidencePinDialog
+    _EvidencePinDialog *-- _EvidencePinDialogState
+    _SettingsScreenState --> EvidenceProvider
+    EvidenceProvider --> EvidenceAccessStatus
+    EvidenceProvider --> EvidenceRepositoryMobile
+    LocalFirstEvidenceRepository ..|> EvidenceRepositoryMobile
+    LocalFirstEvidenceRepository --> EvidenceAccessCache
+    LocalFirstEvidenceRepository --> EvidenceApi
+    EvidenceApi ..> EvidenceController
+    EvidenceController --> IEvidenceService
+    EvidenceService ..|> IEvidenceService
+    EvidenceService --> IEvidenceRepository
+    EvidenceRepositoryBackend ..|> IEvidenceRepository
+    EvidenceRepositoryBackend --> SosDbContext
+    SosDbContext o-- EvidencePassword
