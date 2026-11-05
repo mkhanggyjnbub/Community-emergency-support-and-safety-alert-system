@@ -282,6 +282,54 @@ void main() {
     expect(find.byKey(const ValueKey('open-active-sos-map')), findsOneWidget);
   });
 
+  testWidgets('SOS tracker shows when a supporter accepts the request', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+    final provider = Provider.of<SosProvider>(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    );
+    final createdAt = DateTime.utc(2026, 11, 5, 8, 15);
+    provider
+      ..isSosActive = true
+      ..triggerState = SosTriggerState.saved
+      ..syncState = SosSyncState.success
+      ..activeSosAccepted = true
+      ..activeSupporterCount = 1
+      ..latestSupporterName = 'Supporter A'
+      ..activeSos = SosModel(
+        id: '019a4f20-1234-7000-8000-123456789abc',
+        serverSosId: '019a4f20-1234-7000-8000-123456789abc',
+        ownerUserId: 'user-1',
+        status: SosStatus.open,
+        messageSnapshot: 'Please help me.',
+        settingsSnapshot: const {},
+        latitude: 10.776,
+        longitude: 106.7,
+        locationCapturedAt: createdAt,
+        dangerLevel: 'high',
+        createdAt: createdAt,
+      )
+      ..notifyListeners();
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('quick-action-sos-status')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Support is on the way'), findsOneWidget);
+    expect(
+      find.textContaining('Supporter A accepted your SOS'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('A community supporter accepted your SOS'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('opens the SOS countdown from the Timer navigation item', (
     tester,
   ) async {

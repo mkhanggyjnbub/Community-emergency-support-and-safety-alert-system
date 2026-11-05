@@ -18,6 +18,7 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
         await Entities
             .AsNoTracking()
             .Include(request => request.RequesterUser)
+            .Include(request => request.RescueRequests)
             .Where(request => request.Status == "pending" || request.Status == "active")
             .OrderByDescending(request => request.TriggeredAt)
             .ToListAsync(cancellationToken);

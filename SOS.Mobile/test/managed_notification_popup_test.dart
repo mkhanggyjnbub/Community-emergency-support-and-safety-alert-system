@@ -33,6 +33,10 @@ void main() {
       shouldShowManagedNotificationPopup(notification('sos_cancelled')),
       isTrue,
     );
+    expect(
+      shouldShowManagedNotificationPopup(notification('sos_safe')),
+      isTrue,
+    );
   });
 
   testWidgets('emergency notification opens a mobile dialog', (tester) async {

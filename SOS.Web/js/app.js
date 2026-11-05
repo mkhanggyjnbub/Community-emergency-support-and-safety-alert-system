@@ -42,15 +42,16 @@ let managedNotificationSyncTimer = null;
 let managedNotificationSyncPromise = null;
 let supportAvailabilityController = null;
 const shownManagedNotificationIds = new Set();
-const playedSosAlertIds = new Set();
+const playedSosSoundIds = new Set();
 const sosAlertAudioUrl = new URL("assets/audio/sos_alert.mp3", webRoot).href;
+const sosSafeAudioUrl = new URL("assets/audio/sos_safe.mp3", webRoot).href;
 
-function playSosAlert(notification) {
-  if (activeSession?.role !== "Supporter" || notification?.notificationType !== "sos_alert") return;
+function playSosSound(notification) {
+  if (activeSession?.role !== "Supporter" || !["sos_alert", "sos_safe"].includes(notification?.notificationType)) return;
   const notificationId = notification.notificationId;
-  if (!notificationId || playedSosAlertIds.has(notificationId) || typeof Audio === "undefined") return;
-  playedSosAlertIds.add(notificationId);
-  const audio = new Audio(sosAlertAudioUrl);
+  if (!notificationId || playedSosSoundIds.has(notificationId) || typeof Audio === "undefined") return;
+  playedSosSoundIds.add(notificationId);
+  const audio = new Audio(notification.notificationType === "sos_safe" ? sosSafeAudioUrl : sosAlertAudioUrl);
   audio.play().catch((error) => {
     console.warn("Could not play the SOS alert sound. Check browser autoplay permission and the audio asset.", error);
   });
@@ -124,7 +125,7 @@ function syncManagedNotifications() {
     .then((notifications) => {
       if (!Array.isArray(notifications)) return;
       const nextNotification = notifications.find((notification) =>
-        ["emergency", "rescue_accepted", "sos_cancelled"].includes(notification.notificationType) &&
+        ["emergency", "rescue_accepted", "sos_cancelled", "sos_safe"].includes(notification.notificationType) &&
         !notification.isRead &&
         !wasManagedNotificationShown(notification.notificationId));
       if (nextNotification) showManagedNotification(nextNotification);
@@ -181,7 +182,7 @@ async function startNotificationRealtime() {
     if (!realtimeClient) {
       realtimeClient = createSignalRClient();
       realtimeClient.onNotificationReceived((notification) => {
-        playSosAlert(notification);
+        playSosSound(notification);
         showManagedNotification(notification);
         document.dispatchEvent(new CustomEvent("sos:notification-received", {
           detail: notification,
@@ -385,7 +386,7 @@ async function bootstrap() {
         document.dispatchEvent(new Event("sos:logout"));
         activeSession = null;
         shownManagedNotificationIds.clear();
-        playedSosAlertIds.clear();
+        playedSosSoundIds.clear();
         await authService.logout();
       } catch (error) {
         console.warn("Server logout failed; local session was cleared.", error.status);

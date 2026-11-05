@@ -49,6 +49,8 @@ internal static class NotificationMappings
             Summary = summary,
             SenderName = sender.Name,
             SenderRole = sender.Role,
+            TargetType = notification.TargetType,
+            TargetId = notification.TargetId,
             CreatedAt = notification.CreatedAt,
             ReceivedAt = recipient.DeliveredAt ?? notification.SentAt ?? notification.CreatedAt,
             IsRead = recipient.ReadAt is not null,
@@ -67,6 +69,8 @@ internal static class NotificationMappings
             Summary = notification.Content,
             SenderName = sender.Name,
             SenderRole = sender.Role,
+            TargetType = notification.TargetType,
+            TargetId = notification.TargetId,
             CreatedAt = notification.CreatedAt,
             IsRead = false
         };

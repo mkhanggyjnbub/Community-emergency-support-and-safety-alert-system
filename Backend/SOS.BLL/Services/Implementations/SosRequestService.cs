@@ -193,6 +193,7 @@ public sealed class SosRequestService : ISosRequestService
             await _notificationService.QueueSosClosedAsync(
                 requesterUserId,
                 sosRequestId,
+                entity.CloseReasonCode ?? closeReason.Code,
                 entity.CloseReasonDetail ?? closeReason.DisplayText,
                 cancellationToken);
         }
@@ -333,6 +334,9 @@ public sealed class SosRequestService : ISosRequestService
                 DateTime.SpecifyKind(capturedAt, DateTimeKind.Utc)),
             DangerLevel = request.DangerLevel,
             Status = request.Status,
+            AcceptedSupporterCount = request.RescueRequests.Count(rescue =>
+                rescue.Status == "accepted" || rescue.Status == "en_route" ||
+                rescue.Status == "arrived" || rescue.Status == "completed"),
             TriggeredAt = new DateTimeOffset(
                 DateTime.SpecifyKind(request.TriggeredAt, DateTimeKind.Utc))
         };

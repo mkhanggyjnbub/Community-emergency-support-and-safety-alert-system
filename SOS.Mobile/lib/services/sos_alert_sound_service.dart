@@ -5,13 +5,17 @@ class SosAlertSoundService {
   SosAlertSoundService({AudioPlayer? player})
     : _player = player ?? AudioPlayer();
 
-  static const assetPath = 'audio/sos_alert.mp3';
+  static const alertAssetPath = 'audio/sos_alert.mp3';
+  static const safeAssetPath = 'audio/sos_safe.mp3';
 
   final AudioPlayer _player;
   final Set<String> _playedNotificationIds = <String>{};
   bool _disposed = false;
 
-  Future<void> play(String notificationId) async {
+  Future<void> play(
+    String notificationId, {
+    String assetPath = alertAssetPath,
+  }) async {
     if (_disposed || !_playedNotificationIds.add(notificationId)) return;
     try {
       await _player.stop();

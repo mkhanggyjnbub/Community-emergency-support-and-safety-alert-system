@@ -262,6 +262,20 @@ public sealed class SosRequestServiceTests
         var own = CreateActiveRequest();
         own.RequesterUserId = actorId;
         own.RequesterUser.AppUserId = actorId;
+        own.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = own.SosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            Status = "accepted"
+        });
+        own.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = own.SosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            Status = "cancelled"
+        });
         var repository = new SosRequestRepositoryStub { Entity = own, ActiveRequests = [own] };
         var service = CreateService(repository);
 
@@ -269,6 +283,7 @@ public sealed class SosRequestServiceTests
 
         Assert.HasCount(1, result);
         Assert.AreEqual(own.SosRequestId, result[0].SosRequestId);
+        Assert.AreEqual(1, result[0].AcceptedSupporterCount);
     }
 
     [TestMethod]

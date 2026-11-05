@@ -1,5 +1,5 @@
 const popupRecipientRoles = new Set(["Customer", "Supporter"]);
-const popupNotificationTypes = new Set(["emergency", "rescue_accepted", "sos_cancelled"]);
+const popupNotificationTypes = new Set(["emergency", "rescue_accepted", "sos_cancelled", "sos_safe"]);
 
 export function shouldShowManagedNotificationPopup(notification, role, alreadyShown = false) {
   return Boolean(

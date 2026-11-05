@@ -79,6 +79,9 @@ class SosProvider extends ChangeNotifier {
   double? activeLongitude;
   SosModel? activeSos;
   bool activeSosAccepted = false;
+  int activeSupporterCount = 0;
+  String? latestSupporterName;
+  final Set<String> _acceptedNotificationIds = <String>{};
   int _activationSerial = 0;
   int get activationSerial => _activationSerial;
   String? _activeOwnerUserId;
@@ -108,7 +111,8 @@ class SosProvider extends ChangeNotifier {
       if (active.isNotEmpty) {
         final latest = active.first;
         activeSos = latest;
-        activeSosAccepted = latest.serverSosId != null;
+        activeSosAccepted = false;
+        activeSupporterCount = 0;
         lastSosId = latest.id;
         _activeOwnerUserId = latest.ownerUserId;
         isSosActive = true;
@@ -119,6 +123,7 @@ class SosProvider extends ChangeNotifier {
       readyForPrefetch = true;
       _notify();
       await synchronizePendingRequests();
+      await refreshSupportStatus();
     } catch (error) {
       if (_disposed) return;
       syncState = SosSyncState.retryPending;
@@ -158,6 +163,9 @@ class SosProvider extends ChangeNotifier {
     activeLongitude = null;
     activeSos = null;
     activeSosAccepted = false;
+    activeSupporterCount = 0;
+    latestSupporterName = null;
+    _acceptedNotificationIds.clear();
     _activeOwnerUserId = null;
   }
 
@@ -367,6 +375,9 @@ class SosProvider extends ChangeNotifier {
       lastSosId = sos.id;
       activeSos = sos;
       activeSosAccepted = false;
+      activeSupporterCount = 0;
+      latestSupporterName = null;
+      _acceptedNotificationIds.clear();
       _activationSerial++;
       _activeOwnerUserId = profile.id;
       isSosActive = true;
@@ -471,6 +482,9 @@ class SosProvider extends ChangeNotifier {
       activeLongitude = null;
       activeSos = null;
       activeSosAccepted = false;
+      activeSupporterCount = 0;
+      latestSupporterName = null;
+      _acceptedNotificationIds.clear();
       isStoppingSos = false;
       _activeOwnerUserId = null;
       _notify();
@@ -490,6 +504,53 @@ class SosProvider extends ChangeNotifier {
 
   Future<void> synchronizePendingRequests() => _syncService.synchronize();
 
+  void receiveSupporterAccepted({
+    required String notificationId,
+    String? sosRequestId,
+    String? supporterName,
+  }) {
+    if (!isSosActive || lastSosId == null) return;
+    if (sosRequestId != null && sosRequestId != lastSosId) return;
+    if (!_acceptedNotificationIds.add(notificationId)) return;
+    if (activeSupporterCount == 0) activeSupporterCount = 1;
+    activeSosAccepted = true;
+    final normalizedName = supporterName?.trim();
+    if (normalizedName != null && normalizedName.isNotEmpty) {
+      latestSupporterName = normalizedName;
+    }
+    _notify();
+    unawaited(refreshSupportStatus());
+  }
+
+  void receiveRescueStatusChanged(String sosRequestId) {
+    if (!isSosActive || lastSosId != sosRequestId) return;
+    unawaited(refreshSupportStatus());
+  }
+
+  Future<void> refreshSupportStatus() async {
+    if (!isSosActive || lastSosId == null || _disposed) return;
+    final sosId = lastSosId!;
+    try {
+      final visibleRequests = await _repository.getVisibleActiveRequests();
+      if (_disposed || !isSosActive || lastSosId != sosId) return;
+      ActiveSosMapItem? matching;
+      for (final request in visibleRequests) {
+        if (request.id == sosId) {
+          matching = request;
+          break;
+        }
+      }
+      if (matching == null) return;
+      activeSupporterCount = matching.acceptedSupporterCount;
+      activeSosAccepted = activeSupporterCount > 0;
+      if (!activeSosAccepted) latestSupporterName = null;
+      _notify();
+    } catch (_) {
+      // The realtime notification still updates the screen while this refresh
+      // remains best-effort for reconnect and app restart recovery.
+    }
+  }
+
   Future<void> _synchronizePendingRequests() async {
     final ownerUserId = _initializedOwnerUserId;
     if (ownerUserId == null) return;
@@ -503,9 +564,9 @@ class SosProvider extends ChangeNotifier {
           : await _repository.getLastSyncError(lastSosId!);
       if (!_isCurrentOwner(ownerUserId)) return;
       if (count > 0) {
-        activeSosAccepted = isSosActive;
         syncState = SosSyncState.success;
         syncErrorMessage = null;
+        unawaited(refreshSupportStatus());
       } else if (lastError != null) {
         final permanentlyFailed =
             lastSosId != null &&

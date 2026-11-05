@@ -669,13 +669,15 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
     public async Task QueueSosClosedAsync(
         Guid requesterId,
         Guid sosRequestId,
+        string reasonCode,
         string reason,
         CancellationToken cancellationToken = default)
     {
         if (requesterId == Guid.Empty || sosRequestId == Guid.Empty)
             throw new ArgumentException("SOS cancellation notification context is invalid.");
         if (await _notificationRepository.ExistsAsync(
-                item => item.NotificationType == NotificationConstants.SosCancelledType &&
+                item => (item.NotificationType == NotificationConstants.SosCancelledType ||
+                         item.NotificationType == NotificationConstants.SosSafeType) &&
                     item.TargetType == NotificationConstants.SosRequestTarget &&
                     item.TargetId == sosRequestId,
                 cancellationToken))
@@ -694,7 +696,9 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         var notification = CreateLifecycleNotification(
             Guid.CreateVersion7(),
             requesterId,
-            NotificationConstants.SosCancelledType,
+            string.Equals(reasonCode, "safe", StringComparison.OrdinalIgnoreCase)
+                ? NotificationConstants.SosSafeType
+                : NotificationConstants.SosCancelledType,
             "SOS request ended",
             string.IsNullOrWhiteSpace(reason)
                 ? "The requester ended this SOS request."
@@ -898,6 +902,8 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             Summary = notification.Content,
             SenderName = senderName,
             SenderRole = senderRole,
+            TargetType = notification.TargetType,
+            TargetId = notification.TargetId,
             CreatedAt = notification.CreatedAt,
             IsRead = false
         };

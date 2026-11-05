@@ -173,6 +173,15 @@ class _SosAppState extends State<SosApp> {
     _notificationRealtime = SignalRService(
       accessTokenProvider: _secureStorageService.readAccessToken,
     );
+    _notificationRealtime.onRescueUpdate((arguments) {
+      if (!mounted || arguments == null || arguments.isEmpty) return;
+      final value = arguments.first;
+      if (value is! Map) return;
+      final change = Map<String, dynamic>.from(value);
+      final sosRequestId = change['sosRequestId']?.toString();
+      if (sosRequestId == null || sosRequestId.isEmpty) return;
+      context.read<SosProvider>().receiveRescueStatusChanged(sosRequestId);
+    });
     _notificationApi = NotificationApi(_apiClient);
     _sosAlertSound = SosAlertSoundService();
     _deviceNotificationService = NotificationService(
@@ -191,6 +200,22 @@ class _SosAppState extends State<SosApp> {
           if (_sessionProvider.currentUser?.userType == 'Supporter') {
             unawaited(_sosAlertSound.play(notification.id));
           }
+        }
+        if (notification.type == 'rescue_accepted') {
+          context.read<SosProvider>().receiveSupporterAccepted(
+            notificationId: notification.id,
+            sosRequestId: notification.targetId,
+            supporterName: notification.senderName,
+          );
+        }
+        if (notification.type == 'sos_safe' &&
+            _sessionProvider.currentUser?.userType == 'Supporter') {
+          unawaited(
+            _sosAlertSound.play(
+              notification.id,
+              assetPath: SosAlertSoundService.safeAssetPath,
+            ),
+          );
         }
         if (shouldShowManagedNotificationPopup(notification)) {
           _showManagedNotificationPopup(notification);

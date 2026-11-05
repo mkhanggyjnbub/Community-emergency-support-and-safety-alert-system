@@ -14,6 +14,7 @@ class ActiveSosMapItem {
     required this.status,
     required this.triggeredAt,
     this.locationAccuracyM,
+    this.acceptedSupporterCount = 0,
   });
 
   final String id;
@@ -26,6 +27,7 @@ class ActiveSosMapItem {
   final String dangerLevel;
   final String status;
   final DateTime triggeredAt;
+  final int acceptedSupporterCount;
 
   factory ActiveSosMapItem.fromApiJson(Map<String, Object?> json) {
     DateTime readDate(String key) {
@@ -47,6 +49,8 @@ class ActiveSosMapItem {
       dangerLevel: json['dangerLevel']! as String,
       status: json['status']! as String,
       triggeredAt: readDate('triggeredAt'),
+      acceptedSupporterCount:
+          (json['acceptedSupporterCount'] as num?)?.toInt() ?? 0,
     );
   }
 }

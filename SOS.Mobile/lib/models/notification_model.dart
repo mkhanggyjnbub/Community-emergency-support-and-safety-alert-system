@@ -8,6 +8,8 @@ class NotificationModel {
     required this.isRead,
     this.senderName = 'Community SOS',
     this.senderRole = 'System',
+    this.targetType,
+    this.targetId,
   });
 
   final String id;
@@ -18,6 +20,8 @@ class NotificationModel {
   final bool isRead;
   final String senderName;
   final String senderRole;
+  final String? targetType;
+  final String? targetId;
 
   factory NotificationModel.fromJson(Map<String, dynamic> json) =>
       NotificationModel(
@@ -29,6 +33,8 @@ class NotificationModel {
         isRead: json['isRead'] == true,
         senderName: (json['senderName'] ?? 'Community SOS').toString(),
         senderRole: (json['senderRole'] ?? 'System').toString(),
+        targetType: json['targetType']?.toString(),
+        targetId: json['targetId']?.toString(),
       );
 
   NotificationModel markRead() => NotificationModel(
@@ -40,6 +46,8 @@ class NotificationModel {
     isRead: true,
     senderName: senderName,
     senderRole: senderRole,
+    targetType: targetType,
+    targetId: targetId,
   );
 }
 

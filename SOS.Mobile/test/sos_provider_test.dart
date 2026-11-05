@@ -208,6 +208,59 @@ void main() {
     provider.dispose();
   });
 
+  test(
+    'support acceptance updates the active customer SOS immediately',
+    () async {
+      final repository = _FakeSosRepository()
+        ..requests.add(_FakeSosRepository.sos());
+      final provider = SosProvider(repository, _FakeLocationService());
+      await provider.initialize();
+
+      provider.receiveSupporterAccepted(
+        notificationId: 'notification-1',
+        sosRequestId: repository.requests.single.id,
+        supporterName: 'Nguyen Van An',
+      );
+      provider.receiveSupporterAccepted(
+        notificationId: 'notification-1',
+        sosRequestId: repository.requests.single.id,
+        supporterName: 'Nguyen Van An',
+      );
+
+      expect(provider.activeSosAccepted, isTrue);
+      expect(provider.activeSupporterCount, 1);
+      expect(provider.latestSupporterName, 'Nguyen Van An');
+      provider.dispose();
+    },
+  );
+
+  test('support status is restored from the active SOS API', () async {
+    final request = _FakeSosRepository.sos();
+    final repository = _FakeSosRepository()
+      ..requests.add(request)
+      ..visibleRequests = [
+        ActiveSosMapItem(
+          id: request.id,
+          requesterUserId: request.ownerUserId,
+          requesterName: 'Test User',
+          latitude: request.latitude,
+          longitude: request.longitude,
+          locationCapturedAt: request.locationCapturedAt,
+          dangerLevel: request.dangerLevel,
+          status: 'active',
+          triggeredAt: request.createdAt,
+          acceptedSupporterCount: 2,
+        ),
+      ];
+    final provider = SosProvider(repository, _FakeLocationService());
+
+    await provider.initialize();
+
+    expect(provider.activeSosAccepted, isTrue);
+    expect(provider.activeSupporterCount, 2);
+    provider.dispose();
+  });
+
   testWidgets('cancelling countdown discards the SOS attempt', (tester) async {
     final repository = _FakeSosRepository();
     final provider = SosProvider(repository, _FakeLocationService());
@@ -482,6 +535,7 @@ class _FakeSosRepository implements SosRepository {
   final bool autoRecordEvidence;
   final Object? currentUserError;
   final List<SosModel> requests = [];
+  List<ActiveSosMapItem> visibleRequests = const [];
   String? closedSosId;
   String? closeReasonCode;
   String? closeReasonDetail;
@@ -540,7 +594,8 @@ class _FakeSosRepository implements SosRepository {
   }
 
   @override
-  Future<List<ActiveSosMapItem>> getVisibleActiveRequests() async => const [];
+  Future<List<ActiveSosMapItem>> getVisibleActiveRequests() async =>
+      visibleRequests;
 
   @override
   Future<String?> getLastSyncError(String sosId) async => null;

@@ -80,6 +80,6 @@ public interface INotificationService
         CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     Task QueueSosClosedAsync(
-        Guid requesterId, Guid sosRequestId, string reason,
+        Guid requesterId, Guid sosRequestId, string reasonCode, string reason,
         CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

@@ -42,11 +42,14 @@ class _ActiveSosSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sos = provider.activeSos;
-    final accepted =
-        provider.activeSosAccepted ||
-        sos?.serverSosId != null ||
-        provider.syncState == SosSyncState.success;
-    final status = _TrackingStatus.from(provider, accepted: accepted);
+    final delivered =
+        sos?.serverSosId != null || provider.syncState == SosSyncState.success;
+    final supporterAccepted = provider.activeSupporterCount > 0;
+    final status = _TrackingStatus.from(
+      provider,
+      delivered: delivered,
+      supporterAccepted: supporterAccepted,
+    );
 
     return DecoratedBox(
       key: const ValueKey('active-sos-tracking-sheet'),
@@ -97,7 +100,10 @@ class _ActiveSosSheet extends StatelessWidget {
             const SizedBox(height: 24),
             _TrackingTimeline(
               syncState: provider.syncState,
-              accepted: accepted,
+              delivered: delivered,
+              supporterAccepted: supporterAccepted,
+              supporterCount: provider.activeSupporterCount,
+              supporterName: provider.latestSupporterName,
               triggeredAt: sos?.createdAt,
             ),
             if (provider.syncErrorMessage case final error?) ...[
@@ -227,12 +233,18 @@ class _CurrentFinding extends StatelessWidget {
 class _TrackingTimeline extends StatelessWidget {
   const _TrackingTimeline({
     required this.syncState,
-    required this.accepted,
+    required this.delivered,
+    required this.supporterAccepted,
+    required this.supporterCount,
+    required this.supporterName,
     required this.triggeredAt,
   });
 
   final SosSyncState syncState;
-  final bool accepted;
+  final bool delivered;
+  final bool supporterAccepted;
+  final int supporterCount;
+  final String? supporterName;
   final DateTime? triggeredAt;
 
   @override
@@ -251,12 +263,12 @@ class _TrackingTimeline extends StatelessWidget {
           showConnector: true,
         ),
         _TimelineStep(
-          state: accepted
+          state: delivered
               ? _TimelineState.done
               : failed
               ? _TimelineState.error
               : _TimelineState.current,
-          title: accepted
+          title: delivered
               ? 'Emergency system received the request'
               : sending
               ? 'Sending SOS to the emergency system'
@@ -265,15 +277,25 @@ class _TrackingTimeline extends StatelessWidget {
               : failed
               ? 'SOS could not be sent'
               : 'SOS is queued to send',
-          detail: accepted
+          detail: delivered
               ? 'The request can now be dispatched to eligible responders.'
               : 'The app keeps the request and will not discard it.',
           showConnector: true,
         ),
         _TimelineStep(
-          state: accepted ? _TimelineState.current : _TimelineState.pending,
-          title: 'Finding nearby community supporters',
-          detail: accepted
+          state: supporterAccepted
+              ? _TimelineState.done
+              : delivered
+              ? _TimelineState.current
+              : _TimelineState.pending,
+          title: supporterAccepted
+              ? 'A community supporter accepted your SOS'
+              : 'Finding nearby community supporters',
+          detail: supporterAccepted
+              ? supporterName != null
+                    ? '$supporterName is responding. $supporterCount supporter${supporterCount == 1 ? '' : 's'} accepted so far.'
+                    : '$supporterCount supporter${supporterCount == 1 ? '' : 's'} accepted and ${supporterCount == 1 ? 'is' : 'are'} responding.'
+              : delivered
               ? 'Waiting for an eligible supporter to respond.'
               : 'This begins after the server accepts your SOS.',
           showConnector: false,
@@ -572,7 +594,11 @@ class _TrackingStatus {
   final Color foreground;
   final Color background;
 
-  factory _TrackingStatus.from(SosProvider provider, {required bool accepted}) {
+  factory _TrackingStatus.from(
+    SosProvider provider, {
+    required bool delivered,
+    required bool supporterAccepted,
+  }) {
     if (provider.syncState == SosSyncState.permanentFailure) {
       return const _TrackingStatus(
         title: 'Action required',
@@ -593,13 +619,26 @@ class _TrackingStatus {
         background: Color(0xFFFFF7E6),
       );
     }
-    if (!accepted) {
+    if (!delivered) {
       return const _TrackingStatus(
         title: 'Sending your SOS',
         message:
             'Keep the app connected while the request is delivered to the emergency system.',
         icon: Icons.cloud_upload_outlined,
         foreground: AppPalette.primaryDark,
+        background: AppPalette.surfaceMuted,
+      );
+    }
+    if (supporterAccepted) {
+      final count = provider.activeSupporterCount;
+      final name = provider.latestSupporterName;
+      return _TrackingStatus(
+        title: 'Support is on the way',
+        message: name != null
+            ? '$name accepted your SOS. Keep your phone nearby so they can reach you.'
+            : '$count community supporter${count == 1 ? '' : 's'} accepted your SOS. Keep your phone nearby.',
+        icon: Icons.verified_outlined,
+        foreground: const Color(0xFF2E641F),
         background: AppPalette.surfaceMuted,
       );
     }
