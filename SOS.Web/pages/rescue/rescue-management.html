@@ -9,15 +9,62 @@
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="stylesheet" href="../../css/pages/rescue.css">
 </head>
-<body>
+<body class="rescue-page">
   <div class="app-shell">
     <main class="page-content">
-      <section class="page-card" data-feature="rescue-management">
-        <h1>Rescue management</h1>
-        <p>Rescue assignments and statuses will be listed here.</p>
-        <a href="./rescue-detail.html">Open rescue detail placeholder</a>
-      </section>
+      <div class="rescue-workspace" data-feature="rescue-management" aria-busy="true">
+        <header class="rescue-heading">
+          <div>
+            <h1>Rescue</h1>
+            <p>Choose whether you are ready to receive nearby community SOS requests.</p>
+          </div>
+        </header>
+
+        <section class="rescue-mode" aria-labelledby="rescueModeTitle">
+          <div class="rescue-mode__copy">
+            <p class="rescue-mode__label">Support availability</p>
+            <h2 id="rescueModeTitle" data-rescue-mode-title>Loading availability…</h2>
+            <p data-rescue-mode-description>Checking your current Supporter status.</p>
+          </div>
+          <label class="rescue-switch">
+            <span class="sr-only">Receive nearby SOS requests</span>
+            <input type="checkbox" role="switch" data-rescue-mode-toggle disabled>
+            <span class="rescue-switch__track" aria-hidden="true"><span></span></span>
+          </label>
+        </section>
+
+        <p class="rescue-feedback" data-rescue-mode-feedback role="status" aria-live="polite"></p>
+
+        <nav class="rescue-tabs" aria-label="Rescue information">
+          <button type="button" data-rescue-tab="requests" aria-selected="true">Current requests</button>
+          <button type="button" data-rescue-tab="history" aria-selected="false">Rescue history</button>
+        </nav>
+
+        <section class="rescue-panel" data-rescue-panel="requests" aria-labelledby="rescueRequestsTitle">
+          <header class="rescue-panel__heading">
+            <div>
+              <h2 id="rescueRequestsTitle">Current requests</h2>
+              <p data-rescue-requests-summary>Loading requests sent to you…</p>
+            </div>
+            <button type="button" class="rescue-refresh" data-rescue-requests-refresh>Refresh</button>
+          </header>
+          <div class="rescue-list" data-rescue-requests-list aria-live="polite"></div>
+        </section>
+
+        <section class="rescue-panel" data-rescue-panel="history" aria-labelledby="rescueHistoryTitle" hidden>
+          <header class="rescue-panel__heading">
+            <div>
+              <h2 id="rescueHistoryTitle">Rescue history</h2>
+              <p data-rescue-history-summary>Requests you previously accepted appear here.</p>
+            </div>
+            <button type="button" class="rescue-refresh" data-rescue-history-refresh>Refresh</button>
+          </header>
+          <div class="rescue-list" data-rescue-history-list aria-live="polite"></div>
+          <button type="button" class="rescue-load-more" data-rescue-history-more hidden>Load more</button>
+        </section>
+      </div>
     </main>
   </div>
   <script type="module" src="../../js/app.js"></script>

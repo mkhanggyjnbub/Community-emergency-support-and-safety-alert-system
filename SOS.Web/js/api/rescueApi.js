@@ -2,5 +2,10 @@ import { apiClient } from "./apiClient.js";
 
 export const rescueApi = {
   getAll: () => apiClient.get("/rescue"),
-  getById: (id) => apiClient.get(`/rescue/${id}`),
+  accept: (sosRequestId) => apiClient.post(
+    `/rescue/${encodeURIComponent(sosRequestId)}/accept`,
+  ),
+  getHistory: (page = 1, pageSize = 20) => apiClient.get(
+    `/rescue/history?page=${encodeURIComponent(page)}&pageSize=${encodeURIComponent(pageSize)}`,
+  ),
 };

@@ -6,6 +6,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
+using Microsoft.Extensions.Logging;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -15,7 +16,10 @@ public sealed class RescueService(
     IUserRepository users,
     INotificationRepository notifications,
     ISosRequestService sosRequestService,
-    TimeProvider timeProvider) : IRescueService
+    TimeProvider timeProvider,
+    ISosRealtimePublisher? realtime = null,
+    INotificationService? lifecycleNotifications = null,
+    ILogger<RescueService>? logger = null) : IRescueService
 {
     private static readonly string[] ActiveStatuses =
         ["pending", "accepted", "en_route", "arrived"];
@@ -112,7 +116,9 @@ public sealed class RescueService(
         if (sosRequestId == Guid.Empty)
             throw new ArgumentException("An SOS request is required.", nameof(sosRequestId));
 
-        await EnsureEligibleSupporterAsync(supporterUserId, cancellationToken);
+        var supporter = await EnsureEligibleSupporterAsync(
+            supporterUserId,
+            cancellationToken);
         var visible = await GetDispatchedSosAsync(supporterUserId, cancellationToken);
         if (visible.All(request => request.SosRequestId != sosRequestId))
             throw new ForbiddenException("This SOS request is not available to this Supporter.");
@@ -145,6 +151,44 @@ public sealed class RescueService(
         try
         {
             await rescues.SaveChangesAsync(cancellationToken);
+            if (realtime is not null)
+            {
+                try
+                {
+                    await realtime.PublishRescueStatusChangedAsync(
+                        sosRequestId,
+                        rescue.RescueRequestId,
+                        rescue.Status,
+                        cancellationToken);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    logger?.LogWarning(
+                        exception,
+                        "Rescue {RescueRequestId} was accepted, but its realtime update could not be published.",
+                        rescue.RescueRequestId);
+                }
+            }
+            if (lifecycleNotifications is not null)
+            {
+                try
+                {
+                    await lifecycleNotifications.QueueRescueAcceptedAsync(
+                        sos.RequesterUserId,
+                        supporterUserId,
+                        supporter.FullName,
+                        sosRequestId,
+                        rescue.RescueRequestId,
+                        cancellationToken);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    logger?.LogWarning(
+                        exception,
+                        "Rescue {RescueRequestId} was accepted, but the requester notification could not be queued.",
+                        rescue.RescueRequestId);
+                }
+            }
             return ToResponse(rescue);
         }
         catch (PersistenceConflictException)
@@ -159,7 +203,7 @@ public sealed class RescueService(
         }
     }
 
-    private async Task EnsureEligibleSupporterAsync(
+    private async Task<AppUser> EnsureEligibleSupporterAsync(
         Guid supporterUserId,
         CancellationToken cancellationToken)
     {
@@ -172,6 +216,7 @@ public sealed class RescueService(
             !string.Equals(supporter.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase) ||
             !supporter.IsAvailableForSupport)
             throw new ForbiddenException("Enable support availability with an active Supporter account first.");
+        return supporter;
     }
 
     private async Task<IReadOnlyList<ActiveSosMapResponse>> GetDispatchedSosAsync(

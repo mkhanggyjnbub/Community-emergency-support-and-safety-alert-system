@@ -378,7 +378,12 @@ class _MapSosRepository implements SosRepository {
   }
 
   @override
-  Future<void> enqueueClose(String sosId, DateTime closedAt) async {}
+  Future<void> enqueueClose(
+    String sosId,
+    DateTime closedAt, {
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  }) async {}
 
   @override
   Future<List<SosModel>> getActiveRequests() async => requests;

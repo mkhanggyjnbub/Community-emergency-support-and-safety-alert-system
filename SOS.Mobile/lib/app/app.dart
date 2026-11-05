@@ -77,6 +77,7 @@ import '../services/firebase_service.dart';
 import '../services/notification_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/sos_evidence_recorder.dart';
+import '../services/sos_alert_sound_service.dart';
 import '../services/storage_service.dart';
 import '../services/sync_service.dart';
 import 'routes.dart';
@@ -123,6 +124,7 @@ class _SosAppState extends State<SosApp> {
   late final NotificationService _deviceNotificationService;
   late final SignalRService _notificationRealtime;
   late final SignalRService _mapRealtime;
+  late final SosAlertSoundService _sosAlertSound;
   String? _boundSessionUserId;
   String? _liveSharingUserId;
   late final EmergencyCommunicationGateway _emergencyCommunication;
@@ -172,6 +174,7 @@ class _SosAppState extends State<SosApp> {
       accessTokenProvider: _secureStorageService.readAccessToken,
     );
     _notificationApi = NotificationApi(_apiClient);
+    _sosAlertSound = SosAlertSoundService();
     _deviceNotificationService = NotificationService(
       FirebaseService(),
       _notificationApi,
@@ -185,6 +188,9 @@ class _SosAppState extends State<SosApp> {
         }
         if (notification.type == 'sos_alert') {
           unawaited(_rescueProvider.load());
+          if (_sessionProvider.currentUser?.userType == 'Supporter') {
+            unawaited(_sosAlertSound.play(notification.id));
+          }
         }
         if (shouldShowManagedNotificationPopup(notification)) {
           _showManagedNotificationPopup(notification);
@@ -246,6 +252,7 @@ class _SosAppState extends State<SosApp> {
     _profileRepository = RemoteProfileRepository(ProfileApi(_apiClient));
     _rescueProvider = RescueProvider(
       RemoteRescueRepository(RescueApi(_apiClient)),
+      realtime: _notificationRealtime,
     );
     _contactRepository = CachedContactRepository(
       ContactDao(LocalDatabase.shared),
@@ -272,6 +279,7 @@ class _SosAppState extends State<SosApp> {
       final previousOwner = _boundSessionUserId;
       _boundSessionVersion = _sessionProvider.sessionVersion;
       _shownManagedNotificationIds.clear();
+      _sosAlertSound.clearSession();
       _apiClient.cancelBackgroundReads();
       _apiClient.setBackgroundPaused(false);
       _boundSessionUserId = boundUserId;
@@ -310,6 +318,7 @@ class _SosAppState extends State<SosApp> {
       unawaited(_liveSharing.restore(remoteUserId));
       unawaited(_notificationProvider.load());
       if (_sessionProvider.currentUser?.userType == 'Supporter') {
+        _rescueProvider.startRealtime();
         unawaited(_rescueProvider.load());
       }
       unawaited(_notificationProvider.startRealtime());
@@ -353,6 +362,7 @@ class _SosAppState extends State<SosApp> {
     _notificationProvider.dispose();
     _rescueProvider.dispose();
     unawaited(_deviceNotificationService.stop());
+    unawaited(_sosAlertSound.dispose());
     _evidenceProvider.dispose();
     _commentProvider.dispose();
     _mapProvider.dispose();

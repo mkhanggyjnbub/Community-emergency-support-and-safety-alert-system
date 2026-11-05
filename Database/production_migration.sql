@@ -235,6 +235,8 @@ CREATE TABLE sos_request (
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'resolved', 'cancelled', 'false_alarm')),
     triggered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     closed_at timestamptz,
+    close_reason_code varchar(30) CHECK (close_reason_code IS NULL OR close_reason_code IN ('safe', 'accidental', 'other')),
+    close_reason_detail text CHECK (close_reason_code IS DISTINCT FROM 'other' OR NULLIF(btrim(close_reason_detail), '') IS NOT NULL),
     last_location geometry(Point, 4326),
     last_location_captured_at timestamptz
 );

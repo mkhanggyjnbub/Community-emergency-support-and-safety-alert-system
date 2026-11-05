@@ -40,7 +40,21 @@ let realtimeStarted = false;
 let activeSession = null;
 let managedNotificationSyncTimer = null;
 let managedNotificationSyncPromise = null;
+let supportAvailabilityController = null;
 const shownManagedNotificationIds = new Set();
+const playedSosAlertIds = new Set();
+const sosAlertAudioUrl = new URL("assets/audio/sos_alert.mp3", webRoot).href;
+
+function playSosAlert(notification) {
+  if (activeSession?.role !== "Supporter" || notification?.notificationType !== "sos_alert") return;
+  const notificationId = notification.notificationId;
+  if (!notificationId || playedSosAlertIds.has(notificationId) || typeof Audio === "undefined") return;
+  playedSosAlertIds.add(notificationId);
+  const audio = new Audio(sosAlertAudioUrl);
+  audio.play().catch((error) => {
+    console.warn("Could not play the SOS alert sound. Check browser autoplay permission and the audio asset.", error);
+  });
+}
 
 function publishRealtimeState(connected) {
   document.documentElement.dataset.sosRealtimeState = connected ? "connected" : "disconnected";
@@ -110,7 +124,7 @@ function syncManagedNotifications() {
     .then((notifications) => {
       if (!Array.isArray(notifications)) return;
       const nextNotification = notifications.find((notification) =>
-        ["normal", "emergency"].includes(notification.notificationType) &&
+        ["emergency", "rescue_accepted", "sos_cancelled"].includes(notification.notificationType) &&
         !notification.isRead &&
         !wasManagedNotificationShown(notification.notificationId));
       if (nextNotification) showManagedNotification(nextNotification);
@@ -167,10 +181,17 @@ async function startNotificationRealtime() {
     if (!realtimeClient) {
       realtimeClient = createSignalRClient();
       realtimeClient.onNotificationReceived((notification) => {
+        playSosAlert(notification);
         showManagedNotification(notification);
         document.dispatchEvent(new CustomEvent("sos:notification-received", {
           detail: notification,
         }));
+      });
+      realtimeClient.onSosUpdated((change) => {
+        document.dispatchEvent(new CustomEvent("sos:sos-updated", { detail: change }));
+      });
+      realtimeClient.onRescueStatusChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:rescue-status-changed", { detail: change }));
       });
       realtimeClient.onLocationSharingStarted((location) => {
         document.dispatchEvent(new CustomEvent("sos:location-updated", { detail: location }));
@@ -323,6 +344,23 @@ async function bootstrap() {
     });
   }
 
+  if (session?.role === "Supporter" && session?.loginType === "USER") {
+    void import("./services/supportAvailabilityService.js")
+      .then(async ({ supportAvailabilityService }) => {
+        supportAvailabilityController = supportAvailabilityService;
+        if (document.querySelector('[data-feature="rescue-management"]')) return;
+        const profile = await supportAvailabilityService.getProfile();
+        supportAvailabilityService.initialize(profile, (error) => {
+          document.dispatchEvent(new CustomEvent("sos:support-location-error", {
+            detail: error,
+          }));
+        });
+      })
+      .catch((error) => {
+        console.warn("Could not restore Supporter availability location updates.", error);
+      });
+  }
+
   if (!homePage) await mountLayout(shell ?? document, session);
   document.querySelectorAll('[data-ekyc-user-entry]').forEach(link => { link.hidden = session?.loginType !== 'USER'; });
   if (session?.role !== "Administrator") {
@@ -347,6 +385,7 @@ async function bootstrap() {
         document.dispatchEvent(new Event("sos:logout"));
         activeSession = null;
         shownManagedNotificationIds.clear();
+        playedSosAlertIds.clear();
         await authService.logout();
       } catch (error) {
         console.warn("Server logout failed; local session was cleared.", error.status);
@@ -365,6 +404,8 @@ async function bootstrap() {
       managedNotificationSyncTimer = null;
       realtimeStarted = false;
       publishRealtimeState(false);
+      supportAvailabilityController?.dispose();
+      supportAvailabilityController = null;
       void realtimeClient?.stop();
     }, { once: true });
     if (!homePage) mountUnreadNotificationBadge();
@@ -407,6 +448,7 @@ async function bootstrap() {
   const settingsHome = document.querySelector('[data-feature="settings-home"]');
   const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');
   const evidencePage = document.querySelector('[data-feature="evidence"]');
+  const rescuePage = document.querySelector('[data-feature="rescue-management"]');
   if (settingsHome && !["Customer", "Supporter"].includes(session?.role)) {
     window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
     return;
@@ -430,6 +472,14 @@ async function bootstrap() {
     }
     const { mountEvidencePage } = await import("./pages/evidencePage.js");
     mountEvidencePage(evidencePage, session);
+  }
+  if (rescuePage) {
+    if (session?.role !== "Supporter" || session?.loginType !== "USER") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountRescueManagementPage } = await import("./pages/rescueManagementPage.js");
+    await mountRescueManagementPage(rescuePage);
   }
   const violationBehaviorPage = document.querySelector('[data-feature="violation-behaviors"]');
   if (violationBehaviorPage) {

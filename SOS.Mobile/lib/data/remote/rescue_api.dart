@@ -29,4 +29,17 @@ class RescueApi {
     }
     return RescueAcceptance.fromJson(Map<String, Object?>.from(response));
   }
+
+  Future<RescueHistoryPage> getHistory({
+    required int page,
+    required int pageSize,
+  }) async {
+    final response = await _client.get(
+      '${ApiConstants.rescues}/history?page=$page&pageSize=$pageSize',
+    );
+    if (response is! Map) {
+      throw const FormatException('Rescue history must be an object.');
+    }
+    return RescueHistoryPage.fromJson(Map<String, Object?>.from(response));
+  }
 }

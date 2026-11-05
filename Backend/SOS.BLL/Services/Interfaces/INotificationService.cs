@@ -73,4 +73,13 @@ public interface INotificationService
         bool notifySupportersAndDispatchers,
         bool notifySafetyCircle,
         CancellationToken cancellationToken = default);
+
+    Task QueueRescueAcceptedAsync(
+        Guid requesterId, Guid supporterId, string supporterName,
+        Guid sosRequestId, Guid rescueRequestId,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    Task QueueSosClosedAsync(
+        Guid requesterId, Guid sosRequestId, string reason,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

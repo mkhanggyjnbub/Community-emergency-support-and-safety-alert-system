@@ -7,6 +7,7 @@ using SOS.DAL.Repositories.Interfaces;
 using SOS.BLL.DTOs.SosRequests;
 using System.Text.Json;
 using SOS.Shared.Constants;
+using Microsoft.Extensions.Logging;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -17,19 +18,28 @@ public sealed class SosRequestService : ISosRequestService
     private readonly INotificationService _notificationService;
     private readonly ISafetyCircleRepository _safetyCircleRepository;
     private readonly ISosDispatchService? _sosDispatchService;
+    private readonly ISosRealtimePublisher? _realtime;
+    private readonly IRescueRepository? _rescueRepository;
+    private readonly ILogger<SosRequestService>? _logger;
 
     public SosRequestService(
         ISosRequestRepository sosRequestRepository,
         IUserRepository userRepository,
         INotificationService notificationService,
         ISafetyCircleRepository safetyCircleRepository,
-        ISosDispatchService? sosDispatchService = null)
+        ISosDispatchService? sosDispatchService = null,
+        ISosRealtimePublisher? realtime = null,
+        IRescueRepository? rescueRepository = null,
+        ILogger<SosRequestService>? logger = null)
     {
         _sosRequestRepository = sosRequestRepository;
         _userRepository = userRepository;
         _notificationService = notificationService;
         _safetyCircleRepository = safetyCircleRepository;
         _sosDispatchService = sosDispatchService;
+        _realtime = realtime;
+        _rescueRepository = rescueRepository;
+        _logger = logger;
     }
 
     public async Task<IReadOnlyList<ActiveSosMapResponse>> GetActiveForMapAsync(
@@ -142,14 +152,77 @@ public sealed class SosRequestService : ISosRequestService
             cancellationToken) ?? throw new KeyNotFoundException();
         EnsureSameRequester(entity, requesterUserId);
 
-        if (!string.Equals(entity.Status, "resolved", StringComparison.OrdinalIgnoreCase))
+        var closeReason = NormalizeCloseReason(request.ReasonCode, request.ReasonDetail);
+
+        if (entity.Status is "pending" or "active")
         {
-            entity.Status = "resolved";
+            entity.Status = closeReason.Status;
             entity.ClosedAt = (request.ClosedAt ?? DateTimeOffset.UtcNow).UtcDateTime;
+            entity.CloseReasonCode = closeReason.Code;
+            entity.CloseReasonDetail = closeReason.Detail;
+            var activeRescues = _rescueRepository is null
+                ? []
+                : await _rescueRepository.GetActiveBySosAsync(sosRequestId, cancellationToken);
+            foreach (var rescue in activeRescues)
+            {
+                rescue.Status = "cancelled";
+                rescue.CancelReason = closeReason.DisplayText;
+            }
             await _sosRequestRepository.SaveChangesAsync(cancellationToken);
+            if (_realtime is not null)
+            {
+                try
+                {
+                    await _realtime.PublishSosUpdatedAsync(
+                        entity.SosRequestId,
+                        entity.Status,
+                        cancellationToken);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    _logger?.LogWarning(
+                        exception,
+                        "SOS {SosRequestId} was closed, but its realtime update could not be published.",
+                        entity.SosRequestId);
+                }
+            }
+        }
+
+        try
+        {
+            await _notificationService.QueueSosClosedAsync(
+                requesterUserId,
+                sosRequestId,
+                entity.CloseReasonDetail ?? closeReason.DisplayText,
+                cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger?.LogWarning(
+                exception,
+                "SOS {SosRequestId} was closed, but its cancellation notification could not be queued.",
+                sosRequestId);
         }
 
         return entity.ToCloseResponse();
+    }
+
+    private static (string Code, string? Detail, string Status, string DisplayText)
+        NormalizeCloseReason(string? reasonCode, string? reasonDetail)
+    {
+        var code = reasonCode?.Trim().ToLowerInvariant();
+        var detail = reasonDetail?.Trim();
+        if (detail?.Length > 500)
+            throw new ArgumentException("The SOS cancellation reason must not exceed 500 characters.");
+        return code switch
+        {
+            "safe" => ("safe", null, "resolved", "The requester is safe and no longer needs support."),
+            "accidental" => ("accidental", null, "false_alarm", "The SOS was activated accidentally."),
+            "other" when !string.IsNullOrWhiteSpace(detail) =>
+                ("other", detail, "cancelled", detail),
+            "other" => throw new ArgumentException("Enter a reason when selecting Other."),
+            _ => throw new ArgumentException("ReasonCode must be safe, accidental or other.")
+        };
     }
 
     private async Task<(SosRequest Entity, bool Created)> CreateOrGetAsync(

@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../../models/notification_model.dart';
 
 bool shouldShowManagedNotificationPopup(NotificationModel notification) =>
-    notification.type == 'emergency' && !notification.isRead;
+    const {'emergency', 'rescue_accepted', 'sos_cancelled'}
+        .contains(notification.type) &&
+    !notification.isRead;
 
 Future<void> showManagedNotificationPopup(
   BuildContext context,

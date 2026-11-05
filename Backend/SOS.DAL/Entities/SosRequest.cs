@@ -32,6 +32,10 @@ public partial class SosRequest
 
     public DateTime? ClosedAt { get; set; }
 
+    public string? CloseReasonCode { get; set; }
+
+    public string? CloseReasonDetail { get; set; }
+
     public Point? LastLocation { get; set; }
 
     public DateTime? LastLocationCapturedAt { get; set; }

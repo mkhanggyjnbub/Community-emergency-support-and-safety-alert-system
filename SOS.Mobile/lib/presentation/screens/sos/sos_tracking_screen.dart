@@ -7,6 +7,7 @@ import '../../../app/routes.dart';
 import '../../../app/theme.dart';
 import '../../../models/sos_model.dart';
 import '../../../providers/sos_provider.dart';
+import '../../components/sos_close_dialog.dart';
 
 class SosTrackingScreen extends StatelessWidget {
   const SosTrackingScreen({super.key});
@@ -129,7 +130,9 @@ class _ActiveSosSheet extends StatelessWidget {
                     key: const ValueKey('stop-active-sos-from-tracking'),
                     onPressed: provider.isStoppingSos
                         ? null
-                        : () => unawaited(provider.stopActiveSos()),
+                        : () => unawaited(
+                            confirmAndStopActiveSos(context, provider),
+                          ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppPalette.emergency,
                       side: const BorderSide(color: Color(0xFFF2B8B5)),

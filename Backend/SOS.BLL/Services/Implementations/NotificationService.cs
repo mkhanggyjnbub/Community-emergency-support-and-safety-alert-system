@@ -627,6 +627,88 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         }
     }
 
+    public async Task QueueRescueAcceptedAsync(
+        Guid requesterId,
+        Guid supporterId,
+        string supporterName,
+        Guid sosRequestId,
+        Guid rescueRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        if (requesterId == Guid.Empty || supporterId == Guid.Empty ||
+            sosRequestId == Guid.Empty || rescueRequestId == Guid.Empty)
+        {
+            throw new ArgumentException("Rescue notification context is invalid.");
+        }
+        if (await _notificationRepository.ExistsAsync(
+                item => item.NotificationId == rescueRequestId,
+                cancellationToken))
+        {
+            return;
+        }
+
+        var displayName = string.IsNullOrWhiteSpace(supporterName)
+            ? "A Supporter"
+            : supporterName.Trim();
+        var notification = CreateLifecycleNotification(
+            rescueRequestId,
+            supporterId,
+            NotificationConstants.RescueAcceptedType,
+            "Your SOS has been accepted",
+            $"{displayName} is responding to your SOS request.",
+            sosRequestId,
+            [requesterId]);
+        await SaveAndPublishLifecycleAsync(
+            notification,
+            [requesterId],
+            displayName,
+            "Supporter",
+            cancellationToken);
+    }
+
+    public async Task QueueSosClosedAsync(
+        Guid requesterId,
+        Guid sosRequestId,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        if (requesterId == Guid.Empty || sosRequestId == Guid.Empty)
+            throw new ArgumentException("SOS cancellation notification context is invalid.");
+        if (await _notificationRepository.ExistsAsync(
+                item => item.NotificationType == NotificationConstants.SosCancelledType &&
+                    item.TargetType == NotificationConstants.SosRequestTarget &&
+                    item.TargetId == sosRequestId,
+                cancellationToken))
+        {
+            return;
+        }
+
+        var recipientIds = (await _notificationRepository.GetAppUserRecipientIdsAsync(
+                sosRequestId,
+                cancellationToken))
+            .Where(id => id != requesterId)
+            .Distinct()
+            .ToArray();
+        if (recipientIds.Length == 0) return;
+
+        var notification = CreateLifecycleNotification(
+            Guid.CreateVersion7(),
+            requesterId,
+            NotificationConstants.SosCancelledType,
+            "SOS request ended",
+            string.IsNullOrWhiteSpace(reason)
+                ? "The requester ended this SOS request."
+                : $"The requester ended this SOS request: {reason.Trim()}",
+            sosRequestId,
+            recipientIds);
+        await SaveAndPublishLifecycleAsync(
+            notification,
+            recipientIds,
+            "Community member",
+            "Customer",
+            cancellationToken);
+    }
+
     public async Task NotifySosAsync(
         Guid requesterId, string requesterName, string? requesterPhoneNumber,
         string sosContent, Guid sosRequestId,
@@ -767,6 +849,74 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
                 _logger.LogWarning(exception,
                     "SOS notification {NotificationId} could not be delivered to staff {RecipientId}.",
                     notification.NotificationId, recipientId);
+            }
+        }
+    }
+
+    private static Notification CreateLifecycleNotification(
+        Guid notificationId,
+        Guid createdByUserId,
+        string type,
+        string title,
+        string content,
+        Guid sosRequestId,
+        IReadOnlyCollection<Guid> recipientIds) => new()
+    {
+        NotificationId = notificationId,
+        CreatedByAppUserId = createdByUserId,
+        NotificationType = type,
+        Title = title,
+        Content = content,
+        TargetType = NotificationConstants.SosRequestTarget,
+        TargetId = sosRequestId,
+        CreatedAt = DateTime.UtcNow,
+        NotificationRecipients = recipientIds.Select(recipientId =>
+            new NotificationRecipient
+            {
+                RecipientId = Guid.CreateVersion7(),
+                NotificationId = notificationId,
+                AppUserId = recipientId,
+                DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                IsHidden = false
+            }).ToList()
+    };
+
+    private async Task SaveAndPublishLifecycleAsync(
+        Notification notification,
+        IReadOnlyCollection<Guid> recipientIds,
+        string senderName,
+        string senderRole,
+        CancellationToken cancellationToken)
+    {
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+        var response = new NotificationResponse
+        {
+            NotificationId = notification.NotificationId,
+            NotificationType = notification.NotificationType,
+            Title = notification.Title,
+            Summary = notification.Content,
+            SenderName = senderName,
+            SenderRole = senderRole,
+            CreatedAt = notification.CreatedAt,
+            IsRead = false
+        };
+        foreach (var recipientId in recipientIds)
+        {
+            try
+            {
+                await _realtimePublisher.PublishToUserAsync(
+                    recipientId,
+                    response,
+                    cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Lifecycle notification {NotificationId} could not be delivered to {RecipientId}.",
+                    notification.NotificationId,
+                    recipientId);
             }
         }
     }

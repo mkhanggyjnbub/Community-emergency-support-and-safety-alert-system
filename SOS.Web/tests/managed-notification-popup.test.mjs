@@ -17,9 +17,11 @@ const notification = {
   createdAt: '2026-11-03T05:30:00Z',
 };
 
-test('managed popup accepts only dispatcher emergency notifications for app users', () => {
+test('managed popup accepts emergency and SOS lifecycle notifications for app users', () => {
   assert.equal(shouldShowManagedNotificationPopup(notification, 'Customer'), false);
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'emergency' }, 'Supporter'), true);
+  assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'rescue_accepted' }, 'Customer'), true);
+  assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'sos_cancelled' }, 'Supporter'), true);
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'safety_circle_request' }, 'Customer'), false);
   assert.equal(shouldShowManagedNotificationPopup(notification, 'Administrator'), false);
   assert.equal(shouldShowManagedNotificationPopup(notification, 'Customer', true), false);

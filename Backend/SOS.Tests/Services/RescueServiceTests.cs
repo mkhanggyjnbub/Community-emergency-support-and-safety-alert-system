@@ -109,11 +109,14 @@ public sealed class RescueServiceTests
         var users = new Mock<IUserRepository>();
         var notifications = new Mock<INotificationRepository>();
         var visibleSos = new Mock<ISosRequestService>();
+        var realtime = new Mock<ISosRealtimePublisher>();
+        var lifecycleNotifications = new Mock<INotificationService>();
         users.Setup(repository => repository.GetByIdAsync(
                 It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AppUser
             {
                 AppUserId = supporterId,
+                FullName = "Supporter A",
                 UserType = "Supporter",
                 Status = "active",
                 SupporterStatus = "active",
@@ -167,7 +170,9 @@ public sealed class RescueServiceTests
             users.Object,
             notifications.Object,
             visibleSos.Object,
-            TimeProvider.System);
+            TimeProvider.System,
+            realtime.Object,
+            lifecycleNotifications.Object);
 
         var response = await service.AcceptAsync(supporterId, sosId);
 
@@ -181,6 +186,18 @@ public sealed class RescueServiceTests
                 request.Status == "accepted"),
             It.IsAny<CancellationToken>()), Times.Once);
         rescues.Verify(repository => repository.SaveChangesAsync(
+            It.IsAny<CancellationToken>()), Times.Once);
+        realtime.Verify(publisher => publisher.PublishRescueStatusChangedAsync(
+            sosId,
+            response.RescueRequestId,
+            "accepted",
+            It.IsAny<CancellationToken>()), Times.Once);
+        lifecycleNotifications.Verify(service => service.QueueRescueAcceptedAsync(
+            requesterId,
+            supporterId,
+            "Supporter A",
+            sosId,
+            response.RescueRequestId,
             It.IsAny<CancellationToken>()), Times.Once);
     }
 }

@@ -429,7 +429,10 @@ class SosProvider extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> stopActiveSos() async {
+  Future<void> stopActiveSos({
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  }) async {
     if (!isSosActive || isStoppingSos) return;
     final sosId = lastSosId;
     final ownerUserId = _activeOwnerUserId;
@@ -449,7 +452,12 @@ class SosProvider extends ChangeNotifier {
     } finally {
       try {
         if (sosId != null) {
-          await _repository.enqueueClose(sosId, DateTime.now().toUtc());
+          await _repository.enqueueClose(
+            sosId,
+            DateTime.now().toUtc(),
+            reasonCode: reasonCode,
+            reasonDetail: reasonDetail,
+          );
         }
         syncState = SosSyncState.pending;
         syncErrorMessage = null;

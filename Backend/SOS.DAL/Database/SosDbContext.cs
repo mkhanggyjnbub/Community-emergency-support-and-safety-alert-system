@@ -1414,6 +1414,10 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("sos_request_id");
             entity.Property(e => e.ClosedAt).HasColumnName("closed_at");
+            entity.Property(e => e.CloseReasonCode)
+                .HasMaxLength(30)
+                .HasColumnName("close_reason_code");
+            entity.Property(e => e.CloseReasonDetail).HasColumnName("close_reason_detail");
             entity.Property(e => e.DangerLevel)
                 .HasMaxLength(30)
                 .HasColumnName("danger_level");

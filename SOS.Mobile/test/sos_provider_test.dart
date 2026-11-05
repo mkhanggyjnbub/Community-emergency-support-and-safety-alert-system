@@ -240,12 +240,17 @@ void main() {
     expect(provider.isSosActive, isTrue);
     expect(provider.isRecordingEvidence, isTrue);
 
-    await provider.stopActiveSos();
+    await provider.stopActiveSos(
+      reasonCode: 'other',
+      reasonDetail: 'A family member arrived.',
+    );
     expect(provider.isSosActive, isFalse);
     expect(provider.isRecordingEvidence, isFalse);
     expect(recorder.savedOwnerUserId, 'user-1');
     expect(recorder.savedSosRequestId, repository.requests.single.id);
     expect(repository.closedSosId, repository.requests.single.id);
+    expect(repository.closeReasonCode, 'other');
+    expect(repository.closeReasonDetail, 'A family member arrived.');
     provider.dispose();
   });
 
@@ -478,6 +483,8 @@ class _FakeSosRepository implements SosRepository {
   final Object? currentUserError;
   final List<SosModel> requests = [];
   String? closedSosId;
+  String? closeReasonCode;
+  String? closeReasonDetail;
   int synchronizeCalls = 0;
   int activeRequestCalls = 0;
   bool authenticated = true;
@@ -515,8 +522,15 @@ class _FakeSosRepository implements SosRepository {
       requests.add(request);
 
   @override
-  Future<void> enqueueClose(String sosId, DateTime closedAt) async {
+  Future<void> enqueueClose(
+    String sosId,
+    DateTime closedAt, {
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  }) async {
     closedSosId = sosId;
+    closeReasonCode = reasonCode;
+    closeReasonDetail = reasonDetail;
   }
 
   @override

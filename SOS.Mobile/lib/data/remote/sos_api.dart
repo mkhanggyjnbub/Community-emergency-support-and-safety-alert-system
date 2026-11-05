@@ -42,10 +42,19 @@ class SosApi {
     return serverId;
   }
 
-  Future<void> close(SosModel request, DateTime closedAt) async {
+  Future<void> close(
+    SosModel request,
+    DateTime closedAt, {
+    required String reasonCode,
+    String? reasonDetail,
+  }) async {
     await _client.put(
       '${ApiConstants.sosRequests}/${request.id}/close',
-      body: {'closedAt': closedAt.toUtc().toIso8601String()},
+      body: {
+        'closedAt': closedAt.toUtc().toIso8601String(),
+        'reasonCode': reasonCode,
+        'reasonDetail': ?reasonDetail,
+      },
     );
   }
 }

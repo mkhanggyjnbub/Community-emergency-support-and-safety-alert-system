@@ -34,6 +34,17 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Guid>> GetAppUserRecipientIdsAsync(
+        Guid notificationId,
+        CancellationToken cancellationToken = default) =>
+        await DbContext.NotificationRecipients
+            .AsNoTracking()
+            .Where(recipient => recipient.NotificationId == notificationId &&
+                recipient.AppUserId.HasValue)
+            .Select(recipient => recipient.AppUserId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
     public async Task<(IReadOnlyList<NotificationRecipient> Items, int TotalCount)> SearchReceivedNotificationsAsync(
         Guid staffId, ReceivedNotificationFilter filter,
         CancellationToken cancellationToken = default)

@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
@@ -29,23 +30,80 @@ public sealed class SosRequestServiceTests
                 TriggeredAt = DateTime.UtcNow.AddMinutes(-5)
             }
         };
+        var realtime = new Mock<ISosRealtimePublisher>();
         var service = new SosRequestService(
             repository, new UserRepositoryStub(), new NotificationServiceStub(),
-            new SafetyCircleRepositoryStub());
+            new SafetyCircleRepositoryStub(), realtime: realtime.Object);
         var closedAt = DateTimeOffset.UtcNow;
 
         var first = await service.CloseAsync(
             ownerUserId,
             sosRequestId,
-            new CloseSosRequest { ClosedAt = closedAt });
+            new CloseSosRequest { ClosedAt = closedAt, ReasonCode = "safe" });
         var repeated = await service.CloseAsync(
             ownerUserId,
             sosRequestId,
-            new CloseSosRequest { ClosedAt = closedAt.AddMinutes(1) });
+            new CloseSosRequest { ClosedAt = closedAt.AddMinutes(1), ReasonCode = "safe" });
 
         Assert.AreEqual("resolved", first.Status);
+        Assert.AreEqual("safe", first.ReasonCode);
+        Assert.AreEqual("safe", repository.Entity.CloseReasonCode);
         Assert.AreEqual(first.ClosedAt, repeated.ClosedAt);
         Assert.AreEqual(1, repository.SaveChangesCallCount);
+        realtime.Verify(publisher => publisher.PublishSosUpdatedAsync(
+            sosRequestId,
+            "resolved",
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task CloseAsync_OtherReasonCancelsActiveRescueAssignments()
+    {
+        var ownerUserId = Guid.NewGuid();
+        var sosRequestId = Guid.NewGuid();
+        var repository = new SosRequestRepositoryStub
+        {
+            Entity = new SosRequest
+            {
+                SosRequestId = sosRequestId,
+                RequesterUserId = ownerUserId,
+                Status = "active",
+                TriggeredAt = DateTime.UtcNow.AddMinutes(-5)
+            }
+        };
+        var rescue = new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = sosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            Status = "accepted"
+        };
+        var rescues = new Mock<IRescueRepository>();
+        rescues.Setup(item => item.GetActiveBySosAsync(
+                sosRequestId,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([rescue]);
+        var service = new SosRequestService(
+            repository,
+            new UserRepositoryStub(),
+            new NotificationServiceStub(),
+            new SafetyCircleRepositoryStub(),
+            rescueRepository: rescues.Object);
+
+        var response = await service.CloseAsync(
+            ownerUserId,
+            sosRequestId,
+            new CloseSosRequest
+            {
+                ReasonCode = "other",
+                ReasonDetail = "A family member arrived."
+            });
+
+        Assert.AreEqual("cancelled", response.Status);
+        Assert.AreEqual("other", response.ReasonCode);
+        Assert.AreEqual("A family member arrived.", response.ReasonDetail);
+        Assert.AreEqual("cancelled", rescue.Status);
+        Assert.AreEqual("A family member arrived.", rescue.CancelReason);
     }
 
     [TestMethod]

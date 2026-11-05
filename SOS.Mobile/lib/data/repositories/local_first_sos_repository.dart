@@ -27,8 +27,17 @@ class LocalFirstSosRepository implements SosRepository {
   }
 
   @override
-  Future<void> enqueueClose(String sosId, DateTime closedAt) =>
-      _dao.enqueueClose(sosId, closedAt);
+  Future<void> enqueueClose(
+    String sosId,
+    DateTime closedAt, {
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  }) => _dao.enqueueClose(
+    sosId,
+    closedAt,
+    reasonCode: reasonCode,
+    reasonDetail: reasonDetail,
+  );
 
   @override
   Future<List<SosModel>> getActiveRequests() async {
@@ -108,7 +117,12 @@ class LocalFirstSosRepository implements SosRepository {
     )).where((item) => item.sosId == sosId).firstOrNull;
     if (close == null || !await _dao.claimCloseForSync(sosId)) return false;
     try {
-      await _api.close(sos!, close.closedAt);
+      await _api.close(
+        sos!,
+        close.closedAt,
+        reasonCode: close.reasonCode,
+        reasonDetail: close.reasonDetail,
+      );
       await _dao.markCloseSyncSuccess(sosId);
       return true;
     } catch (error) {

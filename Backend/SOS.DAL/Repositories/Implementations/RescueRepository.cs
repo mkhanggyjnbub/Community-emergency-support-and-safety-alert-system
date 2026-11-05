@@ -12,6 +12,15 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
     {
     }
 
+    public async Task<IReadOnlyList<RescueRequest>> GetActiveBySosAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken = default) =>
+        await Entities
+            .Where(rescue => rescue.SosRequestId == sosRequestId &&
+                (rescue.Status == "pending" || rescue.Status == "accepted" ||
+                 rescue.Status == "en_route" || rescue.Status == "arrived"))
+            .ToListAsync(cancellationToken);
+
     public async Task<(IReadOnlyList<RescueRequest> Items, int TotalCount)> GetHistoryAsync(
         Guid supporterUserId,
         int page,

@@ -6,7 +6,12 @@ abstract interface class SosRepository {
   Future<List<SosModel>> getActiveRequests();
   Future<List<ActiveSosMapItem>> getVisibleActiveRequests();
   Future<void> enqueueOfflineRequest(SosModel request);
-  Future<void> enqueueClose(String sosId, DateTime closedAt);
+  Future<void> enqueueClose(
+    String sosId,
+    DateTime closedAt, {
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  });
   Future<bool> trySyncRequest(String sosId);
   Future<bool> trySyncClose(String sosId);
   Future<String?> getLastSyncError(String sosId);
