@@ -68,6 +68,9 @@ public sealed class PenaltyService : IPenaltyService
             request.PenaltyName,
             request.CredibilityDeduction,
             request.SuspensionMinutes,
+            request.IsActive,
+            request.IsPermanentSuspension,
+            excludingPenaltyId: null,
             cancellationToken);
         var now = DateTime.UtcNow;
         var penalty = new Penalty
@@ -77,6 +80,7 @@ public sealed class PenaltyService : IPenaltyService
             PenaltyName = values.Name,
             CredibilityDeduction = values.CredibilityDeduction,
             SuspensionMinutes = values.SuspensionMinutes,
+            IsPermanentSuspension = values.IsPermanentSuspension,
             IsActive = request.IsActive,
             CreatedByStaffId = createdByStaffId,
             UpdatedAt = now
@@ -98,6 +102,9 @@ public sealed class PenaltyService : IPenaltyService
             request.PenaltyName,
             request.CredibilityDeduction,
             request.SuspensionMinutes,
+            request.IsActive,
+            request.IsPermanentSuspension,
+            penaltyId,
             cancellationToken);
         var penalty = await _repository.GetByIdAsync(
             penaltyId,
@@ -112,6 +119,7 @@ public sealed class PenaltyService : IPenaltyService
         penalty.PenaltyName = values.Name;
         penalty.CredibilityDeduction = values.CredibilityDeduction;
         penalty.SuspensionMinutes = values.SuspensionMinutes;
+        penalty.IsPermanentSuspension = values.IsPermanentSuspension;
         penalty.IsActive = request.IsActive;
         penalty.UpdatedAt = DateTime.UtcNow;
 
@@ -143,11 +151,14 @@ public sealed class PenaltyService : IPenaltyService
         await _repository.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task<(Guid BehaviorId, string Name, int CredibilityDeduction, int SuspensionMinutes)> ValidateAsync(
+    private async Task<(Guid BehaviorId, string Name, int CredibilityDeduction, int SuspensionMinutes, bool IsPermanentSuspension)> ValidateAsync(
         Guid behaviorId,
         string? name,
         int credibilityDeduction,
         int suspensionMinutes,
+        bool isActive,
+        bool isPermanentSuspension,
+        Guid? excludingPenaltyId,
         CancellationToken cancellationToken)
     {
         EnsureValidId(behaviorId, nameof(behaviorId));
@@ -157,9 +168,9 @@ public sealed class PenaltyService : IPenaltyService
             throw new ArgumentException("PenaltyName must be between 2 and 150 characters.");
         }
 
-        if (credibilityDeduction < 0)
+        if (credibilityDeduction is < 0 or > 100)
         {
-            throw new ArgumentException("CredibilityDeduction cannot be negative.");
+            throw new ArgumentException("CredibilityDeduction must be between 0 and 100.");
         }
 
         if (suspensionMinutes < 0)
@@ -167,12 +178,52 @@ public sealed class PenaltyService : IPenaltyService
             throw new ArgumentException("SuspensionMinutes cannot be negative.");
         }
 
-        if (!await _repository.BehaviorExistsAsync(behaviorId, cancellationToken))
+        if (isPermanentSuspension && suspensionMinutes != 0)
         {
-            throw new ArgumentException("BehaviorId must reference an existing violation behavior.");
+            throw new ArgumentException("SuspensionMinutes must be 0 for a permanent suspension.");
         }
 
-        return (behaviorId, normalizedName, credibilityDeduction, suspensionMinutes);
+        var behavior = await _repository.GetBehaviorAsync(behaviorId, cancellationToken)
+            ?? throw new ArgumentException("BehaviorId must reference an existing violation behavior.");
+        ValidateSeverityConsequences(
+            behavior.Severity,
+            credibilityDeduction,
+            suspensionMinutes,
+            isPermanentSuspension);
+
+        if (isActive && await _repository.HasActivePenaltyForBehaviorAsync(
+                behaviorId,
+                excludingPenaltyId,
+                cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "Only one active penalty may be configured for a violation behavior.");
+        }
+
+        return (behaviorId, normalizedName, credibilityDeduction, suspensionMinutes, isPermanentSuspension);
+    }
+
+    private static void ValidateSeverityConsequences(
+        string severity,
+        int credibilityDeduction,
+        int suspensionMinutes,
+        bool isPermanentSuspension)
+    {
+        var normalized = severity.Trim().ToLowerInvariant();
+        var valid = normalized switch
+        {
+            "low" => credibilityDeduction <= 10 && suspensionMinutes <= 1440 && !isPermanentSuspension,
+            "medium" => credibilityDeduction is >= 5 and <= 25 && suspensionMinutes <= 4320 && !isPermanentSuspension,
+            "high" => credibilityDeduction is >= 20 and <= 50 && suspensionMinutes <= 20160 && !isPermanentSuspension,
+            "critical" => credibilityDeduction is >= 40 and <= 100,
+            _ => false
+        };
+
+        if (!valid)
+        {
+            throw new ArgumentException(
+                $"The configured deduction or suspension is not appropriate for '{normalized}' severity.");
+        }
     }
 
     private static void EnsureValidId(Guid value, string parameterName)
@@ -202,6 +253,7 @@ public sealed class PenaltyService : IPenaltyService
         penalty.PenaltyName,
         penalty.CredibilityDeduction,
         penalty.SuspensionMinutes,
+        penalty.IsPermanentSuspension,
         penalty.IsActive,
         penalty.CreatedByStaffId,
         penalty.UpdatedAt);

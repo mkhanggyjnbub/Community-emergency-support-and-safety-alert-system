@@ -170,6 +170,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAuthTokenRepository, AuthTokenRepository>();
         services.AddScoped<IViolationBehaviorRepository, ViolationBehaviorRepository>();
         services.AddScoped<IPenaltyRepository, PenaltyRepository>();
+        services.AddScoped<IViolationEnforcementRepository, ViolationEnforcementRepository>();
         services.AddScoped<ILoginDeviceRepository, LoginDeviceRepository>();
         services.AddScoped<IAuthUnitOfWork, AuthUnitOfWork>();
         services.AddSingleton<IVerificationTokenHasher, VerificationTokenHasher>();

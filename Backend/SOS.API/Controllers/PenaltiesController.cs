@@ -94,6 +94,10 @@ public sealed class PenaltiesController : ControllerBase
         {
             return BadRequest(ApiResponse<object>.Fail(exception.Message));
         }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
     }
 
     [HttpPut("{penaltyId:guid}")]
@@ -118,6 +122,10 @@ public sealed class PenaltiesController : ControllerBase
         catch (KeyNotFoundException exception)
         {
             return NotFound(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
         }
     }
 

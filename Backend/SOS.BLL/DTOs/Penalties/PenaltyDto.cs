@@ -8,6 +8,7 @@ public sealed record PenaltyDto(
     string PenaltyName,
     int CredibilityDeduction,
     int SuspensionMinutes,
+    bool IsPermanentSuspension,
     bool IsActive,
     Guid CreatedByStaffId,
     DateTime UpdatedAt);

@@ -35,6 +35,10 @@ public partial class AppUser
 
     public string Status { get; set; } = null!;
 
+    public DateTime? SuspendedUntil { get; set; }
+
+    public bool SuspensionIsPermanent { get; set; }
+
     public DateTime? EmailVerifiedAt { get; set; }
 
     public DateTime CreatedAt { get; set; }

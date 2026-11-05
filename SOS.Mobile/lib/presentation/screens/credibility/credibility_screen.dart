@@ -27,10 +27,14 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
   }
 
   void _loadCredibility() {
-    Provider.of<CredibilityProvider>(
+    final provider = Provider.of<CredibilityProvider>(
       context,
       listen: false,
-    ).fetchCurrentCredibility(targetUserId: widget.targetUserId);
+    );
+    provider.fetchCurrentCredibility(targetUserId: widget.targetUserId);
+    if (widget.targetUserId == null) {
+      provider.fetchCheckInStatus();
+    }
   }
 
   Color _getStatusColor(String status) {
@@ -148,6 +152,9 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
               await provider.fetchCurrentCredibility(
                 targetUserId: widget.targetUserId,
               );
+              if (widget.targetUserId == null) {
+                await provider.fetchCheckInStatus();
+              }
             },
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -156,6 +163,10 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   _buildSupporterView(data)
                 else
                   _buildCustomerView(data),
+                if (widget.targetUserId == null) ...[
+                  const SizedBox(height: 16),
+                  _buildCheckInCard(provider),
+                ],
                 const SizedBox(height: 20),
                 const Text(
                   'CREDIBILITY FEATURES',
@@ -247,6 +258,134 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildCheckInCard(CredibilityProvider provider) {
+    final checkIn = provider.checkInData;
+    final checked = checkIn?.checkedInToday == true;
+    final streak = checkIn?.currentStreak ?? 0;
+    final isMaximumScore = (checkIn?.credibilityScore ?? 0) >= 100;
+    final completedInCycle = streak > 0 && streak % 7 == 0 ? 7 : streak % 7;
+    final progress = completedInCycle / 7;
+
+    return Card(
+      elevation: 0,
+      color: const Color(0xFFF0FDF4),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0xFFBBF7D0)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.calendar_month, color: Color(0xFF15803D)),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Daily credibility check-in',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                ),
+                Text(
+                  '$streak day${streak == 1 ? '' : 's'}',
+                  style: const TextStyle(
+                    color: Color(0xFF15803D),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Complete each 7-day cycle to earn 7 base points plus a streak bonus.',
+              style: TextStyle(color: Color(0xFF475569), fontSize: 12.5),
+            ),
+            if (isMaximumScore) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDCFCE7),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.verified, size: 18, color: Color(0xFF15803D)),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Maximum score 100/100. You can still check in to maintain your streak, but no additional points will be added.',
+                        style: TextStyle(
+                          color: Color(0xFF166534),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            LinearProgressIndicator(
+              value: progress,
+              minHeight: 7,
+              borderRadius: BorderRadius.circular(10),
+              backgroundColor: const Color(0xFFDCFCE7),
+              valueColor: const AlwaysStoppedAnimation(Color(0xFF16A34A)),
+            ),
+            const SizedBox(height: 12),
+            if (!isMaximumScore && (checkIn?.rewardPoints ?? 0) == 0) ...[
+              Text(
+                '${checkIn?.daysUntilReward ?? 7} day(s) until the next +${checkIn?.nextRewardPoints ?? 8}-point reward.',
+                style: const TextStyle(
+                  color: Color(0xFF166534),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: checked || provider.isCheckInLoading
+                    ? null
+                    : () async {
+                        final success = await provider.checkIn();
+                        if (!mounted || !success) return;
+                        final reward = provider.checkInData?.rewardPoints ?? 0;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              reward > 0
+                                  ? 'Check-in successful. You earned $reward credibility points.'
+                                  : (provider.checkInData?.credibilityScore ?? 0) >= 100
+                                      ? 'Check-in successful. Your credibility score is already at the maximum of 100.'
+                                      : 'Check-in successful.',
+                            ),
+                          ),
+                        );
+                      },
+                icon: provider.isCheckInLoading
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(checked ? Icons.check_circle : Icons.touch_app),
+                label: Text(checked ? 'Checked in today' : 'Check in now'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

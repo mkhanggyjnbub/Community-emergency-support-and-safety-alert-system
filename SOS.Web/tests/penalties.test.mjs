@@ -78,6 +78,7 @@ test("creates a normalized penalty", async () => {
     penaltyName: "Warning penalty",
     credibilityDeduction: 10,
     suspensionMinutes: 60,
+    isPermanentSuspension: false,
     isActive: true,
   });
 });

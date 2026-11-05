@@ -23,6 +23,8 @@ public partial class ViolationRecord
 
     public int AppliedSuspensionMinutes { get; set; }
 
+    public bool AppliedPermanentSuspension { get; set; }
+
     public string Reason { get; set; } = null!;
 
     public DateTime CreatedAt { get; set; }

@@ -41,6 +41,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISupporterPerformanceService, SupporterPerformanceService>();
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
         services.AddScoped<IPenaltyService, PenaltyService>();
+        services.AddScoped<IViolationEnforcementService, ViolationEnforcementService>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();

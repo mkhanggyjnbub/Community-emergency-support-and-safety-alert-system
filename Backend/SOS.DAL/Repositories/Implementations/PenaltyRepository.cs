@@ -93,6 +93,27 @@ public sealed class PenaltyRepository : IPenaltyRepository
             cancellationToken);
     }
 
+    public Task<ViolationBehavior?> GetBehaviorAsync(
+        Guid behaviorId,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.ViolationBehaviors
+            .AsNoTracking()
+            .FirstOrDefaultAsync(behavior => behavior.BehaviorId == behaviorId, cancellationToken);
+    }
+
+    public Task<bool> HasActivePenaltyForBehaviorAsync(
+        Guid behaviorId,
+        Guid? excludingPenaltyId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Penalties.AnyAsync(
+            penalty => penalty.BehaviorId == behaviorId &&
+                       penalty.IsActive &&
+                       (!excludingPenaltyId.HasValue || penalty.PenaltyId != excludingPenaltyId.Value),
+            cancellationToken);
+    }
+
     public Task<bool> HasViolationRecordsAsync(
         Guid penaltyId,
         CancellationToken cancellationToken = default)

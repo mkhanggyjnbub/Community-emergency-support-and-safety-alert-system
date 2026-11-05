@@ -1,0 +1,73 @@
+using SOS.BLL.DTOs.Violations;
+using SOS.BLL.Services.Interfaces;
+using SOS.DAL.Repositories.Interfaces;
+
+namespace SOS.BLL.Services.Implementations;
+
+public sealed class ViolationEnforcementService : IViolationEnforcementService
+{
+    private readonly IViolationEnforcementRepository _repository;
+
+    public ViolationEnforcementService(IViolationEnforcementRepository repository)
+    {
+        _repository = repository;
+    }
+
+    public async Task<ViolationRecordResponseDto> ApplyAsync(
+        Guid handledByStaffId,
+        string actorRole,
+        ApplyViolationRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var authorized = string.Equals(actorRole, "Administrator", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(actorRole, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(actorRole, "Dispatcher", StringComparison.OrdinalIgnoreCase);
+        if (!authorized || handledByStaffId == Guid.Empty)
+        {
+            throw new UnauthorizedAccessException("Only an Administrator or Dispatcher can apply a violation penalty.");
+        }
+        if (request.UserId == Guid.Empty || request.PenaltyId == Guid.Empty)
+        {
+            throw new ArgumentException("UserId and PenaltyId are required.", nameof(request));
+        }
+
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (reason.Length is < 5 or > 2000)
+        {
+            throw new ArgumentException("Reason must be between 5 and 2000 characters.", nameof(request));
+        }
+
+        var penalty = await _repository.GetActivePenaltyAsync(request.PenaltyId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Active penalty with ID '{request.PenaltyId}' was not found.");
+        var requestKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)
+            ? Guid.NewGuid().ToString("N")
+            : request.IdempotencyKey.Trim();
+        if (requestKey.Length > 200)
+        {
+            throw new ArgumentException("IdempotencyKey cannot exceed 200 characters.", nameof(request));
+        }
+
+        var (record, user) = await _repository.ApplyAsync(
+            handledByStaffId,
+            request.UserId,
+            penalty.PenaltyId,
+            request.SourceReportId,
+            reason,
+            $"violation:{requestKey}",
+            cancellationToken);
+
+        return new ViolationRecordResponseDto(
+            record.ViolationRecordId,
+            record.UserId,
+            record.BehaviorId,
+            record.PenaltyId,
+            record.AppliedCredibilityDeduction,
+            user.CredibilityScore,
+            record.AppliedSuspensionMinutes,
+            record.AppliedPermanentSuspension,
+            user.SuspendedUntil,
+            record.Status,
+            record.Reason,
+            record.CreatedAt);
+    }
+}

@@ -18,7 +18,7 @@ public sealed class PenaltyServiceTests
         var staffId = Guid.NewGuid();
 
         var result = await service.CreateAsync(
-            new CreatePenaltyDto(behaviorId, " Warning penalty ", 10, 60),
+            new CreatePenaltyDto(behaviorId, " Warning penalty ", 20, 60),
             staffId);
 
         Assert.AreEqual("Warning penalty", result.PenaltyName);
@@ -36,6 +36,59 @@ public sealed class PenaltyServiceTests
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.CreateAsync(
             new CreatePenaltyDto(Guid.NewGuid(), "Warning penalty", 10, 60),
             Guid.NewGuid()));
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WhenDeductionExceedsCredibilityMaximum_IsRejected()
+    {
+        var repository = new RepositoryStub();
+        var service = new PenaltyService(repository);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.CreateAsync(
+            new CreatePenaltyDto(repository.Behavior.BehaviorId, "Invalid penalty", 101, 0),
+            Guid.NewGuid()));
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WhenConsequenceDoesNotMatchSeverity_IsRejected()
+    {
+        var repository = new RepositoryStub();
+        var service = new PenaltyService(repository);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.CreateAsync(
+            new CreatePenaltyDto(repository.Behavior.BehaviorId, "Too light for high severity", 10, 0),
+            Guid.NewGuid()));
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WhenBehaviorAlreadyHasActivePenalty_ReturnsConflict()
+    {
+        var repository = new RepositoryStub { HasActivePenalty = true };
+        var service = new PenaltyService(repository);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.CreateAsync(
+            new CreatePenaltyDto(repository.Behavior.BehaviorId, "Duplicate active penalty", 20, 0),
+            Guid.NewGuid()));
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_ForCriticalPermanentSuspension_PersistsPermanentFlag()
+    {
+        var repository = new RepositoryStub();
+        repository.Behavior.Severity = "critical";
+        var service = new PenaltyService(repository);
+
+        var result = await service.CreateAsync(
+            new CreatePenaltyDto(
+                repository.Behavior.BehaviorId,
+                "Permanent identity fraud suspension",
+                100,
+                0,
+                IsPermanentSuspension: true),
+            Guid.NewGuid());
+
+        Assert.IsTrue(result.IsPermanentSuspension);
+        Assert.AreEqual(0, result.SuspensionMinutes);
     }
 
     [TestMethod]
@@ -152,6 +205,7 @@ public sealed class PenaltyServiceTests
         public Penalty? Current { get; init; }
         public bool BehaviorExists { get; init; } = true;
         public bool HasViolationRecords { get; init; }
+        public bool HasActivePenalty { get; init; }
         public Penalty? Added { get; private set; }
         public Penalty? Deleted { get; private set; }
         public int SaveCount { get; private set; }
@@ -191,6 +245,17 @@ public sealed class PenaltyServiceTests
             Guid behaviorId,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(BehaviorExists);
+
+        public Task<ViolationBehavior?> GetBehaviorAsync(
+            Guid behaviorId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(BehaviorExists ? Behavior : null);
+
+        public Task<bool> HasActivePenaltyForBehaviorAsync(
+            Guid behaviorId,
+            Guid? excludingPenaltyId = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(HasActivePenalty);
 
         public Task<bool> HasViolationRecordsAsync(
             Guid penaltyId,

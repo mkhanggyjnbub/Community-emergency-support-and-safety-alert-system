@@ -209,9 +209,17 @@ BEGIN
 
         -- Penalty: GENERAL_IDENTITY_FRAUD
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
-        SELECT behavior_id, 'eKYC Identity Fraud Penalty (-100 pts, permanent suspension)', 100, 525600, true, v_staff_id
+        SELECT behavior_id, 'eKYC Identity Fraud Penalty (-100 pts, permanent suspension)', 100, 0, true, v_staff_id
         FROM violation_behavior WHERE behavior_code = 'GENERAL_IDENTITY_FRAUD'
         AND NOT EXISTS (SELECT 1 FROM penalty p WHERE p.behavior_id = violation_behavior.behavior_id);
+
+        UPDATE penalty AS p
+        SET suspension_minutes = 0,
+            is_permanent_suspension = true,
+            updated_at = clock_timestamp()
+        FROM violation_behavior AS b
+        WHERE b.behavior_id = p.behavior_id
+          AND b.behavior_code = 'GENERAL_IDENTITY_FRAUD';
 
         -- Penalty: GENERAL_SCORE_MANIPULATION
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)

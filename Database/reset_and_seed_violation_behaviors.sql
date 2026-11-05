@@ -191,8 +191,16 @@ BEGIN
 
         -- Phạt General
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
-        SELECT behavior_id, 'eKYC Identity Fraud Penalty (-100 pts, permanent suspension)', 100, 525600, true, v_staff_id
+        SELECT behavior_id, 'eKYC Identity Fraud Penalty (-100 pts, permanent suspension)', 100, 0, true, v_staff_id
         FROM violation_behavior WHERE behavior_code = 'GENERAL_IDENTITY_FRAUD';
+
+        UPDATE penalty AS p
+        SET suspension_minutes = 0,
+            is_permanent_suspension = true,
+            updated_at = clock_timestamp()
+        FROM violation_behavior AS b
+        WHERE b.behavior_id = p.behavior_id
+          AND b.behavior_code = 'GENERAL_IDENTITY_FRAUD';
 
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
         SELECT behavior_id, 'Score Gaming Penalty (-50 pts, 14-day suspension)', 50, 20160, true, v_staff_id

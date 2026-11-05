@@ -51,7 +51,7 @@ CREATE TABLE app_user (
     app_user_id uuid PRIMARY KEY DEFAULT uuidv7(),
     connection_code varchar(100) NOT NULL UNIQUE,
     user_type varchar(30) NOT NULL CHECK (user_type IN ('Customer', 'Supporter')),
-    credibility_score integer NOT NULL DEFAULT 0,
+    credibility_score integer NOT NULL DEFAULT 100 CHECK (credibility_score BETWEEN 0 AND 100),
     date_of_birth date,
     gender varchar(20),
     address text,
@@ -61,6 +61,8 @@ CREATE TABLE app_user (
     full_name varchar(150) NOT NULL,
     avatar_url varchar(2048),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'suspended', 'deleted')),
+    suspended_until timestamptz,
+    suspension_is_permanent boolean NOT NULL DEFAULT false,
     email_verified_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -456,11 +458,13 @@ CREATE TABLE penalty (
     penalty_id uuid PRIMARY KEY DEFAULT uuidv7(),
     behavior_id uuid NOT NULL,
     penalty_name varchar(150) NOT NULL,
-    credibility_deduction integer NOT NULL CHECK (credibility_deduction >= 0),
+    credibility_deduction integer NOT NULL CHECK (credibility_deduction BETWEEN 0 AND 100),
     suspension_minutes integer NOT NULL CHECK (suspension_minutes >= 0),
+    is_permanent_suspension boolean NOT NULL DEFAULT false,
     is_active boolean NOT NULL DEFAULT true,
     created_by_staff_id uuid NOT NULL,
-    updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CHECK (NOT is_permanent_suspension OR suspension_minutes = 0)
 );
 
 CREATE TABLE violation_record (
@@ -473,6 +477,7 @@ CREATE TABLE violation_record (
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'valid', 'revoked')),
     applied_credibility_deduction integer NOT NULL CHECK (applied_credibility_deduction >= 0),
     applied_suspension_minutes integer NOT NULL CHECK (applied_suspension_minutes >= 0),
+    applied_permanent_suspension boolean NOT NULL DEFAULT false,
     reason text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     resolved_at timestamptz
@@ -488,6 +493,16 @@ CREATE TABLE credibility_history (
     reason text NOT NULL,
     idempotency_key text NOT NULL UNIQUE,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE credibility_check_in (
+    check_in_id uuid PRIMARY KEY DEFAULT uuidv7(),
+    user_id uuid NOT NULL REFERENCES app_user(app_user_id) ON DELETE CASCADE,
+    check_in_date date NOT NULL,
+    streak_days integer NOT NULL CHECK (streak_days > 0),
+    reward_points integer NOT NULL DEFAULT 0 CHECK (reward_points BETWEEN 0 AND 10),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT ux_credibility_check_in_user_date UNIQUE (user_id, check_in_date)
 );
 
 CREATE TABLE supporter_performance (
@@ -700,6 +715,9 @@ CREATE INDEX ix_notification_expiry ON notification (expires_at);
 CREATE INDEX ix_recipient_app_unread ON notification_recipient (app_user_id) WHERE read_at IS NULL AND is_hidden = false;
 CREATE INDEX ix_recipient_staff_unread ON notification_recipient (staff_id) WHERE read_at IS NULL AND is_hidden = false;
 CREATE INDEX ix_violation_user_status ON violation_record (user_id, status);
+CREATE UNIQUE INDEX ux_penalty_one_active_per_behavior
+    ON penalty (behavior_id)
+    WHERE is_active = true;
 CREATE INDEX ix_cred_history_user_created ON credibility_history (user_id, created_at DESC);
 CREATE INDEX ix_support_history_user_created ON support_point_history (supporter_user_id, created_at DESC);
 CREATE INDEX ix_restore_request_status ON point_restore_request (status, created_at);

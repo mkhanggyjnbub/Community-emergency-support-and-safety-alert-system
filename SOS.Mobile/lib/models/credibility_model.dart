@@ -42,6 +42,64 @@ class CredibilityHistoryPageModel {
   final int totalItems;
 }
 
+class CredibilityCheckInModel {
+  const CredibilityCheckInModel({
+    required this.serverDate,
+    required this.checkedInToday,
+    required this.currentStreak,
+    required this.daysUntilReward,
+    required this.nextRewardPoints,
+    required this.rewardPoints,
+    required this.credibilityScore,
+    required this.credibilityStatus,
+    this.checkedInAt,
+  });
+
+  final DateTime serverDate;
+  final bool checkedInToday;
+  final int currentStreak;
+  final int daysUntilReward;
+  final int nextRewardPoints;
+  final int rewardPoints;
+  final int credibilityScore;
+  final String credibilityStatus;
+  final DateTime? checkedInAt;
+
+  factory CredibilityCheckInModel.fromJson(Map<String, dynamic> json) {
+    final rawCheckedInAt = json['checkedInAt'] ?? json['CheckedInAt'];
+    return CredibilityCheckInModel(
+      serverDate: DateTime.parse(
+        (json['serverDate'] ?? json['ServerDate']).toString(),
+      ),
+      checkedInToday:
+          json['checkedInToday'] ?? json['CheckedInToday'] ?? false,
+      currentStreak:
+          ((json['currentStreak'] ?? json['CurrentStreak']) as num?)?.toInt() ??
+          0,
+      daysUntilReward:
+          ((json['daysUntilReward'] ?? json['DaysUntilReward']) as num?)
+              ?.toInt() ??
+          7,
+      nextRewardPoints:
+          ((json['nextRewardPoints'] ?? json['NextRewardPoints']) as num?)
+              ?.toInt() ??
+          8,
+      rewardPoints:
+          ((json['rewardPoints'] ?? json['RewardPoints']) as num?)?.toInt() ??
+          0,
+      credibilityScore:
+          ((json['credibilityScore'] ?? json['CredibilityScore']) as num?)
+              ?.toInt() ??
+          0,
+      credibilityStatus:
+          json['credibilityStatus'] ?? json['CredibilityStatus'] ?? 'Critical',
+      checkedInAt: rawCheckedInAt == null
+          ? null
+          : DateTime.tryParse(rawCheckedInAt.toString()),
+    );
+  }
+}
+
 class CredibilityModel {
   final String userId;
   final String fullName;

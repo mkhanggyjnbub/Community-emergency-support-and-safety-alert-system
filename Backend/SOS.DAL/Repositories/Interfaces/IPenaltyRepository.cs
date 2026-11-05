@@ -22,6 +22,15 @@ public interface IPenaltyRepository
         Guid behaviorId,
         CancellationToken cancellationToken = default);
 
+    Task<ViolationBehavior?> GetBehaviorAsync(
+        Guid behaviorId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> HasActivePenaltyForBehaviorAsync(
+        Guid behaviorId,
+        Guid? excludingPenaltyId = null,
+        CancellationToken cancellationToken = default);
+
     Task<bool> HasViolationRecordsAsync(
         Guid penaltyId,
         CancellationToken cancellationToken = default);

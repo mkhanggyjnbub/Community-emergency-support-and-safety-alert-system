@@ -73,6 +73,16 @@
                 <div class="supporter-score-bar-bg"><div id="supporterScoreBar" class="supporter-score-bar-fill"></div></div>
               </div>
             </div>
+
+            <section class="credibility-check-in" aria-labelledby="credibilityCheckInTitle">
+              <div>
+                <h3 id="credibilityCheckInTitle">Daily credibility check-in</h3>
+                <p>Complete each 7-day cycle to earn 7 base points plus a streak bonus.</p>
+                <div class="credibility-check-in__progress" aria-hidden="true"><span id="credibilityCheckInProgress"></span></div>
+                <p class="credibility-check-in__status" id="credibilityCheckInStatus" role="status">Loading check-in status...</p>
+              </div>
+              <button type="button" class="btn btn-primary" id="credibilityCheckInButton">Check in now</button>
+            </section>
           </section>
 
           <section class="profile-credibility__section" id="credibilityHistory" role="tabpanel" aria-labelledby="credibilityTabHistory" data-credibility-panel hidden>
@@ -151,7 +161,7 @@
 
   <script type="module" src="../../js/app.js?v=20261006.4"></script>
   <script type="module">
-    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=7";
+    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=8";
     await mountProfileCredibility(document);
   </script>
 </body>

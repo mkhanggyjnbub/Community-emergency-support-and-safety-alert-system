@@ -55,7 +55,7 @@ public sealed class AuthService(
                 user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
                 if (user is not null)
                 {
-                    EnsureEnabled(user.Status);
+                    EnsureEnabled(user);
                     if (!string.IsNullOrEmpty(user.GoogleSub))
                         throw new ConflictException("This account is already linked to another Google identity.");
                     // Google cannot guarantee current ownership of third-party email addresses.
@@ -76,7 +76,7 @@ public sealed class AuthService(
                     await users.AddAsync(user, ct);
                 }
             }
-            EnsureEnabled(user.Status);
+            EnsureEnabled(user);
             var device = new LoginDevice
             {
                 LoginDeviceId = Guid.NewGuid(), AppUserId = user.AppUserId,
@@ -134,7 +134,7 @@ public sealed class AuthService(
         {
             var current = await FindOwnerAsync(email, type, ct) ?? throw new AuthenticationFailedException();
             if (!passwords.Verify(request.Password, current.PasswordHash)) throw new AuthenticationFailedException();
-            EnsureEnabled(current.Status);
+            EnsureEnabled(current);
             var now = Now;
             var device = new LoginDevice
             {
@@ -161,7 +161,7 @@ public sealed class AuthService(
         {
             CheckPasswordLock(attemptKey);
             var owner = await FindOwnerByIdAsync(userId, type, ct) ?? throw new KeyNotFoundException("Account not found.");
-            EnsureEnabled(owner.Status);
+            EnsureEnabled(owner);
             var hasPassword = !string.IsNullOrEmpty(owner.PasswordHash);
             if (!hasPassword && string.IsNullOrEmpty(owner.GoogleSub))
                 throw new RequestValidationException("This account cannot set a password through this flow.");
@@ -390,7 +390,7 @@ public sealed class AuthService(
             if (device is null || device.RevokedAt != null || device.ExpiresAt <= Now) throw new InvalidAuthTokenException();
             var type = device.AppUserId != null ? AuthConstants.UserLoginType : AuthConstants.StaffLoginType;
             var owner = await FindOwnerByIdAsync(ownerId, type, ct) ?? throw new InvalidAuthTokenException();
-            EnsureEnabled(owner.Status);
+            EnsureEnabled(owner);
             return IssueToken(owner, type, device);
         }, cancellationToken);
     }
@@ -523,6 +523,33 @@ public sealed class AuthService(
     private static void EnsureEnabled(string status)
     {
         if (!string.Equals(status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase)) throw new AccountDisabledException();
+    }
+
+    private void EnsureEnabled(AppUser user)
+    {
+        if (string.Equals(user.Status, "suspended", StringComparison.OrdinalIgnoreCase) &&
+            !user.SuspensionIsPermanent &&
+            user.SuspendedUntil is { } suspendedUntil &&
+            suspendedUntil <= Now)
+        {
+            user.Status = AuthConstants.ActiveStatus;
+            user.SuspendedUntil = null;
+            user.UpdatedAt = Now;
+            return;
+        }
+
+        EnsureEnabled(user.Status);
+    }
+
+    private void EnsureEnabled(AccountOwner owner)
+    {
+        if (owner.User is not null)
+        {
+            EnsureEnabled(owner.User);
+            return;
+        }
+
+        EnsureEnabled(owner.Status);
     }
 
     // Shared across Web/Mobile within this API instance. Use distributed storage before scaling out.
