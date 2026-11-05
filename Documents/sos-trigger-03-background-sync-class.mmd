@@ -1,0 +1,157 @@
+---
+config:
+  theme: base
+  look: classic
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    textColor: "#000000"
+  themeCSS: ".classGroup rect{fill:#fff!important;stroke:#000!important}.classGroup text{fill:#000!important}.relation{stroke:#000!important}.edgeLabel{color:#000!important;background:#fff!important}"
+---
+%% Sync pending SOS CREATE and close UPDATE requests with retries.
+%% Sources: sos_provider.dart, sync_service.dart, sos_repository.dart,
+%% local_first_sos_repository.dart, sos_dao.dart, sos_api.dart, api_client.dart,
+%% SosRequestController.cs, SosRequestService.cs, SosRequestRepository.cs.
+%% Only members used by background synchronization are shown.
+classDiagram
+    direction TB
+
+    class SosProvider {
+        <<provider>>
+        -SosRepository _repository
+        -SyncService _syncService
+        +SosSyncState syncState
+        +synchronizePendingRequests() Future~void~
+        -_synchronizePendingRequests() Future~void~
+    }
+    class SosSyncState {
+        <<enumeration>>
+        idle
+        pending
+        syncing
+        success
+        retryPending
+        permanentFailure
+    }
+    class SyncService {
+        <<service>>
+        +synchronize() Future~void~
+        +scheduleRetry() void
+    }
+    class SosRepository {
+        <<interface>>
+        +synchronizePendingRequests() Future~int~
+        +trySyncRequest(String sosId) Future~bool~
+        +trySyncClose(String sosId) Future~bool~
+    }
+    class LocalFirstSosRepository {
+        <<repository>>
+        -SosDao _dao
+        -SosApi _api
+        -StorageService _storageService
+        +synchronizePendingRequests() Future~int~
+        +trySyncRequest(String sosId) Future~bool~
+        +trySyncClose(String sosId) Future~bool~
+    }
+    class StorageService {
+        <<service>>
+        +readCurrentUser() Future
+    }
+    class SosDao {
+        <<DAO>>
+        +LocalDatabase database
+        +getReadySosIds(String ownerUserId) Future
+        +getReadySosCloses(String ownerUserId) Future
+        +claimCreateForSync(String sosId) Future~bool~
+        +claimCloseForSync(String sosId) Future~bool~
+        +markSyncSuccess() Future~void~
+        +markSyncRetry(String sosId, Object error) Future~void~
+        +markCloseSyncSuccess(String sosId) Future~void~
+    }
+    class LocalDatabase {
+        <<database>>
+        +instance Future~Database~
+    }
+    class SosModel {
+        <<model>>
+        +String id
+        +String ownerUserId
+        +String? serverSosId
+    }
+    class SosCloseQueueItem {
+        <<model>>
+        +String sosId
+        +DateTime closedAt
+    }
+    class SosApi {
+        <<remote>>
+        -ApiClient _client
+        +create(SosModel request) Future~String~
+        +close(SosModel request, DateTime closedAt) Future~void~
+    }
+    class ApiClient {
+        <<client>>
+        +post() Future
+        +put() Future
+    }
+    class SosRequestController {
+        <<controller>>
+        -ISosRequestService _sosRequestService
+        +Create() Task
+        +Close() Task
+    }
+    class ISosRequestService {
+        <<interface>>
+        +CreateAsync() Task
+        +CloseAsync() Task
+    }
+    class SosRequestService {
+        <<service>>
+        -ISosRequestRepository _sosRequestRepository
+        +CreateAsync() Task
+        +CloseAsync() Task
+    }
+    class ISosRequestRepository {
+        <<interface>>
+        +GetByRequestIdAsync() Task
+        +AddIdempotentAsync() Task
+        +GetForUpdateAsync() Task
+    }
+    class SosRequestRepository {
+        <<repository>>
+        +GetByRequestIdAsync() Task
+        +AddIdempotentAsync() Task
+        +GetForUpdateAsync() Task
+    }
+    class SosDbContext {
+        <<database>>
+        +DbSet~SosRequest~ SosRequests
+    }
+
+    SosProvider --> SosSyncState
+    SosProvider --> SyncService
+    SosProvider --> SosRepository
+    LocalFirstSosRepository ..|> SosRepository
+    LocalFirstSosRepository --> StorageService
+    LocalFirstSosRepository --> SosDao
+    LocalFirstSosRepository --> SosApi
+    SosDao --> LocalDatabase
+    SosDao ..> SosModel
+    SosDao ..> SosCloseQueueItem
+    SosApi --> ApiClient
+    SosApi ..> SosRequestController
+    SosRequestController --> ISosRequestService
+    SosRequestService ..|> ISosRequestService
+    SosRequestService --> ISosRequestRepository
+    SosRequestRepository ..|> ISosRequestRepository
+    SosRequestRepository --> SosDbContext

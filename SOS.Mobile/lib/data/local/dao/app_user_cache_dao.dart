@@ -51,6 +51,9 @@ class AppUserCacheDao {
       AppUserCacheTable.connectionCode: user.connectionCode,
       AppUserCacheTable.createdAt: user.createdAt?.millisecondsSinceEpoch,
       AppUserCacheTable.supporterStatus: user.supporterStatus,
+      AppUserCacheTable.isAvailableForSupport: user.isAvailableForSupport
+          ? 1
+          : 0,
       AppUserCacheTable.contentTemplate: user.contentTemplate.trim(),
       AppUserCacheTable.countdownSeconds: user.countdownSeconds,
       AppUserCacheTable.autoRecordEvidence: user.autoRecordEvidence ? 1 : 0,
@@ -82,6 +85,7 @@ class AppUserCacheDao {
       connectionCode: map[AppUserCacheTable.connectionCode] as String?,
       createdAt: _dateFromEpoch(map[AppUserCacheTable.createdAt]),
       supporterStatus: map[AppUserCacheTable.supporterStatus] as String?,
+      isAvailableForSupport: map[AppUserCacheTable.isAvailableForSupport] == 1,
       contentTemplate: map[AppUserCacheTable.contentTemplate]! as String,
       countdownSeconds: map[AppUserCacheTable.countdownSeconds]! as int,
       autoRecordEvidence: map[AppUserCacheTable.autoRecordEvidence] == 1,

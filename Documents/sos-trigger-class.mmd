@@ -1,0 +1,268 @@
+---
+config:
+  theme: base
+  look: classic
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    textColor: "#000000"
+  themeCSS: ".classGroup rect{fill:#fff!important;stroke:#000!important}.classGroup text{fill:#000!important}.relation{stroke:#000!important}.edgeLabel{color:#000!important;background:#fff!important}"
+---
+%% Unified SOS Trigger class diagram: local creation, background sync,
+%% backend processing, device contacts, and optional Evidence recording.
+%% Sources: sos-trigger-sequence.mmd, sos-trigger-02-backend.mmd,
+%% sos-trigger-03-background-sync.mmd, sos-trigger-04-device-contacts.mmd.
+%% Only members needed to connect the four flows are shown.
+classDiagram
+    direction TB
+
+    class SosScreen {
+        <<boundary>>
+        +createState()
+    }
+    class MainSosButton {
+        <<boundary>>
+        +createState()
+    }
+    class SosProvider {
+        <<provider>>
+        -SosRepository _repository
+        -LocationService _locationService
+        -SyncService _syncService
+        -SosEvidenceRecorder? _evidenceRecorder
+        -EmergencyContactDispatcher? _emergencyContactDispatcher
+        +startTrigger() Future~void~
+        +cancelCountdown() void
+        +synchronizePendingRequests() Future~void~
+        -_dispatchEmergencyContacts() Future~void~
+    }
+    class SosRepository {
+        <<interface>>
+        +getCurrentUser() Future
+        +enqueueOfflineRequest(SosModel request) Future~void~
+        +synchronizePendingRequests() Future~int~
+    }
+    class LocalFirstSosRepository {
+        <<repository>>
+        -SosDao _dao
+        -SosApi _api
+        -StorageService _storageService
+        +getCurrentUser() Future
+        +enqueueOfflineRequest(SosModel request) Future~void~
+        +synchronizePendingRequests() Future~int~
+    }
+    class StorageService {
+        <<service>>
+        +readCurrentUser() Future
+    }
+    class UserModel {
+        <<model>>
+        +String id
+        +int countdownSeconds
+        +bool autoRecordEvidence
+    }
+    class LocationService {
+        <<service>>
+        +getLastKnownPositionOrNull() Future
+        +getCurrentPositionOrNull() Future
+    }
+    class SosEvidenceRecorder {
+        <<interface>>
+        +start() Future~bool~
+        +stopAndSave() Future~void~
+        +cancel() Future~void~
+    }
+    class LocalSosEvidenceRecorder {
+        <<service>>
+        +start() Future~bool~
+        +stopAndSave() Future~void~
+        +cancel() Future~void~
+    }
+    class SosModel {
+        <<model>>
+        +String id
+        +String ownerUserId
+        +String messageSnapshot
+        +double latitude
+        +double longitude
+    }
+    class SosDao {
+        <<DAO>>
+        +LocalDatabase database
+        +insertSosWithSyncQueue(SosModel sos) Future~void~
+        +getReadySosIds(String ownerUserId) Future
+        +getReadySosCloses(String ownerUserId) Future
+        +markSyncSuccess() Future~void~
+        +markSyncRetry(String sosId, Object error) Future~void~
+    }
+    class LocalDatabase {
+        <<database>>
+        +instance Future~Database~
+    }
+    class SyncService {
+        <<service>>
+        +synchronize() Future~void~
+        +scheduleRetry() void
+    }
+    class SosApi {
+        <<remote>>
+        -ApiClient _client
+        +create(SosModel request) Future~String~
+        +close(SosModel request, DateTime closedAt) Future~void~
+    }
+    class ApiClient {
+        <<client>>
+        +post() Future
+        +put() Future
+    }
+
+    class SosRequestController {
+        <<controller>>
+        -ISosRequestService _sosRequestService
+        +Create() Task
+        +Close() Task
+    }
+    class ISosRequestService {
+        <<interface>>
+        +CreateAsync() Task
+        +CloseAsync() Task
+    }
+    class SosRequestService {
+        <<service>>
+        -ISosRequestRepository _sosRequestRepository
+        -INotificationService _notificationService
+        +CreateAsync() Task
+        +CloseAsync() Task
+    }
+    class SosRequestValidator {
+        <<validator>>
+        +ValidateCreate() void
+    }
+    class ISosRequestRepository {
+        <<interface>>
+        +GetByRequestIdAsync() Task
+        +AddIdempotentAsync() Task
+        +GetForUpdateAsync() Task
+    }
+    class SosRequestRepository {
+        <<repository>>
+        +GetByRequestIdAsync() Task
+        +AddIdempotentAsync() Task
+        +GetForUpdateAsync() Task
+    }
+    class INotificationService {
+        <<interface>>
+        +NotifySosAsync() Task
+    }
+    class NotificationService {
+        <<service>>
+        -INotificationRepository _notificationRepository
+        -INotificationRealtimePublisher _realtimePublisher
+        +NotifySosAsync() Task
+    }
+    class INotificationRepository {
+        <<interface>>
+    }
+    class NotificationRepository {
+        <<repository>>
+    }
+    class INotificationRealtimePublisher {
+        <<interface>>
+        +PublishToUserAsync() Task
+        +PublishToStaffAsync() Task
+    }
+    class NotificationRealtimePublisher {
+        <<service>>
+        +PublishToUserAsync() Task
+        +PublishToStaffAsync() Task
+    }
+    class SosDbContext {
+        <<database>>
+        +DbSet~SosRequest~ SosRequests
+        +DbSet~Notification~ Notifications
+    }
+
+    class EmergencyContactDispatcher {
+        <<interface>>
+        +dispatch() Future
+    }
+    class DeviceEmergencyContactDispatcher {
+        <<service>>
+        -EmergencyContactRepository _repository
+        -EmergencyCommunicationGateway _gateway
+        +dispatch() Future
+    }
+    class EmergencyContactRepository {
+        <<interface>>
+        +getCachedEmergencyContacts(String ownerUserId) Future
+    }
+    class CachedContactRepository {
+        <<repository>>
+        -ContactDao _dao
+        +getCachedEmergencyContacts(String ownerUserId) Future
+    }
+    class ContactDao {
+        <<DAO>>
+        +LocalDatabase database
+        +getByOwner(String ownerUserId) Future
+    }
+    class EmergencyCommunicationGateway {
+        <<interface>>
+        +requestPermissions() Future
+        +sendSms() Future~void~
+        +placeCall(String phone) Future~void~
+    }
+    class AndroidEmergencyCommunicationService {
+        <<service>>
+        +requestPermissions() Future
+        +sendSms() Future~void~
+        +placeCall(String phone) Future~void~
+    }
+
+    SosScreen --> SosProvider
+    MainSosButton --> SosProvider
+    SosProvider --> SosRepository
+    SosProvider --> LocationService
+    SosProvider --> SosEvidenceRecorder
+    SosProvider --> SyncService
+    SosProvider --> EmergencyContactDispatcher
+    LocalSosEvidenceRecorder ..|> SosEvidenceRecorder
+    LocalFirstSosRepository ..|> SosRepository
+    LocalFirstSosRepository --> StorageService
+    LocalFirstSosRepository --> SosApi
+    LocalFirstSosRepository --> SosDao
+    StorageService ..> UserModel
+    SosRepository ..> SosModel
+    SosDao --> LocalDatabase
+    SosApi --> ApiClient
+    SosApi ..> SosRequestController
+    SosRequestController --> ISosRequestService
+    SosRequestService ..|> ISosRequestService
+    SosRequestService ..> SosRequestValidator
+    SosRequestService --> ISosRequestRepository
+    SosRequestService --> INotificationService
+    SosRequestRepository ..|> ISosRequestRepository
+    SosRequestRepository --> SosDbContext
+    NotificationService ..|> INotificationService
+    NotificationService --> INotificationRepository
+    NotificationService --> INotificationRealtimePublisher
+    NotificationRepository ..|> INotificationRepository
+    NotificationRepository --> SosDbContext
+    NotificationRealtimePublisher ..|> INotificationRealtimePublisher
+    DeviceEmergencyContactDispatcher ..|> EmergencyContactDispatcher
+    DeviceEmergencyContactDispatcher --> EmergencyContactRepository
+    DeviceEmergencyContactDispatcher --> EmergencyCommunicationGateway
+    CachedContactRepository ..|> EmergencyContactRepository
+    CachedContactRepository --> ContactDao
+    ContactDao --> LocalDatabase
+    AndroidEmergencyCommunicationService ..|> EmergencyCommunicationGateway

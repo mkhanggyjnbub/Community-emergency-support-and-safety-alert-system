@@ -541,7 +541,8 @@ public sealed class NotificationServiceTests
                         AppUserId = supporterId,
                         UserType = "Supporter",
                         Status = "active",
-                        SupporterStatus = "active"
+                        SupporterStatus = "active",
+                        IsAvailableForSupport = true
                     }
                 ]
             },

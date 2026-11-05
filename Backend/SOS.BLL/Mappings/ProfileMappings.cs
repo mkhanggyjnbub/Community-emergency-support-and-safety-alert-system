@@ -26,7 +26,8 @@ internal static class ProfileMappings
         Address = user.Address,
         ProvinceCode = user.ProvinceCode,
         CommuneCode = user.CommuneCode,
-        SupporterStatus = user.SupporterStatus
+        SupporterStatus = user.SupporterStatus,
+        IsAvailableForSupport = user.IsAvailableForSupport
     };
 
     public static ProfileResponse ToProfileResponse(this Staff staff) => new StaffProfileResponse

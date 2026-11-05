@@ -1,0 +1,167 @@
+---
+config:
+  theme: base
+  look: classic
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    textColor: "#000000"
+  themeCSS: ".classGroup rect{fill:#fff!important;stroke:#000!important}.classGroup text{fill:#000!important}.relation{stroke:#000!important}.edgeLabel{color:#000!important;background:#fff!important}"
+---
+%% Evidence List class diagram: online API load, local SQLite cache, and offline preview.
+%% Only members used by the list flow are shown.
+%% EvidenceRepositoryMobile and EvidenceRepositoryBackend distinguish two classes
+%% named EvidenceRepository in the Mobile and Backend projects.
+%% Sources: evidence_management_screen.dart, evidence_provider.dart,
+%% evidence_repository.dart, local_first_evidence_repository.dart, evidence_dao.dart,
+%% evidence_file_outbox.dart, evidence_api.dart, EvidenceController.cs,
+%% IEvidenceService.cs, EvidenceService.cs, IEvidenceRepository.cs,
+%% EvidenceRepository.cs, SosDbContext.cs.
+classDiagram
+    direction TB
+
+    class EvidenceManagementScreen {
+        <<boundary>>
+        +createState()
+    }
+
+    class _EvidenceManagementScreenState {
+        <<boundary>>
+        +initState() void
+        -_reload() Future~void~
+    }
+
+    class ConnectivityProvider {
+        <<provider>>
+        +bool isOnline
+    }
+
+    class SessionProvider {
+        <<provider>>
+        +UserModel? currentUser
+    }
+
+    class UserModel {
+        <<model>>
+        +String id
+    }
+
+    class EvidenceProvider {
+        <<provider>>
+        -EvidenceRepository _repository
+        -ConnectivityProvider _connectivity
+        +List~EvidenceModel~ items
+        +EvidenceLoadState listState
+        +loadOfflinePreview(String userId) Future~void~
+        +loadList(String userId) Future~void~
+    }
+
+    class EvidenceRepositoryMobile["EvidenceRepository (Mobile)"] {
+        <<interface>>
+        +getCached(String userId) Future
+        +getAll(String userId) Future
+    }
+
+    class LocalFirstEvidenceRepository {
+        <<repository>>
+        -EvidenceDao _dao
+        -EvidenceApi _api
+        -EvidenceFileOutbox _outbox
+        +getCached(String userId) Future
+        +getAll(String userId) Future
+    }
+
+    class EvidenceDao {
+        <<DAO>>
+        +LocalDatabase database
+        +getVisible(String ownerUserId) Future
+        +cacheServerItems(String ownerUserId, Iterable~EvidenceModel~ items) Future
+    }
+
+    class LocalDatabase {
+        <<database>>
+        +instance Future~Database~
+    }
+
+    class EvidenceFileOutbox {
+        <<service>>
+        +remove(String? filePath) Future~void~
+    }
+
+    class EvidenceApi {
+        <<remote>>
+        +getAll(String userId) Future
+    }
+
+    class EvidenceModel {
+        <<model>>
+        +String evidenceGroupId
+        +String evidenceTitle
+        +String syncStatus
+        +bool isPending
+    }
+
+    class EvidenceController {
+        <<controller>>
+        -IEvidenceService _service
+        +GetAll(Guid userId) Task
+    }
+
+    class IEvidenceService {
+        <<interface>>
+        +GetAllAsync(Guid userId) Task
+    }
+
+    class EvidenceService {
+        <<service>>
+        -IEvidenceRepository _repository
+        +GetAllAsync(Guid userId) Task
+    }
+
+    class IEvidenceRepository {
+        <<interface>>
+        +GetActiveAsync(Guid ownerUserId) Task
+    }
+
+    class EvidenceRepositoryBackend["EvidenceRepository (Backend)"] {
+        <<repository>>
+        -SosDbContext _dbContext
+        +GetActiveAsync(Guid ownerUserId) Task
+    }
+
+    class SosDbContext {
+        <<database>>
+        +DbSet~Evidence~ Evidences
+    }
+
+    EvidenceManagementScreen *-- _EvidenceManagementScreenState
+    _EvidenceManagementScreenState --> ConnectivityProvider
+    _EvidenceManagementScreenState --> SessionProvider
+    _EvidenceManagementScreenState --> EvidenceProvider
+    SessionProvider --> UserModel
+    EvidenceProvider --> ConnectivityProvider
+    EvidenceProvider --> EvidenceRepositoryMobile
+    EvidenceProvider o-- EvidenceModel
+    LocalFirstEvidenceRepository ..|> EvidenceRepositoryMobile
+    LocalFirstEvidenceRepository --> EvidenceDao
+    LocalFirstEvidenceRepository --> EvidenceFileOutbox
+    LocalFirstEvidenceRepository --> EvidenceApi
+    EvidenceDao --> LocalDatabase
+    EvidenceDao ..> EvidenceModel
+    EvidenceRepositoryMobile ..> EvidenceModel
+    EvidenceApi ..> EvidenceController
+    EvidenceController --> IEvidenceService
+    EvidenceService ..|> IEvidenceService
+    EvidenceService --> IEvidenceRepository
+    EvidenceRepositoryBackend ..|> IEvidenceRepository
+    EvidenceRepositoryBackend --> SosDbContext

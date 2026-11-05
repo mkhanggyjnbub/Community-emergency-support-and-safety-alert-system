@@ -7,6 +7,7 @@ using SOS.BLL.Validators;
 using SOS.DAL.Exceptions;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
+using NetTopologySuite.Geometries;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -39,6 +40,61 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
                 CommuneCode = selection.CommuneCode
             };
         return await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", ct => UpdateCoreAsync(userId, loginType, request, ct), cancellationToken);
+    }
+    public async Task<UserProfileResponse> UpdateSupportAvailabilityAsync(Guid userId, string loginType, bool isAvailable, CancellationToken cancellationToken = default)
+    {
+        if (loginType != "USER") throw new UnauthorizedAccessException("Only Supporters can change support availability.");
+        return await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", async ct =>
+        {
+            var user = await users.FirstOrDefaultAsync(u => u.AppUserId == userId, ct)
+                ?? throw new KeyNotFoundException("Profile not found.");
+            if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
+                throw new UnauthorizedAccessException("Only Supporters can change support availability.");
+            if (isAvailable && (!string.Equals(user.Status, "active", StringComparison.OrdinalIgnoreCase) ||
+                                !string.Equals(user.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("Only active Supporters can receive support requests.");
+
+            user.IsAvailableForSupport = isAvailable;
+            if (!isAvailable)
+            {
+                user.SupportLocation = null;
+                user.SupportLocationCapturedAt = null;
+            }
+            user.UpdatedAt = DateTime.UtcNow;
+            await users.SaveChangesAsync(ct);
+            return (UserProfileResponse)user.ToProfileResponse();
+        }, cancellationToken);
+    }
+    public async Task UpdateSupportLocationAsync(Guid userId, string loginType, UpdateSupportLocationRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (loginType != "USER") throw new UnauthorizedAccessException("Only Supporters can update a support location.");
+        if (!double.IsFinite(request.Latitude) || request.Latitude is < -90 or > 90 ||
+            !double.IsFinite(request.Longitude) || request.Longitude is < -180 or > 180)
+            throw new RequestValidationException("The support location is invalid.");
+
+        var capturedAt = request.CapturedAt.UtcDateTime;
+        var now = DateTime.UtcNow;
+        if (capturedAt < now.AddMinutes(-10) || capturedAt > now.AddMinutes(2))
+            throw new RequestValidationException("The support location timestamp is stale or in the future.");
+
+        await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", async ct =>
+        {
+            var user = await users.FirstOrDefaultAsync(u => u.AppUserId == userId, ct)
+                ?? throw new KeyNotFoundException("Profile not found.");
+            if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
+                throw new UnauthorizedAccessException("Only Supporters can update a support location.");
+            if (!user.IsAvailableForSupport)
+                throw new InvalidOperationException("Enable support availability before updating location.");
+            if (user.SupportLocationCapturedAt >= capturedAt)
+                return true;
+
+            user.SupportLocation = new Point(request.Longitude, request.Latitude) { SRID = 4326 };
+            user.SupportLocationCapturedAt = capturedAt;
+            user.UpdatedAt = now;
+            await users.SaveChangesAsync(ct);
+            return true;
+        }, cancellationToken);
     }
     private async Task<ProfileResponse> UpdateCoreAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken)
     {

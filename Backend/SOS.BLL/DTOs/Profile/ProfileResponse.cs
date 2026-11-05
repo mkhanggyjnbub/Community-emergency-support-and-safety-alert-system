@@ -31,6 +31,7 @@ public sealed record UserProfileResponse : ProfileResponse
     public string? ProvinceCode { get; init; }
     public string? CommuneCode { get; init; }
     public string? SupporterStatus { get; init; }
+    public bool IsAvailableForSupport { get; init; }
 
     public UserProfileResponse()
     {

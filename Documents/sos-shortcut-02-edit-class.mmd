@@ -1,0 +1,193 @@
+---
+config:
+  theme: base
+  look: classic
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    textColor: "#000000"
+  themeCSS: ".classGroup rect{fill:#fff!important;stroke:#000!important}.classGroup text{fill:#000!important}.relation{stroke:#000!important}.edgeLabel{color:#000!important;background:#fff!important}"
+---
+%% Edit Shortcut class diagram for the current replacement flow.
+%% Only classes and members used by this flow are shown.
+%% In create mode, selecting an occupied slot opens a blank editor; it does not prefill the old item.
+%% Sources: main_sos_button.dart, sos_shortcut_management_screen.dart,
+%% sos_shortcut_model.dart, sos_provider.dart, sos_repository.dart,
+%% sos_shortcut_repository.dart, sos_shortcut_dao.dart, app_user_cache_dao.dart,
+%% sos_evidence_recorder.dart, database.dart.
+classDiagram
+    direction TB
+
+    class MainSosButton {
+        <<boundary>>
+        +createState()
+    }
+
+    class _MainSosButtonState {
+        <<boundary>>
+        -_openShortcutManagement(int? initialSlot, bool createShortcut) Future~void~
+    }
+
+    class SosShortcutManagementScreen {
+        <<boundary>>
+        +List~SosShortcutItem?~ initialShortcuts
+        +int? initialSlot
+        +bool createShortcut
+        +createState()
+    }
+
+    class _SosShortcutManagementScreenState {
+        <<boundary>>
+        -List~SosShortcutItem?~ _shortcuts
+        -int? _editingSlot
+        -bool _creatingSlot
+        -_editSlot(int index) void
+        -_saveShortcut(SosShortcutItem shortcut) void
+        -_finish() Future~void~
+    }
+
+    class _ShortcutSlotsView {
+        <<boundary>>
+        +List~SosShortcutItem?~ shortcuts
+        +bool createMode
+        +ValueChanged~int~ onEdit
+        +VoidCallback onSave
+    }
+
+    class _ShortcutSlotCard {
+        <<boundary>>
+        +int index
+        +SosShortcutItem? shortcut
+        +bool createMode
+        +VoidCallback onEdit
+    }
+
+    class _ShortcutEditor {
+        <<boundary>>
+        +int slotIndex
+        +SosShortcutItem? initialValue
+        +ValueChanged~SosShortcutItem~ onSave
+        +createState()
+    }
+
+    class _ShortcutEditorState {
+        <<boundary>>
+        -GlobalKey~FormState~ _formKey
+        -TextEditingController _nameController
+        -SosShortcutType _type
+        -bool _notifyContacts
+        -bool _notifySafetyCircle
+        -bool _useContactSettings
+        -bool _autoRecordEvidence
+        -_submit() void
+        -_changeAutoRecordEvidence(bool enabled) Future~void~
+    }
+
+    class SosShortcutItem {
+        <<model>>
+        +String name
+        +SosShortcutType type
+        +bool notifyContacts
+        +bool notifySafetyCircle
+        +bool useContactSettings
+        +bool autoRecordEvidence
+    }
+
+    class SosShortcutType {
+        <<enumeration>>
+        family
+        medical
+        fire
+        police
+        other
+    }
+
+    class SosProvider {
+        <<provider>>
+        +List~SosShortcutItem?~ shortcuts
+        -SosRepository _repository
+        -SosShortcutRepository? _shortcutRepository
+        -SosEvidenceRecorder? _evidenceRecorder
+        +requestRecordingPermission() Future~bool~
+        +saveShortcuts(List~SosShortcutItem?~ nextShortcuts) Future~void~
+    }
+
+    class SosRepository {
+        <<interface>>
+        +getCurrentUser() Future~UserModel?~
+    }
+
+    class SosShortcutRepository {
+        <<interface>>
+        +saveForOwner(UserModel owner, List~SosShortcutItem?~ shortcuts) Future~void~
+    }
+
+    class LocalSosShortcutRepository {
+        <<repository>>
+        -SosShortcutDao _dao
+        +saveForOwner(UserModel owner, List~SosShortcutItem?~ shortcuts) Future~void~
+    }
+
+    class SosEvidenceRecorder {
+        <<interface>>
+        +requestPermission() Future~bool~
+    }
+
+    class SosShortcutDao {
+        <<DAO>>
+        +LocalDatabase database
+        +replaceForOwner(UserModel owner, List~SosShortcutItem?~ shortcuts) Future~void~
+    }
+
+    class AppUserCacheDao {
+        <<DAO>>
+        +LocalDatabase database
+        +upsert(UserModel user) Future~void~
+    }
+
+    class LocalDatabase {
+        <<database>>
+        +instance Future~Database~
+    }
+
+    class UserModel {
+        <<model>>
+        +String id
+    }
+
+    MainSosButton *-- _MainSosButtonState
+    _MainSosButtonState --> SosShortcutManagementScreen
+    _MainSosButtonState --> SosProvider
+    SosShortcutManagementScreen *-- _SosShortcutManagementScreenState
+    _SosShortcutManagementScreenState --> _ShortcutSlotsView
+    _ShortcutSlotsView --> _ShortcutSlotCard
+    _ShortcutSlotCard --> SosShortcutItem
+    _ShortcutSlotsView --> _SosShortcutManagementScreenState
+    _SosShortcutManagementScreenState --> _ShortcutEditor
+    _ShortcutEditor *-- _ShortcutEditorState
+    _ShortcutEditorState --> _SosShortcutManagementScreenState
+    _ShortcutEditorState ..> SosShortcutItem
+    _ShortcutEditorState --> SosProvider
+    _SosShortcutManagementScreenState o-- SosShortcutItem
+    _SosShortcutManagementScreenState --> SosProvider
+    SosShortcutItem --> SosShortcutType
+
+    SosProvider --> SosRepository
+    SosProvider --> SosShortcutRepository
+    SosProvider --> SosEvidenceRecorder
+    LocalSosShortcutRepository ..|> SosShortcutRepository
+    LocalSosShortcutRepository --> SosShortcutDao
+    SosShortcutDao ..> AppUserCacheDao
+    SosShortcutDao --> LocalDatabase
+    AppUserCacheDao --> LocalDatabase
+    SosShortcutRepository ..> UserModel

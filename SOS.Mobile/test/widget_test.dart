@@ -1,5 +1,6 @@
 import 'package:community_emergency_sos/app/app.dart';
 import 'package:community_emergency_sos/app/theme.dart';
+import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,12 +57,14 @@ void main() {
     expect(find.text('Community SOS'), findsOneWidget);
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Map'), findsOneWidget);
-    expect(find.text('Circle'), findsOneWidget);
+    expect(find.text('Timer'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
     expect(find.text('Emergency numbers'), findsOneWidget);
     expect(find.text('Quick actions'), findsOneWidget);
     expect(find.text('Evidence'), findsOneWidget);
     expect(find.text('Rescue'), findsOneWidget);
+    expect(find.text('SOS Tracking'), findsOneWidget);
+    expect(find.text('Circle'), findsOneWidget);
     expect(find.text('Danger area nearby'), findsOneWidget);
     expect(find.text('Open the map to view nearby alerts'), findsOneWidget);
     expect(find.text('Stay close.\nStay safer.'), findsOneWidget);
@@ -138,10 +141,20 @@ void main() {
     final rescueAction = tester.getRect(
       find.byKey(const ValueKey('quick-action-rescue')),
     );
+    final sosStatusAction = tester.getRect(
+      find.byKey(const ValueKey('quick-action-sos-status')),
+    );
+    final circleAction = tester.getRect(
+      find.byKey(const ValueKey('quick-action-circle')),
+    );
     expect(evidenceAction.width, 82);
     expect(rescueAction.width, 82);
     expect(rescueAction.left - evidenceAction.right, 12);
     expect(evidenceAction.left, lessThan(rescueAction.left));
+    expect(sosStatusAction.width, 82);
+    expect(sosStatusAction.left - rescueAction.right, 12);
+    expect(circleAction.width, 82);
+    expect(circleAction.left - sosStatusAction.right, 12);
     expect(
       tester
           .widget<Icon>(
@@ -161,6 +174,14 @@ void main() {
           .widget<Icon>(find.byKey(const ValueKey('quick-action-rescue-icon')))
           .icon,
       Icons.volunteer_activism_rounded,
+    );
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey('quick-action-sos-status-icon')),
+          )
+          .icon,
+      Icons.track_changes_rounded,
     );
     final dangerCard = tester.getRect(
       find.byKey(const ValueKey('nearby-danger-card')),
@@ -217,6 +238,63 @@ void main() {
     );
     expect(sosPosition.width, 92);
     expect(sosPosition.height, 92);
+  });
+
+  testWidgets('SOS status action opens the active request tracker', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+    final provider = Provider.of<SosProvider>(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    );
+    final createdAt = DateTime.utc(2026, 11, 4, 7, 30);
+    provider
+      ..isSosActive = true
+      ..triggerState = SosTriggerState.saved
+      ..syncState = SosSyncState.retryPending
+      ..activeSosAccepted = false
+      ..syncErrorMessage = 'No network connection. The app will retry.'
+      ..activeSos = SosModel(
+        id: '019a4f20-1234-7000-8000-123456789abc',
+        ownerUserId: 'user-1',
+        status: SosStatus.open,
+        messageSnapshot: 'Please help me.',
+        settingsSnapshot: const {},
+        latitude: 10.776,
+        longitude: 106.7,
+        locationCapturedAt: createdAt,
+        dangerLevel: 'high',
+        createdAt: createdAt,
+      )
+      ..notifyListeners();
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('quick-action-sos-status')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SOS Tracking'), findsOneWidget);
+    expect(find.text('Active SOS request'), findsOneWidget);
+    expect(find.text('Waiting for connection'), findsOneWidget);
+    expect(find.text('SOS saved on this device'), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-active-sos-map')), findsOneWidget);
+  });
+
+  testWidgets('opens the SOS countdown from the Timer navigation item', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+
+    await tester.tap(find.text('Timer'));
+    await tester.pump();
+
+    expect(find.text('SOS countdown timer'), findsOneWidget);
+    expect(find.text('Countdown timer'), findsOneWidget);
+    expect(find.byKey(const Key('create-countdown-timer')), findsOneWidget);
   });
 
   testWidgets('profile exposes Community Credibility after navigation', (
@@ -322,9 +400,7 @@ void main() {
       const SosApp(enableConnectivitySync: false, requireAuthentication: false),
     );
 
-    // This test covers the shortcut overlay only. Drain layout exceptions from
-    // the existing Emergency numbers panel before opening the overlay.
-    while (tester.takeException() != null) {}
+    expect(tester.takeException(), isNull);
 
     final sosCenter = tester.getCenter(find.text('SOS'));
     final shortcutGesture = await tester.startGesture(sosCenter);

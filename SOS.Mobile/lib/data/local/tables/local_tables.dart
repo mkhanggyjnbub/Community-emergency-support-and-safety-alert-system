@@ -10,6 +10,7 @@ abstract final class AppUserCacheTable {
   static const connectionCode = 'connection_code';
   static const createdAt = 'created_at';
   static const supporterStatus = 'supporter_status';
+  static const isAvailableForSupport = 'is_available_for_support';
   static const contentTemplate = 'content_template';
   static const countdownSeconds = 'countdown_seconds';
   static const autoRecordEvidence = 'auto_record_evidence';

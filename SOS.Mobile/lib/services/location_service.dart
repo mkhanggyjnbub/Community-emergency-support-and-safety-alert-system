@@ -5,6 +5,15 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geolocator_android/geolocator_android.dart' as android;
 import 'package:geolocator_apple/geolocator_apple.dart' as apple;
 
+class LocationPermissionSettingsRequired implements Exception {
+  const LocationPermissionSettingsRequired(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class LocationService {
   static const double maximumSharingAccuracyMeters = 100;
 
@@ -97,6 +106,21 @@ class LocationService {
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
+
+    if (permission == LocationPermission.deniedForever) {
+      throw const LocationPermissionSettingsRequired(
+        'Location permission is blocked. Open app settings and allow location access.',
+      );
+    }
+
+    if (permission == LocationPermission.whileInUse &&
+        defaultTargetPlatform == TargetPlatform.android) {
+      throw const LocationPermissionSettingsRequired(
+        'To receive nearby SOS requests while the app is in the background, '
+        'open app settings and set Location to "Allow all the time".',
+      );
+    }
+
     if (permission == LocationPermission.whileInUse) {
       permission = await Geolocator.requestPermission();
     }
@@ -107,8 +131,46 @@ class LocationService {
     }
   }
 
+  Future<bool> openAppSettings() => Geolocator.openAppSettings();
+
   Stream<Position> watchSharingPosition() {
     return Geolocator.getPositionStream(locationSettings: _sharingSettings());
+  }
+
+  Stream<Position> watchSupportAvailabilityPosition() {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return Geolocator.getPositionStream(
+        locationSettings: android.AndroidSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 0,
+          intervalDuration: const Duration(minutes: 3),
+          foregroundNotificationConfig: const android.ForegroundNotificationConfig(
+            notificationTitle: 'Ready to support nearby SOS requests',
+            notificationText:
+                'Your location is updated every 3 minutes while support availability is on.',
+            enableWakeLock: true,
+            setOngoing: true,
+          ),
+        ),
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return Geolocator.getPositionStream(
+        locationSettings: apple.AppleSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 0,
+          pauseLocationUpdatesAutomatically: false,
+          showBackgroundLocationIndicator: true,
+          allowBackgroundLocationUpdates: true,
+        ),
+      );
+    }
+    return Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 0,
+      ),
+    );
   }
 
   LocationSettings _initialSharingSettings() {

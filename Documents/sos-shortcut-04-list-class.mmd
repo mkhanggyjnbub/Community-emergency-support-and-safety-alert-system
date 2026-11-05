@@ -1,0 +1,123 @@
+---
+config:
+  theme: base
+  look: classic
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    textColor: "#000000"
+  themeCSS: ".classGroup rect{fill:#fff!important;stroke:#000!important}.classGroup text{fill:#000!important}.relation{stroke:#000!important}.edgeLabel{color:#000!important;background:#fff!important}"
+---
+%% List Shortcut class diagram: load owner slots, then show four slots and Create.
+%% Sources: main_sos_button.dart, sos_provider.dart, sos_shortcut_model.dart,
+%% sos_shortcut_repository.dart, sos_shortcut_dao.dart, database.dart.
+%% Scope: MainSosButton after the signed-in owner has been resolved.
+classDiagram
+    direction TB
+
+    class MainSosButton {
+        <<boundary>>
+        +createState()
+    }
+
+    class _MainSosButtonState {
+        <<boundary>>
+        -OverlayEntry? _shortcutOverlay
+        -int? _hoveredSelection
+        +SosProvider provider
+        -_handlePointerDown(PointerDownEvent event) void
+        -_openShortcutMenu() void
+    }
+
+    class _SosShortcutOverlay {
+        <<boundary>>
+        +Offset origin
+        +List~SosShortcutItem?~ shortcuts
+        +int? selected
+        +createState()
+    }
+
+    class _SosShortcutOverlayState {
+        <<boundary>>
+        -AnimationController _controller
+        +build(BuildContext context) Widget
+    }
+
+    class _SosShortcutBubble {
+        <<boundary>>
+        +String label
+        +IconData icon
+        +Color color
+        +bool selected
+        +build(BuildContext context) Widget
+    }
+
+    class SosProvider {
+        <<provider>>
+        +List~SosShortcutItem?~ shortcuts
+        -SosShortcutRepository? _shortcutRepository
+        +initialize() Future~void~
+        -_loadShortcuts(String ownerUserId) Future~void~
+    }
+
+    class SosShortcutRepository {
+        <<interface>>
+        +getByOwner(String ownerUserId) Future
+    }
+
+    class LocalSosShortcutRepository {
+        <<repository>>
+        -SosShortcutDao _dao
+        +getByOwner(String ownerUserId) Future
+    }
+
+    class SosShortcutDao {
+        <<DAO>>
+        +LocalDatabase database
+        +getByOwner(String ownerUserId) Future
+    }
+
+    class LocalDatabase {
+        <<database>>
+        +instance Future~Database~
+    }
+
+    class SosShortcutItem {
+        <<model>>
+        +String name
+        +SosShortcutType type
+        +defaults() List~SosShortcutItem?~
+    }
+
+    class SosShortcutType {
+        <<enumeration>>
+        family
+        medical
+        fire
+        police
+        other
+    }
+
+    MainSosButton *-- _MainSosButtonState
+    _MainSosButtonState --> SosProvider
+    _MainSosButtonState --> _SosShortcutOverlay
+    _SosShortcutOverlay *-- _SosShortcutOverlayState
+    _SosShortcutOverlay --> SosShortcutItem
+    _SosShortcutOverlayState --> _SosShortcutBubble
+    SosProvider --> SosShortcutRepository
+    SosProvider o-- SosShortcutItem
+    LocalSosShortcutRepository ..|> SosShortcutRepository
+    LocalSosShortcutRepository --> SosShortcutDao
+    SosShortcutDao --> LocalDatabase
+    SosShortcutDao ..> SosShortcutItem
+    SosShortcutItem --> SosShortcutType
