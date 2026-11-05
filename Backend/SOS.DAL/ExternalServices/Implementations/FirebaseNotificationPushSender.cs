@@ -93,6 +93,8 @@ public sealed class FirebaseNotificationPushSender : INotificationPushSender
         if (string.IsNullOrWhiteSpace(_options.ProjectId) ||
             string.IsNullOrWhiteSpace(_options.ServiceAccountPath) ||
             !File.Exists(_options.ServiceAccountPath)) return null;
-        return GoogleCredential.FromFile(_options.ServiceAccountPath).CreateScoped(MessagingScope);
+        return CredentialFactory.FromFile<ServiceAccountCredential>(_options.ServiceAccountPath)
+            .ToGoogleCredential()
+            .CreateScoped(MessagingScope);
     }
 }

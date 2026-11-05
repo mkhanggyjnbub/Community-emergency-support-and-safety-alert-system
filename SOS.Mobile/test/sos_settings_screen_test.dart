@@ -90,6 +90,9 @@ void main() {
 
 class _FakeNotificationRepository implements NotificationRepository {
   @override
+  Future<void> deleteNotification(String id) => throw UnimplementedError();
+
+  @override
   Future<NotificationDetail> getDetail(String id) => throw UnimplementedError();
 
   @override

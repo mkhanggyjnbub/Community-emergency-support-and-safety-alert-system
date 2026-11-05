@@ -29,6 +29,28 @@ public sealed class NotificationController : ControllerBase
             actorId, loginType, cancellationToken));
     }
 
+    [HttpGet("managed/received")]
+    [Authorize(Roles = "Administrator,Dispatcher")]
+    [ProducesResponseType<NotificationPageResponse<NotificationResponse>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<NotificationPageResponse<NotificationResponse>>> SearchReceivedNotifications(
+        [FromQuery] ReceivedNotificationQuery query, CancellationToken cancellationToken)
+    {
+        if (!TryGetStaff(out var staffId)) return Forbid();
+        return Ok(await _notificationService.SearchReceivedNotificationsAsync(
+            staffId, query, cancellationToken));
+    }
+
+    [HttpGet("managed/created")]
+    [Authorize(Roles = "Administrator,Dispatcher")]
+    [ProducesResponseType<NotificationPageResponse<CreatedNotificationResponse>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<NotificationPageResponse<CreatedNotificationResponse>>> SearchCreatedNotifications(
+        [FromQuery] CreatedNotificationQuery query, CancellationToken cancellationToken)
+    {
+        if (!TryGetStaff(out var staffId)) return Forbid();
+        return Ok(await _notificationService.SearchCreatedNotificationsAsync(
+            staffId, query, cancellationToken));
+    }
+
     [HttpGet("{notificationId:guid}")]
     [ProducesResponseType<NotificationDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -40,6 +62,17 @@ public sealed class NotificationController : ControllerBase
         var detail = await _notificationService.GetNotificationDetailAsync(
             notificationId, actorId, loginType, cancellationToken);
         return detail is null ? NotFound() : Ok(detail);
+    }
+
+    [HttpDelete("{notificationId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> DeleteNotification(
+        Guid notificationId, CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actorId, out var loginType)) return Unauthorized();
+        await _notificationService.DeleteNotificationAsync(
+            notificationId, actorId, loginType, cancellationToken);
+        return NoContent();
     }
 
     [HttpPost("created")]
@@ -73,6 +106,18 @@ public sealed class NotificationController : ControllerBase
         var notification = await _notificationService.GetCreatedNotificationAsync(
             notificationId, staffId, cancellationToken);
         return notification is null ? NotFound() : Ok(notification);
+    }
+
+    [HttpDelete("created/{notificationId:guid}")]
+    [Authorize(Roles = "Administrator,Dispatcher")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> DeleteCreatedNotification(
+        Guid notificationId, CancellationToken cancellationToken)
+    {
+        if (!TryGetStaff(out var staffId)) return Forbid();
+        await _notificationService.DeleteCreatedNotificationAsync(
+            notificationId, staffId, cancellationToken);
+        return NoContent();
     }
 
     [HttpPut("created/{notificationId:guid}")]

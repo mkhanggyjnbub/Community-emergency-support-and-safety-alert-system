@@ -6,15 +6,16 @@
 <link rel="stylesheet" href="../../css/pages/user-management.css"><link rel="stylesheet" href="../../css/pages/account-management.css">
 <link rel="stylesheet" href="../../css/components/ui.css"><link rel="stylesheet" href="../../css/pages/report-management.css">
 </head><body class="account-page report-management-page"><div class="app-shell"><main class="page-content"><div class="account-workspace" id="reportManagement">
-<header class="account-heading"><div><h1>Report Management</h1><p class="account-description">Review reported accounts and content. Accounts are ranked by pending and reviewing reports.</p></div></header>
+<header class="account-heading"><div><h1>Report Management</h1><p class="account-description">Review reported accounts and content.</p></div></header>
 <p id="reportPageMessage" role="status" aria-live="polite"></p>
 <section id="reportSubjects" aria-label="Reported accounts">
-<form id="reportFilters" class="report-filters"><input id="reportSearch" class="search-input" placeholder="Search by name, email or code..." aria-label="Search reported accounts" maxlength="200">
+<div class="user-management-tabs" role="tablist" aria-label="Report views"><button id="activeReportsTab" type="button" role="tab" aria-selected="true" class="user-management-tab active">Needs review</button><button id="validReportsTab" type="button" role="tab" aria-selected="false" class="user-management-tab">Approved reports</button></div>
+<form id="reportFilters" class="report-filters"><input id="reportSearch" class="search-input" placeholder="Search by name or email..." aria-label="Search reported accounts" maxlength="200">
 <select id="reportRole" class="filter-select" aria-label="Filter by role"><option value="">All Roles</option><option>Customer</option><option>Supporter</option><option>Administrator</option><option>Dispatcher</option><option>MapModerator</option><option>Unassigned</option></select>
 <button class="btn-primary" type="submit">Search</button></form>
-<div class="user-table-container"><table class="user-table"><thead><tr><th>Code / ID</th><th>Full Name</th><th>Email</th><th>Role</th><th>Report Count ↓</th><th>Pending</th><th>Reviewing</th><th>Actions</th></tr></thead><tbody id="reportSubjectsBody"></tbody></table></div>
+<div class="user-table-container"><table class="user-table"><thead><tr><th>Full Name</th><th>Email</th><th>Role</th><th>Report Count ↓</th><th>Actions</th></tr></thead><tbody id="reportSubjectsBody"></tbody></table></div>
 <nav class="account-pagination" aria-label="Reported account pages"><button id="subjectsPrevious" type="button">Previous</button><span id="subjectsInfo" aria-live="polite"></span><button id="subjectsNext" type="button">Next</button></nav>
-<p class="account-hint">Only Pending and Reviewing reports are counted. Reports without an identifiable content owner appear under Unassigned.</p></section>
+<p class="account-hint" id="reportViewHint">Accounts appear when they have at least 5 Pending or Reviewing reports. Counts are ranked from highest to lowest.</p></section>
 <section id="subjectReports" hidden aria-label="Reports for selected account">
 <div class="report-section-heading"><button id="backToSubjects" class="btn-outline" type="button">← Reported accounts</button><h2 id="subjectHeading"></h2></div>
 <form id="subjectReportFilters" class="report-filters"><label for="subjectReportStatus">Report status</label><select id="subjectReportStatus" class="filter-select"><option value="active">Pending &amp; Reviewing</option><option value="pending">Pending</option><option value="reviewing">Reviewing</option><option value="valid">Valid</option><option value="invalid">Invalid</option><option value="all">All statuses</option></select><button type="submit" class="btn-primary">Refresh</button></form>

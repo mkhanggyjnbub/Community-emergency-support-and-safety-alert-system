@@ -16,7 +16,7 @@ public sealed class MapController : ControllerBase
 {
     private const string CheckpointManagerRole = "MapModerator";
     private const string SafetyVerifierRoles = "Customer,Supporter";
-    private const string DangerZoneViewerRoles = "Customer,Supporter,MapModerator";
+    private const string DangerZoneViewerRoles = "Customer,Supporter,Administrator,Dispatcher,MapModerator";
     private readonly IMapService _mapService;
 
     public MapController(IMapService mapService)
@@ -368,6 +368,22 @@ public sealed class MapController : ControllerBase
                     return BadRequest(ApiResponse<object>.Fail(
                         "Users can change checkpoint details, visibility, and expiry, but cannot replace the photo."));
 
+                var updateRequest = new UpdateCheckpointRequest(
+                    form.CheckpointName,
+                    form.Description,
+                    form.Latitude,
+                    form.Longitude,
+                    form.RiskLevel,
+                    form.Status,
+                    form.Visibility,
+                    form.ExpiresAt);
+                if (string.Equals(form.Visibility?.Trim(), "private", StringComparison.OrdinalIgnoreCase))
+                    return Ok(await _mapService.UpdateOwnedPrivateCheckpointAsync(
+                        checkpointId,
+                        userId.Value,
+                        updateRequest,
+                        cancellationToken));
+
                 var changeRequest = await _mapService.CreateCheckpointChangeRequestAsync(
                     checkpointId,
                     userId.Value,
@@ -446,6 +462,9 @@ public sealed class MapController : ControllerBase
             var userId = ResolveSubjectId(AuthConstants.UserLoginType);
             if (userId is null)
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
+            if (await _mapService.DeleteOwnedPrivateCheckpointAsync(
+                    checkpointId, userId.Value, cancellationToken))
+                return NoContent();
             var changeRequest = await _mapService.CreateCheckpointChangeRequestAsync(
                 checkpointId,
                 userId.Value,
@@ -614,6 +633,12 @@ public sealed class MapController : ControllerBase
                 var userId = ResolveSubjectId(AuthConstants.UserLoginType);
                 if (userId is null)
                     return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
+                if (string.Equals(request.Visibility?.Trim(), "private", StringComparison.OrdinalIgnoreCase))
+                    return Ok(await _mapService.UpdateOwnedPrivateDangerousRouteAsync(
+                        routeId,
+                        userId.Value,
+                        request,
+                        cancellationToken));
                 var change = await _mapService.CreateDangerousRouteChangeRequestAsync(
                     routeId,
                     userId.Value,
@@ -706,6 +731,9 @@ public sealed class MapController : ControllerBase
             var userId = ResolveSubjectId(AuthConstants.UserLoginType);
             if (userId is null)
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
+            if (await _mapService.DeleteOwnedPrivateDangerousRouteAsync(
+                    routeId, userId.Value, cancellationToken))
+                return NoContent();
             var change = await _mapService.CreateDangerousRouteChangeRequestAsync(
                 routeId,
                 userId.Value,

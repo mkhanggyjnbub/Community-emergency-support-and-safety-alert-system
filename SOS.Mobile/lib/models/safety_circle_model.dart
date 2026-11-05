@@ -247,21 +247,25 @@ class CircleLiveLocation {
     required this.circleId,
     required this.userId,
     required this.name,
+    this.avatarUrl,
     required this.latitude,
     required this.longitude,
     this.accuracy,
     required this.capturedAt,
     required this.freshUntil,
+    this.expiresAt,
   });
 
   final String circleId;
   final String userId;
   final String name;
+  final String? avatarUrl;
   final double latitude;
   final double longitude;
   final double? accuracy;
   final DateTime capturedAt;
   final DateTime freshUntil;
+  final DateTime? expiresAt;
 
   String get key => '$circleId:$userId';
 
@@ -270,11 +274,13 @@ class CircleLiveLocation {
         circleId: json['circleId'].toString(),
         userId: json['userId'].toString(),
         name: (json['displayName'] ?? '').toString(),
+        avatarUrl: json['avatarUrl']?.toString(),
         latitude: (json['latitude'] as num).toDouble(),
         longitude: (json['longitude'] as num).toDouble(),
         accuracy: (json['accuracy'] as num?)?.toDouble(),
         capturedAt: DateTime.parse(json['capturedAt'].toString()),
         freshUntil: DateTime.parse(json['freshUntil'].toString()),
+        expiresAt: DateTime.tryParse((json['expiresAt'] ?? '').toString()),
       );
 }
 

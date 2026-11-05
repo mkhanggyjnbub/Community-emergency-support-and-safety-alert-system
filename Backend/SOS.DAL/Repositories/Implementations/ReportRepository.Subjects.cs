@@ -33,14 +33,15 @@ public sealed partial class ReportRepository
                 Role = u != null ? u.UserType : s != null ? s.Position : "Unassigned"
             };
     }
-    private IQueryable<ReportSubjectData> SubjectSummaryQuery(string? search, string? role)
+    private IQueryable<ReportSubjectData> SubjectSummaryQuery(string? search, string? role, string view)
     {
-        var rows = SubjectRows().Where(r => r.Status == "pending" || r.Status == "reviewing");
+        var rows = view == "valid" ? SubjectRows().Where(r => r.Status == "valid")
+            : SubjectRows().Where(r => r.Status == "pending" || r.Status == "reviewing");
         if (role is not null) rows = rows.Where(r => r.Role == role);
         if (search is not null)
             rows = rows.Where(r => r.Code.ToLower().Contains(search) || r.FullName.ToLower().Contains(search)
                 || (r.Email != null && r.Email.ToLower().Contains(search)));
-        return rows.GroupBy(r => new { r.SubjectId, r.AccountType, r.Code, r.FullName, r.Email, r.Role })
+        var summaries = rows.GroupBy(r => new { r.SubjectId, r.AccountType, r.Code, r.FullName, r.Email, r.Role })
             .Select(g => new ReportSubjectData
             {
                 SubjectId = g.Key.SubjectId, AccountType = g.Key.AccountType, Code = g.Key.Code,
@@ -48,11 +49,12 @@ public sealed partial class ReportRepository
                 ReportCount = g.Count(), PendingCount = g.Count(r => r.Status == "pending"),
                 ReviewingCount = g.Count(r => r.Status == "reviewing"), LastReportedAt = g.Max(r => r.CreatedAt)
             });
+        return view == "valid" ? summaries : summaries.Where(r => r.ReportCount >= 5);
     }
     public async Task<(IReadOnlyList<ReportSubjectData> Items, int TotalCount)> GetSubjectsAsync(
-        string? search, string? role, int page, int pageSize, CancellationToken cancellationToken)
+        string? search, string? role, int page, int pageSize, CancellationToken cancellationToken, string view = "active")
     {
-        var query = SubjectSummaryQuery(search, role);
+        var query = SubjectSummaryQuery(search, role, view);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderByDescending(r => r.ReportCount).ThenByDescending(r => r.LastReportedAt)
             .ThenBy(r => r.AccountType).ThenBy(r => r.SubjectId)

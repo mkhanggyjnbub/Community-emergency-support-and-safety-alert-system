@@ -12,7 +12,7 @@ using SOS.BLL.DTOs.Notifications;
 
 namespace SOS.BLL.Services.Implementations;
 
-public sealed class NotificationService : INotificationService
+public sealed class NotificationService : INotificationService, IMapModerationNotifier
 {
     private readonly INotificationRepository _notificationRepository;
     private readonly ISafetyCircleRepository _safetyCircleRepository;
@@ -56,6 +56,36 @@ public sealed class NotificationService : INotificationService
         var recipients = await _notificationRepository.GetNotificationsByRecipientAsync(
             actorId, isStaff, cancellationToken);
         return recipients.Select(recipient => recipient.ToListResponse()).ToList();
+    }
+
+    public async Task<NotificationPageResponse<NotificationResponse>> SearchReceivedNotificationsAsync(
+        Guid staffId, ReceivedNotificationQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        await GetManagedNotificationActorAsync(staffId, cancellationToken);
+        var (page, pageSize) = NormalizePage(query.Page, query.PageSize);
+        var search = NormalizeSearch(query.Search);
+        var readStatus = NormalizeOption(query.ReadStatus);
+        bool? isRead = readStatus switch
+        {
+            null => null,
+            "read" => true,
+            "unread" => false,
+            _ => throw new RequestValidationException("ReadStatus must be all, read or unread.")
+        };
+        var senderActor = NormalizeAllowedOption(query.SenderActor,
+            ["system", "administrator", "dispatcher", "mapmoderator", "customer", "supporter"],
+            "SenderActor is invalid.");
+        ValidateDateRange(query.FromDate, query.ToDate);
+
+        var result = await _notificationRepository.SearchReceivedNotificationsAsync(
+            staffId,
+            new ReceivedNotificationFilter(search, isRead, query.FromDate, query.ToDate,
+                senderActor, page, pageSize),
+            cancellationToken);
+        return ToPage(result.Items.Select(item => item.ToListResponse()).ToArray(),
+            result.TotalCount, page, pageSize);
     }
 
     public async Task<NotificationDetailResponse?> GetNotificationDetailAsync(
@@ -121,6 +151,24 @@ public sealed class NotificationService : INotificationService
             DateTime.UtcNow, safetyCircleRequest, safetyCircleRemoval);
     }
 
+    public async Task DeleteNotificationAsync(
+        Guid notificationId, Guid actorId, string loginType,
+        CancellationToken cancellationToken = default)
+    {
+        if (notificationId == Guid.Empty)
+            throw new ArgumentException(null, nameof(notificationId));
+
+        var isStaff = ValidateActor(actorId, loginType);
+        var recipient = await _notificationRepository.GetRecipientNotificationAsync(
+            notificationId, actorId, isStaff, cancellationToken)
+            ?? throw new KeyNotFoundException("Notification not found.");
+        if (isStaff)
+            recipient.IsHidden = true;
+        else
+            _notificationRepository.DeleteRecipient(recipient);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<CreatedNotificationResponse> CreateManagedNotificationAsync(
         Guid staffId, CreateNotificationRequest request,
         CancellationToken cancellationToken = default)
@@ -148,8 +196,9 @@ public sealed class NotificationService : INotificationService
             DeliveryAttempts = scheduled ? 0 : 1
         };
         await _notificationRepository.AddAsync(notification, cancellationToken);
-        if (!scheduled)
-            await AddResolvedRecipientsAsync(notification, input.CanonicalAddress, cancellationToken);
+        // Resolve a stable recipient snapshot while the request is being validated.
+        // Scheduled delivery must not depend on rebuilding the audience later in a worker scope.
+        await AddResolvedRecipientsAsync(notification, input.CanonicalAddress, cancellationToken);
         await _notificationRepository.SaveChangesAsync(cancellationToken);
         if (!scheduled)
             await DispatchManagedNotificationAsync(notification, cancellationToken);
@@ -164,6 +213,43 @@ public sealed class NotificationService : INotificationService
         return notifications.Select(notification => notification.ToCreatedResponse()).ToArray();
     }
 
+    public async Task<NotificationPageResponse<CreatedNotificationResponse>> SearchCreatedNotificationsAsync(
+        Guid staffId, CreatedNotificationQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        await GetManagedNotificationActorAsync(staffId, cancellationToken);
+        var (page, pageSize) = NormalizePage(query.Page, query.PageSize);
+        var search = NormalizeSearch(query.Search);
+        var sendingType = NormalizeOption(query.SendingType);
+        bool? isScheduled = sendingType switch
+        {
+            null => null,
+            "immediate" => false,
+            "scheduled" => true,
+            _ => throw new RequestValidationException("SendingType must be all, immediate or scheduled.")
+        };
+        var status = NormalizeAllowedOption(query.Status,
+            [NotificationConstants.ScheduledStatus, NotificationConstants.ProcessingStatus,
+                NotificationConstants.SentStatus, NotificationConstants.FailedStatus],
+            "Status is not supported by the notification lifecycle.");
+        var dateType = NormalizeOption(query.DateType) ?? "created";
+        if (dateType is not ("created" or "scheduled" or "sent"))
+            throw new RequestValidationException("DateType must be created, scheduled or sent.");
+        var recipientActor = NormalizeAllowedOption(query.RecipientActor,
+            ["customer", "supporter", "dispatcher", "mapmoderator", "administrator"],
+            "RecipientActor is invalid.");
+        ValidateDateRange(query.FromDate, query.ToDate);
+
+        var result = await _notificationRepository.SearchCreatedNotificationsAsync(
+            staffId,
+            new CreatedNotificationFilter(search, isScheduled, status, dateType,
+                query.FromDate, query.ToDate, recipientActor, page, pageSize),
+            cancellationToken);
+        return ToPage(result.Items.Select(item => item.ToCreatedResponse()).ToArray(),
+            result.TotalCount, page, pageSize);
+    }
+
     public async Task<CreatedNotificationResponse?> GetCreatedNotificationAsync(
         Guid notificationId, Guid staffId, CancellationToken cancellationToken = default)
     {
@@ -171,6 +257,19 @@ public sealed class NotificationService : INotificationService
         var notification = await _notificationRepository.GetCreatedNotificationAsync(
             notificationId, staffId, false, cancellationToken);
         return notification?.ToCreatedResponse();
+    }
+
+    public async Task DeleteCreatedNotificationAsync(
+        Guid notificationId, Guid staffId, CancellationToken cancellationToken = default)
+    {
+        if (notificationId == Guid.Empty)
+            throw new ArgumentException(null, nameof(notificationId));
+        await GetManagedNotificationActorAsync(staffId, cancellationToken);
+        var notification = await _notificationRepository.GetCreatedNotificationAsync(
+            notificationId, staffId, true, cancellationToken)
+            ?? throw new KeyNotFoundException("Notification not found.");
+        notification.IsHiddenByCreator = true;
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<CreatedNotificationResponse> UpdateScheduledNotificationAsync(
@@ -194,6 +293,8 @@ public sealed class NotificationService : INotificationService
         notification.CommuneCode = input.CommuneCode;
         notification.ScheduledAt = input.ScheduledAt;
         notification.FailureReason = null;
+        await AddResolvedRecipientsAsync(
+            notification, input.CanonicalAddress, cancellationToken, replaceExisting: true);
         try
         {
             await _notificationRepository.SaveChangesAsync(cancellationToken);
@@ -283,6 +384,81 @@ public sealed class NotificationService : INotificationService
         };
         await _notificationRepository.AddAsync(notification, cancellationToken);
         return notification.ToQueuedResponse();
+    }
+
+    public async Task<NotificationResponse> NotifyMapModerationResultAsync(
+        Guid reviewerStaffId,
+        Guid recipientUserId,
+        string targetType,
+        Guid targetId,
+        string targetName,
+        bool approved,
+        string? reviewNote = null,
+        string? changeRequestType = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (reviewerStaffId == Guid.Empty || recipientUserId == Guid.Empty
+            || targetId == Guid.Empty || string.IsNullOrWhiteSpace(targetName)
+            || targetType is not (NotificationConstants.CheckpointTarget
+                or NotificationConstants.DangerousRouteTarget))
+        {
+            throw new ArgumentException("Map moderation notification context is invalid.");
+        }
+
+        var itemLabel = targetType == NotificationConstants.CheckpointTarget
+            ? "checkpoint"
+            : "dangerous route";
+        var decision = approved ? "approved" : "rejected";
+        var normalizedChangeType = changeRequestType?.Trim().ToLowerInvariant();
+        if (normalizedChangeType is not (null or "update" or "delete"))
+            throw new ArgumentException("Map change request type is invalid.", nameof(changeRequestType));
+        var note = string.IsNullOrWhiteSpace(reviewNote)
+            ? string.Empty
+            : $" Reviewer note: {reviewNote.Trim()}";
+        var (title, content) = normalizedChangeType switch
+        {
+            "update" => (
+                approved ? "Map update request approved" : "Map update request rejected",
+                $"Your request to update the {itemLabel} '{targetName.Trim()}' was {decision}."
+                + (approved ? " The approved changes are now applied." : " No changes were applied.")
+                + note),
+            "delete" => (
+                approved ? "Map deletion request approved" : "Map deletion request rejected",
+                $"Your request to delete the {itemLabel} '{targetName.Trim()}' was {decision}."
+                + (approved ? " The warning has been removed from the active map." : " The warning remains active.")
+                + note),
+            _ => (
+                approved ? "Map warning approved" : "Map warning rejected",
+                $"Your {itemLabel} '{targetName.Trim()}' was {decision}.{note}")
+        };
+        var notificationId = Guid.CreateVersion7();
+        var notification = new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByStaffId = reviewerStaffId,
+            NotificationType = NotificationConstants.MapModerationResultType,
+            Title = title,
+            Content = content,
+            TargetType = targetType,
+            TargetId = targetId,
+            CreatedAt = UtcNow,
+            NotificationRecipients =
+            [
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    AppUserId = recipientUserId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                }
+            ]
+        };
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+        var response = notification.ToQueuedResponse();
+        await PublishUserNotificationAsync(recipientUserId, response, cancellationToken);
+        return response;
     }
 
     public async Task<NotificationResponse> QueueSafetyCircleRequestResultAsync(
@@ -676,9 +852,9 @@ public sealed class NotificationService : INotificationService
 
     private async Task AddResolvedRecipientsAsync(
         Notification notification, string? canonicalAddress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool replaceExisting = false)
     {
-        if (notification.NotificationRecipients.Count > 0) return;
+        if (!replaceExisting && notification.NotificationRecipients.Count > 0) return;
         var targets = await _notificationRepository.ResolveTargetsAsync(
             notification.TargetAudiences,
             notification.ProvinceCode,
@@ -692,7 +868,26 @@ public sealed class NotificationService : INotificationService
             .ToArray();
         if (userIds.Length == 0 && staffIds.Length == 0)
             throw new RequestValidationException("No active eligible recipients match the selected audience and location.");
-        foreach (var userId in userIds)
+
+        if (replaceExisting)
+        {
+            var desiredUserIds = userIds.ToHashSet();
+            var desiredStaffIds = staffIds.ToHashSet();
+            foreach (var recipient in notification.NotificationRecipients.Where(recipient =>
+                         recipient.AppUserId is Guid userId && !desiredUserIds.Contains(userId) ||
+                         recipient.StaffId is Guid staffId && !desiredStaffIds.Contains(staffId)).ToArray())
+                notification.NotificationRecipients.Remove(recipient);
+        }
+
+        var existingUserIds = notification.NotificationRecipients
+            .Where(recipient => recipient.AppUserId.HasValue)
+            .Select(recipient => recipient.AppUserId!.Value)
+            .ToHashSet();
+        var existingStaffIds = notification.NotificationRecipients
+            .Where(recipient => recipient.StaffId.HasValue)
+            .Select(recipient => recipient.StaffId!.Value)
+            .ToHashSet();
+        foreach (var userId in userIds.Where(userId => !existingUserIds.Contains(userId)))
             notification.NotificationRecipients.Add(new NotificationRecipient
             {
                 RecipientId = Guid.CreateVersion7(),
@@ -700,7 +895,7 @@ public sealed class NotificationService : INotificationService
                 AppUserId = userId,
                 DeliveryStatus = NotificationConstants.PendingDeliveryStatus
             });
-        foreach (var staffId in staffIds)
+        foreach (var staffId in staffIds.Where(staffId => !existingStaffIds.Contains(staffId)))
             notification.NotificationRecipients.Add(new NotificationRecipient
             {
                 RecipientId = Guid.CreateVersion7(),
@@ -780,6 +975,54 @@ public sealed class NotificationService : INotificationService
             : null;
 
     private DateTime UtcNow => _timeProvider.GetUtcNow().UtcDateTime;
+
+    private static (int Page, int PageSize) NormalizePage(int page, int pageSize)
+    {
+        if (page < 1) throw new RequestValidationException("Page must be greater than zero.");
+        if (pageSize is < 1 or > 50)
+            throw new RequestValidationException("PageSize must be between 1 and 50.");
+        return (page, pageSize);
+    }
+
+    private static string? NormalizeSearch(string? value)
+    {
+        var normalized = value?.Trim();
+        if (string.IsNullOrEmpty(normalized)) return null;
+        if (normalized.Length > 200)
+            throw new RequestValidationException("Search must not exceed 200 characters.");
+        return normalized;
+    }
+
+    private static string? NormalizeOption(string? value)
+    {
+        var normalized = value?.Trim().ToLowerInvariant();
+        return string.IsNullOrEmpty(normalized) || normalized == "all" ? null : normalized;
+    }
+
+    private static string? NormalizeAllowedOption(
+        string? value, IReadOnlyCollection<string> allowed, string error)
+    {
+        var normalized = NormalizeOption(value);
+        if (normalized is not null && !allowed.Contains(normalized, StringComparer.Ordinal))
+            throw new RequestValidationException(error);
+        return normalized;
+    }
+
+    private static void ValidateDateRange(DateTime? fromDate, DateTime? toDate)
+    {
+        if (fromDate.HasValue && toDate.HasValue && fromDate.Value > toDate.Value)
+            throw new RequestValidationException("FromDate must not be later than ToDate.");
+    }
+
+    private static NotificationPageResponse<T> ToPage<T>(
+        IReadOnlyList<T> items, int totalCount, int page, int pageSize) => new()
+    {
+        Items = items,
+        Page = page,
+        PageSize = pageSize,
+        TotalCount = totalCount,
+        TotalPages = totalCount == 0 ? 0 : (int)Math.Ceiling(totalCount / (double)pageSize)
+    };
 
     private static bool ValidateActor(Guid actorId, string loginType)
     {

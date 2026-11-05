@@ -29,6 +29,8 @@ class SafetyVerificationResult {
     required this.unknownCount,
     required this.assessment,
     required this.targetArchived,
+    this.targetExtended = false,
+    this.extendedUntil,
   });
 
   factory SafetyVerificationResult.fromJson(Map<String, Object?> json) =>
@@ -42,6 +44,8 @@ class SafetyVerificationResult {
         unknownCount: (json['unknownCount'] as num?)?.toInt() ?? 0,
         assessment: json['assessment'] as String? ?? 'inconclusive',
         targetArchived: json['targetArchived'] as bool? ?? false,
+        targetExtended: json['targetExtended'] as bool? ?? false,
+        extendedUntil: DateTime.tryParse(json['extendedUntil'] as String? ?? ''),
       );
 
   final String id;
@@ -53,4 +57,6 @@ class SafetyVerificationResult {
   final int unknownCount;
   final String assessment;
   final bool targetArchived;
+  final bool targetExtended;
+  final DateTime? extendedUntil;
 }

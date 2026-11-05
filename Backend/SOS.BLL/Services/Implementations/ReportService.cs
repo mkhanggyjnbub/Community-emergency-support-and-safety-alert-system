@@ -20,17 +20,18 @@ public sealed class ReportService : IReportService
     private readonly ISosRequestRepository? _sos;
     private readonly IReportImageStorage? _images;
     private readonly ILogger<ReportService>? _logger;
+    private readonly IViolationBehaviorRepository? _behaviors;
 
     public ReportService(
         IReportRepository reportRepository,
         ICommentRepository commentRepository,
         TimeProvider timeProvider,
-        IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null)
+        IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null, IViolationBehaviorRepository? behaviors = null)
     {
         _reportRepository = reportRepository;
         _commentRepository = commentRepository;
         _timeProvider = timeProvider;
-        _users = users; _sos = sos; _images = images; _logger = logger;
+        _users = users; _sos = sos; _images = images; _logger = logger; _behaviors = behaviors;
     }
 
     public async Task<ReportSubjectsResponse> GetSubjectsAsync(ReportSubjectsRequest request, CancellationToken cancellationToken)
@@ -41,7 +42,9 @@ public sealed class ReportService : IReportService
         var role = string.IsNullOrWhiteSpace(request.Role) ? null : request.Role.Trim();
         if (role is not null && !new[] { "Customer", "Supporter", "Administrator", "Dispatcher", "MapModerator", "Unassigned" }.Contains(role))
             throw new ArgumentException("Report subject role is invalid.");
-        var (items, total) = await _reportRepository.GetSubjectsAsync(search, role, request.Page, request.PageSize, cancellationToken);
+        var view = request.View?.Trim().ToLowerInvariant();
+        if (view is not ("active" or "valid")) throw new ArgumentException("Report view must be active or valid.");
+        var (items, total) = await _reportRepository.GetSubjectsAsync(search, role, request.Page, request.PageSize, cancellationToken, view);
         return new(items.Select(r => new ReportSubjectResponse(r.SubjectId, r.AccountType, r.Code, r.FullName,
             r.Email, r.Role, r.ReportCount, r.PendingCount, r.ReviewingCount, r.LastReportedAt)).ToArray(), total,
             request.Page, request.PageSize, (int)Math.Ceiling((double)total / request.PageSize));
@@ -63,18 +66,38 @@ public sealed class ReportService : IReportService
             throw new ArgumentException("Page must be between 1 and 1000000; pageSize must be between 1 and 100.");
     }
 
+    public async Task<ReportParticipantProfileResponse> GetParticipantProfileAsync(Guid reportId, string participant, CancellationToken cancellationToken)
+    {
+        if (reportId == Guid.Empty) throw new ArgumentException("A report identifier is required.");
+        if (participant is not ("reporter" or "reviewer")) throw new ArgumentException("Report participant must be reporter or reviewer.");
+        var profile = await _reportRepository.GetParticipantAsync(reportId, participant, cancellationToken)
+            ?? throw new KeyNotFoundException("This report participant profile is unavailable.");
+        var status = profile.Status.ToLowerInvariant() switch { "active" => "Active", "suspended" or "suspend" => "Suspended", _ => "Inactive" };
+        var role = profile.AccountType == "user" && profile.Role == "Customer" ? "User" : profile.Role;
+        return new(profile.Id, profile.AccountType, profile.FullName, profile.AvatarUrl, role, profile.Address, profile.IsVerified, status);
+    }
+
+    public async Task<ReportTargetResponse> GetTargetAsync(Guid reportId, CancellationToken cancellationToken)
+    {
+        if (reportId == Guid.Empty) throw new ArgumentException("A report identifier is required.");
+        var report = await _reportRepository.GetDetailAsync(reportId, cancellationToken)
+            ?? throw new KeyNotFoundException("Report not found.");
+        return ToTarget(report);
+    }
+
     public async Task<ReportDetailResponse> GetByIdAsync(Guid reportId, CancellationToken cancellationToken)
     {
         if (reportId == Guid.Empty) throw new ArgumentException("A report identifier is required.");
         var report = await _reportRepository.GetDetailAsync(reportId, cancellationToken)
             ?? throw new KeyNotFoundException("Report not found.");
+        var context = await _reportRepository.GetPenaltyContextAsync(reportId, cancellationToken);
         var target = ToTarget(report);
         var history = await _reportRepository.GetStatusHistoryAsync(reportId, cancellationToken);
         return new(new(report.ReportId, target.Type, target.Id, report.Reason, report.Status,
             report.ReporterUserId, report.ReporterUser.FullName, report.CreatedAt,
             report.ReviewedByStaffId, report.ReviewNote, report.ReviewedAt), target,
-            report.ReviewedByStaff?.FullName, NextStatuses(report.Status),
-            history.Select(ToHistory).ToArray(), report.ImageUrl);
+            report.ReviewedByStaff?.FullName ?? (report.ReviewedAt.HasValue && report.ReviewedByStaffId is null ? "System" : null), NextStatuses(report.Status),
+            history.Select(ToHistory).ToArray(), report.ImageUrl, context?.CanDeductCredibility ?? false, context?.BehaviorId, ToPenalty(context?.Penalty));
     }
 
     public async Task<UpdatedReportStatusResponse> UpdateStatusAsync(Guid reportId, Guid reviewerStaffId,
@@ -93,16 +116,26 @@ public sealed class ReportService : IReportService
             throw new ArgumentException("A review note is required when concluding a report.");
         if (!NextStatuses(expected).Contains(status))
             throw new ConflictException("This report status transition is not allowed. Refresh the report before continuing.");
-        var result = await _reportRepository.UpdateStatusAsync(reportId, reviewerStaffId,
-            expected, request.ExpectedReviewedAt, status, string.IsNullOrEmpty(note) ? null : note,
-            _timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+        if (request.BehaviorId == Guid.Empty || request.PenaltyId == Guid.Empty || request.ExpectedCredibilityDeduction < 0)
+            throw new ArgumentException("Select a valid behavior and penalty.");
+        if (status != "valid" && (request.BehaviorId.HasValue || request.PenaltyId.HasValue || request.ExpectedCredibilityDeduction.HasValue))
+            throw new ArgumentException("A penalty can only be selected when marking a report as Valid.");
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var result = status == "valid"
+            ? await _reportRepository.ConcludeValidAsync(reportId, reviewerStaffId, expected, request.ExpectedReviewedAt, note!, now,
+                request.BehaviorId, request.PenaltyId, request.ExpectedCredibilityDeduction, cancellationToken)
+            : await _reportRepository.UpdateStatusAsync(reportId, reviewerStaffId, expected, request.ExpectedReviewedAt, status,
+                string.IsNullOrEmpty(note) ? null : note, now, cancellationToken);
         if (result.Outcome == ReportStatusWriteOutcome.NotFound) throw new KeyNotFoundException("Report not found.");
         if (result.Outcome == ReportStatusWriteOutcome.Conflict)
             throw new ConflictException("This report has already been updated by another reviewer. Refresh before continuing.");
         var report = result.Report ?? throw new InvalidOperationException("Report update did not return a result.");
         return new(report.ReportId, report.Status, report.ReviewedByStaffId!.Value,
-            report.ReviewNote, report.ReviewedAt!.Value);
+            report.ReviewNote, report.ReviewedAt!.Value, ToPenalty(result.Penalty));
     }
+
+    private static ReportPenaltySummary? ToPenalty(ReportPenaltyData? data) => data is null ? null
+        : new(data.ViolationRecordId, data.DeductedPoints, data.BalanceAfter, data.AlreadyApplied, data.SkippedReason);
 
     private static IReadOnlyList<string> NextStatuses(string status) => status switch
     {
@@ -115,7 +148,8 @@ public sealed class ReportService : IReportService
     {
         if (report.SosRequestId is Guid sosId)
             return new("sos", sosId, report.SosRequest is not null, "SOS request",
-                report.SosRequest?.MessageSnapshot, report.SosRequest?.Status, report.SosRequest?.RequesterUserId);
+                report.SosRequest?.MessageSnapshot, report.SosRequest?.Status, report.SosRequest?.RequesterUserId,
+                Latitude: report.SosRequest?.Location?.Y, Longitude: report.SosRequest?.Location?.X);
         if (report.CheckpointId is Guid checkpointId)
             return new("checkpoint", checkpointId, report.Checkpoint is not null,
                 report.Checkpoint?.CheckpointName, report.Checkpoint?.Description, report.Checkpoint?.Status);
@@ -176,6 +210,19 @@ public sealed class ReportService : IReportService
         if (user is null || user.Status != "active" || user.UserType is not ("Customer" or "Supporter"))
             throw new UnauthorizedAccessException("An active Customer or Supporter account is required.");
 
+        // Legacy mobile comment reporting remains reason-only. New report HTTP endpoints require BehaviorId.
+        // Resolve the canonical name on the server; never trust a name submitted by a browser.
+        if (request.BehaviorId is Guid behaviorId)
+        {
+            var behavior = behaviorId == Guid.Empty || _behaviors is null ? null
+                : await _behaviors.GetByIdAsync(behaviorId, cancellationToken: cancellationToken);
+            if (behavior is null || !behavior.IsActive)
+                throw new ArgumentException("The selected violation behavior is unavailable. Refresh the list and select again.");
+            reason = $"{behavior.BehaviorName.Trim()} - {reason}";
+            if (reason.Length > 1000)
+                throw new ArgumentException("The violation behavior and report reason together cannot exceed 1000 characters. Shorten your description.");
+        }
+
         var parentType = targetType;
         var parentId = request.TargetId;
         if (targetType == "comment")
@@ -194,8 +241,10 @@ public sealed class ReportService : IReportService
         {
             var sos = _sos is null ? null : await _sos.GetByRequestIdAsync(request.TargetId, cancellationToken);
             if (sos is null) throw new KeyNotFoundException("The report target is unavailable.");
-            if (sos.Status != "resolved" && sos.TriggeredAt > now.AddHours(-1))
-                throw new InvalidOperationException("You can report an SOS after it is resolved or one hour after it was triggered.");
+            if (user.UserType != "Supporter" || !sos.RescueRequests.Any(r => r.SupporterUserId == reporterUserId && r.Status is "accepted" or "en_route" or "arrived" or "completed"))
+                throw new UnauthorizedAccessException("Only a Supporter who participated in this rescue can report this SOS.");
+            if (sos.Status != "resolved" && sos.TriggeredAt > now.AddMinutes(-15))
+                throw new InvalidOperationException("You can report an SOS after it is resolved or 15 minutes after it was triggered.");
         }
         else
         {
@@ -230,7 +279,9 @@ public sealed class ReportService : IReportService
                 buffer.Position = 0;
                 imageUrl = await _images.UploadAsync(publicId, buffer, request.ImageFileName!, cancellationToken);
             }
-            var report = imageUrl is null
+            var report = request.BehaviorId is Guid selectedBehavior
+                ? await _reportRepository.CreateWithBehaviorAsync(reporterUserId, targetType, request.TargetId, reason, now, selectedBehavior, imageUrl, cancellationToken)
+                : imageUrl is null
                 ? await _reportRepository.CreateIfNoActiveReportAsync(reporterUserId, targetType, request.TargetId, reason, now, cancellationToken)
                 : await _reportRepository.CreateWithImageIfNoActiveReportAsync(reporterUserId, targetType, request.TargetId, reason, now, imageUrl, cancellationToken);
             if (report is null) throw new InvalidOperationException("You already have an active report for this item.");
@@ -353,7 +404,7 @@ public sealed class ReportService : IReportService
         if (report?.CommentId is null)
             throw new KeyNotFoundException("Report not found.");
         await UpdateStatusAsync(reportId, reviewerStaffId,
-            new(request.Status, request.ExpectedStatus ?? "", request.ExpectedReviewedAt, request.ReviewNote), cancellationToken);
+            new(request.Status, request.ExpectedStatus ?? "", request.ExpectedReviewedAt, request.ReviewNote, request.BehaviorId, request.PenaltyId), cancellationToken);
     }
 
     private static string NormalizeReportStatus(string? value, bool allowPending) => value?.Trim().ToLowerInvariant() switch

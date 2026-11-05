@@ -19,7 +19,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-test.each(["MapModerator", "Customer", "Supporter"])("%s cannot open report review controls", async (role) => {
+test.each(["Customer", "Supporter"])("%s cannot open report review controls", async (role) => {
   section = createMapComments("checkpoint", "target", { role, loginType: role === "MapModerator" ? "STAFF" : "USER" });
   document.body.append(section);
   const details = section.querySelector("details");

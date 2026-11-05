@@ -258,6 +258,9 @@ class _MapScreenDependencies {
 }
 
 class _FakeNotificationRepository implements NotificationRepository {
+  @override
+  Future<void> deleteNotification(String id) => throw UnimplementedError();
+
   const _FakeNotificationRepository();
 
   @override

@@ -6,6 +6,8 @@ using SOS.DAL.ExternalServices.Models;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
 using SOS.BLL.DTOs.Map;
+using SOS.BLL.DTOs.Notifications;
+using SOS.Shared.Constants;
 
 namespace SOS.Tests.Services;
 
@@ -57,6 +59,46 @@ public sealed class CheckpointServiceTests
         Assert.AreEqual("approved", result.Status);
         Assert.AreEqual("private", repository.Items.Single().Visibility);
         Assert.AreEqual("approved", repository.Items.Single().Status);
+    }
+
+    [TestMethod]
+    public async Task GetCheckpointsAsync_ModerationView_HidesPrivateCheckpoint()
+    {
+        var privateCheckpoint = CreateEntity("approved") with
+        {
+            CreatedByAppUserId = UserId,
+            Visibility = "private"
+        };
+
+        var result = await CreateService(
+            new CheckpointRepositoryStub(privateCheckpoint),
+            new FileStorageStub()).GetCheckpointsAsync(true);
+
+        Assert.IsEmpty(result);
+    }
+
+    [TestMethod]
+    public async Task UpdateOwnedPrivateCheckpointAsync_PrivateTarget_UpdatesWithoutChangeRequest()
+    {
+        var checkpoint = CreateEntity("approved") with
+        {
+            CreatedByAppUserId = UserId,
+            Visibility = "private"
+        };
+        var repository = new CheckpointRepositoryStub(checkpoint);
+
+        var result = await CreateService(repository, new FileStorageStub())
+            .UpdateOwnedPrivateCheckpointAsync(
+                checkpoint.CheckpointId,
+                UserId,
+                new UpdateCheckpointRequest(
+                    "My updated checkpoint", "Private notes", checkpoint.Latitude,
+                    checkpoint.Longitude, checkpoint.RiskLevel, "approved", "private"));
+
+        Assert.AreEqual("My updated checkpoint", result.CheckpointName);
+        Assert.AreEqual("private", result.Visibility);
+        Assert.IsEmpty(repository.Changes);
+        Assert.AreEqual(1, repository.UpdateCallCount);
     }
 
     [TestMethod]
@@ -625,7 +667,8 @@ public sealed class CheckpointServiceTests
     {
         var checkpoint = CreateEntity(status: "approved") with { CreatedByAppUserId = UserId };
         var repository = new CheckpointRepositoryStub(checkpoint);
-        var service = CreateService(repository, new FileStorageStub());
+        var notifier = new MapModerationNotifierStub();
+        var service = CreateService(repository, new FileStorageStub(), moderationNotifier: notifier);
         var created = await service.CreateCheckpointChangeRequestAsync(
             checkpoint.CheckpointId,
             UserId,
@@ -642,18 +685,23 @@ public sealed class CheckpointServiceTests
 
         Assert.AreEqual("approved", reviewed.Status);
         Assert.AreEqual("archived", repository.Items.Single().Status);
+        Assert.AreEqual(UserId, notifier.RecipientUserId);
+        Assert.AreEqual("delete", notifier.ChangeRequestType);
+        Assert.IsTrue(notifier.Approved);
     }
 
     private static MapService CreateService(
         ICheckpointRepository repository,
         IEvidenceFileStorage storage,
-        ICheckpointRealtimePublisher? realtime = null) =>
+        ICheckpointRealtimePublisher? realtime = null,
+        IMapModerationNotifier? moderationNotifier = null) =>
         new(
             new MapProviderConfigurationStub(),
             new MapPlacesClientStub(),
             repository,
             storage,
-            realtimePublisher: realtime);
+            realtimePublisher: realtime,
+            mapModerationNotifier: moderationNotifier);
 
     private static CreateCheckpointRequest CreateUserRequest(Guid clientRequestId) =>
         new(
@@ -914,6 +962,38 @@ public sealed class CheckpointServiceTests
                 null,
                 approved ? null : current.ProposedImageFileName,
                 approved ? null : current.ProposedImageOwnerId));
+        }
+    }
+
+    private sealed class MapModerationNotifierStub : IMapModerationNotifier
+    {
+        public Guid? RecipientUserId { get; private set; }
+        public string? ChangeRequestType { get; private set; }
+        public bool Approved { get; private set; }
+
+        public Task<NotificationResponse> NotifyMapModerationResultAsync(
+            Guid reviewerStaffId,
+            Guid recipientUserId,
+            string targetType,
+            Guid targetId,
+            string targetName,
+            bool approved,
+            string? reviewNote = null,
+            string? changeRequestType = null,
+            CancellationToken cancellationToken = default)
+        {
+            RecipientUserId = recipientUserId;
+            ChangeRequestType = changeRequestType;
+            Approved = approved;
+            return Task.FromResult(new NotificationResponse
+            {
+                NotificationId = Guid.NewGuid(),
+                NotificationType = NotificationConstants.MapModerationResultType,
+                Title = "Map request reviewed",
+                Summary = targetName,
+                CreatedAt = DateTime.UtcNow,
+                IsRead = false
+            });
         }
     }
 

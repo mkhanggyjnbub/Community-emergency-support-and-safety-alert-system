@@ -7,7 +7,15 @@ public interface INotificationService
     Task<IReadOnlyList<NotificationResponse>> GetUserNotificationsAsync(
         Guid actorId, string loginType, CancellationToken cancellationToken = default);
 
+    Task<NotificationPageResponse<NotificationResponse>> SearchReceivedNotificationsAsync(
+        Guid staffId, ReceivedNotificationQuery query,
+        CancellationToken cancellationToken = default);
+
     Task<NotificationDetailResponse?> GetNotificationDetailAsync(
+        Guid notificationId, Guid actorId, string loginType,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteNotificationAsync(
         Guid notificationId, Guid actorId, string loginType,
         CancellationToken cancellationToken = default);
 
@@ -18,7 +26,14 @@ public interface INotificationService
     Task<IReadOnlyList<CreatedNotificationResponse>> GetCreatedNotificationsAsync(
         Guid staffId, CancellationToken cancellationToken = default);
 
+    Task<NotificationPageResponse<CreatedNotificationResponse>> SearchCreatedNotificationsAsync(
+        Guid staffId, CreatedNotificationQuery query,
+        CancellationToken cancellationToken = default);
+
     Task<CreatedNotificationResponse?> GetCreatedNotificationAsync(
+        Guid notificationId, Guid staffId, CancellationToken cancellationToken = default);
+
+    Task DeleteCreatedNotificationAsync(
         Guid notificationId, Guid staffId, CancellationToken cancellationToken = default);
 
     Task<CreatedNotificationResponse> UpdateScheduledNotificationAsync(
