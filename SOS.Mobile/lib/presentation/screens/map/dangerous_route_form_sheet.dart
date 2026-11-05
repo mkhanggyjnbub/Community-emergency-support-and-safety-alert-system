@@ -53,7 +53,10 @@ class _CreateDangerousRouteSheetState extends State<CreateDangerousRouteSheet> {
     _description = TextEditingController(text: widget.initialDescription);
     _riskLevel = widget.initialRiskLevel;
     _visibility = widget.initialVisibility;
-    _expiresAt = widget.initialExpiresAt;
+    _expiresAt = widget.initialExpiresAt ??
+        (widget.initialVisibility == 'public'
+            ? DateTime.now().toUtc().add(const Duration(hours: 24))
+            : null);
   }
 
   @override
@@ -145,14 +148,23 @@ class _CreateDangerousRouteSheetState extends State<CreateDangerousRouteSheet> {
                 child: Text('Private - only visible to you'),
               ),
             ],
-            onChanged: (value) =>
-                setState(() => _visibility = value ?? 'public'),
+            onChanged: (value) => setState(() {
+              _visibility = value ?? 'public';
+              if (_visibility == 'public' && _expiresAt == null) {
+                _expiresAt = DateTime.now().toUtc().add(
+                  const Duration(hours: 24),
+                );
+              }
+            }),
           ),
           const SizedBox(height: 12),
           _RouteExpiryField(
             value: _expiresAt,
             onPick: _selectExpiry,
-            onClear: () => setState(() => _expiresAt = null),
+            onClear: _visibility == 'private'
+                ? () => setState(() => _expiresAt = null)
+                : null,
+            isRequired: _visibility == 'public',
           ),
           const SizedBox(height: 18),
           SizedBox(
@@ -160,6 +172,16 @@ class _CreateDangerousRouteSheetState extends State<CreateDangerousRouteSheet> {
             child: FilledButton.icon(
               onPressed: () {
                 if (!_formKey.currentState!.validate()) return;
+                if (_visibility == 'public' && _expiresAt == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Public dangerous routes require an expiry time.',
+                      ),
+                    ),
+                  );
+                  return;
+                }
                 Navigator.pop(
                   context,
                   DangerousRouteDraft(
@@ -225,26 +247,34 @@ class _RouteExpiryField extends StatelessWidget {
     required this.value,
     required this.onPick,
     required this.onClear,
+    required this.isRequired,
   });
   final DateTime? value;
   final VoidCallback onPick;
-  final VoidCallback onClear;
+  final VoidCallback? onClear;
+  final bool isRequired;
 
   @override
   Widget build(BuildContext context) {
     final local = value?.toLocal();
     final label = local == null
-        ? 'Until manually turned off'
+        ? isRequired
+              ? 'Choose when this public warning expires'
+              : 'Until manually turned off'
         : '${MaterialLocalizations.of(context).formatMediumDate(local)} ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
     return InputDecorator(
       decoration: const InputDecoration(
         labelText: 'Automatically hide at',
         border: OutlineInputBorder(),
+      ).copyWith(
+        helperText: isRequired
+            ? 'Required for public warnings'
+            : 'Optional for private warnings',
       ),
       child: Row(
         children: [
           Expanded(child: Text(label)),
-          if (value != null)
+          if (value != null && onClear != null)
             IconButton(
               onPressed: onClear,
               icon: const Icon(Icons.clear),

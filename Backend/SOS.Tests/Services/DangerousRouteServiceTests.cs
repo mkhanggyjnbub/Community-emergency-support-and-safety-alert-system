@@ -20,7 +20,8 @@ public sealed class DangerousRouteServiceTests
     {
         var repository = new DangerousRouteRepositoryStub();
         var realtime = new DangerousRouteRealtimePublisherStub();
-        var service = CreateService(repository, realtime);
+        var notifier = new MapModerationNotifierStub();
+        var service = CreateService(repository, realtime, moderationNotifier: notifier);
 
         var expiresAt = DateTime.UtcNow.AddHours(24);
         var result = await service.CreateDangerousRouteAsync(
@@ -48,6 +49,9 @@ public sealed class DangerousRouteServiceTests
         Assert.AreEqual(result.RouteId, realtime.LastChanged?.RouteId);
         Assert.AreEqual(UserId, realtime.LastOwnerUserId);
         Assert.AreEqual(expiresAt, result.ExpiresAt);
+        Assert.AreEqual("create", notifier.PendingRequestType);
+        Assert.AreEqual("dangerous_route", notifier.PendingTargetType);
+        Assert.AreEqual(result.RouteId, notifier.PendingTargetId);
     }
 
     [TestMethod]
@@ -68,6 +72,7 @@ public sealed class DangerousRouteServiceTests
         Assert.AreEqual("approved", result.Status);
         Assert.AreEqual("private", repository.Items.Single().Visibility);
         Assert.AreEqual("approved", repository.Items.Single().Status);
+        Assert.IsNull(result.ExpiresAt);
     }
 
     [TestMethod]
@@ -159,6 +164,8 @@ public sealed class DangerousRouteServiceTests
 
         Assert.IsNotNull(route.ImageUrl);
         Assert.AreEqual(ModeratorId, repository.Items.Single().ImageOwnerId);
+        Assert.IsNotNull(route.ExpiresAt);
+        Assert.AreEqual(24, (route.ExpiresAt.Value - route.CreatedAt).TotalHours, 0.01);
     }
 
     [TestMethod]
@@ -751,6 +758,23 @@ public sealed class DangerousRouteServiceTests
         public Guid? TargetId { get; private set; }
         public bool Approved { get; private set; }
         public string? ChangeRequestType { get; private set; }
+        public string? PendingRequestType { get; private set; }
+        public string? PendingTargetType { get; private set; }
+        public Guid? PendingTargetId { get; private set; }
+
+        public Task NotifyMapModerationRequestAsync(
+            Guid requesterUserId,
+            string targetType,
+            Guid targetId,
+            string targetName,
+            string requestType,
+            CancellationToken cancellationToken = default)
+        {
+            PendingRequestType = requestType;
+            PendingTargetType = targetType;
+            PendingTargetId = targetId;
+            return Task.CompletedTask;
+        }
 
         public Task<NotificationResponse> NotifyMapModerationResultAsync(
             Guid reviewerStaffId,

@@ -40,8 +40,7 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
-  static const _checkpointVerificationRadiusMeters = 250.0;
-  static const _dangerousRouteVerificationRadiusMeters = 150.0;
+  static const _safetyVerificationRadiusMeters = 10.0;
   static const _maritimeSourceId = 'vietnam-maritime-labels';
   static const _eastSeaLayerId = 'east-sea-label';
   static const _archipelagoLayerId = 'vietnam-archipelago-labels';
@@ -386,7 +385,7 @@ class _MapScreenState extends State<MapScreen> {
         checkpoint.longitude,
       );
       if (distance != null &&
-          distance <= _checkpointVerificationRadiusMeters &&
+          distance <= _safetyVerificationRadiusMeters &&
           distance < nearestDistance) {
         nearestDistance = distance;
         targetType = 'checkpoint';
@@ -405,13 +404,31 @@ class _MapScreenState extends State<MapScreen> {
         continue;
       }
       final distance = route.distanceTo(location.latitude, location.longitude);
-      if (distance <= _dangerousRouteVerificationRadiusMeters &&
+      if (distance <= _safetyVerificationRadiusMeters &&
           distance < nearestDistance) {
         nearestDistance = distance;
         targetType = 'dangerous_route';
         targetId = route.id;
         targetName = route.name;
         targetExpiresAt = route.expiresAt;
+      }
+    }
+    for (final zone in provider.dangerZones) {
+      final key = 'danger_zone:${zone.id}';
+      if (zone.status != 'approved' ||
+          !zone.isSafetyVerificationDue(now) ||
+          !provider.canSubmitSafetyVerification('danger_zone', zone.id) ||
+          _promptedSafetyTargets.contains(key)) {
+        continue;
+      }
+      final distance = zone.distanceTo(location.latitude, location.longitude);
+      if (distance <= _safetyVerificationRadiusMeters &&
+          distance < nearestDistance) {
+        nearestDistance = distance;
+        targetType = 'danger_zone';
+        targetId = zone.id;
+        targetName = zone.name;
+        targetExpiresAt = zone.expiresAt;
       }
     }
     if (targetType == null || targetId == null) return;

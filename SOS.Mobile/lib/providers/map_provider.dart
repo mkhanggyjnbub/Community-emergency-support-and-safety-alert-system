@@ -511,7 +511,16 @@ class MapProvider extends ChangeNotifier {
       }
       final dangerZoneRepository = _dangerZoneRepository;
       if (dangerZoneRepository != null) {
-        _dangerZones = await dangerZoneRepository.getDangerZones();
+        final now = DateTime.now().toUtc();
+        _dangerZones = (await dangerZoneRepository.getDangerZones())
+            .where(
+              (zone) => _isMapItemActive(
+                zone.expiresAt,
+                now,
+                requiresExpiration: true,
+              ),
+            )
+            .toList(growable: false);
         if (_disposed) return;
       }
       await _loadSubmittedSafetyVerifications();
@@ -742,7 +751,16 @@ class MapProvider extends ChangeNotifier {
     final repository = _dangerZoneRepository;
     if (repository == null || _disposed) return;
     try {
-      final zones = await repository.getDangerZones();
+      final now = DateTime.now().toUtc();
+      final zones = (await repository.getDangerZones())
+          .where(
+            (zone) => _isMapItemActive(
+              zone.expiresAt,
+              now,
+              requiresExpiration: true,
+            ),
+          )
+          .toList(growable: false);
       if (_disposed) return;
       _dangerZones = zones;
       final selectedId = _selectedDangerZone?.id;
@@ -1617,10 +1635,23 @@ class MapProvider extends ChangeNotifier {
     List<CheckpointModel> publicCheckpoints,
     List<CheckpointModel> ownedCheckpoints,
   ) {
+    final now = DateTime.now().toUtc();
     final merged = <String, CheckpointModel>{
-      for (final checkpoint in publicCheckpoints) checkpoint.id: checkpoint,
+      for (final checkpoint in publicCheckpoints)
+        if (_isMapItemActive(
+          checkpoint.expiresAt,
+          now,
+          requiresExpiration: true,
+        ))
+          checkpoint.id: checkpoint,
       for (final checkpoint in ownedCheckpoints)
-        if (checkpoint.status == 'approved' || checkpoint.status == 'pending')
+        if ((checkpoint.status == 'approved' ||
+                checkpoint.status == 'pending') &&
+            _isMapItemActive(
+              checkpoint.expiresAt,
+              now,
+              requiresExpiration: checkpoint.visibility == 'public',
+            ))
           checkpoint.id: checkpoint,
     };
     return merged.values.toList(growable: false);
@@ -1630,14 +1661,33 @@ class MapProvider extends ChangeNotifier {
     List<DangerousRouteModel> publicRoutes,
     List<DangerousRouteModel> ownedRoutes,
   ) {
+    final now = DateTime.now().toUtc();
     final merged = <String, DangerousRouteModel>{
-      for (final route in publicRoutes) route.id: route,
+      for (final route in publicRoutes)
+        if (_isMapItemActive(
+          route.expiresAt,
+          now,
+          requiresExpiration: true,
+        ))
+          route.id: route,
       for (final route in ownedRoutes)
-        if (route.status == 'approved' || route.status == 'pending')
+        if ((route.status == 'approved' || route.status == 'pending') &&
+            _isMapItemActive(
+              route.expiresAt,
+              now,
+              requiresExpiration: route.visibility == 'public',
+            ))
           route.id: route,
     };
     return merged.values.toList(growable: false);
   }
+
+  static bool _isMapItemActive(
+    DateTime? expiresAt,
+    DateTime now, {
+    bool requiresExpiration = false,
+  }) =>
+      expiresAt?.isAfter(now) ?? !requiresExpiration;
 
   static double _distanceMeters(
     double firstLatitude,
@@ -1668,13 +1718,31 @@ class MapProvider extends ChangeNotifier {
     if (_disposed) return;
     final now = DateTime.now().toUtc();
     final checkpoints = _checkpoints
-        .where((item) => item.expiresAt == null || item.expiresAt!.isAfter(now))
+        .where(
+          (item) => _isMapItemActive(
+            item.expiresAt,
+            now,
+            requiresExpiration: item.visibility == 'public',
+          ),
+        )
         .toList(growable: false);
     final routes = _dangerousRoutes
-        .where((item) => item.expiresAt == null || item.expiresAt!.isAfter(now))
+        .where(
+          (item) => _isMapItemActive(
+            item.expiresAt,
+            now,
+            requiresExpiration: item.visibility == 'public',
+          ),
+        )
         .toList(growable: false);
     final zones = _dangerZones
-        .where((item) => item.expiresAt == null || item.expiresAt!.isAfter(now))
+        .where(
+          (item) => _isMapItemActive(
+            item.expiresAt,
+            now,
+            requiresExpiration: true,
+          ),
+        )
         .toList(growable: false);
     if (checkpoints.length == _checkpoints.length &&
         routes.length == _dangerousRoutes.length &&

@@ -23,7 +23,8 @@ public sealed class DangerZoneRepository : IDangerZoneRepository
         var query = BaseQuery();
         if (!includeUnapproved)
             query = query.Where(zone => zone.Status == "approved"
-                && (zone.ExpiresAt == null || zone.ExpiresAt > DateTime.UtcNow));
+                && zone.ExpiresAt != null
+                && zone.ExpiresAt > DateTime.UtcNow);
         var zones = await query.OrderByDescending(zone => zone.UpdatedAt).ToListAsync(cancellationToken);
         return zones.Select(ToData).ToArray();
     }
@@ -36,7 +37,8 @@ public sealed class DangerZoneRepository : IDangerZoneRepository
         var zone = await BaseQuery().FirstOrDefaultAsync(
             item => item.ZoneId == zoneId && (includeUnapproved
                 || (item.Status == "approved"
-                    && (item.ExpiresAt == null || item.ExpiresAt > DateTime.UtcNow))),
+                    && item.ExpiresAt != null
+                    && item.ExpiresAt > DateTime.UtcNow)),
             cancellationToken);
         return zone is null ? null : ToData(zone);
     }

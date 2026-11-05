@@ -487,6 +487,59 @@ void main() {
     expect(provider.checkpointError, 'Checkpoint API unavailable');
   });
 
+  test('does not merge expired owned map items back onto the map', () async {
+    final expiredAt = DateTime.now().toUtc().subtract(
+      const Duration(minutes: 1),
+    );
+    final expiredCheckpoint = CheckpointModel(
+      id: 'expired-checkpoint',
+      name: 'Expired checkpoint',
+      latitude: 10.77,
+      longitude: 106.70,
+      riskLevel: 'high',
+      status: 'approved',
+      createdAt: expiredAt.subtract(const Duration(hours: 1)),
+      expiresAt: expiredAt,
+    );
+    final publicCheckpointWithoutExpiry = CheckpointModel(
+      id: 'public-checkpoint-without-expiry',
+      name: 'Invalid permanent public checkpoint',
+      latitude: 10.77,
+      longitude: 106.70,
+      riskLevel: 'high',
+      status: 'approved',
+      createdAt: expiredAt.subtract(const Duration(hours: 1)),
+    );
+    final expiredRoute = DangerousRouteModel(
+      id: 'expired-route',
+      name: 'Expired route',
+      description: null,
+      startLatitude: 10.77,
+      startLongitude: 106.70,
+      endLatitude: 10.78,
+      endLongitude: 106.71,
+      pathCoordinates: const [],
+      riskLevel: 'high',
+      status: 'approved',
+      createdAt: expiredAt.subtract(const Duration(hours: 1)),
+      expiresAt: expiredAt,
+    );
+    final repository = _FakeMapRepository(
+      configuration: configuration,
+      suggestions: const [],
+      detail: detail,
+      ownedCheckpoints: [expiredCheckpoint, publicCheckpointWithoutExpiry],
+      ownedDangerousRoutes: [expiredRoute],
+    );
+    final provider = MapProvider(repository);
+    addTearDown(provider.dispose);
+
+    await provider.initialize();
+
+    expect(provider.checkpoints, isEmpty);
+    expect(provider.dangerousRoutes, isEmpty);
+  });
+
   test(
     'tracks location continuously while camera follow can be toggled',
     () async {
@@ -815,9 +868,11 @@ class _FakeMapRepository
     required this.detail,
     this.searchHandler,
     this.checkpoints = const [],
+    this.ownedCheckpoints = const [],
     this.createdCheckpoint,
     this.createdDangerousRoute,
     this.dangerousRoutes = const [],
+    this.ownedDangerousRoutes = const [],
     this.dangerZones = const [],
     this.safetyVerificationResult,
     this.submittedSafetyVerifications = const [],
@@ -829,9 +884,11 @@ class _FakeMapRepository
   final LocationDetail detail;
   final Future<List<LocationSuggestion>> Function(String query)? searchHandler;
   final List<CheckpointModel> checkpoints;
+  final List<CheckpointModel> ownedCheckpoints;
   final CheckpointModel? createdCheckpoint;
   final DangerousRouteModel? createdDangerousRoute;
   final List<DangerousRouteModel> dangerousRoutes;
+  final List<DangerousRouteModel> ownedDangerousRoutes;
   final List<DangerZoneModel> dangerZones;
   final SafetyVerificationResult? safetyVerificationResult;
   final List<SafetyVerificationTarget> submittedSafetyVerifications;
@@ -862,7 +919,8 @@ class _FakeMapRepository
   }
 
   @override
-  Future<List<CheckpointModel>> getOwnedCheckpoints() async => const [];
+  Future<List<CheckpointModel>> getOwnedCheckpoints() async =>
+      List.of(ownedCheckpoints);
 
   @override
   Future<CheckpointModel> createCheckpoint(CreateCheckpointInput input) async =>
@@ -887,7 +945,8 @@ class _FakeMapRepository
   Future<List<DangerZoneModel>> getDangerZones() async => List.of(dangerZones);
 
   @override
-  Future<List<DangerousRouteModel>> getOwnedDangerousRoutes() async => const [];
+  Future<List<DangerousRouteModel>> getOwnedDangerousRoutes() async =>
+      List.of(ownedDangerousRoutes);
 
   @override
   Future<DangerousRouteModel> createDangerousRoute(

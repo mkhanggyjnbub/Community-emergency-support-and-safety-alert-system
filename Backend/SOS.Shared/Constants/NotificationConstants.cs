@@ -9,6 +9,7 @@ public static class NotificationConstants
     public const string SafetyCircleMemberTarget = "safety_circle_member";
     public const string SafetyCircleMembershipTarget = "safety_circle_membership";
     public const string SosAlertType = "sos_alert";
+    public const string MapModerationRequestType = "map_moderation_request";
     public const string MapModerationResultType = "map_moderation_result";
     public const string CheckpointTarget = "checkpoint";
     public const string DangerousRouteTarget = "dangerous_route";
