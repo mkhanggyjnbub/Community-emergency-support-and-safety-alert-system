@@ -1,21 +1,31 @@
 package com.example.community_emergency_sos
 
 import android.Manifest
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.UUID
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "community_emergency_sos/emergency_communication"
         private const val PERMISSION_REQUEST_CODE = 4107
+        private const val SMS_RESULT_TIMEOUT_MS = 20_000L
+        private const val SMS_PART_INDEX = "partIndex"
     }
 
     private var permissionResult: MethodChannel.Result? = null
@@ -94,17 +104,77 @@ class MainActivity : FlutterActivity() {
             result.error("invalid_sms", "Phone and message are required.", null)
             return
         }
-        try {
-            val manager = smsManagerForActiveSubscription()
-            val parts = manager.divideMessage(message)
-            if (parts.size > 1) {
-                manager.sendMultipartTextMessage(phone, null, parts, null, null)
-            } else {
-                manager.sendTextMessage(phone, null, message, null, null)
-            }
-            result.success(null)
+        val manager = smsManagerForActiveSubscription()
+        val parts = try {
+            manager.divideMessage(message)
         } catch (error: Exception) {
-            result.error("sms_failed", error.message ?: "Unable to send SMS.", null)
+            result.error("sms_failed", error.message ?: "Unable to prepare SMS.", null)
+            return
+        }
+        if (parts.isEmpty()) {
+            result.error("invalid_sms", "SMS has no sendable content.", null)
+            return
+        }
+
+        // A queued send is not a successful send. Android reports each part through sentIntent.
+        val action = "$packageName.SMS_SENT.${UUID.randomUUID()}"
+        val sentParts = mutableSetOf<Int>()
+        val handler = Handler(Looper.getMainLooper())
+        var finished = false
+        var registered = false
+        lateinit var receiver: BroadcastReceiver
+        lateinit var timeout: Runnable
+        fun finish(code: String?, detail: String? = null) {
+            if (finished) return
+            finished = true
+            handler.removeCallbacks(timeout)
+            if (registered) unregisterReceiver(receiver)
+            if (code == null) result.success(null) else result.error(code, detail, null)
+        }
+        receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val partIndex = intent.getIntExtra(SMS_PART_INDEX, -1)
+                if (partIndex !in parts.indices || !sentParts.add(partIndex)) return
+                if (resultCode != Activity.RESULT_OK) {
+                    if (intent.getBooleanExtra("noDefault", false)) {
+                        finish("sms_no_default_sim", "No default SMS SIM is selected.")
+                    } else {
+                        finish("sms_send_failed", "Android SMS send failed (code $resultCode).")
+                    }
+                } else if (sentParts.size == parts.size) {
+                    finish(null)
+                }
+            }
+        }
+        timeout = Runnable {
+            finish("sms_status_unknown", "Android did not confirm the SMS send in time.")
+        }
+        try {
+            val filter = IntentFilter(action)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+            registered = true
+            handler.postDelayed(timeout, SMS_RESULT_TIMEOUT_MS)
+            val sentIntents = ArrayList<PendingIntent>(parts.size)
+            for (index in parts.indices) {
+                val intent = Intent(action).setPackage(packageName).putExtra(SMS_PART_INDEX, index)
+                sentIntents.add(
+                    PendingIntent.getBroadcast(
+                        this, index, intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+            }
+            if (parts.size > 1) {
+                manager.sendMultipartTextMessage(phone, null, parts, sentIntents, null)
+            } else {
+                manager.sendTextMessage(phone, null, message, sentIntents.single(), null)
+            }
+        } catch (error: Exception) {
+            if (!finished) finish("sms_failed", error.message ?: "Unable to send SMS.")
         }
     }
 

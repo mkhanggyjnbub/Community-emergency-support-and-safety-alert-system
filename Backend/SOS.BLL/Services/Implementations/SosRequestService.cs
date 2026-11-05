@@ -16,17 +16,20 @@ public sealed class SosRequestService : ISosRequestService
     private readonly IUserRepository _userRepository;
     private readonly INotificationService _notificationService;
     private readonly ISafetyCircleRepository _safetyCircleRepository;
+    private readonly ISosDispatchService? _sosDispatchService;
 
     public SosRequestService(
         ISosRequestRepository sosRequestRepository,
         IUserRepository userRepository,
         INotificationService notificationService,
-        ISafetyCircleRepository safetyCircleRepository)
+        ISafetyCircleRepository safetyCircleRepository,
+        ISosDispatchService? sosDispatchService = null)
     {
         _sosRequestRepository = sosRequestRepository;
         _userRepository = userRepository;
         _notificationService = notificationService;
         _safetyCircleRepository = safetyCircleRepository;
+        _sosDispatchService = sosDispatchService;
     }
 
     public async Task<IReadOnlyList<ActiveSosMapResponse>> GetActiveForMapAsync(
@@ -41,8 +44,16 @@ public sealed class SosRequestService : ISosRequestService
             loginType,
             AuthConstants.UserLoginType,
             StringComparison.OrdinalIgnoreCase);
-        var canSeeSupporterAudience =
-            (isUser && string.Equals(role, "Supporter", StringComparison.OrdinalIgnoreCase)) ||
+        var isSupporter = isUser && string.Equals(role, "Supporter", StringComparison.OrdinalIgnoreCase);
+        var supporterIsAvailable = false;
+        if (isSupporter)
+        {
+            var supporter = await _userRepository.GetByIdAsync([actorId], cancellationToken);
+            supporterIsAvailable = supporter is not null && supporter.IsAvailableForSupport &&
+                string.Equals(supporter.Status, "active", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(supporter.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase);
+        }
+        var canSeeSupporterAudience = supporterIsAvailable ||
             (string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(role, "Dispatcher", StringComparison.OrdinalIgnoreCase));
         var circleParticipants = isUser
@@ -96,15 +107,19 @@ public sealed class SosRequestService : ISosRequestService
             requester.NotifySafetyCircle);
         if (notifySupportersAndDispatchers || notifySafetyCircle)
         {
-            await _notificationService.NotifySosAsync(
-                requesterUserId,
-                requester.FullName,
-                requester.PhoneNumber,
-                result.Entity.MessageSnapshot,
-                result.Entity.SosRequestId,
-                notifySupportersAndDispatchers,
-                notifySafetyCircle,
-                cancellationToken);
+            if (_sosDispatchService is not null)
+            {
+                result.Entity.RequesterUser = requester;
+                await _sosDispatchService.DispatchAsync(result.Entity, notifySupportersAndDispatchers,
+                    notifySafetyCircle, cancellationToken);
+            }
+            else
+            {
+                await _notificationService.NotifySosAsync(
+                    requesterUserId, requester.FullName, requester.PhoneNumber,
+                    result.Entity.MessageSnapshot, result.Entity.SosRequestId,
+                    notifySupportersAndDispatchers, notifySafetyCircle, cancellationToken);
+            }
         }
 
         return result.Entity.ToCreateResponse(result.Created);

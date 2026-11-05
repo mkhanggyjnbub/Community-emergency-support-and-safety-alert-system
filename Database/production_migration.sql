@@ -56,6 +56,9 @@ CREATE TABLE app_user (
     gender varchar(20),
     address text,
     supporter_status varchar(30) CHECK (supporter_status IN ('pending', 'active', 'suspended', 'inactive')),
+    is_available_for_support boolean NOT NULL DEFAULT false,
+    support_location geometry(Point, 4326),
+    support_location_captured_at timestamptz,
     email varchar(254) NOT NULL UNIQUE,
     phone_number varchar(20) UNIQUE,
     full_name varchar(150) NOT NULL,
@@ -74,7 +77,8 @@ CREATE TABLE app_user (
     use_contact_settings boolean NOT NULL DEFAULT true,
     sos_settings_updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT ck_app_user_auth CHECK (password_hash IS NOT NULL OR google_sub IS NOT NULL),
-    CONSTRAINT ck_app_user_supporter_status CHECK (user_type = 'Supporter' OR supporter_status IS NULL)
+    CONSTRAINT ck_app_user_supporter_status CHECK (user_type = 'Supporter' OR supporter_status IS NULL),
+    CONSTRAINT ck_app_user_support_availability CHECK (user_type = 'Supporter' OR is_available_for_support = false)
 );
 
 COMMENT ON COLUMN app_user.notify_contacts IS
@@ -720,8 +724,11 @@ CREATE INDEX ix_sos_requester_status ON sos_request (requester_user_id, status);
 CREATE INDEX ix_sos_active ON sos_request (status, triggered_at) WHERE status IN ('pending', 'active');
 CREATE INDEX ix_sos_location ON sos_request USING gist (location);
 CREATE INDEX ix_sos_last_location ON sos_request USING gist (last_location);
+CREATE INDEX ix_app_user_available_support_location ON app_user USING gist (support_location)
+WHERE is_available_for_support = true AND support_location IS NOT NULL;
 CREATE INDEX ix_rescue_sos_status ON rescue_request (sos_request_id, status);
 CREATE INDEX ix_rescue_supporter_status ON rescue_request (supporter_user_id, status);
+CREATE INDEX ix_rescue_supporter_assigned_at ON rescue_request (supporter_user_id, assigned_at DESC);
 CREATE INDEX ix_evidence_owner ON evidence (owner_user_id, created_at DESC);
 CREATE INDEX ix_evidence_sos ON evidence (sos_request_id);
 CREATE UNIQUE INDEX uq_evidence_one_active_version ON evidence (evidence_group_id) WHERE version_status = 'ACTIVE';

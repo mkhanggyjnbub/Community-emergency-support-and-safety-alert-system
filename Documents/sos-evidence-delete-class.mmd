@@ -1,0 +1,122 @@
+---
+config:
+  theme: base
+  look: classic
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    textColor: "#000000"
+  themeCSS: ".classGroup rect{fill:#fff!important;stroke:#000!important}.classGroup text{fill:#000!important}.relation{stroke:#000!important}.edgeLabel{color:#000!important;background:#fff!important}"
+---
+%% Pending Evidence is discarded locally; synced Evidence is soft-deleted on the server.
+%% Sources: evidence_detail_screen.dart, evidence_provider.dart,
+%% local_first_evidence_repository.dart, evidence_dao.dart, evidence_api.dart,
+%% EvidenceController.cs, EvidenceService.cs, EvidenceRepository.cs.
+%% Only members used by the delete flow are shown.
+classDiagram
+    direction TB
+
+    class EvidenceDetailScreen {
+        <<boundary>>
+        +String evidenceGroupId
+    }
+    class _EvidenceDetailScreenState {
+        <<boundary>>
+        -_delete(EvidenceModel evidence) Future~void~
+    }
+    class EvidenceProvider {
+        <<provider>>
+        -EvidenceRepository _repository
+        +List~EvidenceModel~ items
+        +delete(String groupId) Future~void~
+    }
+    class EvidenceModel {
+        <<model>>
+        +String evidenceGroupId
+        +String? localEvidenceId
+        +bool isPending
+    }
+    class EvidenceRepositoryMobile["EvidenceRepository (Mobile)"] {
+        <<interface>>
+        +discardLocal(String userId, String localId) Future~void~
+        +delete(String userId, String groupId, String pin) Future~void~
+    }
+    class LocalFirstEvidenceRepository {
+        <<repository>>
+        -EvidenceDao _dao
+        -EvidenceFileOutbox _outbox
+        -EvidenceApi _api
+        +discardLocal(String userId, String localId) Future~void~
+        +delete(String userId, String groupId, String pin) Future~void~
+    }
+    class EvidenceDao {
+        <<DAO>>
+        +LocalDatabase database
+        +discardLocalEvidence() Future
+        +removeGroup(String userId, String groupId) Future~void~
+    }
+    class LocalDatabase {
+        <<database>>
+        +instance Future~Database~
+    }
+    class EvidenceFileOutbox {
+        <<service>>
+        +remove(String? filePath) Future~void~
+    }
+    class EvidenceApi {
+        <<remote>>
+        +delete(String userId, String groupId, String pin) Future~void~
+    }
+    class EvidenceController {
+        <<controller>>
+        -IEvidenceService _service
+        +Delete(Guid userId, Guid groupId, String pin) Task
+    }
+    class IEvidenceService {
+        <<interface>>
+        +DeleteAsync(Guid userId, Guid groupId, String pin) Task
+    }
+    class EvidenceService {
+        <<service>>
+        -IEvidenceRepository _repository
+        +DeleteAsync(Guid userId, Guid groupId, String pin) Task
+    }
+    class IEvidenceRepository {
+        <<interface>>
+        +SoftDeleteGroupAsync(Guid userId, Guid groupId) Task
+    }
+    class EvidenceRepositoryBackend["EvidenceRepository (Backend)"] {
+        <<repository>>
+        -SosDbContext _dbContext
+        +SoftDeleteGroupAsync(Guid userId, Guid groupId) Task
+    }
+    class SosDbContext {
+        <<database>>
+        +DbSet~Evidence~ Evidences
+    }
+
+    EvidenceDetailScreen *-- _EvidenceDetailScreenState
+    _EvidenceDetailScreenState --> EvidenceProvider
+    EvidenceProvider o-- EvidenceModel
+    EvidenceProvider --> EvidenceRepositoryMobile
+    LocalFirstEvidenceRepository ..|> EvidenceRepositoryMobile
+    LocalFirstEvidenceRepository --> EvidenceDao
+    LocalFirstEvidenceRepository --> EvidenceFileOutbox
+    LocalFirstEvidenceRepository --> EvidenceApi
+    EvidenceDao --> LocalDatabase
+    EvidenceApi ..> EvidenceController
+    EvidenceController --> IEvidenceService
+    EvidenceService ..|> IEvidenceService
+    EvidenceService --> IEvidenceRepository
+    EvidenceRepositoryBackend ..|> IEvidenceRepository
+    EvidenceRepositoryBackend --> SosDbContext

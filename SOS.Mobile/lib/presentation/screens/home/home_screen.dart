@@ -41,7 +41,10 @@ class HomeScreen extends StatelessWidget {
                   _SafetyHero(
                     onOpenCircle: guestMode
                         ? (onSignIn ?? () {})
-                        : () => _openTab(context, 3),
+                        : () => Navigator.pushNamed(
+                            context,
+                            AppRoutes.safetyCircle,
+                          ),
                   ),
                   if (guestMode)
                     const Padding(
@@ -62,6 +65,10 @@ class HomeScreen extends StatelessWidget {
                       ),
                       onRescue: () =>
                           Navigator.pushNamed(context, AppRoutes.rescue),
+                      onSosStatus: () =>
+                          Navigator.pushNamed(context, AppRoutes.sosTracking),
+                      onCircle: () =>
+                          Navigator.pushNamed(context, AppRoutes.safetyCircle),
                     ),
                   const SizedBox(height: 12),
                   if (!guestMode)
@@ -84,10 +91,7 @@ class HomeScreen extends StatelessWidget {
       tabs.select(index);
       return;
     }
-    Navigator.pushNamed(
-      context,
-      index == 2 ? AppRoutes.map : AppRoutes.safetyCircle,
-    );
+    Navigator.pushNamed(context, AppRoutes.map);
   }
 }
 
@@ -311,17 +315,39 @@ class _EmergencyNumbersSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return _HomePanel(
       title: 'Emergency numbers',
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final number in _numbers)
-            Expanded(
-              child: _EmergencyNumberTile(
-                number: number,
-                onTap: () => _showNumber(context, number),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const spacing = 6.0;
+          const minimumTileWidth = 82.0;
+          final availableTileWidth =
+              (constraints.maxWidth - spacing * (_numbers.length - 1)) /
+              _numbers.length;
+          final tileWidth = availableTileWidth < minimumTileWidth
+              ? minimumTileWidth
+              : availableTileWidth;
+
+          return SizedBox(
+            height: 116,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var index = 0; index < _numbers.length; index++) ...[
+                    if (index > 0) const SizedBox(width: spacing),
+                    SizedBox(
+                      width: tileWidth,
+                      child: _EmergencyNumberTile(
+                        number: _numbers[index],
+                        onTap: () => _showNumber(context, _numbers[index]),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -396,6 +422,7 @@ class _EmergencyNumberTile extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(3, 9, 3, 7),
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Container(
                     key: ValueKey('emergency-badge-${number.number}'),
@@ -418,7 +445,6 @@ class _EmergencyNumberTile extends StatelessWidget {
                     alignment: Alignment.center,
                     child: Icon(number.icon, color: number.color, size: 25),
                   ),
-                  const SizedBox(height: 7),
                   Text(
                     number.number,
                     style: const TextStyle(
@@ -428,7 +454,6 @@ class _EmergencyNumberTile extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(height: 6),
                   Text(
                     number.label,
                     textAlign: TextAlign.center,
@@ -455,10 +480,14 @@ class _QuickActionsSection extends StatelessWidget {
   const _QuickActionsSection({
     required this.onEvidence,
     required this.onRescue,
+    required this.onSosStatus,
+    required this.onCircle,
   });
 
   final VoidCallback onEvidence;
   final VoidCallback onRescue;
+  final VoidCallback onSosStatus;
+  final VoidCallback onCircle;
 
   @override
   Widget build(BuildContext context) {
@@ -486,6 +515,24 @@ class _QuickActionsSection extends StatelessWidget {
             iconColor: const Color(0xFF1F3A14),
             backgroundColor: const Color(0xFFF7FBF3),
             onTap: onRescue,
+          ),
+          _QuickActionTile(
+            key: const ValueKey('quick-action-sos-status'),
+            title: 'SOS Tracking',
+            icon: Icons.track_changes_rounded,
+            iconKey: const ValueKey('quick-action-sos-status-icon'),
+            iconColor: const Color(0xFF1F3A14),
+            backgroundColor: const Color(0xFFF7FBF3),
+            onTap: onSosStatus,
+          ),
+          _QuickActionTile(
+            key: const ValueKey('quick-action-circle'),
+            title: 'Circle',
+            icon: Icons.people_outline_rounded,
+            iconKey: const ValueKey('quick-action-circle-icon'),
+            iconColor: const Color(0xFF1F3A14),
+            backgroundColor: const Color(0xFFF7FBF3),
+            onTap: onCircle,
           ),
         ],
       ),

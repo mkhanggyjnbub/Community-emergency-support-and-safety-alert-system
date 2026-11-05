@@ -15,6 +15,7 @@ class UserModel {
     this.address,
     this.createdAt,
     this.supporterStatus,
+    this.isAvailableForSupport = false,
     this.contentTemplate = '',
     this.countdownSeconds = 5,
     this.autoRecordEvidence = false,
@@ -41,6 +42,7 @@ class UserModel {
   final String? address;
   final DateTime? createdAt;
   final String? supporterStatus;
+  final bool isAvailableForSupport;
   final String contentTemplate;
   final int countdownSeconds;
   final bool autoRecordEvidence;
@@ -65,6 +67,8 @@ class UserModel {
     String? dateOfBirth,
     String? address,
     DateTime? createdAt,
+    String? supporterStatus,
+    bool? isAvailableForSupport,
     String? contentTemplate,
     int? countdownSeconds,
     bool? autoRecordEvidence,
@@ -88,7 +92,9 @@ class UserModel {
       dateOfBirth: dateOfBirth ?? this.dateOfBirth,
       address: address ?? this.address,
       createdAt: createdAt ?? this.createdAt,
-      supporterStatus: supporterStatus,
+      supporterStatus: supporterStatus ?? this.supporterStatus,
+      isAvailableForSupport:
+          isAvailableForSupport ?? this.isAvailableForSupport,
       contentTemplate: contentTemplate ?? this.contentTemplate,
       countdownSeconds: countdownSeconds ?? this.countdownSeconds,
       autoRecordEvidence: autoRecordEvidence ?? this.autoRecordEvidence,

@@ -55,6 +55,114 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("private-hash", _user.PasswordHash); Assert.AreEqual("active", _user.Status);
     }
     [TestMethod]
+    public async Task ActiveSupporterCanChangeSupportAvailability()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+
+        var result = await Service().UpdateSupportAvailabilityAsync(
+            _user.AppUserId, "USER", true);
+
+        Assert.IsTrue(result.IsAvailableForSupport);
+        Assert.IsTrue(_user.IsAvailableForSupport);
+        Assert.AreEqual(1, _lastUserRepository!.Saves);
+    }
+
+    [TestMethod]
+    public async Task InactiveSupporterCannotEnableSupportAvailability()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "suspended";
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Service().UpdateSupportAvailabilityAsync(_user.AppUserId, "USER", true));
+
+        Assert.IsFalse(_user.IsAvailableForSupport);
+        Assert.AreEqual(0, _lastUserRepository!.Saves);
+    }
+    [TestMethod]
+    public async Task DisablingSupportAvailabilityClearsRoutingLocation()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+        _user.IsAvailableForSupport = true;
+        _user.SupportLocation = new NetTopologySuite.Geometries.Point(106.7, 10.776) { SRID = 4326 };
+        _user.SupportLocationCapturedAt = DateTime.UtcNow;
+
+        var result = await Service().UpdateSupportAvailabilityAsync(
+            _user.AppUserId, "USER", false);
+
+        Assert.IsFalse(result.IsAvailableForSupport);
+        Assert.IsNull(_user.SupportLocation);
+        Assert.IsNull(_user.SupportLocationCapturedAt);
+        Assert.AreEqual(1, _lastUserRepository!.Saves);
+    }
+    [TestMethod]
+    public async Task AvailableSupporterCanRefreshRoutingLocation()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+        _user.IsAvailableForSupport = true;
+        var capturedAt = DateTimeOffset.UtcNow.AddSeconds(-5);
+
+        await Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
+            new UpdateSupportLocationRequest(10.776, 106.7, capturedAt));
+
+        Assert.IsNotNull(_user.SupportLocation);
+        Assert.AreEqual(106.7, _user.SupportLocation.X, 0.000001);
+        Assert.AreEqual(10.776, _user.SupportLocation.Y, 0.000001);
+        Assert.AreEqual(capturedAt.UtcDateTime, _user.SupportLocationCapturedAt);
+        Assert.AreEqual(1, _lastUserRepository!.Saves);
+    }
+
+    [TestMethod]
+    public async Task UnavailableSupporterCannotRefreshRoutingLocation()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+        _user.IsAvailableForSupport = false;
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
+                new UpdateSupportLocationRequest(10.776, 106.7, DateTimeOffset.UtcNow)));
+
+        Assert.IsNull(_user.SupportLocation);
+        Assert.AreEqual(0, _lastUserRepository!.Saves);
+    }
+
+    [TestMethod]
+    public async Task StaleSupportLocationIsRejectedBeforeLookup()
+    {
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
+                new UpdateSupportLocationRequest(10.776, 106.7, DateTimeOffset.UtcNow.AddMinutes(-11))));
+
+        Assert.AreEqual(0, _lastUserRepository!.Saves);
+    }
+    [TestMethod]
+    public async Task OlderSupportLocationDoesNotOverwriteLatestSample()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+        _user.IsAvailableForSupport = true;
+        _user.SupportLocation = new NetTopologySuite.Geometries.Point(106.8, 10.8) { SRID = 4326 };
+        _user.SupportLocationCapturedAt = DateTime.UtcNow.AddSeconds(-5);
+
+        await Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
+            new UpdateSupportLocationRequest(10.7, 106.7,
+                new DateTimeOffset(_user.SupportLocationCapturedAt.Value.AddSeconds(-1), TimeSpan.Zero)));
+
+        Assert.AreEqual(106.8, _user.SupportLocation.X, 0.000001);
+        Assert.AreEqual(10.8, _user.SupportLocation.Y, 0.000001);
+        Assert.AreEqual(0, _lastUserRepository!.Saves);
+    }
+    [TestMethod]
     public async Task ConflictingClearAndReplacement_IsRejected()
     {
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true, PhoneNumber = "0912345678" }));
