@@ -56,7 +56,67 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
             $"violation:{requestKey}",
             cancellationToken);
 
-        return new ViolationRecordResponseDto(
+        return ToResponse(record, user);
+    }
+
+    public async Task<ViolationRecordResponseDto?> ApplyAutomaticAsync(
+        Guid userId,
+        string behaviorCode,
+        string reason,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty)
+        {
+            throw new ArgumentException("UserId is required.", nameof(userId));
+        }
+
+        var normalizedCode = behaviorCode?.Trim().ToUpperInvariant() ?? string.Empty;
+        if (normalizedCode.Length is < 2 or > 100)
+        {
+            throw new ArgumentException("BehaviorCode is invalid.", nameof(behaviorCode));
+        }
+
+        var normalizedReason = reason?.Trim() ?? string.Empty;
+        if (normalizedReason.Length is < 5 or > 2000)
+        {
+            throw new ArgumentException("Reason must be between 5 and 2000 characters.", nameof(reason));
+        }
+
+        var normalizedKey = idempotencyKey?.Trim() ?? string.Empty;
+        if (normalizedKey.Length is < 5 or > 200)
+        {
+            throw new ArgumentException("IdempotencyKey must be between 5 and 200 characters.", nameof(idempotencyKey));
+        }
+
+        var penalty = await _repository.GetActivePenaltyByBehaviorCodeAsync(
+                normalizedCode,
+                cancellationToken)
+            ?? throw new KeyNotFoundException(
+                $"No active penalty is configured for behavior '{normalizedCode}'.");
+
+        try
+        {
+            var (record, user) = await _repository.ApplyAsync(
+                null,
+                userId,
+                penalty.PenaltyId,
+                null,
+                normalizedReason,
+                $"automatic:{normalizedKey}",
+                cancellationToken);
+            return ToResponse(record, user);
+        }
+        catch (InvalidOperationException exception)
+            when (exception.Message == "This violation has already been applied.")
+        {
+            return null;
+        }
+    }
+
+    private static ViolationRecordResponseDto ToResponse(
+        SOS.DAL.Entities.ViolationRecord record,
+        SOS.DAL.Entities.AppUser user) => new(
             record.ViolationRecordId,
             record.UserId,
             record.BehaviorId,
@@ -69,5 +129,4 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
             record.Status,
             record.Reason,
             record.CreatedAt);
-    }
 }

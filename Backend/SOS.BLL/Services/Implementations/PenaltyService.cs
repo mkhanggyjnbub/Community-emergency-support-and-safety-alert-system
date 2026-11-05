@@ -68,9 +68,7 @@ public sealed class PenaltyService : IPenaltyService
             request.PenaltyName,
             request.CredibilityDeduction,
             request.SuspensionMinutes,
-            request.IsActive,
             request.IsPermanentSuspension,
-            excludingPenaltyId: null,
             cancellationToken);
         var now = DateTime.UtcNow;
         var penalty = new Penalty
@@ -87,24 +85,24 @@ public sealed class PenaltyService : IPenaltyService
         };
 
         await _repository.AddAsync(penalty, cancellationToken);
-        await _repository.SaveChangesAsync(cancellationToken);
+        await _repository.SaveWithExclusiveActivationAsync(penalty, cancellationToken);
         return await GetByIdAsync(penalty.PenaltyId, includeInactive: true, cancellationToken);
     }
 
     public async Task<PenaltyDto> UpdateAsync(
         Guid penaltyId,
         UpdatePenaltyDto request,
+        Guid updatedByStaffId,
         CancellationToken cancellationToken = default)
     {
         EnsureValidId(penaltyId, nameof(penaltyId));
+        EnsureValidId(updatedByStaffId, nameof(updatedByStaffId));
         var values = await ValidateAsync(
             request.BehaviorId,
             request.PenaltyName,
             request.CredibilityDeduction,
             request.SuspensionMinutes,
-            request.IsActive,
             request.IsPermanentSuspension,
-            penaltyId,
             cancellationToken);
         var penalty = await _repository.GetByIdAsync(
             penaltyId,
@@ -115,15 +113,46 @@ public sealed class PenaltyService : IPenaltyService
             throw new KeyNotFoundException($"Penalty with ID '{penaltyId}' was not found.");
         }
 
+        var configurationChanged = penalty.BehaviorId != values.BehaviorId ||
+                                   penalty.PenaltyName != values.Name ||
+                                   penalty.CredibilityDeduction != values.CredibilityDeduction ||
+                                   penalty.SuspensionMinutes != values.SuspensionMinutes ||
+                                   penalty.IsPermanentSuspension != values.IsPermanentSuspension;
+        var now = DateTime.UtcNow;
+
+        if (configurationChanged &&
+            await _repository.HasViolationRecordsAsync(penaltyId, cancellationToken))
+        {
+            // Once a penalty is referenced by a violation record, keep that version immutable.
+            // A changed configuration becomes a new version while the old version is retained.
+            penalty.IsActive = false;
+            penalty.UpdatedAt = now;
+            var replacement = new Penalty
+            {
+                PenaltyId = Guid.NewGuid(),
+                BehaviorId = values.BehaviorId,
+                PenaltyName = values.Name,
+                CredibilityDeduction = values.CredibilityDeduction,
+                SuspensionMinutes = values.SuspensionMinutes,
+                IsPermanentSuspension = values.IsPermanentSuspension,
+                IsActive = request.IsActive,
+                CreatedByStaffId = updatedByStaffId,
+                UpdatedAt = now
+            };
+            await _repository.AddAsync(replacement, cancellationToken);
+            await _repository.SaveWithExclusiveActivationAsync(replacement, cancellationToken);
+            return await GetByIdAsync(replacement.PenaltyId, includeInactive: true, cancellationToken);
+        }
+
         penalty.BehaviorId = values.BehaviorId;
         penalty.PenaltyName = values.Name;
         penalty.CredibilityDeduction = values.CredibilityDeduction;
         penalty.SuspensionMinutes = values.SuspensionMinutes;
         penalty.IsPermanentSuspension = values.IsPermanentSuspension;
         penalty.IsActive = request.IsActive;
-        penalty.UpdatedAt = DateTime.UtcNow;
+        penalty.UpdatedAt = now;
 
-        await _repository.SaveChangesAsync(cancellationToken);
+        await _repository.SaveWithExclusiveActivationAsync(penalty, cancellationToken);
         return await GetByIdAsync(penaltyId, includeInactive: true, cancellationToken);
     }
 
@@ -156,9 +185,7 @@ public sealed class PenaltyService : IPenaltyService
         string? name,
         int credibilityDeduction,
         int suspensionMinutes,
-        bool isActive,
         bool isPermanentSuspension,
-        Guid? excludingPenaltyId,
         CancellationToken cancellationToken)
     {
         EnsureValidId(behaviorId, nameof(behaviorId));
@@ -190,15 +217,6 @@ public sealed class PenaltyService : IPenaltyService
             credibilityDeduction,
             suspensionMinutes,
             isPermanentSuspension);
-
-        if (isActive && await _repository.HasActivePenaltyForBehaviorAsync(
-                behaviorId,
-                excludingPenaltyId,
-                cancellationToken))
-        {
-            throw new InvalidOperationException(
-                "Only one active penalty may be configured for a violation behavior.");
-        }
 
         return (behaviorId, normalizedName, credibilityDeduction, suspensionMinutes, isPermanentSuspension);
     }
@@ -238,9 +256,9 @@ public sealed class PenaltyService : IPenaltyService
     {
         if (string.IsNullOrWhiteSpace(audience)) return null;
         var normalized = audience.Trim().ToLowerInvariant();
-        if (normalized is not ("customer" or "supporter"))
+        if (normalized is not ("customer" or "supporter" or "general"))
         {
-            throw new ArgumentException("Audience must be customer or supporter.");
+            throw new ArgumentException("Audience must be customer, supporter, or general.");
         }
         return normalized;
     }

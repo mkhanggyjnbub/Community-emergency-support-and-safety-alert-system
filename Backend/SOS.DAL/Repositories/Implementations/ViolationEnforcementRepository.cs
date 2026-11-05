@@ -26,8 +26,30 @@ public sealed class ViolationEnforcementRepository : IViolationEnforcementReposi
                 cancellationToken);
     }
 
+    public async Task<Penalty?> GetActivePenaltyByBehaviorCodeAsync(
+        string behaviorCode,
+        CancellationToken cancellationToken = default)
+    {
+        var matches = await _dbContext.Penalties
+            .AsNoTracking()
+            .Include(item => item.Behavior)
+            .Where(item => item.IsActive &&
+                           item.Behavior.IsActive &&
+                           item.Behavior.BehaviorCode == behaviorCode)
+            .Take(2)
+            .ToListAsync(cancellationToken);
+
+        return matches.Count switch
+        {
+            0 => null,
+            1 => matches[0],
+            _ => throw new InvalidOperationException(
+                $"Behavior '{behaviorCode}' has multiple active penalties.")
+        };
+    }
+
     public async Task<(ViolationRecord Record, AppUser User)> ApplyAsync(
-        Guid handledByStaffId,
+        Guid? handledByStaffId,
         Guid userId,
         Guid penaltyId,
         Guid? sourceReportId,
@@ -38,6 +60,9 @@ public sealed class ViolationEnforcementRepository : IViolationEnforcementReposi
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
+            await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({idempotencyKey}, 0))",
+                cancellationToken);
             if (await _dbContext.CredibilityHistories.AnyAsync(
                     item => item.IdempotencyKey == idempotencyKey,
                     cancellationToken))

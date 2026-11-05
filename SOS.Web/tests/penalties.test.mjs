@@ -26,7 +26,8 @@ test("administrator page uses audience tabs without search or filters", async ()
     new URL("../pages/admin/penalties.html", import.meta.url),
     "utf8",
   );
-  assert.equal((page.match(/data-audience=/g) ?? []).length, 2);
+  assert.equal((page.match(/data-audience=/g) ?? []).length, 3);
+  assert.match(page, /data-audience="general">General</);
   assert.doesNotMatch(page, /data-filter-form|type="search"|>Filters</);
 });
 

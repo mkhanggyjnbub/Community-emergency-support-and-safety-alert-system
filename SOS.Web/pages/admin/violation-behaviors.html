@@ -30,6 +30,7 @@
         <div class="behavior-audience-tabs" role="tablist" aria-label="Violation behavior audience">
           <button type="button" role="tab" aria-selected="true" data-audience="customer">Customer</button>
           <button type="button" role="tab" aria-selected="false" data-audience="supporter">Supporter</button>
+          <button type="button" role="tab" aria-selected="false" data-audience="general">General</button>
         </div>
 
         <section class="behavior-table-card" aria-labelledby="list-title">
@@ -68,9 +69,21 @@
               <p>Configure the rule definition and how it is classified.</p>
             </div>
             <label>
+              Applies to
+              <select name="behaviorAudience" required>
+                <option value="customer">Customer</option>
+                <option value="supporter">Supporter</option>
+                <option value="general">General</option>
+              </select>
+            </label>
+            <label>
               Behavior code
-              <input name="behaviorCode" required minlength="2" maxlength="100"
-                     pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="FALSE_SOS_REPORT">
+              <input name="behaviorCode" required minlength="1" maxlength="90"
+                     pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="FALSE_SOS_REPORT"
+                     aria-describedby="behaviorCodePreview">
+              <small class="behavior-code-preview" id="behaviorCodePreview">
+                Final code: <output data-behavior-code-preview>CUSTOMER_FALSE_SOS_REPORT</output>
+              </small>
             </label>
             <label>
               Behavior name

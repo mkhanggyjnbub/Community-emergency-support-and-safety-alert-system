@@ -184,7 +184,7 @@ export function mountPenaltyPage(root) {
         await penaltyService.create(payload());
         currentPage = 1;
       }
-      const message = editingId ? "Penalty updated successfully." : "Penalty created successfully.";
+      const message = editingId ? "Penalty version saved successfully." : "Penalty created successfully.";
       editor.close();
       await load();
       showFeedback(message, "success");
@@ -242,8 +242,9 @@ export function mountPenaltyPage(root) {
       for (const item of audienceTabs) {
         item.setAttribute("aria-selected", String(item === tab));
       }
-      root.querySelector("[data-list-description]").textContent =
-        `Penalties applicable to ${currentAudience}s.`;
+      root.querySelector("[data-list-description]").textContent = currentAudience === "general"
+        ? "Penalties applicable to all community members."
+        : `Penalties applicable to ${currentAudience}s.`;
       void loadBehaviorOptions().catch((error) => {
         showFeedback(error.message || "Could not load violation behaviors.", "error");
       });

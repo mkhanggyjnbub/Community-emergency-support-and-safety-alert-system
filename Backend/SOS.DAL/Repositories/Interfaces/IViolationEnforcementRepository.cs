@@ -8,8 +8,12 @@ public interface IViolationEnforcementRepository
         Guid penaltyId,
         CancellationToken cancellationToken = default);
 
+    Task<Penalty?> GetActivePenaltyByBehaviorCodeAsync(
+        string behaviorCode,
+        CancellationToken cancellationToken = default);
+
     Task<(ViolationRecord Record, AppUser User)> ApplyAsync(
-        Guid handledByStaffId,
+        Guid? handledByStaffId,
         Guid userId,
         Guid penaltyId,
         Guid? sourceReportId,

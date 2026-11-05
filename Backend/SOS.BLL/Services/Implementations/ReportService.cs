@@ -13,6 +13,14 @@ namespace SOS.BLL.Services.Implementations;
 
 public sealed class ReportService : IReportService
 {
+    private static readonly HashSet<string> SystemDetectedBehaviorCodes =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "CUSTOMER_SPAM_SOS",
+            "CUSTOMER_NO_CONFIRM",
+            "SUPPORTER_ABANDON_MISSION"
+        };
+
     private readonly IReportRepository _reportRepository;
     private readonly ICommentRepository _commentRepository;
     private readonly TimeProvider _timeProvider;
@@ -218,6 +226,9 @@ public sealed class ReportService : IReportService
                 : await _behaviors.GetByIdAsync(behaviorId, cancellationToken: cancellationToken);
             if (behavior is null || !behavior.IsActive)
                 throw new ArgumentException("The selected violation behavior is unavailable. Refresh the list and select again.");
+            if (SystemDetectedBehaviorCodes.Contains(behavior.BehaviorCode))
+                throw new ArgumentException(
+                    "This violation is determined from system activity and cannot be selected in a user report.");
             reason = $"{behavior.BehaviorName.Trim()} - {reason}";
             if (reason.Length > 1000)
                 throw new ArgumentException("The violation behavior and report reason together cannot exceed 1000 characters. Shorten your description.");

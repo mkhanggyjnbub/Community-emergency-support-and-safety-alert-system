@@ -45,13 +45,16 @@ public sealed class PenaltyRepository : IPenaltyRepository
         if (audience == "customer")
         {
             query = query.Where(penalty =>
-                penalty.Behavior.BehaviorCode.StartsWith("CUSTOMER_") ||
-                penalty.Behavior.BehaviorCode.StartsWith("GENERAL_"));
+                penalty.Behavior.BehaviorCode.StartsWith("CUSTOMER_"));
         }
         else if (audience == "supporter")
         {
             query = query.Where(penalty =>
-                penalty.Behavior.BehaviorCode.StartsWith("SUPPORTER_") ||
+                penalty.Behavior.BehaviorCode.StartsWith("SUPPORTER_"));
+        }
+        else if (audience == "general")
+        {
+            query = query.Where(penalty =>
                 penalty.Behavior.BehaviorCode.StartsWith("GENERAL_"));
         }
 
@@ -102,18 +105,6 @@ public sealed class PenaltyRepository : IPenaltyRepository
             .FirstOrDefaultAsync(behavior => behavior.BehaviorId == behaviorId, cancellationToken);
     }
 
-    public Task<bool> HasActivePenaltyForBehaviorAsync(
-        Guid behaviorId,
-        Guid? excludingPenaltyId = null,
-        CancellationToken cancellationToken = default)
-    {
-        return _dbContext.Penalties.AnyAsync(
-            penalty => penalty.BehaviorId == behaviorId &&
-                       penalty.IsActive &&
-                       (!excludingPenaltyId.HasValue || penalty.PenaltyId != excludingPenaltyId.Value),
-            cancellationToken);
-    }
-
     public Task<bool> HasViolationRecordsAsync(
         Guid penaltyId,
         CancellationToken cancellationToken = default)
@@ -126,6 +117,43 @@ public sealed class PenaltyRepository : IPenaltyRepository
     public Task AddAsync(Penalty penalty, CancellationToken cancellationToken = default)
     {
         return _dbContext.Penalties.AddAsync(penalty, cancellationToken).AsTask();
+    }
+
+    public async Task<int> SaveWithExclusiveActivationAsync(
+        Penalty penalty,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            if (penalty.IsActive)
+            {
+                var lockKey = $"penalty-active:{penalty.BehaviorId:N}";
+                await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))",
+                    cancellationToken);
+
+                var now = DateTime.UtcNow;
+                await _dbContext.Penalties
+                    .Where(item => item.BehaviorId == penalty.BehaviorId &&
+                                   item.PenaltyId != penalty.PenaltyId &&
+                                   item.IsActive)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(item => item.IsActive, false)
+                            .SetProperty(item => item.UpdatedAt, now),
+                        cancellationToken);
+            }
+
+            var affectedRows = await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return affectedRows;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
     }
 
     public void Delete(Penalty penalty)

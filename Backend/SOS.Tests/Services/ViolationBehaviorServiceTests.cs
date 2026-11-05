@@ -127,6 +127,19 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    public async Task GetAsync_WithGeneralAudience_NormalizesAndForwardsAudience()
+    {
+        var repository = new RepositoryStub();
+
+        await new ViolationBehaviorService(repository).GetAsync(
+            new ViolationBehaviorQueryDto(Audience: " GENERAL "),
+            includeInactive: false);
+
+        Assert.AreEqual("general", repository.RequestedAudience);
+        Assert.AreEqual(true, repository.RequestedIsActive);
+    }
+
+    [TestMethod]
     public async Task GetAsync_WithInvalidSeverity_RejectsBeforeRepositoryQuery()
     {
         var repository = new RepositoryStub();

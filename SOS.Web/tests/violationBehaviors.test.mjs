@@ -15,6 +15,9 @@ globalThis.window = {
 const { violationBehaviorService } = await import(
   "../js/services/violationBehaviorService.js"
 );
+const { composeBehaviorCode, splitBehaviorCode } = await import(
+  "../js/pages/violationBehaviorPage.js"
+);
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -28,8 +31,21 @@ test("administrator page uses audience tabs without search or filters", async ()
     new URL("../pages/admin/violation-behaviors.html", import.meta.url),
     "utf8",
   );
-  assert.equal((page.match(/data-audience=/g) ?? []).length, 2);
+  assert.equal((page.match(/data-audience=/g) ?? []).length, 3);
+  assert.match(page, /data-audience="general">General</);
+  assert.match(page, /name="behaviorAudience"/);
+  assert.match(page, /data-behavior-code-preview/);
   assert.doesNotMatch(page, /data-filter-form|type="search"|>Filters</);
+});
+
+test("builds and splits audience-prefixed behavior codes", () => {
+  assert.equal(composeBehaviorCode("customer", "fake_sos"), "CUSTOMER_FAKE_SOS");
+  assert.equal(composeBehaviorCode("supporter", "SUPPORTER_ABANDON_MISSION"),
+    "SUPPORTER_ABANDON_MISSION");
+  assert.deepEqual(splitBehaviorCode("GENERAL_SPAM_OR_SCAM_CONTENT"), {
+    audience: "general",
+    code: "SPAM_OR_SCAM_CONTENT",
+  });
 });
 
 test("lists violation behaviors with filters and administrator token", async () => {

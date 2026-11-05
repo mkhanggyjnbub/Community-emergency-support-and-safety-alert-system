@@ -61,14 +61,17 @@ public sealed class PenaltyServiceTests
     }
 
     [TestMethod]
-    public async Task CreateAsync_WhenBehaviorAlreadyHasActivePenalty_ReturnsConflict()
+    public async Task CreateAsync_ActiveVersion_UsesExclusiveActivationWorkflow()
     {
-        var repository = new RepositoryStub { HasActivePenalty = true };
+        var repository = new RepositoryStub();
         var service = new PenaltyService(repository);
 
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.CreateAsync(
+        var result = await service.CreateAsync(
             new CreatePenaltyDto(repository.Behavior.BehaviorId, "Duplicate active penalty", 20, 0),
-            Guid.NewGuid()));
+            Guid.NewGuid());
+
+        Assert.IsTrue(result.IsActive);
+        Assert.AreSame(repository.Added, repository.ExclusivelySaved);
     }
 
     [TestMethod]
@@ -106,6 +109,19 @@ public sealed class PenaltyServiceTests
     }
 
     [TestMethod]
+    public async Task GetAsync_WithGeneralAudience_NormalizesAndForwardsAudience()
+    {
+        var repository = new RepositoryStub();
+
+        await new PenaltyService(repository).GetAsync(
+            new PenaltyQueryDto(Audience: " GENERAL "),
+            includeInactive: false);
+
+        Assert.AreEqual("general", repository.RequestedAudience);
+        Assert.AreEqual(true, repository.RequestedIsActive);
+    }
+
+    [TestMethod]
     public async Task GetByIdAsync_ForCustomerOrSupporter_HidesInactivePenalty()
     {
         var penalty = Penalty();
@@ -130,12 +146,47 @@ public sealed class PenaltyServiceTests
                 "Temporary suspension",
                 25,
                 1440,
-                false));
+                false),
+            Guid.NewGuid());
 
         Assert.AreEqual(25, result.CredibilityDeduction);
         Assert.AreEqual(1440, result.SuspensionMinutes);
         Assert.IsFalse(result.IsActive);
         Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_WhenPenaltyHasHistory_CreatesNewVersionAndPreservesOldValues()
+    {
+        var penalty = Penalty();
+        var originalName = penalty.PenaltyName;
+        var originalDeduction = penalty.CredibilityDeduction;
+        var repository = new RepositoryStub
+        {
+            Current = penalty,
+            HasViolationRecords = true
+        };
+        var updaterId = Guid.NewGuid();
+
+        var result = await new PenaltyService(repository).UpdateAsync(
+            penalty.PenaltyId,
+            new UpdatePenaltyDto(
+                repository.Behavior.BehaviorId,
+                "Revised penalty",
+                25,
+                1440,
+                true),
+            updaterId);
+
+        Assert.AreNotEqual(penalty.PenaltyId, result.PenaltyId);
+        Assert.AreEqual(originalName, penalty.PenaltyName);
+        Assert.AreEqual(originalDeduction, penalty.CredibilityDeduction);
+        Assert.IsFalse(penalty.IsActive);
+        Assert.AreEqual("Revised penalty", result.PenaltyName);
+        Assert.AreEqual(25, result.CredibilityDeduction);
+        Assert.IsTrue(result.IsActive);
+        Assert.AreEqual(updaterId, result.CreatedByStaffId);
+        Assert.AreSame(repository.Added, repository.ExclusivelySaved);
     }
 
     [TestMethod]
@@ -205,9 +256,9 @@ public sealed class PenaltyServiceTests
         public Penalty? Current { get; init; }
         public bool BehaviorExists { get; init; } = true;
         public bool HasViolationRecords { get; init; }
-        public bool HasActivePenalty { get; init; }
         public Penalty? Added { get; private set; }
         public Penalty? Deleted { get; private set; }
+        public Penalty? ExclusivelySaved { get; private set; }
         public int SaveCount { get; private set; }
         public bool? RequestedIsActive { get; private set; }
         public string? RequestedAudience { get; private set; }
@@ -232,7 +283,11 @@ public sealed class PenaltyServiceTests
             bool asTracking = false,
             CancellationToken cancellationToken = default)
         {
-            var penalty = Current ?? Added;
+            var penalty = Added?.PenaltyId == penaltyId
+                ? Added
+                : Current?.PenaltyId == penaltyId
+                    ? Current
+                    : null;
             if (penalty is not null)
             {
                 penalty.Behavior = Behavior;
@@ -251,12 +306,6 @@ public sealed class PenaltyServiceTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult(BehaviorExists ? Behavior : null);
 
-        public Task<bool> HasActivePenaltyForBehaviorAsync(
-            Guid behaviorId,
-            Guid? excludingPenaltyId = null,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(HasActivePenalty);
-
         public Task<bool> HasViolationRecordsAsync(
             Guid penaltyId,
             CancellationToken cancellationToken = default) =>
@@ -267,6 +316,15 @@ public sealed class PenaltyServiceTests
             penalty.Behavior = Behavior;
             Added = penalty;
             return Task.CompletedTask;
+        }
+
+        public Task<int> SaveWithExclusiveActivationAsync(
+            Penalty penalty,
+            CancellationToken cancellationToken = default)
+        {
+            ExclusivelySaved = penalty;
+            SaveCount++;
+            return Task.FromResult(1);
         }
 
         public void Delete(Penalty penalty) => Deleted = penalty;

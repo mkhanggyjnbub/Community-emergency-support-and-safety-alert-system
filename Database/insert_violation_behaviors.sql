@@ -167,7 +167,7 @@ BEGIN
 
         -- Penalty: CUSTOMER_NO_CONFIRM
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
-        SELECT behavior_id, 'Unconfirmed Rescue Warning (-5 pts)', 5, 0, true, v_staff_id
+        SELECT behavior_id, 'Unconfirmed Rescue Warning (-8 pts)', 8, 0, true, v_staff_id
         FROM violation_behavior WHERE behavior_code = 'CUSTOMER_NO_CONFIRM'
         AND NOT EXISTS (SELECT 1 FROM penalty p WHERE p.behavior_id = violation_behavior.behavior_id);
 
@@ -191,7 +191,7 @@ BEGIN
 
         -- Penalty: SUPPORTER_FRAUDULENT_REPORT
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
-        SELECT behavior_id, 'Fraudulent Report Penalty (-30 pts, 7-day suspension)', 30, 10080, true, v_staff_id
+        SELECT behavior_id, 'Fraudulent Rescue Completion Penalty (-30 pts, 7-day suspension)', 30, 10080, true, v_staff_id
         FROM violation_behavior WHERE behavior_code = 'SUPPORTER_FRAUDULENT_REPORT'
         AND NOT EXISTS (SELECT 1 FROM penalty p WHERE p.behavior_id = violation_behavior.behavior_id);
 
@@ -203,7 +203,7 @@ BEGIN
 
         -- Penalty: SUPPORTER_UNREPORTED_DELAY
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
-        SELECT behavior_id, 'Unreported Route Delay Warning (-10 pts)', 10, 0, true, v_staff_id
+        SELECT behavior_id, 'Unreported Route Delay Warning (-8 pts)', 8, 0, true, v_staff_id
         FROM violation_behavior WHERE behavior_code = 'SUPPORTER_UNREPORTED_DELAY'
         AND NOT EXISTS (SELECT 1 FROM penalty p WHERE p.behavior_id = violation_behavior.behavior_id);
 

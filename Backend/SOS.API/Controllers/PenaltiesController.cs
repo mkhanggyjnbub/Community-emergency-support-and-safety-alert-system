@@ -104,16 +104,22 @@ public sealed class PenaltiesController : ControllerBase
     [Authorize(Roles = "Administrator")]
     [ProducesResponseType(typeof(ApiResponse<PenaltyDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Update(
         Guid penaltyId,
         [FromBody] UpdatePenaltyDto request,
         CancellationToken cancellationToken)
     {
+        if (!TryGetStaffId(out var staffId))
+        {
+            return Unauthorized(ApiResponse<object>.Fail("A valid staff session is required."));
+        }
+
         try
         {
-            var result = await _service.UpdateAsync(penaltyId, request, cancellationToken);
-            return Ok(ApiResponse<PenaltyDto>.Ok(result, "Penalty updated successfully."));
+            var result = await _service.UpdateAsync(penaltyId, request, staffId, cancellationToken);
+            return Ok(ApiResponse<PenaltyDto>.Ok(result, "Penalty version saved successfully."));
         }
         catch (ArgumentException exception)
         {
