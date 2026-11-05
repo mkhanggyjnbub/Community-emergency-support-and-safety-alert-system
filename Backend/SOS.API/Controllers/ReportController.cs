@@ -21,7 +21,25 @@ public sealed class ReportController : ControllerBase
         _reportService = reportService;
     }
 
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+    [HttpGet("subjects")]
+    public async Task<IActionResult> GetSubjects([FromQuery] ReportSubjectsRequest request, CancellationToken cancellationToken)
+    {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null) return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try { return Ok(ApiResponse<ReportSubjectsResponse>.Ok(await _reportService.GetSubjectsAsync(request, cancellationToken))); }
+        catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
+    }
+
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+    [HttpGet("subjects/{accountType}/{subjectId:guid}")]
+    public async Task<IActionResult> GetSubjectReports(string accountType, Guid subjectId, [FromQuery] SubjectReportsRequest request, CancellationToken cancellationToken)
+    {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null) return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try { return Ok(ApiResponse<ReportListResponse>.Ok(await _reportService.GetSubjectReportsAsync(accountType, subjectId, request, cancellationToken))); }
+        catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
+    }
+
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
     [HttpGet]
     [ProducesResponseType<ApiResponse<ReportListResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get([FromQuery] ReportListRequest request, CancellationToken cancellationToken)
@@ -49,7 +67,7 @@ public sealed class ReportController : ControllerBase
         await using var stream = form.Image?.OpenReadStream();
         return await Create(new CreateReportRequest(form.TargetType, form.TargetId, form.Reason)
         {
-            Image = stream, ImageFileName = form.Image?.FileName,
+            BehaviorId = form.BehaviorId, Image = stream, ImageFileName = form.Image?.FileName,
             ImageContentType = form.Image?.ContentType, ImageSizeBytes = form.Image?.Length ?? 0
         }, cancellationToken);
     }
@@ -62,6 +80,8 @@ public sealed class ReportController : ControllerBase
     {
         var reporter = ResolveSubject(AuthConstants.UserLoginType);
         if (reporter is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        if (request.BehaviorId is null || request.BehaviorId == Guid.Empty)
+            return BadRequest(ApiResponse<object>.Fail("Select a violation behavior before submitting your report."));
         try
         {
             var result = await _reportService.CreateAsync(reporter.Value, request, cancellationToken);
@@ -93,7 +113,7 @@ public sealed class ReportController : ControllerBase
             && Guid.TryParse(subject, out var id) && id != Guid.Empty ? id : null;
     }
 
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
     [HttpGet("{reportId:guid}")]
     [ProducesResponseType<ApiResponse<ReportDetailResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetById(Guid reportId, CancellationToken cancellationToken)
@@ -102,13 +122,34 @@ public sealed class ReportController : ControllerBase
             return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
         try
         {
-            return Ok(ApiResponse<ReportDetailResponse>.Ok(await _reportService.GetByIdAsync(reportId, cancellationToken)));
+            var detail = await _reportService.GetByIdAsync(reportId, cancellationToken);
+            return Ok(ApiResponse<ReportDetailResponse>.Ok(detail));
         }
         catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
         catch (KeyNotFoundException exception) { return NotFound(ApiResponse<object>.Fail(exception.Message)); }
     }
 
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+    [HttpGet("{reportId:guid}/target")]
+    public async Task<IActionResult> GetTarget(Guid reportId, CancellationToken cancellationToken)
+    {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null) return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try { return Ok(ApiResponse<ReportTargetResponse>.Ok(await _reportService.GetTargetAsync(reportId, cancellationToken))); }
+        catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
+        catch (KeyNotFoundException exception) { return NotFound(ApiResponse<object>.Fail(exception.Message)); }
+    }
+
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+    [HttpGet("{reportId:guid}/profiles/{participant}")]
+    public async Task<IActionResult> GetParticipantProfile(Guid reportId, string participant, CancellationToken cancellationToken)
+    {
+        if (ResolveSubject(AuthConstants.StaffLoginType) is null) return Unauthorized(ApiResponse<object>.Fail("A staff account is required."));
+        try { return Ok(ApiResponse<ReportParticipantProfileResponse>.Ok(await _reportService.GetParticipantProfileAsync(reportId, participant, cancellationToken))); }
+        catch (ArgumentException exception) { return BadRequest(ApiResponse<object>.Fail(exception.Message)); }
+        catch (KeyNotFoundException exception) { return NotFound(ApiResponse<object>.Fail(exception.Message)); }
+    }
+
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
     [HttpPatch("{reportId:guid}/status")]
     [ProducesResponseType<ApiResponse<UpdatedReportStatusResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateStatus(Guid reportId, [FromBody] UpdateReportStatusRequest request,
@@ -127,7 +168,7 @@ public sealed class ReportController : ControllerBase
         catch (ConflictException exception) { return Conflict(ApiResponse<object>.Fail(exception.Message)); }
     }
 
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
     [HttpGet("comments")]
     public async Task<ActionResult<CommentReportListResponse>> GetCommentReports(
         [FromQuery] Guid? commentId,
@@ -150,7 +191,7 @@ public sealed class ReportController : ControllerBase
         }
     }
 
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
     [HttpPatch("{reportId:guid}")]
     public async Task<IActionResult> ReviewCommentReport(
         Guid reportId,

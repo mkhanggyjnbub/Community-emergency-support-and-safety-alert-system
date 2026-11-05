@@ -1,10 +1,12 @@
-import { mapService } from "../services/mapService.js?v=20261101.2";
+import { reportContextId } from '../utils/reportNavigation.js';
+import { mapService } from "../services/mapService.js?v=20261104.3";
 import { createReportButton } from "../components/reportForm.js";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
-import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js";
+import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261104.3";
 import { mountDirectionsPlanner } from "./directionsPlanner.js?v=20261101.2";
 import { createMapComments } from "../components/mapComments.js?v=20261101.2";
+import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261104.2";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -158,6 +160,12 @@ export async function mountMap(root, session) {
     await initializeCheckpoints(elements, state);
     await initializeDangerZones(elements, state);
     await initializeDangerousRoutes(elements, state);
+    if (["Customer", "Supporter"].includes(session?.role)) {
+      state.safetyVerification = await mountMapSafetyVerification(root, {
+        getCheckpoints: () => state.checkpoints,
+        getDangerousRoutes: () => state.dangerousRoutes,
+      });
+    }
     if (!state.canManageCheckpoints) {
       window.setInterval(() => removeExpiredMapItems(elements, state), 30_000);
     }
@@ -171,8 +179,9 @@ export async function mountMap(root, session) {
       await initializeActiveSos(state);
     }
     if (["Customer", "Supporter"].includes(session?.role)) {
-      mountSafetyCircleMapOverlay(root, map, session.userId);
+      mountSafetyCircleMapOverlay(root, map, session.userId, configuration.apiKey);
     }
+    await focusReportedTarget(elements, state);
   } catch (error) {
     const displayError = normalizeMapInitializationError(error);
     console.error("Failed to initialize Mapbox.", error);
@@ -180,6 +189,52 @@ export async function mountMap(root, session) {
     elements.retryButton.addEventListener("click", () => window.location.reload(), { once: true });
   } finally {
     setLoading(elements, false);
+  }
+}
+
+async function focusReportedTarget(elements, state) {
+  const reportId = reportContextId(window.location.search, window.location.hash);
+  if (!reportId) return;
+  try {
+    const { reportService } = await import('../services/reportService.js');
+    const target = await reportService.getTarget(reportId);
+    if (!target.isAvailable) throw new Error('The reported target is no longer available.');
+    const kind = target.type === 'comment' ? target.parentType : target.type;
+    const id = target.type === 'comment' ? target.parentId : target.id;
+    if (kind === 'checkpoint') {
+      const item = state.checkpoints.find(item => item.checkpointId === id);
+      if (!item) throw new Error('This checkpoint is not available on the map.');
+      showCheckpointDetails(elements, state, item);
+    } else if (kind === 'dangerous_route') {
+      const item = state.dangerousRoutes.find(item => item.routeId === id);
+      if (!item) throw new Error('This route is not available on the map.');
+      showDangerousRouteDetails(elements, state, item);
+    } else if (kind === 'danger_zone') {
+      const item = state.dangerZones.find(item => item.zoneId === id);
+      if (!item) throw new Error('This zone is not available on the map.');
+      showDangerZoneDetails(elements, state, item);
+    } else if (kind === 'sos' && target.latitude != null && target.longitude != null && isCoordinate(target.latitude, target.longitude)) {
+      const article = document.createElement('article'); article.className = 'map-detail-card';
+      const heading = document.createElement('h2'); heading.textContent = 'Reported SOS';
+      const message = document.createElement('p'); message.textContent = target.content || 'SOS request';
+      const status = document.createElement('p'); status.textContent = `Status: ${target.status || 'Unknown'}`;
+      article.append(heading, message, status); openDetailPanel(elements, article);
+      new window.mapboxgl.Marker({ color: '#d5342b' }).setLngLat([target.longitude, target.latitude]).addTo(state.map);
+      state.map.flyTo({ center: [target.longitude, target.latitude], zoom: 15, padding: detailPanelPadding() });
+    } else throw new Error('The reported target cannot be opened on this map.');
+    if (target.type === 'comment') {
+      const context = document.createElement('section'); context.className = 'reported-comment-context';
+      const heading = document.createElement('h3'); heading.textContent = 'Reported comment';
+      const text = document.createElement('p'); text.textContent = target.content || 'This comment is unavailable.';
+      const status = document.createElement('p'); status.textContent = `Status: ${target.status || 'Unknown'}`;
+      context.append(heading, text, status); elements.detailContent.prepend(context);
+    }
+  } catch (error) {
+    const article = document.createElement('article'); article.className = 'map-detail-card';
+    const heading = document.createElement('h2'); heading.textContent = 'Reported target';
+    const message = document.createElement('p'); message.textContent = error.status === 403
+      ? 'You do not have permission to view this reported target.' : error.message || 'Could not open the reported target.';
+    article.append(heading, message); openDetailPanel(elements, article);
   }
 }
 

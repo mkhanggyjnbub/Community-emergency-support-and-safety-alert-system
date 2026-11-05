@@ -22,6 +22,10 @@ export const mapApi = {
     });
     return apiClient.get(`/map/directions?${params.toString()}`);
   },
+  getSubmittedSafetyVerifications: () =>
+    apiClient.get("/map/safety-verifications/mine"),
+  submitSafetyVerification: (request) =>
+    apiClient.post("/map/safety-verifications", request),
   getCheckpoints: () => apiClient.get("/map/checkpoints"),
   getOwnedCheckpoints: () => apiClient.get("/map/checkpoints/mine"),
   getManagedCheckpoints: () => apiClient.get("/map/checkpoints/moderation"),

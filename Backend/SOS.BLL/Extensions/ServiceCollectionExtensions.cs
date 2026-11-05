@@ -36,13 +36,21 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IContactService, ContactService>();
         services.AddScoped<IRescueService, RescueService>();
         services.AddScoped<IMapService, MapService>();
-        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<NotificationService>();
+        services.AddScoped<INotificationService>(provider =>
+            provider.GetRequiredService<NotificationService>());
+        services.AddScoped<IMapModerationNotifier>(provider =>
+            provider.GetRequiredService<NotificationService>());
         services.AddScoped<ICredibilityService, CredibilityService>();
         services.AddScoped<ISupporterPerformanceService, SupporterPerformanceService>();
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
         services.AddScoped<IPenaltyService, PenaltyService>();
         services.AddScoped<IViolationEnforcementService, ViolationEnforcementService>();
         services.AddScoped<IReportService, ReportService>();
+        services.AddSingleton<EkycJobQueue>();
+        services.AddHostedService<EkycWorker>();
+        services.AddScoped<IEkycService, EkycService>();
+        services.AddScoped<IStatisticsService, StatisticsService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddHostedService<EvidenceRetentionWorker>();

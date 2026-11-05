@@ -12,9 +12,18 @@ void main() {
       'status': 'approved',
       'createdAt': '2026-11-01T00:00:00Z',
       'expiresAt': '2026-11-03T12:30:00Z',
+      'verificationEligibleAt': '2026-11-03T10:00:00Z',
     });
 
     expect(checkpoint.expiresAt, DateTime.utc(2026, 11, 3, 12, 30));
+    expect(
+      checkpoint.isSafetyVerificationDue(DateTime.utc(2026, 11, 3, 11)),
+      isTrue,
+    );
+    expect(
+      checkpoint.isSafetyVerificationDue(DateTime.utc(2026, 11, 3, 9)),
+      isFalse,
+    );
   });
 
   test('accepts only finite coordinates inside geographic bounds', () {

@@ -30,6 +30,23 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    public async Task GetCurrentAsync_UsesCircleSpecificNameAndAvatar()
+    {
+        var context = Context();
+        context.Repository.Member!.EvocativeName = "My trusted friend";
+        context.Repository.Member.MemberUser.AvatarUrl = "https://cdn.example/member.png";
+        await context.Service.StartAsync(context.UserId,
+            new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now));
+
+        var result = await context.Service.GetCurrentAsync(
+            context.Circle.OwnerUserId, context.Circle.CircleId);
+
+        Assert.HasCount(1, result);
+        Assert.AreEqual("My trusted friend", result[0].DisplayName);
+        Assert.AreEqual("https://cdn.example/member.png", result[0].AvatarUrl);
+    }
+
+    [TestMethod]
     public async Task StartAsync_WithInvalidDuration_RejectsWithoutStoringLocation()
     {
         var context = Context();

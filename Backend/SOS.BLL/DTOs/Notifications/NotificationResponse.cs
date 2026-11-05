@@ -9,8 +9,20 @@ public sealed class NotificationResponse
     public string SenderName { get; init; } = "Community SOS";
     public string SenderRole { get; init; } = "System";
     public required DateTime CreatedAt { get; init; }
+    public DateTime? ReceivedAt { get; init; }
     public required bool IsRead { get; init; }
     public DateTime? ReadAt { get; init; }
+}
+
+public sealed record ReceivedNotificationQuery
+{
+    public string? Search { get; init; }
+    public string? ReadStatus { get; init; }
+    public DateTime? FromDate { get; init; }
+    public DateTime? ToDate { get; init; }
+    public string? SenderActor { get; init; }
+    public int Page { get; init; } = 1;
+    public int PageSize { get; init; } = 10;
 }
 
 public sealed record UserNotificationDelivery(
@@ -26,6 +38,7 @@ public sealed class NotificationDetailResponse
     public string SenderName { get; init; } = "Community SOS";
     public string SenderRole { get; init; } = "System";
     public required DateTime CreatedAt { get; init; }
+    public DateTime? ReceivedAt { get; init; }
     public required bool IsRead { get; init; }
     public DateTime? ReadAt { get; init; }
     public string? TargetType { get; init; }

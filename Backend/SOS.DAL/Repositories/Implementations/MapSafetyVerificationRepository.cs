@@ -116,6 +116,35 @@ public sealed class MapSafetyVerificationRepository : IMapSafetyVerificationRepo
         return true;
     }
 
+    public async Task<bool> ExtendTargetExpirationAsync(
+        string targetType,
+        Guid targetId,
+        DateTime expiresAt,
+        DateTime updatedAt,
+        CancellationToken cancellationToken = default)
+    {
+        if (targetType == "checkpoint")
+        {
+            var checkpoint = await _dbContext.Checkpoints.FirstOrDefaultAsync(
+                item => item.CheckpointId == targetId && item.Status == "approved",
+                cancellationToken);
+            if (checkpoint is null) return false;
+            checkpoint.ExpiresAt = expiresAt;
+            checkpoint.UpdatedAt = updatedAt;
+        }
+        else
+        {
+            var route = await _dbContext.DangerousRoutes.FirstOrDefaultAsync(
+                item => item.RouteId == targetId && item.Status == "approved",
+                cancellationToken);
+            if (route is null) return false;
+            route.ExpiresAt = expiresAt;
+            route.UpdatedAt = updatedAt;
+        }
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     private IQueryable<Report> VerificationQuery() => _dbContext.Reports
         .AsNoTracking()
         .Where(item => item.Status == "valid"

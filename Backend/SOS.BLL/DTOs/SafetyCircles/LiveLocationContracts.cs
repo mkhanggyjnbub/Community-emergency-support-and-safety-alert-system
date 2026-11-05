@@ -12,7 +12,7 @@ public sealed record UpdateLocationConsentRequest(bool Consent);
 
 public sealed record LocationConsentResponse(Guid CircleId, bool LocationSharingConsent);
 
-public sealed record LiveLocationResponse(Guid CircleId, Guid UserId, string DisplayName,
+public sealed record LiveLocationResponse(Guid CircleId, Guid UserId, string DisplayName, string? AvatarUrl,
     double Latitude, double Longitude, double? Accuracy, DateTimeOffset CapturedAt,
     DateTimeOffset? ExpiresAt, DateTimeOffset FreshUntil, bool IsLive);
 

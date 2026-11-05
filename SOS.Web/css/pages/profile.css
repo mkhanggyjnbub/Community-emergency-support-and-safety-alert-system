@@ -561,3 +561,4 @@
   #updateProfileModal { padding-left: 8px; padding-right: 8px; }
   #updateProfileModal .profile-modal__panel { border-radius: 14px; }
 }
+[data-ekyc-user-entry][hidden]{display:none!important}

@@ -49,6 +49,9 @@ class Sessions implements SessionRepository, MutableSessionRepository {
 
 class Notifications implements NotificationRepository {
   @override
+  Future<void> deleteNotification(String id) => throw UnimplementedError();
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

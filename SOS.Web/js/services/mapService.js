@@ -1,4 +1,6 @@
-import { mapApi } from "../api/mapApi.js?v=20261101.2";
+import { mapApi } from "../api/mapApi.js?v=20261104.2";
+
+const MAPBOX_REVERSE_GEOCODING_URL = "https://api.mapbox.com/search/geocode/v6/reverse";
 
 function normalizePlaces(response) {
   return Array.isArray(response) ? response : [];
@@ -20,6 +22,36 @@ export const mapService = {
     return mapApi.getPlaceDetail(refId);
   },
 
+  async reverseGeocode(latitude, longitude, accessToken, signal) {
+    const normalizedLatitude = Number(latitude);
+    const normalizedLongitude = Number(longitude);
+    const token = String(accessToken || "").trim();
+    if (!Number.isFinite(normalizedLatitude)
+        || !Number.isFinite(normalizedLongitude)
+        || Math.abs(normalizedLatitude) > 90
+        || Math.abs(normalizedLongitude) > 180
+        || !token) {
+      throw new TypeError("The reverse geocoding request is invalid.");
+    }
+
+    const url = new URL(MAPBOX_REVERSE_GEOCODING_URL);
+    url.searchParams.set("longitude", String(normalizedLongitude));
+    url.searchParams.set("latitude", String(normalizedLatitude));
+    url.searchParams.set("access_token", token);
+    url.searchParams.set("language", "vi");
+    url.searchParams.set("limit", "1");
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error("Mapbox reverse geocoding is unavailable.");
+
+    const feature = (await response.json())?.features?.[0];
+    const properties = feature?.properties;
+    const address = properties?.full_address
+      || feature?.place_name
+      || [properties?.name_preferred || properties?.name, properties?.place_formatted]
+        .filter(Boolean).join(", ");
+    return String(address || "").trim() || null;
+  },
+
   getDirections(origin, destination) {
     const isValidPoint = (point) =>
       point
@@ -38,6 +70,24 @@ export const mapService = {
       destinationLatitude: Number(destination.latitude),
       destinationLongitude: Number(destination.longitude),
       profile: "driving",
+    });
+  },
+
+  async loadSubmittedSafetyVerifications() {
+    return normalizePlaces(await mapApi.getSubmittedSafetyVerifications());
+  },
+
+  submitSafetyVerification({ targetType, targetId, response, latitude, longitude }) {
+    if (!targetType || !targetId || !["dangerous", "safe", "unknown"].includes(response)) {
+      throw new TypeError("The safety verification request is invalid.");
+    }
+    return mapApi.submitSafetyVerification({
+      clientResponseId: crypto.randomUUID(),
+      targetType,
+      targetId,
+      response,
+      latitude: Number(latitude),
+      longitude: Number(longitude),
     });
   },
 

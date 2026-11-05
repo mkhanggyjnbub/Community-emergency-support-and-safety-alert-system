@@ -310,12 +310,31 @@ public sealed class SafetyCircleService : ISafetyCircleService
             ownerUserId, memberId, cancellationToken);
         if (member is null) throw new KeyNotFoundException();
 
+        var now = DateTime.UtcNow;
         member.Status = approve ? "accepted" : "declined";
         member.LocationSharingConsent = false;
-        member.JoinedAt = approve ? DateTime.UtcNow : null;
+        member.JoinedAt = approve ? now : null;
+        member.UpdatedAt = now;
+        if (approve)
+        {
+            var deliveries = await _notificationService.QueueSafetyCircleMemberJoinedAsync(
+                ownerUserId,
+                member.MemberUserId,
+                member.CircleMemberId,
+                member.MemberUser.FullName,
+                member.Circle.CircleName,
+                cancellationToken);
+            await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
+            foreach (var delivery in deliveries)
+            {
+                await _notificationService.PublishUserNotificationAsync(
+                    delivery.RecipientUserId, delivery.Notification, cancellationToken);
+            }
+            return;
+        }
+
         var resultNotification = await _notificationService.QueueSafetyCircleRequestResultAsync(
-            ownerUserId, member.MemberUserId, member.CircleMemberId, approve,
-            cancellationToken);
+            ownerUserId, member.MemberUserId, member.CircleMemberId, false, cancellationToken);
         await _safetyCircleRepository.SaveChangesAsync(cancellationToken);
         await _notificationService.PublishUserNotificationAsync(
             member.MemberUserId, resultNotification, cancellationToken);

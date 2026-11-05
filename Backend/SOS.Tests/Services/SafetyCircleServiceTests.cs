@@ -572,21 +572,54 @@ public sealed class SafetyCircleServiceTests
             Guid actorId, string loginType, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<NotificationResponse>>([]);
 
+        public Task<NotificationPageResponse<NotificationResponse>> SearchReceivedNotificationsAsync(
+            Guid staffId, ReceivedNotificationQuery query,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new NotificationPageResponse<NotificationResponse>
+            {
+                Items = [],
+                Page = query.Page,
+                PageSize = query.PageSize,
+                TotalCount = 0,
+                TotalPages = 0
+            });
+
         public Task<NotificationDetailResponse?> GetNotificationDetailAsync(
             Guid notificationId, Guid actorId, string loginType,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<NotificationDetailResponse?>(null);
+
+        public Task DeleteNotificationAsync(
+            Guid notificationId, Guid actorId, string loginType,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task<CreatedNotificationResponse> CreateManagedNotificationAsync(
             Guid staffId, CreateNotificationRequest request,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public Task<IReadOnlyList<CreatedNotificationResponse>> GetCreatedNotificationsAsync(
-            Guid staffId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            Guid staffId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CreatedNotificationResponse>>([]);
+
+        public Task<NotificationPageResponse<CreatedNotificationResponse>> SearchCreatedNotificationsAsync(
+            Guid staffId, CreatedNotificationQuery query,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new NotificationPageResponse<CreatedNotificationResponse>
+            {
+                Items = [],
+                Page = query.Page,
+                PageSize = query.PageSize,
+                TotalCount = 0,
+                TotalPages = 0
+            });
 
         public Task<CreatedNotificationResponse?> GetCreatedNotificationAsync(
+            Guid notificationId, Guid staffId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<CreatedNotificationResponse?>(null);
+
+        public Task DeleteCreatedNotificationAsync(
             Guid notificationId, Guid staffId,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task<CreatedNotificationResponse> UpdateScheduledNotificationAsync(
             Guid notificationId, Guid staffId, UpdateScheduledNotificationRequest request,
@@ -594,10 +627,10 @@ public sealed class SafetyCircleServiceTests
 
         public Task RegisterPushTokenAsync(
             Guid actorId, string loginType, Guid sessionId, RegisterPushTokenRequest request,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task ProcessDueScheduledNotificationsAsync(
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class CircleRepositoryStub : ISafetyCircleRepository

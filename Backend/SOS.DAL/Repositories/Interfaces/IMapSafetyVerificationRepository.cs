@@ -32,4 +32,11 @@ public interface IMapSafetyVerificationRepository
         Guid targetId,
         DateTime updatedAt,
         CancellationToken cancellationToken = default);
+
+    Task<bool> ExtendTargetExpirationAsync(
+        string targetType,
+        Guid targetId,
+        DateTime expiresAt,
+        DateTime updatedAt,
+        CancellationToken cancellationToken = default);
 }

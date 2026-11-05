@@ -48,7 +48,8 @@ public sealed record CheckpointResponse(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     string Visibility = "public",
-    DateTime? ExpiresAt = null);
+    DateTime? ExpiresAt = null,
+    DateTime? VerificationEligibleAt = null);
 
 public sealed record CreateCheckpointChangeRequest(
     string RequestType,

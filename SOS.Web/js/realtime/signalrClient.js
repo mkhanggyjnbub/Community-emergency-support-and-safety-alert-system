@@ -43,6 +43,7 @@ export function createSignalRClient(signalR = globalThis.signalR) {
     onCommentCreated: (handler) => connection.on(eventNames.commentCreated, handler),
     onCommentDeleted: (handler) => connection.on(eventNames.commentDeleted, handler),
     onReconnected: (handler) => connection.onreconnected(handler),
+    onReconnecting: (handler) => connection.onreconnecting(handler),
     onClosed: (handler) => connection.onclose(handler),
     joinCommentGroup: (targetType, targetId) =>
       connection.invoke("JoinCommentGroup", targetType, targetId),

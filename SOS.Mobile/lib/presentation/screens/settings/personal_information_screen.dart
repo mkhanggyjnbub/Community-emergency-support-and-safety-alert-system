@@ -31,6 +31,13 @@ class PersonalInformationScreen extends StatelessWidget {
           'Support points',
           '${user.supportPoints ?? 0} pts',
         ),
+      if (['Customer', 'Supporter'].contains(user.userType))
+        _PersonalInformationRow(
+          'Address',
+          user.address?.trim().isNotEmpty == true
+              ? user.address!
+              : 'Not provided',
+        ),
       if (user.userType == 'Customer') ...[
         _PersonalInformationRow(
           'Gender',
@@ -42,12 +49,6 @@ class PersonalInformationScreen extends StatelessWidget {
           'Date of birth',
           user.dateOfBirth != null
               ? user.dateOfBirth!.split('T').first
-              : 'Not provided',
-        ),
-        _PersonalInformationRow(
-          'Address',
-          user.address?.trim().isNotEmpty == true
-              ? user.address!
               : 'Not provided',
         ),
       ],

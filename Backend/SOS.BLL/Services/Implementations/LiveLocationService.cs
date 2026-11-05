@@ -45,7 +45,7 @@ public sealed class LiveLocationService : ILiveLocationService
             now, duration is { } value ? now.Add(value) : null);
         _store.Set(state);
         await PublishToEligibleCirclesAsync("LocationSharingStarted", state, now, cancellationToken);
-        return ToResponse(ownCircle.CircleId, state, now);
+        return ToResponse(ownCircle, state, now);
     }
 
     public async Task<LiveLocationResponse> UpdateAsync(Guid userId, UpdateLiveLocationRequest request,
@@ -61,10 +61,10 @@ public sealed class LiveLocationService : ILiveLocationService
         var circles = await EligibleCirclesAsync(userId, cancellationToken);
         foreach (var circle in circles)
             await _publisher.PublishLocationAsync("LocationUpdated", Recipients(circle),
-                ToResponse(circle.CircleId, state, now), cancellationToken);
+                ToResponse(circle, state, now), cancellationToken);
         var ownCircle = circles.FirstOrDefault(circle => circle.OwnerUserId == userId)
             ?? throw new KeyNotFoundException();
-        return ToResponse(ownCircle.CircleId, state, now);
+        return ToResponse(ownCircle, state, now);
     }
 
     public Task<MyLiveLocationStatusResponse> GetStatusAsync(Guid userId)
@@ -95,7 +95,7 @@ public sealed class LiveLocationService : ILiveLocationService
         var states = _store.GetAll(now);
         return visible.Where(circle => circleId is null || circle.CircleId == circleId)
             .SelectMany(circle => states.Where(state => CanShare(circle, state.UserId))
-                .Select(state => ToResponse(circle.CircleId, state, now)))
+                .Select(state => ToResponse(circle, state, now)))
             .ToList();
     }
 
@@ -116,7 +116,7 @@ public sealed class LiveLocationService : ILiveLocationService
             var circle = await _circles.GetCircleWithParticipantsAsync(circleId, cancellationToken);
             if (circle is not null)
                 await _publisher.PublishLocationAsync("LocationSharingStarted", Recipients(circle),
-                    ToResponse(circleId, state, _clock.GetUtcNow()), cancellationToken);
+                    ToResponse(circle, state, _clock.GetUtcNow()), cancellationToken);
         }
         return new LocationConsentResponse(circleId, consent);
     }
@@ -162,7 +162,7 @@ public sealed class LiveLocationService : ILiveLocationService
     {
         foreach (var circle in await EligibleCirclesAsync(state.UserId, cancellationToken))
             await _publisher.PublishLocationAsync(eventName, Recipients(circle),
-                ToResponse(circle.CircleId, state, now), cancellationToken);
+                ToResponse(circle, state, now), cancellationToken);
     }
 
     private static bool CanShare(SafetyCircle circle, Guid userId) =>
@@ -185,9 +185,23 @@ public sealed class LiveLocationService : ILiveLocationService
         return new LiveLocationSampleData(latitude, longitude, accuracy, capturedAt);
     }
 
-    private static LiveLocationResponse ToResponse(Guid circleId, LiveLocationStateData state, DateTimeOffset now) =>
-        new(circleId, state.UserId, state.DisplayName,
+    private static LiveLocationResponse ToResponse(SafetyCircle circle, LiveLocationStateData state,
+        DateTimeOffset now)
+    {
+        var participant = circle.OwnerUserId == state.UserId
+            ? circle.OwnerUser
+            : circle.SafetyCircleMembers
+                .First(member => member.MemberUserId == state.UserId)
+                .MemberUser;
+        var evocativeName = circle.SafetyCircleMembers
+            .FirstOrDefault(member => member.MemberUserId == state.UserId)
+            ?.EvocativeName;
+        var displayName = string.IsNullOrWhiteSpace(evocativeName)
+            ? participant.FullName
+            : evocativeName.Trim();
+        return new LiveLocationResponse(circle.CircleId, state.UserId, displayName, participant.AvatarUrl,
             state.Sample.Latitude, state.Sample.Longitude, state.Sample.Accuracy,
             state.Sample.CapturedAt, state.ExpiresAt, state.Sample.CapturedAt.Add(Freshness),
             now - state.Sample.CapturedAt <= Freshness);
+    }
 }

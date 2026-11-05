@@ -59,7 +59,8 @@ public sealed record DangerousRouteResponse(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     DateTime? ExpiresAt = null,
-    string Visibility = "public");
+    string Visibility = "public",
+    DateTime? VerificationEligibleAt = null);
 
 public sealed record CreateDangerousRouteChangeRequest(
     string RequestType,
