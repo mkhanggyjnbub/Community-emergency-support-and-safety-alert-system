@@ -1,0 +1,108 @@
+using Microsoft.EntityFrameworkCore;
+using System.Linq.Expressions;
+using Moq;
+using SOS.BLL.DTOs.SupporterRegistration;
+using SOS.BLL.Exceptions;
+using SOS.BLL.Services.Implementations;
+using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Interfaces;
+namespace SOS.Tests.Services;
+[TestClass]
+public sealed class SupporterRegistrationServiceTests
+{
+    private readonly Mock<IUserRepository> users = new();
+    private readonly Mock<ISupporterRegistrationRepository> registrations = new();
+    private readonly Mock<IStaffRepository> staff = new();
+    private readonly Mock<ILoginDeviceRepository> devices = new();
+    private readonly Mock<IAuthTokenRepository> tokens = new();
+    private readonly AppUser user = new() { AppUserId = Guid.NewGuid(), UserType = "Customer", Status = "active" };
+    private SupporterRegistrationService Service(bool verified = true, bool pending = false)
+    {
+        users.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        users.Setup(r=>r.ExistsAsync(It.IsAny<Expression<Func<AppUser,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(verified);
+        registrations.Setup(r=>r.HasPendingAsync(user.AppUserId,It.IsAny<CancellationToken>())).ReturnsAsync(pending);
+        var work = new Mock<IAuthUnitOfWork>();
+        work.Setup(w=>w.ExecuteAsync(It.IsAny<string>(),It.IsAny<Func<CancellationToken,Task<SupporterRegistrationResponse>>>(),It.IsAny<CancellationToken>()))
+            .Returns((string key, Func<CancellationToken,Task<SupporterRegistrationResponse>> action, CancellationToken ct)=>action(ct));
+        return new(users.Object, registrations.Object, work.Object, staff.Object, devices.Object, tokens.Object);
+    }
+    [TestMethod]
+    public async Task VerifiedCustomerCreatesPendingApplicationWithoutChangingRole()
+    {
+        var result = await Service().CreateAsync(user.AppUserId,new("  Help nearby people  "),default);
+        Assert.AreEqual("pending",result.Status); Assert.AreEqual("Help nearby people",result.Reason); Assert.AreEqual("Customer",user.UserType);
+        registrations.Verify(r=>r.Add(It.Is<SupporterRegistration>(s=>s.AppUserId==user.AppUserId && s.Status=="pending" && s.ReviewedByStaffId==null)),Times.Once);
+    }
+    [TestMethod]
+    public async Task UnverifiedCustomerCannotApply()
+    {
+        await Assert.ThrowsExactlyAsync<ForbiddenException>(()=>Service(false).CreateAsync(user.AppUserId,new(null),default));
+        registrations.Verify(r=>r.Add(It.IsAny<SupporterRegistration>()),Times.Never);
+    }
+    [TestMethod]
+    public async Task PendingAndSupporterAccountsCannotCreateAnotherApplication()
+    {
+        await Assert.ThrowsExactlyAsync<ConflictException>(()=>Service(true,true).CreateAsync(user.AppUserId,new(null),default));
+        user.UserType="Supporter";
+        await Assert.ThrowsExactlyAsync<ConflictException>(()=>Service().CreateAsync(user.AppUserId,new(null),default));
+        registrations.Verify(r=>r.Add(It.IsAny<SupporterRegistration>()),Times.Never);
+    }
+    [TestMethod]
+    public async Task RejectedApplicationCanBeResubmittedButOversizedReasonCannot()
+    {
+        var service=Service();
+        registrations.Setup(r=>r.LatestAsync(user.AppUserId,It.IsAny<CancellationToken>())).ReturnsAsync(new SupporterRegistration { Status="rejected" });
+        Assert.IsTrue((await service.GetStateAsync(user.AppUserId,default)).CanApply);
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(()=>service.CreateAsync(user.AppUserId,new(new string('x',1001)),default));
+        Assert.AreEqual("pending",(await service.CreateAsync(user.AppUserId,new(null),default)).Status);
+    }
+    [TestMethod]
+    public async Task InactiveAccountCannotApply()
+    {
+        user.Status="suspended";
+        await Assert.ThrowsExactlyAsync<ForbiddenException>(()=>Service().CreateAsync(user.AppUserId,new(null),default));
+    }
+
+    [TestMethod]
+    public async Task AdministratorApprovalPromotesAndRevokesOldRoleSessionsOnlyOnce()
+    {
+        var service=Service(); var admin=Guid.NewGuid();
+        staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=admin,Position="Administrator",Status="active" });
+        var row=new SupporterRegistration { RegistrationId=Guid.NewGuid(),AppUserId=user.AppUserId,Status="pending" };
+        registrations.Setup(r=>r.FindAsync(row.RegistrationId,It.IsAny<bool>(),It.IsAny<CancellationToken>())).ReturnsAsync(row);
+        var result=await service.ReviewAsync(row.RegistrationId,admin,true,null,default);
+        Assert.AreEqual("approved",result.Status);Assert.AreEqual("Supporter",user.UserType);Assert.AreEqual("active",user.SupporterStatus);
+        Assert.AreEqual(admin,row.ReviewedByStaffId);Assert.IsNotNull(row.ReviewedAt);
+        await Assert.ThrowsExactlyAsync<ConflictException>(()=>service.ReviewAsync(row.RegistrationId,admin,true,null,default));
+        devices.Verify(r=>r.RevokeAllAsync(user.AppUserId,false,It.IsAny<DateTime>(),It.IsAny<CancellationToken>()),Times.Once);
+    }
+    [TestMethod]
+    public async Task DispatcherCannotReviewAndRejectionRequiresReason()
+    {
+        var service=Service();var actor=Guid.NewGuid();
+        var row=new SupporterRegistration { RegistrationId=Guid.NewGuid(),AppUserId=user.AppUserId,Status="pending" };
+        registrations.Setup(r=>r.FindAsync(row.RegistrationId,It.IsAny<bool>(),It.IsAny<CancellationToken>())).ReturnsAsync(row);
+        staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=actor,Position="Dispatcher",Status="active" });
+        await Assert.ThrowsExactlyAsync<ForbiddenException>(()=>service.ReviewAsync(row.RegistrationId,actor,true,null,default));
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(()=>service.ReviewAsync(row.RegistrationId,actor,false," ",default));
+        staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=actor,Position="Administrator",Status="active" });
+        var result=await service.ReviewAsync(row.RegistrationId,actor,false," Need more information ",default);
+        Assert.AreEqual("rejected",result.Status);Assert.AreEqual("Need more information",result.RejectionReason);Assert.AreEqual("Customer",user.UserType);
+        devices.Verify(r=>r.RevokeAllAsync(It.IsAny<Guid>(),It.IsAny<bool>(),It.IsAny<DateTime>(),It.IsAny<CancellationToken>()),Times.Never);
+    }
+    [TestMethod]
+    public async Task ApplicationDetailIsScopedToOwnerAndFiltersAreValidated()
+    {
+        var service=Service();var id=Guid.NewGuid();var owner=Guid.NewGuid();
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(()=>service.DetailAsync(id,owner,default));
+        registrations.Verify(r=>r.DetailAsync(id,owner,It.IsAny<CancellationToken>()),Times.Once);
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(()=>service.ListAsync("unknown",null,1,20,default));
+    }
+    [TestMethod]
+    public void DetailAndListProjectionUsesExistingTablesAndTranslatesToSql()
+    {
+        using var db=new SOS.DAL.Database.SosDbContext(new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<SOS.DAL.Database.SosDbContext>().UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused",o=>o.UseNetTopologySuite()).Options);
+        var query=new SOS.DAL.Repositories.Implementations.SupporterRegistrationRepository(db).Info().Where(x=>x.Registration.Status=="pending").OrderBy(x=>x.Registration.SubmittedAt).Take(20);
+        var sql=query.ToQueryString();StringAssert.Contains(sql,"supporter_registration");StringAssert.Contains(sql,"EXISTS");StringAssert.Contains(sql,"LEFT JOIN");
+    }
+}

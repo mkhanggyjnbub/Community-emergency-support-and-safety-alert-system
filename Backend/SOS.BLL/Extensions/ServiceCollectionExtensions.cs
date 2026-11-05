@@ -51,6 +51,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<EkycJobQueue>();
         services.AddHostedService<EkycWorker>();
         services.AddScoped<IEkycService, EkycService>();
+        services.AddScoped<ISupporterRegistrationService, SupporterRegistrationService>();
         services.AddScoped<IStatisticsService, StatisticsService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();

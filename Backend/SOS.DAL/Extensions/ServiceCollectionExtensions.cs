@@ -161,6 +161,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISupporterPerformanceRepository, SupporterPerformanceRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEkycRepository, EkycRepository>();
+        services.AddScoped<ISupporterRegistrationRepository, SupporterRegistrationRepository>();
         services.Configure<EkycOptions>(configuration.GetSection("Ekyc"));
         services.Configure<VnptEkycOptions>(configuration.GetSection("Vnpt"));
         services.AddHttpClient<VnptEkycProvider>(client => client.Timeout = TimeSpan.FromSeconds(20))

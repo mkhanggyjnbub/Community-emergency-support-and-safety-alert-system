@@ -1,3 +1,4 @@
+import '../presentation/screens/profile/supporter_registration_screen.dart';
 import 'package:flutter/material.dart';
 
 import '../presentation/screens/auth/change_password_screen.dart';
@@ -46,6 +47,7 @@ abstract final class AppRoutes {
   static const profile = '/profile';
   static const changePassword = '/change-password';
   static const editProfile = '/edit-profile';
+  static const supporterRegistration = '/supporter-registration';
   static const ekyc = '/identity-verification';
 
   static final Map<String, WidgetBuilder> routes = {
@@ -74,5 +76,6 @@ abstract final class AppRoutes {
     changePassword: (_) => const ChangePasswordScreen(),
     editProfile: (_) => const EditProfileScreen(),
     ekyc: (_) => const EkycScreen(),
+    supporterRegistration: (_) => const SupporterRegistrationScreen(),
   };
 }
