@@ -77,14 +77,7 @@ class SafetyVerificationDialog extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      _Badge(
-                        icon: targetType == 'checkpoint'
-                            ? Icons.place_outlined
-                            : Icons.route_outlined,
-                        label: targetType == 'checkpoint'
-                            ? 'Safety checkpoint'
-                            : 'Dangerous route',
-                      ),
+                      _Badge(icon: _targetIcon, label: _targetLabel),
                       if (remainingLabel != null)
                         _Badge(
                           icon: Icons.schedule_outlined,
@@ -101,7 +94,7 @@ class SafetyVerificationDialog extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'This warning is nearing its expiry. Your on-site update helps the community extend it or mark the area safe early.',
+                    'This warning has passed half of its active lifetime. Your on-site update helps the community extend it or mark the area safe early.',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: AppPalette.textMuted,
                     ),
@@ -146,6 +139,18 @@ class SafetyVerificationDialog extends StatelessWidget {
       ),
     );
   }
+
+  IconData get _targetIcon => switch (targetType) {
+    'checkpoint' => Icons.place_outlined,
+    'dangerous_route' => Icons.route_outlined,
+    _ => Icons.layers_outlined,
+  };
+
+  String get _targetLabel => switch (targetType) {
+    'checkpoint' => 'Safety checkpoint',
+    'dangerous_route' => 'Dangerous route',
+    _ => 'Danger zone',
+  };
 
   static String? _remainingLabel(Duration? remaining) {
     if (remaining == null || remaining.isNegative) return null;

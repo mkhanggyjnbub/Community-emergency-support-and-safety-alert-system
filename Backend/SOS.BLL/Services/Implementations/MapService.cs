@@ -34,17 +34,15 @@ public sealed class MapService : IMapService
     private static readonly HashSet<string> Statuses =
         new(StringComparer.OrdinalIgnoreCase) { "pending", "approved", "rejected", "archived" };
     private const double MaximumCreationDistanceMeters = 200;
-    private const double MaximumCheckpointVerificationDistanceMeters = 250;
-    private const double MaximumRouteVerificationDistanceMeters = 150;
+    private const double MaximumSafetyVerificationDistanceMeters = 10;
     private const int MinimumDecisiveSafetyResponses = 3;
     private const int MinimumDangerousExtensionResponses = 2;
     private const double SafeArchiveRatio = 2d / 3d;
     private const double DangerousExtensionRatio = 2d / 3d;
-    private static readonly TimeSpan MinimumVerificationLifetime = TimeSpan.FromHours(1);
-    private static readonly TimeSpan MinimumVerificationWindow = TimeSpan.FromMinutes(15);
-    private static readonly TimeSpan MaximumVerificationWindow = TimeSpan.FromHours(6);
     private static readonly TimeSpan CheckpointDangerExtension = TimeSpan.FromHours(6);
     private static readonly TimeSpan DangerousRouteExtension = TimeSpan.FromHours(12);
+    private static readonly TimeSpan DangerZoneExtension = TimeSpan.FromHours(12);
+    private static readonly TimeSpan DefaultPublicMapItemLifetime = TimeSpan.FromHours(24);
     private const long MaximumImageSizeBytes = 10 * 1024 * 1024;
 
     public MapService(
@@ -112,7 +110,7 @@ public sealed class MapService : IMapService
         var boundary = NormalizeDangerZoneBoundary(request.Boundary);
         ValidateDangerZone(request.ZoneName, request.Description, request.RiskLevel);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now);
+        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, required: true);
         var zoneId = Guid.NewGuid();
         var zone = await DangerZoneRepository.CreateAsync(
             new SaveDangerZoneData(
@@ -157,7 +155,7 @@ public sealed class MapService : IMapService
         var boundary = NormalizeDangerZoneBoundary(request.Boundary);
         ValidateDangerZone(request.ZoneName, request.Description, request.RiskLevel);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now);
+        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, required: true);
         var zone = await DangerZoneRepository.UpdateAsync(
             new SaveDangerZoneData(
                 zoneId,
@@ -176,7 +174,7 @@ public sealed class MapService : IMapService
         var response = ToResponse(zone);
         await PublishDangerZoneChangedAsync(
             response,
-            IsPublicDangerZone(previous?.Status),
+            IsPublicDangerZone(previous?.Status, previous?.ExpiresAt),
             cancellationToken);
         return response;
     }
@@ -193,7 +191,7 @@ public sealed class MapService : IMapService
         {
             await _dangerZoneRealtimePublisher.PublishDeletedAsync(
                 zoneId,
-                IsPublicDangerZone(previous?.Status),
+                IsPublicDangerZone(previous?.Status, previous?.ExpiresAt),
                 cancellationToken);
         }
         return true;
@@ -342,7 +340,7 @@ public sealed class MapService : IMapService
         var visibility = NormalizeVisibility(request.Visibility);
         var initialStatus = visibility == "private" ? "approved" : "pending";
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now);
+        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
         ValidateCoordinate(request.CurrentLatitude, request.CurrentLongitude, "current location");
         if (DistanceMeters(
                 request.CurrentLatitude,
@@ -406,6 +404,14 @@ public sealed class MapService : IMapService
         }
         var response = ToResponse(checkpoint, userId);
         await PublishChangedAsync(response, false, userId, cancellationToken);
+        if (initialStatus == "pending")
+            await NotifyMapModerationRequestAsync(
+                userId,
+                NotificationConstants.CheckpointTarget,
+                checkpoint.CheckpointId,
+                checkpoint.CheckpointName,
+                "create",
+                cancellationToken);
         return response;
     }
 
@@ -423,7 +429,7 @@ public sealed class MapService : IMapService
         var status = NormalizeStatus(request.Status);
         var visibility = NormalizeVisibility(request.Visibility);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now);
+        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
         var storedImage = await UploadOptionalCheckpointImageAsync(
             staffId,
             image,
@@ -479,7 +485,7 @@ public sealed class MapService : IMapService
         var status = NormalizeStatus(request.Status);
         var visibility = NormalizeVisibility(request.Visibility);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now);
+        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
         var previous = await Repository.GetDetailAsync(
             checkpointId, true, cancellationToken) ?? throw new KeyNotFoundException();
         var storedImage = await UploadOptionalCheckpointImageAsync(
@@ -657,8 +663,11 @@ public sealed class MapService : IMapService
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var proposedVisibility = requestType == "update"
+            ? NormalizeVisibility(request.Visibility ?? checkpoint.Visibility)
+            : null;
         var proposedExpiresAt = requestType == "update"
-            ? NormalizeExpiresAt(request.ExpiresAt, now)
+            ? NormalizeExpiresAt(request.ExpiresAt, now, proposedVisibility == "public")
             : null;
         var created = await Repository.CreateChangeRequestAsync(
             new CreateCheckpointChangeRequestData(
@@ -674,7 +683,7 @@ public sealed class MapService : IMapService
                 null,
                 null,
                 now,
-                requestType == "update" ? NormalizeVisibility(request.Visibility ?? checkpoint.Visibility) : null,
+                proposedVisibility,
                 proposedExpiresAt),
             cancellationToken);
         var response = ToChangeRequestResponse(created, userId);
@@ -682,6 +691,13 @@ public sealed class MapService : IMapService
             response.Checkpoint,
             IsPublicMapItem(checkpoint.Status, checkpoint.Visibility, checkpoint.ExpiresAt, now),
             userId,
+            cancellationToken);
+        await NotifyMapModerationRequestAsync(
+            userId,
+            NotificationConstants.CheckpointTarget,
+            checkpoint.CheckpointId,
+            checkpoint.CheckpointName,
+            requestType,
             cancellationToken);
         return response;
     }
@@ -823,8 +839,8 @@ public sealed class MapService : IMapService
         var path = NormalizeDangerousRoutePath(request.PathCoordinates, request.StartLatitude,
             request.StartLongitude, request.EndLatitude, request.EndLongitude);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now);
         var visibility = NormalizeVisibility(request.Visibility);
+        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
         var initialStatus = visibility == "private" ? "approved" : "pending";
         var storedImage = await UploadRequiredDangerousRouteImageAsync(
             userId,
@@ -851,6 +867,14 @@ public sealed class MapService : IMapService
         }
         var response = ToResponse(route, userId);
         await PublishDangerousRouteChangedAsync(response, false, userId, cancellationToken);
+        if (initialStatus == "pending")
+            await NotifyMapModerationRequestAsync(
+                userId,
+                NotificationConstants.DangerousRouteTarget,
+                route.RouteId,
+                route.RouteName,
+                "create",
+                cancellationToken);
         return response;
     }
 
@@ -870,8 +894,8 @@ public sealed class MapService : IMapService
             request.StartLongitude, request.EndLatitude, request.EndLongitude);
         var status = NormalizeStatus(request.Status);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now);
         var visibility = NormalizeVisibility(request.Visibility);
+        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
         var storedImage = await UploadOptionalDangerousRouteImageAsync(
             staffId, image, imageFileName, imageContentType, imageSizeBytes, cancellationToken);
         DangerousRouteData route;
@@ -915,8 +939,8 @@ public sealed class MapService : IMapService
         var path = NormalizeDangerousRoutePath(request.PathCoordinates, request.StartLatitude,
             request.StartLongitude, request.EndLatitude, request.EndLongitude);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now);
         var visibility = NormalizeVisibility(request.Visibility);
+        var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
         var status = NormalizeStatus(request.Status);
         var previous = await DangerousRouteRepository.GetDetailAsync(
             routeId, true, cancellationToken) ?? throw new KeyNotFoundException();
@@ -1090,11 +1114,11 @@ public sealed class MapService : IMapService
             : null;
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var proposedExpiresAt = requestType == "update"
-            ? NormalizeExpiresAt(request.ExpiresAt, now)
-            : null;
         var proposedVisibility = requestType == "update"
             ? NormalizeVisibility(request.Visibility ?? route.Visibility)
+            : null;
+        var proposedExpiresAt = requestType == "update"
+            ? NormalizeExpiresAt(request.ExpiresAt, now, proposedVisibility == "public")
             : null;
         var created = await DangerousRouteRepository.CreateChangeRequestAsync(
             new CreateDangerousRouteChangeRequestData(
@@ -1116,6 +1140,13 @@ public sealed class MapService : IMapService
             response.Route,
             IsPublicMapItem(route.Status, route.Visibility, route.ExpiresAt, now),
             userId,
+            cancellationToken);
+        await NotifyMapModerationRequestAsync(
+            userId,
+            NotificationConstants.DangerousRouteTarget,
+            route.RouteId,
+            route.RouteName,
+            requestType,
             cancellationToken);
         return response;
     }
@@ -1222,7 +1253,7 @@ public sealed class MapService : IMapService
             throw new ArgumentException("A verification target id is required.", nameof(request));
         ValidateCoordinate(request.Latitude, request.Longitude, "verification location");
         var targetType = request.TargetType.Trim().ToLowerInvariant();
-        if (targetType is not ("checkpoint" or "dangerous_route"))
+        if (targetType is not ("checkpoint" or "dangerous_route" or "danger_zone"))
             throw new ArgumentException("Verification target type is invalid.", nameof(request));
         var answer = request.Response.Trim().ToLowerInvariant();
         if (answer is not ("dangerous" or "safe" or "unknown"))
@@ -1258,10 +1289,10 @@ public sealed class MapService : IMapService
                     request.Latitude,
                     request.Longitude,
                     checkpoint.Latitude,
-                    checkpoint.Longitude) > MaximumCheckpointVerificationDistanceMeters)
+                    checkpoint.Longitude) > MaximumSafetyVerificationDistanceMeters)
                 throw new ArgumentException("Move closer to the checkpoint before verifying it.", nameof(request));
         }
-        else
+        else if (targetType == "dangerous_route")
         {
             var route = await DangerousRouteRepository.GetDetailAsync(
                 request.TargetId, false, cancellationToken) ?? throw new KeyNotFoundException();
@@ -1273,8 +1304,23 @@ public sealed class MapService : IMapService
                 route.ExpiresAt,
                 now);
             if (DistanceToRouteMeters(request.Latitude, request.Longitude, route.PathCoordinates)
-                > MaximumRouteVerificationDistanceMeters)
+                > MaximumSafetyVerificationDistanceMeters)
                 throw new ArgumentException("Move closer to the dangerous route before verifying it.", nameof(request));
+        }
+        else
+        {
+            var zone = await DangerZoneRepository.GetDetailAsync(
+                request.TargetId, false, cancellationToken) ?? throw new KeyNotFoundException();
+            EnsureSafetyVerificationIsOpen(
+                zone.Status,
+                "public",
+                zone.CreatedAt,
+                zone.UpdatedAt,
+                zone.ExpiresAt,
+                now);
+            if (DistanceToDangerZoneMeters(request.Latitude, request.Longitude, zone.Boundary)
+                > MaximumSafetyVerificationDistanceMeters)
+                throw new ArgumentException("Move closer to the danger zone before verifying it.", nameof(request));
         }
 
         if (await verificationRepository.HasResponseAsync(
@@ -1303,9 +1349,12 @@ public sealed class MapService : IMapService
             && decisiveCount >= MinimumDangerousExtensionResponses
             && (double)summary.DangerousCount / decisiveCount >= DangerousExtensionRatio;
         var extendedUntil = shouldExtend
-            ? now.Add(targetType == "checkpoint"
-                ? CheckpointDangerExtension
-                : DangerousRouteExtension)
+            ? now.Add(targetType switch
+            {
+                "checkpoint" => CheckpointDangerExtension,
+                "dangerous_route" => DangerousRouteExtension,
+                _ => DangerZoneExtension
+            })
             : (DateTime?)null;
         var extended = extendedUntil is not null
             && await verificationRepository.ExtendTargetExpirationAsync(
@@ -1320,7 +1369,7 @@ public sealed class MapService : IMapService
                     checkpoint.CreatedByAppUserId,
                     cancellationToken);
         }
-        else if (archived || extended)
+        else if ((archived || extended) && targetType == "dangerous_route")
         {
             var route = await DangerousRouteRepository.GetDetailAsync(request.TargetId, true, cancellationToken);
             if (route is not null)
@@ -1328,6 +1377,15 @@ public sealed class MapService : IMapService
                     ToResponse(route),
                     true,
                     route.CreatedByAppUserId,
+                    cancellationToken);
+        }
+        else if (archived || extended)
+        {
+            var zone = await DangerZoneRepository.GetDetailAsync(request.TargetId, true, cancellationToken);
+            if (zone is not null)
+                await PublishDangerZoneChangedAsync(
+                    ToResponse(zone),
+                    true,
                     cancellationToken);
         }
         return BuildSafetyVerificationResponse(
@@ -1547,7 +1605,13 @@ public sealed class MapService : IMapService
         zone.CreatedBy,
         zone.CreatedAt,
         zone.UpdatedAt,
-        zone.ExpiresAt);
+        zone.ExpiresAt,
+        GetSafetyVerificationEligibleAt(
+            zone.Status,
+            "public",
+            zone.CreatedAt,
+            zone.UpdatedAt,
+            zone.ExpiresAt));
 
     private static DangerousRouteChangeRequestResponse ToChangeRequestResponse(
         DangerousRouteChangeRequestData request,
@@ -1676,9 +1740,13 @@ public sealed class MapService : IMapService
             : throw new ArgumentException("Visibility must be public or private.", nameof(value));
     }
 
-    private static DateTime? NormalizeExpiresAt(DateTime? value, DateTime now)
+    private static DateTime? NormalizeExpiresAt(
+        DateTime? value,
+        DateTime now,
+        bool required = false)
     {
-        if (value is null) return null;
+        if (value is null)
+            return required ? now.Add(DefaultPublicMapItemLifetime) : null;
         var expiresAt = value.Value.Kind == DateTimeKind.Utc
             ? value.Value
             : value.Value.ToUniversalTime();
@@ -1694,7 +1762,7 @@ public sealed class MapService : IMapService
         DateTime now) =>
         string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase)
         && string.Equals(visibility, "public", StringComparison.OrdinalIgnoreCase)
-        && (expiresAt is null || expiresAt > now);
+        && expiresAt > now;
 
     private static bool IsModeratorVisible(CheckpointChangeRequestData request) =>
         string.Equals(request.Checkpoint.Visibility, "public", StringComparison.OrdinalIgnoreCase)
@@ -1713,8 +1781,9 @@ public sealed class MapService : IMapService
             wasPublic,
             cancellationToken) ?? Task.CompletedTask;
 
-    private static bool IsPublicDangerZone(string? status) =>
-        string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase);
+    private static bool IsPublicDangerZone(string? status, DateTime? expiresAt) =>
+        string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase)
+        && expiresAt > DateTime.UtcNow;
 
     private Task PublishChangedAsync(
         CheckpointResponse checkpoint,
@@ -1813,7 +1882,7 @@ public sealed class MapService : IMapService
             status, visibility, createdAt, updatedAt, expiresAt);
         if (eligibleAt is null || now < eligibleAt || expiresAt <= now)
             throw new InvalidOperationException(
-                "Safety verification opens only when this warning is near expiration.");
+                "Safety verification opens after half of this warning's lifetime has elapsed.");
     }
 
     private static DateTime? GetSafetyVerificationEligibleAt(
@@ -1830,14 +1899,8 @@ public sealed class MapService : IMapService
 
         var activeFrom = updatedAt > createdAt ? updatedAt : createdAt;
         var lifetime = expiresAt.Value - activeFrom;
-        if (lifetime < MinimumVerificationLifetime) return null;
-
-        var windowTicks = (long)(lifetime.Ticks * 0.2d);
-        var window = TimeSpan.FromTicks(Math.Clamp(
-            windowTicks,
-            MinimumVerificationWindow.Ticks,
-            MaximumVerificationWindow.Ticks));
-        return expiresAt.Value - window;
+        if (lifetime <= TimeSpan.Zero) return null;
+        return activeFrom.AddTicks(lifetime.Ticks / 2);
     }
 
     private static bool ShouldNotifyModerationResult(
@@ -1886,6 +1949,39 @@ public sealed class MapService : IMapService
         }
     }
 
+    private async Task NotifyMapModerationRequestAsync(
+        Guid requesterUserId,
+        string targetType,
+        Guid targetId,
+        string targetName,
+        string requestType,
+        CancellationToken cancellationToken)
+    {
+        if (_mapModerationNotifier is null) return;
+        try
+        {
+            await _mapModerationNotifier.NotifyMapModerationRequestAsync(
+                requesterUserId,
+                targetType,
+                targetId,
+                targetName,
+                requestType,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(
+                exception,
+                "Map moderation request notification for {TargetType} {TargetId} could not be queued.",
+                targetType,
+                targetId);
+        }
+    }
+
     private static double DistanceToRouteMeters(
         double latitude,
         double longitude,
@@ -1916,5 +2012,38 @@ public sealed class MapService : IMapService
             minimum = Math.Min(minimum, Math.Sqrt(closestX * closestX + closestY * closestY));
         }
         return minimum;
+    }
+
+    private static double DistanceToDangerZoneMeters(
+        double latitude,
+        double longitude,
+        IReadOnlyList<DangerZonePointData> boundary)
+    {
+        if (boundary.Count < 3) return double.PositiveInfinity;
+        var inside = false;
+        for (int current = 0, previous = boundary.Count - 1;
+             current < boundary.Count;
+             previous = current++)
+        {
+            var currentPoint = boundary[current];
+            var previousPoint = boundary[previous];
+            if ((currentPoint.Latitude > latitude) != (previousPoint.Latitude > latitude)
+                && longitude < (previousPoint.Longitude - currentPoint.Longitude)
+                    * (latitude - currentPoint.Latitude)
+                    / (previousPoint.Latitude - currentPoint.Latitude)
+                    + currentPoint.Longitude)
+                inside = !inside;
+        }
+        if (inside) return 0;
+
+        var closedBoundary = boundary[0] == boundary[^1]
+            ? boundary
+            : [.. boundary, boundary[0]];
+        return DistanceToRouteMeters(
+            latitude,
+            longitude,
+            closedBoundary
+                .Select(point => new DangerousRoutePointData(point.Latitude, point.Longitude))
+                .ToArray());
     }
 }

@@ -79,6 +79,7 @@ void main() {
 
     expect(result?.name, 'Updated name');
     expect(result?.description, 'Updated description');
+    expect(result?.expiresAt, isNotNull);
     expect(tester.takeException(), isNull);
   });
 }

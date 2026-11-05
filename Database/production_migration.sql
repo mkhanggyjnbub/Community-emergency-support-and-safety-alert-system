@@ -311,7 +311,8 @@ CREATE TABLE checkpoint (
     reviewed_by_staff_id uuid,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    CONSTRAINT ck_checkpoint_creator CHECK (created_by_app_user_id IS NOT NULL OR created_by_staff_id IS NOT NULL)
+    CONSTRAINT ck_checkpoint_creator CHECK (created_by_app_user_id IS NOT NULL OR created_by_staff_id IS NOT NULL),
+    CONSTRAINT ck_checkpoint_public_expiration_required CHECK (visibility <> 'public' OR expires_at IS NOT NULL)
 );
 
 CREATE TABLE dangerous_route (
@@ -330,7 +331,8 @@ CREATE TABLE dangerous_route (
     reviewed_by_staff_id uuid,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    CONSTRAINT ck_route_creator CHECK (created_by_app_user_id IS NOT NULL OR created_by_staff_id IS NOT NULL)
+    CONSTRAINT ck_route_creator CHECK (created_by_app_user_id IS NOT NULL OR created_by_staff_id IS NOT NULL),
+    CONSTRAINT ck_dangerous_route_public_expiration_required CHECK (visibility <> 'public' OR expires_at IS NOT NULL)
 );
 
 CREATE TABLE danger_zone (
@@ -342,7 +344,7 @@ CREATE TABLE danger_zone (
     boundary_geometry geometry(Polygon, 4326) NOT NULL,
     risk_level varchar(30) NOT NULL CHECK (risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'archived')),
-    expires_at timestamptz,
+    expires_at timestamptz NOT NULL,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT ck_zone_creator CHECK ((created_type = 'MANUAL' AND created_by_staff_id IS NOT NULL) OR (created_type = 'AUTOMATIC' AND created_by_staff_id IS NULL))

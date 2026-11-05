@@ -461,6 +461,94 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         return response;
     }
 
+    public async Task NotifyMapModerationRequestAsync(
+        Guid requesterUserId,
+        string targetType,
+        Guid targetId,
+        string targetName,
+        string requestType,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedRequestType = requestType.Trim().ToLowerInvariant();
+        if (requesterUserId == Guid.Empty || targetId == Guid.Empty
+            || string.IsNullOrWhiteSpace(targetName)
+            || targetType is not (NotificationConstants.CheckpointTarget
+                or NotificationConstants.DangerousRouteTarget)
+            || normalizedRequestType is not ("create" or "update" or "delete"))
+        {
+            throw new ArgumentException("Map moderation request notification context is invalid.");
+        }
+
+        var moderators = await _staffRepository.GetStaffsAsync(
+            "MapModerator", "active", null, cancellationToken);
+        var moderatorIds = moderators
+            .Where(staff => string.Equals(staff.Position, "MapModerator", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(staff.Status, "active", StringComparison.OrdinalIgnoreCase))
+            .Select(staff => staff.StaffId)
+            .Distinct()
+            .ToArray();
+        if (moderatorIds.Length == 0) return;
+
+        var itemLabel = targetType == NotificationConstants.CheckpointTarget
+            ? "checkpoint"
+            : "dangerous route";
+        var actionLabel = normalizedRequestType switch
+        {
+            "create" => "created a new",
+            "update" => "requested an update to",
+            _ => "requested deletion of"
+        };
+        var title = normalizedRequestType switch
+        {
+            "create" => $"New {itemLabel} awaiting review",
+            "update" => $"{itemLabel} update awaiting review",
+            _ => $"{itemLabel} deletion awaiting review"
+        };
+        var requester = await _userRepository.FirstOrDefaultAsync(
+            user => user.AppUserId == requesterUserId, cancellationToken);
+        var notificationId = Guid.CreateVersion7();
+        var notification = new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByAppUserId = requesterUserId,
+            CreatedByAppUser = requester,
+            NotificationType = NotificationConstants.MapModerationRequestType,
+            Title = title,
+            Content = $"A user {actionLabel} {itemLabel} '{targetName.Trim()}'. Review the pending map request.",
+            TargetType = targetType,
+            TargetId = targetId,
+            TargetAudiences = ["mapmoderator"],
+            CreatedAt = UtcNow,
+            NotificationRecipients = moderatorIds.Select(moderatorId =>
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    StaffId = moderatorId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                }).ToList()
+        };
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+
+        var response = notification.ToQueuedResponse();
+        foreach (var moderatorId in moderatorIds)
+        {
+            try
+            {
+                await _realtimePublisher.PublishToStaffAsync(
+                    moderatorId, response, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogWarning(exception,
+                    "Map moderation request notification {NotificationId} could not be delivered to staff {RecipientId}.",
+                    notificationId, moderatorId);
+            }
+        }
+    }
+
     public async Task<NotificationResponse> QueueSafetyCircleRequestResultAsync(
         Guid ownerUserId, Guid requesterId, Guid circleMemberId, bool approved,
         CancellationToken cancellationToken = default)

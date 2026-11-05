@@ -6,7 +6,7 @@ import { openSosUserProfile } from '../components/sosUserProfile.js';
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261104.1";
 import { mountDirectionsPlanner } from "./directionsPlanner.js?v=20261101.2";
 import { createMapComments } from "../components/mapComments.js?v=20261101.2";
-import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261104.2";
+import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261105.1";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -164,6 +164,7 @@ export async function mountMap(root, session) {
       state.safetyVerification = await mountMapSafetyVerification(root, {
         getCheckpoints: () => state.checkpoints,
         getDangerousRoutes: () => state.dangerousRoutes,
+        getDangerZones: () => state.dangerZones,
       });
     }
     if (!state.canManageCheckpoints) {
@@ -240,12 +241,19 @@ async function focusReportedTarget(elements, state) {
 
 function removeExpiredMapItems(elements, state) {
   const now = Date.now();
-  const isActive = (item) => !item.expiresAt || Date.parse(item.expiresAt) > now;
+  const isActive = (item) => item.expiresAt
+    ? Date.parse(item.expiresAt) > now
+    : item.visibility === "private";
+  const checkpoints = state.checkpoints.filter(isActive);
   const routes = state.dangerousRoutes.filter(isActive);
   const zones = state.dangerZones.filter(isActive);
-  if (routes.length === state.dangerousRoutes.length && zones.length === state.dangerZones.length) return;
+  if (checkpoints.length === state.checkpoints.length
+      && routes.length === state.dangerousRoutes.length
+      && zones.length === state.dangerZones.length) return;
+  state.checkpoints = checkpoints;
   state.dangerousRoutes = routes;
   state.dangerZones = zones;
+  renderCheckpointMarkers(elements, state, state.checkpoints);
   renderDangerousRoutes(elements, state);
   renderDangerZones(elements, state);
   closeDetailPanel(elements, state);
@@ -641,10 +649,17 @@ function expirationIsoValue(value) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function validateFutureExpiration(form, statusElement) {
+function validateFutureExpiration(form, statusElement, required = false) {
   const input = form.elements.expiresAt;
   const expiresAt = expirationIsoValue(input?.value);
-  if (!expiresAt) return null;
+  if (!expiresAt) {
+    if (!required) return null;
+    const message = "Choose an expiration time for this public warning.";
+    statusElement.textContent = message;
+    input?.focus();
+    input?.reportValidity();
+    return false;
+  }
   if (Date.parse(expiresAt) <= Date.now()) {
     const message = "Expiration time must be in the future.";
     statusElement.textContent = message;
@@ -720,14 +735,22 @@ function bindCheckpointManagement(elements, state) {
         return;
       }
     }
+    const visibility = String(form.get("visibility") || "public");
+    const expiresAt = validateFutureExpiration(
+      elements.checkpointForm,
+      elements.checkpointFormStatus,
+      visibility === "public",
+    );
+    if (expiresAt === false) return;
     const request = new FormData();
     request.append("checkpointName", String(form.get("checkpointName") || "").trim());
     request.append("description", String(form.get("description") || "").trim());
+    if (expiresAt) request.append("expiresAt", expiresAt);
     if (state.canManageCheckpoints) {
       request.append("latitude", String(form.get("latitude") || ""));
       request.append("longitude", String(form.get("longitude") || ""));
       request.append("riskLevel", String(form.get("riskLevel") || "unknown"));
-      request.append("visibility", String(form.get("visibility") || "public"));
+      request.append("visibility", visibility);
       if (state.canManageCheckpoints) request.append("status", String(form.get("status") || "pending"));
       if (image instanceof File && image.size > 0) request.append("image", image, image.name);
     }
@@ -951,7 +974,11 @@ function bindDangerZoneManagement(elements, state) {
       elements.dangerZoneFormStatus.textContent = "Choose a valid circle position and radius.";
       return;
     }
-    const expiresAt = validateFutureExpiration(elements.dangerZoneForm, elements.dangerZoneFormStatus);
+    const expiresAt = validateFutureExpiration(
+      elements.dangerZoneForm,
+      elements.dangerZoneFormStatus,
+      true,
+    );
     if (expiresAt === false) return;
     const request = {
       zoneName: String(form.get("zoneName") || "").trim(),
@@ -1481,7 +1508,14 @@ function bindDangerousRouteManagement(elements, state) {
         return;
       }
     }
-    const expiresAt = validateFutureExpiration(elements.dangerousRouteForm, elements.dangerousRouteFormStatus);
+    const visibility = state.canManageCheckpoints
+      ? String(data.get("visibility") || "public")
+      : String(state.dangerousRoutes.find((route) => route.routeId === routeId)?.visibility || "public");
+    const expiresAt = validateFutureExpiration(
+      elements.dangerousRouteForm,
+      elements.dangerousRouteFormStatus,
+      visibility === "public",
+    );
     if (expiresAt === false) return;
     const request = {
       routeName: String(data.get("routeName") || "").trim(),
@@ -1490,7 +1524,7 @@ function bindDangerousRouteManagement(elements, state) {
       endLatitude: Number(data.get("endLatitude")), endLongitude: Number(data.get("endLongitude")),
       riskLevel: String(data.get("riskLevel") || "unknown"),
       status: state.canManageCheckpoints ? String(data.get("status") || "pending") : "pending",
-      visibility: state.canManageCheckpoints ? String(data.get("visibility") || "public") : undefined,
+      visibility: state.canManageCheckpoints ? visibility : undefined,
       expiresAt,
       pathCoordinates: routeId
         ? state.dangerousRoutes.find((route) => route.routeId === routeId)?.pathCoordinates
@@ -1647,8 +1681,12 @@ async function deleteDangerousRoute(elements, state, route) {
 }
 
 function mergeDangerousRoutes(publicRoutes, ownedRoutes) {
-  const routes = new Map(publicRoutes.map((item) => [item.routeId, item]));
-  ownedRoutes.forEach((item) => routes.set(item.routeId, item));
+  const now = Date.now();
+  const isActive = (item) => item.expiresAt
+    ? Date.parse(item.expiresAt) > now
+    : item.visibility === "private";
+  const routes = new Map(publicRoutes.filter(isActive).map((item) => [item.routeId, item]));
+  ownedRoutes.filter(isActive).forEach((item) => routes.set(item.routeId, item));
   return [...routes.values()];
 }
 
@@ -1752,6 +1790,8 @@ function openCheckpointForm(elements, state, checkpoint = null, coordinates = nu
   form.elements.riskLevel.value = checkpoint?.riskLevel || "unknown";
   form.elements.status.value = checkpoint?.status || "pending";
   form.elements.visibility.value = checkpoint?.visibility || "public";
+  form.elements.expiresAt.min = expirationInputValue(new Date(Date.now() + 60_000));
+  form.elements.expiresAt.value = expirationInputValue(checkpoint?.expiresAt, !checkpoint);
   const isUserRequest = checkpoint && !state.canManageCheckpoints;
   elements.checkpointDialogTitle.textContent = isUserRequest
     ? "Request checkpoint edit"
@@ -1856,8 +1896,12 @@ async function deleteCheckpoint(elements, state, checkpoint) {
 }
 
 function mergeCheckpoints(publicCheckpoints, ownedCheckpoints) {
-  const checkpoints = new Map(publicCheckpoints.map((item) => [item.checkpointId, item]));
-  ownedCheckpoints.forEach((item) => checkpoints.set(item.checkpointId, item));
+  const now = Date.now();
+  const isActive = (item) => item.expiresAt
+    ? Date.parse(item.expiresAt) > now
+    : item.visibility === "private";
+  const checkpoints = new Map(publicCheckpoints.filter(isActive).map((item) => [item.checkpointId, item]));
+  ownedCheckpoints.filter(isActive).forEach((item) => checkpoints.set(item.checkpointId, item));
   return [...checkpoints.values()];
 }
 
