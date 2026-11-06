@@ -33,6 +33,15 @@ public static class ServiceCollectionExtensions
             .Validate(options => options.DuplicateWindowSeconds > 0,
                 "CommentRateLimit:DuplicateWindowSeconds must be positive.")
             .ValidateOnStart();
+        services.AddOptions<MapSubmissionLimitOptions>()
+            .Bind(configuration.GetSection(MapSubmissionLimitOptions.SectionName))
+            .Validate(
+                options => options.MaxSubmissionsPerTypePerWindow > 0
+                    && options.WindowHours > 0
+                    && options.CooldownMinutes > 0
+                    && options.MaxPendingPublicSubmissions > 0,
+                "Map submission limits must all be greater than zero.")
+            .ValidateOnStart();
         services.AddSingleton<IRequestValidator<LoginRequest>, LoginRequestValidator>();
         services.AddSingleton<IRequestValidator<RegisterRequest>, RegisterRequestValidator>();
         services.AddSingleton<IRequestValidator<VerifyOtpRequest>, VerifyOtpRequestValidator>();

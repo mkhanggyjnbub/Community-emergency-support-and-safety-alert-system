@@ -14,6 +14,7 @@ import '../models/danger_zone_model.dart';
 import '../models/device_location.dart';
 import '../models/location_model.dart';
 import '../models/map_directions_model.dart';
+import '../models/nearby_danger_alert.dart';
 import '../models/safety_circle_model.dart';
 import '../models/sos_model.dart';
 import '../models/safety_verification_model.dart';
@@ -55,6 +56,7 @@ class MapViewport {
 class MapProvider extends ChangeNotifier {
   static const double _directionsRerouteDistanceMeters = 20;
   static const Duration _directionsRerouteInterval = Duration(seconds: 5);
+  static const double dangerAlertRadiusMeters = 50;
 
   MapProvider(
     MapRepository repository, {
@@ -330,6 +332,8 @@ class MapProvider extends ChangeNotifier {
   List<LocationSuggestion> _directionsOriginSuggestions = const [];
   String? _directionsOriginSearchError;
   int _directionsOriginSearchRequestId = 0;
+  NearbyDangerAlert? _nearbyDangerAlert;
+  Set<String> _dangerAlertInsideTargetKeys = const {};
   bool _disposed = false;
 
   MapViewStatus get viewStatus => _viewStatus;
@@ -373,6 +377,13 @@ class MapProvider extends ChangeNotifier {
   List<LocationSuggestion> get directionsOriginSuggestions =>
       _directionsOriginSuggestions;
   String? get directionsOriginSearchError => _directionsOriginSearchError;
+  NearbyDangerAlert? get nearbyDangerAlert => _nearbyDangerAlert;
+
+  void acknowledgeNearbyDangerAlert(String key) {
+    if (_nearbyDangerAlert?.key != key || _disposed) return;
+    _nearbyDangerAlert = null;
+    _notify();
+  }
 
   Future<DeviceLocation?> locateCurrentPosition({
     bool requestPermissionIfDenied = false,
@@ -396,6 +407,7 @@ class MapProvider extends ChangeNotifier {
         return null;
       }
       _currentMapLocation = location;
+      _evaluateNearbyDanger(location);
       return location;
     } catch (_) {
       if (!_disposed) {
@@ -426,6 +438,7 @@ class MapProvider extends ChangeNotifier {
             if (_disposed) return;
             _currentMapLocation = next;
             _locationError = null;
+            _evaluateNearbyDanger(next);
             _updateDirectionsFromTrackedLocation(next);
             _notify();
           },
@@ -524,6 +537,9 @@ class MapProvider extends ChangeNotifier {
         if (_disposed) return;
       }
       await _loadSubmittedSafetyVerifications();
+      if (_currentMapLocation case final location?) {
+        _evaluateNearbyDanger(location);
+      }
       _viewStatus = MapViewStatus.ready;
       unawaited(_startRealtimeSafely());
       unawaited(refreshActiveSos());
@@ -646,6 +662,8 @@ class MapProvider extends ChangeNotifier {
     _realtimeDeletedCheckpointIds.clear();
     _submittedSafetyVerificationTargets = const {};
     _submittedSafetyVerificationsLoaded = false;
+    _nearbyDangerAlert = null;
+    _dangerAlertInsideTargetKeys = const {};
     _notify();
     await stopRealtime();
   }
@@ -674,6 +692,9 @@ class MapProvider extends ChangeNotifier {
             !mergedCheckpoints.any((checkpoint) => checkpoint.id == deletedId),
       );
       _checkpoints = checkpoints;
+      if (_currentMapLocation case final location?) {
+        _evaluateNearbyDanger(location);
+      }
       _checkpointRefreshError = null;
       final selectedId = _selectedCheckpoint?.id;
       if (selectedId != null) {
@@ -735,6 +756,9 @@ class MapProvider extends ChangeNotifier {
       ]);
       if (_disposed) return;
       _dangerousRoutes = _mergeDangerousRoutes(results[0], results[1]);
+      if (_currentMapLocation case final location?) {
+        _evaluateNearbyDanger(location);
+      }
       final selectedId = _selectedDangerousRoute?.id;
       if (selectedId != null) {
         _selectedDangerousRoute = _dangerousRoutes
@@ -754,15 +778,15 @@ class MapProvider extends ChangeNotifier {
       final now = DateTime.now().toUtc();
       final zones = (await repository.getDangerZones())
           .where(
-            (zone) => _isMapItemActive(
-              zone.expiresAt,
-              now,
-              requiresExpiration: true,
-            ),
+            (zone) =>
+                _isMapItemActive(zone.expiresAt, now, requiresExpiration: true),
           )
           .toList(growable: false);
       if (_disposed) return;
       _dangerZones = zones;
+      if (_currentMapLocation case final location?) {
+        _evaluateNearbyDanger(location);
+      }
       final selectedId = _selectedDangerZone?.id;
       if (selectedId != null) {
         _selectedDangerZone = zones
@@ -1664,11 +1688,7 @@ class MapProvider extends ChangeNotifier {
     final now = DateTime.now().toUtc();
     final merged = <String, DangerousRouteModel>{
       for (final route in publicRoutes)
-        if (_isMapItemActive(
-          route.expiresAt,
-          now,
-          requiresExpiration: true,
-        ))
+        if (_isMapItemActive(route.expiresAt, now, requiresExpiration: true))
           route.id: route,
       for (final route in ownedRoutes)
         if ((route.status == 'approved' || route.status == 'pending') &&
@@ -1686,8 +1706,7 @@ class MapProvider extends ChangeNotifier {
     DateTime? expiresAt,
     DateTime now, {
     bool requiresExpiration = false,
-  }) =>
-      expiresAt?.isAfter(now) ?? !requiresExpiration;
+  }) => expiresAt?.isAfter(now) ?? !requiresExpiration;
 
   static double _distanceMeters(
     double firstLatitude,
@@ -1708,6 +1727,103 @@ class MapProvider extends ChangeNotifier {
                     math.pow(math.sin(longitudeDelta / 2), 2))
             .toDouble();
     return earthRadiusMeters * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  }
+
+  void _evaluateNearbyDanger(DeviceLocation location) {
+    final now = DateTime.now().toUtc();
+    final candidates = <NearbyDangerAlert>[];
+
+    for (final checkpoint in _checkpoints) {
+      if (checkpoint.status != 'approved' ||
+          checkpoint.visibility != 'public' ||
+          !checkpoint.hasValidCoordinates ||
+          !_isMapItemActive(
+            checkpoint.expiresAt,
+            now,
+            requiresExpiration: true,
+          )) {
+        continue;
+      }
+      final distance = _distanceMeters(
+        location.latitude,
+        location.longitude,
+        checkpoint.latitude,
+        checkpoint.longitude,
+      );
+      if (distance <= dangerAlertRadiusMeters) {
+        candidates.add(
+          NearbyDangerAlert(
+            targetType: 'checkpoint',
+            targetId: checkpoint.id,
+            name: checkpoint.name,
+            description: checkpoint.description,
+            riskLevel: checkpoint.riskLevel,
+            distanceMeters: distance,
+          ),
+        );
+      }
+    }
+
+    for (final route in _dangerousRoutes) {
+      if (route.status != 'approved' ||
+          route.visibility != 'public' ||
+          !route.hasValidCoordinates ||
+          !_isMapItemActive(route.expiresAt, now, requiresExpiration: true)) {
+        continue;
+      }
+      final distance = route.distanceTo(location.latitude, location.longitude);
+      if (distance <= dangerAlertRadiusMeters) {
+        candidates.add(
+          NearbyDangerAlert(
+            targetType: 'dangerous_route',
+            targetId: route.id,
+            name: route.name,
+            description: route.description,
+            riskLevel: route.riskLevel,
+            distanceMeters: distance,
+          ),
+        );
+      }
+    }
+
+    for (final zone in _dangerZones) {
+      if (zone.status != 'approved' ||
+          !zone.hasValidBoundary ||
+          !_isMapItemActive(zone.expiresAt, now, requiresExpiration: true)) {
+        continue;
+      }
+      final distance = zone.distanceTo(location.latitude, location.longitude);
+      if (distance <= dangerAlertRadiusMeters) {
+        candidates.add(
+          NearbyDangerAlert(
+            targetType: 'danger_zone',
+            targetId: zone.id,
+            name: zone.name,
+            description: zone.description,
+            riskLevel: zone.riskLevel,
+            distanceMeters: distance,
+          ),
+        );
+      }
+    }
+
+    final previouslyInside = _dangerAlertInsideTargetKeys;
+    _dangerAlertInsideTargetKeys = candidates.map((item) => item.key).toSet();
+    if (_nearbyDangerAlert != null &&
+        !_dangerAlertInsideTargetKeys.contains(_nearbyDangerAlert!.key)) {
+      _nearbyDangerAlert = null;
+    }
+    if (_nearbyDangerAlert != null) return;
+
+    final newlyEntered =
+        candidates
+            .where((candidate) => !previouslyInside.contains(candidate.key))
+            .toList(growable: false)
+          ..sort(
+            (first, second) =>
+                first.distanceMeters.compareTo(second.distanceMeters),
+          );
+    if (newlyEntered.isNotEmpty) _nearbyDangerAlert = newlyEntered.first;
   }
 
   void _notify() {
@@ -1737,11 +1853,8 @@ class MapProvider extends ChangeNotifier {
         .toList(growable: false);
     final zones = _dangerZones
         .where(
-          (item) => _isMapItemActive(
-            item.expiresAt,
-            now,
-            requiresExpiration: true,
-          ),
+          (item) =>
+              _isMapItemActive(item.expiresAt, now, requiresExpiration: true),
         )
         .toList(growable: false);
     if (checkpoints.length == _checkpoints.length &&
