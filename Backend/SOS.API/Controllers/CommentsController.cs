@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using SOS.BLL.DTOs.Comments;
+using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Constants;
 using SOS.Shared.Responses;
@@ -59,9 +60,11 @@ public sealed class CommentsController : ControllerBase
     }
 
     [Authorize(Roles = CommentAuthors)]
-    [EnableRateLimiting("comments")]
     [HttpPost]
     [ProducesResponseType<CommentResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<CommentCreateErrorResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<CommentCreateErrorResponse>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<CommentCreateErrorResponse>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<CommentResponse>> Create(
         [FromBody] CreateCommentRequest request,
         CancellationToken cancellationToken)
@@ -72,6 +75,27 @@ public sealed class CommentsController : ControllerBase
         {
             var created = await _commentService.CreateAsync(userId.Value, request, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, created);
+        }
+        catch (CommentRateLimitExceededException exception)
+        {
+            Response.Headers.RetryAfter = exception.RetryAfterSeconds.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+            return StatusCode(
+                StatusCodes.Status429TooManyRequests,
+                new CommentCreateErrorResponse(
+                    "COMMENT_RATE_LIMIT_EXCEEDED",
+                    exception.Message,
+                    exception.RetryAfterSeconds));
+        }
+        catch (DuplicateCommentException exception)
+        {
+            return Conflict(new CommentCreateErrorResponse("DUPLICATE_COMMENT", exception.Message));
+        }
+        catch (CommentRateLimitUnavailableException exception)
+        {
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                new CommentCreateErrorResponse("COMMENT_RATE_LIMIT_UNAVAILABLE", exception.Message));
         }
         catch (ArgumentException exception)
         {

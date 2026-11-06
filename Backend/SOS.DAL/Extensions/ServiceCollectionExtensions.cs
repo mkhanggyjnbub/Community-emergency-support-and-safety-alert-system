@@ -130,7 +130,10 @@ public static class ServiceCollectionExtensions
             options.ConfigurationOptions = redisConfiguration;
             options.InstanceName = redisInstanceName;
         });
+        services.AddSingleton<IConnectionMultiplexer>(_ =>
+            ConnectionMultiplexer.Connect(redisConfiguration));
         services.AddSingleton<IPlaceSearchCache, RedisPlaceSearchCache>();
+        services.AddSingleton<ICommentRateLimitStore, RedisCommentRateLimitStore>();
 
         services.AddHttpClient<NominatimPlacesClient>((provider, client) =>
         {

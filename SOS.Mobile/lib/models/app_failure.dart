@@ -17,12 +17,14 @@ class AppFailure implements Exception {
     this.kind,
     this.message, {
     this.statusCode,
+    this.code,
     this.retryAfterSeconds,
   });
 
   final FailureKind kind;
   final String message;
   final int? statusCode;
+  final String? code;
   final int? retryAfterSeconds;
 
   @override

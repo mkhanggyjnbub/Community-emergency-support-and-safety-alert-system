@@ -1,5 +1,12 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Extensions.Options;
 using SOS.BLL.DTOs.Comments;
+using SOS.BLL.Exceptions;
+using SOS.BLL.Options;
 using SOS.BLL.Services.Interfaces;
+using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
 
@@ -7,17 +14,22 @@ namespace SOS.BLL.Services.Implementations;
 
 public sealed class CommentService : ICommentService
 {
-    private static readonly TimeSpan DuplicateWindow = TimeSpan.FromSeconds(10);
     private readonly ICommentRepository _repository;
+    private readonly ICommentRateLimitStore _rateLimitStore;
+    private readonly CommentRateLimitOptions _rateLimitOptions;
     private readonly ICommentRealtimePublisher? _realtimePublisher;
     private readonly TimeProvider _timeProvider;
 
     public CommentService(
         ICommentRepository repository,
+        ICommentRateLimitStore rateLimitStore,
+        IOptions<CommentRateLimitOptions> rateLimitOptions,
         TimeProvider? timeProvider = null,
         ICommentRealtimePublisher? realtimePublisher = null)
     {
         _repository = repository;
+        _rateLimitStore = rateLimitStore;
+        _rateLimitOptions = rateLimitOptions.Value;
         _realtimePublisher = realtimePublisher;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -72,25 +84,60 @@ public sealed class CommentService : ICommentService
         {
             throw new ArgumentException("The parent comment does not belong to this map item.");
         }
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        if (await _repository.HasRecentDuplicateAsync(
-                authorUserId,
-                targetType,
-                request.TargetId,
-                content,
-                now - DuplicateWindow,
-                cancellationToken))
-        {
-            throw new InvalidOperationException("This comment was submitted too recently.");
-        }
-        var created = await _repository.CreateAsync(
+        var now = _timeProvider.GetUtcNow();
+        var contentHash = ComputeDuplicateHash(content);
+        var recentContents = await _repository.GetRecentContentsAsync(
             authorUserId,
             targetType,
             request.TargetId,
-            request.ParentCommentId,
-            content,
-            now,
+            now.UtcDateTime.AddSeconds(-_rateLimitOptions.DuplicateWindowSeconds),
             cancellationToken);
+        if (recentContents.Any(item => ComputeDuplicateHash(item) == contentHash))
+        {
+            throw new DuplicateCommentException();
+        }
+
+        var rateLimit = await _rateLimitStore.TryReserveAsync(
+            new CommentRateLimitRequest(
+                authorUserId,
+                targetType,
+                request.TargetId,
+                contentHash,
+                _rateLimitOptions.CooldownSeconds,
+                _rateLimitOptions.ShortTermLimit,
+                _rateLimitOptions.ShortTermWindowSeconds,
+                _rateLimitOptions.DailyLimit,
+                _rateLimitOptions.DailyWindowSeconds,
+                _rateLimitOptions.LocationLimit,
+                _rateLimitOptions.LocationWindowSeconds,
+                _rateLimitOptions.DuplicateWindowSeconds),
+            cancellationToken);
+        if (rateLimit.Outcome == CommentRateLimitOutcome.Unavailable)
+            throw new CommentRateLimitUnavailableException();
+        if (rateLimit.Outcome == CommentRateLimitOutcome.Duplicate)
+            throw new DuplicateCommentException();
+        if (rateLimit.Outcome == CommentRateLimitOutcome.RateLimited)
+            throw new CommentRateLimitExceededException(rateLimit.RetryAfterSeconds);
+        var reservation = rateLimit.Reservation
+            ?? throw new CommentRateLimitUnavailableException();
+
+        CommentData created;
+        try
+        {
+            created = await _repository.CreateAsync(
+                authorUserId,
+                targetType,
+                request.TargetId,
+                request.ParentCommentId,
+                content,
+                now.UtcDateTime,
+                cancellationToken);
+        }
+        catch
+        {
+            await _rateLimitStore.ReleaseAsync(reservation, CancellationToken.None);
+            throw;
+        }
         if (_realtimePublisher is not null)
         {
             await _realtimePublisher.PublishCreatedAsync(
@@ -102,7 +149,12 @@ public sealed class CommentService : ICommentService
                     _timeProvider.GetUtcNow().UtcDateTime),
                 CancellationToken.None);
         }
-        return ToResponse(created, authorUserId, canModerate: false, canReport: true);
+        return ToResponse(
+            created,
+            authorUserId,
+            canModerate: false,
+            canReport: true,
+            cooldownSeconds: _rateLimitOptions.CooldownSeconds);
     }
 
     public async Task<string> RequireRealtimeAccessAsync(
@@ -193,7 +245,8 @@ public sealed class CommentService : ICommentService
         Guid? actorId,
         bool canModerate,
         bool canReport,
-        bool canReviewReports = false)
+        bool canReviewReports = false,
+        int? cooldownSeconds = null)
     {
         var targetType = item.CheckpointId != null ? "checkpoint" : item.RouteId != null ? "dangerous_route" : "danger_zone";
         var targetId = item.CheckpointId ?? item.RouteId ?? item.ZoneId!.Value;
@@ -209,15 +262,40 @@ public sealed class CommentService : ICommentService
             item.UpdatedAt,
             canModerate || (canReport && isOwner),
             canReport && actorId.HasValue && !isOwner && !canModerate,
-            canReviewReports ? item.PendingReportCount : 0);
+            canReviewReports ? item.PendingReportCount : 0,
+            cooldownSeconds);
     }
 
     private static string NormalizeContent(string? value)
     {
-        var content = value?.Trim() ?? string.Empty;
+        var content = value?.Normalize(NormalizationForm.FormC).Trim() ?? string.Empty;
         if (content.Length is < 1 or > 1000)
             throw new ArgumentException("Comment content must contain between 1 and 1000 characters.");
         return content;
+    }
+
+    private static string ComputeDuplicateHash(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        var pendingSpace = false;
+        foreach (var rune in value.Normalize(NormalizationForm.FormKC).EnumerateRunes())
+        {
+            var category = Rune.GetUnicodeCategory(rune);
+            if (category == UnicodeCategory.Format) continue;
+            if (Rune.IsWhiteSpace(rune))
+            {
+                pendingSpace = builder.Length > 0;
+                continue;
+            }
+            if (pendingSpace)
+            {
+                builder.Append(' ');
+                pendingSpace = false;
+            }
+            builder.Append(rune.ToString().ToUpperInvariant());
+        }
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())))
+            .ToLowerInvariant();
     }
 
     private static string NormalizeTargetType(string? value) => value?.Trim().ToLowerInvariant().Replace('-', '_') switch
