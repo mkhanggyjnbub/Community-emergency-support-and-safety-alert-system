@@ -29,3 +29,8 @@ abstract interface class AuthRepository {
     String confirmPassword,
   );
 }
+
+// Optional capability for validating an existing access token without rotating it.
+abstract interface class AuthSessionValidator {
+  Future<String> validateSession();
+}

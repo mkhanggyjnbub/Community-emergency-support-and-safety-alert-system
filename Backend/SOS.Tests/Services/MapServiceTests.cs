@@ -249,6 +249,8 @@ public sealed class MapServiceTests
         Assert.AreEqual("pending", result.Status);
         Assert.HasCount(4, result.Boundary);
         Assert.AreEqual(result.Boundary[0], result.Boundary[^1]);
+        Assert.IsNotNull(result.ExpiresAt);
+        Assert.AreEqual(24, (result.ExpiresAt.Value - result.CreatedAt).TotalHours, 0.01);
     }
 
     [TestMethod]
@@ -270,6 +272,9 @@ public sealed class MapServiceTests
             null, null, null, 0);
 
         Assert.AreEqual(expiresAt, result.ExpiresAt);
+        Assert.AreEqual(
+            result.CreatedAt.AddTicks((expiresAt - result.CreatedAt).Ticks / 2),
+            result.VerificationEligibleAt);
     }
 
     [TestMethod]

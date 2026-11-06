@@ -59,6 +59,28 @@ class LocalFirstEvidenceRepository implements EvidenceRepository {
   ) => _guard(() => _api.changePin(userId, currentPin, newPin, confirmation));
 
   @override
+  Future<int> requestPinRecovery(String userId) =>
+      _guard(() => _api.requestPinRecovery(userId));
+
+  @override
+  Future<String> verifyPinRecoveryOtp(String userId, String otp) =>
+      _guard(() => _api.verifyPinRecoveryOtp(userId, otp));
+
+  @override
+  Future<EvidenceAccessStatus> resetPin(
+    String userId,
+    String recoveryToken,
+    String newPin,
+    String confirmation,
+  ) async {
+    final status = await _guard(
+      () => _api.resetPin(userId, recoveryToken, newPin, confirmation),
+    );
+    await _accessCache.save(userId, status);
+    return status;
+  }
+
+  @override
   Future<void> setAccess(String userId, bool enabled, {String? pin}) async {
     await _guard(() => _api.setAccess(userId, enabled, pin: pin));
     await _accessCache.save(

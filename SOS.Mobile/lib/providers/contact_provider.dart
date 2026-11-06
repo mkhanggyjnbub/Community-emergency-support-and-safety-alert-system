@@ -13,15 +13,19 @@ enum ContactLoadState { idle, loading, loaded, error }
 enum ContactConflictResolution { fail, keepLocal }
 
 class ContactProvider extends ChangeNotifier {
-  ContactProvider(this._repository, this._session) {
+  ContactProvider(
+    this._repository,
+    this._session, {
+    DeviceContactsService? deviceContacts,
+  }) : _deviceContacts = deviceContacts ?? DeviceContactsService() {
     _session.addListener(_onSessionChanged);
   }
 
   final ContactRepository _repository;
   final SessionProvider _session;
+  final DeviceContactsService _deviceContacts;
   ContactLoadState state = ContactLoadState.idle;
   List<ContactModel> contacts = const [];
-  String smsContent = '';
   DateTime? settingsUpdatedAt;
   bool saving = false;
   AppFailure? failure;
@@ -62,15 +66,7 @@ class ContactProvider extends ChangeNotifier {
           : null;
       if (revision != _revision || _userId != user.id) return;
       contacts = loaded?.contacts ?? legacyContacts ?? [];
-      smsContent = loaded?.smsContent ?? user.contentTemplate;
       settingsUpdatedAt = loaded?.settingsUpdatedAt;
-      if (loaded?.settingsUpdatedAt != null) {
-        await _session.applyContactSmsContent(
-          user.id,
-          loaded!.smsContent,
-          loaded.settingsUpdatedAt!,
-        );
-      }
       if (revision != _revision || _userId != user.id) return;
       state = ContactLoadState.loaded;
     } on AppFailure catch (error) {
@@ -90,8 +86,7 @@ class ContactProvider extends ChangeNotifier {
   }
 
   Future<void> save(
-    List<Map<String, dynamic>> draft,
-    String content, {
+    List<Map<String, dynamic>> draft, {
     ContactConflictResolution conflictResolution =
         ContactConflictResolution.fail,
   }) async {
@@ -101,6 +96,7 @@ class ContactProvider extends ChangeNotifier {
     if (user == null) {
       throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
     }
+    final sosContent = user.contentTemplate;
     if (state != ContactLoadState.loaded || _userId != user.id) {
       throw const AppFailure(
         FailureKind.validation,
@@ -135,7 +131,7 @@ class ContactProvider extends ChangeNotifier {
       try {
         saved = await repository.saveSettings(
           user,
-          _settingsBody(saveRevision, content, draft),
+          _settingsBody(saveRevision, sosContent, draft),
           isCurrentSession: isCurrentSession,
         );
       } on AppFailure catch (error) {
@@ -164,7 +160,7 @@ class ContactProvider extends ChangeNotifier {
         }).toList();
         saved = await repository.saveSettings(
           user,
-          _settingsBody(saveRevision, content, retryDraft),
+          _settingsBody(saveRevision, sosContent, retryDraft),
           isCurrentSession: isCurrentSession,
         );
       }
@@ -175,14 +171,8 @@ class ContactProvider extends ChangeNotifier {
         );
       }
       contacts = saved.contacts;
-      smsContent = saved.smsContent;
       settingsUpdatedAt = saved.settingsUpdatedAt;
       notifyListeners();
-      await _session.applyContactSmsContent(
-        user.id,
-        saved.smsContent,
-        saved.settingsUpdatedAt!,
-      );
     } finally {
       saving = false;
       notifyListeners();
@@ -201,7 +191,6 @@ class ContactProvider extends ChangeNotifier {
 
   Future<int> autoAddSuggestedContacts(
     List<Map<String, dynamic>> draft,
-    String content,
   ) async {
     if (saving) {
       throw const AppFailure(
@@ -209,8 +198,9 @@ class ContactProvider extends ChangeNotifier {
         'Contact settings are being saved. Please try again shortly.',
       );
     }
-    final device = DeviceContactsService();
-    final suggestions = device.familySuggestions(await device.readContacts());
+    final suggestions = _deviceContacts.familySuggestions(
+      await _deviceContacts.readContacts(),
+    );
     final phones = draft
         .map((item) => item['phoneNumber']?.toString())
         .whereType<String>()
@@ -242,7 +232,7 @@ class ContactProvider extends ChangeNotifier {
       added++;
     }
     if (added == 0) return 0;
-    await save(merged, content);
+    await save(merged);
     return added;
   }
 
@@ -252,7 +242,6 @@ class ContactProvider extends ChangeNotifier {
     ++_revision;
     _userId = null;
     contacts = const [];
-    smsContent = '';
     settingsUpdatedAt = null;
     failure = null;
     state = ContactLoadState.idle;

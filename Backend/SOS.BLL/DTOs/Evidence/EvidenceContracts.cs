@@ -16,6 +16,22 @@ public sealed record ChangeEvidencePinRequest(
     string NewPin,
     string ConfirmNewPin);
 
+public sealed record RequestEvidencePinRecoveryRequest(Guid UserId);
+
+public sealed record EvidencePinRecoveryChallengeResponse(int ExpiresInSeconds);
+
+public sealed record VerifyEvidencePinRecoveryRequest(Guid UserId, string Otp);
+
+public sealed record EvidencePinRecoveryVerificationResponse(
+    string RecoveryToken,
+    DateTime ExpiresAt);
+
+public sealed record ResetEvidencePinRequest(
+    Guid UserId,
+    string RecoveryToken,
+    string NewPin,
+    string ConfirmNewPin);
+
 public sealed record SetEvidenceAccessRequest(
     Guid UserId,
     bool IsEnabled,

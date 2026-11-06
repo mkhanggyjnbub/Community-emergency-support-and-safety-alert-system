@@ -272,6 +272,9 @@ void main() {
       ..notifyListeners();
     await tester.pump();
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('quick-action-sos-status')),
+    );
     await tester.tap(find.byKey(const ValueKey('quick-action-sos-status')));
     await tester.pumpAndSettle();
 

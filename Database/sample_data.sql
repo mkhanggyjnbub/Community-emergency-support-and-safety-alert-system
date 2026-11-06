@@ -153,28 +153,29 @@ BEGIN
 
     INSERT INTO checkpoint (
         checkpoint_id, checkpoint_name, description, location, risk_level, status,
-        created_by_app_user_id
+        created_by_app_user_id, expires_at
     ) VALUES (
         demo_checkpoint, 'Demo Safe Point', 'Demo community assistance point.',
-        ST_SetSRID(ST_MakePoint(106.70150, 10.77720), 4326), 'low', 'approved', demo_customer
+        ST_SetSRID(ST_MakePoint(106.70150, 10.77720), 4326), 'low', 'approved', demo_customer,
+        clock_timestamp() + INTERVAL '24 hours'
     ) ON CONFLICT (checkpoint_id) DO NOTHING;
 
     INSERT INTO dangerous_route (
         route_id, route_name, description, path_geometry, risk_level, status,
-        created_by_staff_id
+        created_by_staff_id, expires_at
     ) VALUES (
         demo_route, 'Demo Risk Route', 'Demo route used for map testing.',
         ST_SetSRID(ST_GeomFromText('LINESTRING(106.7000 10.7760,106.7020 10.7780)'), 4326),
-        'medium', 'approved', demo_admin
+        'medium', 'approved', demo_admin, clock_timestamp() + INTERVAL '24 hours'
     ) ON CONFLICT (route_id) DO NOTHING;
 
     INSERT INTO danger_zone (
         zone_id, zone_name, description, created_type, created_by_staff_id,
-        boundary_geometry, risk_level, status
+        boundary_geometry, risk_level, status, expires_at
     ) VALUES (
         demo_zone, 'Demo Caution Zone', 'Demo polygon for map testing.', 'MANUAL', demo_admin,
         ST_SetSRID(ST_GeomFromText('POLYGON((106.7000 10.7760,106.7030 10.7760,106.7030 10.7790,106.7000 10.7790,106.7000 10.7760))'), 4326),
-        'medium', 'approved'
+        'medium', 'approved', clock_timestamp() + INTERVAL '24 hours'
     ) ON CONFLICT (zone_id) DO NOTHING;
 
     INSERT INTO danger_zone_checkpoint (danger_zone_checkpoint_id, danger_zone_id, checkpoint_id)

@@ -70,6 +70,7 @@ public sealed class NotificationController : ControllerBase
         Guid notificationId, CancellationToken cancellationToken)
     {
         if (!TryGetActor(out var actorId, out var loginType)) return Unauthorized();
+        if (notificationId == Guid.Empty) return BadRequest();
         await _notificationService.DeleteNotificationAsync(
             notificationId, actorId, loginType, cancellationToken);
         return NoContent();
@@ -103,6 +104,7 @@ public sealed class NotificationController : ControllerBase
         Guid notificationId, CancellationToken cancellationToken)
     {
         if (!TryGetStaff(out var staffId)) return Forbid();
+        if (notificationId == Guid.Empty) return BadRequest();
         var notification = await _notificationService.GetCreatedNotificationAsync(
             notificationId, staffId, cancellationToken);
         return notification is null ? NotFound() : Ok(notification);
@@ -115,6 +117,7 @@ public sealed class NotificationController : ControllerBase
         Guid notificationId, CancellationToken cancellationToken)
     {
         if (!TryGetStaff(out var staffId)) return Forbid();
+        if (notificationId == Guid.Empty) return BadRequest();
         await _notificationService.DeleteCreatedNotificationAsync(
             notificationId, staffId, cancellationToken);
         return NoContent();
@@ -127,6 +130,7 @@ public sealed class NotificationController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (!TryGetStaff(out var staffId)) return Forbid();
+        if (notificationId == Guid.Empty) return BadRequest();
         return Ok(await _notificationService.UpdateScheduledNotificationAsync(
             notificationId, staffId, request, cancellationToken));
     }

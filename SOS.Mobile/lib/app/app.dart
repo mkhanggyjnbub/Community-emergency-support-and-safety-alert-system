@@ -1,3 +1,6 @@
+import '../data/remote/supporter_registration_api.dart';
+import '../data/repositories/supporter_registration_repository.dart';
+import '../providers/supporter_registration_provider.dart';
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -464,6 +467,14 @@ class _SosAppState extends State<SosApp> {
                   )
                 : null,
             _apiClient.setBackgroundPaused,
+          ),
+        ),
+        ChangeNotifierProvider(
+          create: (context) => SupporterRegistrationProvider(
+            RemoteSupporterRegistrationRepository(
+              SupporterRegistrationApi(_apiClient),
+            ),
+            context.read<SessionProvider>(),
           ),
         ),
         ChangeNotifierProxyProvider<SessionProvider, ProfileProvider>(

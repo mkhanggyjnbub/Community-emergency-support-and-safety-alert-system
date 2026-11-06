@@ -13,6 +13,7 @@ public static class NotificationConstants
     public const string AdditionalRescueSupportType = "additional_rescue_support";
     public const string SosCancelledType = "sos_cancelled";
     public const string SosSafeType = "sos_safe";
+    public const string MapModerationRequestType = "map_moderation_request";
     public const string MapModerationResultType = "map_moderation_result";
     public const string CheckpointTarget = "checkpoint";
     public const string DangerousRouteTarget = "dangerous_route";

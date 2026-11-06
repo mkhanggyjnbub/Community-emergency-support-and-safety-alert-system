@@ -115,6 +115,10 @@
                       <option value="private">Private - only visible to the owner</option>
                     </select>
                   </label>
+                  <label>Automatically hide at
+                    <input name="expiresAt" type="datetime-local">
+                    <small>Required for public checkpoints. Private checkpoints may be kept without an expiry.</small>
+                  </label>
                   <label class="checkpoint-image-field" data-checkpoint-manager-field>
                     <span>Checkpoint photo</span>
                     <input
@@ -179,7 +183,7 @@
                   </label>
                   <label>Automatically hide at
                     <input name="expiresAt" type="datetime-local">
-                    <small>Leave empty to keep active until it is turned off manually.</small>
+                    <small>Required for public routes. Private routes may be kept without an expiry.</small>
                   </label>
                   <label class="checkpoint-form__file" data-dangerous-route-manager-field>
                     Photo from computer (optional)
@@ -221,8 +225,8 @@
                   <label>Name <input name="zoneName" maxlength="150" required></label>
                   <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
                   <label>Automatically hide at
-                    <input name="expiresAt" type="datetime-local">
-                    <small>Leave empty to keep active until it is turned off manually.</small>
+                    <input name="expiresAt" type="datetime-local" required>
+                    <small>Required. Danger zones cannot remain active indefinitely.</small>
                   </label>
                   <label class="checkpoint-image-field">
                     <span>Danger zone image</span>
@@ -272,7 +276,7 @@
               <span class="safety-verification-card__meta" data-safety-verification-meta></span>
             </div>
             <div class="safety-verification-card__body">
-              <p>This warning is nearing its expiry. Your on-site update helps the community extend it or mark the area safe early.</p>
+              <p>This warning has passed half of its active lifetime. Your on-site update helps the community extend it or mark the area safe early.</p>
               <div class="safety-verification-card__answers">
                 <button class="safety-answer safety-answer--danger" type="button" data-safety-verification-answer="dangerous"><span>⚠</span><span><strong>Still dangerous</strong><small>Keep this warning visible</small></span></button>
                 <button class="safety-answer safety-answer--safe" type="button" data-safety-verification-answer="safe"><span>✓</span><span><strong>The area is safe now</strong><small>Suggest hiding the warning early</small></span></button>

@@ -4,6 +4,14 @@ namespace SOS.BLL.Services.Interfaces;
 
 public interface IMapModerationNotifier
 {
+    Task NotifyMapModerationRequestAsync(
+        Guid requesterUserId,
+        string targetType,
+        Guid targetId,
+        string targetName,
+        string requestType,
+        CancellationToken cancellationToken = default);
+
     Task<NotificationResponse> NotifyMapModerationResultAsync(
         Guid reviewerStaffId,
         Guid recipientUserId,

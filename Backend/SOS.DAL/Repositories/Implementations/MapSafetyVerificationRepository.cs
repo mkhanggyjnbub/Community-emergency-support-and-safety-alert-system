@@ -33,7 +33,9 @@ public sealed class MapSafetyVerificationRepository : IMapSafetyVerificationRepo
             item => item.ReporterUserId == userId
                 && (targetType == "checkpoint"
                     ? item.CheckpointId == targetId
-                    : item.RouteId == targetId),
+                    : targetType == "dangerous_route"
+                        ? item.RouteId == targetId
+                        : item.ZoneId == targetId),
             cancellationToken);
 
     public async Task<IReadOnlyList<SafetyVerificationData>> GetByUserAsync(
@@ -61,6 +63,7 @@ public sealed class MapSafetyVerificationRepository : IMapSafetyVerificationRepo
             ReporterUserId = verification.UserId,
             CheckpointId = verification.TargetType == "checkpoint" ? verification.TargetId : null,
             RouteId = verification.TargetType == "dangerous_route" ? verification.TargetId : null,
+            ZoneId = verification.TargetType == "danger_zone" ? verification.TargetId : null,
             Reason = JsonSerializer.Serialize(payload),
             Status = "valid",
             CreatedAt = verification.CreatedAt
@@ -78,7 +81,9 @@ public sealed class MapSafetyVerificationRepository : IMapSafetyVerificationRepo
         var reports = await VerificationQuery()
             .Where(item => targetType == "checkpoint"
                     ? item.CheckpointId == targetId
-                    : item.RouteId == targetId)
+                    : targetType == "dangerous_route"
+                        ? item.RouteId == targetId
+                        : item.ZoneId == targetId)
             .Select(item => item.Reason)
             .ToListAsync(cancellationToken);
         var responses = reports.Select(ParsePayload).Select(item => item.Response).ToArray();
@@ -103,7 +108,7 @@ public sealed class MapSafetyVerificationRepository : IMapSafetyVerificationRepo
             checkpoint.Status = "archived";
             checkpoint.UpdatedAt = updatedAt;
         }
-        else
+        else if (targetType == "dangerous_route")
         {
             var route = await _dbContext.DangerousRoutes.FirstOrDefaultAsync(
                 item => item.RouteId == targetId && item.Status == "approved",
@@ -111,6 +116,15 @@ public sealed class MapSafetyVerificationRepository : IMapSafetyVerificationRepo
             if (route is null) return false;
             route.Status = "archived";
             route.UpdatedAt = updatedAt;
+        }
+        else
+        {
+            var zone = await _dbContext.DangerZones.FirstOrDefaultAsync(
+                item => item.ZoneId == targetId && item.Status == "approved",
+                cancellationToken);
+            if (zone is null) return false;
+            zone.Status = "archived";
+            zone.UpdatedAt = updatedAt;
         }
         await _dbContext.SaveChangesAsync(cancellationToken);
         return true;
@@ -132,7 +146,7 @@ public sealed class MapSafetyVerificationRepository : IMapSafetyVerificationRepo
             checkpoint.ExpiresAt = expiresAt;
             checkpoint.UpdatedAt = updatedAt;
         }
-        else
+        else if (targetType == "dangerous_route")
         {
             var route = await _dbContext.DangerousRoutes.FirstOrDefaultAsync(
                 item => item.RouteId == targetId && item.Status == "approved",
@@ -140,6 +154,15 @@ public sealed class MapSafetyVerificationRepository : IMapSafetyVerificationRepo
             if (route is null) return false;
             route.ExpiresAt = expiresAt;
             route.UpdatedAt = updatedAt;
+        }
+        else
+        {
+            var zone = await _dbContext.DangerZones.FirstOrDefaultAsync(
+                item => item.ZoneId == targetId && item.Status == "approved",
+                cancellationToken);
+            if (zone is null) return false;
+            zone.ExpiresAt = expiresAt;
+            zone.UpdatedAt = updatedAt;
         }
         await _dbContext.SaveChangesAsync(cancellationToken);
         return true;
@@ -156,8 +179,12 @@ public sealed class MapSafetyVerificationRepository : IMapSafetyVerificationRepo
         return new SafetyVerificationData(
             report.ReportId,
             report.ReporterUserId,
-            report.CheckpointId is not null ? "checkpoint" : "dangerous_route",
-            report.CheckpointId ?? report.RouteId
+            report.CheckpointId is not null
+                ? "checkpoint"
+                : report.RouteId is not null
+                    ? "dangerous_route"
+                    : "danger_zone",
+            report.CheckpointId ?? report.RouteId ?? report.ZoneId
                 ?? throw new InvalidOperationException("The verification target is missing."),
             payload.Response,
             payload.Latitude,

@@ -8,7 +8,10 @@ import '../../../services/device_contacts_service.dart';
 import '../../components/notification_bell.dart';
 
 class ContactSettingsScreen extends StatefulWidget {
-  const ContactSettingsScreen({super.key});
+  const ContactSettingsScreen({super.key, this.deviceContacts});
+
+  final DeviceContactsService? deviceContacts;
+
   @override
   State<ContactSettingsScreen> createState() => _ContactSettingsScreenState();
 }
@@ -44,16 +47,15 @@ class _DraftContact {
 class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   final _name = TextEditingController();
   final _phone = TextEditingController();
-  final _message = TextEditingController();
-  final _device = DeviceContactsService();
+  late final DeviceContactsService _device;
   List<_DraftContact> _contacts = [];
   bool _ready = false;
   bool _saving = false;
-  bool _savingSmsContent = false;
 
   @override
   void initState() {
     super.initState();
+    _device = widget.deviceContacts ?? DeviceContactsService();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
@@ -61,7 +63,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   void dispose() {
     _name.dispose();
     _phone.dispose();
-    _message.dispose();
     super.dispose();
   }
 
@@ -92,7 +93,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final saved = context.read<ContactProvider>();
     setState(() {
       _contacts = _savedContacts(saved);
-      _message.text = saved.smsContent;
       _ready = true;
     });
   }
@@ -103,11 +103,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       _contacts = _savedContacts(saved);
       _ready = true;
     });
-  }
-
-  void _cancelSmsContent() {
-    _message.text = context.read<ContactProvider>().smsContent;
-    FocusScope.of(context).unfocus();
   }
 
   void _notice(String message) => ScaffoldMessenger.of(
@@ -291,7 +286,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           .read<ContactProvider>()
           .autoAddSuggestedContacts(
             _contacts.map((item) => item.toJson()).toList(),
-            context.read<ContactProvider>().smsContent,
           );
       if (!mounted) return;
       if (added > 0) {
@@ -340,9 +334,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     if (_saving) return;
     setState(() => _saving = true);
     final payload = draft.map((item) => item.toJson()).toList();
-    final savedContent = context.read<ContactProvider>().smsContent;
     try {
-      await context.read<ContactProvider>().save(payload, savedContent);
+      await context.read<ContactProvider>().save(payload);
       if (!mounted) return;
       _restoreContacts();
       _name.clear();
@@ -355,34 +348,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       }
     } finally {
       if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _saveSmsContent() async {
-    if (_saving) return;
-    setState(() {
-      _saving = true;
-      _savingSmsContent = true;
-    });
-    final payload = _contacts.map((item) => item.toJson()).toList();
-    try {
-      await context.read<ContactProvider>().save(payload, _message.text);
-      if (!mounted) return;
-      _message.text = context.read<ContactProvider>().smsContent;
-      FocusScope.of(context).unfocus();
-    } on AppFailure catch (error) {
-      if (mounted) _notice('Unable to save: ${error.message}');
-    } catch (error) {
-      if (mounted) {
-        _notice('Unable to save SMS content. Please try again.');
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _savingSmsContent = false;
-        });
-      }
     }
   }
 
@@ -595,57 +560,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                 ),
                               ),
                             ),
-                          Text(
-                            'SMS content',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            key: const Key('sms-content-field'),
-                            controller: _message,
-                            maxLines: 4,
-                            maxLength: 2000,
-                            decoration: const InputDecoration(
-                              border: OutlineInputBorder(),
-                              hintText: 'Enter SOS content for SMS',
-                            ),
-                          ),
                         ],
-                      ),
-                    ),
-                    AnimatedPadding(
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOut,
-                      padding: EdgeInsets.only(
-                        bottom: MediaQuery.viewInsetsOf(context).bottom,
-                      ),
-                      child: Material(
-                        elevation: 8,
-                        color: Theme.of(context).colorScheme.surface,
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  key: const Key('cancel-sms-content-button'),
-                                  onPressed: _saving ? null : _cancelSmsContent,
-                                  child: const Text('Cancel'),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: FilledButton(
-                                  key: const Key('save-sms-content-button'),
-                                  onPressed: _saving ? null : _saveSmsContent,
-                                  child: Text(
-                                    _savingSmsContent ? 'Saving…' : 'Save',
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
                     ),
                   ],
