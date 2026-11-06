@@ -80,6 +80,13 @@ void main() {
     );
     await tester.tap(find.text('+ Add number'));
     await tester.pumpAndSettle();
+    expect(
+      find.text('Location Sharing for Emergency Contacts'),
+      findsOneWidget,
+    );
+    expect(repository.saved.contacts, isEmpty);
+    await tester.tap(find.byKey(const Key('confirm-location-sharing-button')));
+    await tester.pumpAndSettle();
     expect(find.text('Family'), findsOneWidget);
     expect(repository.saved.contacts.single.contactName, 'Family');
     expect(repository.saved.smsContent, 'Stored SMS content');
