@@ -10,6 +10,7 @@ public static class NotificationConstants
     public const string SafetyCircleMembershipTarget = "safety_circle_membership";
     public const string SosAlertType = "sos_alert";
     public const string RescueAcceptedType = "rescue_accepted";
+    public const string AdditionalRescueSupportType = "additional_rescue_support";
     public const string SosCancelledType = "sos_cancelled";
     public const string SosSafeType = "sos_safe";
     public const string MapModerationResultType = "map_moderation_result";

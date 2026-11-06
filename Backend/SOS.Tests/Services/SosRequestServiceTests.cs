@@ -182,12 +182,20 @@ public sealed class SosRequestServiceTests
     {
         var viewerId = Guid.NewGuid();
         var supporterRequest = CreateActiveRequest(notifyContacts: true);
+        var unacceptedSupporterRequest = CreateActiveRequest(notifyContacts: true);
+        supporterRequest.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = supporterRequest.SosRequestId,
+            SupporterUserId = viewerId,
+            Status = "accepted"
+        });
         var circleRequest = CreateActiveRequest(notifySafetyCircle: true);
         var privateRequest = CreateActiveRequest();
         var repository = new SosRequestRepositoryStub
         {
             Entity = privateRequest,
-            ActiveRequests = [supporterRequest, circleRequest, privateRequest]
+            ActiveRequests = [supporterRequest, unacceptedSupporterRequest, circleRequest, privateRequest]
         };
         var circles = new SafetyCircleRepositoryStub
         {
@@ -220,7 +228,7 @@ public sealed class SosRequestServiceTests
             new[] { supporterRequest.SosRequestId, circleRequest.SosRequestId },
             supporterVisible.Select(item => item.SosRequestId).ToArray());
         CollectionAssert.AreEquivalent(
-            new[] { supporterRequest.SosRequestId },
+            new[] { supporterRequest.SosRequestId, unacceptedSupporterRequest.SosRequestId },
             dispatcherVisible.Select(item => item.SosRequestId).ToArray());
     }
 

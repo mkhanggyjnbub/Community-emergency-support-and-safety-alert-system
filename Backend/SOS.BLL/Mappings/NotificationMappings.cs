@@ -1,5 +1,6 @@
 using SOS.BLL.DTOs.Notifications;
 using SOS.DAL.Entities;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Mappings;
 
@@ -102,6 +103,9 @@ internal static class NotificationMappings
 
     private static (string Name, string Role) GetSender(Notification notification)
     {
+        if (notification.NotificationType is NotificationConstants.SosAlertType or
+            NotificationConstants.AdditionalRescueSupportType)
+            return ("Community SOS", "System");
         if (notification.CreatedByStaff is Staff staff)
             return (staff.FullName, staff.Position);
         if (notification.CreatedByAppUser is AppUser user)

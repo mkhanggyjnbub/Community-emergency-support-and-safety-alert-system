@@ -18,6 +18,7 @@ void main() {
 
     expect(provider.requests.single.isSupporting, isTrue);
     expect(provider.requests.single.supportStatus, 'accepted');
+    expect(provider.requests.single.detail?.requesterName, 'Nguyen An');
     provider.dispose();
   });
 
@@ -103,10 +104,28 @@ void main() {
     expect(provider.requests, isEmpty);
     provider.dispose();
   });
+
+  test(
+    'creates an additional rescue request for the selected audience',
+    () async {
+      final repository = _FakeRescueRepository();
+      final provider = RescueProvider(repository);
+
+      final result = await provider.createAdditionalRequest('rescue-1', 'both');
+
+      expect(repository.additionalRequestAudience, 'both');
+      expect(result.supporterRecipientCount, 2);
+      expect(result.dispatcherRecipientCount, 1);
+      expect(provider.additionalRequestBusy, isFalse);
+      expect(provider.additionalRequestError, isNull);
+      provider.dispose();
+    },
+  );
 }
 
 class _FakeRescueRepository implements RescueRepository {
   List<RescueModel>? activeRequests;
+  String? additionalRequestAudience;
 
   @override
   Future<List<RescueModel>> getRescues() async =>
@@ -114,14 +133,10 @@ class _FakeRescueRepository implements RescueRepository {
       [
         RescueModel(
           sosRequestId: 'sos-1',
-          requesterUserId: 'requester-1',
-          requesterName: 'Nguyen An',
-          latitude: 10.77,
-          longitude: 106.7,
-          locationCapturedAt: DateTime.utc(2026, 11, 4, 8),
           dangerLevel: 'high',
           sosStatus: 'pending',
           triggeredAt: DateTime.utc(2026, 11, 4, 8),
+          distanceBand: 'About 1–3 km away',
         ),
       ];
 
@@ -132,6 +147,40 @@ class _FakeRescueRepository implements RescueRepository {
         sosRequestId: sosRequestId,
         status: 'accepted',
       );
+
+  @override
+  Future<RescueDetail> getDetail(String rescueRequestId) async => RescueDetail(
+    rescueRequestId: rescueRequestId,
+    sosRequestId: 'sos-1',
+    requesterUserId: 'requester-1',
+    requesterName: 'Nguyen An',
+    message: 'Need assistance',
+    latitude: 10.77,
+    longitude: 106.7,
+    locationCapturedAt: DateTime.utc(2026, 11, 4, 8),
+    dangerLevel: 'high',
+    sosStatus: 'active',
+    supportStatus: 'accepted',
+    triggeredAt: DateTime.utc(2026, 11, 4, 8),
+    assignedAt: DateTime.utc(2026, 11, 4, 8, 5),
+  );
+
+  @override
+  Future<AdditionalRescueRequestResult> createAdditionalRequest(
+    String rescueRequestId,
+    String audience,
+  ) async {
+    additionalRequestAudience = audience;
+    return AdditionalRescueRequestResult(
+      notificationId: 'notification-1',
+      rescueRequestId: rescueRequestId,
+      sosRequestId: 'sos-1',
+      audience: audience,
+      supporterRecipientCount: 2,
+      dispatcherRecipientCount: 1,
+      requestedAt: DateTime.utc(2026, 11, 5, 12),
+    );
+  }
 
   @override
   Future<RescueHistoryPage> getHistory({

@@ -8,6 +8,11 @@ public interface IRescueRepository : IGenericRepository<RescueRequest>
         Guid sosRequestId,
         CancellationToken cancellationToken = default);
 
+    Task<RescueRequest?> GetDetailAsync(
+        Guid rescueRequestId,
+        Guid supporterUserId,
+        CancellationToken cancellationToken = default);
+
     Task<(IReadOnlyList<RescueRequest> Items, int TotalCount)> GetHistoryAsync(
         Guid supporterUserId,
         int page,

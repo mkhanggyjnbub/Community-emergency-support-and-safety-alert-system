@@ -28,6 +28,8 @@ class RescueProvider extends ChangeNotifier {
   bool _realtimeHandlersAdded = false;
   bool _realtimeEnabled = false;
   bool _reloadPending = false;
+  bool additionalRequestBusy = false;
+  String? additionalRequestError;
 
   static const int _historyPageSize = 20;
 
@@ -64,7 +66,21 @@ class RescueProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final loaded = await repository.getRescues();
-      if (revision == _revision) requests = loaded;
+      if (revision == _revision) {
+        final enriched = await Future.wait(
+          loaded.map((item) async {
+            final rescueRequestId = item.rescueRequestId;
+            if (rescueRequestId == null) return item;
+            try {
+              final detail = await repository.getDetail(rescueRequestId);
+              return item.copyWith(detail: detail);
+            } catch (_) {
+              return item;
+            }
+          }),
+        );
+        if (revision == _revision) requests = enriched;
+      }
     } catch (failure) {
       if (revision == _revision) {
         error = failure is AppFailure
@@ -91,12 +107,20 @@ class RescueProvider extends ChangeNotifier {
     try {
       final accepted = await repository.accept(sosRequestId);
       if (revision != _revision) return;
+      RescueDetail? detail;
+      try {
+        detail = await repository.getDetail(accepted.rescueRequestId);
+      } catch (_) {
+        error = 'Support was accepted, but its details could not be loaded.';
+      }
+      if (revision != _revision) return;
       requests = requests
           .map(
             (item) => item.sosRequestId == sosRequestId
                 ? item.copyWith(
                     rescueRequestId: accepted.rescueRequestId,
                     supportStatus: accepted.status,
+                    detail: detail,
                   )
                 : item,
           )
@@ -111,6 +135,37 @@ class RescueProvider extends ChangeNotifier {
     } finally {
       if (revision == _revision) {
         _accepting.remove(sosRequestId);
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<AdditionalRescueRequestResult> createAdditionalRequest(
+    String rescueRequestId,
+    String audience,
+  ) async {
+    if (additionalRequestBusy) {
+      throw StateError('An additional rescue request is already being sent.');
+    }
+    final revision = _revision;
+    additionalRequestBusy = true;
+    additionalRequestError = null;
+    notifyListeners();
+    try {
+      return await repository.createAdditionalRequest(
+        rescueRequestId,
+        audience,
+      );
+    } catch (failure) {
+      if (revision == _revision) {
+        additionalRequestError = failure is AppFailure
+            ? failure.message
+            : 'Unable to request additional rescue support.';
+      }
+      rethrow;
+    } finally {
+      if (revision == _revision) {
+        additionalRequestBusy = false;
         notifyListeners();
       }
     }
@@ -184,6 +239,8 @@ class RescueProvider extends ChangeNotifier {
     _revision++;
     _realtimeEnabled = false;
     _reloadPending = false;
+    additionalRequestBusy = false;
+    additionalRequestError = null;
     requests = const [];
     loading = false;
     error = null;

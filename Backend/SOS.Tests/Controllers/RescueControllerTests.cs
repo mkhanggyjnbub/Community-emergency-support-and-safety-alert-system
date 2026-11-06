@@ -52,6 +52,12 @@ public sealed class RescueControllerTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AvailableRescueResponse>>([]);
 
+        public Task<RescueDetailResponse> GetDetailAsync(
+            Guid supporterUserId,
+            Guid rescueRequestId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<RescueHistoryResponse> GetHistoryAsync(
             Guid supporterUserId,
             int page,
@@ -67,6 +73,13 @@ public sealed class RescueControllerTests
         public Task<AcceptRescueResponse> AcceptAsync(
             Guid supporterUserId,
             Guid sosRequestId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<CreateAdditionalRescueResponse> CreateAdditionalRequestAsync(
+            Guid supporterUserId,
+            Guid rescueRequestId,
+            CreateAdditionalRescueRequest request,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }

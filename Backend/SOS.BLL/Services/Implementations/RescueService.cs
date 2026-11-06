@@ -7,6 +7,7 @@ using SOS.DAL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
 using Microsoft.Extensions.Logging;
+using NetTopologySuite.Geometries;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -15,11 +16,11 @@ public sealed class RescueService(
     ISosRequestRepository sosRequests,
     IUserRepository users,
     INotificationRepository notifications,
-    ISosRequestService sosRequestService,
     TimeProvider timeProvider,
     ISosRealtimePublisher? realtime = null,
     INotificationService? lifecycleNotifications = null,
-    ILogger<RescueService>? logger = null) : IRescueService
+    ILogger<RescueService>? logger = null,
+    ISosDispatchService? additionalSupportDispatch = null) : IRescueService
 {
     private static readonly string[] ActiveStatuses =
         ["pending", "accepted", "en_route", "arrived"];
@@ -28,7 +29,7 @@ public sealed class RescueService(
         Guid supporterUserId,
         CancellationToken cancellationToken = default)
     {
-        await EnsureEligibleSupporterAsync(supporterUserId, cancellationToken);
+        var supporter = await EnsureEligibleSupporterAsync(supporterUserId, cancellationToken);
         var visible = await GetDispatchedSosAsync(supporterUserId, cancellationToken);
         var (assignments, _) = await rescues.GetPageAsync(
             rescue => rescue.SupporterUserId == supporterUserId &&
@@ -46,18 +47,30 @@ public sealed class RescueService(
             assignmentsBySos.TryGetValue(request.SosRequestId, out var assignment);
             return new AvailableRescueResponse(
                 request.SosRequestId,
-                request.RequesterUserId,
-                request.RequesterName,
-                request.Latitude,
-                request.Longitude,
-                request.LocationAccuracyM,
-                request.LocationCapturedAt,
                 request.DangerLevel,
                 request.Status,
                 request.TriggeredAt,
+                ToDistanceBand(supporter.SupportLocation, request.Latitude, request.Longitude),
                 assignment?.RescueRequestId,
                 assignment?.Status);
         }).ToArray();
+    }
+
+    public async Task<RescueDetailResponse> GetDetailAsync(
+        Guid supporterUserId,
+        Guid rescueRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        if (supporterUserId == Guid.Empty)
+            throw new ArgumentException("A Supporter account is required.", nameof(supporterUserId));
+        if (rescueRequestId == Guid.Empty)
+            throw new ArgumentException("A rescue request is required.", nameof(rescueRequestId));
+
+        var rescue = await rescues.GetDetailAsync(
+            rescueRequestId,
+            supporterUserId,
+            cancellationToken) ?? throw new KeyNotFoundException("Rescue request not found.");
+        return ToDetailResponse(rescue);
     }
 
     public async Task<RescueHistoryResponse> GetHistoryAsync(
@@ -203,6 +216,47 @@ public sealed class RescueService(
         }
     }
 
+    public async Task<CreateAdditionalRescueResponse> CreateAdditionalRequestAsync(
+        Guid supporterUserId,
+        Guid rescueRequestId,
+        CreateAdditionalRescueRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var audience = request.Audience?.Trim().ToLowerInvariant();
+        if (audience is not ("supporters" or "dispatcher" or "both"))
+            throw new RequestValidationException(
+                "Audience must be supporters, dispatcher, or both.");
+
+        var rescue = await rescues.GetDetailAsync(
+            rescueRequestId,
+            supporterUserId,
+            cancellationToken) ?? throw new KeyNotFoundException("Rescue request not found.");
+        if (rescue.Status is not ("accepted" or "en_route" or "arrived"))
+            throw new ConflictException(
+                "Additional support can only be requested while you are actively helping.");
+        if (rescue.SosRequest.Status is not ("pending" or "active"))
+            throw new ConflictException("Additional support can only be requested for an active SOS.");
+        if (additionalSupportDispatch is null)
+            throw new InvalidOperationException("Additional rescue dispatch is unavailable.");
+
+        var result = await additionalSupportDispatch.RequestAdditionalSupportAsync(
+            rescue.SosRequest,
+            rescue.RescueRequestId,
+            supporterUserId,
+            audience is "supporters" or "both",
+            audience is "dispatcher" or "both",
+            cancellationToken);
+        return new CreateAdditionalRescueResponse(
+            result.NotificationId,
+            rescue.RescueRequestId,
+            rescue.SosRequestId,
+            audience,
+            result.SupporterRecipientCount,
+            result.DispatcherRecipientCount,
+            result.RequestedAt);
+    }
+
     private async Task<AppUser> EnsureEligibleSupporterAsync(
         Guid supporterUserId,
         CancellationToken cancellationToken)
@@ -229,20 +283,37 @@ public sealed class RescueService(
             cancellationToken);
         var dispatchedSosIds = recipients
             .Where(recipient =>
-                recipient.Notification.NotificationType == NotificationConstants.SosAlertType &&
+                (recipient.Notification.NotificationType == NotificationConstants.SosAlertType ||
+                 recipient.Notification.NotificationType == NotificationConstants.AdditionalRescueSupportType) &&
                 recipient.Notification.TargetType == NotificationConstants.SosRequestTarget &&
                 recipient.Notification.TargetId.HasValue)
             .Select(recipient => recipient.Notification.TargetId!.Value)
             .ToHashSet();
         if (dispatchedSosIds.Count == 0) return [];
 
-        var visible = await sosRequestService.GetActiveForMapAsync(
-            supporterUserId,
-            AuthConstants.UserLoginType,
-            "Supporter",
-            cancellationToken);
-        return visible
+        var activeRequests = await sosRequests.GetActiveAsync(cancellationToken);
+        return activeRequests
             .Where(request => dispatchedSosIds.Contains(request.SosRequestId))
+            .Select(request =>
+            {
+                var location = request.LastLocation ?? request.Location;
+                var capturedAt = request.LastLocationCapturedAt ?? request.LocationCapturedAt;
+                return new ActiveSosMapResponse
+                {
+                    SosRequestId = request.SosRequestId,
+                    RequesterUserId = request.RequesterUserId,
+                    RequesterName = request.RequesterUser.FullName,
+                    Latitude = location.Y,
+                    Longitude = location.X,
+                    LocationAccuracyM = request.LocationAccuracyM,
+                    LocationCapturedAt = ToDateTimeOffset(capturedAt),
+                    DangerLevel = request.DangerLevel,
+                    Status = request.Status,
+                    TriggeredAt = ToDateTimeOffset(request.TriggeredAt),
+                    AcceptedSupporterCount = request.RescueRequests.Count(rescue =>
+                        rescue.Status is "accepted" or "en_route" or "arrived" or "completed")
+                };
+            })
             .ToArray();
     }
 
@@ -260,6 +331,53 @@ public sealed class RescueService(
         rescue.SosRequestId,
         rescue.Status,
         ToDateTimeOffset(rescue.RespondedAt ?? rescue.AssignedAt));
+
+    private static RescueDetailResponse ToDetailResponse(RescueRequest rescue)
+    {
+        var sos = rescue.SosRequest;
+        var location = sos.LastLocation ?? sos.Location;
+        var capturedAt = sos.LastLocationCapturedAt ?? sos.LocationCapturedAt;
+        return new RescueDetailResponse(
+            rescue.RescueRequestId,
+            rescue.SosRequestId,
+            sos.RequesterUserId,
+            sos.RequesterUser.FullName,
+            sos.RequesterUser.AvatarUrl,
+            sos.MessageSnapshot,
+            location.Y,
+            location.X,
+            sos.LocationAccuracyM,
+            ToDateTimeOffset(capturedAt),
+            sos.DangerLevel,
+            sos.Status,
+            rescue.Status,
+            ToDateTimeOffset(sos.TriggeredAt),
+            ToDateTimeOffset(rescue.AssignedAt),
+            ToNullableDateTimeOffset(rescue.RespondedAt));
+    }
+
+    private static string ToDistanceBand(Point? supporterLocation, double latitude, double longitude)
+    {
+        if (supporterLocation is null) return "Nearby";
+        const double earthRadiusKm = 6371;
+        static double ToRadians(double degrees) => degrees * Math.PI / 180;
+        var latitudeDelta = ToRadians(latitude - supporterLocation.Y);
+        var longitudeDelta = ToRadians(longitude - supporterLocation.X);
+        var originLatitude = ToRadians(supporterLocation.Y);
+        var destinationLatitude = ToRadians(latitude);
+        var value = Math.Sin(latitudeDelta / 2) * Math.Sin(latitudeDelta / 2) +
+            Math.Cos(originLatitude) * Math.Cos(destinationLatitude) *
+            Math.Sin(longitudeDelta / 2) * Math.Sin(longitudeDelta / 2);
+        value = Math.Clamp(value, 0, 1);
+        var distanceKm = earthRadiusKm * 2 * Math.Atan2(Math.Sqrt(value), Math.Sqrt(1 - value));
+        return distanceKm switch
+        {
+            < 1 => "Within 1 km",
+            < 3 => "About 1–3 km away",
+            < 5 => "About 3–5 km away",
+            _ => "More than 5 km away"
+        };
+    }
 
     private static DateTimeOffset ToDateTimeOffset(DateTime value) =>
         new(DateTime.SpecifyKind(value, DateTimeKind.Utc));

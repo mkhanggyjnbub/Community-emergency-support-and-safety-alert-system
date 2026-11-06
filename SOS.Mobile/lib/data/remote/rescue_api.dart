@@ -30,6 +30,34 @@ class RescueApi {
     return RescueAcceptance.fromJson(Map<String, Object?>.from(response));
   }
 
+  Future<RescueDetail> getDetail(String rescueRequestId) async {
+    final response = await _client.get(
+      '${ApiConstants.rescues}/${Uri.encodeComponent(rescueRequestId)}',
+    );
+    if (response is! Map) {
+      throw const FormatException('Rescue detail must be an object.');
+    }
+    return RescueDetail.fromJson(Map<String, Object?>.from(response));
+  }
+
+  Future<AdditionalRescueRequestResult> createAdditionalRequest(
+    String rescueRequestId,
+    String audience,
+  ) async {
+    final response = await _client.post(
+      '${ApiConstants.rescues}/${Uri.encodeComponent(rescueRequestId)}/additional-support',
+      body: {'audience': audience},
+    );
+    if (response is! Map) {
+      throw const FormatException(
+        'Additional rescue request must be an object.',
+      );
+    }
+    return AdditionalRescueRequestResult.fromJson(
+      Map<String, Object?>.from(response),
+    );
+  }
+
   Future<RescueHistoryPage> getHistory({
     required int page,
     required int pageSize,

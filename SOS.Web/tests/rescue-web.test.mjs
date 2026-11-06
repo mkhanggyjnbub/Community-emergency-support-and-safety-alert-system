@@ -70,6 +70,24 @@ test("accepting support posts to the SOS accept endpoint", async () => {
   assert.equal(result.status, "accepted");
 });
 
+test("protected rescue details use the assignment-scoped endpoint", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(JSON.stringify({
+      rescueRequestId: "rescue-1",
+      sosRequestId: "sos-1",
+      requesterName: "Nguyen An",
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+
+  const result = await rescueService.getDetail("rescue-1");
+
+  assert.equal(request.url, "http://localhost:5080/api/rescue/rescue-1");
+  assert.equal(request.options.method, "GET");
+  assert.equal(result.requesterName, "Nguyen An");
+});
+
 test("rescue page exposes mode, current requests, and accepted history controls", async () => {
   const html = await readFile(new URL("../pages/rescue/rescue-management.html", import.meta.url), "utf8");
   const page = await readFile(new URL("../js/pages/rescueManagementPage.js", import.meta.url), "utf8");
@@ -80,6 +98,8 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.match(html, /data-rescue-panel="history"/);
   assert.match(page, /rescues\.listRescues\(\)/);
   assert.match(page, /rescues\.acceptRescue\(item\.sosRequestId\)/);
+  assert.match(page, /rescues\.getDetail\(accepted\.rescueRequestId\)/);
+  assert.match(page, /Identity and exact location unlock after you accept/);
   assert.match(page, /rescues\.getHistory\(nextPage, HISTORY_PAGE_SIZE\)/);
   assert.match(page, /sos:notification-received/);
   assert.match(page, /sos:sos-updated/);

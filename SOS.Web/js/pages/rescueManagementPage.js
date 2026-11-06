@@ -58,15 +58,26 @@ function statePanel(title, description, retry) {
 }
 
 function requestRow(item, onAccept, actionState) {
+  const detail = item.detail;
   const article = element("article", "rescue-item");
   const heading = element("div", "rescue-item__heading");
   const copy = element("div");
-  copy.append(element("p", "rescue-item__eyebrow", `SOS received ${formatDate(item.triggeredAt)}`), element("h3", "", item.requesterName || "Community member"));
+  copy.append(
+    element("p", "rescue-item__eyebrow", `SOS received ${formatDate(item.triggeredAt)}`),
+    element("h3", "", detail?.requesterName || "Nearby SOS request"),
+  );
   heading.append(copy, badge(item.dangerLevel));
-  article.append(heading, metadata([
-    ["Location", `${coordinate(item.latitude)}, ${coordinate(item.longitude)}`],
+  article.append(heading);
+  if (detail?.message) article.append(element("p", "rescue-item__message", detail.message));
+  article.append(metadata(detail ? [
+    ["Exact location", `${coordinate(detail.latitude)}, ${coordinate(detail.longitude)}`],
+    ["Location updated", formatDate(detail.locationCapturedAt)],
+    ["SOS status", readable(detail.sosStatus)],
+    ["Support status", readable(detail.supportStatus)],
+  ] : [
+    ["Approximate distance", item.distanceBand || "Nearby"],
     ["SOS status", readable(item.sosStatus)],
-    ["Support status", item.supportStatus ? readable(item.supportStatus) : "Awaiting support"],
+    ["Privacy", "Identity and exact location unlock after you accept"],
   ]));
   const actions = element("div", "rescue-item__actions");
   const accepted = Boolean(item.rescueRequestId);
@@ -77,7 +88,7 @@ function requestRow(item, onAccept, actionState) {
   );
   button.type = "button";
   button.disabled = accepted || actionState?.busy === true;
-  button.setAttribute("aria-label", `${accepted ? "Support accepted for" : "Accept support for"} ${item.requesterName || "this SOS request"}`);
+  button.setAttribute("aria-label", `${accepted ? "Support accepted for" : "Accept support for"} ${detail?.requesterName || "this SOS request"}`);
   if (!accepted) button.addEventListener("click", () => onAccept(item));
   actions.append(button);
   if (actionState?.message) {
@@ -171,7 +182,15 @@ export async function mountRescueManagementPage(root, {
       controls.requestList.replaceChildren(statePanel("Checking for SOS requests", "Please wait a moment."));
     }
     try {
-      const items = await rescues.listRescues();
+      const summaries = await rescues.listRescues();
+      const items = await Promise.all(summaries.map(async (item) => {
+        if (!item.rescueRequestId) return item;
+        try {
+          return { ...item, detail: await rescues.getDetail(item.rescueRequestId) };
+        } catch {
+          return item;
+        }
+      }));
       if (!disposed) renderRequests(items);
     } catch (error) {
       if (!disposed && !silent) {
@@ -195,9 +214,15 @@ export async function mountRescueManagementPage(root, {
     try {
       const accepted = await rescues.acceptRescue(item.sosRequestId);
       if (disposed) return;
+      let detail;
+      try {
+        detail = await rescues.getDetail(accepted.rescueRequestId);
+      } catch {
+        detail = undefined;
+      }
       requestActions.set(item.sosRequestId, { tone: "success", message: "You are now supporting this SOS request." });
       requestItems = requestItems.map((request) => request.sosRequestId === item.sosRequestId
-        ? { ...request, rescueRequestId: accepted.rescueRequestId, supportStatus: accepted.status }
+        ? { ...request, rescueRequestId: accepted.rescueRequestId, supportStatus: accepted.status, detail }
         : request);
       renderRequests(requestItems);
       await loadRequests({ silent: true });

@@ -8,6 +8,11 @@ public interface IRescueService
         Guid supporterUserId,
         CancellationToken cancellationToken = default);
 
+    Task<RescueDetailResponse> GetDetailAsync(
+        Guid supporterUserId,
+        Guid rescueRequestId,
+        CancellationToken cancellationToken = default);
+
     Task<RescueHistoryResponse> GetHistoryAsync(
         Guid supporterUserId,
         int page,
@@ -17,5 +22,11 @@ public interface IRescueService
     Task<AcceptRescueResponse> AcceptAsync(
         Guid supporterUserId,
         Guid sosRequestId,
+        CancellationToken cancellationToken = default);
+
+    Task<CreateAdditionalRescueResponse> CreateAdditionalRequestAsync(
+        Guid supporterUserId,
+        Guid rescueRequestId,
+        CreateAdditionalRescueRequest request,
         CancellationToken cancellationToken = default);
 }

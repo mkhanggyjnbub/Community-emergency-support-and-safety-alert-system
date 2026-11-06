@@ -16,6 +16,14 @@ export const rescueService = {
     }
     return result;
   },
+  async getDetail(rescueRequestId) {
+    if (!rescueRequestId) throw new Error("A rescue request is required.");
+    const result = await rescueApi.getDetail(rescueRequestId);
+    if (!result?.rescueRequestId || !result?.sosRequestId || !result?.requesterName) {
+      throw new Error("The protected rescue details are unavailable.");
+    }
+    return result;
+  },
   async getHistory(page = 1, pageSize = 20) {
     const result = await rescueApi.getHistory(page, pageSize);
     if (!result || !Array.isArray(result.items)) {

@@ -193,7 +193,7 @@ class _RescueScreenState extends State<RescueScreen> {
                   provider: rescue,
                   onRefresh: rescue.load,
                   onAccept: _acceptRequest,
-                  onOpenMap: () => Navigator.pushNamed(context, AppRoutes.map),
+                  onViewRequestDetails: _viewRequestDetails,
                 )
               else
                 const _InformationPanel(
@@ -224,12 +224,28 @@ class _RescueScreenState extends State<RescueScreen> {
 
   Future<void> _acceptRequest(RescueModel request) async {
     try {
-      await context.read<RescueProvider>().accept(request.sosRequestId);
+      final provider = context.read<RescueProvider>();
+      await provider.accept(request.sosRequestId);
       if (!mounted) return;
-      unawaited(context.read<RescueProvider>().loadHistory());
-      _showMessage(
-        'You are now supporting ${request.requesterName}. Open the map for their SOS location.',
+      unawaited(provider.loadHistory());
+      final detailsAvailable = provider.requests.any(
+        (item) =>
+            item.sosRequestId == request.sosRequestId && item.detail != null,
       );
+      if (detailsAvailable) {
+        final accepted = provider.requests.firstWhere(
+          (item) => item.sosRequestId == request.sosRequestId,
+        );
+        await Navigator.pushNamed(
+          context,
+          AppRoutes.rescueRequestDetails,
+          arguments: accepted.detail,
+        );
+      } else {
+        _showMessage(
+          'Support accepted. Refresh to load the protected details.',
+        );
+      }
     } catch (_) {
       if (!mounted) return;
       _showMessage(
@@ -237,6 +253,30 @@ class _RescueScreenState extends State<RescueScreen> {
             'Could not accept this SOS request.',
       );
     }
+  }
+
+  Future<void> _viewRequestDetails(RescueModel request) async {
+    var detail = request.detail;
+    if (detail == null) {
+      await context.read<RescueProvider>().load();
+      if (!mounted) return;
+      for (final item in context.read<RescueProvider>().requests) {
+        if (item.sosRequestId == request.sosRequestId) {
+          detail = item.detail;
+          break;
+        }
+      }
+    }
+    if (!mounted) return;
+    if (detail == null) {
+      _showMessage('Could not load the protected rescue details.');
+      return;
+    }
+    await Navigator.pushNamed(
+      context,
+      AppRoutes.rescueRequestDetails,
+      arguments: detail,
+    );
   }
 }
 
@@ -546,13 +586,13 @@ class _RescueRequestSection extends StatelessWidget {
     required this.provider,
     required this.onRefresh,
     required this.onAccept,
-    required this.onOpenMap,
+    required this.onViewRequestDetails,
   });
 
   final RescueProvider provider;
   final Future<void> Function() onRefresh;
   final Future<void> Function(RescueModel request) onAccept;
-  final VoidCallback onOpenMap;
+  final Future<void> Function(RescueModel request) onViewRequestDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -602,7 +642,8 @@ class _RescueRequestSection extends StatelessWidget {
               request: requests[index],
               accepting: provider.isAccepting(requests[index].sosRequestId),
               onAccept: () => onAccept(requests[index]),
-              onOpenMap: onOpenMap,
+              onViewRequestDetails: () =>
+                  onViewRequestDetails(requests[index]),
             ),
             if (index != requests.length - 1) const SizedBox(height: 10),
           ],
@@ -617,17 +658,18 @@ class _RescueRequestRow extends StatelessWidget {
     required this.request,
     required this.accepting,
     required this.onAccept,
-    required this.onOpenMap,
+    required this.onViewRequestDetails,
   });
 
   final RescueModel request;
   final bool accepting;
   final VoidCallback onAccept;
-  final VoidCallback onOpenMap;
+  final VoidCallback onViewRequestDetails;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final detail = request.detail;
     return DecoratedBox(
       key: ValueKey('rescue-request-${request.sosRequestId}'),
       decoration: BoxDecoration(
@@ -648,7 +690,7 @@ class _RescueRequestRow extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          request.requesterName,
+                          detail?.requesterName ?? 'Nearby SOS request',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleMedium
@@ -661,7 +703,7 @@ class _RescueRequestRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 7),
                   Text(
-                    '${_relativeTime(request.triggeredAt)} · ${_dangerText(request.dangerLevel)}',
+                    '${_relativeTime(request.triggeredAt)} · ${request.distanceBand}',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                       height: 1.35,
@@ -669,14 +711,30 @@ class _RescueRequestRow extends StatelessWidget {
                   ),
                   if (request.isSupporting) ...[
                     const SizedBox(height: 6),
-                    const Text(
-                      'You accepted this request.',
-                      style: TextStyle(
-                        color: Color(0xFF2E641F),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                    if (detail == null)
+                      const Text(
+                        'Support accepted. Loading protected details…',
+                        style: TextStyle(
+                          color: Color(0xFF2E641F),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      )
+                    else ...[
+                      if (detail.message.trim().isNotEmpty)
+                        Text(
+                          detail.message,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      const SizedBox(height: 5),
+                      Text(
+                        '${detail.latitude.toStringAsFixed(5)}, ${detail.longitude.toStringAsFixed(5)} · updated ${_relativeTime(detail.locationCapturedAt)}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          height: 1.35,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ],
               ),
@@ -687,8 +745,8 @@ class _RescueRequestRow extends StatelessWidget {
               child: request.isSupporting
                   ? OutlinedButton(
                       key: ValueKey('open-rescue-${request.sosRequestId}'),
-                      onPressed: onOpenMap,
-                      child: const Text('Open map'),
+                      onPressed: onViewRequestDetails,
+                      child: const Text('View request details'),
                     )
                   : FilledButton(
                       key: ValueKey('accept-rescue-${request.sosRequestId}'),

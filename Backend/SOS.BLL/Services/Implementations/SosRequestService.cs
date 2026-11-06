@@ -55,17 +55,17 @@ public sealed class SosRequestService : ISosRequestService
             AuthConstants.UserLoginType,
             StringComparison.OrdinalIgnoreCase);
         var isSupporter = isUser && string.Equals(role, "Supporter", StringComparison.OrdinalIgnoreCase);
-        var supporterIsAvailable = false;
+        var supporterAccountIsActive = false;
         if (isSupporter)
         {
             var supporter = await _userRepository.GetByIdAsync([actorId], cancellationToken);
-            supporterIsAvailable = supporter is not null && supporter.IsAvailableForSupport &&
+            supporterAccountIsActive = supporter is not null &&
                 string.Equals(supporter.Status, "active", StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(supporter.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase);
         }
-        var canSeeSupporterAudience = supporterIsAvailable ||
-            (string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(role, "Dispatcher", StringComparison.OrdinalIgnoreCase));
+        var isDispatcher =
+            string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(role, "Dispatcher", StringComparison.OrdinalIgnoreCase);
         var circleParticipants = isUser
             ? await _safetyCircleRepository.GetAcceptedParticipantUserIdsAsync(
                 actorId,
@@ -76,7 +76,9 @@ public sealed class SosRequestService : ISosRequestService
         return activeRequests
             .Where(request =>
                 (isUser && request.RequesterUserId == actorId) ||
-                (canSeeSupporterAudience && ReadAudienceSetting(
+                ((isDispatcher || (supporterAccountIsActive && request.RescueRequests.Any(rescue =>
+                    rescue.SupporterUserId == actorId &&
+                    rescue.Status is "accepted" or "en_route" or "arrived"))) && ReadAudienceSetting(
                     request.SettingsSnapshot,
                     "notifyContacts",
                     request.RequesterUser.NotifyContacts)) ||

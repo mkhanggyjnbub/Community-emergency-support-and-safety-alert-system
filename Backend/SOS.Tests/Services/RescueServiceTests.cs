@@ -2,6 +2,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using NetTopologySuite.Geometries;
 using SOS.BLL.Exceptions;
+using SOS.BLL.DTOs.Rescue;
 using SOS.BLL.DTOs.SosRequests;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
@@ -13,6 +14,115 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class RescueServiceTests
 {
+    [TestMethod]
+    public async Task GetAvailableAsync_ReturnsAnonymousSummaryWithCoarseDistance()
+    {
+        var supporterId = Guid.CreateVersion7();
+        var requesterId = Guid.CreateVersion7();
+        var sosId = Guid.CreateVersion7();
+        var rescues = new Mock<IRescueRepository>();
+        var sosRequests = new Mock<ISosRequestRepository>();
+        var users = new Mock<IUserRepository>();
+        var notifications = new Mock<INotificationRepository>();
+        users.Setup(repository => repository.GetByIdAsync(
+                It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AppUser
+            {
+                AppUserId = supporterId,
+                UserType = "Supporter",
+                Status = "active",
+                SupporterStatus = "active",
+                IsAvailableForSupport = true,
+                SupportLocation = new Point(106.70, 10.77) { SRID = 4326 }
+            });
+        notifications.Setup(repository => repository.GetNotificationsByRecipientAsync(
+                supporterId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new NotificationRecipient
+            {
+                AppUserId = supporterId,
+                Notification = new Notification
+                {
+                    NotificationType = "sos_alert",
+                    TargetType = "sos_request",
+                    TargetId = sosId
+                }
+            }]);
+        sosRequests.Setup(repository => repository.GetActiveAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SosRequest
+            {
+                SosRequestId = sosId,
+                RequesterUserId = requesterId,
+                RequesterUser = new AppUser { AppUserId = requesterId, FullName = "Hidden requester" },
+                Location = new Point(106.705, 10.775) { SRID = 4326 },
+                LocationCapturedAt = DateTime.UtcNow,
+                DangerLevel = "high",
+                Status = "pending",
+                TriggeredAt = DateTime.UtcNow
+            }]);
+        rescues.Setup(repository => repository.GetPageAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, bool>>>(),
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, object>>>(),
+                1, 100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<RescueRequest>(), 0));
+        var service = new RescueService(
+            rescues.Object, sosRequests.Object, users.Object, notifications.Object, TimeProvider.System);
+
+        var result = await service.GetAvailableAsync(supporterId);
+
+        Assert.HasCount(1, result);
+        Assert.AreEqual("Within 1 km", result[0].DistanceBand);
+        Assert.IsNull(typeof(SOS.BLL.DTOs.Rescue.AvailableRescueResponse).GetProperty("RequesterName"));
+        Assert.IsNull(typeof(SOS.BLL.DTOs.Rescue.AvailableRescueResponse).GetProperty("Latitude"));
+    }
+
+    [TestMethod]
+    public async Task GetDetailAsync_ReturnsProtectedDetailsOnlyFromOwnedAssignmentQuery()
+    {
+        var supporterId = Guid.CreateVersion7();
+        var requesterId = Guid.CreateVersion7();
+        var sosId = Guid.CreateVersion7();
+        var rescueId = Guid.CreateVersion7();
+        var now = DateTime.UtcNow;
+        var rescues = new Mock<IRescueRepository>();
+        rescues.Setup(repository => repository.GetDetailAsync(
+                rescueId, supporterId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RescueRequest
+            {
+                RescueRequestId = rescueId,
+                SosRequestId = sosId,
+                SupporterUserId = supporterId,
+                Status = "accepted",
+                AssignedAt = now,
+                RespondedAt = now,
+                SosRequest = new SosRequest
+                {
+                    SosRequestId = sosId,
+                    RequesterUserId = requesterId,
+                    RequesterUser = new AppUser { AppUserId = requesterId, FullName = "Requester" },
+                    MessageSnapshot = "Need medical help",
+                    Location = new Point(106.7, 10.77) { SRID = 4326 },
+                    LocationCapturedAt = now,
+                    DangerLevel = "high",
+                    Status = "active",
+                    TriggeredAt = now.AddMinutes(-2)
+                }
+            });
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System);
+
+        var detail = await service.GetDetailAsync(supporterId, rescueId);
+
+        Assert.AreEqual("Requester", detail.RequesterName);
+        Assert.AreEqual("Need medical help", detail.Message);
+        Assert.AreEqual(10.77, detail.Latitude, 0.0001);
+        rescues.Verify(repository => repository.GetDetailAsync(
+            rescueId, supporterId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [TestMethod]
     public async Task GetHistoryAsync_ReturnsOnlyRepositoryPageWithMappedSosDetails()
     {
@@ -58,7 +168,6 @@ public sealed class RescueServiceTests
             Mock.Of<ISosRequestRepository>(),
             Mock.Of<IUserRepository>(),
             Mock.Of<INotificationRepository>(),
-            Mock.Of<ISosRequestService>(),
             TimeProvider.System);
 
         var response = await service.GetHistoryAsync(supporterId, 2, 10);
@@ -85,7 +194,6 @@ public sealed class RescueServiceTests
             Mock.Of<ISosRequestRepository>(),
             Mock.Of<IUserRepository>(),
             Mock.Of<INotificationRepository>(),
-            Mock.Of<ISosRequestService>(),
             TimeProvider.System);
 
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
@@ -108,7 +216,6 @@ public sealed class RescueServiceTests
         var sosRequests = new Mock<ISosRequestRepository>();
         var users = new Mock<IUserRepository>();
         var notifications = new Mock<INotificationRepository>();
-        var visibleSos = new Mock<ISosRequestService>();
         var realtime = new Mock<ISosRealtimePublisher>();
         var lifecycleNotifications = new Mock<INotificationService>();
         users.Setup(repository => repository.GetByIdAsync(
@@ -122,19 +229,18 @@ public sealed class RescueServiceTests
                 SupporterStatus = "active",
                 IsAvailableForSupport = true
             });
-        visibleSos.Setup(service => service.GetActiveForMapAsync(
-                supporterId, "USER", "Supporter", It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new ActiveSosMapResponse
+        sosRequests.Setup(repository => repository.GetActiveAsync(
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SosRequest
             {
                 SosRequestId = sosId,
                 RequesterUserId = requesterId,
-                RequesterName = "Requester",
-                Latitude = 10.77,
-                Longitude = 106.70,
-                LocationCapturedAt = DateTimeOffset.UtcNow,
+                RequesterUser = new AppUser { AppUserId = requesterId, FullName = "Requester" },
+                Location = new Point(106.70, 10.77) { SRID = 4326 },
+                LocationCapturedAt = DateTime.UtcNow,
                 DangerLevel = "high",
                 Status = "pending",
-                TriggeredAt = DateTimeOffset.UtcNow
+                TriggeredAt = DateTime.UtcNow
             }]);
         notifications.Setup(repository => repository.GetNotificationsByRecipientAsync(
                 supporterId, false, It.IsAny<CancellationToken>()))
@@ -169,7 +275,6 @@ public sealed class RescueServiceTests
             sosRequests.Object,
             users.Object,
             notifications.Object,
-            visibleSos.Object,
             TimeProvider.System,
             realtime.Object,
             lifecycleNotifications.Object);
@@ -199,5 +304,86 @@ public sealed class RescueServiceTests
             sosId,
             response.RescueRequestId,
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task CreateAdditionalRequestAsync_UsesOwnedActiveAssignmentAndSelectedAudience()
+    {
+        var supporterId = Guid.CreateVersion7();
+        var rescueId = Guid.CreateVersion7();
+        var sosId = Guid.CreateVersion7();
+        var notificationId = Guid.CreateVersion7();
+        var requestedAt = DateTimeOffset.UtcNow;
+        var rescues = new Mock<IRescueRepository>();
+        var dispatch = new Mock<ISosDispatchService>();
+        var sos = new SosRequest
+        {
+            SosRequestId = sosId,
+            RequesterUserId = Guid.CreateVersion7(),
+            Status = "active",
+            DangerLevel = "high",
+            Location = new Point(106.7, 10.77) { SRID = 4326 }
+        };
+        rescues.Setup(repository => repository.GetDetailAsync(
+                rescueId, supporterId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RescueRequest
+            {
+                RescueRequestId = rescueId,
+                SosRequestId = sosId,
+                SupporterUserId = supporterId,
+                Status = "accepted",
+                SosRequest = sos
+            });
+        dispatch.Setup(service => service.RequestAdditionalSupportAsync(
+                sos,
+                rescueId,
+                supporterId,
+                true,
+                true,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AdditionalSupportDispatchResult(
+                notificationId, 2, 1, requestedAt));
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System,
+            additionalSupportDispatch: dispatch.Object);
+
+        var response = await service.CreateAdditionalRequestAsync(
+            supporterId,
+            rescueId,
+            new CreateAdditionalRescueRequest("both"));
+
+        Assert.AreEqual(notificationId, response.NotificationId);
+        Assert.AreEqual("both", response.Audience);
+        Assert.AreEqual(2, response.SupporterRecipientCount);
+        Assert.AreEqual(1, response.DispatcherRecipientCount);
+        dispatch.VerifyAll();
+    }
+
+    [TestMethod]
+    public async Task CreateAdditionalRequestAsync_RejectsUnknownAudienceBeforeLoadingDetails()
+    {
+        var rescues = new Mock<IRescueRepository>();
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System,
+            additionalSupportDispatch: Mock.Of<ISosDispatchService>());
+
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            service.CreateAdditionalRequestAsync(
+                Guid.CreateVersion7(),
+                Guid.CreateVersion7(),
+                new CreateAdditionalRescueRequest("everyone")));
+
+        rescues.Verify(repository => repository.GetDetailAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<Guid>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 }

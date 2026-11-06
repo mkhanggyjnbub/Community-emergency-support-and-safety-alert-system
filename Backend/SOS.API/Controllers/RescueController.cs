@@ -22,6 +22,21 @@ public sealed class RescueController(IRescueService rescueService) : ControllerB
         return Ok(await rescueService.GetAvailableAsync(supporterId.Value, cancellationToken));
     }
 
+    [HttpGet("{rescueRequestId:guid}")]
+    [ProducesResponseType<RescueDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<RescueDetailResponse>> GetDetail(
+        Guid rescueRequestId,
+        CancellationToken cancellationToken)
+    {
+        var supporterId = ResolveSupporterId();
+        if (supporterId is null) return Unauthorized();
+        return Ok(await rescueService.GetDetailAsync(
+            supporterId.Value,
+            rescueRequestId,
+            cancellationToken));
+    }
+
     [HttpGet("history")]
     [ProducesResponseType<RescueHistoryResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -53,6 +68,25 @@ public sealed class RescueController(IRescueService rescueService) : ControllerB
         return Ok(await rescueService.AcceptAsync(
             supporterId.Value,
             sosRequestId,
+            cancellationToken));
+    }
+
+    [HttpPost("{rescueRequestId:guid}/additional-support")]
+    [ProducesResponseType<CreateAdditionalRescueResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CreateAdditionalRescueResponse>> CreateAdditionalRequest(
+        Guid rescueRequestId,
+        [FromBody] CreateAdditionalRescueRequest request,
+        CancellationToken cancellationToken)
+    {
+        var supporterId = ResolveSupporterId();
+        if (supporterId is null) return Unauthorized();
+        return Ok(await rescueService.CreateAdditionalRequestAsync(
+            supporterId.Value,
+            rescueRequestId,
+            request,
             cancellationToken));
     }
 
