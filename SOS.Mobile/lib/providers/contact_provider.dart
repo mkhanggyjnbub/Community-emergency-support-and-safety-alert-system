@@ -13,12 +13,17 @@ enum ContactLoadState { idle, loading, loaded, error }
 enum ContactConflictResolution { fail, keepLocal }
 
 class ContactProvider extends ChangeNotifier {
-  ContactProvider(this._repository, this._session) {
+  ContactProvider(
+    this._repository,
+    this._session, {
+    DeviceContactsService? deviceContacts,
+  }) : _deviceContacts = deviceContacts ?? DeviceContactsService() {
     _session.addListener(_onSessionChanged);
   }
 
   final ContactRepository _repository;
   final SessionProvider _session;
+  final DeviceContactsService _deviceContacts;
   ContactLoadState state = ContactLoadState.idle;
   List<ContactModel> contacts = const [];
   String smsContent = '';
@@ -201,16 +206,18 @@ class ContactProvider extends ChangeNotifier {
 
   Future<int> autoAddSuggestedContacts(
     List<Map<String, dynamic>> draft,
-    String content,
-  ) async {
+    String content, {
+    Future<bool> Function()? beforeSave,
+  }) async {
     if (saving) {
       throw const AppFailure(
         FailureKind.conflict,
         'Contact settings are being saved. Please try again shortly.',
       );
     }
-    final device = DeviceContactsService();
-    final suggestions = device.familySuggestions(await device.readContacts());
+    final suggestions = _deviceContacts.familySuggestions(
+      await _deviceContacts.readContacts(),
+    );
     final phones = draft
         .map((item) => item['phoneNumber']?.toString())
         .whereType<String>()
@@ -242,6 +249,7 @@ class ContactProvider extends ChangeNotifier {
       added++;
     }
     if (added == 0) return 0;
+    if (beforeSave != null && !await beforeSave()) return 0;
     await save(merged, content);
     return added;
   }
