@@ -1,6 +1,9 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Mappings;
+using SOS.BLL.Exceptions;
+using SOS.BLL.Options;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.BLL.DTOs.Map;
 using SOS.DAL.ExternalServices.Models;
@@ -28,6 +31,7 @@ public sealed class MapService : IMapService
     private readonly IMapDirectionsClient? _mapDirectionsClient;
     private readonly IMapModerationNotifier? _mapModerationNotifier;
     private readonly ILogger<MapService>? _logger;
+    private readonly MapSubmissionLimitOptions _submissionLimits;
 
     private static readonly HashSet<string> RiskLevels =
         new(StringComparer.OrdinalIgnoreCase) { "unknown", "low", "medium", "high", "critical" };
@@ -60,7 +64,8 @@ public sealed class MapService : IMapService
         IDangerZoneRealtimePublisher? dangerZoneRealtimePublisher = null,
         IMapDirectionsClient? mapDirectionsClient = null,
         IMapModerationNotifier? mapModerationNotifier = null,
-        ILogger<MapService>? logger = null)
+        ILogger<MapService>? logger = null,
+        IOptions<MapSubmissionLimitOptions>? submissionLimits = null)
     {
         _providerConfiguration = providerConfiguration;
         _mapPlacesClient = mapPlacesClient;
@@ -77,6 +82,7 @@ public sealed class MapService : IMapService
         _mapDirectionsClient = mapDirectionsClient;
         _mapModerationNotifier = mapModerationNotifier;
         _logger = logger;
+        _submissionLimits = submissionLimits?.Value ?? new MapSubmissionLimitOptions();
     }
 
     public async Task<IReadOnlyList<DangerZoneResponse>> GetDangerZonesAsync(
@@ -360,6 +366,13 @@ public sealed class MapService : IMapService
                 throw new InvalidOperationException("The client request id is already in use.");
             return ToResponse(existing);
         }
+
+        await EnsureSubmissionAllowedAsync(
+            userId,
+            "checkpoint",
+            visibility,
+            now,
+            cancellationToken);
 
         var stored = await FileStorage.UploadAsync(
             userId,
@@ -842,6 +855,12 @@ public sealed class MapService : IMapService
         var visibility = NormalizeVisibility(request.Visibility);
         var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
         var initialStatus = visibility == "private" ? "approved" : "pending";
+        await EnsureSubmissionAllowedAsync(
+            userId,
+            "dangerous_route",
+            visibility,
+            now,
+            cancellationToken);
         var storedImage = await UploadRequiredDangerousRouteImageAsync(
             userId,
             image,
@@ -1403,6 +1422,86 @@ public sealed class MapService : IMapService
             .Distinct()
             .ToArray();
     }
+
+    private async Task EnsureSubmissionAllowedAsync(
+        Guid userId,
+        string submissionType,
+        string visibility,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        var submissions = new List<(
+            DateTime CreatedAt,
+            string Status,
+            string Visibility,
+            string Type)>();
+        if (_checkpointRepository is not null)
+        {
+            var checkpoints = await _checkpointRepository.GetOwnedByUserAsync(
+                userId,
+                cancellationToken);
+            submissions.AddRange(checkpoints
+                .Select(item => (
+                    item.CreatedAt,
+                    item.Status,
+                    item.Visibility,
+                    Type: "checkpoint")));
+        }
+
+        if (_dangerousRouteRepository is not null)
+        {
+            var routes = await _dangerousRouteRepository.GetOwnedByUserAsync(
+                userId,
+                cancellationToken);
+            submissions.AddRange(routes
+                .Select(item => (
+                    item.CreatedAt,
+                    item.Status,
+                    item.Visibility,
+                    Type: "dangerous_route")));
+        }
+
+        if (string.Equals(visibility, "public", StringComparison.OrdinalIgnoreCase))
+        {
+            var pendingCount = submissions.Count(item =>
+                string.Equals(item.Visibility, "public", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(item.Status, "pending", StringComparison.OrdinalIgnoreCase));
+            if (pendingCount >= _submissionLimits.MaxPendingPublicSubmissions)
+                throw new MapSubmissionLimitException(
+                    $"You already have {pendingCount} public map warnings waiting for review. "
+                    + "Wait for a map moderator to review one before submitting another.");
+        }
+
+        var window = TimeSpan.FromHours(_submissionLimits.WindowHours);
+        var windowStart = now - window;
+        var recentSubmissions = submissions
+            .Where(item => item.CreatedAt > windowStart
+                && string.Equals(item.Type, submissionType, StringComparison.Ordinal))
+            .OrderBy(item => item.CreatedAt)
+            .ToArray();
+        if (recentSubmissions.Length >= _submissionLimits.MaxSubmissionsPerTypePerWindow)
+        {
+            var retryAt = recentSubmissions[0].CreatedAt + window;
+            throw new MapSubmissionLimitException(
+                $"You can submit at most {_submissionLimits.MaxSubmissionsPerTypePerWindow} "
+                + $"{submissionType.Replace('_', ' ')} items every {_submissionLimits.WindowHours} hours.",
+                GetRetryAfterSeconds(retryAt, now));
+        }
+
+        if (submissions.Count > 0)
+        {
+            var latestSubmission = submissions.MaxBy(item => item.CreatedAt);
+            var retryAt = latestSubmission.CreatedAt
+                .AddMinutes(_submissionLimits.CooldownMinutes);
+            if (retryAt > now)
+                throw new MapSubmissionLimitException(
+                    $"Please wait {_submissionLimits.CooldownMinutes} minutes between map submissions.",
+                    GetRetryAfterSeconds(retryAt, now));
+        }
+    }
+
+    private static int GetRetryAfterSeconds(DateTime retryAt, DateTime now) =>
+        Math.Max(1, (int)Math.Ceiling((retryAt - now).TotalSeconds));
 
     private ICheckpointRepository Repository => _checkpointRepository
         ?? throw new InvalidOperationException("Checkpoint persistence is not configured.");

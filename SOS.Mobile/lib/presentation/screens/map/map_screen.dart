@@ -17,6 +17,7 @@ import '../../../models/danger_zone_model.dart';
 import '../../../models/device_location.dart';
 import '../../../models/location_model.dart';
 import '../../../models/map_directions_model.dart';
+import '../../../models/nearby_danger_alert.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../models/sos_model.dart';
 import '../../../models/safety_verification_model.dart';
@@ -224,6 +225,7 @@ class _MapScreenState extends State<MapScreen> {
   final Set<String> _promptedSafetyTargets = {};
   bool _verificationPromptOpen = false;
   DateTime? _lastVerificationPromptAt;
+  bool _dangerAlertDialogOpen = false;
 
   @override
   void didChangeDependencies() {
@@ -336,6 +338,17 @@ class _MapScreenState extends State<MapScreen> {
     if (shouldCheckSafetyVerification && currentLocation != null) {
       unawaited(_promptForNearbySafetyVerification(currentLocation));
     }
+    final dangerAlert = _provider?.nearbyDangerAlert;
+    if (dangerAlert != null && !_dangerAlertDialogOpen) {
+      _dangerAlertDialogOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          _dangerAlertDialogOpen = false;
+          return;
+        }
+        unawaited(_showNearbyDangerAlert(dangerAlert));
+      });
+    }
     final activeSosRequests = _provider?.activeSosRequests;
     if (!identical(activeSosRequests, _renderedActiveSosRequests) &&
         activeSosRequests != null) {
@@ -349,6 +362,55 @@ class _MapScreenState extends State<MapScreen> {
       _renderedDirectionsPlan = directionsPlan;
       unawaited(_renderDirections(directionsPlan));
     }
+  }
+
+  Future<void> _showNearbyDangerAlert(NearbyDangerAlert alert) async {
+    final provider = _provider;
+    if (!mounted || provider?.nearbyDangerAlert?.key != alert.key) {
+      _dangerAlertDialogOpen = false;
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        icon: Icon(
+          Icons.warning_amber_rounded,
+          size: 48,
+          color: Theme.of(dialogContext).colorScheme.error,
+        ),
+        title: const Text('Danger nearby'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'You are approaching a ${alert.typeLabel}: ${alert.name}.',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Text('Risk level: ${alert.riskLevel.toUpperCase()}'),
+            Text('Distance: about ${alert.distanceMeters.round()} m'),
+            if (alert.description?.trim().isNotEmpty == true) ...[
+              const SizedBox(height: 8),
+              Text(alert.description!.trim()),
+            ],
+            const SizedBox(height: 12),
+            const Text(
+              'Slow down, stay alert, and choose another route if possible.',
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('I understand'),
+          ),
+        ],
+      ),
+    );
+    provider?.acknowledgeNearbyDangerAlert(alert.key);
+    _dangerAlertDialogOpen = false;
   }
 
   Future<void> _promptForNearbySafetyVerification(

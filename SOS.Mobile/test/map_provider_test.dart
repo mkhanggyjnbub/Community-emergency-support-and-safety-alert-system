@@ -58,6 +58,162 @@ void main() {
     expect(provider.suggestions, isEmpty);
   });
 
+  test('alerts when the user enters each public danger type', () async {
+    final expiresAt = DateTime.now().toUtc().add(const Duration(hours: 1));
+    final locationRepository = _FakeLocationRepository(
+      DeviceLocation(
+        latitude: 10,
+        longitude: 106,
+        accuracy: 5,
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
+    final repository = _FakeMapRepository(
+      configuration: configuration,
+      suggestions: const [],
+      detail: detail,
+      checkpoints: [
+        CheckpointModel(
+          id: 'checkpoint-1',
+          name: 'Flooded checkpoint',
+          latitude: 10,
+          longitude: 106,
+          riskLevel: 'high',
+          status: 'approved',
+          visibility: 'public',
+          createdAt: DateTime.now().toUtc(),
+          expiresAt: expiresAt,
+        ),
+      ],
+      dangerousRoutes: [
+        DangerousRouteModel(
+          id: 'route-1',
+          name: 'Unsafe road',
+          startLatitude: 10.002,
+          startLongitude: 106,
+          endLatitude: 10.002,
+          endLongitude: 106.001,
+          riskLevel: 'critical',
+          status: 'approved',
+          visibility: 'public',
+          createdAt: DateTime.now().toUtc(),
+          expiresAt: expiresAt,
+        ),
+      ],
+      dangerZones: [
+        DangerZoneModel(
+          id: 'zone-1',
+          name: 'Landslide area',
+          boundary: const [
+            DangerZonePoint(latitude: 10.0038, longitude: 105.9998),
+            DangerZonePoint(latitude: 10.0038, longitude: 106.0002),
+            DangerZonePoint(latitude: 10.0042, longitude: 106.0002),
+            DangerZonePoint(latitude: 10.0042, longitude: 105.9998),
+            DangerZonePoint(latitude: 10.0038, longitude: 105.9998),
+          ],
+          riskLevel: 'high',
+          status: 'approved',
+          updatedAt: DateTime.now().toUtc(),
+          expiresAt: expiresAt,
+        ),
+      ],
+    );
+    final provider = MapProvider(
+      repository,
+      locationRepository: locationRepository,
+    );
+    addTearDown(provider.dispose);
+    addTearDown(locationRepository.close);
+
+    await provider.initialize();
+    await provider.startCurrentLocationTracking();
+    expect(provider.nearbyDangerAlert?.targetType, 'checkpoint');
+    provider.acknowledgeNearbyDangerAlert('checkpoint:checkpoint-1');
+
+    locationRepository.emit(
+      DeviceLocation(
+        latitude: 10.002,
+        longitude: 106.0005,
+        accuracy: 5,
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.nearbyDangerAlert?.targetType, 'dangerous_route');
+    provider.acknowledgeNearbyDangerAlert('dangerous_route:route-1');
+
+    locationRepository.emit(
+      DeviceLocation(
+        latitude: 10.004,
+        longitude: 106,
+        accuracy: 5,
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.nearbyDangerAlert?.targetType, 'danger_zone');
+  });
+
+  test(
+    'does not repeat a danger alert until the user leaves and re-enters',
+    () async {
+      final locationRepository = _FakeLocationRepository(
+        DeviceLocation(
+          latitude: 10,
+          longitude: 106,
+          accuracy: 5,
+          timestamp: DateTime.now().toUtc(),
+        ),
+      );
+      final repository = _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+        checkpoints: [
+          CheckpointModel(
+            id: 'checkpoint-1',
+            name: 'Flooded checkpoint',
+            latitude: 10,
+            longitude: 106,
+            riskLevel: 'high',
+            status: 'approved',
+            visibility: 'public',
+            createdAt: DateTime.now().toUtc(),
+            expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+          ),
+        ],
+      );
+      final provider = MapProvider(
+        repository,
+        locationRepository: locationRepository,
+      );
+      addTearDown(provider.dispose);
+      addTearDown(locationRepository.close);
+
+      await provider.initialize();
+      await provider.startCurrentLocationTracking();
+      expect(provider.nearbyDangerAlert, isNotNull);
+      provider.acknowledgeNearbyDangerAlert('checkpoint:checkpoint-1');
+
+      locationRepository.emit(locationRepository.location);
+      await Future<void>.delayed(Duration.zero);
+      expect(provider.nearbyDangerAlert, isNull);
+
+      locationRepository.emit(
+        DeviceLocation(
+          latitude: 10.002,
+          longitude: 106,
+          accuracy: 5,
+          timestamp: DateTime.now().toUtc(),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      locationRepository.emit(locationRepository.location);
+      await Future<void>.delayed(Duration.zero);
+      expect(provider.nearbyDangerAlert?.targetId, 'checkpoint-1');
+    },
+  );
+
   test('starts directions from the current location automatically', () async {
     final current = DeviceLocation(
       latitude: 21.0,

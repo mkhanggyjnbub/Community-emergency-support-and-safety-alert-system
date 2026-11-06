@@ -6,6 +6,7 @@ using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Validators;
 using SOS.BLL.BackgroundJobs;
+using SOS.BLL.Options;
 using SOS.DAL.Extensions;
 
 namespace SOS.BLL.Extensions;
@@ -18,6 +19,15 @@ public static class ServiceCollectionExtensions
     {
         services.AddDataAccess(configuration);
         services.AddMemoryCache();
+        services.AddOptions<MapSubmissionLimitOptions>()
+            .Bind(configuration.GetSection(MapSubmissionLimitOptions.SectionName))
+            .Validate(
+                options => options.MaxSubmissionsPerTypePerWindow > 0
+                    && options.WindowHours > 0
+                    && options.CooldownMinutes > 0
+                    && options.MaxPendingPublicSubmissions > 0,
+                "Map submission limits must all be greater than zero.")
+            .ValidateOnStart();
         services.AddSingleton<IRequestValidator<LoginRequest>, LoginRequestValidator>();
         services.AddSingleton<IRequestValidator<RegisterRequest>, RegisterRequestValidator>();
         services.AddSingleton<IRequestValidator<VerifyOtpRequest>, VerifyOtpRequestValidator>();

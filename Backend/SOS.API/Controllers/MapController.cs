@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.DTOs.Map;
 using SOS.Shared.Constants;
@@ -206,6 +207,7 @@ public sealed class MapController : ControllerBase
     }
 
     [Authorize]
+    [EnableRateLimiting("map-submissions")]
     [HttpPost("checkpoints")]
     [RequestSizeLimit(12 * 1024 * 1024)]
     [ProducesResponseType<CheckpointResponse>(StatusCodes.Status201Created)]
@@ -533,6 +535,7 @@ public sealed class MapController : ControllerBase
     }
 
     [Authorize]
+    [EnableRateLimiting("map-submissions")]
     [HttpPost("dangerous-routes")]
     [RequestSizeLimit(12 * 1024 * 1024)]
     public async Task<ActionResult<DangerousRouteResponse>> CreateDangerousRoute(
