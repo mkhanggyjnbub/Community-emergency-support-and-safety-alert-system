@@ -15,6 +15,7 @@ Future<T> guardRemoteRequest<T>(Future<T> Function() request) async {
       _failureKind(error.statusCode),
       _responseMessage(error.message),
       statusCode: error.statusCode,
+      code: error.code,
       retryAfterSeconds: error.retryAfterSeconds,
     );
   } on TimeoutException {
