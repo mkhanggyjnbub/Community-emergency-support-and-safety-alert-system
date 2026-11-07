@@ -13,6 +13,7 @@ function normalizePayload(input) {
     penaltyName: input.penaltyName.trim(),
     credibilityDeduction: Number(input.credibilityDeduction),
     suspensionMinutes: Number(input.suspensionMinutes),
+    isPermanentSuspension: Boolean(input.isPermanentSuspension),
     isActive: Boolean(input.isActive),
   };
 }

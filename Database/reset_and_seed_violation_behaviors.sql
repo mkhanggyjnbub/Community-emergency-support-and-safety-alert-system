@@ -161,7 +161,7 @@ BEGIN
         FROM violation_behavior WHERE behavior_code = 'CUSTOMER_SPAM_SOS';
 
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
-        SELECT behavior_id, 'Unconfirmed Rescue Warning (-5 pts)', 5, 0, true, v_staff_id
+        SELECT behavior_id, 'Unconfirmed Rescue Warning (-8 pts)', 8, 0, true, v_staff_id
         FROM violation_behavior WHERE behavior_code = 'CUSTOMER_NO_CONFIRM';
 
         -- Phạt Supporter
@@ -178,7 +178,7 @@ BEGIN
         FROM violation_behavior WHERE behavior_code = 'SUPPORTER_PRIVACY_BREACH';
 
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
-        SELECT behavior_id, 'Fraudulent Report Penalty (-30 pts, 7-day suspension)', 30, 10080, true, v_staff_id
+        SELECT behavior_id, 'Fraudulent Rescue Completion Penalty (-30 pts, 7-day suspension)', 30, 10080, true, v_staff_id
         FROM violation_behavior WHERE behavior_code = 'SUPPORTER_FRAUDULENT_REPORT';
 
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
@@ -186,13 +186,21 @@ BEGIN
         FROM violation_behavior WHERE behavior_code = 'SUPPORTER_UNREASONABLE_CANCEL';
 
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
-        SELECT behavior_id, 'Unreported Route Delay Warning (-10 pts)', 10, 0, true, v_staff_id
+        SELECT behavior_id, 'Unreported Route Delay Warning (-8 pts)', 8, 0, true, v_staff_id
         FROM violation_behavior WHERE behavior_code = 'SUPPORTER_UNREASONABLE_DELAY';
 
         -- Phạt General
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
-        SELECT behavior_id, 'eKYC Identity Fraud Penalty (-100 pts, permanent suspension)', 100, 525600, true, v_staff_id
+        SELECT behavior_id, 'eKYC Identity Fraud Penalty (-100 pts, permanent suspension)', 100, 0, true, v_staff_id
         FROM violation_behavior WHERE behavior_code = 'GENERAL_IDENTITY_FRAUD';
+
+        UPDATE penalty AS p
+        SET suspension_minutes = 0,
+            is_permanent_suspension = true,
+            updated_at = clock_timestamp()
+        FROM violation_behavior AS b
+        WHERE b.behavior_id = p.behavior_id
+          AND b.behavior_code = 'GENERAL_IDENTITY_FRAUD';
 
         INSERT INTO penalty (behavior_id, penalty_name, credibility_deduction, suspension_minutes, is_active, created_by_staff_id)
         SELECT behavior_id, 'Score Gaming Penalty (-50 pts, 14-day suspension)', 50, 20160, true, v_staff_id

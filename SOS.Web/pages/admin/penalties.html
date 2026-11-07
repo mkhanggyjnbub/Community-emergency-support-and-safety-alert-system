@@ -30,6 +30,7 @@
         <div class="behavior-audience-tabs" role="tablist" aria-label="Penalty audience">
           <button type="button" role="tab" aria-selected="true" data-audience="customer">Customer</button>
           <button type="button" role="tab" aria-selected="false" data-audience="supporter">Supporter</button>
+          <button type="button" role="tab" aria-selected="false" data-audience="general">General</button>
         </div>
 
         <section class="behavior-table-card" aria-labelledby="list-title">
@@ -50,10 +51,12 @@
         <dialog class="behavior-dialog" data-editor>
           <form data-editor-form>
             <div class="behavior-dialog__header"><h2 data-editor-title>Create penalty</h2><p>Set the consequence applied for a defined violation.</p></div>
+            <p class="penalty-version-note">Only one penalty can be active for each behavior. Activating this version automatically deactivates the previous one. If a penalty already appears in violation history, changes are saved as a new version.</p>
             <label>Violation behavior<select name="behaviorId" required><option value="">Select a behavior</option></select></label>
             <label>Penalty name<input name="penaltyName" required minlength="2" maxlength="150"></label>
-            <label>Credibility deduction<input name="credibilityDeduction" type="number" required min="0" step="1"></label>
+            <label>Credibility deduction<input name="credibilityDeduction" type="number" required min="0" max="100" step="1"></label>
             <label>Suspension (minutes)<input name="suspensionMinutes" type="number" required min="0" step="1"></label>
+            <label class="behavior-checkbox"><input name="isPermanentSuspension" type="checkbox">Permanent suspension</label>
             <label class="behavior-checkbox"><input name="isActive" type="checkbox" checked>Active and available for enforcement</label>
             <p class="behavior-dialog__error" data-editor-error role="alert" tabindex="-1"></p>
             <div class="behavior-dialog__actions"><button type="button" class="btn btn-secondary" data-editor-cancel>Cancel</button><button type="submit" class="btn btn-primary">Save penalty</button></div>

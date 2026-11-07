@@ -54,7 +54,8 @@ export function mountPenaltyPage(root) {
     return button;
   }
 
-  function formatDuration(minutes) {
+  function formatDuration(minutes, isPermanent = false) {
+    if (isPermanent) return "Permanent";
     if (minutes === 0) return "None";
     const days = Math.floor(minutes / 1440);
     const hours = Math.floor((minutes % 1440) / 60);
@@ -75,7 +76,7 @@ export function mountPenaltyPage(root) {
       behavior.className = "behavior-table__description";
       row.append(behavior);
       row.append(textCell(`${penalty.credibilityDeduction} points`));
-      row.append(textCell(formatDuration(penalty.suspensionMinutes)));
+      row.append(textCell(formatDuration(penalty.suspensionMinutes, penalty.isPermanentSuspension)));
 
       const statusCell = documentRef.createElement("td");
       const status = documentRef.createElement("span");
@@ -152,6 +153,8 @@ export function mountPenaltyPage(root) {
     editorForm.elements.penaltyName.value = penalty?.penaltyName ?? "";
     editorForm.elements.credibilityDeduction.value = penalty?.credibilityDeduction ?? 0;
     editorForm.elements.suspensionMinutes.value = penalty?.suspensionMinutes ?? 0;
+    editorForm.elements.isPermanentSuspension.checked = penalty?.isPermanentSuspension ?? false;
+    editorForm.elements.suspensionMinutes.disabled = penalty?.isPermanentSuspension ?? false;
     editorForm.elements.isActive.checked = penalty?.isActive ?? true;
     editor.querySelector("[data-editor-error]").textContent = "";
     editor.showModal();
@@ -164,6 +167,7 @@ export function mountPenaltyPage(root) {
       penaltyName: editorForm.elements.penaltyName.value,
       credibilityDeduction: editorForm.elements.credibilityDeduction.value,
       suspensionMinutes: editorForm.elements.suspensionMinutes.value,
+      isPermanentSuspension: editorForm.elements.isPermanentSuspension.checked,
       isActive: editorForm.elements.isActive.checked,
     };
   }
@@ -180,7 +184,7 @@ export function mountPenaltyPage(root) {
         await penaltyService.create(payload());
         currentPage = 1;
       }
-      const message = editingId ? "Penalty updated successfully." : "Penalty created successfully.";
+      const message = editingId ? "Penalty version saved successfully." : "Penalty created successfully.";
       editor.close();
       await load();
       showFeedback(message, "success");
@@ -220,6 +224,11 @@ export function mountPenaltyPage(root) {
   }
 
   root.querySelector("[data-create]").addEventListener("click", () => openEditor());
+  editorForm.elements.isPermanentSuspension.addEventListener("change", (event) => {
+    const permanent = event.currentTarget.checked;
+    if (permanent) editorForm.elements.suspensionMinutes.value = 0;
+    editorForm.elements.suspensionMinutes.disabled = permanent;
+  });
   root.querySelector("[data-editor-cancel]").addEventListener("click", () => {
     if (!submitButton.disabled) editor.close();
   });
@@ -233,8 +242,9 @@ export function mountPenaltyPage(root) {
       for (const item of audienceTabs) {
         item.setAttribute("aria-selected", String(item === tab));
       }
-      root.querySelector("[data-list-description]").textContent =
-        `Penalties applicable to ${currentAudience}s.`;
+      root.querySelector("[data-list-description]").textContent = currentAudience === "general"
+        ? "Penalties applicable to all community members."
+        : `Penalties applicable to ${currentAudience}s.`;
       void loadBehaviorOptions().catch((error) => {
         showFeedback(error.message || "Could not load violation behaviors.", "error");
       });

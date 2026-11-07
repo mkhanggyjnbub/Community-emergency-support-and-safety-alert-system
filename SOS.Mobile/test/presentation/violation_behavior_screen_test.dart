@@ -34,6 +34,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repository.audiences.last, 'supporter');
+
+    await tester.tap(find.text('General'));
+    await tester.pumpAndSettle();
+
+    expect(repository.audiences.last, 'general');
     expect(find.byType(FloatingActionButton), findsNothing);
   });
 }

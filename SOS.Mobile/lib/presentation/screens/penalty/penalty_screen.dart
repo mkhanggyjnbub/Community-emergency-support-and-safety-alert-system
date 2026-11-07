@@ -44,6 +44,7 @@ class _PenaltyScreenState extends State<PenaltyScreen> {
                   segments: const [
                     ButtonSegment(value: 'customer', label: Text('Customer')),
                     ButtonSegment(value: 'supporter', label: Text('Supporter')),
+                    ButtonSegment(value: 'general', label: Text('General')),
                   ],
                   selected: {_audience},
                   onSelectionChanged: (selection) {

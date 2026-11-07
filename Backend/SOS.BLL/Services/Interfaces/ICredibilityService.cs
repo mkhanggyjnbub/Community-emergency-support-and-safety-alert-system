@@ -42,4 +42,14 @@ public interface ICredibilityService
         Guid restoreRequestId,
         ReviewCredibilityRestoreRequestDto request,
         CancellationToken cancellationToken = default);
+
+    Task<CredibilityCheckInDto> GetCheckInStatusAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        CancellationToken cancellationToken = default);
+
+    Task<CredibilityCheckInDto> CheckInAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        CancellationToken cancellationToken = default);
 }

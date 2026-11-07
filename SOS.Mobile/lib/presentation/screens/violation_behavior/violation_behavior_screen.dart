@@ -45,6 +45,7 @@ class _ViolationBehaviorScreenState extends State<ViolationBehaviorScreen> {
                   segments: const [
                     ButtonSegment(value: 'customer', label: Text('Customer')),
                     ButtonSegment(value: 'supporter', label: Text('Supporter')),
+                    ButtonSegment(value: 'general', label: Text('General')),
                   ],
                   selected: {_audience},
                   onSelectionChanged: (selection) {

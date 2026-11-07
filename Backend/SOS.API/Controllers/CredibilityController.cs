@@ -238,6 +238,72 @@ public sealed class CredibilityController : ControllerBase
         }
     }
 
+    [HttpGet("check-in")]
+    [Authorize(Roles = "Customer,Supporter")]
+    [ProducesResponseType(typeof(ApiResponse<CredibilityCheckInDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetCheckInStatus(CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentActor(out var currentUserId, out var currentUserRole))
+        {
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
+        }
+
+        try
+        {
+            var result = await _credibilityService.GetCheckInStatusAsync(
+                currentUserId,
+                currentUserRole,
+                cancellationToken);
+            return Ok(ApiResponse<CredibilityCheckInDto>.Ok(result));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [HttpPost("check-in")]
+    [Authorize(Roles = "Customer,Supporter")]
+    [ProducesResponseType(typeof(ApiResponse<CredibilityCheckInDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> CheckIn(CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentActor(out var currentUserId, out var currentUserRole))
+        {
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
+        }
+
+        try
+        {
+            var result = await _credibilityService.CheckInAsync(
+                currentUserId,
+                currentUserRole,
+                cancellationToken);
+            return Ok(ApiResponse<CredibilityCheckInDto>.Ok(
+                result,
+                result.RewardPoints > 0
+                    ? $"Check-in successful. You earned {result.RewardPoints} credibility point."
+                    : result.CredibilityScore >= 100
+                        ? "Check-in successful. Your credibility score is already at the maximum of 100."
+                        : "Check-in successful."));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
     [HttpGet("restore-requests")]
     [Authorize(Roles = "Administrator")]
     [ProducesResponseType(typeof(ApiResponse<CredibilityRestoreRequestListResponseDto>), StatusCodes.Status200OK)]

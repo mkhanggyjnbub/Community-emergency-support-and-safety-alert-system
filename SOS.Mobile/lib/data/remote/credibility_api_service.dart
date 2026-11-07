@@ -73,6 +73,20 @@ class CredibilityApiService {
     return CredibilityRestoreRequestModel.fromJson(_dataMap(response));
   }
 
+  Future<CredibilityCheckInModel> fetchCheckInStatus() async {
+    final response = await _client.get(
+      '${ApiConstants.credibility}/check-in',
+    );
+    return CredibilityCheckInModel.fromJson(_dataMap(response));
+  }
+
+  Future<CredibilityCheckInModel> checkIn() async {
+    final response = await _client.post(
+      '${ApiConstants.credibility}/check-in',
+    );
+    return CredibilityCheckInModel.fromJson(_dataMap(response));
+  }
+
   Map<String, dynamic> _dataMap(Object? response) {
     if (response is! Map<String, dynamic>) {
       throw const FormatException('Invalid credibility response.');

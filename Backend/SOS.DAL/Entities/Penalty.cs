@@ -15,6 +15,8 @@ public partial class Penalty
 
     public int SuspensionMinutes { get; set; }
 
+    public bool IsPermanentSuspension { get; set; }
+
     public bool IsActive { get; set; }
 
     public Guid CreatedByStaffId { get; set; }

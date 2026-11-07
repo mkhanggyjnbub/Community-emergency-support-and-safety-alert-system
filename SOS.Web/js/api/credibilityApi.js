@@ -16,6 +16,14 @@ export const credibilityApi = {
     });
   },
 
+  getCheckInStatus() {
+    return apiClient.get("/credibility/check-in");
+  },
+
+  checkIn() {
+    return apiClient.post("/credibility/check-in");
+  },
+
   updatePoints(request) {
     return this.updateCredibilityPoint(request);
   },
