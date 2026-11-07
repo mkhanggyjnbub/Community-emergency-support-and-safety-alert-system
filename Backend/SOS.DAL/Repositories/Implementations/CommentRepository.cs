@@ -76,19 +76,18 @@ public sealed class CommentRepository : ICommentRepository
             item => item.CommentId == parentCommentId && item.Status == "published",
             cancellationToken);
 
-    public Task<bool> HasRecentDuplicateAsync(
+    public async Task<IReadOnlyList<string>> GetRecentContentsAsync(
         Guid authorUserId,
         string targetType,
         Guid targetId,
-        string content,
         DateTime since,
         CancellationToken cancellationToken) =>
-        TargetQuery(targetType, targetId).AnyAsync(
-            item => item.AuthorUserId == authorUserId
+        await TargetQuery(targetType, targetId)
+            .Where(item => item.AuthorUserId == authorUserId
                 && item.Status == "published"
-                && item.Content == content
-                && item.CreatedAt >= since,
-            cancellationToken);
+                && item.CreatedAt >= since)
+            .Select(item => item.Content)
+            .ToListAsync(cancellationToken);
 
     public async Task<CommentData> CreateAsync(
         Guid authorUserId,

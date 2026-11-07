@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('shows a styled near-expiry safety verification prompt', (
+  testWidgets('shows a styled safety verification prompt after half-life', (
     tester,
   ) async {
     await tester.pumpWidget(

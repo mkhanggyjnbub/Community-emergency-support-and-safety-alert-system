@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/comment_repository.dart';
+import '../models/app_failure.dart';
 import '../models/comment_model.dart';
 import '../services/signalr_service.dart';
 
@@ -44,6 +45,17 @@ class CommentProvider extends ChangeNotifier {
   final Set<String> _seenRealtimeEvents = <String>{};
   final Set<String> _processedDeletedCommentIds = <String>{};
   final Set<String> _pendingCreatedCommentIds = <String>{};
+  Timer? _commentCooldownTimer;
+  DateTime? _commentCooldownUntil;
+
+  int get commentCooldownSeconds {
+    final until = _commentCooldownUntil;
+    if (until == null) return 0;
+    final milliseconds = until.difference(DateTime.now()).inMilliseconds;
+    return milliseconds <= 0 ? 0 : (milliseconds / 1000).ceil();
+  }
+
+  bool get isCommentCooldownActive => commentCooldownSeconds > 0;
 
   bool get hasMore => currentPage < totalPages;
   bool get canLoadMore =>
@@ -79,6 +91,7 @@ class CommentProvider extends ChangeNotifier {
     _processedDeletedCommentIds.clear();
     _pendingCreatedCommentIds.clear();
     _paginationNeedsSync = false;
+    _clearCommentCooldown();
     _notify();
   }
 
@@ -162,9 +175,7 @@ class CommentProvider extends ChangeNotifier {
     isRefreshing = true;
     errorMessage = null;
     loadMoreErrorMessage = null;
-    final pendingCreatedAtStart = Set<String>.of(
-      _pendingCreatedCommentIds,
-    );
+    final pendingCreatedAtStart = Set<String>.of(_pendingCreatedCommentIds);
     final revision = ++_revision;
     _notify();
     try {
@@ -174,9 +185,7 @@ class CommentProvider extends ChangeNotifier {
         pageSize: pageSize,
         sort: value,
       );
-      if (_disposed ||
-          revision != _revision ||
-          target?.key != current.key) {
+      if (_disposed || revision != _revision || target?.key != current.key) {
         return;
       }
       comments = _deduplicate(response.items);
@@ -250,7 +259,8 @@ class CommentProvider extends ChangeNotifier {
         content.isEmpty ||
         content.length > 1000 ||
         isSubmitting ||
-        isRefreshing) {
+        isRefreshing ||
+        isCommentCooldownActive) {
       return false;
     }
     isSubmitting = true;
@@ -280,8 +290,7 @@ class CommentProvider extends ChangeNotifier {
             comments = comments.take(loadedCapacity).toList(growable: false);
           }
         }
-        if (hadLoadedAllComments &&
-            visibleCommentCount >= totalBeforeCreate) {
+        if (hadLoadedAllComments && visibleCommentCount >= totalBeforeCreate) {
           visibleCommentCount++;
         } else if (visibleCommentCount == 0) {
           visibleCommentCount = 1;
@@ -300,10 +309,27 @@ class CommentProvider extends ChangeNotifier {
           : (totalCount + pageSize - 1) ~/ pageSize;
       if (hadLoadedAllComments) currentPage = totalPages;
       _paginationNeedsSync = _pendingCreatedCommentIds.isNotEmpty;
+      _startCommentCooldown(created.cooldownSeconds ?? 10);
       isSubmitting = false;
       errorMessage = null;
       _notify();
       return true;
+    } on AppFailure catch (error) {
+      if (revision == _revision) {
+        if (error.statusCode == 429) {
+          final retryAfter = error.retryAfterSeconds ?? 1;
+          _startCommentCooldown(retryAfter);
+          errorMessage =
+              'Bạn đã gửi bình luận quá nhanh. Vui lòng thử lại sau $retryAfter giây.';
+        } else if (error.statusCode == 409 &&
+            error.code == 'DUPLICATE_COMMENT') {
+          errorMessage =
+              'Bạn đã gửi bình luận này tại địa điểm này. Vui lòng không gửi nội dung trùng lặp.';
+        } else {
+          errorMessage = error.toString();
+        }
+      }
+      return false;
     } catch (error) {
       if (revision == _revision) errorMessage = error.toString();
       return false;
@@ -326,9 +352,13 @@ class CommentProvider extends ChangeNotifier {
       await _repository.delete(comment.id);
       if (revision != _revision) return false;
       if (_processedDeletedCommentIds.add(comment.id)) {
-        comments = comments.where((item) => item.id != comment.id).toList(growable: false);
+        comments = comments
+            .where((item) => item.id != comment.id)
+            .toList(growable: false);
         totalCount = totalCount > 0 ? totalCount - 1 : 0;
-        totalPages = totalCount == 0 ? 0 : (totalCount + pageSize - 1) ~/ pageSize;
+        totalPages = totalCount == 0
+            ? 0
+            : (totalCount + pageSize - 1) ~/ pageSize;
         visibleCommentCount = visibleCommentCount
             .clamp(0, comments.length)
             .toInt();
@@ -389,8 +419,11 @@ class CommentProvider extends ChangeNotifier {
         pageSize: pageSize,
         sort: sort,
       );
-      if (revision != _revision || target?.key != current.key || _disposed) return;
-      comments = _deduplicate(append ? [...comments, ...response.items] : response.items);
+      if (revision != _revision || target?.key != current.key || _disposed)
+        return;
+      comments = _deduplicate(
+        append ? [...comments, ...response.items] : response.items,
+      );
       totalCount = response.totalCount;
       currentPage = response.page;
       totalPages = response.totalPages;
@@ -450,8 +483,11 @@ class CommentProvider extends ChangeNotifier {
   void _handleCommentCreated(List<Object?>? arguments) {
     final change = _readChange(arguments);
     final current = target;
-    if (change == null || current == null ||
-        current.key != '${change.targetType.toLowerCase()}:${change.targetId.toLowerCase()}') return;
+    if (change == null ||
+        current == null ||
+        current.key !=
+            '${change.targetType.toLowerCase()}:${change.targetId.toLowerCase()}')
+      return;
     if (!_rememberEvent('created:${change.eventId}:${change.commentId}') ||
         comments.any((comment) => comment.id == change.commentId)) {
       return;
@@ -487,8 +523,11 @@ class CommentProvider extends ChangeNotifier {
   void _handleCommentDeleted(List<Object?>? arguments) {
     final change = _readChange(arguments);
     final current = target;
-    if (change == null || current == null ||
-        current.key != '${change.targetType.toLowerCase()}:${change.targetId.toLowerCase()}') return;
+    if (change == null ||
+        current == null ||
+        current.key !=
+            '${change.targetType.toLowerCase()}:${change.targetId.toLowerCase()}')
+      return;
     if (!_rememberEvent('deleted:${change.eventId}:${change.commentId}') ||
         !_processedDeletedCommentIds.add(change.commentId)) {
       return;
@@ -496,12 +535,12 @@ class CommentProvider extends ChangeNotifier {
     if (_pendingCreatedCommentIds.remove(change.commentId)) {
       newCommentCount = _pendingCreatedCommentIds.length;
     }
-    comments = comments.where((comment) => comment.id != change.commentId).toList(growable: false);
+    comments = comments
+        .where((comment) => comment.id != change.commentId)
+        .toList(growable: false);
     totalCount = totalCount > 0 ? totalCount - 1 : 0;
     totalPages = totalCount == 0 ? 0 : (totalCount + pageSize - 1) ~/ pageSize;
-    visibleCommentCount = visibleCommentCount
-        .clamp(0, comments.length)
-        .toInt();
+    visibleCommentCount = visibleCommentCount.clamp(0, comments.length).toInt();
     _paginationNeedsSync =
         currentPage < totalPages ||
         comments.length < totalCount ||
@@ -514,8 +553,10 @@ class CommentProvider extends ChangeNotifier {
     if (current == null || _disposed) return;
     _watchingTargetKey = null;
     await _watchTarget(current);
-    if (target?.key == current.key && !_disposed &&
-        state != CommentLoadState.loading && !isLoadingMore) {
+    if (target?.key == current.key &&
+        !_disposed &&
+        state != CommentLoadState.loading &&
+        !isLoadingMore) {
       await _resyncLoadedPages();
     }
   }
@@ -531,9 +572,7 @@ class CommentProvider extends ChangeNotifier {
     }
     final pagesToLoad = currentPage < 1 ? 1 : currentPage;
     final previousVisibleCount = visibleCommentCount;
-    final pendingCreatedAtStart = Set<String>.of(
-      _pendingCreatedCommentIds,
-    );
+    final pendingCreatedAtStart = Set<String>.of(_pendingCreatedCommentIds);
     final revision = ++_revision;
     return _realtimeSync = (() async {
       try {
@@ -546,7 +585,8 @@ class CommentProvider extends ChangeNotifier {
             pageSize: pageSize,
             sort: sort,
           );
-          if (_disposed || revision != _revision || target?.key != current.key) return;
+          if (_disposed || revision != _revision || target?.key != current.key)
+            return;
           latest = response;
           merged.addAll(response.items);
           if (page >= response.totalPages) break;
@@ -584,16 +624,21 @@ class CommentProvider extends ChangeNotifier {
 
   static List<MapComment> _deduplicate(List<MapComment> values) {
     final ids = <String>{};
-    return values.where((comment) => ids.add(comment.id)).toList(growable: false);
+    return values
+        .where((comment) => ids.add(comment.id))
+        .toList(growable: false);
   }
 
   CommentRealtimeChange? _readChange(List<Object?>? arguments) {
-    if (arguments == null || arguments.isEmpty || arguments.first is! Map) return null;
+    if (arguments == null || arguments.isEmpty || arguments.first is! Map)
+      return null;
     final change = CommentRealtimeChange.fromJson(
       Map<String, dynamic>.from(arguments.first! as Map),
     );
-    if (change.eventId.isEmpty || change.targetType.isEmpty ||
-        change.targetId.isEmpty || change.commentId.isEmpty) {
+    if (change.eventId.isEmpty ||
+        change.targetType.isEmpty ||
+        change.targetId.isEmpty ||
+        change.commentId.isEmpty) {
       return null;
     }
     return change;
@@ -601,11 +646,38 @@ class CommentProvider extends ChangeNotifier {
 
   bool _rememberEvent(String key) {
     if (!_seenRealtimeEvents.add(key)) return false;
-    if (_seenRealtimeEvents.length > 200) _seenRealtimeEvents.remove(_seenRealtimeEvents.first);
+    if (_seenRealtimeEvents.length > 200)
+      _seenRealtimeEvents.remove(_seenRealtimeEvents.first);
     return true;
   }
 
   static bool _alwaysAllowRealtime() => true;
+
+  void _startCommentCooldown(int seconds) {
+    final nextUntil = DateTime.now().add(
+      Duration(seconds: seconds < 1 ? 1 : seconds),
+    );
+    final currentUntil = _commentCooldownUntil;
+    if (currentUntil == null || nextUntil.isAfter(currentUntil)) {
+      _commentCooldownUntil = nextUntil;
+    }
+    _commentCooldownTimer ??= Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) {
+        if (_disposed) return;
+        if (commentCooldownSeconds <= 0) {
+          _clearCommentCooldown();
+        }
+        _notify();
+      },
+    );
+  }
+
+  void _clearCommentCooldown() {
+    _commentCooldownTimer?.cancel();
+    _commentCooldownTimer = null;
+    _commentCooldownUntil = null;
+  }
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -616,6 +688,7 @@ class CommentProvider extends ChangeNotifier {
     final current = target;
     if (current != null) unawaited(_leaveTarget(current));
     _disposed = true;
+    _clearCommentCooldown();
     super.dispose();
   }
 }

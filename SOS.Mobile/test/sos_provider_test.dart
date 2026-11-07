@@ -189,6 +189,22 @@ void main() {
     expect(repository.requests.single.messageSnapshot, 'Please help me now');
     expect(repository.requests.single.settingsSnapshot['shortcut'], 'Medical');
     expect(provider.triggerState, SosTriggerState.saved);
+    expect(provider.activationSerial, 1);
+    expect(provider.activeSos?.id, repository.requests.single.id);
+    provider.dispose();
+  });
+
+  testWidgets('countdown override triggers immediately with SOS settings', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository(sosMessage: 'Please help me now');
+    final provider = SosProvider(repository, _FakeLocationService());
+
+    await provider.startTrigger(countdownSecondsOverride: 0);
+
+    expect(repository.requests, hasLength(1));
+    expect(repository.requests.single.messageSnapshot, 'Please help me now');
+    expect(repository.requests.single.settingsSnapshot['countdownSeconds'], 0);
     provider.dispose();
   });
 

@@ -6,6 +6,7 @@ using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Validators;
 using SOS.BLL.BackgroundJobs;
+using SOS.BLL.Options;
 using SOS.DAL.Extensions;
 
 namespace SOS.BLL.Extensions;
@@ -18,6 +19,29 @@ public static class ServiceCollectionExtensions
     {
         services.AddDataAccess(configuration);
         services.AddMemoryCache();
+        services
+            .AddOptions<CommentRateLimitOptions>()
+            .Bind(configuration.GetSection(CommentRateLimitOptions.SectionName))
+            .Validate(options => options.CooldownSeconds is >= 1 and <= 300,
+                "CommentRateLimit:CooldownSeconds must be between 1 and 300.")
+            .Validate(options => options.ShortTermLimit > 0 && options.ShortTermWindowSeconds > 0,
+                "CommentRateLimit short-term values must be positive.")
+            .Validate(options => options.DailyLimit > 0 && options.DailyWindowSeconds > 0,
+                "CommentRateLimit daily values must be positive.")
+            .Validate(options => options.LocationLimit > 0 && options.LocationWindowSeconds > 0,
+                "CommentRateLimit location values must be positive.")
+            .Validate(options => options.DuplicateWindowSeconds > 0,
+                "CommentRateLimit:DuplicateWindowSeconds must be positive.")
+            .ValidateOnStart();
+        services.AddOptions<MapSubmissionLimitOptions>()
+            .Bind(configuration.GetSection(MapSubmissionLimitOptions.SectionName))
+            .Validate(
+                options => options.MaxSubmissionsPerTypePerWindow > 0
+                    && options.WindowHours > 0
+                    && options.CooldownMinutes > 0
+                    && options.MaxPendingPublicSubmissions > 0,
+                "Map submission limits must all be greater than zero.")
+            .ValidateOnStart();
         services.AddSingleton<IRequestValidator<LoginRequest>, LoginRequestValidator>();
         services.AddSingleton<IRequestValidator<RegisterRequest>, RegisterRequestValidator>();
         services.AddSingleton<IRequestValidator<VerifyOtpRequest>, VerifyOtpRequestValidator>();
@@ -31,6 +55,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRequestValidator<UpdateAccountStatusRequest>, UpdateAccountStatusRequestValidator>();
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
+        services.AddScoped<ISosDispatchService, SosDispatchService>();
+        services.AddHostedService<SosDispatchWorker>();
         services.AddScoped<ISafetyCircleService, SafetyCircleService>();
         services.AddScoped<ILiveLocationService, LiveLocationService>();
         services.AddScoped<IContactService, ContactService>();
@@ -52,6 +78,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<EkycJobQueue>();
         services.AddHostedService<EkycWorker>();
         services.AddScoped<IEkycService, EkycService>();
+        services.AddScoped<ISupporterRegistrationService, SupporterRegistrationService>();
         services.AddScoped<IStatisticsService, StatisticsService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();

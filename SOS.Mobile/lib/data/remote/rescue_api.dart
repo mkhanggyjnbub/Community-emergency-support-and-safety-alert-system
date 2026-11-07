@@ -1,4 +1,5 @@
 import '../../constants/api_constants.dart';
+import '../../models/rescue_model.dart';
 import 'api_client.dart';
 
 class RescueApi {
@@ -6,5 +7,26 @@ class RescueApi {
 
   final ApiClient _client;
 
-  Future<Object?> getAll() => _client.get(ApiConstants.rescues);
+  Future<List<RescueModel>> getAll() async {
+    final response = await _client.get(ApiConstants.rescues);
+    if (response is! List) {
+      throw const FormatException('Rescue API response must be a list.');
+    }
+    return response
+        .map(
+          (item) =>
+              RescueModel.fromJson(Map<String, Object?>.from(item as Map)),
+        )
+        .toList(growable: false);
+  }
+
+  Future<RescueAcceptance> accept(String sosRequestId) async {
+    final response = await _client.post(
+      '${ApiConstants.rescues}/${Uri.encodeComponent(sosRequestId)}/accept',
+    );
+    if (response is! Map) {
+      throw const FormatException('Rescue acceptance must be an object.');
+    }
+    return RescueAcceptance.fromJson(Map<String, Object?>.from(response));
+  }
 }

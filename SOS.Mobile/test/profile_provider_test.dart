@@ -6,6 +6,7 @@ import 'package:community_emergency_sos/data/repositories/profile_repository.dar
 import 'package:community_emergency_sos/data/repositories/session_repository.dart';
 import 'package:community_emergency_sos/providers/profile_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
+import 'package:community_emergency_sos/services/location_service.dart';
 
 const a = UserModel(id: 'A', fullName: 'Account A', email: 'a@example.test');
 const b = UserModel(id: 'B', fullName: 'Account B', email: 'b@example.test');
@@ -144,6 +145,41 @@ void main() {
       session.dispose();
     },
   );
+  test('background permission can direct the user to app settings', () async {
+    final session = SessionProvider(Sessions());
+    await session.establishSession(a, jwt('A'));
+    final location = SettingsRequiredLocationService();
+    final provider = ProfileProvider(
+      Profiles(),
+      session,
+      locationService: location,
+    );
+
+    await expectLater(
+      provider.updateSupportAvailability(true),
+      throwsA(isA<LocationPermissionSettingsRequired>()),
+    );
+    expect(await provider.openLocationPermissionSettings(), isTrue);
+    expect(location.openedSettings, isTrue);
+
+    provider.dispose();
+    session.dispose();
+  });
+}
+
+class SettingsRequiredLocationService extends LocationService {
+  bool openedSettings = false;
+
+  @override
+  Future<void> ensureSharingPermission() => Future.error(
+    const LocationPermissionSettingsRequired('Background location required.'),
+  );
+
+  @override
+  Future<bool> openAppSettings() async {
+    openedSettings = true;
+    return true;
+  }
 }
 
 class Profiles implements ProfileRepository {

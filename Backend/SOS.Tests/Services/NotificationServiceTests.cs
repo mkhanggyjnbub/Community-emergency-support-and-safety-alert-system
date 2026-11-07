@@ -409,6 +409,56 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    public async Task NotifyMapModerationRequest_PersistsAndPublishesToActiveMapModerators()
+    {
+        var requesterId = Guid.NewGuid();
+        var targetId = Guid.NewGuid();
+        var moderatorOne = Guid.NewGuid();
+        var moderatorTwo = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub();
+        var staffRepository = new StaffRepositoryStub
+        {
+            Staff =
+            [
+                new Staff { StaffId = moderatorOne, Position = "MapModerator", Status = "active" },
+                new Staff { StaffId = moderatorTwo, Position = "MapModerator", Status = "active" },
+                new Staff { StaffId = Guid.NewGuid(), Position = "Dispatcher", Status = "active" },
+                new Staff { StaffId = Guid.NewGuid(), Position = "MapModerator", Status = "inactive" }
+            ]
+        };
+        var service = new NotificationService(
+            repository,
+            new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(),
+            staffRepository,
+            publisher,
+            NullLogger<NotificationService>.Instance);
+
+        await service.NotifyMapModerationRequestAsync(
+            requesterId,
+            NotificationConstants.CheckpointTarget,
+            targetId,
+            "Flooded crossing",
+            "create");
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.MapModerationRequestType,
+            repository.Added.NotificationType);
+        Assert.AreEqual(requesterId, repository.Added.CreatedByAppUserId);
+        Assert.AreEqual(targetId, repository.Added.TargetId);
+        Assert.AreEqual("New checkpoint awaiting review", repository.Added.Title);
+        Assert.HasCount(2, repository.Added.NotificationRecipients);
+        CollectionAssert.AreEquivalent(
+            new[] { moderatorOne, moderatorTwo },
+            repository.Added.NotificationRecipients.Select(item => item.StaffId!.Value).ToArray());
+        CollectionAssert.AreEquivalent(
+            new[] { moderatorOne, moderatorTwo },
+            publisher.PublishedStaffRecipientIds.ToArray());
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
     [DataRow(true, "approved")]
     [DataRow(false, "declined")]
     public async Task QueueSafetyCircleRequestResult_StagesOneNotificationForRequester(
@@ -541,7 +591,8 @@ public sealed class NotificationServiceTests
                         AppUserId = supporterId,
                         UserType = "Supporter",
                         Status = "active",
-                        SupporterStatus = "active"
+                        SupporterStatus = "active",
+                        IsAvailableForSupport = true
                     }
                 ]
             },

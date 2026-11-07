@@ -21,6 +21,12 @@ abstract interface class ProfileRepository {
     Map<String, String> data, {
     String? avatarPath,
   });
+  Future<UserModel> updateSupportAvailability(bool isAvailable);
+  Future<void> updateSupportLocation({
+    required double latitude,
+    required double longitude,
+    required DateTime capturedAt,
+  });
 }
 
 class RemoteProfileRepository implements ProfileRepository {
@@ -102,6 +108,7 @@ class RemoteProfileRepository implements ProfileRepository {
         fullName: data['fullName'] as String? ?? 'SOS User',
         email: data['email'] as String,
         phoneNumber: data['phoneNumber'] as String?,
+        isEkycVerified: data['isEkycVerified'] as bool?,
         avatarUrl: data['avatarUrl'] as String?,
         userType: userRole,
         credibilityScore: data['credibilityScore'] as int? ?? 0,
@@ -111,6 +118,7 @@ class RemoteProfileRepository implements ProfileRepository {
         dateOfBirth: data['dateOfBirth'] as String?,
         address: data['address'] as String?,
         supporterStatus: data['supporterStatus'] as String?,
+        isAvailableForSupport: data['isAvailableForSupport'] == true,
         createdAt: data['createdAt'] != null
             ? DateTime.tryParse(data['createdAt'] as String)
             : null,
@@ -161,6 +169,7 @@ class RemoteProfileRepository implements ProfileRepository {
         fullName: resData['fullName'] as String? ?? 'SOS User',
         email: resData['email'] as String,
         phoneNumber: resData['phoneNumber'] as String?,
+        isEkycVerified: resData['isEkycVerified'] as bool?,
         avatarUrl: resData['avatarUrl'] as String?,
         userType: userRole,
         credibilityScore: resData['credibilityScore'] as int? ?? 0,
@@ -170,6 +179,7 @@ class RemoteProfileRepository implements ProfileRepository {
         dateOfBirth: resData['dateOfBirth'] as String?,
         address: resData['address'] as String?,
         supporterStatus: resData['supporterStatus'] as String?,
+        isAvailableForSupport: resData['isAvailableForSupport'] == true,
         createdAt: resData['createdAt'] != null
             ? DateTime.tryParse(resData['createdAt'] as String)
             : null,
@@ -179,6 +189,59 @@ class RemoteProfileRepository implements ProfileRepository {
       response is Map<String, dynamic>
           ? response['message']
           : 'Failed to update profile',
+    );
+  }
+
+  @override
+  Future<UserModel> updateSupportAvailability(bool isAvailable) async {
+    final response = await _api.updateSupportAvailability(isAvailable);
+    if (response is Map<String, dynamic> &&
+        response['success'] == true &&
+        response['data'] is Map<String, dynamic>) {
+      final data = response['data'] as Map<String, dynamic>;
+      return UserModel(
+        id: data['id'] as String,
+        fullName: data['fullName'] as String? ?? 'SOS User',
+        email: data['email'] as String,
+        phoneNumber: data['phoneNumber'] as String?,
+        avatarUrl: data['avatarUrl'] as String?,
+        userType: data['role'] as String? ?? 'Supporter',
+        credibilityScore: data['credibilityScore'] as int? ?? 0,
+        supportPoints: data['supportPoints'] as int?,
+        connectionCode: data['connectionCode'] as String?,
+        gender: data['gender'] as String?,
+        dateOfBirth: data['dateOfBirth'] as String?,
+        address: data['address'] as String?,
+        supporterStatus: data['supporterStatus'] as String?,
+        isAvailableForSupport: data['isAvailableForSupport'] == true,
+        createdAt: data['createdAt'] != null
+            ? DateTime.tryParse(data['createdAt'] as String)
+            : null,
+      );
+    }
+    throw const AppFailure(
+      FailureKind.server,
+      'Unable to update support availability.',
+    );
+  }
+
+  @override
+  Future<void> updateSupportLocation({
+    required double latitude,
+    required double longitude,
+    required DateTime capturedAt,
+  }) async {
+    final response = await _request(
+      () => _api.updateSupportLocation(
+        latitude: latitude,
+        longitude: longitude,
+        capturedAt: capturedAt,
+      ),
+    );
+    if (response is Map<String, dynamic> && response['success'] == true) return;
+    throw const AppFailure(
+      FailureKind.server,
+      'Unable to update your support location.',
     );
   }
 }

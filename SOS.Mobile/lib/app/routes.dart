@@ -1,3 +1,4 @@
+import '../presentation/screens/profile/supporter_registration_screen.dart';
 import 'package:flutter/material.dart';
 
 import '../presentation/screens/auth/change_password_screen.dart';
@@ -16,9 +17,11 @@ import '../presentation/screens/rescue/rescue_screen.dart';
 import '../presentation/screens/safety_circle/safety_circle_screen.dart';
 import '../presentation/screens/safety_circle/safety_circle_join_screen.dart';
 import '../presentation/screens/sos/sos_detail_screen.dart';
+import '../presentation/screens/sos/sos_countdown_timer_screen.dart';
 import '../presentation/screens/sos/sos_history_screen.dart';
 import '../presentation/screens/sos/sos_screen.dart';
 import '../presentation/screens/sos/sos_settings_screen.dart';
+import '../presentation/screens/sos/sos_tracking_screen.dart';
 
 abstract final class AppRoutes {
   static const home = '/';
@@ -27,7 +30,9 @@ abstract final class AppRoutes {
   static const forgotPassword = '/forgot-password';
   static const sos = '/sos';
   static const sosDetail = '/sos/detail';
+  static const sosCountdown = '/sos/countdown';
   static const sosHistory = '/sos/history';
+  static const sosTracking = '/sos/tracking';
   static const sosSettings = '/sos/settings';
   static const rescue = '/rescue';
   static const safetyCircle = '/safety-circle';
@@ -42,6 +47,7 @@ abstract final class AppRoutes {
   static const profile = '/profile';
   static const changePassword = '/change-password';
   static const editProfile = '/edit-profile';
+  static const supporterRegistration = '/supporter-registration';
   static const ekyc = '/identity-verification';
 
   static final Map<String, WidgetBuilder> routes = {
@@ -50,7 +56,9 @@ abstract final class AppRoutes {
     forgotPassword: (_) => const ForgotPasswordScreen(),
     sos: (_) => const SosScreen(),
     sosDetail: (_) => const SosDetailScreen(),
+    sosCountdown: (_) => const SosCountdownTimerScreen(),
     sosHistory: (_) => const SosHistoryScreen(),
+    sosTracking: (_) => const SosTrackingScreen(),
     sosSettings: (_) => const SosSettingsScreen(),
     rescue: (_) => const RescueScreen(),
     safetyCircle: (_) => const SafetyCircleScreen(),
@@ -68,5 +76,6 @@ abstract final class AppRoutes {
     changePassword: (_) => const ChangePasswordScreen(),
     editProfile: (_) => const EditProfileScreen(),
     ekyc: (_) => const EkycScreen(),
+    supporterRegistration: (_) => const SupporterRegistrationScreen(),
   };
 }

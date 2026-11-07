@@ -8,7 +8,10 @@ import '../../../services/device_contacts_service.dart';
 import '../../components/notification_bell.dart';
 
 class ContactSettingsScreen extends StatefulWidget {
-  const ContactSettingsScreen({super.key});
+  const ContactSettingsScreen({super.key, this.deviceContacts});
+
+  final DeviceContactsService? deviceContacts;
+
   @override
   State<ContactSettingsScreen> createState() => _ContactSettingsScreenState();
 }
@@ -45,7 +48,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _message = TextEditingController();
-  final _device = DeviceContactsService();
+  late final DeviceContactsService _device;
   List<_DraftContact> _contacts = [];
   bool _ready = false;
   bool _saving = false;
@@ -54,6 +57,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   @override
   void initState() {
     super.initState();
+    _device = widget.deviceContacts ?? DeviceContactsService();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
@@ -113,6 +117,40 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   void _notice(String message) => ScaffoldMessenger.of(
     context,
   ).showSnackBar(SnackBar(content: Text(message)));
+
+  Future<bool> _confirmLocationSharingForFirstContact(int nextCount) async {
+    final savedContacts = context.read<ContactProvider>().contacts;
+    if (savedContacts.isNotEmpty || nextCount == 0) return true;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        key: const Key('first-contact-location-sharing-dialog'),
+        icon: Icon(
+          Icons.location_on_outlined,
+          color: Theme.of(dialog).colorScheme.primary,
+          size: 32,
+        ),
+        title: const Text('Location Sharing for Emergency Contacts'),
+        content: const Text(
+          'When you add an emergency contact, location sharing will be '
+          'automatically enabled. If an SOS alert is triggered, your emergency '
+          'SMS will include your available location so your contacts can find '
+          'and assist you.\n\nLocation sharing through SMS only occurs when an '
+          'emergency message is sent. Your contacts cannot continuously track '
+          'your location through this feature.',
+        ),
+        actions: [
+          FilledButton(
+            key: const Key('confirm-location-sharing-button'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+    return mounted && confirmed == true;
+  }
 
   void _add(String name, String phone) {
     if (name.trim().isEmpty || phone.trim().isEmpty) {
@@ -286,17 +324,25 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   Future<void> _autoAddFamily() async {
     if (_saving) return;
     setState(() => _saving = true);
+    var confirmationCancelled = false;
     try {
       final added = await context
           .read<ContactProvider>()
           .autoAddSuggestedContacts(
             _contacts.map((item) => item.toJson()).toList(),
             context.read<ContactProvider>().smsContent,
+            beforeSave: () async {
+              final confirmed = await _confirmLocationSharingForFirstContact(
+                _contacts.length + 1,
+              );
+              confirmationCancelled = !confirmed;
+              return confirmed;
+            },
           );
       if (!mounted) return;
       if (added > 0) {
         _restoreContacts();
-      } else {
+      } else if (!confirmationCancelled) {
         _notice('No new eligible family contacts were found.');
       }
     } on ContactsPermissionDenied {
@@ -342,6 +388,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final payload = draft.map((item) => item.toJson()).toList();
     final savedContent = context.read<ContactProvider>().smsContent;
     try {
+      if (!await _confirmLocationSharingForFirstContact(payload.length)) return;
       await context.read<ContactProvider>().save(payload, savedContent);
       if (!mounted) return;
       _restoreContacts();

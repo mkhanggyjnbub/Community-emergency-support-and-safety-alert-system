@@ -97,5 +97,23 @@ SOS.Mobile/README.md
 /Documents/*-sequence.mmd
 /Documents/sos-trigger-[0-9]*.mmd
 # Local project documents
-/Documents/
+!/Documents/
+/Documents/*
+!/Documents/sos-shortcut-0[1-4]-*.mmd
+!/Documents/sos-evidence-list.mmd
+!/Documents/sos-evidence-detail.mmd
+!/Documents/sos-evidence-create-pin.mmd
+!/Documents/sos-evidence-list-class.mmd
+!/Documents/sos-evidence-enable.mmd
+!/Documents/sos-evidence-create-class.mmd
+!/Documents/sos-evidence-edit-class.mmd
+!/Documents/sos-evidence-update-class.mmd
+!/Documents/sos-evidence-delete-class.mmd
+!/Documents/sos-evidence-detail-class.mmd
+!/Documents/sos-evidence-create-pin-class.mmd
+!/Documents/sos-evidence-enable-class.mmd
+!/Documents/sos-trigger-class.mmd
+!/Documents/sos-trigger-02-backend-class.mmd
+!/Documents/sos-trigger-03-background-sync-class.mmd
+!/Documents/sos-trigger-04-device-contacts-class.mmd
 

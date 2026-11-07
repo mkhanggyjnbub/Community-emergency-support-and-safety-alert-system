@@ -25,7 +25,8 @@ class _MapCommentSectionState extends State<MapCommentSection> {
   CommentProvider? _provider;
   bool _activated = false;
 
-  CommentTarget get _target => CommentTarget(widget.targetType, widget.targetId);
+  CommentTarget get _target =>
+      CommentTarget(widget.targetType, widget.targetId);
 
   @override
   void didChangeDependencies() {
@@ -39,7 +40,8 @@ class _MapCommentSectionState extends State<MapCommentSection> {
   @override
   void didUpdateWidget(covariant MapCommentSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.targetType != widget.targetType || oldWidget.targetId != widget.targetId) {
+    if (oldWidget.targetType != widget.targetType ||
+        oldWidget.targetId != widget.targetId) {
       final previousTarget = CommentTarget(
         oldWidget.targetType,
         oldWidget.targetId,
@@ -98,7 +100,9 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                           matches && provider.state != CommentLoadState.idle
                               ? 'Comments (${provider.totalCount})'
                               : 'Comments',
-                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
                         );
                       },
                     ),
@@ -185,7 +189,9 @@ class _MapCommentSectionState extends State<MapCommentSection> {
                             children: [
                               SizedBox.square(
                                 dimension: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               ),
                               SizedBox(width: 10),
                               Text('Loading more...'),
@@ -237,7 +243,6 @@ class _MapCommentSectionState extends State<MapCommentSection> {
       ),
     );
   }
-
 }
 
 class _CommentTile extends StatelessWidget {
@@ -260,7 +265,11 @@ class _CommentTile extends StatelessWidget {
                 : null,
             child: comment.author.avatarUrl?.isNotEmpty == true
                 ? null
-                : Text(comment.author.fullName.isEmpty ? 'U' : comment.author.fullName[0].toUpperCase()),
+                : Text(
+                    comment.author.fullName.isEmpty
+                        ? 'U'
+                        : comment.author.fullName[0].toUpperCase(),
+                  ),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -269,8 +278,16 @@ class _CommentTile extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(comment.author.fullName, style: const TextStyle(fontWeight: FontWeight.w700))),
-                    Text(_formatTime(comment.createdAt), style: theme.textTheme.bodySmall),
+                    Expanded(
+                      child: Text(
+                        comment.author.fullName,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    Text(
+                      _formatTime(comment.createdAt),
+                      style: theme.textTheme.bodySmall,
+                    ),
                     if (comment.canDelete)
                       IconButton(
                         tooltip: 'Delete comment',
@@ -279,9 +296,8 @@ class _CommentTile extends StatelessWidget {
                           minWidth: 36,
                           minHeight: 36,
                         ),
-                        onPressed: () => unawaited(
-                          _handleAction(context, 'delete'),
-                        ),
+                        onPressed: () =>
+                            unawaited(_handleAction(context, 'delete')),
                         icon: const Icon(Icons.delete_outline, size: 20),
                       ),
                     if (comment.canReport)
@@ -292,14 +308,16 @@ class _CommentTile extends StatelessWidget {
                           minWidth: 36,
                           minHeight: 36,
                         ),
-                        onPressed: () => unawaited(
-                          _handleAction(context, 'report'),
-                        ),
+                        onPressed: () =>
+                            unawaited(_handleAction(context, 'report')),
                         icon: const Icon(Icons.outlined_flag, size: 20),
                       ),
                   ],
                 ),
-                Text(comment.content, style: theme.textTheme.bodyMedium?.copyWith(height: 1.4)),
+                Text(
+                  comment.content,
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.4),
+                ),
               ],
             ),
           ),
@@ -317,8 +335,14 @@ class _CommentTile extends StatelessWidget {
           title: const Text('Delete comment?'),
           content: const Text('This comment will no longer be visible.'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Delete')),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Delete'),
+            ),
           ],
         ),
       );
@@ -338,13 +362,20 @@ class _CommentTile extends StatelessWidget {
           decoration: const InputDecoration(labelText: 'Reason'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text), child: const Text('Submit')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Submit'),
+          ),
         ],
       ),
     );
     controller.dispose();
-    if (reason?.trim().isNotEmpty == true) await provider.report(comment, reason!);
+    if (reason?.trim().isNotEmpty == true)
+      await provider.report(comment, reason!);
   }
 
   static String _formatTime(DateTime value) {
@@ -387,22 +418,36 @@ class _MapCommentComposerState extends State<MapCommentComposer> {
               hintText: 'Write a comment...',
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
-                tooltip: 'Post comment',
+                tooltip: provider.isCommentCooldownActive
+                    ? 'Please wait ${provider.commentCooldownSeconds} seconds'
+                    : 'Post comment',
                 onPressed:
                     provider.isSubmitting ||
                         provider.isRefreshing ||
+                        provider.isCommentCooldownActive ||
                         _controller.text.trim().isEmpty
                     ? null
                     : () async {
                         final sent = await provider.create(_controller.text);
-                        if (sent && mounted) {
+                        if (sent && context.mounted) {
                           _controller.clear();
                           FocusScope.of(context).unfocus();
                           setState(() {});
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Comment posted.')),
+                          );
                         }
                       },
                 icon: provider.isSubmitting
-                    ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : provider.isCommentCooldownActive
+                    ? Text(
+                        'Chờ ${provider.commentCooldownSeconds}s',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      )
                     : const Icon(Icons.send_outlined),
               ),
             ),
@@ -432,8 +477,14 @@ class _CommentError extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 12),
     child: Column(
       children: [
-        Text(message ?? 'Unable to load comments.', textAlign: TextAlign.center),
-        TextButton(onPressed: () => unawaited(onRetry()), child: const Text('Retry')),
+        Text(
+          message ?? 'Unable to load comments.',
+          textAlign: TextAlign.center,
+        ),
+        TextButton(
+          onPressed: () => unawaited(onRetry()),
+          child: const Text('Retry'),
+        ),
       ],
     ),
   );

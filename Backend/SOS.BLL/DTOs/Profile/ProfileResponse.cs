@@ -15,6 +15,7 @@ public abstract record ProfileResponse
     public string? Status { get; init; }
     public DateTime? EmailVerifiedAt { get; init; }
     public string Type { get; init; } = string.Empty;
+    public bool IsEkycVerified { get; init; }
     public bool HasPassword { get; init; }
     public bool IsGoogleLinked { get; init; }
 }
@@ -31,6 +32,7 @@ public sealed record UserProfileResponse : ProfileResponse
     public string? ProvinceCode { get; init; }
     public string? CommuneCode { get; init; }
     public string? SupporterStatus { get; init; }
+    public bool IsAvailableForSupport { get; init; }
 
     public UserProfileResponse()
     {

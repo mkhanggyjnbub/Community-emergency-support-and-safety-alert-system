@@ -1,13 +1,12 @@
 import { mapService } from "../services/mapService.js?v=20261104.2";
 
-const CHECKPOINT_RADIUS_METERS = 250;
-const ROUTE_RADIUS_METERS = 150;
+const VERIFICATION_RADIUS_METERS = 10;
 
 export function isSafetyVerificationDue(item, now = Date.now()) {
   const eligibleAt = Date.parse(item?.verificationEligibleAt || "");
   const expiresAt = Date.parse(item?.expiresAt || "");
   return item?.status === "approved"
-    && item?.visibility === "public"
+    && (item?.visibility ?? "public") === "public"
     && Number.isFinite(eligibleAt)
     && Number.isFinite(expiresAt)
     && eligibleAt <= now
@@ -17,6 +16,7 @@ export function isSafetyVerificationDue(item, now = Date.now()) {
 export function selectNearestSafetyTarget({
   checkpoints = [],
   dangerousRoutes = [],
+  dangerZones = [],
   location,
   submitted = new Set(),
   prompted = new Set(),
@@ -39,7 +39,7 @@ export function selectNearestSafetyTarget({
       id: checkpoint.checkpointId,
       name: checkpoint.checkpointName || "Safety checkpoint",
       expiresAt: checkpoint.expiresAt,
-    }, distanceMeters(location, checkpoint), CHECKPOINT_RADIUS_METERS);
+    }, distanceMeters(location, checkpoint), VERIFICATION_RADIUS_METERS);
   });
 
   dangerousRoutes.forEach((route) => {
@@ -52,7 +52,20 @@ export function selectNearestSafetyTarget({
       id: route.routeId,
       name: route.routeName || "Dangerous route",
       expiresAt: route.expiresAt,
-    }, distanceToRouteMeters(location, route), ROUTE_RADIUS_METERS);
+    }, distanceToRouteMeters(location, route), VERIFICATION_RADIUS_METERS);
+  });
+
+  dangerZones.forEach((zone) => {
+    const key = `danger_zone:${zone.zoneId}`;
+    if (!isSafetyVerificationDue(zone, now)
+      || submitted.has(key) || prompted.has(key)) return;
+    consider({
+      key,
+      type: "danger_zone",
+      id: zone.zoneId,
+      name: zone.zoneName || "Danger zone",
+      expiresAt: zone.expiresAt,
+    }, distanceToDangerZoneMeters(location, zone), VERIFICATION_RADIUS_METERS);
   });
   return selected;
 }
@@ -60,6 +73,7 @@ export function selectNearestSafetyTarget({
 export async function mountMapSafetyVerification(root, {
   getCheckpoints,
   getDangerousRoutes,
+  getDangerZones,
   service = mapService,
   geolocation = navigator.geolocation,
 } = {}) {
@@ -136,6 +150,7 @@ export async function mountMapSafetyVerification(root, {
     const target = selectNearestSafetyTarget({
       checkpoints: getCheckpoints?.() || [],
       dangerousRoutes: getDangerousRoutes?.() || [],
+      dangerZones: getDangerZones?.() || [],
       location,
       submitted,
       prompted,
@@ -145,7 +160,12 @@ export async function mountMapSafetyVerification(root, {
     currentTarget = { ...target, location };
     lastPromptAt = Date.now();
     title.textContent = target.name;
-    meta.textContent = `${target.type === "checkpoint" ? "Safety checkpoint" : "Dangerous route"} · ${remainingLabel(target.expiresAt)}`;
+    const targetLabel = target.type === "checkpoint"
+      ? "Safety checkpoint"
+      : target.type === "dangerous_route"
+        ? "Dangerous route"
+        : "Danger zone";
+    meta.textContent = `${targetLabel} · ${remainingLabel(target.expiresAt)}`;
     status.textContent = "";
     dialog.hidden = false;
     dialog.querySelector("[data-safety-verification-answer]")?.focus();
@@ -192,6 +212,39 @@ function distanceToRouteMeters(location, route) {
     nearest = Math.min(nearest, distanceToSegmentMeters(location, points[index], points[index + 1]));
   }
   return nearest;
+}
+
+function distanceToDangerZoneMeters(location, zone) {
+  const boundary = Array.isArray(zone?.boundary) ? zone.boundary : [];
+  if (boundary.length < 3) return Infinity;
+  if (pointInPolygon(location, boundary)) return 0;
+  let nearest = Infinity;
+  for (let index = 0; index < boundary.length; index += 1) {
+    nearest = Math.min(nearest, distanceToSegmentMeters(
+      location,
+      boundary[index],
+      boundary[(index + 1) % boundary.length],
+    ));
+  }
+  return nearest;
+}
+
+function pointInPolygon(point, boundary) {
+  let inside = false;
+  for (let current = 0, previous = boundary.length - 1;
+    current < boundary.length;
+    previous = current, current += 1) {
+    const currentPoint = boundary[current];
+    const previousPoint = boundary[previous];
+    const intersects = (Number(currentPoint.latitude) > Number(point.latitude))
+        !== (Number(previousPoint.latitude) > Number(point.latitude))
+      && Number(point.longitude) < (Number(previousPoint.longitude) - Number(currentPoint.longitude))
+        * (Number(point.latitude) - Number(currentPoint.latitude))
+        / (Number(previousPoint.latitude) - Number(currentPoint.latitude))
+        + Number(currentPoint.longitude);
+    if (intersects) inside = !inside;
+  }
+  return inside;
 }
 
 function distanceToSegmentMeters(point, start, end) {

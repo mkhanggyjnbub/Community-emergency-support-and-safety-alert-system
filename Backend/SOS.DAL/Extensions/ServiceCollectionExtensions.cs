@@ -130,7 +130,10 @@ public static class ServiceCollectionExtensions
             options.ConfigurationOptions = redisConfiguration;
             options.InstanceName = redisInstanceName;
         });
+        services.AddSingleton<IConnectionMultiplexer>(_ =>
+            ConnectionMultiplexer.Connect(redisConfiguration));
         services.AddSingleton<IPlaceSearchCache, RedisPlaceSearchCache>();
+        services.AddSingleton<ICommentRateLimitStore, RedisCommentRateLimitStore>();
 
         services.AddHttpClient<NominatimPlacesClient>((provider, client) =>
         {
@@ -161,6 +164,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISupporterPerformanceRepository, SupporterPerformanceRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEkycRepository, EkycRepository>();
+        services.AddScoped<ISupporterRegistrationRepository, SupporterRegistrationRepository>();
         services.Configure<EkycOptions>(configuration.GetSection("Ekyc"));
         services.Configure<VnptEkycOptions>(configuration.GetSection("Vnpt"));
         services.AddHttpClient<VnptEkycProvider>(client => client.Timeout = TimeSpan.FromSeconds(20))

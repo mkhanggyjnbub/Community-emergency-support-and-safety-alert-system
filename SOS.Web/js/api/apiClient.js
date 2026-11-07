@@ -75,8 +75,9 @@ class ApiClient {
 
       if (!response.ok) {
         let message = `API request failed with status ${response.status}.`;
+        let errorBody = null;
         try {
-          const errorBody = await response.json();
+          errorBody = await response.json();
           message = errorBody?.message || errorBody?.errors?.[0] || message;
         } catch {
           // Keep the HTTP status message for non-JSON responses.
@@ -84,7 +85,8 @@ class ApiClient {
         ensureCurrentSession();
         const error = new Error(message);
         error.status = response.status;
-        const retryAfter = Number(response.headers.get("Retry-After"));
+        error.code = typeof errorBody?.code === "string" ? errorBody.code : null;
+        const retryAfter = Number(response.headers.get("Retry-After") || errorBody?.retryAfterSeconds);
         if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfter = retryAfter;
         if (response.status === 401 && !publicAuth && !preserveSessionOnUnauthorized
             && storage.get("accessToken") === token) clearAuthSession();

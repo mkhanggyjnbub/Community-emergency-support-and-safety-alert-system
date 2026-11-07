@@ -1,3 +1,6 @@
+import '../data/remote/supporter_registration_api.dart';
+import '../data/repositories/supporter_registration_repository.dart';
+import '../providers/supporter_registration_provider.dart';
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -27,6 +30,7 @@ import '../data/remote/notification_api.dart';
 import '../data/remote/penalty_api.dart';
 import '../data/remote/supporter_performance_api.dart';
 import '../data/remote/profile_api.dart';
+import '../data/remote/rescue_api.dart';
 import '../data/remote/sos_api.dart';
 import '../data/remote/safety_circle_api.dart';
 import '../data/remote/violation_behavior_api.dart';
@@ -45,6 +49,7 @@ import '../data/repositories/supporter_performance_repository.dart';
 import '../data/repositories/remote_auth_repository.dart';
 import '../data/repositories/session_repository.dart';
 import '../data/repositories/profile_repository.dart';
+import '../data/repositories/rescue_repository.dart';
 import '../data/repositories/violation_behavior_repository.dart';
 import '../models/notification_model.dart';
 import '../providers/auth_provider.dart';
@@ -58,6 +63,7 @@ import '../providers/contact_provider.dart';
 import '../providers/comment_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/profile_provider.dart';
+import '../providers/rescue_provider.dart';
 import '../providers/session_provider.dart';
 import '../providers/sos_provider.dart';
 import '../providers/safety_circle_provider.dart';
@@ -109,6 +115,7 @@ class _SosAppState extends State<SosApp> {
   late final MapProvider _mapProvider;
   late final CommentProvider _commentProvider;
   late final RemoteProfileRepository _profileRepository;
+  late final RescueProvider _rescueProvider;
   late final CachedContactRepository _contactRepository;
   late final CachedSafetyCircleRepository _safetyCircleRepository;
   int? _boundSessionVersion;
@@ -179,6 +186,9 @@ class _SosAppState extends State<SosApp> {
         if (notification.type.startsWith('safety_circle_')) {
           unawaited(_safetyCircleProvider.refreshFromRealtime());
         }
+        if (notification.type == 'sos_alert') {
+          unawaited(_rescueProvider.load());
+        }
         if (shouldShowManagedNotificationPopup(notification)) {
           _showManagedNotificationPopup(notification);
         }
@@ -237,6 +247,9 @@ class _SosAppState extends State<SosApp> {
       realtime: _mapRealtime,
     );
     _profileRepository = RemoteProfileRepository(ProfileApi(_apiClient));
+    _rescueProvider = RescueProvider(
+      RemoteRescueRepository(RescueApi(_apiClient)),
+    );
     _contactRepository = CachedContactRepository(
       ContactDao(LocalDatabase.shared),
       ContactApi(_apiClient),
@@ -283,6 +296,7 @@ class _SosAppState extends State<SosApp> {
       unawaited(_mapProvider.setCircleLocationsEnabled(false));
       _mapProvider.clearActiveSos();
       _notificationProvider.clearSession();
+      _rescueProvider.clearSession();
       _safetyCircleProvider.clearSession();
       _evidenceProvider.bindSession(boundUserId);
     }
@@ -298,6 +312,9 @@ class _SosAppState extends State<SosApp> {
       unawaited(_mapProvider.refreshActiveSos());
       unawaited(_liveSharing.restore(remoteUserId));
       unawaited(_notificationProvider.load());
+      if (_sessionProvider.currentUser?.userType == 'Supporter') {
+        unawaited(_rescueProvider.load());
+      }
       unawaited(_notificationProvider.startRealtime());
       if (const {
         'Customer',
@@ -337,6 +354,7 @@ class _SosAppState extends State<SosApp> {
     _sessionProvider.removeListener(_syncLiveSharingSession);
     _safetyCircleProvider.dispose();
     _notificationProvider.dispose();
+    _rescueProvider.dispose();
     unawaited(_deviceNotificationService.stop());
     _evidenceProvider.dispose();
     _commentProvider.dispose();
@@ -365,6 +383,7 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider.value(value: _liveSharing),
         ChangeNotifierProvider.value(value: _safetyCircleProvider),
         ChangeNotifierProvider.value(value: _notificationProvider),
+        ChangeNotifierProvider.value(value: _rescueProvider),
         ChangeNotifierProvider(
           create: (_) => CredibilityProvider(
             RemoteCredibilityRepository(CredibilityApiService(_apiClient)),
@@ -415,13 +434,27 @@ class _SosAppState extends State<SosApp> {
             _apiClient.setBackgroundPaused,
           ),
         ),
+        ChangeNotifierProvider(
+          create: (context) => SupporterRegistrationProvider(
+            RemoteSupporterRegistrationRepository(
+              SupporterRegistrationApi(_apiClient),
+            ),
+            context.read<SessionProvider>(),
+          ),
+        ),
         ChangeNotifierProxyProvider<SessionProvider, ProfileProvider>(
           create: (context) => ProfileProvider(
             _profileRepository,
             context.read<SessionProvider>(),
+            locationService: _locationService,
           ),
           update: (_, session, previous) =>
-              previous ?? ProfileProvider(_profileRepository, session),
+              previous ??
+              ProfileProvider(
+                _profileRepository,
+                session,
+                locationService: _locationService,
+              ),
         ),
       ],
       child: MaterialApp(

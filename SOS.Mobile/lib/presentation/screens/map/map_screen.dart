@@ -17,6 +17,7 @@ import '../../../models/danger_zone_model.dart';
 import '../../../models/device_location.dart';
 import '../../../models/location_model.dart';
 import '../../../models/map_directions_model.dart';
+import '../../../models/nearby_danger_alert.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../models/sos_model.dart';
 import '../../../models/safety_verification_model.dart';
@@ -40,8 +41,7 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
-  static const _checkpointVerificationRadiusMeters = 250.0;
-  static const _dangerousRouteVerificationRadiusMeters = 150.0;
+  static const _safetyVerificationRadiusMeters = 10.0;
   static const _maritimeSourceId = 'vietnam-maritime-labels';
   static const _eastSeaLayerId = 'east-sea-label';
   static const _archipelagoLayerId = 'vietnam-archipelago-labels';
@@ -225,6 +225,7 @@ class _MapScreenState extends State<MapScreen> {
   final Set<String> _promptedSafetyTargets = {};
   bool _verificationPromptOpen = false;
   DateTime? _lastVerificationPromptAt;
+  bool _dangerAlertDialogOpen = false;
 
   @override
   void didChangeDependencies() {
@@ -337,6 +338,17 @@ class _MapScreenState extends State<MapScreen> {
     if (shouldCheckSafetyVerification && currentLocation != null) {
       unawaited(_promptForNearbySafetyVerification(currentLocation));
     }
+    final dangerAlert = _provider?.nearbyDangerAlert;
+    if (dangerAlert != null && !_dangerAlertDialogOpen) {
+      _dangerAlertDialogOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          _dangerAlertDialogOpen = false;
+          return;
+        }
+        unawaited(_showNearbyDangerAlert(dangerAlert));
+      });
+    }
     final activeSosRequests = _provider?.activeSosRequests;
     if (!identical(activeSosRequests, _renderedActiveSosRequests) &&
         activeSosRequests != null) {
@@ -350,6 +362,55 @@ class _MapScreenState extends State<MapScreen> {
       _renderedDirectionsPlan = directionsPlan;
       unawaited(_renderDirections(directionsPlan));
     }
+  }
+
+  Future<void> _showNearbyDangerAlert(NearbyDangerAlert alert) async {
+    final provider = _provider;
+    if (!mounted || provider?.nearbyDangerAlert?.key != alert.key) {
+      _dangerAlertDialogOpen = false;
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        icon: Icon(
+          Icons.warning_amber_rounded,
+          size: 48,
+          color: Theme.of(dialogContext).colorScheme.error,
+        ),
+        title: const Text('Danger nearby'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'You are approaching a ${alert.typeLabel}: ${alert.name}.',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Text('Risk level: ${alert.riskLevel.toUpperCase()}'),
+            Text('Distance: about ${alert.distanceMeters.round()} m'),
+            if (alert.description?.trim().isNotEmpty == true) ...[
+              const SizedBox(height: 8),
+              Text(alert.description!.trim()),
+            ],
+            const SizedBox(height: 12),
+            const Text(
+              'Slow down, stay alert, and choose another route if possible.',
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('I understand'),
+          ),
+        ],
+      ),
+    );
+    provider?.acknowledgeNearbyDangerAlert(alert.key);
+    _dangerAlertDialogOpen = false;
   }
 
   Future<void> _promptForNearbySafetyVerification(
@@ -386,7 +447,7 @@ class _MapScreenState extends State<MapScreen> {
         checkpoint.longitude,
       );
       if (distance != null &&
-          distance <= _checkpointVerificationRadiusMeters &&
+          distance <= _safetyVerificationRadiusMeters &&
           distance < nearestDistance) {
         nearestDistance = distance;
         targetType = 'checkpoint';
@@ -405,13 +466,31 @@ class _MapScreenState extends State<MapScreen> {
         continue;
       }
       final distance = route.distanceTo(location.latitude, location.longitude);
-      if (distance <= _dangerousRouteVerificationRadiusMeters &&
+      if (distance <= _safetyVerificationRadiusMeters &&
           distance < nearestDistance) {
         nearestDistance = distance;
         targetType = 'dangerous_route';
         targetId = route.id;
         targetName = route.name;
         targetExpiresAt = route.expiresAt;
+      }
+    }
+    for (final zone in provider.dangerZones) {
+      final key = 'danger_zone:${zone.id}';
+      if (zone.status != 'approved' ||
+          !zone.isSafetyVerificationDue(now) ||
+          !provider.canSubmitSafetyVerification('danger_zone', zone.id) ||
+          _promptedSafetyTargets.contains(key)) {
+        continue;
+      }
+      final distance = zone.distanceTo(location.latitude, location.longitude);
+      if (distance <= _safetyVerificationRadiusMeters &&
+          distance < nearestDistance) {
+        nearestDistance = distance;
+        targetType = 'danger_zone';
+        targetId = zone.id;
+        targetName = zone.name;
+        targetExpiresAt = zone.expiresAt;
       }
     }
     if (targetType == null || targetId == null) return;

@@ -1,0 +1,110 @@
+---
+config:
+  theme: base
+  look: classic
+  sequence:
+    actorMargin: 52
+    messageMargin: 38
+    mirrorActors: false
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    textColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    actorBkg: "#ffffff"
+    actorBorder: "#000000"
+    actorTextColor: "#000000"
+    actorLineColor: "#000000"
+    activationBkgColor: "#ffffff"
+    activationBorderColor: "#000000"
+    signalColor: "#000000"
+    signalTextColor: "#000000"
+    noteBkgColor: "#ffffff"
+    noteTextColor: "#000000"
+    noteBorderColor: "#000000"
+  themeCSS: ".actor{rx:0!important;ry:0!important}.note{rx:0!important;ry:0!important}.loopLine{stroke-dasharray:none!important}"
+---
+%% Create Evidence PIN from SettingsScreen when the user enables Evidence for the first time.
+%% Sources: settings_screen.dart, evidence_provider.dart, local_first_evidence_repository.dart,
+%% evidence_access_cache.dart, evidence_api.dart, EvidenceController.cs,
+%% EvidenceService.cs, EvidenceRepository.cs.
+%% Precondition: the user is signed in, online, and has no Evidence PIN.
+sequenceDiagram
+    actor User
+    participant Settings as #60;#60;#8203;boundary#62;#62;<br/>:SettingsScreen
+    participant Dialog as #60;#60;#8203;boundary#62;#62;<br/>:_EvidencePinDialog
+    participant EP as #60;#60;#8203;provider#62;#62;<br/>:EvidenceProvider
+    participant LR as #60;#60;#8203;repository#62;#62;<br/>:LocalFirstEvidenceRepository
+    participant AccessCache as #60;#60;#8203;local storage#62;#62;<br/>:EvidenceAccessCache
+    participant EA as #60;#60;#8203;remote#62;#62;<br/>:EvidenceApi
+    participant API as #60;#60;#8203;controller#62;#62;<br/>:EvidenceController
+    participant Svc as #60;#60;#8203;service#62;#62;<br/>:EvidenceService
+    participant ER as #60;#60;#8203;repository#62;#62;<br/>:EvidenceRepository
+    participant PG as #60;#60;#8203;database#62;#62;<br/>:PostgreSQL
+
+    User->>Settings: 1. Open Evidence settings
+    Settings->>EP: 2. loadAccess(userId)
+    EP->>LR: 3. getAccess(userId)
+    LR->>EA: 4. getAccess(userId)
+    EA->>API: 5. GET /api/evidence/access?userId
+    API->>Svc: 6. GetAccessStatusAsync(userId)
+    Svc->>ER: 7. GetPasswordAsync(userId)
+    ER->>PG: 8. Read evidence_password
+    PG-->>ER: 9. Return no PIN state
+    ER-->>Svc: 10. Return no PIN state
+    Svc-->>API: 11. Return access status
+    API-->>EA: 12. Return 200
+    EA-->>LR: 13. Return access status
+    LR->>AccessCache: 14. save(userId, status)
+    AccessCache-->>LR: 15. Return success
+    LR-->>EP: 16. Return access status
+    EP-->>Settings: 17. Publish access state
+
+    User->>Settings: 18. Enable Evidence access
+    Settings->>Dialog: 19. Show Create Evidence PIN dialog
+    User->>Dialog: 20. Enter and confirm PIN
+    Dialog->>Dialog: 21. Check six digits and matching confirmation
+    alt PIN format or confirmation is invalid
+        Dialog-->>User: 22. Show validation error
+    else PIN is valid
+        Dialog-->>Settings: 22. Return PIN and confirmation
+        Settings->>EP: 23. createPin(userId, pin, confirmation)
+        EP->>LR: 24. createPin(userId, pin, confirmation)
+        LR->>EA: 25. setPin(userId, pin, confirmation)
+        EA->>API: 26. POST /api/evidence/pin
+        API->>Svc: 27. SetPinAsync(request)
+        Svc->>Svc: 28. Validate PIN and confirmation
+        Svc->>ER: 29. UserExistsAsync(userId)
+        ER->>PG: 30. Check user exists
+        PG-->>ER: 31. Return user existence
+        ER-->>Svc: 32. Return true
+        Svc->>ER: 33. GetPasswordAsync(userId)
+        ER->>PG: 34. Read evidence_password
+        PG-->>ER: 35. Return existing row or null
+        ER-->>Svc: 36. Return existing row or null
+        Svc->>Svc: 37. Hash PIN and enable Evidence access
+        opt No password row exists
+            Svc->>ER: 38. AddPasswordAsync(password)
+            ER-->>Svc: 39. Track new password row
+        end
+        Svc->>ER: 40. SaveChangesAsync()
+        ER->>PG: 41. Insert or update evidence_password
+        PG-->>ER: 42. Return success
+        ER-->>Svc: 43. Return success
+        Svc-->>API: 44. Return enabled access status
+        API-->>EA: 45. Return 200
+        EA-->>LR: 46. Return access status
+        LR->>AccessCache: 47. save(userId, status)
+        AccessCache-->>LR: 48. Return success
+        LR-->>EP: 49. Return access status
+        EP-->>Settings: 50. Update access state
+        Settings-->>User: 51. Show Evidence enabled
+    end

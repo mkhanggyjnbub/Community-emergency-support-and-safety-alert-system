@@ -172,6 +172,28 @@ void main() {
     expect(taps, 2);
   });
 
+  for (final verified in [true, false]) {
+    testWidgets('personal information displays eKYC status $verified', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: PersonalInformationScreen(
+            user: UserModel(
+              id: 'ekyc-user',
+              fullName: 'Demo',
+              email: 'demo@example.test',
+              isEkycVerified: verified,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('eKYC'), findsOneWidget);
+      expect(find.text(verified ? 'Verified' : 'Not verified'), findsOneWidget);
+    });
+  }
+
   testWidgets('personal information opens on its own page', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

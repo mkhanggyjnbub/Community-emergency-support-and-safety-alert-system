@@ -20,6 +20,7 @@ public sealed class SosRequestService : ISosRequestService
     private readonly ISafetyCircleRepository _safetyCircleRepository;
     private readonly IAutomatedViolationDetectionService? _automatedViolationDetection;
     private readonly ILogger<SosRequestService> _logger;
+    private readonly ISosDispatchService? _sosDispatchService;
 
     public SosRequestService(
         ISosRequestRepository sosRequestRepository,
@@ -27,7 +28,8 @@ public sealed class SosRequestService : ISosRequestService
         INotificationService notificationService,
         ISafetyCircleRepository safetyCircleRepository,
         IAutomatedViolationDetectionService? automatedViolationDetection = null,
-        ILogger<SosRequestService>? logger = null)
+        ILogger<SosRequestService>? logger = null,
+        ISosDispatchService? sosDispatchService = null)
     {
         _sosRequestRepository = sosRequestRepository;
         _userRepository = userRepository;
@@ -35,6 +37,7 @@ public sealed class SosRequestService : ISosRequestService
         _safetyCircleRepository = safetyCircleRepository;
         _automatedViolationDetection = automatedViolationDetection;
         _logger = logger ?? NullLogger<SosRequestService>.Instance;
+        _sosDispatchService = sosDispatchService;
     }
 
     public async Task<IReadOnlyList<ActiveSosMapResponse>> GetActiveForMapAsync(
@@ -49,8 +52,16 @@ public sealed class SosRequestService : ISosRequestService
             loginType,
             AuthConstants.UserLoginType,
             StringComparison.OrdinalIgnoreCase);
-        var canSeeSupporterAudience =
-            (isUser && string.Equals(role, "Supporter", StringComparison.OrdinalIgnoreCase)) ||
+        var isSupporter = isUser && string.Equals(role, "Supporter", StringComparison.OrdinalIgnoreCase);
+        var supporterIsAvailable = false;
+        if (isSupporter)
+        {
+            var supporter = await _userRepository.GetByIdAsync([actorId], cancellationToken);
+            supporterIsAvailable = supporter is not null && supporter.IsAvailableForSupport &&
+                string.Equals(supporter.Status, "active", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(supporter.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase);
+        }
+        var canSeeSupporterAudience = supporterIsAvailable ||
             (string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(role, "Dispatcher", StringComparison.OrdinalIgnoreCase));
         var circleParticipants = isUser
@@ -127,15 +138,19 @@ public sealed class SosRequestService : ISosRequestService
         }
         if (notifySupportersAndDispatchers || notifySafetyCircle)
         {
-            await _notificationService.NotifySosAsync(
-                requesterUserId,
-                requester.FullName,
-                requester.PhoneNumber,
-                result.Entity.MessageSnapshot,
-                result.Entity.SosRequestId,
-                notifySupportersAndDispatchers,
-                notifySafetyCircle,
-                cancellationToken);
+            if (_sosDispatchService is not null)
+            {
+                result.Entity.RequesterUser = requester;
+                await _sosDispatchService.DispatchAsync(result.Entity, notifySupportersAndDispatchers,
+                    notifySafetyCircle, cancellationToken);
+            }
+            else
+            {
+                await _notificationService.NotifySosAsync(
+                    requesterUserId, requester.FullName, requester.PhoneNumber,
+                    result.Entity.MessageSnapshot, result.Entity.SosRequestId,
+                    notifySupportersAndDispatchers, notifySafetyCircle, cancellationToken);
+            }
         }
 
         return result.Entity.ToCreateResponse(result.Created);

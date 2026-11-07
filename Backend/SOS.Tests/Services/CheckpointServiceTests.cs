@@ -1,4 +1,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Extensions.Options;
+using SOS.BLL.Exceptions;
+using SOS.BLL.Options;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.ExternalServices.Interfaces;
@@ -23,7 +26,8 @@ public sealed class CheckpointServiceTests
         var repository = new CheckpointRepositoryStub();
         var storage = new FileStorageStub();
         var realtime = new CheckpointRealtimePublisherStub();
-        var service = CreateService(repository, storage, realtime);
+        var notifier = new MapModerationNotifierStub();
+        var service = CreateService(repository, storage, realtime, notifier);
         var request = CreateUserRequest(Guid.NewGuid());
 
         var result = await service.CreateCheckpointAsync(
@@ -44,6 +48,11 @@ public sealed class CheckpointServiceTests
         Assert.AreEqual(result.CheckpointId, realtime.LastChanged?.CheckpointId);
         Assert.IsFalse(realtime.LastWasPublic);
         Assert.AreEqual(UserId, realtime.LastOwnerUserId);
+        Assert.AreEqual("create", notifier.PendingRequestType);
+        Assert.AreEqual(NotificationConstants.CheckpointTarget, notifier.PendingTargetType);
+        Assert.AreEqual(result.CheckpointId, notifier.PendingTargetId);
+        Assert.IsNotNull(result.ExpiresAt);
+        Assert.AreEqual(24, (result.ExpiresAt.Value - result.CreatedAt).TotalHours, 0.01);
     }
 
     [TestMethod]
@@ -51,14 +60,18 @@ public sealed class CheckpointServiceTests
     {
         var repository = new CheckpointRepositoryStub();
         var request = CreateUserRequest(Guid.NewGuid()) with { Visibility = "PRIVATE" };
+        var notifier = new MapModerationNotifierStub();
 
-        var result = await CreateService(repository, new FileStorageStub()).CreateCheckpointAsync(
+        var result = await CreateService(
+            repository, new FileStorageStub(), moderationNotifier: notifier).CreateCheckpointAsync(
             UserId, request, CreateImage(), "private.jpg", "image/jpeg", 32);
 
         Assert.AreEqual("private", result.Visibility);
         Assert.AreEqual("approved", result.Status);
         Assert.AreEqual("private", repository.Items.Single().Visibility);
         Assert.AreEqual("approved", repository.Items.Single().Status);
+        Assert.IsNull(result.ExpiresAt);
+        Assert.IsNull(notifier.PendingRequestType);
     }
 
     [TestMethod]
@@ -140,9 +153,17 @@ public sealed class CheckpointServiceTests
         {
             CreatedByAppUserId = UserId
         };
-        var repository = new CheckpointRepositoryStub(existing);
+        var otherPending = Enumerable.Range(0, 2)
+            .Select(index => CreateEntity("pending") with
+            {
+                CreatedByAppUserId = UserId,
+                CreatedAt = DateTime.UtcNow.AddHours(-index - 1)
+            })
+            .ToArray();
+        var repository = new CheckpointRepositoryStub([existing, .. otherPending]);
         var storage = new FileStorageStub();
-        var service = CreateService(repository, storage);
+        var notifier = new MapModerationNotifierStub();
+        var service = CreateService(repository, storage, moderationNotifier: notifier);
 
         var result = await service.CreateCheckpointAsync(
             UserId,
@@ -155,7 +176,90 @@ public sealed class CheckpointServiceTests
         Assert.AreEqual(existing.CheckpointId, result.CheckpointId);
         Assert.AreEqual(0, storage.UploadCount);
         Assert.AreEqual(0, repository.SaveCount);
-        Assert.HasCount(1, repository.Items);
+        Assert.HasCount(3, repository.Items);
+        Assert.IsNull(notifier.PendingRequestType);
+    }
+
+    [TestMethod]
+    public async Task CreateCheckpointAsync_ThreePendingPublicWarnings_ReturnsRateLimit()
+    {
+        var pending = Enumerable.Range(0, 3)
+            .Select(index => CreateEntity("pending") with
+            {
+                CreatedByAppUserId = UserId,
+                Visibility = "public",
+                CreatedAt = DateTime.UtcNow.AddHours(-index - 1)
+            })
+            .ToArray();
+        var repository = new CheckpointRepositoryStub(pending);
+        var storage = new FileStorageStub();
+
+        var exception = await Assert.ThrowsExactlyAsync<MapSubmissionLimitException>(() =>
+            CreateService(repository, storage).CreateCheckpointAsync(
+                UserId,
+                CreateUserRequest(Guid.NewGuid()),
+                CreateImage(),
+                "checkpoint.jpg",
+                "image/jpeg",
+                32));
+
+        StringAssert.Contains(exception.Message, "waiting for review");
+        Assert.IsNull(exception.RetryAfterSeconds);
+        Assert.AreEqual(0, storage.UploadCount);
+    }
+
+    [TestMethod]
+    public async Task CreateCheckpointAsync_PrivateSubmissionWithinCooldown_ReturnsRetryAfter()
+    {
+        var recent = CreateEntity("approved") with
+        {
+            CreatedByAppUserId = UserId,
+            Visibility = "private",
+            CreatedAt = DateTime.UtcNow.AddMinutes(-1)
+        };
+        var repository = new CheckpointRepositoryStub(recent);
+        var storage = new FileStorageStub();
+
+        var exception = await Assert.ThrowsExactlyAsync<MapSubmissionLimitException>(() =>
+            CreateService(repository, storage).CreateCheckpointAsync(
+                UserId,
+                CreateUserRequest(Guid.NewGuid()) with { Visibility = "private" },
+                CreateImage(),
+                "checkpoint.jpg",
+                "image/jpeg",
+                32));
+
+        StringAssert.Contains(exception.Message, "2 minutes");
+        Assert.IsTrue(exception.RetryAfterSeconds > 0);
+        Assert.AreEqual(0, storage.UploadCount);
+    }
+
+    [TestMethod]
+    public async Task CreateCheckpointAsync_TenPublicAndPrivateWarningsInWindow_ReturnsDailyLimit()
+    {
+        var submissions = Enumerable.Range(1, 10)
+            .Select(index => CreateEntity("approved") with
+            {
+                CreatedByAppUserId = UserId,
+                Visibility = index % 2 == 0 ? "public" : "private",
+                CreatedAt = DateTime.UtcNow.AddHours(-index)
+            })
+            .ToArray();
+        var repository = new CheckpointRepositoryStub(submissions);
+        var storage = new FileStorageStub();
+
+        var exception = await Assert.ThrowsExactlyAsync<MapSubmissionLimitException>(() =>
+            CreateService(repository, storage).CreateCheckpointAsync(
+                UserId,
+                CreateUserRequest(Guid.NewGuid()) with { Visibility = "private" },
+                CreateImage(),
+                "checkpoint.jpg",
+                "image/jpeg",
+                32));
+
+        StringAssert.Contains(exception.Message, "10 checkpoint items every 24 hours");
+        Assert.IsTrue(exception.RetryAfterSeconds > 0);
+        Assert.AreEqual(0, storage.UploadCount);
     }
 
     [TestMethod]
@@ -694,14 +798,17 @@ public sealed class CheckpointServiceTests
         ICheckpointRepository repository,
         IEvidenceFileStorage storage,
         ICheckpointRealtimePublisher? realtime = null,
-        IMapModerationNotifier? moderationNotifier = null) =>
+        IMapModerationNotifier? moderationNotifier = null,
+        MapSubmissionLimitOptions? submissionLimits = null) =>
         new(
             new MapProviderConfigurationStub(),
             new MapPlacesClientStub(),
             repository,
             storage,
             realtimePublisher: realtime,
-            mapModerationNotifier: moderationNotifier);
+            mapModerationNotifier: moderationNotifier,
+            submissionLimits: Options.Create(
+                submissionLimits ?? new MapSubmissionLimitOptions()));
 
     private static CreateCheckpointRequest CreateUserRequest(Guid clientRequestId) =>
         new(
@@ -970,6 +1077,23 @@ public sealed class CheckpointServiceTests
         public Guid? RecipientUserId { get; private set; }
         public string? ChangeRequestType { get; private set; }
         public bool Approved { get; private set; }
+        public string? PendingRequestType { get; private set; }
+        public string? PendingTargetType { get; private set; }
+        public Guid? PendingTargetId { get; private set; }
+
+        public Task NotifyMapModerationRequestAsync(
+            Guid requesterUserId,
+            string targetType,
+            Guid targetId,
+            string targetName,
+            string requestType,
+            CancellationToken cancellationToken = default)
+        {
+            PendingRequestType = requestType;
+            PendingTargetType = targetType;
+            PendingTargetId = targetId;
+            return Task.CompletedTask;
+        }
 
         public Task<NotificationResponse> NotifyMapModerationResultAsync(
             Guid reviewerStaffId,

@@ -213,6 +213,10 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => e.PhoneNumber, "app_user_phone_number_key").IsUnique();
 
+            entity.HasIndex(e => e.SupportLocation, "ix_app_user_available_support_location")
+                .HasMethod("gist")
+                .HasFilter("is_available_for_support = true AND support_location IS NOT NULL");
+
             entity.Property(e => e.AppUserId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("app_user_id");
@@ -279,6 +283,14 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.SupporterStatus)
                 .HasMaxLength(30)
                 .HasColumnName("supporter_status");
+            entity.Property(e => e.IsAvailableForSupport)
+                .HasDefaultValue(false)
+                .HasColumnName("is_available_for_support");
+            entity.Property(e => e.SupportLocation)
+                .HasColumnType("geometry(Point,4326)")
+                .HasColumnName("support_location");
+            entity.Property(e => e.SupportLocationCapturedAt)
+                .HasColumnName("support_location_captured_at");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("updated_at");
@@ -1287,6 +1299,9 @@ public partial class SosDbContext : DbContext
             entity.HasIndex(e => new { e.SosRequestId, e.Status }, "ix_rescue_sos_status");
 
             entity.HasIndex(e => new { e.SupporterUserId, e.Status }, "ix_rescue_supporter_status");
+
+            entity.HasIndex(e => new { e.SupporterUserId, e.AssignedAt }, "ix_rescue_supporter_assigned_at")
+                .IsDescending(false, true);
 
             entity.HasIndex(e => new { e.SosRequestId, e.SupporterUserId }, "ux_open_rescue_assignment")
                 .IsUnique()

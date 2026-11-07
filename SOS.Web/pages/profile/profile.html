@@ -71,13 +71,11 @@
                 </div>
                 <div class="info-value-verified">
                   <span id="profileEmail">...</span>
-                  <span class="verified-tag" id="profileEmailVerified" style="display: none;">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="width: 12px; height: 12px;">
-                      <path fill-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12Zm13.36-1.814a.75.75 0 1 0-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 0 0-1.06 1.06l2.25 2.25a.75.75 0 0 0 1.14-.094l3.75-5.25Z" clip-rule="evenodd" />
-                    </svg>
-                    Verified
-                  </span>
                 </div>
+              </li>
+              <li class="profile-info-item" id="itemEkyc" hidden>
+                <div class="info-label">eKYC</div>
+                <span id="profileEkycStatus" class="profile-ekyc-status">Not verified</span>
               </li>
               <li class="profile-info-item">
                 <div class="info-label">
@@ -229,6 +227,7 @@
 
           <!-- Security & Authentication Card -->
           <a href="../ekyc/identity-verification.html" class="btn btn-outline" data-ekyc-user-entry hidden>Verify identity · eKYC</a>
+          <button type="button" class="btn btn-outline" id="registerSupporter" hidden>Register as Supporter</button>
           <div class="profile-card">
             <div class="card-header card-header--compact">
               <div class="card-title-group">
@@ -435,16 +434,17 @@
 
           // Determine profile type
           const isStaff = profile.type === 'Staff';
+          document.getElementById('registerSupporter').hidden = isStaff || profile.role !== 'Customer';
 
           // --- LEFT COLUMN ---
           document.getElementById('profileName').textContent = profile.fullName || 'Unknown';
           document.getElementById('profileEmail').textContent = profile.email || 'N/A';
           document.getElementById('profileEmail').title = profile.email || '';
           document.getElementById('profilePhone').textContent = profile.phoneNumber || 'N/A';
-
-          if(profile.emailVerifiedAt) {
-            document.getElementById('profileEmailVerified').style.display = 'inline-flex';
-          }
+          document.getElementById('itemEkyc').hidden = isStaff;
+          const ekycStatus = document.getElementById('profileEkycStatus');
+          ekycStatus.textContent = profile.isEkycVerified === true ? 'Verified' : 'Not verified';
+          ekycStatus.classList.toggle('is-verified', profile.isEkycVerified === true);
 
           if(profile.avatarUrl) {
             document.getElementById('avatarImage').src = profile.avatarUrl;
@@ -633,5 +633,23 @@
 
     })();
   </script>
+  <dialog id="supporterRegistrationDialog" class="supporter-registration-dialog" aria-labelledby="supporterRegistrationTitle">
+    <form id="supporterRegistrationForm">
+      <h2 id="supporterRegistrationTitle">Register as Supporter</h2>
+      <p id="supporterRegistrationMessage" role="status" aria-live="polite"></p>
+      <p id="supporterRegistrationStatus"></p>
+      <a id="supporterRegistrationVerify" class="btn btn-primary" href="../ekyc/identity-verification.html" hidden>Verify identity</a>
+      <div id="supporterRegistrationField" hidden>
+        <label for="supporterRegistrationReason">Why would you like to become a Supporter? (optional)</label>
+        <textarea id="supporterRegistrationReason" rows="4" maxlength="1000"></textarea>
+      </div>
+      <div class="supporter-registration-actions">
+        <button type="button" id="supporterRegistrationClose" class="btn btn-outline">Close</button>
+        <button type="button" id="supporterRegistrationRefresh" class="btn btn-outline">Refresh status</button>
+        <button type="submit" id="supporterRegistrationSubmit" class="btn btn-primary" hidden>Submit application</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="../../js/pages/supporterRegistration.js"></script>
 </body>
 </html>

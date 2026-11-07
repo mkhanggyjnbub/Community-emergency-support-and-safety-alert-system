@@ -26,4 +26,22 @@ class ProfileApi {
     filePath: avatarPath,
     fileField: 'avatar',
   );
+
+  Future<Object?> updateSupportAvailability(bool isAvailable) => _client.put(
+    '${ApiConstants.profile}/support-availability',
+    body: {'isAvailableForSupport': isAvailable},
+  );
+
+  Future<Object?> updateSupportLocation({
+    required double latitude,
+    required double longitude,
+    required DateTime capturedAt,
+  }) => _client.put(
+    '${ApiConstants.profile}/support-location',
+    body: {
+      'latitude': latitude,
+      'longitude': longitude,
+      'capturedAt': capturedAt.toUtc().toIso8601String(),
+    },
+  );
 }

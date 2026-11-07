@@ -1,0 +1,112 @@
+---
+config:
+  theme: base
+  look: classic
+  themeVariables:
+    background: "#ffffff"
+    primaryColor: "#ffffff"
+    secondaryColor: "#ffffff"
+    tertiaryColor: "#ffffff"
+    mainBkg: "#ffffff"
+    primaryTextColor: "#000000"
+    secondaryTextColor: "#000000"
+    tertiaryTextColor: "#000000"
+    primaryBorderColor: "#000000"
+    secondaryBorderColor: "#000000"
+    tertiaryBorderColor: "#000000"
+    lineColor: "#000000"
+    textColor: "#000000"
+  themeCSS: ".classGroup rect{fill:#fff!important;stroke:#000!important}.classGroup text{fill:#000!important}.relation{stroke:#000!important}.edgeLabel{color:#000!important;background:#fff!important}"
+---
+%% Edit a server Evidence version and enqueue a pending UPDATE locally.
+%% Sources: evidence_detail_screen.dart, evidence_form_screen.dart,
+%% evidence_provider.dart, local_first_evidence_repository.dart,
+%% evidence_file_outbox.dart, evidence_dao.dart, evidence_draft.dart.
+%% Only members used by the edit flow are shown.
+classDiagram
+    direction TB
+
+    class EvidenceDetailScreen {
+        <<boundary>>
+        +String evidenceGroupId
+    }
+    class _EvidenceDetailScreenState {
+        <<boundary>>
+        -_edit(EvidenceModel evidence) Future~void~
+        -_reload() void
+    }
+    class EvidenceFormScreen {
+        <<boundary>>
+        +EvidenceModel? initial
+    }
+    class _EvidenceFormScreenState {
+        <<boundary>>
+        -Set~String~ _removedAttachmentIds
+        -_submit() Future~void~
+    }
+    class EvidenceMediaProvider {
+        <<provider>>
+        +List~String~ selectedImagePaths
+        +String? recordedAudioPath
+    }
+    class EvidenceProvider {
+        <<provider>>
+        -EvidenceRepository _repository
+        +save(EvidenceDraft draft) Future~EvidenceModel~
+    }
+    class EvidenceDraft {
+        <<model>>
+        +String title
+        +List~String~ localFilePaths
+        +List~EvidenceAttachmentModel~ retainedAttachments
+        +EvidenceModel? initial
+    }
+    class EvidenceModel {
+        <<model>>
+        +String evidenceGroupId
+        +int versionNumber
+        +List~EvidenceAttachmentModel~ attachments
+    }
+    class EvidenceAttachmentModel {
+        <<model>>
+        +String evidenceAttachmentId
+        +String? localFilePath
+    }
+    class EvidenceRepository {
+        <<interface>>
+        +save(String userId, EvidenceDraft draft) Future~EvidenceModel~
+    }
+    class LocalFirstEvidenceRepository {
+        <<repository>>
+        -EvidenceDao _dao
+        -EvidenceFileOutbox _outbox
+        +save(String userId, EvidenceDraft draft) Future~EvidenceModel~
+    }
+    class EvidenceFileOutbox {
+        <<service>>
+        +persist(String sourcePath, String fileName) Future~OutboxFile~
+    }
+    class EvidenceDao {
+        <<DAO>>
+        +LocalDatabase database
+        +enqueue() Future~EvidenceModel~
+    }
+    class LocalDatabase {
+        <<database>>
+        +instance Future~Database~
+    }
+
+    EvidenceDetailScreen *-- _EvidenceDetailScreenState
+    _EvidenceDetailScreenState --> EvidenceFormScreen
+    EvidenceFormScreen *-- _EvidenceFormScreenState
+    _EvidenceFormScreenState --> EvidenceMediaProvider
+    _EvidenceFormScreenState --> EvidenceProvider
+    _EvidenceFormScreenState ..> EvidenceDraft
+    EvidenceDraft --> EvidenceModel
+    EvidenceDraft o-- EvidenceAttachmentModel
+    EvidenceModel o-- EvidenceAttachmentModel
+    EvidenceProvider --> EvidenceRepository
+    LocalFirstEvidenceRepository ..|> EvidenceRepository
+    LocalFirstEvidenceRepository --> EvidenceFileOutbox
+    LocalFirstEvidenceRepository --> EvidenceDao
+    EvidenceDao --> LocalDatabase

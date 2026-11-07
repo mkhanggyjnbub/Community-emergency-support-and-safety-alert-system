@@ -13,7 +13,8 @@ public sealed record DangerZoneResponse(
     string? CreatedBy,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    DateTime? ExpiresAt = null);
+    DateTime? ExpiresAt = null,
+    DateTime? VerificationEligibleAt = null);
 
 public sealed record CreateDangerZoneRequest(
     string ZoneName,
