@@ -256,12 +256,14 @@ async function bootstrap() {
   const homePage = document.body.classList.contains("home-page");
   const shell = document.querySelector(".app-shell");
   const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
+  const supporterCoordinationPage = window.location.pathname.includes('/pages/supporters/');
   const supporterRegistrationPage = window.location.pathname.includes('/pages/supporter-registration/');
   const reportPage = window.location.pathname.includes("/pages/report/");
+  const systemLogPage = window.location.pathname.includes('/pages/system-log/');
   const statisticsPage = window.location.pathname.includes('/pages/statistics/');
   if (shell) {
     const reportMapPage = document.querySelector('[data-feature="map"]') && /(?:[?#&])reportId=/.test(window.location.href);
-    const staffPage = supporterRegistrationPage || accountPage || reportPage || statisticsPage || reportMapPage || [
+    const staffPage = systemLogPage || supporterCoordinationPage || supporterRegistrationPage || accountPage || reportPage || statisticsPage || reportMapPage || [
       routes.dashboard,
       routes.sos,
       routes.map,
@@ -279,6 +281,9 @@ async function bootstrap() {
         window.location.replace(loginPage(activeLoginType));
         return;
       }
+      if (supporterCoordinationPage && (session.loginType !== 'STAFF' || session.role !== 'Dispatcher')) {
+        window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
+      }
       if (supporterRegistrationPage && (session.loginType !== 'STAFF' || !['Administrator','Dispatcher'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
@@ -290,7 +295,7 @@ async function bootstrap() {
       if (reportPage && (session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
-      if (statisticsPage && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
+      if ((systemLogPage || statisticsPage) && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       activeLoginType = session.loginType;

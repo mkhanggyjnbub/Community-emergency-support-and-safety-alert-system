@@ -54,7 +54,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRequestValidator<UpdateAccountBasicInfoRequest>, UpdateAccountBasicInfoRequestValidator>();
         services.AddSingleton<IRequestValidator<UpdateAccountStatusRequest>, UpdateAccountStatusRequestValidator>();
         services.AddScoped<IAccountService, AccountService>();
+        services.AddScoped<ISystemLogService, SystemLogService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
+        services.AddScoped<ISupporterSearchService, SupporterSearchService>();
+        services.AddScoped<ISupporterCoordinationService, SupporterCoordinationService>();
         services.AddScoped<ISosDispatchService, SosDispatchService>();
         services.AddHostedService<SosDispatchWorker>();
         services.AddScoped<ISafetyCircleService, SafetyCircleService>();

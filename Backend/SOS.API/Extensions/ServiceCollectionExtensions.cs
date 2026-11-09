@@ -18,6 +18,8 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.AddHttpContextAccessor();
+        services.AddScoped<SOS.DAL.Repositories.Interfaces.IActivityContextAccessor, HttpActivityContextAccessor>();
         services.AddControllers()
             .ConfigureApiBehaviorOptions(ApiBehaviorConfiguration.Configure)
             .AddOData(options =>
