@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SOS.DAL.ExternalServices.Ekyc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,8 +26,12 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddDbContext<SosDbContext>(options =>
-            options.UseNpgsql(
+        services.AddScoped<ISupporterCoordinationRepository, SupporterCoordinationRepository>();
+        services.TryAddScoped<IActivityContextAccessor, BackgroundActivityContextAccessor>();
+        services.AddScoped<ActivityLogInterceptor>();
+        services.AddScoped<ISystemLogRepository, SystemLogRepository>();
+        services.AddDbContext<SosDbContext>((provider, options) =>
+            options.AddInterceptors(provider.GetRequiredService<ActivityLogInterceptor>()).UseNpgsql(
                 configuration.GetConnectionString("DefaultConnection"),
                 npgsqlOptions => npgsqlOptions.UseNetTopologySuite()));
 
