@@ -26,3 +26,33 @@ public sealed record MapDirectionsResponse(
     double DurationSeconds,
     DateTimeOffset EstimatedArrivalAt,
     IReadOnlyList<MapDirectionStepResponse> Steps);
+
+public sealed record RouteRiskWarningResponse(
+    string Type,
+    Guid TargetId,
+    string Name,
+    string Severity,
+    string Message,
+    double? DistanceMeters,
+    double? OverlapMeters,
+    double ScoreContribution);
+
+public sealed record RouteRiskAssessmentResponse(
+    double RiskScore,
+    string RiskLevel,
+    string ScoringVersion,
+    DateTimeOffset AssessedAt,
+    IReadOnlyList<RouteRiskWarningResponse> Warnings);
+
+public sealed record SafeMapRouteResponse(
+    string RouteId,
+    bool IsRecommended,
+    MapDirectionsResponse Route,
+    RouteRiskAssessmentResponse RiskAssessment,
+    double AdditionalDurationSeconds,
+    double AdditionalDistanceMeters);
+
+public sealed record SafeMapDirectionsResponse(
+    string RecommendedRouteId,
+    string RecommendationReason,
+    IReadOnlyList<SafeMapRouteResponse> Routes);

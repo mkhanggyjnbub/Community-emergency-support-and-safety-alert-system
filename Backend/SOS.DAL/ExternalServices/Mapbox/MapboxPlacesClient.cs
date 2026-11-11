@@ -3,11 +3,13 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Models;
+using SOS.Shared.Exceptions;
 
 namespace SOS.DAL.ExternalServices.Mapbox;
 
-public sealed class MapboxPlacesClient : IMapPlacesProvider
+public sealed class MapboxPlacesClient : IMapPlacesClient
 {
+    private const string SearchReferencePrefix = "mapbox-search:";
     private readonly HttpClient _httpClient;
     private readonly MapboxOptions _options;
 
@@ -17,43 +19,129 @@ public sealed class MapboxPlacesClient : IMapPlacesProvider
         _options = options.Value;
     }
 
-    public string Name => "Mapbox";
-
-    public bool IsEnabled => true;
-
-    public bool CanHandleReference(string placeId) =>
-        !placeId.StartsWith("osm:", StringComparison.OrdinalIgnoreCase);
-
     public async Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(
         string query,
         CancellationToken cancellationToken = default)
     {
-        var response = await GetGeocodingResponseAsync(
-            query,
-            10,
-            true,
-            cancellationToken);
+        try
+        {
+            var token = GetAccessToken();
+            var sessionToken = Guid.NewGuid();
+            var requestUri =
+                $"search/searchbox/v1/suggest?q={Uri.EscapeDataString(query)}" +
+                $"&access_token={Uri.EscapeDataString(token)}" +
+                $"&session_token={sessionToken:D}" +
+                "&limit=10&country=VN&language=vi";
+            var response = await _httpClient.GetFromJsonAsync<MapboxSuggestResponse>(
+                requestUri,
+                cancellationToken);
 
-        return response?.Features
-            .Where(feature => !string.IsNullOrWhiteSpace(GetPlaceId(feature)))
-            .Select(feature => new MapPlaceSuggestionData
-            {
-                RefId = GetPlaceId(feature),
-                Name = GetName(feature),
-                Address = feature.Properties.PlaceFormatted?.Trim() ?? string.Empty,
-                Display = GetDisplay(feature)
-            })
-            .ToArray() ?? [];
+            return response?.Suggestions
+                .Where(suggestion => !string.IsNullOrWhiteSpace(suggestion.MapboxId))
+                .Select(suggestion => new MapPlaceSuggestionData
+                {
+                    RefId = BuildSearchReference(sessionToken, suggestion.MapboxId!),
+                    Name = GetName(suggestion),
+                    Address = suggestion.PlaceFormatted?.Trim() ?? string.Empty,
+                    Display = GetDisplay(suggestion)
+                })
+                .ToArray() ?? [];
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            throw new ExternalServiceUnavailableException("Mapbox place search is unavailable.", exception);
+        }
     }
 
     public async Task<MapPlaceDetailData?> GetDetailAsync(
         string placeId,
         CancellationToken cancellationToken = default)
     {
-        var response = await GetGeocodingResponseAsync(
-            placeId,
-            1,
-            false,
+        try
+        {
+            if (TryParseSearchReference(placeId, out var sessionToken, out var mapboxId))
+            {
+                return await GetSearchBoxDetailAsync(mapboxId, sessionToken, cancellationToken);
+            }
+
+            // Keep resolving old Mapbox references that may still exist in an already-open browser tab.
+            var response = await GetGeocodingResponseAsync(
+                placeId,
+                1,
+                false,
+                cancellationToken);
+            var feature = response?.Features.FirstOrDefault();
+            if (feature is null)
+            {
+                return null;
+            }
+
+            var coordinates = feature.Properties.Coordinates;
+            var longitude = coordinates?.Longitude ?? feature.Geometry.Coordinates.ElementAtOrDefault(0);
+            var latitude = coordinates?.Latitude ?? feature.Geometry.Coordinates.ElementAtOrDefault(1);
+            var context = feature.Properties.Context;
+
+            return new MapPlaceDetailData
+            {
+                Display = GetDisplay(feature),
+                Name = GetName(feature),
+                Address = feature.Properties.FullAddress?.Trim() ?? GetDisplay(feature),
+                Street = context?.Street?.Name?.Trim() ?? string.Empty,
+                Ward = context?.Neighborhood?.Name?.Trim()
+                    ?? context?.Locality?.Name?.Trim()
+                    ?? string.Empty,
+                District = context?.District?.Name?.Trim() ?? string.Empty,
+                City = context?.Place?.Name?.Trim()
+                    ?? context?.Region?.Name?.Trim()
+                    ?? string.Empty,
+                Latitude = latitude,
+                Longitude = longitude
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            throw new ExternalServiceUnavailableException("Mapbox place detail lookup is unavailable.", exception);
+        }
+    }
+
+    private async Task<MapboxGeocodingResponse?> GetGeocodingResponseAsync(
+        string query,
+        int limit,
+        bool autocomplete,
+        CancellationToken cancellationToken)
+    {
+        var token = GetAccessToken();
+
+        var requestUri =
+            $"search/geocode/v6/forward?q={Uri.EscapeDataString(query)}" +
+            $"&access_token={Uri.EscapeDataString(token)}" +
+            $"&limit={limit}&autocomplete={autocomplete.ToString().ToLowerInvariant()}" +
+            "&country=vn&language=vi";
+        return await _httpClient.GetFromJsonAsync<MapboxGeocodingResponse>(
+            requestUri,
+            cancellationToken);
+    }
+
+    private async Task<MapPlaceDetailData?> GetSearchBoxDetailAsync(
+        string mapboxId,
+        Guid sessionToken,
+        CancellationToken cancellationToken)
+    {
+        var token = GetAccessToken();
+        var requestUri =
+            $"search/searchbox/v1/retrieve/{Uri.EscapeDataString(mapboxId)}" +
+            $"?access_token={Uri.EscapeDataString(token)}" +
+            $"&session_token={sessionToken:D}";
+        var response = await _httpClient.GetFromJsonAsync<MapboxGeocodingResponse>(
+            requestUri,
             cancellationToken);
         var feature = response?.Features.FirstOrDefault();
         if (feature is null)
@@ -84,11 +172,7 @@ public sealed class MapboxPlacesClient : IMapPlacesProvider
         };
     }
 
-    private async Task<MapboxGeocodingResponse?> GetGeocodingResponseAsync(
-        string query,
-        int limit,
-        bool autocomplete,
-        CancellationToken cancellationToken)
+    private string GetAccessToken()
     {
         var token = _options.AccessToken.Trim();
         if (!token.StartsWith("pk.", StringComparison.Ordinal))
@@ -97,30 +181,59 @@ public sealed class MapboxPlacesClient : IMapPlacesProvider
                 "Mapbox:AccessToken must be a public token starting with 'pk.'.");
         }
 
-        var requestUri =
-            $"search/geocode/v6/forward?q={Uri.EscapeDataString(query)}" +
-            $"&access_token={Uri.EscapeDataString(token)}" +
-            $"&limit={limit}&autocomplete={autocomplete.ToString().ToLowerInvariant()}" +
-            "&country=vn&language=vi";
-        return await _httpClient.GetFromJsonAsync<MapboxGeocodingResponse>(
-            requestUri,
-            cancellationToken);
+        return token;
     }
 
-    private static string GetPlaceId(MapboxFeature feature) =>
-        (feature.Properties.MapboxId ?? feature.Id ?? string.Empty).Trim();
+    private static string BuildSearchReference(Guid sessionToken, string mapboxId) =>
+        $"{SearchReferencePrefix}{sessionToken:D}:{mapboxId}";
+
+    private static bool TryParseSearchReference(
+        string reference,
+        out Guid sessionToken,
+        out string mapboxId)
+    {
+        sessionToken = Guid.Empty;
+        mapboxId = string.Empty;
+        if (!reference.StartsWith(SearchReferencePrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var value = reference[SearchReferencePrefix.Length..];
+        var separatorIndex = value.IndexOf(':');
+        if (separatorIndex <= 0 ||
+            !Guid.TryParse(value[..separatorIndex], out sessionToken))
+        {
+            return false;
+        }
+
+        mapboxId = value[(separatorIndex + 1)..].Trim();
+        return mapboxId.Length > 0;
+    }
 
     private static string GetName(MapboxFeature feature) =>
         (feature.Properties.NamePreferred ?? feature.Properties.Name ?? string.Empty).Trim();
 
     private static string GetDisplay(MapboxFeature feature) =>
-        (feature.Properties.FullAddress
+        GetDisplay(feature.Properties);
+
+    private static string GetName(MapboxProperties properties) =>
+        (properties.NamePreferred ?? properties.Name ?? string.Empty).Trim();
+
+    private static string GetDisplay(MapboxProperties properties) =>
+        (properties.FullAddress
             ?? string.Join(", ", new[]
             {
-                GetName(feature),
-                feature.Properties.PlaceFormatted?.Trim()
+                GetName(properties),
+                properties.PlaceFormatted?.Trim()
             }.Where(value => !string.IsNullOrWhiteSpace(value))))
         .Trim();
+
+    private sealed class MapboxSuggestResponse
+    {
+        [JsonPropertyName("suggestions")]
+        public MapboxProperties[] Suggestions { get; init; } = [];
+    }
 
     private sealed class MapboxGeocodingResponse
     {

@@ -387,7 +387,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261105.2");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261112.4");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
@@ -396,7 +396,7 @@ async function bootstrap() {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261029.2");
+    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261112.2");
     await mountCheckpointModeration(checkpointModerationPage);
   }
   const dangerousRouteModerationPage = document.querySelector('[data-feature="dangerous-route-moderation"]');
@@ -405,7 +405,7 @@ async function bootstrap() {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountDangerousRouteModeration } = await import("./pages/dangerousRouteModerationPage.js?v=20261029.2");
+    const { mountDangerousRouteModeration } = await import("./pages/dangerousRouteModerationPage.js?v=20261112.2");
     await mountDangerousRouteModeration(dangerousRouteModerationPage);
   }
   const settingsHome = document.querySelector('[data-feature="settings-home"]');

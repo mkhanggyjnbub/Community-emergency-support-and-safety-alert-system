@@ -9,20 +9,17 @@ namespace SOS.Tests.ExternalServices;
 public sealed class MapboxPlacesClientTests
 {
     [TestMethod]
-    public async Task SearchAsync_RestrictsResultsToVietnam()
+    public async Task SearchAsync_UsesPoiCapableSearchBoxAndRestrictsResultsToVietnam()
     {
         const string responseJson = """
             {
-              "features": [
+              "suggestions": [
                 {
-                  "id": "place.123",
-                  "geometry": { "coordinates": [106.7219, 10.7950] },
-                  "properties": {
-                    "mapbox_id": "place.123",
-                    "name": "Landmark 81",
-                    "place_formatted": "Thành phố Hồ Chí Minh, Việt Nam",
-                    "full_address": "Landmark 81, Thành phố Hồ Chí Minh, Việt Nam"
-                  }
+                  "mapbox_id": "poi.123",
+                  "name": "Landmark 81",
+                  "feature_type": "poi",
+                  "place_formatted": "Ho Chi Minh City, Vietnam",
+                  "full_address": "Landmark 81, Ho Chi Minh City, Vietnam"
                 }
               ]
             }
@@ -39,7 +36,10 @@ public sealed class MapboxPlacesClientTests
         var results = await client.SearchAsync("Hanoi Opera House");
 
         Assert.HasCount(1, results);
-        StringAssert.Contains(handler.LastRequestUri?.Query, "country=vn");
+        StringAssert.Contains(handler.LastRequestUri?.AbsolutePath, "/search/searchbox/v1/suggest");
+        StringAssert.Contains(handler.LastRequestUri?.Query, "country=VN");
+        StringAssert.Contains(handler.LastRequestUri?.Query, "session_token=");
+        StringAssert.StartsWith(results[0].RefId, "mapbox-search:");
         Assert.AreEqual("Landmark 81", results[0].Name);
     }
 

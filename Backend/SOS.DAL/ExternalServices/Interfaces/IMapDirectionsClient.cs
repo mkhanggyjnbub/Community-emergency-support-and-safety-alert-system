@@ -11,4 +11,12 @@ public interface IMapDirectionsClient
         double destinationLongitude,
         string profile,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<MapDirectionData>> GetRoutesAsync(
+        double originLatitude,
+        double originLongitude,
+        double destinationLatitude,
+        double destinationLongitude,
+        string profile,
+        CancellationToken cancellationToken = default);
 }
