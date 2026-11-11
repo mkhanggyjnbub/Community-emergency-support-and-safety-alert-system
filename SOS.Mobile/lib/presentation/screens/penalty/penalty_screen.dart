@@ -67,7 +67,7 @@ class _PenaltyScreenState extends State<PenaltyScreen> {
                 ),
                 PenaltyStatus.ready =>
                   provider.items.isEmpty
-                      ? const Center(child: Text('No penalties found.'))
+                      ? const Center(child: Text('No penalties.'))
                       : RefreshIndicator(
                           onRefresh: () => provider.load(audience: _audience),
                           child: ListView.separated(

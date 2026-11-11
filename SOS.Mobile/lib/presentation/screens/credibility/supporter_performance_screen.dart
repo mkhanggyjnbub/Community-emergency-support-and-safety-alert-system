@@ -24,7 +24,7 @@ class _SupporterPerformanceScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Supporter Performance')),
+      appBar: AppBar(title: const Text('Performance')),
       body: Consumer<SupporterPerformanceProvider>(
         builder: (context, provider, _) {
           if (provider.isLoading && provider.performance == null) {
@@ -58,12 +58,7 @@ class _SupporterPerformanceScreenState
               padding: const EdgeInsets.all(16),
               children: [
                 const Text(
-                  'Performance Overview',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Metrics are calculated directly from your rescue tasks.',
+                  'Metrics from your rescue tasks.',
                   style: TextStyle(color: Color(0xFF64748B), height: 1.4),
                 ),
                 const SizedBox(height: 18),

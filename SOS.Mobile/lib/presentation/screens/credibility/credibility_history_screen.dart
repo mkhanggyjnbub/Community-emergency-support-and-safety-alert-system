@@ -46,14 +46,14 @@ class _SupportPointHistoryTabState extends State<_SupportPointHistoryTab>
     final submitted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Restore Support Points'),
+        title: const Text('Restore support points'),
         content: TextField(
           controller: controller,
           minLines: 4,
           maxLines: 7,
           maxLength: 2000,
           decoration: const InputDecoration(
-            labelText: 'Request reason',
+            labelText: 'Reason',
             hintText: 'Enter at least 10 characters',
           ),
         ),
@@ -85,7 +85,7 @@ class _SupportPointHistoryTabState extends State<_SupportPointHistoryTab>
       SnackBar(
         content: Text(
           success
-              ? 'Support Point restore request submitted.'
+              ? 'Request submitted.'
               : 'Unable to submit the request. Please try again.',
         ),
       ),
@@ -128,7 +128,7 @@ class _SupportPointHistoryTabState extends State<_SupportPointHistoryTab>
       );
     }
     if (provider.history.isEmpty) {
-      return const Center(child: Text('No Support Point history found.'));
+      return const Center(child: Text('No support point history.'));
     }
     return RefreshIndicator(
       onRefresh: () =>
@@ -250,13 +250,13 @@ class _CredibilityHistoryScreenState extends State<CredibilityHistoryScreen> {
       length: widget.includeSupportPoints ? 2 : 1,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Point History'),
+          title: const Text('History'),
           centerTitle: true,
           bottom: widget.includeSupportPoints
               ? const TabBar(
                   tabs: [
                     Tab(text: 'Credibility'),
-                    Tab(text: 'Support Points'),
+                    Tab(text: 'Support points'),
                   ],
                 )
               : null,
@@ -306,7 +306,7 @@ class _CredibilityHistoryScreenState extends State<CredibilityHistoryScreen> {
                       if (items.isEmpty) {
                         return const Center(
                           child: Text(
-                            'No credibility history found.',
+                            'No credibility history.',
                             style: TextStyle(color: Colors.grey),
                           ),
                         );
@@ -345,7 +345,7 @@ class _CredibilityHistoryScreenState extends State<CredibilityHistoryScreen> {
                                 title: Text(
                                   item.reason.isNotEmpty
                                       ? item.reason
-                                      : 'Credibility update',
+                                      : 'Score updated',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                     fontSize: 14,
@@ -353,7 +353,7 @@ class _CredibilityHistoryScreenState extends State<CredibilityHistoryScreen> {
                                 ),
                                 subtitle: Text(
                                   '${item.createdAt.day}/${item.createdAt.month}/${item.createdAt.year} ${item.createdAt.hour}:${item.createdAt.minute.toString().padLeft(2, '0')}'
-                                  '${!isPositive && widget.targetUserId == null ? '\nTap to request point restoration' : ''}',
+                                  '${!isPositive && widget.targetUserId == null ? '\nTap to request review' : ''}',
                                   style: const TextStyle(fontSize: 12),
                                 ),
                                 isThreeLine:

@@ -33,7 +33,7 @@ class _ViolationBehaviorScreenState extends State<ViolationBehaviorScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Violation Behaviors')),
+      appBar: AppBar(title: const Text('Violations')),
       body: Column(
         children: [
           Padding(
@@ -209,7 +209,7 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) => const Center(
     child: Padding(
       padding: EdgeInsets.all(24),
-      child: Text('No violation behaviors found.', textAlign: TextAlign.center),
+      child: Text('No violations found.', textAlign: TextAlign.center),
     ),
   );
 }

@@ -153,7 +153,7 @@ export async function mountProfileCredibility(root = document) {
   }
 
   async function loadCurrent() {
-    summaryFeedback.textContent = "Loading credibility...";
+    summaryFeedback.textContent = "Loading score...";
     try {
       const data = await getCurrentData();
       score.textContent = String(data.credibilityScore);
@@ -253,16 +253,18 @@ export async function mountProfileCredibility(root = document) {
     const streak = Number(data.currentStreak || 0);
     const credibilityScore = Number(data.credibilityScore || 0);
     const nextRewardPoints = Number(data.nextRewardPoints || 8);
+    const daysUntilReward = Number(data.daysUntilReward || 7);
+    const dayLabel = daysUntilReward === 1 ? "day" : "days";
     const completedInCycle = streak > 0 && streak % 7 === 0 ? 7 : streak % 7;
     checkInProgress.style.width = `${(completedInCycle / 7) * 100}%`;
     checkInButton.disabled = Boolean(data.checkedInToday);
-    checkInButton.textContent = data.checkedInToday ? "Checked in today" : "Check in now";
+    checkInButton.textContent = data.checkedInToday ? "Checked in today" : "Check in";
     if (credibilityScore >= 100) {
-      checkInStatus.textContent = `Maximum score 100/100 · ${streak}-day streak. You can still check in to maintain your streak, but no additional points will be added.`;
+      checkInStatus.textContent = `100/100. ${streak}-day streak. Check in to keep your streak; no points will be added.`;
     } else {
       checkInStatus.textContent = data.rewardPoints > 0
-        ? `${streak}-day streak · +${data.rewardPoints} credibility points earned today.`
-        : `${streak}-day streak · ${data.daysUntilReward} day(s) until the next +${nextRewardPoints}-point reward.`;
+        ? `${streak}-day streak. +${data.rewardPoints} credibility points today.`
+        : `${streak}-day streak. ${daysUntilReward} ${dayLabel} to +${nextRewardPoints} points.`;
     }
   }
 
@@ -298,12 +300,12 @@ export async function mountProfileCredibility(root = document) {
       root.getElementById("performanceResponse").textContent = `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`;
       feedback.textContent = "";
     } catch (error) {
-      feedback.textContent = error.message || "Unable to load Supporter performance.";
+      feedback.textContent = error.message || "Unable to load performance.";
     }
   }
 
   async function loadSupportPointHistory() {
-    supportHistoryFeedback.textContent = "Loading Support Point history...";
+    supportHistoryFeedback.textContent = "Loading support point history...";
     try {
       const history = await supporterPerformanceService.getHistory({ pageNumber: 1, pageSize: 50 });
       supportHistoryBody.replaceChildren();
@@ -320,7 +322,7 @@ export async function mountProfileCredibility(root = document) {
           const button = document.createElement("button");
           button.type = "button";
           button.className = "btn-outline profile-credibility__restore";
-          button.textContent = item.restoreRequestStatus === "pending" ? "Pending" : "Request restore";
+          button.textContent = item.restoreRequestStatus === "pending" ? "Pending" : "Request";
           button.disabled = item.restoreRequestStatus === "pending";
           button.addEventListener("click", () => openSupportPointRestore(item));
           action.append(button);
@@ -380,7 +382,7 @@ export async function mountProfileCredibility(root = document) {
 
   async function loadViolations() {
     const sequence = ++violationLoadSequence;
-    violationFeedback.textContent = "Loading violation behaviors...";
+    violationFeedback.textContent = "Loading violations...";
     violationList.replaceChildren();
     try {
       const audience = selectedViolationAudience ?? await getCurrentAudience();
@@ -389,7 +391,7 @@ export async function mountProfileCredibility(root = document) {
       selectRuleAudience(violationAudienceTabs, audience);
       const items = await violationBehaviorService.listActive({ audience });
       if (sequence !== violationLoadSequence) return;
-      violationFeedback.textContent = items.length ? "" : "No active violation behaviors found.";
+      violationFeedback.textContent = items.length ? "" : "No active violations.";
       for (const item of items) {
         const article = document.createElement("article");
         article.className = "profile-violation";
@@ -615,7 +617,7 @@ export async function mountProfileCredibility(root = document) {
       const historyId = restoreHistoryId.value;
       await credibilityService.requestRestore(historyId, restoreContent.value);
       restoreDialog.close();
-      restoreOptionsFeedback.textContent = "Restore request submitted and pending review.";
+      restoreOptionsFeedback.textContent = "Request submitted for review.";
       await loadRestoreOptions();
     } catch (error) {
       restoreFeedback.textContent = error.message || "Unable to submit the restore request.";
@@ -630,7 +632,7 @@ export async function mountProfileCredibility(root = document) {
       event.preventDefault();
       if (supportRestoreSubmit.disabled || !supportRestoreForm.reportValidity()) return;
       supportRestoreSubmit.disabled = true;
-      supportRestoreFeedback.textContent = "Sending request...";
+      supportRestoreFeedback.textContent = "Submitting...";
       try {
         await supporterPerformanceService.requestRestore(supportHistoryId.value, supportRestoreContent.value);
         supportRestoreDialog.close();

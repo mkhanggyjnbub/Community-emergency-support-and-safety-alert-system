@@ -32,7 +32,7 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
   String? _validateContent(String? value) {
     final content = value?.trim() ?? '';
     if (content.isEmpty) {
-      return 'Enter a reason for the restore request.';
+      return 'Enter a reason.';
     }
     if (content.length < 10) {
       return 'The reason must contain at least 10 characters.';
@@ -59,7 +59,7 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
         icon: const Icon(Icons.check_circle, color: Colors.green, size: 48),
         title: const Text('Request submitted'),
         content: const Text(
-          'Your point restore request was recorded and is awaiting review.',
+          'Your request is awaiting review.',
         ),
         actions: [
           FilledButton(
@@ -77,7 +77,7 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
     final history = widget.history;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Restore Credibility Points')),
+      appBar: AppBar(title: const Text('Restore credibility')),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -128,7 +128,7 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
                   validator: _validateContent,
                   textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(
-                    labelText: 'Restore request reason',
+                    labelText: 'Reason',
                     hintText:
                         'Explain why this deduction should be reviewed...',
                     alignLabelWithHint: true,
@@ -166,7 +166,7 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
                           label: Text(
                             provider.isSubmittingRestore
                                 ? 'Submitting...'
-                                : 'Submit request',
+                                : 'Submit',
                           ),
                         ),
                       ],

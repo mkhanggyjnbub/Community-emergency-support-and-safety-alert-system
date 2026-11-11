@@ -27,10 +27,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
   }
 
   void _loadCredibility() {
-    final provider = Provider.of<CredibilityProvider>(
-      context,
-      listen: false,
-    );
+    final provider = Provider.of<CredibilityProvider>(context, listen: false);
     provider.fetchCurrentCredibility(targetUserId: widget.targetUserId);
     if (widget.targetUserId == null) {
       provider.fetchCheckInStatus();
@@ -169,7 +166,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                 ],
                 const SizedBox(height: 20),
                 const Text(
-                  'CREDIBILITY FEATURES',
+                  'MORE',
                   style: TextStyle(
                     color: Color(0xFF64748B),
                     fontSize: 12,
@@ -182,8 +179,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   icon: Icons.history,
                   iconBg: const Color(0xFFD9FAED),
                   iconColor: const Color(0xFF0FAD7E),
-                  title: 'Point History',
-                  subtitle: 'View point changes and submit restore requests',
+                  title: 'History',
+                  subtitle: 'Point changes and restore requests',
                   onTap: () {
                     Navigator.push(
                       context,
@@ -203,9 +200,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                     icon: Icons.insights_outlined,
                     iconBg: const Color(0xFFE0F2FE),
                     iconColor: const Color(0xFF0284C7),
-                    title: 'Supporter Performance',
-                    subtitle:
-                        'View assigned tasks, completions and response metrics',
+                    title: 'Performance',
+                    subtitle: 'Tasks, completion rate and response time',
                     onTap: () {
                       Navigator.push(
                         context,
@@ -221,9 +217,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   icon: Icons.gavel_outlined,
                   iconBg: const Color(0xFFFFF3D6),
                   iconColor: const Color(0xFFF59E0B),
-                  title: 'Violation Behaviors',
-                  subtitle:
-                      'View violation definitions and their severity levels',
+                  title: 'Violations',
+                  subtitle: 'Rules and severity levels',
                   onTap: () {
                     Navigator.push(
                       context,
@@ -241,8 +236,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   iconBg: const Color(0xFFFFE7E7),
                   iconColor: const Color(0xFFB42318),
                   title: 'Penalties',
-                  subtitle:
-                      'View credibility deductions and suspension durations',
+                  subtitle: 'Point deductions and suspensions',
                   onTap: () {
                     Navigator.push(
                       context,
@@ -266,6 +260,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
     final checkIn = provider.checkInData;
     final checked = checkIn?.checkedInToday == true;
     final streak = checkIn?.currentStreak ?? 0;
+    final daysUntilReward = checkIn?.daysUntilReward ?? 7;
     final isMaximumScore = (checkIn?.credibilityScore ?? 0) >= 100;
     final completedInCycle = streak > 0 && streak % 7 == 0 ? 7 : streak % 7;
     final progress = completedInCycle / 7;
@@ -288,12 +283,12 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                 const SizedBox(width: 10),
                 const Expanded(
                   child: Text(
-                    'Daily credibility check-in',
+                    'Daily check-in',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                   ),
                 ),
                 Text(
-                  '$streak day${streak == 1 ? '' : 's'}',
+                  '$streak-day streak',
                   style: const TextStyle(
                     color: Color(0xFF15803D),
                     fontWeight: FontWeight.w700,
@@ -303,7 +298,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Complete each 7-day cycle to earn 7 base points plus a streak bonus.',
+              'Complete 7 days to earn 7 points plus a streak bonus.',
               style: TextStyle(color: Color(0xFF475569), fontSize: 12.5),
             ),
             if (isMaximumScore) ...[
@@ -322,7 +317,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Maximum score 100/100. You can still check in to maintain your streak, but no additional points will be added.',
+                        '100/100. Check in to keep your streak; no points will be added.',
                         style: TextStyle(
                           color: Color(0xFF166534),
                           fontSize: 12.5,
@@ -345,7 +340,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
             const SizedBox(height: 12),
             if (!isMaximumScore && (checkIn?.rewardPoints ?? 0) == 0) ...[
               Text(
-                '${checkIn?.daysUntilReward ?? 7} day(s) until the next +${checkIn?.nextRewardPoints ?? 8}-point reward.',
+                '$daysUntilReward ${daysUntilReward == 1 ? 'day' : 'days'} to +${checkIn?.nextRewardPoints ?? 8} points.',
                 style: const TextStyle(
                   color: Color(0xFF166534),
                   fontSize: 12.5,
@@ -367,10 +362,12 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                           SnackBar(
                             content: Text(
                               reward > 0
-                                  ? 'Check-in successful. You earned $reward credibility points.'
-                                  : (provider.checkInData?.credibilityScore ?? 0) >= 100
-                                      ? 'Check-in successful. Your credibility score is already at the maximum of 100.'
-                                      : 'Check-in successful.',
+                                  ? 'Checked in. +$reward credibility points.'
+                                  : (provider.checkInData?.credibilityScore ??
+                                            0) >=
+                                        100
+                                  ? 'Checked in. Score remains 100/100.'
+                                  : 'Checked in.',
                             ),
                           ),
                         );
@@ -381,7 +378,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : Icon(checked ? Icons.check_circle : Icons.touch_app),
-                label: Text(checked ? 'Checked in today' : 'Check in now'),
+                label: Text(checked ? 'Checked in today' : 'Check in'),
               ),
             ),
           ],
@@ -491,7 +488,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text(
-                      'Credibility score (0 - 100)',
+                      'Score (0 - 100)',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -611,7 +608,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                 ),
                 const SizedBox(height: 20),
                 _buildUnboundedPoints(
-                  label: 'Support Points',
+                  label: 'Support points',
                   value: data.supportPoints ?? 0,
                   color: const Color(0xFF0284C7),
                 ),
@@ -620,7 +617,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text(
-                      'Overall Credibility Score',
+                      'Credibility',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,

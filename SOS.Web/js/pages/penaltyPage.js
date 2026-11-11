@@ -148,7 +148,7 @@ export function mountPenaltyPage(root) {
     editingId = penalty?.penaltyId ?? null;
     editorForm.reset();
     editor.querySelector("[data-editor-title]").textContent = editingId
-      ? "Update penalty" : "Create penalty";
+      ? "Edit penalty" : "Create penalty";
     editorForm.elements.behaviorId.value = penalty?.behaviorId ?? "";
     editorForm.elements.penaltyName.value = penalty?.penaltyName ?? "";
     editorForm.elements.credibilityDeduction.value = penalty?.credibilityDeduction ?? 0;
@@ -184,7 +184,7 @@ export function mountPenaltyPage(root) {
         await penaltyService.create(payload());
         currentPage = 1;
       }
-      const message = editingId ? "Penalty version saved successfully." : "Penalty created successfully.";
+      const message = editingId ? "Penalty saved." : "Penalty created.";
       editor.close();
       await load();
       showFeedback(message, "success");
@@ -214,7 +214,7 @@ export function mountPenaltyPage(root) {
       deleteDialog.close();
       deletingPenalty = null;
       await load();
-      showFeedback("Penalty deleted successfully.", "success");
+      showFeedback("Penalty deleted.", "success");
     } catch (error) {
       errorElement.textContent = error.message || "Could not delete the penalty.";
       errorElement.focus();
@@ -243,8 +243,8 @@ export function mountPenaltyPage(root) {
         item.setAttribute("aria-selected", String(item === tab));
       }
       root.querySelector("[data-list-description]").textContent = currentAudience === "general"
-        ? "Penalties applicable to all community members."
-        : `Penalties applicable to ${currentAudience}s.`;
+        ? "Penalties for everyone."
+        : `${currentAudience[0].toUpperCase()}${currentAudience.slice(1)} penalties.`;
       void loadBehaviorOptions().catch((error) => {
         showFeedback(error.message || "Could not load violation behaviors.", "error");
       });
