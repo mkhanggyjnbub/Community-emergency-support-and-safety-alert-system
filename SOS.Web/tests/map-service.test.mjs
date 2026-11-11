@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { mapApi } from "../js/api/mapApi.js";
+import { mapApi } from "../js/api/mapApi.js?v=20261111.3";
 import { mapService } from "../js/services/mapService.js";
 
 describe("UT092 mapService.searchPlaces", () => {
@@ -66,6 +66,64 @@ describe("mapService.getDirections", () => {
     const request = vi.spyOn(mapApi, "getDirections");
     expect(() => mapService.getDirections(
       { latitude: 100, longitude: 106.1 },
+      { latitude: 10.2, longitude: 106.2 },
+    )).toThrow(TypeError);
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("mapService.loadMapAiAnalysis", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test("loads an AI moderation result for a supported map target", async () => {
+    const analysis = { status: "completed", recommendation: "review" };
+    const request = vi.spyOn(mapApi, "getMapAiAnalysis").mockResolvedValue(analysis);
+
+    await expect(mapService.loadMapAiAnalysis("checkpoint", "checkpoint-1"))
+      .resolves.toBe(analysis);
+    expect(request).toHaveBeenCalledWith("checkpoint", "checkpoint-1");
+  });
+
+  test("rejects unsupported targets without calling the API", () => {
+    const request = vi.spyOn(mapApi, "getMapAiAnalysis");
+
+    expect(() => mapService.loadMapAiAnalysis("danger_zone", "zone-1")).toThrow(TypeError);
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("mapService.getSafeDirections", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test("forwards normalized coordinates to the safe directions API", async () => {
+    const response = {
+      recommendedRouteId: "route-1",
+      recommendationReason: "One route was available.",
+      routes: [{
+        routeId: "route-1",
+        route: { distanceMeters: 1200, durationSeconds: 300 },
+        riskAssessment: { riskScore: 8, riskLevel: "low", warnings: [] },
+      }],
+    };
+    const request = vi.spyOn(mapApi, "getSafeDirections").mockResolvedValue(response);
+
+    await expect(mapService.getSafeDirections(
+      { latitude: "10.1", longitude: "106.1" },
+      { latitude: 10.2, longitude: 106.2 },
+    )).resolves.toBe(response);
+    expect(request).toHaveBeenCalledWith({
+      originLatitude: 10.1,
+      originLongitude: 106.1,
+      destinationLatitude: 10.2,
+      destinationLongitude: 106.2,
+      profile: "driving",
+    });
+  });
+
+  test("rejects invalid coordinates before calling the safe directions API", () => {
+    const request = vi.spyOn(mapApi, "getSafeDirections");
+    expect(() => mapService.getSafeDirections(
+      { latitude: 10.1, longitude: 206.1 },
       { latitude: 10.2, longitude: 106.2 },
     )).toThrow(TypeError);
     expect(request).not.toHaveBeenCalled();

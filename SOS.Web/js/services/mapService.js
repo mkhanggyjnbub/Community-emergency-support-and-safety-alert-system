@@ -1,4 +1,4 @@
-import { mapApi } from "../api/mapApi.js?v=20261104.2";
+import { mapApi } from "../api/mapApi.js?v=20261111.3";
 
 const MAPBOX_REVERSE_GEOCODING_URL = "https://api.mapbox.com/search/geocode/v6/reverse";
 
@@ -9,6 +9,13 @@ function normalizePlaces(response) {
 export const mapService = {
   loadConfiguration() {
     return mapApi.getConfiguration();
+  },
+
+  loadMapAiAnalysis(targetType, targetId) {
+    if (!["checkpoint", "dangerous_route"].includes(targetType) || !targetId) {
+      throw new TypeError("The AI analysis target is invalid.");
+    }
+    return mapApi.getMapAiAnalysis(targetType, targetId);
   },
 
   async searchPlaces(query) {
@@ -65,6 +72,27 @@ export const mapService = {
     }
 
     return mapApi.getDirections({
+      originLatitude: Number(origin.latitude),
+      originLongitude: Number(origin.longitude),
+      destinationLatitude: Number(destination.latitude),
+      destinationLongitude: Number(destination.longitude),
+      profile: "driving",
+    });
+  },
+
+  getSafeDirections(origin, destination) {
+    const isValidPoint = (point) =>
+      point
+      && Number.isFinite(Number(point.latitude))
+      && Number.isFinite(Number(point.longitude))
+      && Math.abs(Number(point.latitude)) <= 90
+      && Math.abs(Number(point.longitude)) <= 180;
+
+    if (!isValidPoint(origin) || !isValidPoint(destination)) {
+      throw new TypeError("The route origin or destination is invalid.");
+    }
+
+    return mapApi.getSafeDirections({
       originLatitude: Number(origin.latitude),
       originLongitude: Number(origin.longitude),
       destinationLatitude: Number(destination.latitude),

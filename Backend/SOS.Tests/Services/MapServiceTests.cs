@@ -186,6 +186,35 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    public async Task GetSafeDirectionsAsync_ReturnsRouteWithRiskAssessment()
+    {
+        var directions = new MapDirectionsClientStub
+        {
+            Route = new MapDirectionData(
+                [new(10.0, 106.0), new(10.1, 106.1)],
+                1500,
+                600,
+                [])
+        };
+        var recommendation = new SafeRouteRecommendationServiceStub();
+        var service = new MapService(
+            new MapProviderConfigurationStub(),
+            new MapPlacesClientStub(),
+            mapDirectionsClient: directions,
+            safeRouteRecommendationService: recommendation);
+
+        var result = await service.GetSafeDirectionsAsync(
+            new MapDirectionsRequest(10.0, 106.0, 10.1, 106.1));
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual("route-1", result.RecommendedRouteId);
+        Assert.HasCount(1, result.Routes);
+        Assert.AreEqual(1500, result.Routes[0].Route.DistanceMeters);
+        Assert.AreEqual(25, result.Routes[0].RiskAssessment.RiskScore);
+        Assert.AreSame(directions.Route, recommendation.LastRoutes?[0]);
+    }
+
+    [TestMethod]
     public async Task CreateCheckpointAsync_MoreThanTwoHundredMetresAway_IsRejected()
     {
         var service = CreateService();
@@ -419,6 +448,37 @@ public sealed class MapServiceTests
         {
             LastProfile = profile;
             return Task.FromResult(Route);
+        }
+
+        public Task<IReadOnlyList<MapDirectionData>> GetRoutesAsync(
+            double originLatitude,
+            double originLongitude,
+            double destinationLatitude,
+            double destinationLongitude,
+            string profile,
+            CancellationToken cancellationToken = default)
+        {
+            LastProfile = profile;
+            return Task.FromResult<IReadOnlyList<MapDirectionData>>(
+                Route is null ? [] : [Route]);
+        }
+    }
+
+    private sealed class SafeRouteRecommendationServiceStub : ISafeRouteRecommendationService
+    {
+        public IReadOnlyList<MapDirectionData>? LastRoutes { get; private set; }
+
+        public Task<SafeRouteRecommendation> RecommendAsync(
+            IReadOnlyList<MapDirectionData> routes,
+            CancellationToken cancellationToken = default)
+        {
+            LastRoutes = routes;
+            var risk = new RouteRiskAssessmentResponse(
+                25, "medium", "rule-v1", DateTimeOffset.UtcNow, []);
+            return Task.FromResult(new SafeRouteRecommendation(
+                "route-1",
+                "One route was available.",
+                [new SafeRouteCandidate("route-1", routes[0], risk, true, 0, 0)]));
         }
     }
 

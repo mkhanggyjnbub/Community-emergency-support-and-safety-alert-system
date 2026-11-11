@@ -1,12 +1,13 @@
 import { reportContextId } from '../utils/reportNavigation.js';
-import { mapService } from "../services/mapService.js?v=20261104.3";
+import { mapService } from "../services/mapService.js?v=20261111.3";
 import { createReportButton } from "../components/reportForm.js";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261104.3";
-import { mountDirectionsPlanner } from "./directionsPlanner.js?v=20261101.2";
+import { mountDirectionsPlanner } from "./directionsPlanner.js?v=20261112.2";
 import { createMapComments } from "../components/mapComments.js?v=20261101.2";
 import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261105.1";
+import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261112.2";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -156,7 +157,9 @@ export async function mountMap(root, session) {
     };
     bindDetailPanel(elements, state);
     bindSearch(elements, state);
-    state.directionsPlanner = mountDirectionsPlanner(root, map);
+    state.directionsPlanner = mountDirectionsPlanner(root, map, {
+      onOpen: () => closeDetailPanel(elements, state),
+    });
     await initializeCheckpoints(elements, state);
     await initializeDangerZones(elements, state);
     await initializeDangerousRoutes(elements, state);
@@ -219,7 +222,7 @@ async function focusReportedTarget(elements, state) {
       const heading = document.createElement('h2'); heading.textContent = 'Reported SOS';
       const message = document.createElement('p'); message.textContent = target.content || 'SOS request';
       const status = document.createElement('p'); status.textContent = `Status: ${target.status || 'Unknown'}`;
-      article.append(heading, message, status); openDetailPanel(elements, article);
+      article.append(heading, message, status); openDetailPanel(elements, article, state);
       new window.mapboxgl.Marker({ color: '#d5342b' }).setLngLat([target.longitude, target.latitude]).addTo(state.map);
       state.map.flyTo({ center: [target.longitude, target.latitude], zoom: 15, padding: detailPanelPadding() });
     } else throw new Error('The reported target cannot be opened on this map.');
@@ -235,7 +238,7 @@ async function focusReportedTarget(elements, state) {
     const heading = document.createElement('h2'); heading.textContent = 'Reported target';
     const message = document.createElement('p'); message.textContent = error.status === 403
       ? 'You do not have permission to view this reported target.' : error.message || 'Could not open the reported target.';
-    article.append(heading, message); openDetailPanel(elements, article);
+    article.append(heading, message); openDetailPanel(elements, article, state);
   }
 }
 
@@ -564,6 +567,9 @@ function showCheckpointDetails(elements, state, checkpoint) {
     appendDetailRow(details, labelText, valueText);
   });
   article.append(details);
+  if (state.canManageCheckpoints && checkpoint.status?.toLowerCase() === "pending") {
+    appendMapAiAnalysis(article, "checkpoint", checkpoint.checkpointId, { hideNotApplicable: true });
+  }
 
   const canChangeOwnedCheckpoint = state.canRequestCheckpointChanges
     && checkpoint.isOwnedByCurrentUser
@@ -602,7 +608,7 @@ function showCheckpointDetails(elements, state, checkpoint) {
   if (checkpoint.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
     article.append(createMapComments("checkpoint", checkpoint.checkpointId, state.session));
   }
-  openDetailPanel(elements, article);
+  openDetailPanel(elements, article, state);
   state.map.flyTo({
     center: [Number(checkpoint.longitude), Number(checkpoint.latitude)],
     zoom: Math.max(state.map.getZoom(), 14),
@@ -921,7 +927,7 @@ function showDangerZoneDetails(elements, state, zone) {
   if (zone.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
     article.append(createMapComments("danger_zone", zone.zoneId, state.session));
   }
-  openDetailPanel(elements, article);
+  openDetailPanel(elements, article, state);
   focusDangerZone(state, zone);
 }
 
@@ -1371,7 +1377,7 @@ function showDangerousRoutePicker(elements, state, routes) {
     list.append(disclosure);
   });
   article.append(eyebrow, heading, description, list);
-  openDetailPanel(elements, article);
+  openDetailPanel(elements, article, state);
 }
 
 function showDangerousRouteDetails(elements, state, route) {
@@ -1387,7 +1393,7 @@ function showDangerousRouteDetails(elements, state, route) {
   title.textContent = route.routeName || "Dangerous route";
   article.append(eyebrow, title);
   appendDangerousRouteDetailContent(article, elements, state, route);
-  openDetailPanel(elements, article);
+  openDetailPanel(elements, article, state);
   focusDangerousRoute(state, route);
 }
 
@@ -1430,6 +1436,9 @@ function appendDangerousRouteDetailContent(container, elements, state, route) {
     container.append(media);
   }
   container.append(description, details);
+  if (state.canManageCheckpoints && route.status?.toLowerCase() === "pending") {
+    appendMapAiAnalysis(container, "dangerous_route", route.routeId, { hideNotApplicable: true });
+  }
   const canChange = state.canManageCheckpoints || (state.canRequestCheckpointChanges
     && route.isOwnedByCurrentUser && route.status === "approved" && route.pendingChangeStatus !== "pending");
   if (canChange) {
@@ -2236,7 +2245,7 @@ function showPlaceOnMap(elements, state, detail, suggestion) {
     );
   });
   content.append(directionsButton);
-  openDetailPanel(elements, content);
+  openDetailPanel(elements, content, state);
   state.map.flyTo({
     center: coordinate,
     zoom: LOCATION_ZOOM,
@@ -2285,7 +2294,8 @@ function createLocationDetail(detail, suggestion) {
   return article;
 }
 
-function openDetailPanel(elements, content) {
+function openDetailPanel(elements, content, state) {
+  state?.directionsPlanner?.close();
   elements.detailContent.replaceChildren(content);
   elements.detailPanel.inert = false;
   elements.detailPanel.classList.add("is-open");
