@@ -1,4 +1,5 @@
 import { mapService } from "../services/mapService.js";
+import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261112.2";
 
 const PAGE_SIZE = 5;
 
@@ -190,7 +191,13 @@ function createRequestCard(item, onReview) {
 
   content.append(heading);
   if (description.textContent) content.append(description);
-  content.append(details, actions);
+  content.append(details);
+  if (item.moderationType === "create") {
+    appendMapAiAnalysis(content, "checkpoint", checkpoint.checkpointId, {
+      hideNotApplicable: true,
+    });
+  }
+  content.append(actions);
   if (imageUrl) {
     card.append(media, content);
   } else {
