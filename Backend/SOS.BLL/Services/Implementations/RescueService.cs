@@ -15,7 +15,9 @@ public sealed class RescueService(
     IUserRepository users,
     INotificationRepository notifications,
     ISosRequestService sosRequestService,
-    TimeProvider timeProvider) : IRescueService
+    TimeProvider timeProvider,
+    ISupporterCoordinationRepository coordination,
+    IAuthUnitOfWork work) : IRescueService
 {
     private static readonly string[] ActiveStatuses =
         ["pending", "accepted", "en_route", "arrived"];
@@ -36,6 +38,9 @@ public sealed class RescueService(
         var assignmentsBySos = assignments
             .GroupBy(rescue => rescue.SosRequestId)
             .ToDictionary(group => group.Key, group => group.Last());
+
+        if (await coordination.BusyAsync(supporterUserId, null, cancellationToken))
+            visible = visible.Where(request => assignmentsBySos.ContainsKey(request.SosRequestId)).ToArray();
 
         return visible.Select(request =>
         {
@@ -104,7 +109,12 @@ public sealed class RescueService(
             totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / pageSize));
     }
 
-    public async Task<AcceptRescueResponse> AcceptAsync(
+    public Task<AcceptRescueResponse> AcceptAsync(Guid supporterUserId, Guid sosRequestId,
+        CancellationToken cancellationToken = default) =>
+        work.ExecuteAsync($"coordination:supporter:{supporterUserId:N}",
+            ct => AcceptCoreAsync(supporterUserId, sosRequestId, ct), cancellationToken);
+
+    private async Task<AcceptRescueResponse> AcceptCoreAsync(
         Guid supporterUserId,
         Guid sosRequestId,
         CancellationToken cancellationToken = default)
@@ -122,6 +132,9 @@ public sealed class RescueService(
             sosRequestId,
             cancellationToken);
         if (existing is not null) return ToResponse(existing);
+        if (await coordination.BusyAsync(supporterUserId, null, cancellationToken))
+            throw new ConflictException("You already have an SOS assignment. Complete it before accepting another SOS.");
+        await coordination.LockSosAsync(sosRequestId, cancellationToken);
 
         var sos = await sosRequests.GetForUpdateAsync(sosRequestId, cancellationToken)
             ?? throw new KeyNotFoundException("SOS request not found.");

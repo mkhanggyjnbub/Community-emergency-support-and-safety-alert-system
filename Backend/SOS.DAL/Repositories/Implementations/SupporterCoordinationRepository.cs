@@ -15,8 +15,10 @@ public sealed class SupporterCoordinationRepository(SosDbContext db) : ISupporte
         return (await q.OrderBy(u => u.FullName).ThenBy(u => u.AppUserId).Skip((page-1)*size).Take(size).ToListAsync(ct), total);
     }
     public async Task<IReadOnlyList<AppUser>> CandidatesAsync(DateTime freshSince, CancellationToken ct) =>
-        await db.AppUsers.AsNoTracking().Where(u => u.UserType == "Supporter" && u.Status == "active" && u.SupporterStatus == "active" && u.IsAvailableForSupport && u.SupportLocation != null && u.SupportLocationCapturedAt >= freshSince && !db.RescueRequests.Any(a => a.SupporterUserId == u.AppUserId && (a.Status == "accepted" || a.Status == "en_route" || a.Status == "arrived") && (a.SosRequest.Status == "active" || a.SosRequest.Status == "pending"))).ToListAsync(ct);
-    public Task<bool> BusyAsync(Guid supporter, Guid? exceptSos, CancellationToken ct) => db.RescueRequests.AnyAsync(a => a.SupporterUserId == supporter && (!exceptSos.HasValue || a.SosRequestId != exceptSos.Value) && (a.Status == "accepted" || a.Status == "en_route" || a.Status == "arrived") && (a.SosRequest.Status == "active" || a.SosRequest.Status == "pending"), ct);
+        await CandidatesQuery(freshSince).ToListAsync(ct);
+    private IQueryable<AppUser> CandidatesQuery(DateTime freshSince) =>
+        db.AppUsers.AsNoTracking().Where(u => u.UserType == "Supporter" && u.Status == "active" && u.SupporterStatus == "active" && u.IsAvailableForSupport && u.SupportLocation != null && u.SupportLocationCapturedAt >= freshSince && !db.RescueRequests.Any(a => a.SupporterUserId == u.AppUserId && (a.Status == "pending" || a.Status == "accepted" || a.Status == "en_route" || a.Status == "arrived") && (a.SosRequest.Status == "active" || a.SosRequest.Status == "pending")));
+    public Task<bool> BusyAsync(Guid supporter, Guid? exceptSos, CancellationToken ct) => db.RescueRequests.AnyAsync(a => a.SupporterUserId == supporter && (!exceptSos.HasValue || a.SosRequestId != exceptSos.Value) && (a.Status == "pending" || a.Status == "accepted" || a.Status == "en_route" || a.Status == "arrived") && (a.SosRequest.Status == "active" || a.SosRequest.Status == "pending"), ct);
     public async Task LockSosAsync(Guid id, CancellationToken ct)
     {
         // Coordinate with ordinary SOS updates too: do not reopen a concurrently closed SOS.
