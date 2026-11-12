@@ -68,7 +68,7 @@ class _SupporterPerformanceScreenState
                   physics: const NeverScrollableScrollPhysics(),
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
-                  childAspectRatio: 1.35,
+                  mainAxisExtent: 150,
                   children: [
                     _Metric(
                       'Assigned',
@@ -131,11 +131,20 @@ class _Metric extends StatelessWidget {
       children: [
         Icon(icon, color: const Color(0xFF0FAD7E)),
         const Spacer(),
-        Text(label, style: const TextStyle(color: Color(0xFF64748B))),
-        const SizedBox(height: 4),
         Text(
-          value,
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          label,
+          maxLines: 2,
+          style: const TextStyle(color: Color(0xFF64748B), height: 1.2),
+        ),
+        const SizedBox(height: 4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            maxLines: 1,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
         ),
       ],
     ),

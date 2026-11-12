@@ -17,6 +17,12 @@ public partial class ViolationBehavior
 
     public bool IsActive { get; set; }
 
+    public string TargetActorType { get; set; } = null!;
+
+    public DateTime CreatedAt { get; set; }
+
+    public DateTime UpdatedAt { get; set; }
+
     public virtual ICollection<Penalty> Penalties { get; set; } = new List<Penalty>();
 
     public virtual ICollection<ViolationRecord> ViolationRecords { get; set; } = new List<ViolationRecord>();

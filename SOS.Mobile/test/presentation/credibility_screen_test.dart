@@ -10,6 +10,11 @@ void main() {
   testWidgets('renders customer credibility view with priority and score bar', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final customerData = CredibilityModel(
       userId: 'user-c1',
       fullName: 'Nguyen Van A',
@@ -37,12 +42,20 @@ void main() {
     expect(find.text('Check in'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('History'), 300);
     expect(find.text('History'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Restore requests'), 300);
+    expect(find.text('Restore requests'), findsOneWidget);
     expect(find.text('Violations'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('renders supporter credibility summary and performance action', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final supporterData = CredibilityModel(
       userId: 'user-s1',
       fullName: 'Le Thi Supporter',
@@ -77,6 +90,8 @@ void main() {
     expect(find.text('92 / 100'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Performance'), 300);
     expect(find.text('Performance'), findsOneWidget);
+    expect(find.text('Restore requests'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 

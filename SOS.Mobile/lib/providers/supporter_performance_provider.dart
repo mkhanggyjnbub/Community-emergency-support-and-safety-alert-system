@@ -49,13 +49,16 @@ class SupporterPerformanceProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> loadHistory({int pageNumber = 1}) async {
+  Future<void> loadHistory({int pageNumber = 1, int pageSize = 10}) async {
     final requestId = ++_historyRequestId;
     _isHistoryLoading = true;
     historyErrorMessage = null;
     _notify();
     try {
-      final page = await _repository.getHistory(pageNumber: pageNumber);
+      final page = await _repository.getHistory(
+        pageNumber: pageNumber,
+        pageSize: pageSize,
+      );
       if (!_isCurrentHistoryRequest(requestId)) return;
       history = page.items;
       historyPageNumber = page.pageNumber;

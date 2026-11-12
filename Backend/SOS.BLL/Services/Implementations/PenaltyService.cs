@@ -2,6 +2,7 @@ using SOS.BLL.DTOs.Penalties;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -67,6 +68,7 @@ public sealed class PenaltyService : IPenaltyService
             request.BehaviorId,
             request.PenaltyName,
             request.CredibilityDeduction,
+            request.SupportPointDeduction,
             request.SuspensionMinutes,
             request.IsPermanentSuspension,
             cancellationToken);
@@ -77,6 +79,7 @@ public sealed class PenaltyService : IPenaltyService
             BehaviorId = values.BehaviorId,
             PenaltyName = values.Name,
             CredibilityDeduction = values.CredibilityDeduction,
+            SupportPointDeduction = values.SupportPointDeduction,
             SuspensionMinutes = values.SuspensionMinutes,
             IsPermanentSuspension = values.IsPermanentSuspension,
             IsActive = request.IsActive,
@@ -101,6 +104,7 @@ public sealed class PenaltyService : IPenaltyService
             request.BehaviorId,
             request.PenaltyName,
             request.CredibilityDeduction,
+            request.SupportPointDeduction,
             request.SuspensionMinutes,
             request.IsPermanentSuspension,
             cancellationToken);
@@ -116,6 +120,7 @@ public sealed class PenaltyService : IPenaltyService
         var configurationChanged = penalty.BehaviorId != values.BehaviorId ||
                                    penalty.PenaltyName != values.Name ||
                                    penalty.CredibilityDeduction != values.CredibilityDeduction ||
+                                   penalty.SupportPointDeduction != values.SupportPointDeduction ||
                                    penalty.SuspensionMinutes != values.SuspensionMinutes ||
                                    penalty.IsPermanentSuspension != values.IsPermanentSuspension;
         var now = DateTime.UtcNow;
@@ -125,14 +130,15 @@ public sealed class PenaltyService : IPenaltyService
         {
             // Once a penalty is referenced by a violation record, keep that version immutable.
             // A changed configuration becomes a new version while the old version is retained.
-            penalty.IsActive = false;
-            penalty.UpdatedAt = now;
+            // SaveWithExclusiveActivationAsync deactivates the old active version atomically
+            // only when the replacement itself is active.
             var replacement = new Penalty
             {
                 PenaltyId = Guid.NewGuid(),
                 BehaviorId = values.BehaviorId,
                 PenaltyName = values.Name,
                 CredibilityDeduction = values.CredibilityDeduction,
+                SupportPointDeduction = values.SupportPointDeduction,
                 SuspensionMinutes = values.SuspensionMinutes,
                 IsPermanentSuspension = values.IsPermanentSuspension,
                 IsActive = request.IsActive,
@@ -147,6 +153,7 @@ public sealed class PenaltyService : IPenaltyService
         penalty.BehaviorId = values.BehaviorId;
         penalty.PenaltyName = values.Name;
         penalty.CredibilityDeduction = values.CredibilityDeduction;
+        penalty.SupportPointDeduction = values.SupportPointDeduction;
         penalty.SuspensionMinutes = values.SuspensionMinutes;
         penalty.IsPermanentSuspension = values.IsPermanentSuspension;
         penalty.IsActive = request.IsActive;
@@ -156,34 +163,36 @@ public sealed class PenaltyService : IPenaltyService
         return await GetByIdAsync(penaltyId, includeInactive: true, cancellationToken);
     }
 
-    public async Task DeleteAsync(
+    public async Task<DeletePenaltyResultDto> DeleteAsync(
         Guid penaltyId,
         CancellationToken cancellationToken = default)
     {
         EnsureValidId(penaltyId, nameof(penaltyId));
-        var penalty = await _repository.GetByIdAsync(
+        var outcome = await _repository.DeleteOrDeactivateAsync(
             penaltyId,
-            asTracking: true,
+            DateTime.UtcNow,
             cancellationToken);
-        if (penalty is null)
+        if (outcome == PenaltyDeleteOutcome.NotFound)
         {
             throw new KeyNotFoundException($"Penalty with ID '{penaltyId}' was not found.");
         }
 
-        if (await _repository.HasViolationRecordsAsync(penaltyId, cancellationToken))
-        {
-            throw new InvalidOperationException(
-                "This penalty is already used by a violation record. Deactivate it instead of deleting it.");
-        }
-
-        _repository.Delete(penalty);
-        await _repository.SaveChangesAsync(cancellationToken);
+        return outcome == PenaltyDeleteOutcome.Deleted
+            ? new DeletePenaltyResultDto(
+                penaltyId,
+                "deleted",
+                "Penalty deleted successfully.")
+            : new DeletePenaltyResultDto(
+                penaltyId,
+                "deactivated",
+                "The penalty is used by violation history and was deactivated instead.");
     }
 
-    private async Task<(Guid BehaviorId, string Name, int CredibilityDeduction, int SuspensionMinutes, bool IsPermanentSuspension)> ValidateAsync(
+    private async Task<(Guid BehaviorId, string Name, int CredibilityDeduction, int SupportPointDeduction, int SuspensionMinutes, bool IsPermanentSuspension)> ValidateAsync(
         Guid behaviorId,
         string? name,
         int credibilityDeduction,
+        int supportPointDeduction,
         int suspensionMinutes,
         bool isPermanentSuspension,
         CancellationToken cancellationToken)
@@ -200,6 +209,11 @@ public sealed class PenaltyService : IPenaltyService
             throw new ArgumentException("CredibilityDeduction must be between 0 and 100.");
         }
 
+        if (supportPointDeduction < 0)
+        {
+            throw new ArgumentException("SupportPointDeduction cannot be negative.");
+        }
+
         if (suspensionMinutes < 0)
         {
             throw new ArgumentException("SuspensionMinutes cannot be negative.");
@@ -212,28 +226,46 @@ public sealed class PenaltyService : IPenaltyService
 
         var behavior = await _repository.GetBehaviorAsync(behaviorId, cancellationToken)
             ?? throw new ArgumentException("BehaviorId must reference an existing violation behavior.");
+        if (string.Equals(behavior.TargetActorType, "CUSTOMER", StringComparison.OrdinalIgnoreCase) &&
+            supportPointDeduction > 0)
+        {
+            throw new ArgumentException("Customer penalties cannot deduct Support Points.");
+        }
+
+        if (credibilityDeduction == 0 && supportPointDeduction == 0 && suspensionMinutes == 0 && !isPermanentSuspension)
+        {
+            throw new ArgumentException("A penalty must define at least one consequence.");
+        }
         ValidateSeverityConsequences(
             behavior.Severity,
             credibilityDeduction,
+            supportPointDeduction,
             suspensionMinutes,
             isPermanentSuspension);
 
-        return (behaviorId, normalizedName, credibilityDeduction, suspensionMinutes, isPermanentSuspension);
+        return (behaviorId, normalizedName, credibilityDeduction, supportPointDeduction, suspensionMinutes, isPermanentSuspension);
     }
 
     private static void ValidateSeverityConsequences(
         string severity,
         int credibilityDeduction,
+        int supportPointDeduction,
         int suspensionMinutes,
         bool isPermanentSuspension)
     {
         var normalized = severity.Trim().ToLowerInvariant();
+        var hasSupportPointConsequence = supportPointDeduction > 0;
         var valid = normalized switch
         {
             "low" => credibilityDeduction <= 10 && suspensionMinutes <= 1440 && !isPermanentSuspension,
-            "medium" => credibilityDeduction is >= 5 and <= 25 && suspensionMinutes <= 4320 && !isPermanentSuspension,
-            "high" => credibilityDeduction is >= 20 and <= 50 && suspensionMinutes <= 20160 && !isPermanentSuspension,
-            "critical" => credibilityDeduction is >= 40 and <= 100,
+            "medium" => credibilityDeduction <= 25 &&
+                        (credibilityDeduction >= 5 || hasSupportPointConsequence) &&
+                        suspensionMinutes <= 4320 && !isPermanentSuspension,
+            "high" => credibilityDeduction <= 50 &&
+                      (credibilityDeduction >= 20 || hasSupportPointConsequence) &&
+                      suspensionMinutes <= 20160 && !isPermanentSuspension,
+            "critical" => credibilityDeduction <= 100 &&
+                          (credibilityDeduction >= 40 || hasSupportPointConsequence || isPermanentSuspension),
             _ => false
         };
 
@@ -268,8 +300,10 @@ public sealed class PenaltyService : IPenaltyService
         penalty.BehaviorId,
         penalty.Behavior.BehaviorCode,
         penalty.Behavior.BehaviorName,
+        penalty.Behavior.TargetActorType,
         penalty.PenaltyName,
         penalty.CredibilityDeduction,
+        penalty.SupportPointDeduction,
         penalty.SuspensionMinutes,
         penalty.IsPermanentSuspension,
         penalty.IsActive,

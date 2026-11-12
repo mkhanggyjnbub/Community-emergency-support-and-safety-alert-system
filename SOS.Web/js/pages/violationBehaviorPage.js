@@ -187,8 +187,12 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
     editor.querySelector("[data-editor-title]").textContent = editingId
       ? "Edit behavior"
       : "Create behavior";
-    const codeParts = splitBehaviorCode(behavior?.behaviorCode, currentAudience);
-    editorForm.elements.behaviorAudience.value = codeParts.audience;
+    const responseActorType = behavior?.targetActorType?.toLowerCase();
+    const fallbackAudience = behaviorAudiencePrefixes[responseActorType]
+      ? responseActorType
+      : currentAudience;
+    const codeParts = splitBehaviorCode(behavior?.behaviorCode, fallbackAudience);
+    editorForm.elements.targetActorType.value = codeParts.audience;
     editorForm.elements.behaviorCode.value = codeParts.code;
     editorForm.elements.behaviorName.value = behavior?.behaviorName ?? "";
     editorForm.elements.description.value = behavior?.description ?? "";
@@ -207,12 +211,13 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
   function editorPayload() {
     return {
       behaviorCode: composeBehaviorCode(
-        editorForm.elements.behaviorAudience.value,
+        editorForm.elements.targetActorType.value,
         editorForm.elements.behaviorCode.value,
       ),
       behaviorName: editorForm.elements.behaviorName.value,
       description: editorForm.elements.description.value,
       severity: editorForm.elements.severity.value,
+      targetActorType: editorForm.elements.targetActorType.value.toUpperCase(),
       isActive: editorForm.elements.isActive.checked,
     };
   }
@@ -220,7 +225,7 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
   function updateCodePreview() {
     try {
       codePreview.textContent = composeBehaviorCode(
-        editorForm.elements.behaviorAudience.value,
+        editorForm.elements.targetActorType.value,
         editorForm.elements.behaviorCode.value || "CODE",
       );
     } catch {
@@ -252,7 +257,7 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
       const successMessage = editingId
         ? "Behavior updated."
         : "Behavior created.";
-      currentAudience = editorForm.elements.behaviorAudience.value;
+      currentAudience = editorForm.elements.targetActorType.value;
       currentPage = 1;
       for (const tab of audienceTabs) {
         tab.setAttribute("aria-selected", String(tab.dataset.audience === currentAudience));
@@ -284,11 +289,15 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
     deleteButton.disabled = true;
     errorElement.textContent = "";
     try {
-      await violationBehaviorService.delete(deletingBehavior.behaviorId);
+      const result = await violationBehaviorService.delete(deletingBehavior.behaviorId);
       deleteDialog.close();
       deletingBehavior = null;
       await load();
-      showFeedback("Behavior deleted.", "success");
+      showFeedback(result.message || (
+        result.action === "deactivated"
+          ? "Behavior deactivated."
+          : "Behavior deleted."
+      ), "success");
     } catch (error) {
       errorElement.textContent = error.message || "Could not delete the violation behavior.";
       errorElement.focus();
@@ -298,7 +307,7 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
   }
 
   root.querySelector("[data-create]").addEventListener("click", () => openEditor());
-  editorForm.elements.behaviorAudience.addEventListener("change", updateCodePreview);
+  editorForm.elements.targetActorType.addEventListener("change", updateCodePreview);
   editorForm.elements.behaviorCode.addEventListener("input", updateCodePreview);
   root.querySelector("[data-editor-cancel]").addEventListener("click", closeEditor);
   root.querySelector("[data-delete-cancel]").addEventListener("click", () => deleteDialog.close());

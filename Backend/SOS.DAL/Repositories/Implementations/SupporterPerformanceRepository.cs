@@ -66,6 +66,9 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({targetUserId.ToString()}, 0))",
+                cancellationToken);
             if (await db.SupportPointHistories.AnyAsync(item => item.IdempotencyKey == idempotencyKey, cancellationToken))
                 throw new InvalidOperationException("This support point update has already been processed.");
 
@@ -94,9 +97,9 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                 SupporterUserId = targetUserId,
                 PointDelta = appliedDelta,
                 BalanceAfter = newBalance,
-                EventType = "adjustment",
+                EventType = "manual_adjustment",
                 Reason = reason,
-                ApprovedByStaffId = administratorId,
+                PerformedByStaffId = administratorId,
                 IdempotencyKey = idempotencyKey,
                 CreatedAt = changedAt
             };
@@ -133,6 +136,174 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
             if (request.SupportPointHistoryId.HasValue &&
                 await HasPendingRestoreRequestAsync(request.RequesterUserId, request.SupportPointHistoryId.Value, cancellationToken))
                 throw new InvalidOperationException("A restore request for this deduction is already pending.");
+            throw;
+        }
+    }
+
+    public async Task<(List<PointRestoreRequest> Items, int TotalCount)> GetPagedRestoreRequestsAsync(
+        Guid? requesterUserId,
+        string? status,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = db.PointRestoreRequests
+            .AsNoTracking()
+            .Where(request => request.SupportPointHistoryId != null)
+            .Include(request => request.RequesterUser)
+            .Include(request => request.SupportPointHistory)
+            .AsQueryable();
+
+        if (requesterUserId.HasValue)
+            query = query.Where(request => request.RequesterUserId == requesterUserId.Value);
+        if (!string.IsNullOrWhiteSpace(status))
+            query = query.Where(request => request.Status == status);
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderByDescending(request => request.CreatedAt)
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+        return (items, totalCount);
+    }
+
+    public Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(
+        Guid restoreRequestId,
+        CancellationToken cancellationToken = default) =>
+        db.PointRestoreRequests
+            .AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.SupportPointHistory)
+            .FirstOrDefaultAsync(
+                request => request.RestoreRequestId == restoreRequestId &&
+                           request.SupportPointHistoryId != null,
+                cancellationToken);
+
+    public async Task<PointRestoreRequest> ReviewRestoreRequestAsync(
+        Guid restoreRequestId,
+        Guid reviewerStaffId,
+        string decision,
+        int? restoredPoints,
+        string reviewNote,
+        DateTime reviewedAt,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            var request = await db.PointRestoreRequests
+                .FromSqlInterpolated(
+                    $"SELECT * FROM point_restore_request WHERE restore_request_id = {restoreRequestId} AND support_point_history_id IS NOT NULL FOR UPDATE")
+                .Include(item => item.RequesterUser)
+                .Include(item => item.SupportPointHistory)
+                .FirstOrDefaultAsync(cancellationToken)
+                ?? throw new KeyNotFoundException(
+                    $"Support Point restore request with ID '{restoreRequestId}' was not found.");
+
+            if (!string.Equals(request.Status, "pending", StringComparison.OrdinalIgnoreCase) ||
+                request.ReviewedByStaffId.HasValue ||
+                request.ReviewedAt.HasValue)
+            {
+                throw new InvalidOperationException("This restore request has already been reviewed.");
+            }
+            if (decision is not ("approved" or "rejected"))
+            {
+                throw new ArgumentException(
+                    "Decision must be approved or rejected.",
+                    nameof(decision));
+            }
+            if (!string.Equals(request.RequesterUser.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "Support Point restoration is only available for Supporter accounts.");
+            }
+
+            var sourceHistory = request.SupportPointHistory
+                ?? throw new InvalidOperationException(
+                    "The restore request is missing its Support Point history entry.");
+            if (sourceHistory.SupporterUserId != request.RequesterUserId)
+            {
+                throw new InvalidOperationException(
+                    "The restore request does not belong to the Supporter who owns the deduction.");
+            }
+            if (sourceHistory.PointDelta >= 0)
+            {
+                throw new InvalidOperationException("Only a Support Point deduction can be restored.");
+            }
+
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({sourceHistory.SupportPointHistoryId.ToString()}, 0))",
+                cancellationToken);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({request.RequesterUserId.ToString()}, 0))",
+                cancellationToken);
+
+            if (string.Equals(decision, "approved", StringComparison.Ordinal))
+            {
+                var originallyDeducted = sourceHistory.PointDelta == int.MinValue
+                    ? int.MaxValue
+                    : Math.Abs(sourceHistory.PointDelta);
+                var previouslyRestored = await db.PointRestoreRequests
+                    .Where(item => item.SupportPointHistoryId == sourceHistory.SupportPointHistoryId &&
+                                   item.RestoreRequestId != restoreRequestId &&
+                                   item.Status == "approved")
+                    .SumAsync(item => item.RestoredPoints ?? 0, cancellationToken);
+                var remainingRestorable = Math.Max(0, originallyDeducted - previouslyRestored);
+                if (remainingRestorable == 0)
+                {
+                    throw new InvalidOperationException(
+                        "This Support Point deduction has already been fully restored.");
+                }
+                if (restoredPoints is null or < 1 || restoredPoints > remainingRestorable)
+                {
+                    throw new ArgumentException(
+                        $"RestoredPoints must be between 1 and {remainingRestorable}.",
+                        nameof(restoredPoints));
+                }
+
+                var performance = await db.SupporterPerformances
+                    .FirstOrDefaultAsync(
+                        item => item.SupporterUserId == request.RequesterUserId,
+                        cancellationToken)
+                    ?? throw new InvalidOperationException(
+                        "The requester does not have a Supporter performance record.");
+
+                performance.CurrentSupportPoints = checked(
+                    performance.CurrentSupportPoints + restoredPoints.Value);
+                performance.UpdatedAt = reviewedAt;
+                await db.SupportPointHistories.AddAsync(new SupportPointHistory
+                {
+                    SupportPointHistoryId = Guid.NewGuid(),
+                    SupporterUserId = request.RequesterUserId,
+                    SourceRestoreRequestId = restoreRequestId,
+                    PerformedByStaffId = reviewerStaffId,
+                    PointDelta = restoredPoints.Value,
+                    BalanceAfter = performance.CurrentSupportPoints,
+                    EventType = "restoration",
+                    Reason = $"Support Points restored: {reviewNote}",
+                    IdempotencyKey = $"support-point-restore:{restoreRequestId}",
+                    CreatedAt = reviewedAt
+                }, cancellationToken);
+            }
+            else
+            {
+                restoredPoints = null;
+            }
+
+            request.Status = decision;
+            request.RestoredPoints = restoredPoints;
+            request.ReviewNote = reviewNote;
+            request.ReviewedByStaffId = reviewerStaffId;
+            request.ReviewedAt = reviewedAt;
+
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return request;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
             throw;
         }
     }

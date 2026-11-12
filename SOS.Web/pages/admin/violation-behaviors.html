@@ -68,8 +68,8 @@
               <h2 data-editor-title>Create behavior</h2>
             </div>
             <label>
-              Audience
-              <select name="behaviorAudience" required>
+              Target actor type
+              <select name="targetActorType" required>
                 <option value="customer">Customer</option>
                 <option value="supporter">Supporter</option>
                 <option value="general">General</option>
@@ -118,7 +118,7 @@
             <h2>Delete behavior?</h2>
             <p data-delete-name></p>
           </div>
-          <p>Delete only if unused; otherwise deactivate it.</p>
+          <p>An unused behavior will be deleted. If penalties, reports, or violation history reference it, the behavior will be deactivated instead.</p>
           <p class="behavior-dialog__error" data-delete-error role="alert" tabindex="-1"></p>
           <div class="behavior-dialog__actions">
             <button type="button" class="btn btn-secondary" data-delete-cancel>Cancel</button>

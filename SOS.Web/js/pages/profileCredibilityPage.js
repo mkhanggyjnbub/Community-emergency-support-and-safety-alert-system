@@ -31,7 +31,7 @@ function showMessage(body, columns, message) {
   body.replaceChildren(row);
 }
 
-function restoreStatus(item) {
+export function restoreStatus(item) {
   const status = (item.restoreRequestStatus || "").toLowerCase();
   if (status === "pending") return { status, label: "Pending review", blocksRequest: true };
   if (status === "approved") {
@@ -80,6 +80,12 @@ export async function mountProfileCredibility(root = document) {
   const penaltyAudienceTabs = [...panel.querySelectorAll("[data-penalty-audience]")];
   const restoreOptionsBody = root.getElementById("profileCredibilityRestoreBody");
   const restoreOptionsFeedback = root.getElementById("credibilityRestoreOptionsFeedback");
+  const restoreTypeTabs = [...panel.querySelectorAll("[data-restore-type]")];
+  const supportPointRestoreTab = root.getElementById("supportPointRestoreTab");
+  const credibilityRestoreOptionsPanel = root.getElementById("credibilityRestoreOptionsPanel");
+  const supportPointRestoreOptionsPanel = root.getElementById("supportPointRestoreOptionsPanel");
+  const supportRestoreOptionsBody = root.getElementById("profileSupportPointRestoreBody");
+  const supportRestoreOptionsFeedback = root.getElementById("supportPointRestoreOptionsFeedback");
   const previous = root.getElementById("credibilityHistoryPrevious");
   const next = root.getElementById("credibilityHistoryNext");
   const pageLabel = root.getElementById("credibilityHistoryPageLabel");
@@ -112,6 +118,7 @@ export async function mountProfileCredibility(root = document) {
   let currentAudience = null;
   let selectedViolationAudience = null;
   let selectedPenaltyAudience = null;
+  let currentData = null;
   let currentDataRequest = null;
   let violationLoadSequence = 0;
   let penaltyLoadSequence = 0;
@@ -124,14 +131,17 @@ export async function mountProfileCredibility(root = document) {
   }
 
   async function getCurrentData() {
+    if (currentData) return currentData;
     if (!currentDataRequest) {
       currentDataRequest = credibilityService.getCurrent()
         .then((data) => {
+          currentData = data;
           const isSupporter = data.userType === "Supporter"
             || (data.supportPoints !== undefined && data.supportPoints !== null);
           currentAudience = isSupporter ? "supporter" : "customer";
           performanceTab.hidden = !isSupporter;
           supportHistoryTab.hidden = !isSupporter;
+          supportPointRestoreTab.hidden = !isSupporter;
           if (!selectedViolationAudience) {
             selectedViolationAudience = currentAudience;
             selectRuleAudience(violationAudienceTabs, currentAudience);
@@ -317,18 +327,8 @@ export async function mountProfileCredibility(root = document) {
         textCell(row, item.pointDelta > 0 ? `+${item.pointDelta}` : String(item.pointDelta), item.pointDelta >= 0 ? "point-positive" : "point-negative", "Change");
         textCell(row, String(item.balanceAfter), "", "Balance");
         const action = document.createElement("td");
-        action.dataset.label = "Restore";
-        if (item.pointDelta < 0) {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "btn-outline profile-credibility__restore";
-          button.textContent = item.restoreRequestStatus === "pending" ? "Pending" : "Request";
-          button.disabled = item.restoreRequestStatus === "pending";
-          button.addEventListener("click", () => openSupportPointRestore(item));
-          action.append(button);
-        } else {
-          action.textContent = "—";
-        }
+        action.dataset.label = "Request status";
+        appendRestoreStatus(action, item);
         row.append(action);
         supportHistoryBody.append(row);
       }
@@ -371,7 +371,7 @@ export async function mountProfileCredibility(root = document) {
         textCell(row, formatCredibilityHistoryReason(item.reason), "", "Reason");
         textCell(row, item.pointDelta > 0 ? `+${item.pointDelta}` : String(item.pointDelta), item.pointDelta >= 0 ? "point-positive" : "point-negative", "Change");
         textCell(row, String(item.balanceAfter), "", "Balance");
-        appendRestoreStatus(textCell(row, "", "", "Restore"), item);
+        appendRestoreStatus(textCell(row, "", "", "Request status"), item);
         historyBody.append(row);
       }
     } catch (error) {
@@ -502,6 +502,52 @@ export async function mountProfileCredibility(root = document) {
     }
   }
 
+  async function loadSupportRestoreOptions() {
+    showMessage(supportRestoreOptionsBody, 4, "Loading Support Point deductions...");
+    supportRestoreOptionsFeedback.textContent = "";
+    try {
+      const data = await supporterPerformanceService.getHistory({ pageNumber: 1, pageSize: 100 });
+      const deductions = data.items.filter((item) => item.pointDelta < 0);
+      supportRestoreOptionsBody.replaceChildren();
+      if (deductions.length === 0) {
+        showMessage(supportRestoreOptionsBody, 4, "No Support Point deductions are available for a restore request.");
+        return;
+      }
+      for (const item of deductions) {
+        const row = document.createElement("tr");
+        textCell(row, new Date(item.createdAt).toLocaleString("en-US"), "", "Date");
+        textCell(row, item.reason, "", "Reason");
+        textCell(row, String(item.pointDelta), "point-negative", "Points deducted");
+        const action = textCell(row, "", "", "Status / Action");
+        const state = restoreStatus(item);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn-outline profile-credibility__restore";
+        button.disabled = state.blocksRequest;
+        button.textContent = state.status === "rejected"
+          ? "Resubmit request"
+          : state.status === "none"
+            ? "Request restoration"
+            : state.label;
+        button.addEventListener("click", () => openSupportPointRestore(item));
+        action.append(button);
+        supportRestoreOptionsBody.append(row);
+      }
+    } catch (error) {
+      showMessage(supportRestoreOptionsBody, 4, "Unable to load Support Point deductions.");
+      supportRestoreOptionsFeedback.textContent = error.message || "Please try again.";
+    }
+  }
+
+  async function loadRestoreSection() {
+    const selected = restoreTypeTabs.find((tab) => tab.getAttribute("aria-pressed") === "true");
+    if (selected?.dataset.restoreType === "support" && !selected.hidden) {
+      await loadSupportRestoreOptions();
+      return;
+    }
+    await loadRestoreOptions();
+  }
+
   async function ensureTabLoaded(panelId) {
     const loaders = {
       currentCredibility: async () => Promise.all([loadCurrent(), loadCheckIn()]),
@@ -509,7 +555,7 @@ export async function mountProfileCredibility(root = document) {
       supporterPerformance: loadSupporterPerformance,
       violationBehaviors: loadViolations,
       penalties: loadPenalties,
-      credibilityRestoreRequests: loadRestoreOptions,
+      credibilityRestoreRequests: loadRestoreSection,
     };
     await loaders[panelId]?.();
   }
@@ -560,6 +606,16 @@ export async function mountProfileCredibility(root = document) {
       else void loadHistory();
     });
   }
+  for (const tab of restoreTypeTabs) {
+    tab.addEventListener("click", () => {
+      const support = tab.dataset.restoreType === "support";
+      for (const item of restoreTypeTabs) item.setAttribute("aria-pressed", String(item === tab));
+      credibilityRestoreOptionsPanel.hidden = support;
+      supportPointRestoreOptionsPanel.hidden = !support;
+      if (support) void loadSupportRestoreOptions();
+      else void loadRestoreOptions();
+    });
+  }
   for (const tab of violationAudienceTabs) {
     tab.addEventListener("click", () => {
       selectedViolationAudience = tab.dataset.violationAudience;
@@ -581,6 +637,7 @@ export async function mountProfileCredibility(root = document) {
     try {
       const data = await credibilityService.checkIn();
       renderCheckIn(data);
+      currentData = null;
       currentDataRequest = null;
       await loadCurrent();
     } catch (error) {
@@ -636,7 +693,8 @@ export async function mountProfileCredibility(root = document) {
       try {
         await supporterPerformanceService.requestRestore(supportHistoryId.value, supportRestoreContent.value);
         supportRestoreDialog.close();
-        await loadSupportPointHistory();
+        supportRestoreOptionsFeedback.textContent = "Request submitted for review.";
+        await loadSupportRestoreOptions();
       } catch (error) {
         supportRestoreFeedback.textContent = error.message || "Could not send the restore request.";
       } finally {
@@ -655,9 +713,20 @@ export async function mountProfileCredibility(root = document) {
     restore: "credibilityRestoreRequests",
   }[params.get("tab")] || "currentCredibility";
 
+  try {
+    // Resolve the account type before selecting a deep-linked nested tab. Otherwise
+    // Support Points can be selected while its tab is still hidden.
+    await getCurrentData();
+  } catch (error) {
+    summaryFeedback.textContent = error.message || "Unable to identify the account type.";
+  }
   activateTab(initialTab);
   if (initialTab === "credibilityHistory" && params.get("history") === "support") {
     const supportTab = pointHistoryTabs.find((tab) => tab.dataset.pointHistory === "support");
-    if (supportTab) supportTab.click();
+    if (supportTab && !supportTab.hidden) supportTab.click();
+  }
+  if (initialTab === "credibilityRestoreRequests" && params.get("restore") === "support") {
+    const supportTab = restoreTypeTabs.find((tab) => tab.dataset.restoreType === "support");
+    if (supportTab && !supportTab.hidden) supportTab.click();
   }
 }

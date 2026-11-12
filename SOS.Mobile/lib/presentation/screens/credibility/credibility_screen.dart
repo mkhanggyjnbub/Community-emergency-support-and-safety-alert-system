@@ -6,6 +6,7 @@ import '../../../providers/credibility_provider.dart';
 import '../penalty/penalty_screen.dart';
 import '../violation_behavior/violation_behavior_screen.dart';
 import 'credibility_history_screen.dart';
+import 'credibility_restore_requests_screen.dart';
 import 'supporter_performance_screen.dart';
 
 class CredibilityScreen extends StatefulWidget {
@@ -195,6 +196,28 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   },
                 ),
                 const SizedBox(height: 10),
+                if (widget.targetUserId == null) ...[
+                  _buildActionCard(
+                    icon: Icons.restore_outlined,
+                    iconBg: const Color(0xFFF3E8FF),
+                    iconColor: const Color(0xFF7E22CE),
+                    title: 'Restore requests',
+                    subtitle: isSupporter
+                        ? 'Credibility and Support Point requests'
+                        : 'Credibility requests and review status',
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => CredibilityRestoreRequestsScreen(
+                            includeSupportPoints: isSupporter,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (isSupporter && widget.targetUserId == null) ...[
                   _buildActionCard(
                     icon: Icons.insights_outlined,
@@ -287,11 +310,16 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                   ),
                 ),
-                Text(
-                  '$streak-day streak',
-                  style: const TextStyle(
-                    color: Color(0xFF15803D),
-                    fontWeight: FontWeight.w700,
+                Flexible(
+                  child: Text(
+                    '$streak-day streak',
+                    maxLines: 1,
+                    textAlign: TextAlign.end,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF15803D),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
@@ -434,6 +462,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                         ],
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -446,6 +475,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                       ),
                       child: Text(
                         data.credibilityStatus,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: statusColor,
                           fontWeight: FontWeight.w700,
@@ -485,16 +516,18 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                 ),
                 const SizedBox(height: 20),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Score (0 - 100)',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF64748B),
+                    const Expanded(
+                      child: Text(
+                        'Score (0 - 100)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF64748B),
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '${data.credibilityScore} / 100',
                       style: TextStyle(
@@ -585,6 +618,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                         ],
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -597,6 +631,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                       ),
                       child: Text(
                         data.credibilityStatus,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: statusColor,
                           fontWeight: FontWeight.w700,
@@ -614,16 +650,18 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                 ),
                 const SizedBox(height: 20),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Credibility',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF64748B),
+                    const Expanded(
+                      child: Text(
+                        'Credibility',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF64748B),
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '${data.credibilityScore} / 100',
                       style: TextStyle(
@@ -668,24 +706,24 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
         children: [
           Text(
             label,
+            textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: 11,
               color: Color(0xFF64748B),
               fontWeight: FontWeight.w500,
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            maxLines: 2,
           ),
           const SizedBox(height: 4),
           Text(
             value,
+            textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.bold,
               color: valueColor,
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            maxLines: 2,
           ),
         ],
       ),
@@ -707,16 +745,18 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
       child: Column(
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF334155),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF334155),
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 '$value',
                 style: TextStyle(
@@ -732,7 +772,11 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
             alignment: Alignment.centerLeft,
             child: Text(
               'Cumulative points · No maximum',
-              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              style: TextStyle(
+                fontSize: 12,
+                color: Color(0xFF64748B),
+                height: 1.3,
+              ),
             ),
           ),
         ],

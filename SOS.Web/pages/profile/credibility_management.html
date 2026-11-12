@@ -37,7 +37,7 @@
             <button type="button" id="credibilityTabPerformance" role="tab" aria-selected="false" aria-controls="supporterPerformance" data-credibility-tab="supporterPerformance" hidden>Performance</button>
             <button type="button" id="credibilityTabViolations" role="tab" aria-selected="false" aria-controls="violationBehaviors" data-credibility-tab="violationBehaviors">Violations</button>
             <button type="button" id="credibilityTabPenalties" role="tab" aria-selected="false" aria-controls="penalties" data-credibility-tab="penalties">Penalties</button>
-            <button type="button" id="credibilityTabRestore" role="tab" aria-selected="false" aria-controls="credibilityRestoreRequests" data-credibility-tab="credibilityRestoreRequests">Restore</button>
+            <button type="button" id="credibilityTabRestore" role="tab" aria-selected="false" aria-controls="credibilityRestoreRequests" data-credibility-tab="credibilityRestoreRequests">Restore requests</button>
           </nav>
 
           <section class="profile-credibility__section" id="currentCredibility" role="tabpanel" aria-labelledby="credibilityTabCurrent" data-credibility-panel>
@@ -94,14 +94,14 @@
             <div id="credibilityPointHistoryPanel">
               <p id="credibilityHistoryFeedback" class="profile-credibility__feedback" role="status"></p>
               <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Credibility point history">
-                <table class="profile-credibility__table"><thead><tr><th>Date</th><th>Reason</th><th>Change</th><th>Balance</th><th>Restore</th></tr></thead><tbody id="profileCredibilityHistoryBody"></tbody></table>
+                <table class="profile-credibility__table"><thead><tr><th>Date</th><th>Reason</th><th>Change</th><th>Balance</th><th>Request status</th></tr></thead><tbody id="profileCredibilityHistoryBody"></tbody></table>
               </div>
               <div class="profile-credibility__pagination"><button type="button" class="btn-outline" id="credibilityHistoryPrevious">Previous</button><span id="credibilityHistoryPageLabel">Page 1 / 1</span><button type="button" class="btn-outline" id="credibilityHistoryNext">Next</button></div>
             </div>
             <div id="supportPointHistoryPanel" hidden>
               <p id="supportPointHistoryFeedback" class="profile-credibility__feedback" role="status"></p>
               <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Support Point history">
-                <table class="profile-credibility__table"><thead><tr><th>Date</th><th>Reason</th><th>Change</th><th>Balance</th><th>Restore</th></tr></thead><tbody id="supportPointHistoryBody"></tbody></table>
+                <table class="profile-credibility__table"><thead><tr><th>Date</th><th>Reason</th><th>Change</th><th>Balance</th><th>Request status</th></tr></thead><tbody id="supportPointHistoryBody"></tbody></table>
               </div>
             </div>
           </section>
@@ -134,9 +134,19 @@
           </section>
 
           <section class="profile-credibility__section" id="credibilityRestoreRequests" role="tabpanel" aria-labelledby="credibilityTabRestore" data-credibility-panel hidden>
-            <div class="profile-credibility__section-heading"><div><h3>Restore credibility</h3><p>Choose a deduction to request review.</p></div></div>
-            <p id="credibilityRestoreOptionsFeedback" class="profile-credibility__feedback" role="status"></p>
-            <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Deductions eligible for restore requests"><table class="profile-credibility__table"><thead><tr><th>Date</th><th>Reason</th><th>Deducted</th><th>Action</th></tr></thead><tbody id="profileCredibilityRestoreBody"></tbody></table></div>
+            <div class="profile-credibility__section-heading"><div><h3>Restore requests</h3><p>View request status or choose a deduction to submit.</p></div></div>
+            <div class="profile-rule-audience-tabs" role="tablist" aria-label="Restore request point type">
+              <button type="button" aria-pressed="true" data-restore-type="credibility">Credibility</button>
+              <button type="button" aria-pressed="false" data-restore-type="support" id="supportPointRestoreTab" hidden>Support points</button>
+            </div>
+            <div id="credibilityRestoreOptionsPanel">
+              <p id="credibilityRestoreOptionsFeedback" class="profile-credibility__feedback" role="status"></p>
+              <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Credibility deductions and restore requests"><table class="profile-credibility__table"><thead><tr><th>Date</th><th>Reason</th><th>Deducted</th><th>Status / Action</th></tr></thead><tbody id="profileCredibilityRestoreBody"></tbody></table></div>
+            </div>
+            <div id="supportPointRestoreOptionsPanel" hidden>
+              <p id="supportPointRestoreOptionsFeedback" class="profile-credibility__feedback" role="status"></p>
+              <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Support Point deductions and restore requests"><table class="profile-credibility__table"><thead><tr><th>Date</th><th>Reason</th><th>Deducted</th><th>Status / Action</th></tr></thead><tbody id="profileSupportPointRestoreBody"></tbody></table></div>
+            </div>
           </section>
         </section>
       </div>
@@ -161,7 +171,7 @@
 
   <script type="module" src="../../js/app.js?v=20261006.4"></script>
   <script type="module">
-    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=8";
+    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=9";
     await mountProfileCredibility(document);
   </script>
 </body>

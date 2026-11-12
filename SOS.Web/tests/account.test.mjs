@@ -277,6 +277,15 @@ test('supporter account detail groups both point histories in one section', asyn
   assert.match(html, />Point History</);
 });
 
+test('administrator can switch between credibility and Support Point restore requests', async () => {
+  const html = await readFile(new URL('../pages/user/user-detail.html', import.meta.url), 'utf8');
+  assert.match(html, /data-account-restore-type="credibility"/);
+  assert.match(html, /data-account-restore-type="support"/);
+  assert.match(html, /id="accountCredibilityRestorePanel"/);
+  assert.match(html, /id="accountSupportRestorePanel"/);
+  assert.match(html, /id="supportRestoreRequestsBody"/);
+});
+
 test('account mutations are hidden from read-only staff and the current administrator', () => {
   const body = new Element();
   const account = { id: 'self', code: 'ADMIN', fullName: 'Admin', role: 'Administrator', status: 'active' };

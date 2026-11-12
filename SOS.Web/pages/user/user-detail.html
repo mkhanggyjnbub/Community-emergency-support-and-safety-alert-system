@@ -278,7 +278,7 @@
           <div class="credibility-section-header">
             <div>
               <h2 id="restoreRequestsTitle">Restore requests</h2>
-              <p>Requests for deducted credibility points.</p>
+              <p>Review requests for deducted credibility and Support Points.</p>
             </div>
             <label class="restore-status-filter">
               Status
@@ -290,26 +290,55 @@
               </select>
             </label>
           </div>
-          <p class="credibility-feedback" id="restoreRequestsFeedback" role="status"></p>
-          <div class="credibility-table-wrap">
-            <table class="credibility-table">
-              <thead>
-                <tr>
-                  <th>Requested</th>
-                  <th>Deduction</th>
-                  <th>Original reason</th>
-                  <th>Request reason</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="restoreRequestsBody"></tbody>
-            </table>
+          <div class="point-history-tabs" role="tablist" aria-label="Restore request point type">
+            <button type="button" class="point-history-tab" data-account-restore-type="credibility" aria-selected="true">Credibility</button>
+            <button type="button" class="point-history-tab" id="accountSupportRestoreTab" data-account-restore-type="support" aria-selected="false" hidden>Support Points</button>
           </div>
-          <div class="credibility-pagination">
-            <button type="button" class="btn-outline" id="restorePrevious">Previous</button>
-            <span id="restorePageLabel">Page 1</span>
-            <button type="button" class="btn-outline" id="restoreNext">Next</button>
+          <div id="accountCredibilityRestorePanel">
+            <p class="credibility-feedback" id="restoreRequestsFeedback" role="status"></p>
+            <div class="credibility-table-wrap">
+              <table class="credibility-table">
+                <thead>
+                  <tr>
+                    <th>Requested</th>
+                    <th>Deduction</th>
+                    <th>Original reason</th>
+                    <th>Request reason</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="restoreRequestsBody"></tbody>
+              </table>
+            </div>
+            <div class="credibility-pagination">
+              <button type="button" class="btn-outline" id="restorePrevious">Previous</button>
+              <span id="restorePageLabel">Page 1</span>
+              <button type="button" class="btn-outline" id="restoreNext">Next</button>
+            </div>
+          </div>
+          <div id="accountSupportRestorePanel" hidden>
+            <p class="credibility-feedback" id="supportRestoreRequestsFeedback" role="status"></p>
+            <div class="credibility-table-wrap">
+              <table class="credibility-table">
+                <thead>
+                  <tr>
+                    <th>Requested</th>
+                    <th>Deduction</th>
+                    <th>Original reason</th>
+                    <th>Request reason</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="supportRestoreRequestsBody"></tbody>
+              </table>
+            </div>
+            <div class="credibility-pagination">
+              <button type="button" class="btn-outline" id="supportRestorePrevious">Previous</button>
+              <span id="supportRestorePageLabel">Page 1</span>
+              <button type="button" class="btn-outline" id="supportRestoreNext">Next</button>
+            </div>
           </div>
         </section>
       </div>

@@ -2,6 +2,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Implementations;
 using SOS.DAL.Repositories.Interfaces;
 
 namespace SOS.Tests.Services;
@@ -33,6 +34,7 @@ public sealed class ViolationEnforcementServiceTests
             BehaviorId = penalty.BehaviorId,
             PenaltyId = penalty.PenaltyId,
             Status = "valid",
+            AppliedSupportPointDeduction = 12,
             Reason = "Detected SOS spam.",
             CreatedAt = DateTime.UtcNow
         };
@@ -41,7 +43,7 @@ public sealed class ViolationEnforcementServiceTests
                 "CUSTOMER_SPAM_SOS", It.IsAny<CancellationToken>()))
             .ReturnsAsync(penalty);
         repository.Setup(item => item.ApplyAsync(
-                null, userId, penalty.PenaltyId, null, "Detected SOS spam.",
+                null, userId, penalty.PenaltyId, penalty.BehaviorId, null, "Detected SOS spam.",
                 "automatic:spam-key", It.IsAny<CancellationToken>()))
             .ReturnsAsync((record, user));
         var service = new ViolationEnforcementService(repository.Object);
@@ -54,6 +56,79 @@ public sealed class ViolationEnforcementServiceTests
 
         Assert.IsNotNull(result);
         Assert.AreEqual(record.ViolationRecordId, result.ViolationRecordId);
+        Assert.AreEqual(12, result.AppliedSupportPointDeduction);
         repository.VerifyAll();
+    }
+
+    [TestMethod]
+    public void ValidateTargetActor_AllowsMatchingSupporter()
+    {
+        var behavior = new ViolationBehavior
+        {
+            BehaviorCode = "SUPPORTER_ABANDON_MISSION",
+            TargetActorType = "SUPPORTER"
+        };
+        var user = new AppUser { UserType = "Supporter" };
+
+        ViolationEnforcementRepository.ValidateTargetActor(behavior, user);
+    }
+
+    [TestMethod]
+    public void ValidateTargetActor_AllowsGeneralBehaviorForCustomer()
+    {
+        var behavior = new ViolationBehavior
+        {
+            BehaviorCode = "GENERAL_ABUSIVE_COMMUNICATION",
+            TargetActorType = "GENERAL"
+        };
+        var user = new AppUser { UserType = "Customer" };
+
+        ViolationEnforcementRepository.ValidateTargetActor(behavior, user);
+    }
+
+    [TestMethod]
+    public void ValidateTargetActor_RejectsBehaviorForDifferentActorType()
+    {
+        var behavior = new ViolationBehavior
+        {
+            BehaviorCode = "CUSTOMER_FAKE_SOS",
+            TargetActorType = "CUSTOMER"
+        };
+        var user = new AppUser { UserType = "Supporter" };
+
+        var exception = Assert.ThrowsExactly<InvalidOperationException>(() =>
+            ViolationEnforcementRepository.ValidateTargetActor(behavior, user));
+
+        StringAssert.Contains(exception.Message, "applies to CUSTOMER accounts");
+    }
+
+    [TestMethod]
+    public void ValidateTargetActor_RejectsUnsupportedConfiguration()
+    {
+        var behavior = new ViolationBehavior
+        {
+            BehaviorCode = "UNKNOWN_RULE",
+            TargetActorType = "UNKNOWN"
+        };
+        var user = new AppUser { UserType = "Customer" };
+
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            ViolationEnforcementRepository.ValidateTargetActor(behavior, user));
+    }
+
+    [TestMethod]
+    public void CalculateAppliedDeduction_CapsDeductionAtCurrentBalance()
+    {
+        var applied = ViolationEnforcementRepository.CalculateAppliedDeduction(30, 12);
+
+        Assert.AreEqual(12, applied);
+    }
+
+    [TestMethod]
+    public void CalculateAppliedDeduction_UsesConfiguredDeductionWhenBalanceIsEnough()
+    {
+        var applied = ViolationEnforcementRepository.CalculateAppliedDeduction(30, 40);
+
+        Assert.AreEqual(30, applied);
     }
 }
