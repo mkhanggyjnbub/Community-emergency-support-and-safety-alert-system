@@ -6,6 +6,11 @@ public interface IMapService
 {
     MapProviderConfigurationResponse GetProviderConfiguration();
 
+    Task<MapAiAnalysisResponse> GetMapAiAnalysisAsync(
+        string targetType,
+        Guid targetId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<MapPlaceSuggestionResponse>> SearchPlacesAsync(
         string? query,
         CancellationToken cancellationToken = default);
@@ -15,6 +20,10 @@ public interface IMapService
         CancellationToken cancellationToken = default);
 
     Task<MapDirectionsResponse?> GetDirectionsAsync(
+        MapDirectionsRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<SafeMapDirectionsResponse?> GetSafeDirectionsAsync(
         MapDirectionsRequest request,
         CancellationToken cancellationToken = default);
 

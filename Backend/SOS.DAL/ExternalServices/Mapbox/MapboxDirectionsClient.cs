@@ -26,6 +26,42 @@ public sealed class MapboxDirectionsClient : IMapDirectionsClient
         string profile,
         CancellationToken cancellationToken = default)
     {
+        var routes = await GetRoutesInternalAsync(
+            originLatitude,
+            originLongitude,
+            destinationLatitude,
+            destinationLongitude,
+            profile,
+            includeAlternatives: false,
+            cancellationToken);
+        return routes.FirstOrDefault();
+    }
+
+    public Task<IReadOnlyList<MapDirectionData>> GetRoutesAsync(
+        double originLatitude,
+        double originLongitude,
+        double destinationLatitude,
+        double destinationLongitude,
+        string profile,
+        CancellationToken cancellationToken = default) =>
+        GetRoutesInternalAsync(
+            originLatitude,
+            originLongitude,
+            destinationLatitude,
+            destinationLongitude,
+            profile,
+            includeAlternatives: true,
+            cancellationToken);
+
+    private async Task<IReadOnlyList<MapDirectionData>> GetRoutesInternalAsync(
+        double originLatitude,
+        double originLongitude,
+        double destinationLatitude,
+        double destinationLongitude,
+        string profile,
+        bool includeAlternatives,
+        CancellationToken cancellationToken)
+    {
         var token = _options.AccessToken.Trim();
         if (!token.StartsWith("pk.", StringComparison.Ordinal))
         {
@@ -42,7 +78,7 @@ public sealed class MapboxDirectionsClient : IMapDirectionsClient
         var requestUri =
             $"directions/v5/mapbox/{Uri.EscapeDataString(profile)}/{coordinates}" +
             $"?access_token={Uri.EscapeDataString(token)}" +
-            "&steps=true&geometries=geojson&overview=full&alternatives=false&language=vi";
+            $"&steps=true&geometries=geojson&overview=full&alternatives={includeAlternatives.ToString().ToLowerInvariant()}&language=vi";
 
         try
         {
@@ -60,7 +96,7 @@ public sealed class MapboxDirectionsClient : IMapDirectionsClient
             var root = document.RootElement;
 
             if (string.Equals(ReadString(root, "code"), "NoRoute", StringComparison.OrdinalIgnoreCase))
-                return null;
+                return [];
 
             if (!root.TryGetProperty("routes", out var routes)
                 || routes.ValueKind != JsonValueKind.Array)
@@ -68,51 +104,9 @@ public sealed class MapboxDirectionsClient : IMapDirectionsClient
                 throw new JsonException("Missing routes.");
             }
 
-            if (routes.GetArrayLength() == 0) return null;
+            if (routes.GetArrayLength() == 0) return [];
 
-            var route = routes[0];
-            var coordinateArray = route.GetProperty("geometry").GetProperty("coordinates");
-            var routeCoordinates = new List<MapDirectionCoordinateData>();
-            foreach (var point in coordinateArray.EnumerateArray())
-            {
-                if (point.ValueKind != JsonValueKind.Array || point.GetArrayLength() < 2)
-                    throw new JsonException("Invalid route coordinate.");
-
-                routeCoordinates.Add(new MapDirectionCoordinateData(
-                    point[1].GetDouble(),
-                    point[0].GetDouble()));
-            }
-
-            if (routeCoordinates.Count < 2)
-                throw new JsonException("Invalid route geometry.");
-
-            var steps = new List<MapDirectionStepData>();
-            foreach (var leg in route.GetProperty("legs").EnumerateArray())
-            {
-                foreach (var step in leg.GetProperty("steps").EnumerateArray())
-                {
-                    var maneuver = step.GetProperty("maneuver");
-                    var location = maneuver.GetProperty("location");
-                    steps.Add(new MapDirectionStepData(
-                        ReadString(maneuver, "instruction"),
-                        ReadString(maneuver, "type"),
-                        ReadNullableString(maneuver, "modifier"),
-                        ReadString(step, "name"),
-                        new MapDirectionCoordinateData(
-                            location[1].GetDouble(),
-                            location[0].GetDouble()),
-                        step.GetProperty("distance").GetDouble(),
-                        step.GetProperty("duration").GetDouble()));
-                }
-            }
-
-            if (steps.Count == 0) throw new JsonException("Missing direction steps.");
-
-            return new MapDirectionData(
-                routeCoordinates,
-                route.GetProperty("distance").GetDouble(),
-                route.GetProperty("duration").GetDouble(),
-                steps);
+            return routes.EnumerateArray().Select(ParseRoute).ToArray();
         }
         catch (HttpRequestException exception)
         {
@@ -129,6 +123,52 @@ public sealed class MapboxDirectionsClient : IMapDirectionsClient
             throw new ExternalServiceUnavailableException(
                 "Mapbox returned an invalid directions response.", exception);
         }
+    }
+
+    private static MapDirectionData ParseRoute(JsonElement route)
+    {
+        var coordinateArray = route.GetProperty("geometry").GetProperty("coordinates");
+        var routeCoordinates = new List<MapDirectionCoordinateData>();
+        foreach (var point in coordinateArray.EnumerateArray())
+        {
+            if (point.ValueKind != JsonValueKind.Array || point.GetArrayLength() < 2)
+                throw new JsonException("Invalid route coordinate.");
+
+            routeCoordinates.Add(new MapDirectionCoordinateData(
+                point[1].GetDouble(),
+                point[0].GetDouble()));
+        }
+
+        if (routeCoordinates.Count < 2)
+            throw new JsonException("Invalid route geometry.");
+
+        var steps = new List<MapDirectionStepData>();
+        foreach (var leg in route.GetProperty("legs").EnumerateArray())
+        {
+            foreach (var step in leg.GetProperty("steps").EnumerateArray())
+            {
+                var maneuver = step.GetProperty("maneuver");
+                var location = maneuver.GetProperty("location");
+                steps.Add(new MapDirectionStepData(
+                    ReadString(maneuver, "instruction"),
+                    ReadString(maneuver, "type"),
+                    ReadNullableString(maneuver, "modifier"),
+                    ReadString(step, "name"),
+                    new MapDirectionCoordinateData(
+                        location[1].GetDouble(),
+                        location[0].GetDouble()),
+                    step.GetProperty("distance").GetDouble(),
+                    step.GetProperty("duration").GetDouble()));
+            }
+        }
+
+        if (steps.Count == 0) throw new JsonException("Missing direction steps.");
+
+        return new MapDirectionData(
+            routeCoordinates,
+            route.GetProperty("distance").GetDouble(),
+            route.GetProperty("duration").GetDouble(),
+            steps);
     }
 
     private static string ReadString(JsonElement element, string name) =>
