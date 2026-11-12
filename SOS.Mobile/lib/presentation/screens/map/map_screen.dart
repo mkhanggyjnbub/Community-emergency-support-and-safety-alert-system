@@ -3437,16 +3437,12 @@ class _CircleMemberLocationSheetState
     final device = live && location.device?.isFresh(now) == true
         ? location.device
         : null;
-    final speed = live ? location.speed : null;
     final viewer = provider.currentMapLocation;
     final distance =
         viewer != null &&
             now.difference(viewer.timestamp) < const Duration(minutes: 2)
         ? provider.distanceFromCurrent(location.latitude, location.longitude)
         : null;
-    final hasSos = provider.activeSosRequests.any(
-      (item) => item.requesterUserId == location.userId,
-    );
     final circleLabel = _circleLabelFor(
       location,
       context.watch<SafetyCircleProvider>(),
@@ -3538,96 +3534,14 @@ class _CircleMemberLocationSheetState
                         ? '${distance.round()} m'
                         : '${(distance / 1000).toStringAsFixed(1)} km',
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _MemberLocationRow(
-                          icon: Icons.battery_std,
-                          label: 'Battery',
-                          value: device?.batteryPercentage == null
-                              ? 'Unavailable'
-                              : '${device!.batteryPercentage}%',
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _MemberLocationRow(
-                          icon: Icons.bolt,
-                          label: 'Charging',
-                          value: device?.isCharging == null
-                              ? 'Unavailable'
-                              : device!.isCharging!
-                              ? 'Charging'
-                              : 'Not charging',
-                        ),
-                      ),
-                    ],
-                  ),
                   const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _MemberLocationRow(
-                          icon: Icons.network_check,
-                          label: 'Network',
-                          value: switch (device?.networkType) {
-                            'wifi' => 'Wi-Fi',
-                            'mobile' => 'Mobile data',
-                            'ethernet' => 'Ethernet',
-                            'none' => 'Disconnected',
-                            'other' => 'Other',
-                            _ => 'Unavailable',
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _MemberLocationRow(
-                          icon: Icons.wifi,
-                          label: 'Wi-Fi name',
-                          value: liveWifiLabel(device),
-                        ),
-                      ),
-                    ],
+                  _MemberLocationRow(
+                    icon: Icons.battery_std,
+                    label: 'Battery',
+                    value: device?.batteryPercentage == null
+                        ? 'Unavailable'
+                        : '${device!.batteryPercentage}%',
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _MemberLocationRow(
-                          icon: Icons.directions_walk,
-                          label: 'Movement',
-                          value: speed == null
-                              ? 'Unavailable'
-                              : speed > 0.5
-                              ? 'Moving'
-                              : 'Stationary',
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _MemberLocationRow(
-                          icon: Icons.speed,
-                          label: 'Speed',
-                          value: speed == null
-                              ? 'Unavailable'
-                              : '${(speed * 3.6).toStringAsFixed(1)} km/h',
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (hasSos) ...[
-                    const SizedBox(height: 12),
-                    const _MemberLocationRow(
-                      icon: Icons.sos,
-                      label: 'SOS',
-                      value: 'Active SOS',
-                    ),
-                  ],
                   if (!live) ...[
                     const SizedBox(height: 16),
                     Container(
@@ -3655,42 +3569,6 @@ class _CircleMemberLocationSheetState
                       ),
                     ),
                   ],
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      icon: const Icon(Icons.directions),
-                      label: const Text('Chỉ đường'),
-                      onPressed: () {
-                        final latest = provider.circleLocations
-                            .where((item) => item.key == widget.locationKey)
-                            .firstOrNull;
-                        if (latest == null ||
-                            (latest.expiresAt != null &&
-                                !latest.expiresAt!.isAfter(DateTime.now()))) {
-                          Navigator.of(context).pop();
-                          return;
-                        }
-                        final stale = !isLiveLocation(
-                          latest,
-                          realtimeConnected: provider.circleRealtimeConnected,
-                        );
-                        provider.startDirectionsToCircleMember(
-                          widget.locationKey,
-                        );
-                        Navigator.of(context).pop();
-                        if (stale) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Chỉ đường đến vị trí cuối cùng; vị trí hiện tại chưa được xác nhận.',
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                  ),
                 ],
               ),
             ),

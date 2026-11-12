@@ -3,8 +3,8 @@ import { mapService } from "../services/mapService.js?v=20261111.3";
 import { createReportButton } from "../components/reportForm.js";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
-import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261104.3";
-import { mountDirectionsPlanner } from "./directionsPlanner.js?v=20261112.2";
+import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261112.1";
+import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlanner.js?v=20261112.3";
 import { createMapComments } from "../components/mapComments.js?v=20261101.2";
 import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261105.1";
 import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261112.2";
@@ -119,7 +119,11 @@ export async function mountMap(root, session) {
 
     await loadMapboxSdk(configuration.sdkVersion);
     ensureMapboxSupport();
-    const map = createMap(elements.canvas, configuration);
+    let viewerLocation = null;
+    let viewerLocationRequest = null;
+    const map = createMap(elements.canvas, configuration, (position) => {
+      viewerLocation = position;
+    });
     await waitForMapLoad(map);
     applyVietnamLocalization(map);
     addVietnamMaritimeLabels(map);
@@ -183,7 +187,27 @@ export async function mountMap(root, session) {
       await initializeActiveSos(state);
     }
     if (["Customer", "Supporter"].includes(session?.role)) {
-      mountSafetyCircleMapOverlay(root, map, session.userId, configuration.apiKey);
+      mountSafetyCircleMapOverlay(root, map, session.userId, configuration.apiKey, {
+        distanceBetween: distanceMeters,
+        refreshViewerLocation: async () => {
+          if (viewerLocation && Date.now() - viewerLocation.timestamp < 120_000) return;
+          if (viewerLocationRequest || !navigator.permissions?.query) return viewerLocationRequest;
+          viewerLocationRequest = (async () => {
+            try {
+              const permission = await navigator.permissions.query({ name: "geolocation" });
+              // Opening information must not cause a new permission prompt.
+              if (permission.state === "granted") viewerLocation = await resolveCurrentPosition(navigator.geolocation);
+            } catch {
+              viewerLocation = null;
+            }
+          })().finally(() => { viewerLocationRequest = null; });
+          return viewerLocationRequest;
+        },
+        getDistance: (location) => {
+          if (!viewerLocation || Date.now() - viewerLocation.timestamp >= 120_000) return null;
+          return distanceMeters(viewerLocation.coords, location);
+        },
+      });
     }
     await focusReportedTarget(elements, state);
   } catch (error) {
@@ -1967,7 +1991,7 @@ function loadMapboxStyles(url) {
   document.head.append(stylesheet);
 }
 
-function createMap(canvas, configuration) {
+function createMap(canvas, configuration, onGeolocate) {
   window.mapboxgl.accessToken = configuration.apiKey;
   const map = new window.mapboxgl.Map({
     container: canvas,
@@ -1978,15 +2002,15 @@ function createMap(canvas, configuration) {
     worldview: MAP_WORLDVIEW,
   });
   map.addControl(new window.mapboxgl.NavigationControl(), "top-right");
-  map.addControl(
-    new window.mapboxgl.GeolocateControl({
-      positionOptions: { enableHighAccuracy: true },
-      trackUserLocation: true,
-      showUserHeading: true,
-      showAccuracyCircle: true,
-    }),
-    "top-right",
-  );
+  const geolocate = new window.mapboxgl.GeolocateControl({
+    positionOptions: { enableHighAccuracy: true },
+    trackUserLocation: true,
+    showUserHeading: true,
+    showAccuracyCircle: true,
+  });
+  geolocate.on("geolocate", onGeolocate);
+  geolocate.on("error", () => onGeolocate(null));
+  map.addControl(geolocate, "top-right");
   return map;
 }
 
