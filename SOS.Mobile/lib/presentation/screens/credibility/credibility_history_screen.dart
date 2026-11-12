@@ -1,9 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../../models/supporter_performance_model.dart';
 import '../../../providers/credibility_provider.dart';
 import '../../../providers/supporter_performance_provider.dart';
-import 'credibility_task_screen.dart';
+
+String _restoreStatusLabel(String? value) {
+  switch (value?.toLowerCase()) {
+    case 'pending':
+      return 'Pending review';
+    case 'approved':
+      return 'Restored';
+    case 'rejected':
+      return 'Rejected';
+    default:
+      return 'Not requested';
+  }
+}
 
 class CredibilityHistoryScreen extends StatefulWidget {
   final String? targetUserId;
@@ -38,57 +49,6 @@ class _SupportPointHistoryTabState extends State<_SupportPointHistoryTab>
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => context.read<SupporterPerformanceProvider>().loadHistory(),
-    );
-  }
-
-  Future<void> _requestRestore(SupportPointHistoryModel item) async {
-    final controller = TextEditingController();
-    final submitted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Restore Support Points'),
-        content: TextField(
-          controller: controller,
-          minLines: 4,
-          maxLines: 7,
-          maxLength: 2000,
-          decoration: const InputDecoration(
-            labelText: 'Request reason',
-            hintText: 'Enter at least 10 characters',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (controller.text.trim().length < 10) return;
-              Navigator.pop(dialogContext, true);
-            },
-            child: const Text('Submit request'),
-          ),
-        ],
-      ),
-    );
-    if (submitted != true || !mounted) {
-      controller.dispose();
-      return;
-    }
-    final success = await context
-        .read<SupporterPerformanceProvider>()
-        .requestRestore(item.id, controller.text);
-    controller.dispose();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          success
-              ? 'Support Point restore request submitted.'
-              : 'Unable to submit the request. Please try again.',
-        ),
-      ),
     );
   }
 
@@ -128,7 +88,7 @@ class _SupportPointHistoryTabState extends State<_SupportPointHistoryTab>
       );
     }
     if (provider.history.isEmpty) {
-      return const Center(child: Text('No Support Point history found.'));
+      return const Center(child: Text('No support point history.'));
     }
     return RefreshIndicator(
       onRefresh: () =>
@@ -158,20 +118,9 @@ class _SupportPointHistoryTabState extends State<_SupportPointHistoryTab>
                     ),
                   ),
                   if (!positive)
-                    SizedBox(
-                      height: 28,
-                      child: TextButton(
-                        onPressed:
-                            item.restoreRequestStatus == 'pending' ||
-                                provider.isSubmitting
-                            ? null
-                            : () => _requestRestore(item),
-                        child: Text(
-                          item.restoreRequestStatus == 'pending'
-                              ? 'Pending'
-                              : 'Restore',
-                        ),
-                      ),
+                    Text(
+                      _restoreStatusLabel(item.restoreRequestStatus),
+                      style: const TextStyle(fontSize: 11),
                     ),
                 ],
               ),
@@ -250,13 +199,13 @@ class _CredibilityHistoryScreenState extends State<CredibilityHistoryScreen> {
       length: widget.includeSupportPoints ? 2 : 1,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Point History'),
+          title: const Text('History'),
           centerTitle: true,
           bottom: widget.includeSupportPoints
               ? const TabBar(
                   tabs: [
                     Tab(text: 'Credibility'),
-                    Tab(text: 'Support Points'),
+                    Tab(text: 'Support points'),
                   ],
                 )
               : null,
@@ -306,7 +255,7 @@ class _CredibilityHistoryScreenState extends State<CredibilityHistoryScreen> {
                       if (items.isEmpty) {
                         return const Center(
                           child: Text(
-                            'No credibility history found.',
+                            'No credibility history.',
                             style: TextStyle(color: Colors.grey),
                           ),
                         );
@@ -345,7 +294,7 @@ class _CredibilityHistoryScreenState extends State<CredibilityHistoryScreen> {
                                 title: Text(
                                   item.reason.isNotEmpty
                                       ? item.reason
-                                      : 'Credibility update',
+                                      : 'Score updated',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                     fontSize: 14,
@@ -353,11 +302,10 @@ class _CredibilityHistoryScreenState extends State<CredibilityHistoryScreen> {
                                 ),
                                 subtitle: Text(
                                   '${item.createdAt.day}/${item.createdAt.month}/${item.createdAt.year} ${item.createdAt.hour}:${item.createdAt.minute.toString().padLeft(2, '0')}'
-                                  '${!isPositive && widget.targetUserId == null ? '\nTap to request point restoration' : ''}',
+                                  '${!isPositive ? '\n${_restoreStatusLabel(item.restoreRequestStatus)}' : ''}',
                                   style: const TextStyle(fontSize: 12),
                                 ),
-                                isThreeLine:
-                                    !isPositive && widget.targetUserId == null,
+                                isThreeLine: !isPositive,
                                 trailing: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -381,16 +329,6 @@ class _CredibilityHistoryScreenState extends State<CredibilityHistoryScreen> {
                                     ),
                                   ],
                                 ),
-                                onTap:
-                                    !isPositive && widget.targetUserId == null
-                                    ? () => Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) => CredibilityTaskScreen(
-                                            history: item,
-                                          ),
-                                        ),
-                                      )
-                                    : null,
                               ),
                             );
                           },

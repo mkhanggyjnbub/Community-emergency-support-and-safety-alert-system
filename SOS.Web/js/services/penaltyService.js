@@ -12,6 +12,7 @@ function normalizePayload(input) {
     behaviorId: input.behaviorId,
     penaltyName: input.penaltyName.trim(),
     credibilityDeduction: Number(input.credibilityDeduction),
+    supportPointDeduction: Number(input.supportPointDeduction ?? 0),
     suspensionMinutes: Number(input.suspensionMinutes),
     isPermanentSuspension: Boolean(input.isPermanentSuspension),
     isActive: Boolean(input.isActive),
@@ -49,7 +50,7 @@ export const penaltyService = {
     );
   },
 
-  delete(penaltyId) {
-    return penaltyApi.delete(penaltyId);
+  async delete(penaltyId) {
+    return requireData(await penaltyApi.delete(penaltyId), "deleting the penalty");
   },
 };

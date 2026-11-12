@@ -42,3 +42,69 @@ test('supporter requests restoration for a deduction', async () => {
   await supporterPerformanceService.requestRestore('history-1', 'This deduction should be reviewed.');
   assert.deepEqual(body, { supportPointHistoryId: 'history-1', requestContent: 'This deduction should be reviewed.' });
 });
+
+test('administrator lists and opens Support Point restore requests', async () => {
+  const urls = [];
+  globalThis.fetch = async url => {
+    urls.push(new URL(url));
+    return urls.length === 1
+      ? json({ items: [], pageNumber: 2, totalPages: 3, totalItems: 20 })
+      : json({ restoreRequestId: 'request/1', status: 'pending', deductedPoints: 10 });
+  };
+
+  const list = await supporterPerformanceService.getRestoreRequests({
+    requesterUserId: 'supporter-1', status: 'pending', pageNumber: 2, pageSize: 10,
+  });
+  const detail = await supporterPerformanceService.getRestoreRequestById('request/1');
+
+  assert.equal(urls[0].pathname, '/api/supporter-performance/restore-requests');
+  assert.equal(urls[0].searchParams.get('requesterUserId'), 'supporter-1');
+  assert.equal(urls[0].searchParams.get('status'), 'pending');
+  assert.equal(urls[0].searchParams.get('pageNumber'), '2');
+  assert.equal(urls[1].pathname, '/api/supporter-performance/restore-requests/request%2F1');
+  assert.equal(list.totalPages, 3);
+  assert.equal(detail.deductedPoints, 10);
+});
+
+test('administrator reviews a Support Point restore request', async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url: new URL(url), options, body: JSON.parse(options.body) };
+    return json({ restoreRequestId: 'request-1', status: 'approved', restoredPoints: 7 });
+  };
+
+  const result = await supporterPerformanceService.reviewRestoreRequest('request-1', {
+    decision: 'APPROVED',
+    restoredPoints: 7,
+    reviewNote: ' The deduction was applied incorrectly. ',
+  });
+
+  assert.equal(request.url.pathname, '/api/supporter-performance/restore-requests/request-1/review');
+  assert.equal(request.options.method, 'POST');
+  assert.deepEqual(request.body, {
+    decision: 'approved',
+    restoredPoints: 7,
+    reviewNote: 'The deduction was applied incorrectly.',
+  });
+  assert.equal(result.status, 'approved');
+});
+
+test('rejecting a Support Point restore request omits restored points', async () => {
+  let body;
+  globalThis.fetch = async (_url, options) => {
+    body = JSON.parse(options.body);
+    return json({ status: 'rejected', restoredPoints: null });
+  };
+
+  await supporterPerformanceService.reviewRestoreRequest('request-1', {
+    decision: 'rejected',
+    restoredPoints: 99,
+    reviewNote: 'The original deduction is valid.',
+  });
+
+  assert.deepEqual(body, {
+    decision: 'rejected',
+    restoredPoints: null,
+    reviewNote: 'The original deduction is valid.',
+  });
+});

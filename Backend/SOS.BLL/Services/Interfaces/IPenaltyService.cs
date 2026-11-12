@@ -25,5 +25,7 @@ public interface IPenaltyService
         Guid updatedByStaffId,
         CancellationToken cancellationToken = default);
 
-    Task DeleteAsync(Guid penaltyId, CancellationToken cancellationToken = default);
+    Task<DeletePenaltyResultDto> DeleteAsync(
+        Guid penaltyId,
+        CancellationToken cancellationToken = default);
 }

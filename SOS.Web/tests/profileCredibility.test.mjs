@@ -18,7 +18,7 @@ globalThis.window = {
 const { credibilityService } = await import("../js/services/credibilityService.js");
 const { credibilityApi } = await import("../js/api/credibilityApi.js");
 const { violationBehaviorService } = await import("../js/services/violationBehaviorService.js");
-const { formatCredibilityHistoryReason } = await import("../js/pages/profileCredibilityPage.js");
+const { formatCredibilityHistoryReason, restoreStatus } = await import("../js/pages/profileCredibilityPage.js");
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -37,6 +37,21 @@ test("hides the technical restore request id from legacy history reasons", () =>
     "Credibility points restored: okkk bạn",
   );
   assert.equal(formatCredibilityHistoryReason("mmm"), "mmm");
+});
+
+test("blocks duplicate restore requests while pending or after approval", () => {
+  assert.deepEqual(
+    restoreStatus({ restoreRequestStatus: "pending" }),
+    { status: "pending", label: "Pending review", blocksRequest: true },
+  );
+  assert.deepEqual(
+    restoreStatus({ restoreRequestStatus: "approved", restoredPoints: 3 }),
+    { status: "approved", label: "Restored +3", blocksRequest: true },
+  );
+  assert.deepEqual(
+    restoreStatus({ restoreRequestStatus: "rejected" }),
+    { status: "rejected", label: "Rejected", blocksRequest: false },
+  );
 });
 
 test("loads current credibility and paged history for the signed-in user", async () => {
@@ -224,6 +239,10 @@ test("credibility screen separates performance and both point histories", async 
   }
   assert.equal((screen.match(/data-point-history=/g) ?? []).length, 2);
   assert.match(screen, /id="supportPointHistoryPanel"/);
+  assert.equal((screen.match(/data-restore-type=/g) ?? []).length, 2);
+  assert.match(screen, /id="credibilityRestoreOptionsPanel"/);
+  assert.match(screen, /id="supportPointRestoreOptionsPanel"/);
+  assert.match(screen, /id="supportPointRestoreTab"[^>]*hidden/);
   assert.match(screen, /Cumulative points &middot; No maximum/);
   assert.doesNotMatch(screen, /Search|Filters|data-filter-form/);
   assert.doesNotMatch(navbar, /violation-behaviors\.html/);

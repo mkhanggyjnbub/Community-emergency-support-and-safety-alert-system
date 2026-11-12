@@ -6,6 +6,7 @@ public sealed record ViolationRecordResponseDto(
     Guid BehaviorId,
     Guid PenaltyId,
     int AppliedCredibilityDeduction,
+    int AppliedSupportPointDeduction,
     int CredibilityBalance,
     int AppliedSuspensionMinutes,
     bool IsPermanentSuspension,
