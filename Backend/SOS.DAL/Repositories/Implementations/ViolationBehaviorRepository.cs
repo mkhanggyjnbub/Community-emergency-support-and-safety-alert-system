@@ -42,13 +42,16 @@ public sealed class ViolationBehaviorRepository : IViolationBehaviorRepository
         if (audience == "customer")
         {
             query = query.Where(behavior =>
-                behavior.BehaviorCode.StartsWith("CUSTOMER_") ||
-                behavior.BehaviorCode.StartsWith("GENERAL_"));
+                behavior.BehaviorCode.StartsWith("CUSTOMER_"));
         }
         else if (audience == "supporter")
         {
             query = query.Where(behavior =>
-                behavior.BehaviorCode.StartsWith("SUPPORTER_") ||
+                behavior.BehaviorCode.StartsWith("SUPPORTER_"));
+        }
+        else if (audience == "general")
+        {
+            query = query.Where(behavior =>
                 behavior.BehaviorCode.StartsWith("GENERAL_"));
         }
 

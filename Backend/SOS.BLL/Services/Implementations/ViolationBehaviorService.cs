@@ -208,9 +208,9 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
     {
         if (string.IsNullOrWhiteSpace(audience)) return null;
         var normalized = audience.Trim().ToLowerInvariant();
-        if (normalized is not ("customer" or "supporter"))
+        if (normalized is not ("customer" or "supporter" or "general"))
         {
-            throw new ArgumentException("Audience must be customer or supporter.");
+            throw new ArgumentException("Audience must be customer, supporter, or general.");
         }
         return normalized;
     }

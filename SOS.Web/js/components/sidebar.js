@@ -10,7 +10,9 @@ export async function mountSidebar(element, session = null) {
   element.querySelectorAll('a[href^="/"]').forEach((link) => {
     link.href = new URL(link.getAttribute("href").slice(1), webRoot).href;
   });
+  if (!isStaff || session?.role !== 'Dispatcher') element.querySelectorAll('[data-supporter-coordination]').forEach(link => link.remove());
   if (!["Administrator", "Dispatcher", "MapModerator"].includes(session?.role)) element.querySelectorAll("[data-report-management]").forEach(link => link.remove());
+  if (!isStaff || session?.role !== 'Administrator') element.querySelectorAll('[data-system-log]').forEach(link => link.remove());
   if (!isStaff || session?.role !== 'Administrator') element.querySelectorAll('[data-statistics-management]').forEach(link => link.remove());
   if (!isStaff || !['Administrator','Dispatcher'].includes(session?.role)) element.querySelectorAll('[data-supporter-registration-management]').forEach(link => link.remove());
   if (isStaff) {

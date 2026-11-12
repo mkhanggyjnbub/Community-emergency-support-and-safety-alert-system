@@ -30,6 +30,33 @@ public sealed class MapController : ControllerBase
     public ActionResult<MapProviderConfigurationResponse> GetConfiguration() =>
         Ok(_mapService.GetProviderConfiguration());
 
+    [Authorize(Roles = CheckpointManagerRole)]
+    [HttpGet("ai-analysis/{targetType}/{targetId:guid}")]
+    [ProducesResponseType<MapAiAnalysisResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MapAiAnalysisResponse>> GetMapAiAnalysis(
+        string targetType,
+        Guid targetId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await _mapService.GetMapAiAnalysisAsync(
+                targetType,
+                targetId,
+                cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
     [Authorize(Roles = SafetyVerifierRoles)]
     [HttpPost("safety-verifications")]
     [ProducesResponseType<SafetyVerificationResponse>(StatusCodes.Status201Created)]
@@ -136,6 +163,46 @@ public sealed class MapController : ControllerBase
         try
         {
             var route = await _mapService.GetDirectionsAsync(
+                new MapDirectionsRequest(
+                    originLatitude,
+                    originLongitude,
+                    destinationLatitude,
+                    destinationLongitude,
+                    profile),
+                cancellationToken);
+            return route is null
+                ? NotFound(ApiResponse<object>.Fail(
+                    "No route was found between the selected locations."))
+                : Ok(route);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (ExternalServiceUnavailableException exception)
+        {
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [HttpGet("safe-directions")]
+    [ProducesResponseType<SafeMapDirectionsResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<SafeMapDirectionsResponse>> GetSafeDirections(
+        [FromQuery] double originLatitude,
+        [FromQuery] double originLongitude,
+        [FromQuery] double destinationLatitude,
+        [FromQuery] double destinationLongitude,
+        [FromQuery] string profile = "driving",
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var route = await _mapService.GetSafeDirectionsAsync(
                 new MapDirectionsRequest(
                     originLatitude,
                     originLongitude,

@@ -104,6 +104,9 @@ export async function mountProfileCredibility(root = document) {
   const pointHistoryTabs = [...panel.querySelectorAll("[data-point-history]")];
   const credibilityPointHistoryPanel = root.getElementById("credibilityPointHistoryPanel");
   const supportPointHistoryPanel = root.getElementById("supportPointHistoryPanel");
+  const checkInButton = root.getElementById("credibilityCheckInButton");
+  const checkInStatus = root.getElementById("credibilityCheckInStatus");
+  const checkInProgress = root.getElementById("credibilityCheckInProgress");
   let pageNumber = 1;
   let totalPages = 1;
   let currentAudience = null;
@@ -243,6 +246,32 @@ export async function mountProfileCredibility(root = document) {
       summaryFeedback.textContent = "";
     } catch (error) {
       summaryFeedback.textContent = error.message || "Unable to load credibility.";
+    }
+  }
+
+  function renderCheckIn(data) {
+    const streak = Number(data.currentStreak || 0);
+    const credibilityScore = Number(data.credibilityScore || 0);
+    const nextRewardPoints = Number(data.nextRewardPoints || 8);
+    const completedInCycle = streak > 0 && streak % 7 === 0 ? 7 : streak % 7;
+    checkInProgress.style.width = `${(completedInCycle / 7) * 100}%`;
+    checkInButton.disabled = Boolean(data.checkedInToday);
+    checkInButton.textContent = data.checkedInToday ? "Checked in today" : "Check in now";
+    if (credibilityScore >= 100) {
+      checkInStatus.textContent = `Maximum score 100/100 · ${streak}-day streak. You can still check in to maintain your streak, but no additional points will be added.`;
+    } else {
+      checkInStatus.textContent = data.rewardPoints > 0
+        ? `${streak}-day streak · +${data.rewardPoints} credibility points earned today.`
+        : `${streak}-day streak · ${data.daysUntilReward} day(s) until the next +${nextRewardPoints}-point reward.`;
+    }
+  }
+
+  async function loadCheckIn() {
+    try {
+      renderCheckIn(await credibilityService.getCheckInStatus());
+    } catch (error) {
+      checkInStatus.textContent = error.message || "Unable to load check-in status.";
+      checkInButton.disabled = true;
     }
   }
 
@@ -473,7 +502,7 @@ export async function mountProfileCredibility(root = document) {
 
   async function ensureTabLoaded(panelId) {
     const loaders = {
-      currentCredibility: loadCurrent,
+      currentCredibility: async () => Promise.all([loadCurrent(), loadCheckIn()]),
       credibilityHistory: loadHistory,
       supporterPerformance: loadSupporterPerformance,
       violationBehaviors: loadViolations,
@@ -543,6 +572,20 @@ export async function mountProfileCredibility(root = document) {
       void loadPenalties();
     });
   }
+  checkInButton.addEventListener("click", async () => {
+    if (checkInButton.disabled) return;
+    checkInButton.disabled = true;
+    checkInStatus.textContent = "Checking in...";
+    try {
+      const data = await credibilityService.checkIn();
+      renderCheckIn(data);
+      currentDataRequest = null;
+      await loadCurrent();
+    } catch (error) {
+      checkInStatus.textContent = error.message || "Unable to check in.";
+      checkInButton.disabled = false;
+    }
+  });
   if (openCredibilityDialog && credibilityDialog) {
     openCredibilityDialog.addEventListener("click", () => {
       credibilityDialog.showModal();

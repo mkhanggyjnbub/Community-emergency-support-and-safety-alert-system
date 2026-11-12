@@ -1,0 +1,22 @@
+import { systemLogService as service, vietnamToday, addDays } from '../services/systemLogService.js';
+const labels = {sos_request:'SOS',rescue_request:'Rescue / coordination',checkpoint:'Checkpoint',dangerous_route:'Dangerous route',danger_zone:'Danger zone',comment:'Comment',report:'Report'};
+const text = (tag,value,className) => { const element=document.createElement(tag);element.textContent=value??'—';if(className)element.className=className;return element; };
+export function activityTime(value) { if(!value)return '—';const normalized=/Z$|[+-]\d{2}:\d{2}$/.test(value)?value:`${value}Z`;return new Date(normalized).toLocaleString('en-GB',{timeZone:'Asia/Ho_Chi_Minh'}); }
+function actionLabel(code) { return code.toLowerCase().replaceAll('_',' ').replace(/\b(sos)\b/g,'SOS').replace(/^./,c=>c.toUpperCase()); }
+export async function mountSystemLog(root=document) {
+ const get=id=>root.getElementById(id),message=get('activityMessage');if(!message)return;
+ let page=1,generation=0,disposed=false;
+ try{await service.requireAccess();}catch(e){message.textContent=e.message;return;}
+ const today=vietnamToday();get('activityTo').value=today;get('activityFrom').value=addDays(today,-6);get('activityTo').max=get('activityFrom').max=today;
+ const dialog=get('activityDetail');
+ function detail(item){const body=get('activityDetailBody');body.replaceChildren();for(const[label,value]of [['Time (UTC+7)',activityTime(item.createdAt)],['Actor',item.actorName],['Role',item.actorRole],['Activity',actionLabel(item.actionCode)],['Action code',item.actionCode],['Target',labels[item.entityType]||item.entityType],['Target reference',item.entityId],['Result',item.result],['Request reference',item.requestId]])body.append(text('dt',label),text('dd',value));dialog.showModal();}
+ async function load(){const revision=++generation;get('activityRows').replaceChildren();message.textContent='Loading system activity...';get('activityRetry').hidden=true;get('activityPrevious').disabled=get('activityNext').disabled=true;
+  try{const result=await service.list({from:get('activityFrom').value,to:get('activityTo').value,entityType:get('activityType').value,result:get('activityResult').value,search:get('activitySearch').value.trim(),page,pageSize:20});if(disposed||revision!==generation)return;
+   if(page>1&&!result.items.length){page--;await load();return;}
+   const body=get('activityRows');for(const item of result.items){const tr=document.createElement('tr'),actor=text('td',item.actorName),activity=text('td',actionLabel(item.actionCode)),outcome=text('td',''),badge=text('span',item.result,'activity-result'),actions=text('td',''),button=text('button','View detail','btn-outline');actor.append(text('span',item.actorRole,'activity-actor-role'));activity.append(text('span',item.actionCode,'activity-code'));badge.dataset.result=item.result;outcome.append(badge);button.type='button';button.addEventListener('click',()=>detail(item));actions.append(button);tr.append(text('td',activityTime(item.createdAt)),actor,activity,text('td',labels[item.entityType]||item.entityType),outcome,actions);body.append(tr);}
+   if(!result.items.length){const tr=document.createElement('tr'),td=text('td','No activity found for these filters.');td.colSpan=6;tr.append(td);body.append(tr);}message.textContent='';get('activityPage').textContent=`Page ${page} · ${result.totalCount} events`;get('activityPrevious').disabled=page<=1;get('activityNext').disabled=page*20>=result.totalCount;
+  }catch(e){if(disposed||revision!==generation)return;message.textContent=e.message||'Could not load activity. Please retry.';get('activityRetry').hidden=false;get('activityPage').textContent='';}
+ }
+ get('activityFilters').addEventListener('submit',e=>{e.preventDefault();page=1;void load();});get('activityRefresh').addEventListener('click',()=>void load());get('activityRetry').addEventListener('click',()=>void load());get('activityPrevious').addEventListener('click',()=>{page--;void load();});get('activityNext').addEventListener('click',()=>{page++;void load();});get('activityClose').addEventListener('click',()=>dialog.close());window.addEventListener('pagehide',()=>{disposed=true;generation++;if(dialog.open)dialog.close();},{once:true});await load();
+}
+void mountSystemLog().catch(()=>{const message=document.getElementById('activityMessage');if(message)message.textContent='Could not verify your session. Please refresh.';});

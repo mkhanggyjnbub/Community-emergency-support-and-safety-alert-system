@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('switches between customer and supporter penalties', (
+  testWidgets('switches between customer, supporter, and general penalties', (
     tester,
   ) async {
     final repository = _FakeRepository();
@@ -29,6 +29,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repository.audiences.last, 'supporter');
+
+    await tester.tap(find.text('General'));
+    await tester.pumpAndSettle();
+
+    expect(repository.audiences.last, 'general');
   });
 }
 

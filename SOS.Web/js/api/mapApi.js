@@ -2,6 +2,10 @@ import { apiClient } from "./apiClient.js";
 
 export const mapApi = {
   getConfiguration: () => apiClient.get("/map/configuration"),
+  getMapAiAnalysis: (targetType, targetId) =>
+    apiClient.get(
+      `/map/ai-analysis/${encodeURIComponent(targetType)}/${encodeURIComponent(targetId)}`,
+    ),
   searchPlaces: (query) =>
     apiClient.get(`/map/places/search?query=${encodeURIComponent(query)}`),
   getPlaceDetail: (refId) =>
@@ -21,6 +25,22 @@ export const mapApi = {
       profile,
     });
     return apiClient.get(`/map/directions?${params.toString()}`);
+  },
+  getSafeDirections: ({
+    originLatitude,
+    originLongitude,
+    destinationLatitude,
+    destinationLongitude,
+    profile = "driving",
+  }) => {
+    const params = new URLSearchParams({
+      originLatitude: String(originLatitude),
+      originLongitude: String(originLongitude),
+      destinationLatitude: String(destinationLatitude),
+      destinationLongitude: String(destinationLongitude),
+      profile,
+    });
+    return apiClient.get(`/map/safe-directions?${params.toString()}`);
   },
   getSubmittedSafetyVerifications: () =>
     apiClient.get("/map/safety-verifications/mine"),

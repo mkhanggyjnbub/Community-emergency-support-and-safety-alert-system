@@ -28,6 +28,8 @@ public partial class SosDbContext : DbContext
 
     public virtual DbSet<CredibilityHistory> CredibilityHistories { get; set; }
 
+    public virtual DbSet<CredibilityCheckIn> CredibilityCheckIns { get; set; }
+
     public virtual DbSet<CredibilityRestrictionRule> CredibilityRestrictionRules { get; set; }
 
     public virtual DbSet<CredibilityRule> CredibilityRules { get; set; }
@@ -198,7 +200,10 @@ public partial class SosDbContext : DbContext
         {
             entity.HasKey(e => e.AppUserId).HasName("app_user_pkey");
 
-            entity.ToTable("app_user");
+            entity.ToTable("app_user", table =>
+                table.HasCheckConstraint(
+                    "ck_app_user_credibility_score",
+                    "credibility_score BETWEEN 0 AND 100"));
 
             entity.HasIndex(e => e.ConnectionCode, "app_user_connection_code_key").IsUnique();
 
@@ -271,6 +276,10 @@ public partial class SosDbContext : DbContext
                 .HasMaxLength(30)
                 .HasDefaultValueSql("'pending'::character varying")
                 .HasColumnName("status");
+            entity.Property(e => e.SuspendedUntil).HasColumnName("suspended_until");
+            entity.Property(e => e.SuspensionIsPermanent)
+                .HasDefaultValue(false)
+                .HasColumnName("suspension_is_permanent");
             entity.Property(e => e.SupporterStatus)
                 .HasMaxLength(30)
                 .HasColumnName("supporter_status");
@@ -559,6 +568,29 @@ public partial class SosDbContext : DbContext
                 .HasForeignKey(d => d.ViolationRecordId)
                 .OnDelete(DeleteBehavior.SetNull)
                 .HasConstraintName("fk_cred_history_violation");
+        });
+
+        modelBuilder.Entity<CredibilityCheckIn>(entity =>
+        {
+            entity.HasKey(e => e.CheckInId).HasName("credibility_check_in_pkey");
+            entity.ToTable("credibility_check_in");
+            entity.HasIndex(e => new { e.UserId, e.CheckInDate }, "ux_credibility_check_in_user_date")
+                .IsUnique();
+            entity.Property(e => e.CheckInId)
+                .HasDefaultValueSql("uuidv7()")
+                .HasColumnName("check_in_id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.CheckInDate).HasColumnName("check_in_date");
+            entity.Property(e => e.StreakDays).HasColumnName("streak_days");
+            entity.Property(e => e.RewardPoints).HasColumnName("reward_points");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("clock_timestamp()")
+                .HasColumnName("created_at");
+            entity.HasOne(e => e.User)
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_credibility_check_in_user");
         });
 
         modelBuilder.Entity<CredibilityRestrictionRule>(entity =>
@@ -1094,6 +1126,10 @@ public partial class SosDbContext : DbContext
 
             entity.ToTable("penalty");
 
+            entity.HasIndex(e => e.BehaviorId, "ux_penalty_one_active_per_behavior")
+                .IsUnique()
+                .HasFilter("is_active = true");
+
             entity.Property(e => e.PenaltyId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("penalty_id");
@@ -1107,6 +1143,9 @@ public partial class SosDbContext : DbContext
                 .HasMaxLength(150)
                 .HasColumnName("penalty_name");
             entity.Property(e => e.SuspensionMinutes).HasColumnName("suspension_minutes");
+            entity.Property(e => e.IsPermanentSuspension)
+                .HasDefaultValue(false)
+                .HasColumnName("is_permanent_suspension");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("updated_at");
@@ -1710,6 +1749,9 @@ public partial class SosDbContext : DbContext
                 .HasColumnName("violation_record_id");
             entity.Property(e => e.AppliedCredibilityDeduction).HasColumnName("applied_credibility_deduction");
             entity.Property(e => e.AppliedSuspensionMinutes).HasColumnName("applied_suspension_minutes");
+            entity.Property(e => e.AppliedPermanentSuspension)
+                .HasDefaultValue(false)
+                .HasColumnName("applied_permanent_suspension");
             entity.Property(e => e.BehaviorId).HasColumnName("behavior_id");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("clock_timestamp()")

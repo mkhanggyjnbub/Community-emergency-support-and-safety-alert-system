@@ -102,13 +102,13 @@ public sealed class CredibilityServiceTests
     public async Task GetCurrentCredibilityAsync_WithScoreAtExcellentBoundary_ReturnsExcellent()
     {
         var user = Requester();
-        user.CredibilityScore = 100;
+        user.CredibilityScore = 90;
         var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
 
         var result = await service.GetCurrentCredibilityAsync(
             user.AppUserId, "Customer", new CredibilityRequestDto(null));
 
-        Assert.AreEqual(100, result.CredibilityScore);
+        Assert.AreEqual(90, result.CredibilityScore);
         Assert.AreEqual("Excellent", result.CredibilityStatus);
     }
 
@@ -116,18 +116,18 @@ public sealed class CredibilityServiceTests
     public async Task GetCurrentCredibilityAsync_WithScoreImmediatelyBelowExcellent_ReturnsGood()
     {
         var user = Requester();
-        user.CredibilityScore = 99;
+        user.CredibilityScore = 89;
         var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
 
         var result = await service.GetCurrentCredibilityAsync(
             user.AppUserId, "Customer", new CredibilityRequestDto(null));
 
-        Assert.AreEqual(99, result.CredibilityScore);
+        Assert.AreEqual(89, result.CredibilityScore);
         Assert.AreEqual("Good", result.CredibilityStatus);
     }
 
     [TestMethod]
-    public async Task GetCurrentCredibilityAsync_WithZeroScore_ReturnsBanned()
+    public async Task GetCurrentCredibilityAsync_WithZeroScore_ReturnsCritical()
     {
         var user = Requester();
         user.CredibilityScore = 0;
@@ -137,7 +137,7 @@ public sealed class CredibilityServiceTests
             user.AppUserId, "Customer", new CredibilityRequestDto(null));
 
         Assert.AreEqual(0, result.CredibilityScore);
-        Assert.AreEqual("Banned", result.CredibilityStatus);
+        Assert.AreEqual("Critical", result.CredibilityStatus);
     }
 
     [TestMethod]
@@ -572,6 +572,44 @@ public sealed class CredibilityServiceTests
         Assert.AreEqual(0, repository.ReviewCallCount);
     }
 
+    [TestMethod]
+    [DataRow(7, 8, 9)]
+    [DataRow(14, 9, 10)]
+    [DataRow(21, 10, 10)]
+    [DataRow(28, 10, 10)]
+    public async Task CheckInAsync_UsesProgressiveSevenDayRewards(
+        int streakDays,
+        int earnedPoints,
+        int expectedNextRewardPoints)
+    {
+        var user = Requester();
+        user.CredibilityScore = 60 + earnedPoints;
+        var completedCheckIn = new CredibilityCheckIn
+        {
+            CheckInId = Guid.NewGuid(),
+            UserId = user.AppUserId,
+            CheckInDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)),
+            StreakDays = streakDays,
+            RewardPoints = earnedPoints,
+            CreatedAt = DateTime.UtcNow
+        };
+        var repository = new CredibilityRepositoryStub(
+            null,
+            user: user,
+            completedCheckIn: completedCheckIn);
+        var service = new CredibilityService(repository);
+
+        var result = await service.CheckInAsync(user.AppUserId, "Customer");
+
+        Assert.AreEqual(7, repository.LastRewardIntervalDays);
+        Assert.AreEqual(7, repository.LastBaseRewardPoints);
+        Assert.AreEqual(3, repository.LastMaximumStreakBonusPoints);
+        Assert.AreEqual(100, repository.LastMaximumScore);
+        Assert.AreEqual(earnedPoints, result.RewardPoints);
+        Assert.AreEqual(expectedNextRewardPoints, result.NextRewardPoints);
+        Assert.AreEqual(7, result.DaysUntilReward);
+    }
+
     private static CredibilityHistory Deduction(Guid userId) => new()
     {
         HistoryId = Guid.NewGuid(),
@@ -612,7 +650,9 @@ public sealed class CredibilityServiceTests
         CredibilityHistory? history,
         bool hasPendingRequest = false,
         IReadOnlyList<PointRestoreRequest>? restoreRequests = null,
-        AppUser? user = null) : ICredibilityRepository
+        AppUser? user = null,
+        CredibilityCheckIn? latestCheckIn = null,
+        CredibilityCheckIn? completedCheckIn = null) : ICredibilityRepository
     {
         public PointRestoreRequest? CreatedRequest { get; private set; }
         public int? LastRestoredPoints { get; private set; }
@@ -625,6 +665,10 @@ public sealed class CredibilityServiceTests
         public int? RestoreTotalCountOverride { get; init; }
         public int GetRestoreRequestCallCount { get; private set; }
         public int ReviewCallCount { get; private set; }
+        public int LastRewardIntervalDays { get; private set; }
+        public int LastBaseRewardPoints { get; private set; }
+        public int LastMaximumStreakBonusPoints { get; private set; }
+        public int LastMaximumScore { get; private set; }
 
         public Task<CredibilityHistory?> GetCredibilityHistoryByIdAsync(
             Guid historyId,
@@ -727,6 +771,37 @@ public sealed class CredibilityServiceTests
             LastIdempotencyKey = idempotencyKey;
             LastUpdateReason = reason;
             return Task.FromResult(user ?? throw new KeyNotFoundException());
+        }
+
+        public Task<CredibilityCheckIn?> GetLatestCheckInAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(latestCheckIn);
+
+        public Task<(CredibilityCheckIn CheckIn, int CredibilityScore)> CheckInAsync(
+            Guid userId,
+            DateOnly checkInDate,
+            int rewardIntervalDays,
+            int baseRewardPoints,
+            int maximumStreakBonusPoints,
+            int maximumScore,
+            CancellationToken cancellationToken = default)
+        {
+            var account = user ?? throw new KeyNotFoundException();
+            LastRewardIntervalDays = rewardIntervalDays;
+            LastBaseRewardPoints = baseRewardPoints;
+            LastMaximumStreakBonusPoints = maximumStreakBonusPoints;
+            LastMaximumScore = maximumScore;
+            var checkIn = completedCheckIn ?? new CredibilityCheckIn
+            {
+                CheckInId = Guid.NewGuid(),
+                UserId = userId,
+                CheckInDate = checkInDate,
+                StreakDays = 1,
+                RewardPoints = 0,
+                CreatedAt = DateTime.UtcNow
+            };
+            return Task.FromResult((checkIn, account.CredibilityScore));
         }
     }
 }

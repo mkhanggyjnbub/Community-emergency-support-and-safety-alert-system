@@ -12,6 +12,15 @@ namespace SOS.BLL.Services.Implementations;
 
 public sealed class CredibilityService : ICredibilityService
 {
+    private const int CheckInRewardIntervalDays = 7;
+    private const int CheckInBaseRewardPoints = 7;
+    private const int CheckInMaximumStreakBonusPoints = 3;
+    private const int MaximumCredibilityScore = 100;
+    private static readonly TimeZoneInfo VietnamTimeZone = TimeZoneInfo.CreateCustomTimeZone(
+        "Asia/Ho_Chi_Minh",
+        TimeSpan.FromHours(7),
+        "Vietnam Standard Time",
+        "Vietnam Standard Time");
     private readonly ICredibilityRepository _credibilityRepository;
 
     public CredibilityService(ICredibilityRepository credibilityRepository)
@@ -385,6 +394,97 @@ public sealed class CredibilityService : ICredibilityService
         return MapRestoreRequest(reviewed);
     }
 
+    public async Task<CredibilityCheckInDto> GetCheckInStatusAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureCheckInActor(currentUserId, currentUserRole);
+        var user = await _credibilityRepository.GetUserByIdAsync(currentUserId, cancellationToken)
+            ?? throw new KeyNotFoundException($"User with ID '{currentUserId}' was not found.");
+        var serverDate = GetVietnamDate();
+        var latest = await _credibilityRepository.GetLatestCheckInAsync(currentUserId, cancellationToken);
+        var checkedInToday = latest?.CheckInDate == serverDate;
+        var streak = latest is not null && latest.CheckInDate >= serverDate.AddDays(-1)
+            ? latest.StreakDays
+            : 0;
+
+        return MapCheckIn(
+            serverDate,
+            checkedInToday,
+            streak,
+            checkedInToday ? latest!.RewardPoints : 0,
+            user.CredibilityScore,
+            checkedInToday ? latest!.CreatedAt : null);
+    }
+
+    public async Task<CredibilityCheckInDto> CheckInAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureCheckInActor(currentUserId, currentUserRole);
+        var serverDate = GetVietnamDate();
+        var (checkIn, credibilityScore) = await _credibilityRepository.CheckInAsync(
+            currentUserId,
+            serverDate,
+            CheckInRewardIntervalDays,
+            CheckInBaseRewardPoints,
+            CheckInMaximumStreakBonusPoints,
+            MaximumCredibilityScore,
+            cancellationToken);
+
+        return MapCheckIn(
+            serverDate,
+            checkedInToday: true,
+            checkIn.StreakDays,
+            checkIn.RewardPoints,
+            credibilityScore,
+            checkIn.CreatedAt);
+    }
+
+    private static void EnsureCheckInActor(Guid currentUserId, string currentUserRole)
+    {
+        var eligible = string.Equals(currentUserRole, "Customer", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(currentUserRole, "Supporter", StringComparison.OrdinalIgnoreCase);
+        if (currentUserId == Guid.Empty || !eligible)
+        {
+            throw new UnauthorizedAccessException("Only authenticated customers or supporters can check in.");
+        }
+    }
+
+    private static DateOnly GetVietnamDate()
+    {
+        var vietnamNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, VietnamTimeZone);
+        return DateOnly.FromDateTime(vietnamNow);
+    }
+
+    private static CredibilityCheckInDto MapCheckIn(
+        DateOnly serverDate,
+        bool checkedInToday,
+        int streak,
+        int rewardPoints,
+        int credibilityScore,
+        DateTime? checkedInAt)
+    {
+        var remainder = streak % CheckInRewardIntervalDays;
+        var daysUntilReward = remainder == 0 ? CheckInRewardIntervalDays : CheckInRewardIntervalDays - remainder;
+        var nextMilestoneNumber = (streak / CheckInRewardIntervalDays) + 1;
+        var nextRewardPoints = CheckInBaseRewardPoints + Math.Min(
+            nextMilestoneNumber,
+            CheckInMaximumStreakBonusPoints);
+        return new CredibilityCheckInDto(
+            serverDate,
+            checkedInToday,
+            streak,
+            daysUntilReward,
+            nextRewardPoints,
+            rewardPoints,
+            credibilityScore,
+            CalculateCredibilityStatus(credibilityScore),
+            checkedInAt);
+    }
+
     private static CredibilityRestoreRequestListItemDto MapRestoreRequest(PointRestoreRequest item)
     {
         var history = item.CredibilityHistory
@@ -436,11 +536,11 @@ public sealed class CredibilityService : ICredibilityService
     {
         return score switch
         {
-            >= 100 => "Excellent",
+            >= 90 => "Excellent",
             >= 80 => "Good",
             >= 50 => "Warning",
-            >= 1 => "Restricted",
-            _ => "Banned"
+            >= 20 => "Restricted",
+            _ => "Critical"
         };
     }
 }

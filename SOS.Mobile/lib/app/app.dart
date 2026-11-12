@@ -1,3 +1,6 @@
+import '../providers/support_assignment_provider.dart';
+import '../data/repositories/support_assignment_repository.dart';
+import '../data/remote/support_assignment_api.dart';
 import '../data/remote/supporter_registration_api.dart';
 import '../data/repositories/supporter_registration_repository.dart';
 import '../providers/supporter_registration_provider.dart';
@@ -432,6 +435,12 @@ class _SosAppState extends State<SosApp> {
                   )
                 : null,
             _apiClient.setBackgroundPaused,
+          ),
+        ),
+        ChangeNotifierProvider(
+          create: (context) => SupportAssignmentProvider(
+            RemoteSupportAssignmentRepository(SupportAssignmentApi(_apiClient)),
+            context.read<SessionProvider>(),
           ),
         ),
         ChangeNotifierProvider(

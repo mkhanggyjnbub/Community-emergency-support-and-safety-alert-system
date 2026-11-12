@@ -73,6 +73,16 @@
                 <div class="supporter-score-bar-bg"><div id="supporterScoreBar" class="supporter-score-bar-fill"></div></div>
               </div>
             </div>
+
+            <section class="credibility-check-in" aria-labelledby="credibilityCheckInTitle">
+              <div>
+                <h3 id="credibilityCheckInTitle">Daily credibility check-in</h3>
+                <p>Complete each 7-day cycle to earn 7 base points plus a streak bonus.</p>
+                <div class="credibility-check-in__progress" aria-hidden="true"><span id="credibilityCheckInProgress"></span></div>
+                <p class="credibility-check-in__status" id="credibilityCheckInStatus" role="status">Loading check-in status...</p>
+              </div>
+              <button type="button" class="btn btn-primary" id="credibilityCheckInButton">Check in now</button>
+            </section>
           </section>
 
           <section class="profile-credibility__section" id="credibilityHistory" role="tabpanel" aria-labelledby="credibilityTabHistory" data-credibility-panel hidden>
@@ -111,14 +121,14 @@
 
           <section class="profile-credibility__section" id="violationBehaviors" role="tabpanel" aria-labelledby="credibilityTabViolations" data-credibility-panel hidden>
             <div class="profile-credibility__section-heading"><div><h3>Violation Behaviors</h3><p>Behavior definitions currently applied to the community.</p></div></div>
-            <div class="profile-rule-audience-tabs" role="group" aria-label="Violation behavior audience"><button type="button" aria-pressed="false" data-violation-audience="customer">Customer</button><button type="button" aria-pressed="false" data-violation-audience="supporter">Supporter</button></div>
+            <div class="profile-rule-audience-tabs" role="group" aria-label="Violation behavior audience"><button type="button" aria-pressed="false" data-violation-audience="customer">Customer</button><button type="button" aria-pressed="false" data-violation-audience="supporter">Supporter</button><button type="button" aria-pressed="false" data-violation-audience="general">General</button></div>
             <p id="violationBehaviorFeedback" class="profile-credibility__feedback" role="status"></p>
             <div id="profileViolationBehaviorList" class="profile-violation-list"></div>
           </section>
 
           <section class="profile-credibility__section" id="penalties" role="tabpanel" aria-labelledby="credibilityTabPenalties" data-credibility-panel hidden>
             <div class="profile-credibility__section-heading"><div><h3>Applicable Penalties</h3><p>Credibility deductions and suspension durations for each behavior.</p></div></div>
-            <div class="profile-rule-audience-tabs" role="group" aria-label="Penalty audience"><button type="button" aria-pressed="false" data-penalty-audience="customer">Customer</button><button type="button" aria-pressed="false" data-penalty-audience="supporter">Supporter</button></div>
+            <div class="profile-rule-audience-tabs" role="group" aria-label="Penalty audience"><button type="button" aria-pressed="false" data-penalty-audience="customer">Customer</button><button type="button" aria-pressed="false" data-penalty-audience="supporter">Supporter</button><button type="button" aria-pressed="false" data-penalty-audience="general">General</button></div>
             <p id="penaltyFeedback" class="profile-credibility__feedback" role="status"></p>
             <div id="profilePenaltyList" class="profile-violation-list"></div>
           </section>
@@ -151,7 +161,7 @@
 
   <script type="module" src="../../js/app.js?v=20261006.4"></script>
   <script type="module">
-    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=7";
+    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=8";
     await mountProfileCredibility(document);
   </script>
 </body>

@@ -207,8 +207,10 @@ test("credibility screen separates performance and both point histories", async 
   assert.ok(profile.indexOf('id="itemCredibilityScore"') < profile.indexOf('id="profileEmail"'));
   assert.ok(profile.indexOf('id="itemSupportPoints"') < profile.indexOf('id="profileEmail"'));
   assert.equal((screen.match(/role="tab"/g) ?? []).length, 6);
-  assert.equal((screen.match(/data-violation-audience=/g) ?? []).length, 2);
-  assert.equal((screen.match(/data-penalty-audience=/g) ?? []).length, 2);
+  assert.equal((screen.match(/data-violation-audience=/g) ?? []).length, 3);
+  assert.equal((screen.match(/data-penalty-audience=/g) ?? []).length, 3);
+  assert.match(screen, /data-violation-audience="general">General</);
+  assert.match(screen, /data-penalty-audience="general">General</);
   for (const panelId of [
     "currentCredibility",
     "credibilityHistory",

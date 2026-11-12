@@ -26,7 +26,8 @@ test("administrator page uses audience tabs without search or filters", async ()
     new URL("../pages/admin/penalties.html", import.meta.url),
     "utf8",
   );
-  assert.equal((page.match(/data-audience=/g) ?? []).length, 2);
+  assert.equal((page.match(/data-audience=/g) ?? []).length, 3);
+  assert.match(page, /data-audience="general">General</);
   assert.doesNotMatch(page, /data-filter-form|type="search"|>Filters</);
 });
 
@@ -78,6 +79,7 @@ test("creates a normalized penalty", async () => {
     penaltyName: "Warning penalty",
     credibilityDeduction: 10,
     suspensionMinutes: 60,
+    isPermanentSuspension: false,
     isActive: true,
   });
 });

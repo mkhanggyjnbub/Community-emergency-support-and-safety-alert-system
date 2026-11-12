@@ -14,11 +14,13 @@ class CredibilityProvider extends ChangeNotifier {
   bool _isLoading = false;
   bool _isHistoryLoading = false;
   bool _isSubmittingRestore = false;
+  bool _isCheckInLoading = false;
   String? _currentErrorMessage;
   String? _historyErrorMessage;
   String? _restoreErrorMessage;
   CredibilityModel? _credibilityData;
   CredibilityRestoreRequestModel? _lastRestoreRequest;
+  CredibilityCheckInModel? _checkInData;
   List<CredibilityHistoryModel> _historyItems = [];
   int _historyPageNumber = 1;
   int _historyTotalPages = 1;
@@ -26,12 +28,14 @@ class CredibilityProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isHistoryLoading => _isHistoryLoading;
   bool get isSubmittingRestore => _isSubmittingRestore;
+  bool get isCheckInLoading => _isCheckInLoading;
   String? get currentErrorMessage => _currentErrorMessage;
   String? get historyErrorMessage => _historyErrorMessage;
   String? get errorMessage => _currentErrorMessage ?? _historyErrorMessage;
   String? get restoreErrorMessage => _restoreErrorMessage;
   CredibilityModel? get credibilityData => _credibilityData;
   CredibilityRestoreRequestModel? get lastRestoreRequest => _lastRestoreRequest;
+  CredibilityCheckInModel? get checkInData => _checkInData;
   List<CredibilityHistoryModel> get historyItems => _historyItems;
   int get historyPageNumber => _historyPageNumber;
   int get historyTotalPages => _historyTotalPages;
@@ -54,6 +58,41 @@ class CredibilityProvider extends ChangeNotifier {
     } finally {
       if (_isCurrentRequest(requestId)) {
         _isLoading = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<void> fetchCheckInStatus() async {
+    if (_disposed) return;
+    try {
+      _checkInData = await _repository.getCheckInStatus();
+      _notify();
+    } catch (error) {
+      if (_disposed) return;
+      _currentErrorMessage = _message(error);
+      _notify();
+    }
+  }
+
+  Future<bool> checkIn() async {
+    if (_disposed || _isCheckInLoading || _checkInData?.checkedInToday == true) {
+      return false;
+    }
+    _isCheckInLoading = true;
+    _currentErrorMessage = null;
+    _notify();
+    try {
+      _checkInData = await _repository.checkIn();
+      await fetchCurrentCredibility();
+      return true;
+    } catch (error) {
+      if (_disposed) return false;
+      _currentErrorMessage = _message(error);
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isCheckInLoading = false;
         _notify();
       }
     }

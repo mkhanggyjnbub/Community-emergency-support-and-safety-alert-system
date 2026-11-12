@@ -49,4 +49,26 @@ public sealed class ReportBehaviorServiceTests
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().CreateAsync(user, new("checkpoint", target, new string('x', 995)) { BehaviorId = behaviorId }, default));
         reports.VerifyNoOtherCalls();
     }
+
+    [TestMethod]
+    public async Task Create_RejectsSystemDetectedBehaviorToPreventDuplicatePunishment()
+    {
+        behaviors.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ViolationBehavior
+            {
+                BehaviorId = behaviorId,
+                BehaviorCode = "CUSTOMER_SPAM_SOS",
+                BehaviorName = "Repeated SOS Spamming",
+                IsActive = true
+            });
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            Service().CreateAsync(
+                user,
+                new CreateReportRequest("checkpoint", target, "Reason") { BehaviorId = behaviorId },
+                default));
+
+        StringAssert.Contains(exception.Message, "system activity");
+        reports.VerifyNoOtherCalls();
+    }
 }
