@@ -29,7 +29,9 @@ public sealed class MapService : IMapService
     private readonly IDangerZoneImageStorage? _dangerZoneImageStorage;
     private readonly IDangerZoneRealtimePublisher? _dangerZoneRealtimePublisher;
     private readonly IMapDirectionsClient? _mapDirectionsClient;
+    private readonly ISafeRouteRecommendationService? _safeRouteRecommendationService;
     private readonly IMapModerationNotifier? _mapModerationNotifier;
+    private readonly IMapAiAnalysisService? _mapAiAnalysisService;
     private readonly ILogger<MapService>? _logger;
     private readonly MapSubmissionLimitOptions _submissionLimits;
 
@@ -63,9 +65,11 @@ public sealed class MapService : IMapService
         IDangerZoneImageStorage? dangerZoneImageStorage = null,
         IDangerZoneRealtimePublisher? dangerZoneRealtimePublisher = null,
         IMapDirectionsClient? mapDirectionsClient = null,
+        ISafeRouteRecommendationService? safeRouteRecommendationService = null,
         IMapModerationNotifier? mapModerationNotifier = null,
         ILogger<MapService>? logger = null,
-        IOptions<MapSubmissionLimitOptions>? submissionLimits = null)
+        IOptions<MapSubmissionLimitOptions>? submissionLimits = null,
+        IMapAiAnalysisService? mapAiAnalysisService = null)
     {
         _providerConfiguration = providerConfiguration;
         _mapPlacesClient = mapPlacesClient;
@@ -80,10 +84,20 @@ public sealed class MapService : IMapService
         _dangerZoneImageStorage = dangerZoneImageStorage;
         _dangerZoneRealtimePublisher = dangerZoneRealtimePublisher;
         _mapDirectionsClient = mapDirectionsClient;
+        _safeRouteRecommendationService = safeRouteRecommendationService;
         _mapModerationNotifier = mapModerationNotifier;
+        _mapAiAnalysisService = mapAiAnalysisService;
         _logger = logger;
         _submissionLimits = submissionLimits?.Value ?? new MapSubmissionLimitOptions();
     }
+
+    public Task<MapAiAnalysisResponse> GetMapAiAnalysisAsync(
+        string targetType,
+        Guid targetId,
+        CancellationToken cancellationToken = default) =>
+        (_mapAiAnalysisService
+            ?? throw new InvalidOperationException("Map AI analysis service is unavailable."))
+        .GetOrAnalyzeAsync(targetType, targetId, cancellationToken);
 
     public async Task<IReadOnlyList<DangerZoneResponse>> GetDangerZonesAsync(
         bool includeUnapproved = false,
@@ -231,7 +245,7 @@ public sealed class MapService : IMapService
             return [];
         }
 
-        // The combined result includes temporary Mapbox data, so BLL must not cache it.
+        // SearchBox references contain a session token and must not be cached by BLL.
         var results = await _mapPlacesClient.SearchAsync(normalizedQuery, cancellationToken);
         return results.Select(place => place.ToResponse()).ToArray();
     }
@@ -254,6 +268,65 @@ public sealed class MapService : IMapService
     public async Task<MapDirectionsResponse?> GetDirectionsAsync(
         MapDirectionsRequest request,
         CancellationToken cancellationToken = default)
+    {
+        var result = await GetRouteAsync(request, cancellationToken);
+        return result is null
+            ? null
+            : result.Value.Route.ToResponse(result.Value.Profile, result.Value.CalculatedAt);
+    }
+
+    public async Task<SafeMapDirectionsResponse?> GetSafeDirectionsAsync(
+        MapDirectionsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var profile = ValidateDirectionsRequest(request);
+        var routes = await MapDirectionsClient.GetRoutesAsync(
+            request.OriginLatitude,
+            request.OriginLongitude,
+            request.DestinationLatitude,
+            request.DestinationLongitude,
+            profile,
+            cancellationToken);
+        if (routes.Count == 0) return null;
+        if (_safeRouteRecommendationService is null)
+            throw new ExternalServiceUnavailableException("Safe route recommendation is not configured.");
+
+        var recommendation = await _safeRouteRecommendationService.RecommendAsync(
+            routes,
+            cancellationToken);
+        var calculatedAt = _timeProvider.GetUtcNow();
+        return new SafeMapDirectionsResponse(
+            recommendation.RecommendedRouteId,
+            recommendation.Reason,
+            recommendation.Routes
+                .Select(candidate => new SafeMapRouteResponse(
+                    candidate.RouteId,
+                    candidate.IsRecommended,
+                    candidate.Route.ToResponse(profile, calculatedAt),
+                    candidate.RiskAssessment,
+                    candidate.AdditionalDurationSeconds,
+                    candidate.AdditionalDistanceMeters))
+                .ToArray());
+    }
+
+    private async Task<(MapDirectionData Route, string Profile, DateTimeOffset CalculatedAt)?> GetRouteAsync(
+        MapDirectionsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var profile = ValidateDirectionsRequest(request);
+        var route = await MapDirectionsClient.GetRouteAsync(
+            request.OriginLatitude,
+            request.OriginLongitude,
+            request.DestinationLatitude,
+            request.DestinationLongitude,
+            profile,
+            cancellationToken);
+        return route is null
+            ? null
+            : (route, profile, _timeProvider.GetUtcNow());
+    }
+
+    private static string ValidateDirectionsRequest(MapDirectionsRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -283,17 +356,7 @@ public sealed class MapService : IMapService
                 "Origin and destination must be different locations.", nameof(request));
         }
 
-        if (_mapDirectionsClient is null)
-            throw new ExternalServiceUnavailableException("Map directions is not configured.");
-
-        var route = await _mapDirectionsClient.GetRouteAsync(
-            request.OriginLatitude,
-            request.OriginLongitude,
-            request.DestinationLatitude,
-            request.DestinationLongitude,
-            profile,
-            cancellationToken);
-        return route?.ToResponse(profile, _timeProvider.GetUtcNow());
+        return profile;
     }
 
     public async Task<IReadOnlyList<CheckpointResponse>> GetCheckpointsAsync(
@@ -1505,6 +1568,9 @@ public sealed class MapService : IMapService
 
     private ICheckpointRepository Repository => _checkpointRepository
         ?? throw new InvalidOperationException("Checkpoint persistence is not configured.");
+
+    private IMapDirectionsClient MapDirectionsClient => _mapDirectionsClient
+        ?? throw new ExternalServiceUnavailableException("Map directions is not configured.");
 
     private IDangerousRouteRepository DangerousRouteRepository => _dangerousRouteRepository
         ?? throw new InvalidOperationException("Dangerous route persistence is not configured.");

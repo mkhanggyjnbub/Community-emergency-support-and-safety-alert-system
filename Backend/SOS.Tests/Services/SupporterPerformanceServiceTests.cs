@@ -53,6 +53,96 @@ public sealed class SupporterPerformanceServiceTests
         Assert.IsNull(repository.CreatedRequest.CredibilityHistoryId);
     }
 
+    [TestMethod]
+    public async Task GetRestoreRequests_ForAdministrator_ReturnsSupportPointRequests()
+    {
+        var repository = new Stub();
+        var service = new SupporterPerformanceService(repository, TimeProvider.System);
+
+        var result = await service.GetRestoreRequestsAsync(
+            "Administrator",
+            new(Status: "pending"));
+
+        Assert.AreEqual(1, result.TotalItems);
+        Assert.AreEqual(repository.RestoreRequest.RestoreRequestId, result.Items[0].RestoreRequestId);
+        Assert.AreEqual(10, result.Items[0].DeductedPoints);
+    }
+
+    [TestMethod]
+    public async Task GetRestoreRequestById_ForNonAdministrator_IsForbidden()
+    {
+        var repository = new Stub();
+        var service = new SupporterPerformanceService(repository, TimeProvider.System);
+
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+            service.GetRestoreRequestByIdAsync(
+                "Dispatcher",
+                repository.RestoreRequest.RestoreRequestId));
+    }
+
+    [TestMethod]
+    public async Task ReviewRestoreRequest_Approve_RecordsReviewerAndRestoredPoints()
+    {
+        var repository = new Stub();
+        var service = new SupporterPerformanceService(repository, TimeProvider.System);
+        var reviewerId = Guid.NewGuid();
+
+        var result = await service.ReviewRestoreRequestAsync(
+            reviewerId,
+            "Administrator",
+            repository.RestoreRequest.RestoreRequestId,
+            new("approved", 8, "The deduction was applied incorrectly."));
+
+        Assert.AreEqual("approved", result.Status);
+        Assert.AreEqual(8, result.RestoredPoints);
+        Assert.AreEqual(reviewerId, result.ReviewedByStaffId);
+    }
+
+    [TestMethod]
+    public async Task ReviewRestoreRequest_ApproveAboveOriginalDeduction_IsRejected()
+    {
+        var repository = new Stub();
+        var service = new SupporterPerformanceService(repository, TimeProvider.System);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.ReviewRestoreRequestAsync(
+                Guid.NewGuid(),
+                "Administrator",
+                repository.RestoreRequest.RestoreRequestId,
+                new("approved", 11, "Restore request was reviewed carefully.")));
+    }
+
+    [TestMethod]
+    public async Task ReviewRestoreRequest_RejectWithRestoredPoints_IsRejected()
+    {
+        var repository = new Stub();
+        var service = new SupporterPerformanceService(repository, TimeProvider.System);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.ReviewRestoreRequestAsync(
+                Guid.NewGuid(),
+                "Administrator",
+                repository.RestoreRequest.RestoreRequestId,
+                new("rejected", 1, "The original deduction remains valid.")));
+    }
+
+    [TestMethod]
+    public async Task ReviewRestoreRequest_Reject_LeavesRestoredPointsNull()
+    {
+        var repository = new Stub();
+        var service = new SupporterPerformanceService(repository, TimeProvider.System);
+
+        var result = await service.ReviewRestoreRequestAsync(
+            Guid.NewGuid(),
+            "Administrator",
+            repository.RestoreRequest.RestoreRequestId,
+            new("rejected", null, "The original deduction remains valid."));
+
+        Assert.AreEqual("rejected", result.Status);
+        Assert.IsNull(result.RestoredPoints);
+        Assert.IsNotNull(result.ReviewedAt);
+    }
+
     private sealed class Stub : ISupporterPerformanceRepository
     {
         public AppUser User { get; } = new()
@@ -61,6 +151,7 @@ public sealed class SupporterPerformanceServiceTests
             SupporterPerformance = new() { CurrentSupportPoints = 40 }
         };
         public SupportPointHistory History { get; }
+        public PointRestoreRequest RestoreRequest { get; }
         public PointRestoreRequest? CreatedRequest { get; private set; }
 
         public Stub()
@@ -68,8 +159,19 @@ public sealed class SupporterPerformanceServiceTests
             History = new SupportPointHistory
             {
                 SupportPointHistoryId = Guid.NewGuid(), SupporterUserId = User.AppUserId,
-                PointDelta = -10, BalanceAfter = 40, EventType = "penalty", Reason = "Late cancellation",
+                PointDelta = -10, BalanceAfter = 40, EventType = "violation_penalty", Reason = "Late cancellation",
                 IdempotencyKey = "history", CreatedAt = DateTime.UtcNow
+            };
+            RestoreRequest = new PointRestoreRequest
+            {
+                RestoreRequestId = Guid.NewGuid(),
+                RequesterUserId = User.AppUserId,
+                RequesterUser = User,
+                SupportPointHistoryId = History.SupportPointHistoryId,
+                SupportPointHistory = History,
+                RequestContent = "Please review this deduction.",
+                Status = "pending",
+                CreatedAt = DateTime.UtcNow
             };
         }
 
@@ -83,6 +185,19 @@ public sealed class SupporterPerformanceServiceTests
         {
             CreatedRequest = request;
             return Task.FromResult(request);
+        }
+        public Task<(List<PointRestoreRequest> Items, int TotalCount)> GetPagedRestoreRequestsAsync(Guid? requesterUserId, string? status, int pageNumber, int pageSize, CancellationToken cancellationToken = default) =>
+            Task.FromResult((new List<PointRestoreRequest> { RestoreRequest }, 1));
+        public Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(Guid restoreRequestId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<PointRestoreRequest?>(restoreRequestId == RestoreRequest.RestoreRequestId ? RestoreRequest : null);
+        public Task<PointRestoreRequest> ReviewRestoreRequestAsync(Guid restoreRequestId, Guid reviewerStaffId, string decision, int? restoredPoints, string reviewNote, DateTime reviewedAt, CancellationToken cancellationToken = default)
+        {
+            RestoreRequest.Status = decision;
+            RestoreRequest.RestoredPoints = restoredPoints;
+            RestoreRequest.ReviewNote = reviewNote;
+            RestoreRequest.ReviewedByStaffId = reviewerStaffId;
+            RestoreRequest.ReviewedAt = reviewedAt;
+            return Task.FromResult(RestoreRequest);
         }
     }
 }

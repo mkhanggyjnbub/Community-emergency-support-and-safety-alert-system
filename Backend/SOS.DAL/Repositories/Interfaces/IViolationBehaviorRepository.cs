@@ -1,4 +1,5 @@
 using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Interfaces;
 
@@ -23,15 +24,14 @@ public interface IViolationBehaviorRepository
         Guid? excludingBehaviorId = null,
         CancellationToken cancellationToken = default);
 
-    Task<bool> HasDependenciesAsync(
-        Guid behaviorId,
-        CancellationToken cancellationToken = default);
-
     Task AddAsync(
         ViolationBehavior behavior,
         CancellationToken cancellationToken = default);
 
-    void Delete(ViolationBehavior behavior);
+    Task<ViolationBehaviorDeleteOutcome> DeleteOrDeactivateAsync(
+        Guid behaviorId,
+        DateTime changedAt,
+        CancellationToken cancellationToken = default);
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

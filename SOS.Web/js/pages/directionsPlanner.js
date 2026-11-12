@@ -2,9 +2,36 @@ import { mapService } from "../services/mapService.js";
 
 const SOURCE_ID = "navigation-directions-source";
 const LAYER_ID = "navigation-directions-line";
+const ALTERNATIVE_LAYER_ID = "navigation-directions-alternatives";
 const MINIMUM_SEARCH_LENGTH = 2;
 
-export function mountDirectionsPlanner(root, map) {
+export async function resolveCurrentPosition(geolocation) {
+  if (!geolocation?.getCurrentPosition) {
+    throw Object.assign(new Error("Location services are unavailable."), { code: 0 });
+  }
+
+  const request = (options) => new Promise((resolve, reject) => {
+    geolocation.getCurrentPosition(resolve, reject, options);
+  });
+
+  try {
+    // Network/cached positioning is faster and more reliable on desktop devices without GPS.
+    return await request({
+      enableHighAccuracy: false,
+      timeout: 15_000,
+      maximumAge: 60_000,
+    });
+  } catch (error) {
+    if (error?.code === 1) throw error;
+    return request({
+      enableHighAccuracy: true,
+      timeout: 20_000,
+      maximumAge: 0,
+    });
+  }
+}
+
+export function mountDirectionsPlanner(root, map, options = {}) {
   const container = root.querySelector(".map-canvas-wrap");
   if (!container) throw new Error("The map directions container is unavailable.");
 
@@ -49,14 +76,41 @@ export function mountDirectionsPlanner(root, map) {
       <span aria-hidden="true">◎</span>
       <span>Use my current location</span>
     </button>
+    <div class="directions-map-pickers" aria-label="Choose route points on the map">
+      <button type="button" data-directions-pick-origin aria-pressed="false">
+        <span aria-hidden="true">◎</span>
+        <span>Pick start on map</span>
+      </button>
+      <button type="button" data-directions-pick-destination aria-pressed="false">
+        <span aria-hidden="true">⌖</span>
+        <span>Pick destination on map</span>
+      </button>
+    </div>
     <div class="directions-origin-results" data-directions-origin-results hidden></div>
     <p class="directions-panel__status" data-directions-status role="status"></p>
+    <section class="directions-options" data-directions-options hidden>
+      <h3>Route options</h3>
+      <p data-directions-recommendation></p>
+      <div data-directions-option-list></div>
+    </section>
     <div class="directions-summary" data-directions-summary hidden>
       <div class="directions-summary__metrics">
         <strong data-directions-duration></strong>
         <span data-directions-distance></span>
       </div>
       <p data-directions-arrival></p>
+      <section class="directions-risk" data-directions-risk hidden aria-live="polite">
+        <div class="directions-risk__header">
+          <div>
+            <span>Route risk</span>
+            <strong data-directions-risk-score></strong>
+          </div>
+          <span class="directions-risk__level" data-directions-risk-level></span>
+        </div>
+        <p class="directions-risk__summary" data-directions-risk-summary></p>
+        <ul class="directions-risk__warnings" data-directions-risk-warnings></ul>
+        <small>Estimated from active public reports. This does not guarantee that a route is safe.</small>
+      </section>
       <h3>Turn-by-turn directions</h3>
       <ol data-directions-steps></ol>
     </div>`;
@@ -71,6 +125,8 @@ export function mountDirectionsPlanner(root, map) {
   const summary = find("[data-directions-summary]");
   const currentLocationButton = find("[data-directions-current]");
   const swapButton = find("[data-directions-swap]");
+  const pickOriginButton = find("[data-directions-pick-origin]");
+  const pickDestinationButton = find("[data-directions-pick-destination]");
 
   let origin = null;
   let destination = null;
@@ -81,8 +137,12 @@ export function mountDirectionsPlanner(root, map) {
   let routeRequestRevision = 0;
   let originSearchRevision = 0;
   let searchTimer = null;
+  let routeCandidates = [];
+  let selectedRouteId = null;
+  let pickingPoint = null;
 
   function open() {
+    options.onOpen?.();
     root.classList.add("is-directions-open");
     panel.classList.add("is-open");
     panel.setAttribute("aria-hidden", "false");
@@ -96,12 +156,17 @@ export function mountDirectionsPlanner(root, map) {
 
   function clearRenderedRoute() {
     map.getSource(SOURCE_ID)?.setData({
-      type: "Feature",
-      properties: {},
-      geometry: { type: "LineString", coordinates: [] },
+      type: "FeatureCollection",
+      features: [],
     });
+    routeCandidates = [];
+    selectedRouteId = null;
+    find("[data-directions-options]").hidden = true;
+    find("[data-directions-option-list]").replaceChildren();
     summary.hidden = true;
     find("[data-directions-steps]").replaceChildren();
+    find("[data-directions-risk]").hidden = true;
+    find("[data-directions-risk-warnings]").replaceChildren();
   }
 
   function invalidateRoute() {
@@ -112,6 +177,63 @@ export function mountDirectionsPlanner(root, map) {
   function clearOriginResults() {
     originResults.replaceChildren();
     originResults.hidden = true;
+  }
+
+  function stopMapPicking(message = "") {
+    pickingPoint = null;
+    root.classList.remove("is-directions-picking");
+    pickOriginButton.classList.remove("is-active");
+    pickDestinationButton.classList.remove("is-active");
+    pickOriginButton.setAttribute("aria-pressed", "false");
+    pickDestinationButton.setAttribute("aria-pressed", "false");
+    if (message) status.textContent = message;
+  }
+
+  function beginMapPicking(pointType) {
+    if (pickingPoint === pointType) {
+      stopMapPicking("Map selection cancelled.");
+      return;
+    }
+
+    originSearchRevision += 1;
+    if (searchTimer !== null) window.clearTimeout(searchTimer);
+    searchTimer = null;
+    clearOriginResults();
+    pickingPoint = pointType;
+    root.classList.add("is-directions-picking");
+    const pickingOrigin = pointType === "origin";
+    pickOriginButton.classList.toggle("is-active", pickingOrigin);
+    pickDestinationButton.classList.toggle("is-active", !pickingOrigin);
+    pickOriginButton.setAttribute("aria-pressed", String(pickingOrigin));
+    pickDestinationButton.setAttribute("aria-pressed", String(!pickingOrigin));
+    status.textContent = pickingOrigin
+      ? "Click the map to choose your starting point. Press Esc to cancel."
+      : "Click the map to choose your destination. Press Esc to cancel.";
+  }
+
+  function handleMapClick(event) {
+    if (!pickingPoint) return;
+    const pointType = pickingPoint;
+    const latitude = Number(event.lngLat.lat.toFixed(6));
+    const longitude = Number(event.lngLat.lng.toFixed(6));
+    const label = `Map point (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`;
+    stopMapPicking();
+
+    if (pointType === "origin") {
+      setOrigin({ latitude, longitude }, label);
+      status.textContent = destination ? "Calculating route..." : "Starting point selected on the map.";
+      if (destination) void calculate();
+      return;
+    }
+
+    setDestination({ latitude, longitude }, label);
+    status.textContent = origin ? "Calculating route..." : "Destination selected on the map.";
+  }
+
+  function handleKeyDown(event) {
+    if (event.key === "Escape" && pickingPoint) {
+      stopMapPicking("Map selection cancelled.");
+    }
   }
 
   function refreshMarkers() {
@@ -128,6 +250,7 @@ export function mountDirectionsPlanner(root, map) {
   }
 
   function setOrigin(point, label) {
+    if (pickingPoint) stopMapPicking();
     origin = { latitude: Number(point.latitude), longitude: Number(point.longitude) };
     originLabel = label || "Selected starting point";
     originInput.value = originLabel;
@@ -138,6 +261,7 @@ export function mountDirectionsPlanner(root, map) {
   }
 
   function setDestination(point, label = "Selected destination") {
+    if (pickingPoint) stopMapPicking();
     destination = { latitude: Number(point.latitude), longitude: Number(point.longitude) };
     destinationLabel = label;
     destinationInput.value = destinationLabel;
@@ -177,6 +301,7 @@ export function mountDirectionsPlanner(root, map) {
   }
 
   async function searchOrigin() {
+    if (pickingPoint) stopMapPicking();
     if (searchTimer !== null) window.clearTimeout(searchTimer);
     searchTimer = null;
     const query = originInput.value.trim();
@@ -224,23 +349,44 @@ export function mountDirectionsPlanner(root, map) {
     }
   }
 
-  function renderRoute(route) {
-    const coordinates = route.geometry?.coordinates;
-    if (!Array.isArray(coordinates) || coordinates.length < 2) {
-      throw new Error("The route does not contain valid coordinates.");
+  function renderRoutes(candidates, activeRouteId) {
+    const features = candidates.map((candidate) => {
+      const coordinates = candidate.route?.geometry?.coordinates;
+      if (!Array.isArray(coordinates) || coordinates.length < 2) {
+        throw new Error("A route option does not contain valid coordinates.");
+      }
+      return {
+        type: "Feature",
+        properties: {
+          routeId: candidate.routeId,
+          selected: candidate.routeId === activeRouteId,
+        },
+        geometry: { type: "LineString", coordinates },
+      };
+    });
+    const data = { type: "FeatureCollection", features };
+    if (map.getSource(SOURCE_ID)) map.getSource(SOURCE_ID).setData(data);
+    else map.addSource(SOURCE_ID, { type: "geojson", data });
+    if (!map.getLayer(ALTERNATIVE_LAYER_ID)) {
+      map.addLayer({
+        id: ALTERNATIVE_LAYER_ID,
+        type: "line",
+        source: SOURCE_ID,
+        filter: ["==", ["get", "selected"], false],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": "#64748b",
+          "line-width": 5,
+          "line-opacity": 0.58,
+        },
+      });
     }
-    const feature = {
-      type: "Feature",
-      properties: {},
-      geometry: { type: "LineString", coordinates },
-    };
-    if (map.getSource(SOURCE_ID)) map.getSource(SOURCE_ID).setData(feature);
-    else map.addSource(SOURCE_ID, { type: "geojson", data: feature });
     if (!map.getLayer(LAYER_ID)) {
       map.addLayer({
         id: LAYER_ID,
         type: "line",
         source: SOURCE_ID,
+        filter: ["==", ["get", "selected"], true],
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": "#2563eb",
@@ -249,6 +395,9 @@ export function mountDirectionsPlanner(root, map) {
         },
       });
     }
+    const selected = features.find((feature) => feature.properties.routeId === activeRouteId);
+    const coordinates = selected?.geometry?.coordinates;
+    if (!coordinates) return;
     const bounds = new window.mapboxgl.LngLatBounds(coordinates[0], coordinates[0]);
     coordinates.forEach((point) => bounds.extend(point));
     const compact = window.matchMedia("(max-width: 640px)").matches;
@@ -290,6 +439,98 @@ export function mountDirectionsPlanner(root, map) {
     });
   }
 
+  function renderRiskAssessment(assessment) {
+    const risk = find("[data-directions-risk]");
+    const score = Number(assessment?.riskScore);
+    const warnings = Array.isArray(assessment?.warnings) ? assessment.warnings : [];
+    const allowedLevels = new Set(["low", "medium", "high", "critical"]);
+    const levelValue = String(assessment?.riskLevel || "low").toLowerCase();
+    const level = allowedLevels.has(levelValue) ? levelValue : "low";
+
+    risk.dataset.level = level;
+    find("[data-directions-risk-score]").textContent =
+      `${Number.isFinite(score) ? Math.round(score) : 0}/100`;
+    find("[data-directions-risk-level]").textContent = level;
+    find("[data-directions-risk-summary]").textContent = warnings.length
+      ? `${warnings.length} active hazard${warnings.length === 1 ? "" : "s"} detected along this route.`
+      : "No active public hazards were detected along this route.";
+
+    const warningList = find("[data-directions-risk-warnings]");
+    warningList.replaceChildren();
+    warnings.forEach((warning) => {
+      const item = document.createElement("li");
+      const heading = document.createElement("strong");
+      heading.textContent = warning.name || "Reported hazard";
+      const message = document.createElement("span");
+      message.textContent = warning.message || "This route is exposed to a reported hazard.";
+      item.append(heading, message);
+      warningList.append(item);
+    });
+    risk.hidden = false;
+  }
+
+  function selectRouteOption(routeId) {
+    const candidate = routeCandidates.find((item) => item.routeId === routeId);
+    if (!candidate) return;
+    selectedRouteId = routeId;
+    renderRoutes(routeCandidates, routeId);
+    renderSummary(candidate.route);
+    renderRiskAssessment(candidate.riskAssessment);
+    const warningCount = Array.isArray(candidate.riskAssessment?.warnings)
+      ? candidate.riskAssessment.warnings.length
+      : 0;
+    const warningText = warningCount
+      ? ` with ${warningCount} risk warning${warningCount === 1 ? "" : "s"}`
+      : "";
+    status.textContent =
+      `${candidate.isRecommended ? "Recommended" : "Alternative"} route selected${warningText}.`;
+    find("[data-directions-option-list]")
+      .querySelectorAll("[data-route-id]")
+      .forEach((button) => {
+        const selected = button.dataset.routeId === routeId;
+        button.classList.toggle("is-selected", selected);
+        button.setAttribute("aria-pressed", String(selected));
+      });
+  }
+
+  function renderRouteOptions(result) {
+    const options = find("[data-directions-options]");
+    const list = find("[data-directions-option-list]");
+    find("[data-directions-recommendation]").textContent = result.recommendationReason || "";
+    list.replaceChildren();
+
+    routeCandidates.forEach((candidate, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "directions-option";
+      button.dataset.routeId = candidate.routeId;
+      button.setAttribute("aria-pressed", "false");
+
+      const header = document.createElement("span");
+      header.className = "directions-option__header";
+      const name = document.createElement("strong");
+      const isShortest = Number(candidate.additionalDistanceMeters) <= 0;
+      name.textContent = candidate.isRecommended
+        ? isShortest ? "Shortest route" : "Recommended safer route"
+        : isShortest ? "Shortest route" : `Safer alternative ${index + 1}`;
+      const risk = document.createElement("b");
+      risk.textContent = `Risk ${Math.round(Number(candidate.riskAssessment?.riskScore) || 0)}/100`;
+      header.append(name, risk);
+
+      const metrics = document.createElement("span");
+      metrics.textContent = `${formatDuration(candidate.route.durationSeconds)} · ${(Number(candidate.route.distanceMeters) / 1000).toFixed(1)} km`;
+      button.append(header, metrics);
+      if (Number(candidate.additionalDurationSeconds) > 0) {
+        const detour = document.createElement("small");
+        detour.textContent = `About ${formatDuration(candidate.additionalDurationSeconds)} slower than the shortest route`;
+        button.append(detour);
+      }
+      button.addEventListener("click", () => selectRouteOption(candidate.routeId));
+      list.append(button);
+    });
+    options.hidden = false;
+  }
+
   async function calculate() {
     if (!origin || !destination) {
       status.textContent = "Choose a starting point and destination first.";
@@ -301,11 +542,23 @@ export function mountDirectionsPlanner(root, map) {
     clearRenderedRoute();
     status.textContent = "Calculating route...";
     try {
-      const route = await mapService.getDirections(origin, destination);
+      const result = await mapService.getSafeDirections(origin, destination);
       if (revision !== routeRequestRevision) return;
-      renderRoute(route);
-      renderSummary(route);
-      status.textContent = "Route ready.";
+      routeCandidates = Array.isArray(result?.routes) ? result.routes : [];
+      if (!routeCandidates.length) throw new Error("The safe route response is invalid.");
+      const recommended = routeCandidates.find(
+        (candidate) => candidate.routeId === result.recommendedRouteId,
+      ) || routeCandidates[0];
+      renderRouteOptions(result);
+      selectRouteOption(recommended.routeId);
+      const warningCount = Array.isArray(recommended.riskAssessment?.warnings)
+        ? recommended.riskAssessment.warnings.length
+        : 0;
+      status.textContent = warningCount
+        ? `Recommended route has ${warningCount} risk warning${warningCount === 1 ? "" : "s"}.`
+        : routeCandidates.length > 1
+          ? "Recommended route is ready."
+          : "Shortest route is ready. No active public hazards were detected.";
     } catch (error) {
       if (revision === routeRequestRevision) {
         status.textContent = error?.message || "Unable to calculate a route.";
@@ -318,7 +571,8 @@ export function mountDirectionsPlanner(root, map) {
     }
   }
 
-  function useCurrentLocation() {
+  async function useCurrentLocation() {
+    if (pickingPoint) stopMapPicking();
     if (!navigator.geolocation) {
       status.textContent = "This browser does not support location services.";
       return;
@@ -327,33 +581,33 @@ export function mountDirectionsPlanner(root, map) {
     clearOriginResults();
     currentLocationButton.disabled = true;
     status.textContent = "Finding your current location...";
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        if (!panel.classList.contains("is-open") || revision !== originSearchRevision) return;
-        currentLocationButton.disabled = false;
-        setOrigin(
-          {
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-          },
-          "My current location",
-        );
-        status.textContent = destination ? "Calculating route..." : "Current location selected.";
-        if (destination) void calculate();
-      },
-      (error) => {
-        if (revision !== originSearchRevision) return;
-        currentLocationButton.disabled = false;
-        status.textContent = error.code === 1
-          ? "Location permission was not granted. Search for a starting point instead."
-          : "Unable to determine your current location.";
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
-    );
+    try {
+      const position = await resolveCurrentPosition(navigator.geolocation);
+      if (!panel.classList.contains("is-open") || revision !== originSearchRevision) return;
+      setOrigin(
+        {
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        },
+        "My current location",
+      );
+      status.textContent = destination ? "Calculating route..." : "Current location selected.";
+      if (destination) void calculate();
+    } catch (error) {
+      if (revision !== originSearchRevision) return;
+      status.textContent = error?.code === 1
+        ? "Location permission was not granted. Allow location access for this site and try again."
+        : error?.code === 3
+          ? "Location request timed out. Enable device location services or search for a starting point."
+          : "Location is unavailable. Enable device location services or search for a starting point.";
+    } finally {
+      if (revision === originSearchRevision) currentLocationButton.disabled = false;
+    }
   }
 
   function swapRoutePoints() {
     if (!origin || !destination) return;
+    if (pickingPoint) stopMapPicking();
     const previousOrigin = origin;
     const previousOriginLabel = originLabel;
     origin = destination;
@@ -372,6 +626,7 @@ export function mountDirectionsPlanner(root, map) {
     originSearchRevision += 1;
     if (searchTimer !== null) window.clearTimeout(searchTimer);
     searchTimer = null;
+    stopMapPicking();
     clearRenderedRoute();
     clearOriginResults();
     origin = null;
@@ -398,6 +653,7 @@ export function mountDirectionsPlanner(root, map) {
     void searchOrigin();
   });
   originInput.addEventListener("input", () => {
+    if (pickingPoint) stopMapPicking();
     origin = null;
     originLabel = "";
     refreshMarkers();
@@ -416,17 +672,24 @@ export function mountDirectionsPlanner(root, map) {
     searchTimer = window.setTimeout(() => void searchOrigin(), 350);
   });
   find("[data-directions-close]").addEventListener("click", close);
-  currentLocationButton.addEventListener("click", useCurrentLocation);
+  currentLocationButton.addEventListener("click", () => void useCurrentLocation());
   swapButton.addEventListener("click", swapRoutePoints);
+  pickOriginButton.addEventListener("click", () => beginMapPicking("origin"));
+  pickDestinationButton.addEventListener("click", () => beginMapPicking("destination"));
+  map.on("click", handleMapClick);
+  document.addEventListener("keydown", handleKeyDown);
 
   return {
     setDestination,
     close,
-    get isPicking() { return false; },
+    get isPicking() { return pickingPoint !== null; },
     dispose() {
       close();
+      map.off("click", handleMapClick);
+      document.removeEventListener("keydown", handleKeyDown);
       panel.remove();
       if (map.getLayer(LAYER_ID)) map.removeLayer(LAYER_ID);
+      if (map.getLayer(ALTERNATIVE_LAYER_ID)) map.removeLayer(ALTERNATIVE_LAYER_ID);
       if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
     },
   };

@@ -6,4 +6,7 @@ public sealed record ViolationBehaviorDto(
     string BehaviorName,
     string Description,
     string Severity,
-    bool IsActive);
+    bool IsActive,
+    string TargetActorType,
+    DateTime CreatedAt,
+    DateTime UpdatedAt);

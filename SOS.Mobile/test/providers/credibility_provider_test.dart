@@ -138,6 +138,13 @@ class _FakeCredibilityRepository implements CredibilityRepository {
     int pageSize = 10,
     String? searchReason,
   }) => throw UnimplementedError();
+
+  @override
+  Future<CredibilityCheckInModel> getCheckInStatus() =>
+      throw UnimplementedError();
+
+  @override
+  Future<CredibilityCheckInModel> checkIn() => throw UnimplementedError();
 }
 
 class _DeferredCredibilityRepository implements CredibilityRepository {
@@ -183,4 +190,11 @@ class _DeferredCredibilityRepository implements CredibilityRepository {
     required String credibilityHistoryId,
     required String requestContent,
   }) => throw UnimplementedError();
+
+  @override
+  Future<CredibilityCheckInModel> getCheckInStatus() =>
+      throw UnimplementedError();
+
+  @override
+  Future<CredibilityCheckInModel> checkIn() => throw UnimplementedError();
 }

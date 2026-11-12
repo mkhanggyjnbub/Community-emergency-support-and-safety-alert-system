@@ -1,0 +1,489 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Community Emergency Support — N-Layer Architecture",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": ".archify/architecture-community-emergency-20261107-021352/community-emergency.html",
+    "repository": {
+      "url": "https://github.com/mkhanggyjnbub/Community-emergency-support-and-safety-alert-system.git",
+      "revision": "36490dcf3321000d3434393e0c805e867e0779b5",
+      "link_mode": "web"
+    }
+  },
+  "components": [
+    {
+      "id": "mobile",
+      "type": "frontend",
+      "label": "Flutter Mobile",
+      "sublabel": "Provider / repositories / sync",
+      "pos": [
+        40,
+        40
+      ],
+      "sources": [
+        {
+          "path": "SOS.Mobile/lib/providers/sos_provider.dart",
+          "line": 308,
+          "end_line": 378
+        },
+        {
+          "path": "SOS.Mobile/lib/data/repositories/local_first_sos_repository.dart",
+          "line": 24,
+          "end_line": 81
+        },
+        {
+          "path": "SOS.Mobile/lib/data/remote/sos_api.dart",
+          "line": 24,
+          "end_line": 42
+        }
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "tag": "1  Local-first SOS"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "SOS.API",
+      "sublabel": "ASP.NET Core 10 / JWT / REST",
+      "pos": [
+        420,
+        40
+      ],
+      "sources": [
+        {
+          "path": "Backend/SOS.API/Controllers/SosRequestController.cs",
+          "line": 44,
+          "end_line": 69
+        },
+        {
+          "path": "Backend/SOS.API/Program.cs",
+          "line": 89,
+          "end_line": 97
+        },
+        {
+          "path": "Backend/SOS.API/SOS.API.csproj",
+          "line": 1,
+          "end_line": 18
+        }
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "tag": "2  Authenticated entry"
+    },
+    {
+      "id": "bll",
+      "type": "backend",
+      "label": "SOS.BLL",
+      "sublabel": "Business services + workers",
+      "pos": [
+        840,
+        40
+      ],
+      "sources": [
+        {
+          "path": "Backend/SOS.BLL/Services/Implementations/SosRequestService.cs",
+          "line": 81,
+          "end_line": 125
+        },
+        {
+          "path": "Backend/SOS.BLL/Services/Implementations/SosDispatchService.cs",
+          "line": 25,
+          "end_line": 108
+        },
+        {
+          "path": "Backend/SOS.BLL/Extensions/ServiceCollectionExtensions.cs",
+          "line": 50,
+          "end_line": 87
+        }
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "tag": "3  Validate / dispatch"
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "SOS.Web",
+      "sublabel": "HTML / CSS / JS ES modules",
+      "pos": [
+        40,
+        280
+      ],
+      "sources": [
+        {
+          "path": "SOS.Web/js/services/sosService.js",
+          "line": 1,
+          "end_line": 6
+        },
+        {
+          "path": "SOS.Web/js/api/sosApi.js",
+          "line": 1,
+          "end_line": 6
+        },
+        {
+          "path": "SOS.Web/js/realtime/signalrClient.js",
+          "line": 18,
+          "end_line": 44
+        }
+      ],
+      "size": [
+        220,
+        78
+      ]
+    },
+    {
+      "id": "hub",
+      "type": "backend",
+      "label": "API SignalR Hub",
+      "sublabel": "/hubs/safety-alerts",
+      "pos": [
+        420,
+        280
+      ],
+      "sources": [
+        {
+          "path": "Backend/SOS.API/Hubs/NotificationRealtimePublisher.cs",
+          "line": 8,
+          "end_line": 33
+        },
+        {
+          "path": "SOS.Mobile/lib/services/signalr_service.dart",
+          "line": 15,
+          "end_line": 36
+        },
+        {
+          "path": "SOS.Web/js/realtime/signalrClient.js",
+          "line": 23,
+          "end_line": 36
+        }
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "tag": "5  NotificationReceived"
+    },
+    {
+      "id": "dal",
+      "type": "backend",
+      "label": "SOS.DAL",
+      "sublabel": "Repositories / EF Core / adapters",
+      "pos": [
+        840,
+        280
+      ],
+      "sources": [
+        {
+          "path": "Backend/SOS.DAL/Repositories/Implementations/SosRequestRepository.cs",
+          "line": 44,
+          "end_line": 78
+        },
+        {
+          "path": "Backend/SOS.DAL/Extensions/ServiceCollectionExtensions.cs",
+          "line": 28,
+          "end_line": 69
+        },
+        {
+          "path": "Backend/SOS.DAL/Extensions/ServiceCollectionExtensions.cs",
+          "line": 128,
+          "end_line": 177
+        }
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "tag": "4  Persist before delivery"
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "PostgreSQL / PostGIS",
+      "sublabel": "SOS / rescue / notifications",
+      "pos": [
+        1200,
+        280
+      ],
+      "sources": [
+        {
+          "path": "Database/production_migration.sql",
+          "line": 5,
+          "end_line": 10
+        },
+        {
+          "path": "Database/production_migration.sql",
+          "line": 275,
+          "end_line": 301
+        },
+        {
+          "path": "Backend/SOS.DAL/Database/SosDbContext.cs",
+          "line": 1401,
+          "end_line": 1425
+        }
+      ],
+      "size": [
+        220,
+        78
+      ]
+    },
+    {
+      "id": "maps",
+      "type": "external",
+      "label": "Mapbox + Nominatim",
+      "sublabel": "Directions / federated places",
+      "pos": [
+        420,
+        520
+      ],
+      "sources": [
+        {
+          "path": "Backend/SOS.DAL/ExternalServices/Mapbox/MapboxDirectionsClient.cs",
+          "line": 25,
+          "end_line": 59
+        },
+        {
+          "path": "Backend/SOS.DAL/ExternalServices/Places/HybridMapPlacesClient.cs",
+          "line": 17,
+          "end_line": 43
+        },
+        {
+          "path": "Backend/SOS.DAL/ExternalServices/Nominatim/NominatimPlacesClient.cs",
+          "line": 54,
+          "end_line": 89
+        }
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "tag": "Enabled providers only"
+    },
+    {
+      "id": "media",
+      "type": "cloud",
+      "label": "Cloudinary",
+      "sublabel": "Evidence / avatars / map images",
+      "pos": [
+        840,
+        520
+      ],
+      "sources": [
+        {
+          "path": "Backend/SOS.DAL/ExternalServices/Cloudinary/CloudinaryEvidenceStorage.cs",
+          "line": 32,
+          "end_line": 82
+        },
+        {
+          "path": "Backend/SOS.DAL/Extensions/ServiceCollectionExtensions.cs",
+          "line": 33,
+          "end_line": 45
+        }
+      ],
+      "size": [
+        220,
+        78
+      ]
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "Redis",
+      "sublabel": "Place cache / comment limits",
+      "pos": [
+        1200,
+        520
+      ],
+      "sources": [
+        {
+          "path": "Backend/SOS.DAL/ExternalServices/Caching/RedisPlaceSearchCache.cs",
+          "line": 23,
+          "end_line": 60
+        },
+        {
+          "path": "Backend/SOS.DAL/ExternalServices/Caching/RedisCommentRateLimitStore.cs",
+          "line": 95,
+          "end_line": 119
+        }
+      ],
+      "size": [
+        220,
+        78
+      ]
+    },
+    {
+      "id": "integrations",
+      "type": "external",
+      "label": "Identity + delivery",
+      "sublabel": "Google / SMTP / FCM / VNPT",
+      "pos": [
+        840,
+        740
+      ],
+      "sources": [
+        {
+          "path": "Backend/SOS.DAL/Extensions/ServiceCollectionExtensions.cs",
+          "line": 149,
+          "end_line": 177
+        },
+        {
+          "path": "Backend/SOS.BLL/Services/Implementations/NotificationService.cs",
+          "line": 1026,
+          "end_line": 1048
+        },
+        {
+          "path": "Backend/SOS.DAL/ExternalServices/Security/GoogleIdentityVerifier.cs",
+          "line": 10,
+          "end_line": 26
+        }
+      ],
+      "size": [
+        260,
+        84
+      ],
+      "tag": "Feature / configuration gated"
+    }
+  ],
+  "connections": [
+    {
+      "id": "sos-post",
+      "from": "mobile",
+      "to": "api",
+      "label": "1 POST + stable ID",
+      "variant": "emphasis"
+    },
+    {
+      "id": "service-call",
+      "from": "api",
+      "to": "bll",
+      "label": "2 Service call",
+      "variant": "emphasis"
+    },
+    {
+      "id": "persist",
+      "from": "bll",
+      "to": "dal",
+      "label": "3 Repository calls",
+      "variant": "emphasis"
+    },
+    {
+      "id": "sql",
+      "from": "dal",
+      "to": "postgres",
+      "label": "4 SQL / geometry",
+      "variant": "emphasis"
+    },
+    {
+      "id": "dispatch",
+      "from": "bll",
+      "to": "hub",
+      "label": "5 Audience gated",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web-rest",
+      "from": "web",
+      "to": "api",
+      "label": "REST / JWT",
+      "variant": "default"
+    },
+    {
+      "id": "web-notify",
+      "from": "hub",
+      "to": "web",
+      "label": "SignalR",
+      "variant": "default"
+    },
+    {
+      "id": "mobile-notify",
+      "from": "hub",
+      "to": "mobile",
+      "label": "SignalR",
+      "variant": "default"
+    },
+    {
+      "id": "places",
+      "from": "dal",
+      "to": "maps",
+      "label": "HTTP / enabled",
+      "variant": "default"
+    },
+    {
+      "id": "media-io",
+      "from": "dal",
+      "to": "media",
+      "label": "Upload / fetch",
+      "variant": "default"
+    },
+    {
+      "id": "cache",
+      "from": "dal",
+      "to": "redis",
+      "label": "Cache / limits",
+      "variant": "default"
+    },
+    {
+      "id": "providers",
+      "from": "dal",
+      "to": "integrations",
+      "label": "Via adapters",
+      "variant": "default"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Verified SOS request path",
+      "items": [
+        "Mobile saves SOS + sync_queue in a SQLite transaction, then retries through its repository.",
+        "POST /api/SosRequest carries Idempotency-Key. clientRequestId becomes sos_request_id (primary key).",
+        "BLL checks ownership on replay; DAL handles duplicate primary-key races. Success returns 201, replay 200."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Dispatch is conditional",
+      "items": [
+        "Persist SOS first, then dispatch to opted-in audiences; a registered worker revisits active SOS every 2 seconds.",
+        "Supporter radius expands 1 / 3 / 5 / 10 km; dispatchers become eligible after 60 seconds. Accepted rescue stops expansion.",
+        "Notification rows are saved before SignalR publication. Live delivery is an attempt, not a device acknowledgement."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "N-Layer project dependencies",
+      "items": [
+        "Compile-time: SOS.API → SOS.BLL + SOS.Shared; SOS.BLL → SOS.DAL + SOS.Shared; SOS.DAL → SOS.Shared.",
+        "SOS.Shared has shared constants, enums and helpers, with no upward project references.",
+        "SOS.Tests references API, BLL and DAL (MSTest + Moq). Shared and Tests are project roles, not deployed services."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Confirmed integrations / deployment limits",
+      "items": [
+        "Mapbox directions and Mapbox + Nominatim search are implemented; enabled providers are selected in code.",
+        "Cloudinary stores uploaded media. Redis serves place caching and comment rate limits; it is not the SOS outbox.",
+        "Google ID-token verification and SMTP OTP email are implemented. VNPT eKYC is selectable; Mock is the fallback provider.",
+        "FCM is called for managed emergency alerts only, with credentials and tokens required. Normal SosDispatchService publishes SignalR without FCM."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Planned or unverified — no completed arrows",
+      "items": [
+        "Clients register SosUpdated / RescueStatusChanged hooks (and mobile chat); no matching backend publishers were found. These are incomplete contracts.",
+        "Web getById calls /sosrequest/{id}, but SosRequestController has no matching GET action. Active-list GET is verified.",
+        "No production deployment or live external-service availability is inferred. Source inspection only; application tests were not run."
+      ]
+    }
+  ]
+}

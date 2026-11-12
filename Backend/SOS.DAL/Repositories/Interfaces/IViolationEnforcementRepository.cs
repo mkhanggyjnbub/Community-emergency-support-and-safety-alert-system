@@ -16,6 +16,7 @@ public interface IViolationEnforcementRepository
         Guid? handledByStaffId,
         Guid userId,
         Guid penaltyId,
+        Guid expectedBehaviorId,
         Guid? sourceReportId,
         string reason,
         string idempotencyKey,

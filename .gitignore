@@ -120,3 +120,8 @@ SOS.Mobile/README.md
 
 # Local backend archive
 /[Bb][Aa][Cc][Kk][Ee][Nn][Dd].[Rr][Aa][Rr]
+
+# Local architecture tools
+.agents/skills/
+.archify/
+skills-lock.json

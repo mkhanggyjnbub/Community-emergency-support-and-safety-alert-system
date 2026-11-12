@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Implementations;
 
@@ -44,18 +45,15 @@ public sealed class PenaltyRepository : IPenaltyRepository
 
         if (audience == "customer")
         {
-            query = query.Where(penalty =>
-                penalty.Behavior.BehaviorCode.StartsWith("CUSTOMER_"));
+            query = query.Where(penalty => penalty.Behavior.TargetActorType == "CUSTOMER");
         }
         else if (audience == "supporter")
         {
-            query = query.Where(penalty =>
-                penalty.Behavior.BehaviorCode.StartsWith("SUPPORTER_"));
+            query = query.Where(penalty => penalty.Behavior.TargetActorType == "SUPPORTER");
         }
         else if (audience == "general")
         {
-            query = query.Where(penalty =>
-                penalty.Behavior.BehaviorCode.StartsWith("GENERAL_"));
+            query = query.Where(penalty => penalty.Behavior.TargetActorType == "GENERAL");
         }
 
         if (isActive.HasValue)
@@ -156,13 +154,48 @@ public sealed class PenaltyRepository : IPenaltyRepository
         }
     }
 
-    public void Delete(Penalty penalty)
+    public async Task<PenaltyDeleteOutcome> DeleteOrDeactivateAsync(
+        Guid penaltyId,
+        DateTime changedAt,
+        CancellationToken cancellationToken = default)
     {
-        _dbContext.Penalties.Remove(penalty);
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            // The row lock serializes this decision with new foreign-key references.
+            var penalty = await _dbContext.Penalties
+                .FromSqlInterpolated($"SELECT * FROM penalty WHERE penalty_id = {penaltyId} FOR UPDATE")
+                .SingleOrDefaultAsync(cancellationToken);
+            if (penalty is null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return PenaltyDeleteOutcome.NotFound;
+            }
+
+            var hasHistory = await _dbContext.ViolationRecords
+                .AnyAsync(record => record.PenaltyId == penaltyId, cancellationToken);
+            PenaltyDeleteOutcome outcome;
+            if (hasHistory)
+            {
+                penalty.IsActive = false;
+                penalty.UpdatedAt = changedAt;
+                outcome = PenaltyDeleteOutcome.Deactivated;
+            }
+            else
+            {
+                _dbContext.Penalties.Remove(penalty);
+                outcome = PenaltyDeleteOutcome.Deleted;
+            }
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return outcome;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
     }
 
-    public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
-    {
-        return _dbContext.SaveChangesAsync(cancellationToken);
-    }
 }

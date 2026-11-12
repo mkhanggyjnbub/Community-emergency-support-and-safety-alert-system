@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geolocator_android/geolocator_android.dart' as android;
 import 'package:geolocator_apple/geolocator_apple.dart' as apple;
@@ -15,6 +16,23 @@ class LocationPermissionSettingsRequired implements Exception {
 }
 
 class LocationService {
+  Future<String?> reverseGeocode(double latitude, double longitude) async {
+    try {
+      return await const MethodChannel('community_emergency_sos/live_location')
+          .invokeMethod<String>('reverseGeocode', {
+            'latitude': latitude,
+            'longitude': longitude,
+          })
+          .timeout(const Duration(seconds: 8));
+    } on MissingPluginException {
+      return null; // No OS geocoder on this platform.
+    } on PlatformException {
+      return null; // Provider unavailable, including offline devices.
+    } on TimeoutException {
+      return null;
+    }
+  }
+
   static const double maximumSharingAccuracyMeters = 100;
 
   Future<Position> getCurrentPosition() => Geolocator.getCurrentPosition();
