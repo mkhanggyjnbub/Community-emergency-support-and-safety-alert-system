@@ -180,33 +180,6 @@
                 </div>
               </div>
 
-              <!-- STAFF SPECIFIC SECTION -->
-              <div id="staffSpecificFields" class="profile-role-section" style="display: none;">
-                <h3 class="profile-role-section__title">Staff Operational Details</h3>
-                <div class="form-grid">
-                  <div class="form-group form-group-full">
-                    <label for="displayName">Professional Display Name (Audit Identifier)</label>
-                    <input type="text" id="displayName" value="" disabled>
-                    <div class="input-hint">Displayed on public verification timestamps, emergency pin audits, and peer triage cards.</div>
-                  </div>
-
-                  <div class="form-group">
-                    <label for="timezone">Timezone / Operational Shift</label>
-                    <select id="timezone" disabled>
-                      <option value="UTC+07:00" selected>UTC+07:00 (Indochina Time - APAC Shift)</option>
-                    </select>
-                  </div>
-
-                  <div class="form-group">
-                    <label for="language">Language</label>
-                    <select id="language" disabled>
-                      <option value="en">English (US) - Primary</option>
-                      <option value="vi" selected>Vietnamese - Secondary</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
               <!-- USER SPECIFIC SECTION -->
               <div id="userSpecificFields" class="profile-role-section" style="display: none;">
                 <h3 class="profile-role-section__title">User Account Status</h3>
@@ -524,10 +497,7 @@
           document.getElementById('address').value = profile.address || '';
 
           // Show specific fields
-          if (isStaff) {
-            document.getElementById('staffSpecificFields').style.display = 'block';
-            document.getElementById('displayName').value = `${fullNameSafe} (${profile.position || 'Staff'} #${profile.staffCode || 'N/A'})`;
-          } else {
+          if (!isStaff) {
             document.getElementById('userSpecificFields').style.display = 'block';
             document.getElementById('supporterStatus').value = profile.supporterStatus || 'None';
             document.getElementById('accountStatus').value = profile.status || 'Active';
@@ -637,7 +607,7 @@
     <form id="supporterRegistrationForm">
       <h2 id="supporterRegistrationTitle">Register as Supporter</h2>
       <p id="supporterRegistrationMessage" role="status" aria-live="polite"></p>
-      <p id="supporterRegistrationStatus"></p>
+      <p id="supporterRegistrationStatus" hidden></p>
       <a id="supporterRegistrationVerify" class="btn btn-primary" href="../ekyc/identity-verification.html" hidden>Verify identity</a>
       <div id="supporterRegistrationField" hidden>
         <label for="supporterRegistrationReason">Why would you like to become a Supporter? (optional)</label>
@@ -650,6 +620,6 @@
       </div>
     </form>
   </dialog>
-  <script type="module" src="../../js/pages/supporterRegistration.js"></script>
+  <script type="module" src="../../js/pages/supporterRegistration.js?v=20261111.2"></script>
 </body>
 </html>

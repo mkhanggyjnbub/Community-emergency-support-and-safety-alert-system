@@ -9,6 +9,7 @@ import 'package:community_emergency_sos/models/dangerous_route_model.dart';
 import 'package:community_emergency_sos/models/danger_zone_model.dart';
 import 'package:community_emergency_sos/models/location_model.dart';
 import 'package:community_emergency_sos/models/map_directions_model.dart';
+import 'package:community_emergency_sos/models/safety_circle_model.dart';
 import 'package:community_emergency_sos/models/safety_verification_model.dart';
 import 'package:community_emergency_sos/providers/map_provider.dart';
 import 'package:community_emergency_sos/services/checkpoint_photo_service.dart';

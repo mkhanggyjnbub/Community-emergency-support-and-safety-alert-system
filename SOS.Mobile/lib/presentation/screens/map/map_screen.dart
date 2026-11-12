@@ -3338,6 +3338,40 @@ class _CircleMemberLocationSheetState
     extends State<_CircleMemberLocationSheet> {
   Timer? _clock;
   bool _closeScheduled = false;
+  bool _addressLoading = false;
+  DateTime? _addressRequestedAt;
+  CircleLiveLocation? _addressLocation;
+  String? _address;
+
+  void _updateAddress(MapProvider provider, CircleLiveLocation location) {
+    if (_addressLoading) return;
+    final previous = _addressLocation;
+    // About 100 m: avoid reverse-geocoding each GPS sample.
+    final moved =
+        previous == null ||
+        (previous.latitude - location.latitude).abs() > 0.0009 ||
+        (previous.longitude - location.longitude).abs() > 0.0009;
+    if (!moved && _address != null) return;
+    if (_addressRequestedAt != null &&
+        DateTime.now().difference(_addressRequestedAt!) <
+            const Duration(minutes: 1)) {
+      if (moved) _address = null;
+      return;
+    }
+    _addressLoading = true;
+    _addressRequestedAt = DateTime.now();
+    _addressLocation = location;
+    _address = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final address = await provider.resolveCircleAddress(widget.locationKey);
+      if (!mounted) return;
+      setState(() {
+        _addressLoading = false;
+        _address = address;
+      });
+    });
+  }
 
   @override
   void initState() {
@@ -3399,6 +3433,16 @@ class _CircleMemberLocationSheetState
       now: now,
       realtimeConnected: provider.circleRealtimeConnected,
     );
+    _updateAddress(provider, location);
+    final device = live && location.device?.isFresh(now) == true
+        ? location.device
+        : null;
+    final viewer = provider.currentMapLocation;
+    final distance =
+        viewer != null &&
+            now.difference(viewer.timestamp) < const Duration(minutes: 2)
+        ? provider.distanceFromCurrent(location.latitude, location.longitude)
+        : null;
     final circleLabel = _circleLabelFor(
       location,
       context.watch<SafetyCircleProvider>(),
@@ -3412,89 +3456,122 @@ class _CircleMemberLocationSheetState
       clipBehavior: Clip.antiAlias,
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 42,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+          ),
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _MemberInfoAvatar(
-                    name: displayName,
-                    avatarUrl: location.avatarUrl,
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          displayName,
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 6),
-                        _LocationStatusChip(live: live, label: circleLabel),
-                      ],
+                  Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                      borderRadius: BorderRadius.circular(999),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Close member information',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              _MemberLocationRow(
-                icon: Icons.schedule_outlined,
-                label: 'Last Updated',
-                value: formatLiveLocationAge(location.capturedAt, now: now),
-              ),
-              const SizedBox(height: 12),
-              const _MemberLocationRow(
-                icon: Icons.location_on_outlined,
-                label: 'Address',
-                value: unknownLiveLocationAddress,
-              ),
-              if (!live) ...[
-                const SizedBox(height: 16),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFF4E5),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Row(
+                  const SizedBox(height: 10),
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        color: Color(0xFF9A5B00),
+                      _MemberInfoAvatar(
+                        name: displayName,
+                        avatarUrl: location.avatarUrl,
                       ),
-                      SizedBox(width: 10),
+                      const SizedBox(width: 14),
                       Expanded(
-                        child: Text(
-                          'The last known location may no longer be accurate.',
-                          style: TextStyle(color: Color(0xFF714200)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              displayName,
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 6),
+                            _LocationStatusChip(live: live, label: circleLabel),
+                          ],
                         ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close member information',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close),
                       ),
                     ],
                   ),
-                ),
-              ],
-            ],
+                  const SizedBox(height: 18),
+                  _MemberLocationRow(
+                    icon: Icons.schedule_outlined,
+                    label: 'Last Updated',
+                    value: formatLiveLocationAge(location.capturedAt, now: now),
+                  ),
+                  const SizedBox(height: 12),
+                  _MemberLocationRow(
+                    icon: Icons.location_on_outlined,
+                    label: 'Address',
+                    value: _address ?? unknownLiveLocationAddress,
+                  ),
+                  const SizedBox(height: 12),
+                  _MemberLocationRow(
+                    icon: Icons.gps_fixed,
+                    label: 'GPS accuracy',
+                    value: location.accuracy == null
+                        ? 'Unavailable'
+                        : '±${location.accuracy!.round()} m',
+                  ),
+                  const SizedBox(height: 12),
+                  _MemberLocationRow(
+                    icon: Icons.straighten,
+                    label: 'Distance from you',
+                    value: distance == null
+                        ? 'Unavailable'
+                        : distance < 1000
+                        ? '${distance.round()} m'
+                        : '${(distance / 1000).toStringAsFixed(1)} km',
+                  ),
+                  const SizedBox(height: 12),
+                  _MemberLocationRow(
+                    icon: Icons.battery_std,
+                    label: 'Battery',
+                    value: device?.batteryPercentage == null
+                        ? 'Unavailable'
+                        : '${device!.batteryPercentage}%',
+                  ),
+                  if (!live) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF4E5),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            color: Color(0xFF9A5B00),
+                          ),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'The last known location may no longer be accurate.',
+                              style: TextStyle(color: Color(0xFF714200)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
       ),

@@ -506,6 +506,7 @@
 .account-page .contact-item svg { width:16px; height:16px; flex:none; color:var(--muted); }
 .account-page .header-actions { width:100%; }
 .account-page .action-grid { grid-template-columns:minmax(0,1fr); gap:.75rem; }
+.account-page .action-btn svg { width:18px; height:18px; flex:none; }
 .account-page .content-grid { display:flex; flex-direction:column; gap:1.5rem; min-width:0; }
 .account-page .credibility-section { grid-column:2; min-width:0; margin-top:0; }
 .account-page .info-card { border:1px solid var(--border); border-radius:12px; box-shadow:0 1px 3px #0f172a0d; overflow:hidden; }

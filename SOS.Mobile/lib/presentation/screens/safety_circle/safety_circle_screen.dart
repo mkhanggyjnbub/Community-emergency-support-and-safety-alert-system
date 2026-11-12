@@ -196,6 +196,17 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
             Text(
               active ? '🟢 Sharing your location' : 'Location sharing is off',
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Share Wi-Fi name (SSID)'),
+              subtitle: active
+                  ? const Text('Stop sharing to change this setting.')
+                  : null,
+              value: sharing.shareWifiSsid,
+              onChanged: active || sharing.busy
+                  ? null
+                  : sharing.setShareWifiSsid,
+            ),
             if (sharing.status.lastCapturedAt case final updated?)
               Text('Last updated ${updated.toLocal()}'),
             if (sharing.error case final message?)

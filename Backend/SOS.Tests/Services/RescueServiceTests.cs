@@ -59,7 +59,7 @@ public sealed class RescueServiceTests
             Mock.Of<IUserRepository>(),
             Mock.Of<INotificationRepository>(),
             Mock.Of<ISosRequestService>(),
-            TimeProvider.System);
+            TimeProvider.System, Mock.Of<ISupporterCoordinationRepository>(), new Work());
 
         var response = await service.GetHistoryAsync(supporterId, 2, 10);
 
@@ -86,7 +86,7 @@ public sealed class RescueServiceTests
             Mock.Of<IUserRepository>(),
             Mock.Of<INotificationRepository>(),
             Mock.Of<ISosRequestService>(),
-            TimeProvider.System);
+            TimeProvider.System, Mock.Of<ISupporterCoordinationRepository>(), new Work());
 
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
             service.GetHistoryAsync(Guid.CreateVersion7(), 0, 101));
@@ -99,7 +99,9 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task AcceptAsync_RecordsSupportAndActivatesPendingSos()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AcceptAsync_RecordsSupportAndActivatesPendingSos(bool busy)
     {
         var supporterId = Guid.CreateVersion7();
         var requesterId = Guid.CreateVersion7();
@@ -161,13 +163,21 @@ public sealed class RescueServiceTests
                 sosId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(sos);
 
+        var coordination = new Mock<ISupporterCoordinationRepository>();
+        coordination.Setup(r => r.BusyAsync(supporterId, null, It.IsAny<CancellationToken>())).ReturnsAsync(busy);
         var service = new RescueService(
             rescues.Object,
             sosRequests.Object,
             users.Object,
             notifications.Object,
             visibleSos.Object,
-            TimeProvider.System);
+            TimeProvider.System, coordination.Object, new Work());
+        if (busy)
+        {
+            await Assert.ThrowsExactlyAsync<ConflictException>(() => service.AcceptAsync(supporterId, sosId));
+            rescues.Verify(r => r.AddAsync(It.IsAny<RescueRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+            return;
+        }
 
         var response = await service.AcceptAsync(supporterId, sosId);
 
@@ -183,4 +193,13 @@ public sealed class RescueServiceTests
         rescues.Verify(repository => repository.SaveChangesAsync(
             It.IsAny<CancellationToken>()), Times.Once);
     }
+    private sealed class Work : IAuthUnitOfWork
+    {
+        public Task<T> ExecuteAsync<T>(string key, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
+        {
+            Assert.IsTrue(key.StartsWith("coordination:supporter:"));
+            return operation(cancellationToken);
+        }
+    }
+
 }

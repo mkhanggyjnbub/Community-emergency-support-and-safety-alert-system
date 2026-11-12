@@ -4,7 +4,8 @@ import { getVisibleSafetyCircleIds } from "../utils/safetyCircleMapPreferences.j
 import {
   formatLiveLocationAge,
   isLocationLive,
-} from "../utils/liveLocationPresentation.js?v=20261104.2";
+  memberLocationDetails,
+} from "../utils/liveLocationPresentation.js?v=20261112.1";
 
 const keyFor = (state) => `${state.circleId}:${state.userId}`;
 const initialsFor = (name) => String(name || "?").trim().split(/\s+/)
@@ -70,7 +71,11 @@ function popupFor(location) {
 
   const details = document.createElement("dl");
   details.className = "map-circle-popup__details";
-  for (const [label, dataName] of [["Last Updated", "popupUpdated"], ["Address", "popupAddress"]]) {
+  for (const [label, dataName] of [
+    ["Last Updated", "popupUpdated"], ["Address", "popupAddress"],
+    ["GPS accuracy", "popupAccuracy"], ["Distance from you", "popupDistance"],
+    ["Battery", "popupBattery"],
+  ]) {
     const row = document.createElement("div");
     const term = document.createElement("dt");
     term.textContent = label;
@@ -88,7 +93,7 @@ function popupFor(location) {
   return panel;
 }
 
-function updatePopup(panel, location, realtimeConnected, address, circleLabel) {
+function updatePopup(panel, location, realtimeConnected, address, circleLabel, distance) {
   const live = isLocationLive(location, realtimeConnected);
   const displayName = location.displayName || "Circle member";
   panel.querySelector("[data-popup-name]").textContent = displayName;
@@ -101,10 +106,14 @@ function updatePopup(panel, location, realtimeConnected, address, circleLabel) {
   panel.querySelector("[data-popup-updated]").textContent = formatLiveLocationAge(location.capturedAt);
   panel.querySelector("[data-popup-address]").textContent = address || coordinateFallback(location);
   panel.querySelector("[data-popup-warning]").hidden = live;
+  const details = memberLocationDetails(location, realtimeConnected, distance);
+  for (const [key, value] of Object.entries(details)) {
+    panel.querySelector(`[data-popup-${key}]`).textContent = value;
+  }
   renderAvatar(panel.querySelector("[data-popup-avatar]"), location);
 }
 
-export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken) {
+export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken, options = {}) {
   const status = root.querySelector("[data-circle-overlay-status]");
   const indicators = root.querySelector("[data-circle-indicators]");
   const markers = new Map();
@@ -114,6 +123,13 @@ export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken
   let pendingEvents = null;
   let circleMetadataRequest = null;
   let realtimeConnected = document.documentElement.dataset.sosRealtimeState !== "disconnected";
+  const lifecycle = new AbortController();
+  const listen = (name, handler) => document.addEventListener(name, handler, { signal: lifecycle.signal });
+
+  function renderPopup(item) {
+    updatePopup(item.popupElement, item.location, realtimeConnected, item.address,
+      circleLabelFor(item.location), options.getDistance?.(item.location));
+  }
 
   function circleLabelFor(location) {
     const metadata = circleMetadata.get(String(location.circleId));
@@ -130,6 +146,7 @@ export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken
       safetyCircleService.getOverview(),
       safetyCircleService.getMemberships(),
     ]).then(([overviewResult, membershipsResult]) => {
+      if (lifecycle.signal.aborted) return;
       circleMetadata.clear();
       if (overviewResult.status === "fulfilled") {
         const overview = overviewResult.value;
@@ -163,10 +180,19 @@ export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken
   }
 
   function resolveAddress(item) {
+    if (!item.popup.isOpen()) return;
     const coordinates = coordinateKey(item.location);
-    if (coordinates === item.addressCoordinateKey) return;
+    const previous = item.addressLocation;
+    const moved = !previous || (options.distanceBetween
+      ? options.distanceBetween(previous, item.location) >= 100
+      : coordinateKey(previous) !== coordinates);
+    if (!moved && item.address) return;
+    if (moved) item.address = null;
+    if (item.geocodeTimer || item.geocodeAbort || Date.now() - item.lastGeocodeAt < 60_000) return;
     cancelAddressLookup(item);
     item.addressCoordinateKey = coordinates;
+    item.addressLocation = { ...item.location };
+    item.lastGeocodeAt = Date.now();
     item.address = null;
     const sequence = ++item.geocodeSequence;
     const location = item.location;
@@ -184,13 +210,7 @@ export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken
         if (sequence !== item.geocodeSequence
             || coordinateKey(item.location) !== coordinates) return;
         item.address = address;
-        updatePopup(
-          item.popupElement,
-          item.location,
-          realtimeConnected,
-          item.address,
-          circleLabelFor(item.location),
-        );
+        renderPopup(item);
       } catch (error) {
         if (error?.name !== "AbortError"
             && sequence === item.geocodeSequence
@@ -222,13 +242,8 @@ export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken
       const live = isLocationLive(location, realtimeConnected);
       item.element.classList.toggle("map-circle-marker--stale", !live);
       item.indicator.classList.toggle("map-circle-indicator--stale", !live);
-      updatePopup(
-        item.popupElement,
-        location,
-        realtimeConnected,
-        item.address,
-        circleLabelFor(location),
-      );
+      resolveAddress(item);
+      renderPopup(item);
       const point = map.project([location.longitude, location.latitude]);
       const offscreen = point.x < 0 || point.x > width || point.y < 0 || point.y > height;
       item.indicator.hidden = !offscreen;
@@ -269,6 +284,7 @@ export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken
       });
       indicators.append(indicator);
       item = {
+        popup,
         marker,
         element,
         indicator,
@@ -276,11 +292,23 @@ export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken
         location,
         address: null,
         addressCoordinateKey: null,
+        addressLocation: null,
+        lastGeocodeAt: Number.NEGATIVE_INFINITY,
         geocodeSequence: 0,
         geocodeTimer: null,
         geocodeAbort: null,
       };
       markers.set(key, item);
+      popup.on("open", () => {
+        resolveAddress(item);
+        renderPopup(item);
+        void Promise.resolve(options.refreshViewerLocation?.()).then(() => {
+          if (!lifecycle.signal.aborted && markers.get(key) === item) renderPopup(item);
+        }).catch(() => {
+          // Optional viewer location can be denied; member data remains usable.
+          if (!lifecycle.signal.aborted && markers.get(key) === item) renderPopup(item);
+        });
+      });
     }
     item.location = location;
     item.marker.setLngLat([location.longitude, location.latitude]);
@@ -335,52 +363,58 @@ export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken
     status.textContent = "Loading circle locations…";
     try {
       const locations = await safetyCircleService.getLiveLocations();
-      if (sequence !== requestSequence) return;
-      clear();
+      if (sequence !== requestSequence || lifecycle.signal.aborted) return;
       const visibleLocations = locations.filter((location) => visibleCircleIds.has(String(location.circleId)));
+      const visibleKeys = new Set(visibleLocations.map(keyFor));
+      for (const [key, item] of markers) {
+        if (!visibleKeys.has(key)) removeLocation(item.location);
+      }
       for (const location of visibleLocations) upsert(location);
       for (const event of queued) event();
       pendingEvents = null;
       status.textContent = "";
       status.hidden = true;
     } catch {
-      if (sequence !== requestSequence) return;
+      if (sequence !== requestSequence || lifecycle.signal.aborted) return;
       clear();
       pendingEvents = null;
       status.textContent = "Could not load the selected circle locations.";
     }
   }
 
-  document.addEventListener("sos:circle-map-preference-changed", (event) => {
+  listen("sos:circle-map-preference-changed", (event) => {
     if (String(event.detail?.userId) !== String(userId)) return;
     visibleCircleIds = getVisibleSafetyCircleIds(userId);
+    for (const item of markers.values()) {
+      if (!visibleCircleIds.has(String(item.location.circleId))) removeLocation(item.location);
+    }
     void synchronize();
   });
-  document.addEventListener("sos:location-updated", (event) => {
+  listen("sos:location-updated", (event) => {
     if (!visibleCircleIds.has(String(event.detail?.circleId))) return;
     if (pendingEvents) pendingEvents.push(() => upsert(event.detail));
     else upsert(event.detail);
   });
-  document.addEventListener("sos:location-stopped", (event) => {
+  listen("sos:location-stopped", (event) => {
+    removeLocation(event.detail);
     if (pendingEvents) pendingEvents.push(() => removeLocation(event.detail));
-    else removeLocation(event.detail);
   });
-  document.addEventListener("sos:location-access-revoked", (event) => {
+  listen("sos:location-access-revoked", (event) => {
+    removeCircle(event.detail?.circleId);
     if (pendingEvents) pendingEvents.push(() => removeCircle(event.detail?.circleId));
-    else removeCircle(event.detail?.circleId);
   });
-  document.addEventListener("sos:realtime-disconnected", () => {
+  listen("sos:realtime-disconnected", () => {
     realtimeConnected = false;
     refreshMarkers();
   });
-  document.addEventListener("sos:realtime-connected", () => {
+  listen("sos:realtime-connected", () => {
     realtimeConnected = true;
     refreshMarkers();
   });
-  document.addEventListener("sos:location-sync", synchronize);
+  listen("sos:location-sync", synchronize);
   map.on("move", refreshMarkers);
   void synchronize();
-  window.setInterval(() => {
+  const clock = window.setInterval(() => {
     for (const [key, item] of markers) {
       if (item.location.expiresAt && Date.now() >= Date.parse(item.location.expiresAt)) {
         if (item.freshTimer) window.clearTimeout(item.freshTimer);
@@ -392,4 +426,15 @@ export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken
     }
     refreshMarkers();
   }, 1000);
+  function dispose() {
+    lifecycle.abort();
+    requestSequence += 1;
+    pendingEvents = null;
+    window.clearInterval(clock);
+    map.off("move", refreshMarkers);
+    map.off("remove", dispose);
+    clear();
+  }
+  map.on("remove", dispose);
+  return { dispose };
 }

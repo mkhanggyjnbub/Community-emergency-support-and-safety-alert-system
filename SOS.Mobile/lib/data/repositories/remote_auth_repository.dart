@@ -1,3 +1,5 @@
+import '../../models/pending_registration.dart';
+import '../local/pending_registration_store.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -13,12 +15,19 @@ import '../remote/api_client.dart';
 import '../remote/auth_api.dart';
 import 'auth_repository.dart';
 
-class RemoteAuthRepository implements AuthRepository, AuthSessionValidator {
+class RemoteAuthRepository
+    implements
+        AuthRepository,
+        AuthSessionValidator,
+        RegistrationRecoveryRepository {
   RemoteAuthRepository(
     this._api, {
     this.deviceInfoProvider,
+    PendingRegistrationStore? registrationStore,
     Future<String?> Function()? googleTokenProvider,
-  }) : _googleTokenProvider =
+  }) : _registrationStore =
+           registrationStore ?? const SecurePendingRegistrationStore(),
+       _googleTokenProvider =
            googleTokenProvider ?? GoogleSignInService().authenticate;
 
   @override
@@ -46,7 +55,59 @@ class RemoteAuthRepository implements AuthRepository, AuthSessionValidator {
 
   final Future<String?> Function() _googleTokenProvider;
 
-  final Map<String, String> _registrationChallenges = {};
+  final PendingRegistrationStore _registrationStore;
+  PendingRegistration? _pendingRegistration;
+  int _registrationVersion = 0;
+  @override
+  String? registrationRecoveryWarning;
+  @override
+  Future<PendingRegistration?> readPendingRegistration() async {
+    if (_pendingRegistration case final pending?) {
+      if (DateTime.now().toUtc().isAfter(
+        pending.expiresAt.add(PendingRegistration.recoveryLifetime),
+      )) {
+        await discardPendingRegistration();
+        return null;
+      }
+      return pending;
+    }
+    final version = _registrationVersion;
+    try {
+      final saved = await _registrationStore.read();
+      if (version != _registrationVersion) return _pendingRegistration;
+      if (saved != null &&
+          DateTime.now().toUtc().isAfter(
+            saved.expiresAt.add(PendingRegistration.recoveryLifetime),
+          )) {
+        await discardPendingRegistration();
+        return null;
+      }
+      _pendingRegistration = saved ?? _pendingRegistration;
+    } catch (_) {
+      registrationRecoveryWarning =
+          'Could not read saved verification progress. Keep the app open until verification is complete.';
+    }
+    return _pendingRegistration;
+  }
+
+  @override
+  Future<void> discardPendingRegistration() async {
+    _registrationVersion++;
+    _pendingRegistration = null;
+    await _registrationStore.clear();
+    registrationRecoveryWarning = null;
+  }
+
+  Future<PendingRegistration> _challengeFor(String email) async {
+    final pending = await readPendingRegistration();
+    if (pending == null || pending.email != email.trim().toLowerCase()) {
+      throw const AppFailure(
+        FailureKind.validation,
+        'This verification session is no longer available. Please register again.',
+      );
+    }
+    return pending;
+  }
 
   final Future<Map<String, Object?>> Function()? deviceInfoProvider;
 
@@ -165,32 +226,41 @@ class RemoteAuthRepository implements AuthRepository, AuthSessionValidator {
 
   @override
   Future<void> verifyOtp(String email, String otp) async {
-    await _guardApi(
-      () async => _ensureSuccess(
+    await _guardApi(() async {
+      final pending = await _challengeFor(email);
+      _ensureSuccess(
         await _api.verifyOtp({
-          'email': email.trim(),
+          'email': pending.email,
           'otp': otp,
-          'challengeId': _registrationChallenges[email.trim().toLowerCase()],
+          'challengeId': pending.challengeId,
         }),
         'OTP verification failed',
-      ),
-    );
+      );
+      try {
+        await discardPendingRegistration();
+      } catch (_) {
+        registrationRecoveryWarning =
+            'Email verified, but saved verification progress could not be removed from this device.';
+      }
+    });
   }
 
   @override
-  Future<void> resendRegistrationOtp(String email) => _guardApi(
-    () async => _rememberRegistrationChallenge(
+  Future<void> resendRegistrationOtp(String email) => _guardApi(() async {
+    final pending = await _challengeFor(email);
+    await _rememberRegistrationChallenge(
       await _api.resendRegistrationOtp({
-        'email': email.trim(),
-        'challengeId': _registrationChallenges[email.trim().toLowerCase()],
+        'email': pending.email,
+        'challengeId': pending.challengeId,
       }),
-      email,
-    ),
-  );
+      pending.email,
+    );
+  });
 
-  /// Converts backend error envelopes (`message` / `errors`) into [AppFailure]
-  /// so the UI shows the server's reason, not the raw transport text.
-  void _rememberRegistrationChallenge(Object? response, String email) {
+  Future<void> _rememberRegistrationChallenge(
+    Object? response,
+    String email,
+  ) async {
     final data = _requireData(response, 'Registration failed');
     final challenge = data['challengeId'];
     if (challenge is! String || challenge.isEmpty) {
@@ -199,7 +269,20 @@ class RemoteAuthRepository implements AuthRepository, AuthSessionValidator {
         'Registration challenge is missing.',
       );
     }
-    _registrationChallenges[email.trim().toLowerCase()] = challenge;
+    final pending = PendingRegistration(
+      email: email.trim().toLowerCase(),
+      challengeId: challenge,
+      expiresAt: DateTime.now().toUtc().add(PendingRegistration.otpLifetime),
+    );
+    _registrationVersion++;
+    _pendingRegistration = pending;
+    try {
+      await _registrationStore.write(pending);
+      registrationRecoveryWarning = null;
+    } catch (_) {
+      registrationRecoveryWarning =
+          'Could not save verification progress on this device. Keep the app open until verification is complete.';
+    }
   }
 
   Future<void> _guardApi(Future<void> Function() request) async {
