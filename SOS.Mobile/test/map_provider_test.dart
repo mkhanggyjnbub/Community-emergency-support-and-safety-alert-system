@@ -9,6 +9,7 @@ import 'package:community_emergency_sos/models/dangerous_route_model.dart';
 import 'package:community_emergency_sos/models/danger_zone_model.dart';
 import 'package:community_emergency_sos/models/location_model.dart';
 import 'package:community_emergency_sos/models/map_directions_model.dart';
+import 'package:community_emergency_sos/models/safety_circle_model.dart';
 import 'package:community_emergency_sos/models/safety_verification_model.dart';
 import 'package:community_emergency_sos/providers/map_provider.dart';
 import 'package:community_emergency_sos/services/checkpoint_photo_service.dart';
@@ -38,6 +39,61 @@ void main() {
     city: 'Hà Nội',
     latitude: 21.0285,
     longitude: 105.7827,
+  );
+
+  test(
+    'circle directions use latest allowed location and close when hidden',
+    () async {
+      final now = DateTime.now().toUtc();
+      final directions = _FakeDirectionsRepository(
+        MapDirectionsPlan(
+          coordinates: const [],
+          distanceMeters: 100,
+          durationSeconds: 60,
+          estimatedArrivalAt: now.add(const Duration(minutes: 1)),
+          steps: const [],
+        ),
+      );
+      final provider = MapProvider(
+        _FakeMapRepository(
+          configuration: configuration,
+          suggestions: const [],
+          detail: detail,
+        ),
+        locationRepository: _FakeLocationRepository(
+          DeviceLocation(
+            latitude: 10,
+            longitude: 106,
+            accuracy: 5,
+            timestamp: now,
+          ),
+        ),
+        directionsRepository: directions,
+      );
+      provider.circleLocationsEnabled = true;
+      provider.circleLocations = [
+        CircleLiveLocation(
+          circleId: 'circle',
+          userId: 'member',
+          name: 'Member',
+          latitude: 10.01,
+          longitude: 106.01,
+          capturedAt: now,
+          freshUntil: now.add(const Duration(seconds: 30)),
+          expiresAt: now.add(const Duration(minutes: 1)),
+        ),
+      ];
+      provider.startDirectionsToCircleMember('circle:missing');
+      expect(provider.directionsOpen, isFalse);
+      provider.startDirectionsToCircleMember('circle:member');
+      await Future<void>.delayed(Duration.zero);
+      expect(directions.lastDestination?.latitude, 10.01);
+      expect(provider.directionsOpen, isTrue);
+      await provider.setCircleLocationsEnabled(false);
+      expect(provider.directionsOpen, isFalse);
+      expect(provider.directionsDestination, isNull);
+      provider.dispose();
+    },
   );
 
   test('initializes, searches and selects a location', () async {
