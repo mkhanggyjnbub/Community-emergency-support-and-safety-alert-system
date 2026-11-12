@@ -24,6 +24,7 @@ void main() {
                 'behaviorName': 'False SOS',
                 'penaltyName': 'False SOS penalty',
                 'credibilityDeduction': 50,
+                'supportPointDeduction': 20,
                 'suspensionMinutes': 10080,
                 'isActive': true,
               },
@@ -49,5 +50,6 @@ void main() {
     expect(captured.url.queryParameters['audience'], 'supporter');
     expect(captured.headers['Authorization'], 'Bearer access-token');
     expect(result.items.single.credibilityDeduction, 50);
+    expect(result.items.single.supportPointDeduction, 20);
   });
 }

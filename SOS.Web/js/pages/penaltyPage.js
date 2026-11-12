@@ -92,10 +92,13 @@ export function mountPenaltyPage(root) {
 
       const actions = documentRef.createElement("td");
       actions.className = "behavior-table__actions";
-      actions.append(
+      const actionGroup = documentRef.createElement("div");
+      actionGroup.className = "behavior-table__action-group";
+      actionGroup.append(
         actionButton("Edit", "behavior-action", () => openEditor(penalty)),
         actionButton("Delete", "behavior-action behavior-action--danger", () => openDelete(penalty)),
       );
+      actions.append(actionGroup);
       row.append(actions);
       return row;
     });

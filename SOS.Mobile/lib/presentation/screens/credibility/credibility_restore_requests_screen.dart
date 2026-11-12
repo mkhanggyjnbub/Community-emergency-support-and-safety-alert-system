@@ -22,6 +22,8 @@ class CredibilityRestoreRequestsScreen extends StatefulWidget {
 
 class _CredibilityRestoreRequestsScreenState
     extends State<CredibilityRestoreRequestsScreen> {
+  static const int _pageSize = 10;
+
   @override
   void initState() {
     super.initState();
@@ -31,12 +33,12 @@ class _CredibilityRestoreRequestsScreenState
   Future<void> _load() async {
     await context.read<CredibilityProvider>().fetchCredibilityHistory(
       pageNumber: 1,
-      pageSize: 100,
+      pageSize: _pageSize,
     );
     if (widget.includeSupportPoints && mounted) {
       await context.read<SupporterPerformanceProvider>().loadHistory(
         pageNumber: 1,
-        pageSize: 100,
+        pageSize: _pageSize,
       );
     }
   }
@@ -49,8 +51,8 @@ class _CredibilityRestoreRequestsScreenState
     );
     if (submitted == true && mounted) {
       await context.read<CredibilityProvider>().fetchCredibilityHistory(
-        pageNumber: 1,
-        pageSize: 100,
+        pageNumber: context.read<CredibilityProvider>().historyPageNumber,
+        pageSize: _pageSize,
       );
     }
   }
@@ -110,8 +112,10 @@ class _CredibilityRestoreRequestsScreenState
     if (!mounted) return;
     if (success) {
       await context.read<SupporterPerformanceProvider>().loadHistory(
-        pageNumber: 1,
-        pageSize: 100,
+        pageNumber: context
+            .read<SupporterPerformanceProvider>()
+            .historyPageNumber,
+        pageSize: _pageSize,
       );
     }
     if (!mounted) return;
@@ -159,46 +163,70 @@ class _CredibilityRestoreRequestsScreenState
         final deductions = provider.historyItems
             .where((item) => item.pointDelta < 0)
             .toList();
+        Widget content;
         if (provider.isHistoryLoading && deductions.isEmpty) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (provider.historyErrorMessage != null && deductions.isEmpty) {
-          return _ErrorState(
+          content = const Center(child: CircularProgressIndicator());
+        } else if (provider.historyErrorMessage != null && deductions.isEmpty) {
+          content = _ErrorState(
             message: provider.historyErrorMessage!,
-            onRetry: () =>
-                provider.fetchCredibilityHistory(pageNumber: 1, pageSize: 100),
+            onRetry: () => provider.fetchCredibilityHistory(
+              pageNumber: provider.historyPageNumber,
+              pageSize: _pageSize,
+            ),
+          );
+        } else {
+          content = RefreshIndicator(
+            onRefresh: () => provider.fetchCredibilityHistory(
+              pageNumber: provider.historyPageNumber,
+              pageSize: _pageSize,
+            ),
+            child: deductions.isEmpty
+                ? const _EmptyList(
+                    message: 'No Credibility deductions are available.',
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: deductions.length,
+                    itemBuilder: (context, index) {
+                      final item = deductions[index];
+                      final state = _RestoreState.from(
+                        item.restoreRequestStatus,
+                        restoredPoints: item.restoredPoints,
+                      );
+                      return _RestoreRequestCard(
+                        reason: item.reason,
+                        pointDelta: item.pointDelta,
+                        balanceAfter: item.balanceAfter,
+                        createdAt: item.createdAt,
+                        state: state,
+                        reviewNote: item.restoreReviewNote,
+                        submitting: provider.isSubmittingRestore,
+                        onRequest: state.canRequest
+                            ? () => _openCredibilityRequest(item)
+                            : null,
+                      );
+                    },
+                  ),
           );
         }
-        return RefreshIndicator(
-          onRefresh: () =>
-              provider.fetchCredibilityHistory(pageNumber: 1, pageSize: 100),
-          child: deductions.isEmpty
-              ? const _EmptyList(
-                  message: 'No Credibility deductions are available.',
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: deductions.length,
-                  itemBuilder: (context, index) {
-                    final item = deductions[index];
-                    final state = _RestoreState.from(
-                      item.restoreRequestStatus,
-                      restoredPoints: item.restoredPoints,
-                    );
-                    return _RestoreRequestCard(
-                      reason: item.reason,
-                      pointDelta: item.pointDelta,
-                      balanceAfter: item.balanceAfter,
-                      createdAt: item.createdAt,
-                      state: state,
-                      reviewNote: item.restoreReviewNote,
-                      submitting: provider.isSubmittingRestore,
-                      onRequest: state.canRequest
-                          ? () => _openCredibilityRequest(item)
-                          : null,
-                    );
-                  },
-                ),
+        return Column(
+          children: [
+            Expanded(child: content),
+            _PaginationFooter(
+              keyPrefix: 'credibility-restore',
+              pageNumber: provider.historyPageNumber,
+              totalPages: provider.historyTotalPages,
+              loading: provider.isHistoryLoading,
+              onPrevious: () => provider.fetchCredibilityHistory(
+                pageNumber: provider.historyPageNumber - 1,
+                pageSize: _pageSize,
+              ),
+              onNext: () => provider.fetchCredibilityHistory(
+                pageNumber: provider.historyPageNumber + 1,
+                pageSize: _pageSize,
+              ),
+            ),
+          ],
         );
       },
     );
@@ -210,42 +238,121 @@ class _CredibilityRestoreRequestsScreenState
         final deductions = provider.history
             .where((item) => item.pointDelta < 0)
             .toList();
+        Widget content;
         if (provider.isLoading && deductions.isEmpty) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (provider.historyErrorMessage != null && deductions.isEmpty) {
-          return _ErrorState(
+          content = const Center(child: CircularProgressIndicator());
+        } else if (provider.historyErrorMessage != null && deductions.isEmpty) {
+          content = _ErrorState(
             message: provider.historyErrorMessage!,
-            onRetry: () => provider.loadHistory(pageNumber: 1, pageSize: 100),
+            onRetry: () => provider.loadHistory(
+              pageNumber: provider.historyPageNumber,
+              pageSize: _pageSize,
+            ),
+          );
+        } else {
+          content = RefreshIndicator(
+            onRefresh: () => provider.loadHistory(
+              pageNumber: provider.historyPageNumber,
+              pageSize: _pageSize,
+            ),
+            child: deductions.isEmpty
+                ? const _EmptyList(
+                    message: 'No Support Point deductions are available.',
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: deductions.length,
+                    itemBuilder: (context, index) {
+                      final item = deductions[index];
+                      final state = _RestoreState.from(
+                        item.restoreRequestStatus,
+                      );
+                      return _RestoreRequestCard(
+                        reason: item.reason,
+                        pointDelta: item.pointDelta,
+                        balanceAfter: item.balanceAfter,
+                        createdAt: item.createdAt,
+                        state: state,
+                        submitting: provider.isSubmitting,
+                        onRequest: state.canRequest
+                            ? () => _openSupportPointRequest(item)
+                            : null,
+                      );
+                    },
+                  ),
           );
         }
-        return RefreshIndicator(
-          onRefresh: () => provider.loadHistory(pageNumber: 1, pageSize: 100),
-          child: deductions.isEmpty
-              ? const _EmptyList(
-                  message: 'No Support Point deductions are available.',
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: deductions.length,
-                  itemBuilder: (context, index) {
-                    final item = deductions[index];
-                    final state = _RestoreState.from(item.restoreRequestStatus);
-                    return _RestoreRequestCard(
-                      reason: item.reason,
-                      pointDelta: item.pointDelta,
-                      balanceAfter: item.balanceAfter,
-                      createdAt: item.createdAt,
-                      state: state,
-                      submitting: provider.isSubmitting,
-                      onRequest: state.canRequest
-                          ? () => _openSupportPointRequest(item)
-                          : null,
-                    );
-                  },
-                ),
+        return Column(
+          children: [
+            Expanded(child: content),
+            _PaginationFooter(
+              keyPrefix: 'support-point-restore',
+              pageNumber: provider.historyPageNumber,
+              totalPages: provider.historyTotalPages,
+              loading: provider.isLoading,
+              onPrevious: () => provider.loadHistory(
+                pageNumber: provider.historyPageNumber - 1,
+                pageSize: _pageSize,
+              ),
+              onNext: () => provider.loadHistory(
+                pageNumber: provider.historyPageNumber + 1,
+                pageSize: _pageSize,
+              ),
+            ),
+          ],
         );
       },
+    );
+  }
+}
+
+class _PaginationFooter extends StatelessWidget {
+  const _PaginationFooter({
+    required this.keyPrefix,
+    required this.pageNumber,
+    required this.totalPages,
+    required this.loading,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  final String keyPrefix;
+  final int pageNumber;
+  final int totalPages;
+  final bool loading;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final safeTotalPages = totalPages < 1 ? 1 : totalPages;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade100,
+        border: Border(top: BorderSide(color: Colors.grey.shade300)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          IconButton(
+            key: Key('$keyPrefix-previous'),
+            tooltip: 'Previous page',
+            icon: const Icon(Icons.chevron_left),
+            onPressed: pageNumber > 1 && !loading ? onPrevious : null,
+          ),
+          Text(
+            'Page $pageNumber / $safeTotalPages',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          IconButton(
+            key: Key('$keyPrefix-next'),
+            tooltip: 'Next page',
+            icon: const Icon(Icons.chevron_right),
+            onPressed: pageNumber < safeTotalPages && !loading ? onNext : null,
+          ),
+        ],
+      ),
     );
   }
 }
