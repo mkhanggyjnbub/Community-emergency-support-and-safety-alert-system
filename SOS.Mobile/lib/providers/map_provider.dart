@@ -139,16 +139,6 @@ class MapProvider extends ChangeNotifier {
   String? circleLocationsError;
   List<CircleLiveLocation> circleLocations = const [];
   final LocationService _circleGeocoder = LocationService();
-  String? _circleDirectionsKey;
-  Timer? _circleDirectionsExpiry;
-
-  void _clearUnavailableCircleDirections() {
-    final key = _circleDirectionsKey;
-    if (key != null && !circleLocations.any((item) => item.key == key)) {
-      cancelDirections();
-    }
-  }
-
   Future<String?> resolveCircleAddress(String key) async {
     final location = circleLocations
         .where((item) => item.key == key)
@@ -166,38 +156,6 @@ class MapProvider extends ChangeNotifier {
     return address;
   }
 
-  void startDirectionsToCircleMember(String key) {
-    final location = circleLocations
-        .where((item) => item.key == key)
-        .firstOrNull;
-    if (location == null ||
-        !circleLocationsEnabled ||
-        (location.expiresAt != null &&
-            !location.expiresAt!.isAfter(DateTime.now()))) {
-      return;
-    }
-    startDirectionsTo(
-      LocationDetail(
-        display: location.name,
-        name: location.name,
-        address: '',
-        street: '',
-        ward: '',
-        district: '',
-        city: '',
-        latitude: location.latitude,
-        longitude: location.longitude,
-      ),
-    );
-    _circleDirectionsKey = key;
-    if (location.expiresAt case final expiresAt?) {
-      _circleDirectionsExpiry = Timer(
-        expiresAt.difference(DateTime.now()),
-        cancelDirections,
-      );
-    }
-  }
-
   bool circleRealtimeConnected = false;
   final Set<String> _visibleCircleIds = {};
 
@@ -212,7 +170,6 @@ class MapProvider extends ChangeNotifier {
       circleLocations = circleLocations
           .where((item) => item.circleId != circleId)
           .toList();
-      _clearUnavailableCircleDirections();
     }
     if (_visibleCircleIds.isEmpty) {
       await setCircleLocationsEnabled(false);
@@ -229,7 +186,6 @@ class MapProvider extends ChangeNotifier {
       _visibleCircleIds.clear();
       _circleRefresh?.cancel();
       circleLocations = const [];
-      _clearUnavailableCircleDirections();
       _notify();
       return;
     }
@@ -285,7 +241,6 @@ class MapProvider extends ChangeNotifier {
           )
           .toList();
       circleLocationsError = null;
-      _clearUnavailableCircleDirections();
       _notify();
     } catch (_) {
       if (!circleLocationsEnabled ||
@@ -338,7 +293,6 @@ class MapProvider extends ChangeNotifier {
     final key = '${value['circleId']}:${value['userId']}';
     _circleRefreshRevision++;
     circleLocations = circleLocations.where((item) => item.key != key).toList();
-    _clearUnavailableCircleDirections();
     _notify();
   }
 
@@ -358,7 +312,6 @@ class MapProvider extends ChangeNotifier {
     circleLocations = circleLocations
         .where((item) => item.circleId != circleId)
         .toList();
-    _clearUnavailableCircleDirections();
     _notify();
   }
 
@@ -727,7 +680,6 @@ class MapProvider extends ChangeNotifier {
     _circleRefresh?.cancel();
     circleLocationsEnabled = false;
     circleLocations = const [];
-    _clearUnavailableCircleDirections();
     circleRealtimeConnected = false;
     circleLocationsError = null;
     _viewStatus = MapViewStatus.idle;
@@ -995,9 +947,6 @@ class MapProvider extends ChangeNotifier {
 
   void startDirectionsTo(LocationDetail location) {
     if (!location.hasValidCoordinates || _disposed) return;
-    _circleDirectionsKey = null;
-    _circleDirectionsExpiry?.cancel();
-    _circleDirectionsExpiry = null;
     _directionsRevision++;
     _directionsFollowCurrentLocation = false;
     _directionsRerouteTimer?.cancel();
@@ -1280,9 +1229,6 @@ class MapProvider extends ChangeNotifier {
   }
 
   void cancelDirections() {
-    _circleDirectionsKey = null;
-    _circleDirectionsExpiry?.cancel();
-    _circleDirectionsExpiry = null;
     _directionsRevision++;
     _directionsOpen = false;
     _directionsFollowCurrentLocation = false;
@@ -1967,7 +1913,6 @@ class MapProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _circleDirectionsExpiry?.cancel();
     _circleRefresh?.cancel();
     _sosRefresh?.cancel();
     _mapItemExpiryRefresh?.cancel();

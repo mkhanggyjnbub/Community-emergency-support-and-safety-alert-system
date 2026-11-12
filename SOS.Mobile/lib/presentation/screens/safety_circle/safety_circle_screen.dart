@@ -199,11 +199,9 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Share Wi-Fi name (SSID)'),
-              subtitle: Text(
-                active
-                    ? 'Stop sharing to change this setting.'
-                    : 'Optional. Share the Wi-Fi name with authorized circles when the OS allows it.',
-              ),
+              subtitle: active
+                  ? const Text('Stop sharing to change this setting.')
+                  : null,
               value: sharing.shareWifiSsid,
               onChanged: active || sharing.busy
                   ? null

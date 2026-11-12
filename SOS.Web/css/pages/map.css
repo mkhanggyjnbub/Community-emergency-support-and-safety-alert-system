@@ -2039,6 +2039,9 @@
   min-width: min(18rem, calc(100vw - 5rem));
   gap: 0.8rem;
   color: var(--text);
+  max-height: min(38rem, calc(100dvh - 8rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .map-circle-popup__header {
@@ -2104,6 +2107,8 @@
   grid-template-columns: 6rem minmax(0, 1fr);
   gap: 0.5rem;
 }
+
+.map-circle-popup__details div[hidden] { display: none; }
 
 .map-circle-popup__details dt {
   color: var(--muted);
