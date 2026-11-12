@@ -117,3 +117,8 @@ SOS.Mobile/README.md
 !/Documents/sos-trigger-03-background-sync-class.mmd
 !/Documents/sos-trigger-04-device-contacts-class.mmd
 
+
+
+ .agents/skills/
+ .archify/
+  skills-lock.json

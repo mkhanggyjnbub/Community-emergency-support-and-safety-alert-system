@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "D:\\doantotnghiep\\Feacher_Safety_contact\\.archify\\architecture-community-emergency-20261107-021352\\candidate.json",
+    "sha256": "6fad450487d0c216777560c6aff54436fb89ae6526817e0f043dcdd6c54f78f2",
+    "bytes": 12389
+  },
+  "artifact": {
+    "path": "D:\\doantotnghiep\\Feacher_Safety_contact\\.archify\\architecture-community-emergency-20261107-021352\\community-emergency.html",
+    "sha256": "04bdf5b605b3fe323ae4d777156afcb7e2a5ea40d460969199e37eb1b00eaa74",
+    "bytes": 864859
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "D:\\doantotnghiep\\Feacher_Safety_contact\\.archify\\architecture-community-emergency-20261107-021352\\review-2\\community-emergency.finalize.json",
+    "summaryReceipt": "D:\\doantotnghiep\\Feacher_Safety_contact\\.archify\\architecture-community-emergency-20261107-021352\\review-2\\community-emergency.finalize-summary.json",
+    "browserCheckReceipt": "D:\\doantotnghiep\\Feacher_Safety_contact\\.archify\\architecture-community-emergency-20261107-021352\\review-2\\community-emergency.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-06T19:16:26.917Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3606,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 1,
+      "routesOverSuggestedBends": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "web-rest",
+            "from": "web",
+            "to": "api",
+            "label": "REST / JWT",
+            "collectionIndex": 5,
+            "artifactIndex": 6
+          },
+          "right": {
+            "id": "mobile-notify",
+            "from": "hub",
+            "to": "mobile",
+            "label": "SignalR",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "point": [
+            396,
+            296
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "places",
+            "from": "dal",
+            "to": "maps",
+            "label": "HTTP / enabled",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "bends": 3,
+          "stretch": 1.05
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "web → api crosses hub → mobile: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "dal → maps needs 3 bends: move node dal or maps so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}
