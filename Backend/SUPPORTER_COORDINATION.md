@@ -1,6 +1,6 @@
 # Supporter coordination
 
-This additive flow does not change SosDispatchService, its worker, or RescueService.
+The manual coordination flow keeps automatic dispatch radii and its worker unchanged. RescueService acceptance shares the Supporter reservation rule.
 No schema migration is needed; it uses rescue_request and the existing active-pair unique index.
 
 Dispatcher-only web page: pages/supporters/supporters.html (sidebar: Supporters).
@@ -16,7 +16,7 @@ Supporter-only:
 - POST /api/support-assignments/{assignmentId}/respond { accept: true|false }
 
 Search requires active account, active Supporter, availability, a location captured within 6 minutes,
-and no accepted/en_route/arrived rescue for an active SOS. Distances are Haversine straight-line km,
+and no pending/accepted/en_route/arrived rescue for an active SOS. Distances are Haversine straight-line km,
 not driving distance. Radius must be finite, >0 and <=100 km. Caller coordinates are not persisted.
 Account list availability is the user's switch; location freshness is shown separately.
 
@@ -26,7 +26,7 @@ After decline a new explicit request may be sent. New writes serialize by Suppor
 transaction/advisory-lock unit of work. Notification and pending assignment are stored atomically.
 The Supporter owner comes from JWT, never from the body. Foreign assignment IDs return 404.
 Accept/decline is terminal and idempotent for the same answer. Accept rechecks availability/busy state.
-Closed SOS cannot be accepted. Existing automatic rescue acceptance rules remain unchanged.
+Closed SOS cannot be accepted. Pending, accepted, en_route and arrived assignments on an active SOS reserve the Supporter; Dispatcher candidates exclude them. Automatic acceptance uses the same Supporter lock and busy check, preventing concurrent assignment to different SOS requests. Declined/cancelled/completed assignments and closed SOS do not reserve the Supporter.
 
 Mobile Rescue shows a separate Dispatcher requests panel. It polls every 15 seconds while resumed,
 refreshes on return, and permits responses only after the backend has confirmed the online session.
@@ -42,6 +42,5 @@ Manual checks:
 7. Switch/logout during a Mobile request; previous account results must not appear.
 
 Limits: active SOS/assignment views return latest 200; this is not a background push-delivery guarantee.
-The automatic SOS flow is intentionally independent; its acceptance and radius rules are unchanged.
-Busy checks in this new flow do not add global busy enforcement to legacy automatic acceptance.
+Automatic dispatch radius rules are unchanged; automatic acceptance now honors the shared busy rule.
 Realtime notification is attempted after commit; failure leaves the persisted inbox/request available.
