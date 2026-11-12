@@ -140,10 +140,13 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
       const actions = documentRef.createElement("td");
       actions.className = "behavior-table__actions";
       if (canManage) {
-        actions.append(
+        const actionGroup = documentRef.createElement("div");
+        actionGroup.className = "behavior-table__action-group";
+        actionGroup.append(
           actionButton("Edit", "behavior-action", () => openEditor(behavior)),
           actionButton("Delete", "behavior-action behavior-action--danger", () => openDelete(behavior)),
         );
+        actions.append(actionGroup);
       } else {
         actions.textContent = "View only";
       }

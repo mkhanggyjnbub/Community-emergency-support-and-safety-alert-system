@@ -166,8 +166,18 @@ class _PenaltyCard extends StatelessWidget {
             children: [
               Chip(
                 avatar: const Icon(Icons.trending_down, size: 18),
-                label: Text('-${penalty.credibilityDeduction} points'),
+                label: Text('-${penalty.credibilityDeduction} credibility'),
               ),
+              if (penalty.supportPointDeduction > 0)
+                Chip(
+                  avatar: const Icon(
+                    Icons.volunteer_activism_outlined,
+                    size: 18,
+                  ),
+                  label: Text(
+                    '-${penalty.supportPointDeduction} Support Points',
+                  ),
+                ),
               Chip(
                 avatar: const Icon(Icons.timer_outlined, size: 18),
                 label: Text(_duration(penalty.suspensionMinutes)),

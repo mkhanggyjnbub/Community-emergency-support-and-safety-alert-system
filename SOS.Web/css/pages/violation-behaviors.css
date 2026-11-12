@@ -138,7 +138,7 @@
 
 .behavior-filters__actions,
 .behavior-dialog__actions,
-.behavior-table__actions {
+.behavior-table__action-group {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -230,6 +230,10 @@
 
 .behavior-table__actions {
   white-space: nowrap;
+}
+
+.behavior-table__action-group {
+  justify-content: flex-start;
 }
 
 .behavior-action {
