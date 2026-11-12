@@ -1,3 +1,4 @@
+import 'pending_registration_card.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -280,6 +281,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 : widget.onContinueAsGuest,
                             child: const Text('Continue as guest'),
                           ),
+                        const PendingRegistrationCard(),
                         Wrap(
                           alignment: WrapAlignment.center,
                           crossAxisAlignment: WrapCrossAlignment.center,

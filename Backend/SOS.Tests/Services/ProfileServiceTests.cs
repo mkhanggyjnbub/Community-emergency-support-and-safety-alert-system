@@ -23,7 +23,7 @@ public sealed class ProfileServiceTests
     private static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC3sAAAAASUVORK5CYII=");
     private ProfileService Service(Exception? saveFailure = null, bool exists = true, bool duplicatePhone = false,
         Staff? staffProfile = null, bool userPageReturnsEmpty = false,
-        ILogger<ProfileService>? logger = null)
+        ILogger<ProfileService>? logger = null, IAuthUnitOfWork? work = null)
     {
         var users = DispatchProxy.Create<IUserRepository, RepositoryProxy<AppUser>>();
         var proxy = (RepositoryProxy<AppUser>)(object)users;
@@ -37,7 +37,7 @@ public sealed class ProfileServiceTests
         if (staffProfile is not null) _lastStaffRepository.Items.Add(staffProfile);
         var addresses = SOS.API.Configurations.ProfileAddressConfiguration.Load(AppContext.BaseDirectory);
         return new(users, staff, _storage, new UpdateProfileRequestValidator(addresses),
-            logger ?? NullLogger<ProfileService>.Instance, new Work(), addresses);
+            logger ?? NullLogger<ProfileService>.Instance, work ?? new Work(), addresses);
     }
     private sealed class Work : IAuthUnitOfWork
     {
@@ -365,8 +365,77 @@ public sealed class ProfileServiceTests
         var result = await Service().GetProfileAsync(_user.AppUserId, "USER");
         Assert.AreEqual(expected, result.IsEkycVerified);
     }
+    [TestMethod]
+    [DataRow(true, "approved", true)]
+    [DataRow(false, "approved", true)]
+    [DataRow(true, "pending", false)]
+    [DataRow(false, "rejected", false)]
+    public async Task AvailabilityResponseKeepsPersistedEkycStatus(bool available, string status, bool expected)
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+        _user.EkycVerifications.Add(new EkycVerification { AppUserId = _user.AppUserId, Status = status });
+        var result = await Service().UpdateSupportAvailabilityAsync(_user.AppUserId, "USER", available);
+        Assert.AreEqual(available, result.IsAvailableForSupport);
+        Assert.AreEqual(expected, result.IsEkycVerified);
+        Assert.AreEqual(status, _user.EkycVerifications.Single().Status);
+    }
+    [TestMethod]
+    public async Task ReplacedAvatarIsDeletedOnlyAfterTransactionCommits()
+    {
+        _user.AvatarUrl = "https://example.test/owned.png";
+        var work = new CommitWork(() => Assert.HasCount(0, _storage.Deleted));
+        await Service(work: work).UpdateProfileAsync(_user.AppUserId, "USER", Photo());
+        Assert.IsTrue(work.Committed);
+        CollectionAssert.AreEqual(new[] { $"avatars/user/{_user.AppUserId:N}/old" }, _storage.Deleted);
+    }
+
+    [TestMethod]
+    public async Task CommitFailureDoesNotDeletePreviousAvatar()
+    {
+        _user.AvatarUrl = "https://example.test/owned.png";
+        var work = new CommitWork(() => throw new InvalidOperationException("Commit failed."));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Service(work: work).UpdateProfileAsync(_user.AppUserId, "USER", Photo()));
+        Assert.HasCount(0, _storage.Deleted);
+    }
+
+    [TestMethod]
+    public async Task OldAvatarCleanupFailureDoesNotFailCommittedProfileUpdate()
+    {
+        _user.AvatarUrl = "https://example.test/owned.png";
+        _storage.DeleteFail = true;
+        var logger = new LoggerStub<ProfileService>();
+        var result = await Service(logger: logger).UpdateProfileAsync(_user.AppUserId, "USER", Photo());
+        Assert.AreEqual("https://example.test/new.png", result.AvatarUrl);
+        Assert.IsTrue(logger.Messages.Any(m => m.Contains("replaced profile avatar")));
+    }
+
+    [TestMethod]
+    public async Task UpdateWithoutNewImageKeepsPreviousAvatar()
+    {
+        _user.AvatarUrl = "https://example.test/owned.png";
+        await Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { FullName = "Updated" });
+        Assert.HasCount(0, _storage.Deleted);
+        Assert.AreEqual("https://example.test/owned.png", _user.AvatarUrl);
+    }
+
+    private sealed class CommitWork(Action beforeCommit) : IAuthUnitOfWork
+    {
+        public bool Committed { get; private set; }
+        public async Task<T> ExecuteAsync<T>(string key, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
+        {
+            var result = await operation(cancellationToken);
+            beforeCommit();
+            Committed = true;
+            return result;
+        }
+    }
     private sealed class AvatarStore : IAvatarStorage
     {
+        public string? GetOwnedPublicId(string? url, string prefix) =>
+            url == "https://example.test/owned.png" ? prefix + "old" : null;
         public List<string> Uploaded { get; } = [];
         public List<string> Deleted { get; } = [];
         public string? Mime { get; private set; }

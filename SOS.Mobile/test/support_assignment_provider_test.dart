@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:community_emergency_sos/presentation/screens/rescue/dispatcher_requests_panel.dart';
 import 'dart:async';
+import 'package:community_emergency_sos/providers/profile_provider.dart';
+import 'package:community_emergency_sos/models/sos_user_profile.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:community_emergency_sos/providers/support_assignment_provider.dart';
@@ -10,6 +12,8 @@ import 'package:community_emergency_sos/data/repositories/session_repository.dar
 import 'package:community_emergency_sos/data/repositories/support_assignment_repository.dart';
 import 'package:community_emergency_sos/models/support_assignment.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
+
+class _Profile extends Mock implements ProfileProvider {}
 
 class _SessionRepo extends Mock implements SessionRepository {}
 
@@ -56,6 +60,47 @@ class _Repo implements SupportAssignmentRepository {
 }
 
 void main() {
+  testWidgets('requester name opens the matching SOS mini profile', (
+    tester,
+  ) async {
+    final session = _Session(), repo = _Repo();
+    final assignments = SupportAssignmentProvider(repo, session);
+    final profile = _Profile();
+    when(() => profile.getSosUser('sos', null)).thenAnswer(
+      (_) async => const SosUserProfile(
+        fullName: 'Victim from database',
+        role: 'User',
+        status: 'Active',
+        isVerified: true,
+      ),
+    );
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<SupportAssignmentProvider>.value(
+            value: assignments,
+          ),
+          ChangeNotifierProvider<ProfileProvider>.value(value: profile),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: DispatcherRequestsPanel()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Requester'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.text('Victim from database'), findsOneWidget);
+    verify(() => profile.getSosUser('sos', null)).called(1);
+    expect(repo.responses, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    assignments.dispose();
+    session.dispose();
+  });
+
   testWidgets(
     'Dispatcher request offers Accept and Decline with confirmation',
     (tester) async {

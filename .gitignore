@@ -118,7 +118,10 @@ SOS.Mobile/README.md
 !/Documents/sos-trigger-04-device-contacts-class.mmd
 
 
+# Local backend archive
+/[Bb][Aa][Cc][Kk][Ee][Nn][Dd].[Rr][Aa][Rr]
 
- .agents/skills/
- .archify/
-  skills-lock.json
+# Local architecture tools
+.agents/skills/
+.archify/
+skills-lock.json

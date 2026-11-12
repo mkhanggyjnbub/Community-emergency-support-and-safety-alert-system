@@ -182,16 +182,23 @@ class LiveLocationSharingService extends ChangeNotifier {
     });
   }
 
-  Future<void> stop() async {
+  Future<void> stop({Duration? requestTimeout}) async {
     await clearLocal();
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_intentKey);
     try {
-      await _repository.stop();
+      final request = _repository.stop();
+      if (requestTimeout == null) {
+        await request;
+      } else {
+        await request.timeout(requestTimeout);
+      }
       status = const LiveLocationStatus(active: false);
       error = null;
     } catch (failure) {
-      error = _failureMessage(failure);
+      error = failure is TimeoutException
+          ? 'Could not confirm that live location sharing stopped on the server.'
+          : _failureMessage(failure);
     }
     notifyListeners();
   }
