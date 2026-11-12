@@ -1,3 +1,4 @@
+import '../models/pending_registration.dart';
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/auth_repository.dart';
@@ -13,6 +14,52 @@ class AuthProvider extends ChangeNotifier {
 
   final AuthRepository repository;
   final SessionProvider _sessionProvider;
+
+  PendingRegistration? pendingRegistration;
+  String? registrationRecoveryWarning;
+  int _registrationRevision = 0;
+  Future<void> restorePendingRegistration() async {
+    final repository = this.repository;
+    if (repository is! RegistrationRecoveryRepository) return;
+    final revision = ++_registrationRevision;
+    try {
+      final pending = await (repository as RegistrationRecoveryRepository)
+          .readPendingRegistration();
+      if (_disposed || revision != _registrationRevision) return;
+      pendingRegistration = pending;
+      registrationRecoveryWarning =
+          (repository as RegistrationRecoveryRepository)
+              .registrationRecoveryWarning;
+    } catch (_) {
+      if (_disposed || revision != _registrationRevision) return;
+      registrationRecoveryWarning =
+          'Could not restore email verification. Please try again.';
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<bool> cancelPendingRegistration() async {
+    if (_isLoading) return false;
+    final recovery = repository;
+    if (recovery is! RegistrationRecoveryRepository) return true;
+    _registrationRevision++;
+    try {
+      await (recovery as RegistrationRecoveryRepository)
+          .discardPendingRegistration();
+      if (_disposed) return false;
+      pendingRegistration = null;
+      registrationRecoveryWarning = null;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      if (!_disposed) {
+        registrationRecoveryWarning =
+            'Could not remove saved verification. Please retry.';
+        notifyListeners();
+      }
+      return false;
+    }
+  }
 
   bool _isLoading = false;
   String? _error;
@@ -78,7 +125,9 @@ class AuthProvider extends ChangeNotifier {
     if (_isLoading) return false;
     _begin();
     try {
+      _registrationRevision++;
       await repository.register(fullName, phone, email, password);
+      await restorePendingRegistration();
       _succeed();
       return true;
     } catch (error) {
@@ -91,7 +140,9 @@ class AuthProvider extends ChangeNotifier {
     if (_isLoading) return false;
     _begin();
     try {
+      _registrationRevision++;
       await repository.verifyOtp(email, otp);
+      pendingRegistration = null;
       _succeed();
       return true;
     } catch (error) {
@@ -104,7 +155,9 @@ class AuthProvider extends ChangeNotifier {
     if (_isLoading) return false;
     _begin();
     try {
+      _registrationRevision++;
       await repository.resendRegistrationOtp(email);
+      await restorePendingRegistration();
       _succeed();
       return true;
     } catch (error) {

@@ -15,5 +15,24 @@ test('verified user submits once and then sees pending review',async()=>{
  service.state.mockResolvedValueOnce({isEkycVerified:true,canApply:true,role:'Customer',latest:null}).mockResolvedValue({isEkycVerified:true,canApply:false,role:'Customer',latest:{status:'pending'}});
  service.create.mockResolvedValue({status:'pending'});mountSupporterRegistration();document.getElementById('registerSupporter').click();await settle();
  document.getElementById('supporterRegistrationReason').value='I want to help';document.querySelector('form').dispatchEvent(new Event('submit',{cancelable:true}));document.querySelector('form').dispatchEvent(new Event('submit',{cancelable:true}));await settle();
- expect(service.create).toHaveBeenCalledTimes(1);expect(document.getElementById('supporterRegistrationStatus').textContent).toContain('Pending review');expect(document.getElementById('supporterRegistrationSubmit').hidden).toBe(true);
+ expect(service.create).toHaveBeenCalledTimes(1);expect(document.getElementById('supporterRegistrationMessage').textContent).toContain('Please wait for review.');expect(document.getElementById('supporterRegistrationStatus').textContent).toBe('');expect(document.getElementById('supporterRegistrationStatus').hidden).toBe(true);expect(document.getElementById('supporterRegistrationSubmit').hidden).toBe(true);
+});
+
+test('pending application hides reason and submitted detail and Close works',async()=>{
+ service.state.mockResolvedValue({isEkycVerified:true,canApply:false,role:'Customer',latest:{status:'pending',reason:'I want to help',submittedAt:'2026-11-11T09:16:45Z'}});
+ mountSupporterRegistration();document.getElementById('registerSupporter').click();await settle();
+ expect(document.getElementById('supporterRegistrationStatus').hidden).toBe(true);expect(document.querySelector('dialog').textContent).not.toContain('Application detail');expect(document.querySelector('dialog').textContent).not.toContain('I want to help');
+ document.getElementById('supporterRegistrationClose').click();expect(document.querySelector('dialog').close).toHaveBeenCalledTimes(1);
+});
+test('Close and Escape remain usable during loading and stale responses are ignored',async()=>{
+ let resolve;service.state.mockReturnValueOnce(new Promise(r=>{resolve=r;}));mountSupporterRegistration();document.getElementById('registerSupporter').click();
+ document.getElementById('supporterRegistrationClose').click();expect(document.querySelector('dialog').close).toHaveBeenCalledTimes(1);
+ service.state.mockResolvedValueOnce({isEkycVerified:false,canApply:false,role:'Customer',latest:null});document.getElementById('registerSupporter').click();await settle();
+ resolve({isEkycVerified:true,canApply:false,role:'Customer',latest:{status:'pending'}});await settle();expect(document.getElementById('supporterRegistrationMessage').textContent).toContain('Verify your identity');
+ document.querySelector('dialog').dispatchEvent(new Event('cancel',{cancelable:true}));expect(document.querySelector('dialog').close).toHaveBeenCalledTimes(2);
+});
+test('Close works during submission without allowing a duplicate submission',async()=>{
+ let resolve;service.state.mockResolvedValue({isEkycVerified:true,canApply:true,role:'Customer',latest:null});service.create.mockReturnValue(new Promise(r=>{resolve=r;}));mountSupporterRegistration();document.getElementById('registerSupporter').click();await settle();
+ document.querySelector('form').dispatchEvent(new Event('submit',{cancelable:true}));document.getElementById('supporterRegistrationClose').click();expect(document.querySelector('dialog').close).toHaveBeenCalledTimes(1);expect(document.getElementById('registerSupporter').disabled).toBe(true);
+ document.querySelector('form').dispatchEvent(new Event('submit',{cancelable:true}));expect(service.create).toHaveBeenCalledTimes(1);resolve({status:'pending'});await settle();expect(document.getElementById('registerSupporter').disabled).toBe(false);
 });
