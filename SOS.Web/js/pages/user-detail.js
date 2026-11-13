@@ -1,3 +1,4 @@
+import { mountAccountStatusActions } from '../components/accountStatusActions.js';
 import { accountService } from '../services/accountService.js';
 import { credibilityService } from '../services/credibilityService.js';
 import { supporterPerformanceService } from '../services/supporterPerformanceService.js';
@@ -71,6 +72,7 @@ function renderDetail(profile) {
     // --- Header ---
     document.getElementById('fullName').textContent = profile.fullName || 'Unknown';
     document.getElementById('emailValue').textContent = profile.email || 'N/A';
+    document.getElementById('emailValue').title = profile.email || 'N/A';
     document.getElementById('phoneValue').textContent = profile.phoneNumber || 'N/A';
 
     if(profile.avatarUrl) {
@@ -210,17 +212,6 @@ function setupEventHandlers(profile, type, session) {
         // Pre-fill data
         document.getElementById('editFullName').value = profile.fullName || '';
         document.getElementById('editEmail').value = profile.email || '';
-        document.getElementById('editPhone').value = profile.phoneNumber || '';
-
-        if (profile.accountType === 'Staff') {
-            document.getElementById('userOnlyEditFields').style.display = 'none';
-        } else {
-            document.getElementById('userOnlyEditFields').style.display = 'block';
-            document.getElementById('editDob').value = profile.dateOfBirth || '';
-            document.getElementById('editGender').value = profile.gender || 'Male';
-            document.getElementById('editAddress').value = profile.address || '';
-        }
-
         editProfileModal.classList.add('active');
     };
 
@@ -238,10 +229,11 @@ function setupEventHandlers(profile, type, session) {
         const data = {
             fullName: document.getElementById('editFullName').value,
             email: document.getElementById('editEmail').value,
-            phoneNumber: document.getElementById('editPhone').value,
-            dateOfBirth: document.getElementById('editDob').value || null,
-            gender: document.getElementById('editGender').value,
-            address: document.getElementById('editAddress').value
+            // Preserve fields that are no longer editable in this dialog.
+            phoneNumber: profile.phoneNumber ?? null,
+            dateOfBirth: profile.dateOfBirth ?? null,
+            gender: profile.gender ?? null,
+            address: profile.address ?? null
         };
 
         saveEditProfile.disabled = true;
@@ -257,40 +249,7 @@ function setupEventHandlers(profile, type, session) {
         }
     };
 
-    // 2. Suspend / Unban Toggle
-    const btnToggleStatus = document.getElementById('btnToggleStatus');
-    const isSuspended = (profile.status || '').toLowerCase() === 'suspended';
-
-    // Update button visual initially
-    if (isSuspended) {
-        btnToggleStatus.innerHTML = `
-            <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
-            Unban Account
-        `;
-        btnToggleStatus.className = "btn-outline btn-sm action-btn"; // Green-ish or standard outline
-        btnToggleStatus.style.color = "#10b981";
-        btnToggleStatus.style.borderColor = "#10b981";
-    }
-
-    btnToggleStatus.onclick = async () => {
-        if (btnToggleStatus.disabled) return;
-        const newStatus = isSuspended ? 'active' : 'suspended';
-        const confirmMsg = isSuspended ? "Are you sure you want to unban this account?" : "Are you sure you want to suspend this account?";
-
-        if (!confirm(confirmMsg)) return;
-
-        btnToggleStatus.disabled = true;
-        try {
-            await accountService.updateAccountStatus(profile.code, type, newStatus);
-            alert("Account status updated!");
-            window.location.reload();
-        } catch (error) {
-            alert(error.message || "Failed to update status.");
-            console.error(error);
-        } finally {
-            btnToggleStatus.disabled = false;
-        }
-    };
+    mountAccountStatusActions(profile, type, session);
 
     // 3. Edit Credibility Score
     const btnEditScore = document.getElementById('btnEditScore');

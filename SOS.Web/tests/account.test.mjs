@@ -132,10 +132,10 @@ test('UT079-07 fetchAccounts propagates an API rejection unchanged', async () =>
 test('account table renders untrusted fields as text and encodes detail links', () => {
   const body = new Element();
   const payload = '<img src=x onerror=alert(1)>';
-  renderAccountRows(body, [{ code: "A'&B", fullName: payload, email: payload, role: 'Customer', status: 'active' }], 'user', () => {});
-  assert.equal(body.children[0].children[1].textContent, payload);
+  renderAccountRows(body, [{ code: "A'&B", fullName: payload, email: payload, role: 'Customer', status: 'active' }], 'user');
+  assert.equal(body.children[0].children[1].children[0].textContent, payload);
   assert.equal(body.children[0].children[2].textContent, payload);
-  const link = body.children[0].children.at(-1).children[0];
+  const link = body.children[0].children[1].children[0];
   assert.equal(accountPageParameters(new URL(link.href, 'http://localhost')).get('id'), "A'&B");
 });
 test('an older user response cannot overwrite the newer staff tab', async () => {
@@ -286,13 +286,12 @@ test('administrator can switch between credibility and Support Point restore req
   assert.match(html, /id="supportRestoreRequestsBody"/);
 });
 
-test('account mutations are hidden from read-only staff and the current administrator', () => {
+test('list has no action column and exposes a native detail link for every staff role', () => {
   const body = new Element();
   const account = { id: 'self', code: 'ADMIN', fullName: 'Admin', role: 'Administrator', status: 'active' };
-  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Dispatcher', userId: 'other' });
-  assert.equal(body.children[0].children.at(-1).children.length, 1);
-  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Administrator', userId: 'self' });
-  assert.equal(body.children[0].children.at(-1).children.length, 1);
-  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Administrator', userId: 'other' });
-  assert.equal(body.children[0].children.at(-1).children.length, 2);
+  for (const role of ['Dispatcher', 'Administrator']) {
+    renderAccountRows(body, [account], 'staff', { role, userId: 'other' });
+    assert.equal(body.children[0].children.length, 5);
+    assert.equal(body.children[0].children[1].children[0].tag, 'a');
+  }
 });
