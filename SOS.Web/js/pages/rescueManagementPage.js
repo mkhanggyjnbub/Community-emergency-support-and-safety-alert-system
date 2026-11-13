@@ -2,7 +2,16 @@ import { rescueService } from "../services/rescueService.js";
 import { supportAvailabilityService } from "../services/supportAvailabilityService.js";
 
 const HISTORY_PAGE_SIZE = 20;
+const RESCUE_DETAIL_PAGE = new URL("../../pages/rescue/rescue-detail.html", import.meta.url);
 const describe = (enabled) => enabled ? "Ready to help" : "Not receiving requests";
+
+function openRescueDetail(item) {
+  const rescueRequestId = String(item?.rescueRequestId || "").trim();
+  if (!rescueRequestId) return;
+  const url = new URL(RESCUE_DETAIL_PAGE);
+  url.searchParams.set("rescueRequestId", rescueRequestId);
+  window.location.assign(url.href);
+}
 
 function formatDate(value) {
   const date = new Date(value);
@@ -13,11 +22,6 @@ function formatDate(value) {
 
 function readable(value) {
   return String(value || "Unknown").replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ");
-}
-
-function coordinate(value) {
-  const number = Number(value);
-  return Number.isFinite(number) ? number.toFixed(5) : "Unavailable";
 }
 
 function element(tag, className, text) {
@@ -55,7 +59,7 @@ function statePanel(title, description, retry) {
   return panel;
 }
 
-function requestRow(item, onAccept, onAdditionalRequest, actionState) {
+function requestRow(item, onAccept, onAdditionalRequest, onViewDetail, actionState) {
   const detail = item.detail;
   const article = element("article", "rescue-item");
   const heading = element("div", "rescue-item__heading");
@@ -68,7 +72,6 @@ function requestRow(item, onAccept, onAdditionalRequest, actionState) {
   article.append(heading);
   if (detail?.message) article.append(element("p", "rescue-item__message", detail.message));
   article.append(metadata(detail ? [
-    ["Exact location", `${coordinate(detail.latitude)}, ${coordinate(detail.longitude)}`],
     ["Location updated", formatDate(detail.locationCapturedAt)],
   ] : [
     ["Approximate distance", item.distanceBand || "Nearby"],
@@ -86,6 +89,11 @@ function requestRow(item, onAccept, onAdditionalRequest, actionState) {
     button.setAttribute("aria-label", `Accept support for ${detail?.requesterName || "this SOS request"}`);
     button.addEventListener("click", () => onAccept(item));
     actions.append(button);
+  } else {
+    const detailButton = element("button", "rescue-detail-action", "View details");
+    detailButton.type = "button";
+    detailButton.addEventListener("click", () => onViewDetail(item));
+    actions.append(detailButton);
   }
   const supportStatus = String(detail?.supportStatus || item.supportStatus || "").toLowerCase();
   const sosStatus = String(detail?.sosStatus || item.sosStatus || "").toLowerCase();
@@ -164,7 +172,7 @@ function additionalRequestMessage(result) {
     : "Additional request recorded, but no eligible recipient is currently available.";
 }
 
-function historyRow(item) {
+function historyRow(item, onViewDetail) {
   const article = element("article", "rescue-item rescue-item--history");
   const heading = element("div", "rescue-item__heading");
   const copy = element("div");
@@ -178,6 +186,12 @@ function historyRow(item) {
     ["Completed", item.completedAt ? formatDate(item.completedAt) : "Not completed"],
   ]));
   if (item.cancelReason) article.append(element("p", "rescue-item__note", `Reason: ${item.cancelReason}`));
+  const actions = element("div", "rescue-item__actions");
+  const detailButton = element("button", "rescue-detail-action", "View details");
+  detailButton.type = "button";
+  detailButton.addEventListener("click", () => onViewDetail(item));
+  actions.append(detailButton);
+  article.append(actions);
   return article;
 }
 
@@ -227,6 +241,7 @@ export async function mountRescueManagementPage(root, {
         item,
         acceptRequest,
         openAdditionalRequest,
+        openRescueDetail,
         requestActions.get(item.sosRequestId),
       )));
     }
@@ -346,6 +361,7 @@ export async function mountRescueManagementPage(root, {
       renderRequests(requestItems);
       await loadRequests({ silent: true });
       if (historyLoaded) await loadHistory();
+      openRescueDetail({ rescueRequestId: accepted.rescueRequestId });
     } catch (error) {
       if (!disposed) {
         requestActions.set(item.sosRequestId, { tone: "error", message: error?.message || "Could not accept this SOS request." });
@@ -358,7 +374,7 @@ export async function mountRescueManagementPage(root, {
     controls.historyList.replaceChildren();
     controls.historySummary.textContent = historyTotalCount === 1 ? "1 rescue request accepted by you." : `${historyTotalCount} rescue requests accepted by you.`;
     if (!historyItems.length) controls.historyList.append(statePanel("No rescue history", "Requests you accept will appear here."));
-    else historyItems.forEach((item) => controls.historyList.append(historyRow(item)));
+    else historyItems.forEach((item) => controls.historyList.append(historyRow(item, openRescueDetail)));
     controls.historyMore.hidden = historyPage >= historyTotalPages;
   }
 

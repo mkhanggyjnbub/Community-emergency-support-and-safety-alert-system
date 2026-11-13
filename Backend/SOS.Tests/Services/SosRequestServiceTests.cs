@@ -369,6 +369,8 @@ public sealed class SosRequestServiceTests
             {
                 AppUserId = Guid.NewGuid(),
                 FullName = "Tran Minh",
+                AvatarUrl = "https://example.test/supporter.jpg",
+                PhoneNumber = "0909123456",
                 SupportLocation = new Point(106.71, 10.77) { SRID = 4326 },
                 SupportLocationCapturedAt = supporterLocationCapturedAt
             }
@@ -387,8 +389,28 @@ public sealed class SosRequestServiceTests
         Assert.AreEqual(106.72, result.Longitude);
         Assert.HasCount(1, result.Supporters);
         Assert.AreEqual("en_route", result.Supporters[0].Status);
+        Assert.AreEqual("https://example.test/supporter.jpg", result.Supporters[0].SupporterAvatarUrl);
+        Assert.AreEqual("0909123456", result.Supporters[0].SupporterPhoneNumber);
         Assert.AreEqual(10.77, result.Supporters[0].Latitude);
         Assert.AreEqual(106.71, result.Supporters[0].Longitude);
+    }
+
+    [TestMethod]
+    public async Task GetTrackingForRequesterAsync_ReturnsOnlyOwnedActiveRequest()
+    {
+        var request = CreateActiveRequest(notifyContacts: false);
+        var repository = new SosRequestRepositoryStub { Entity = request };
+        var service = CreateService(repository);
+
+        var result = await service.GetTrackingForRequesterAsync(
+            request.SosRequestId,
+            request.RequesterUserId);
+
+        Assert.AreEqual(request.SosRequestId, result.SosRequestId);
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.GetTrackingForRequesterAsync(
+                request.SosRequestId,
+                Guid.NewGuid()));
     }
 
     [TestMethod]

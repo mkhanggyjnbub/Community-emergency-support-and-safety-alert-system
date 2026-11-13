@@ -110,6 +110,31 @@ public sealed class SosRequestService : ISosRequestService
                 "notifyContacts",
                 request.RequesterUser.NotifyContacts))
             throw new KeyNotFoundException();
+        return ToTrackingResponse(request);
+    }
+
+    public async Task<SosTrackingResponse> GetTrackingForRequesterAsync(
+        Guid sosRequestId,
+        Guid requesterUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (sosRequestId == Guid.Empty)
+            throw new ArgumentException(null, nameof(sosRequestId));
+        if (requesterUserId == Guid.Empty)
+            throw new ArgumentException(null, nameof(requesterUserId));
+
+        var request = await _sosRequestRepository.GetTrackingAsync(
+            sosRequestId,
+            cancellationToken) ?? throw new KeyNotFoundException();
+        if (request.RequesterUserId != requesterUserId ||
+            request.Status is not ("pending" or "active"))
+            throw new KeyNotFoundException();
+
+        return ToTrackingResponse(request);
+    }
+
+    private static SosTrackingResponse ToTrackingResponse(SosRequest request)
+    {
         var location = request.LastLocation ?? request.Location;
         var capturedAt = request.LastLocationCapturedAt ?? request.LocationCapturedAt;
         var trackedStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -129,6 +154,7 @@ public sealed class SosRequestService : ISosRequestService
                     SupporterUserId = rescue.SupporterUserId,
                     SupporterName = rescue.SupporterUser.FullName,
                     SupporterAvatarUrl = rescue.SupporterUser.AvatarUrl,
+                    SupporterPhoneNumber = rescue.SupporterUser.PhoneNumber,
                     Status = rescue.Status,
                     AssignedAt = ToOffset(rescue.AssignedAt),
                     RespondedAt = ToOffset(rescue.RespondedAt),

@@ -19,3 +19,7 @@ abstract interface class SosRepository {
   Future<bool> hasRetryablePendingRequests();
   Future<int> synchronizePendingRequests();
 }
+
+abstract interface class SosTrackingRepository {
+  Future<SosTrackingSnapshot> getTracking(String sosRequestId);
+}

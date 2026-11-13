@@ -570,6 +570,7 @@ public sealed class RescueService(
             sos.RequesterUserId,
             sos.RequesterUser.FullName,
             sos.RequesterUser.AvatarUrl,
+            sos.RequesterUser.PhoneNumber,
             sos.MessageSnapshot,
             location.Y,
             location.X,

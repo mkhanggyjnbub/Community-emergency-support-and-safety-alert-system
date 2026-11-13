@@ -81,6 +81,7 @@ class SosProvider extends ChangeNotifier {
   bool activeSosAccepted = false;
   int activeSupporterCount = 0;
   String? latestSupporterName;
+  List<SosTrackingSupporter> activeSupporters = const [];
   final Set<String> _acceptedNotificationIds = <String>{};
   int _activationSerial = 0;
   int get activationSerial => _activationSerial;
@@ -113,6 +114,7 @@ class SosProvider extends ChangeNotifier {
         activeSos = latest;
         activeSosAccepted = false;
         activeSupporterCount = 0;
+        activeSupporters = const [];
         lastSosId = latest.id;
         _activeOwnerUserId = latest.ownerUserId;
         isSosActive = true;
@@ -165,6 +167,7 @@ class SosProvider extends ChangeNotifier {
     activeSosAccepted = false;
     activeSupporterCount = 0;
     latestSupporterName = null;
+    activeSupporters = const [];
     _acceptedNotificationIds.clear();
     _activeOwnerUserId = null;
   }
@@ -377,6 +380,7 @@ class SosProvider extends ChangeNotifier {
       activeSosAccepted = false;
       activeSupporterCount = 0;
       latestSupporterName = null;
+      activeSupporters = const [];
       _acceptedNotificationIds.clear();
       _activationSerial++;
       _activeOwnerUserId = profile.id;
@@ -484,6 +488,7 @@ class SosProvider extends ChangeNotifier {
       activeSosAccepted = false;
       activeSupporterCount = 0;
       latestSupporterName = null;
+      activeSupporters = const [];
       _acceptedNotificationIds.clear();
       isStoppingSos = false;
       _activeOwnerUserId = null;
@@ -531,6 +536,36 @@ class SosProvider extends ChangeNotifier {
     if (!isSosActive || lastSosId == null || _disposed) return;
     final sosId = lastSosId!;
     try {
+      final trackingRepository = _repository is SosTrackingRepository
+          ? _repository as SosTrackingRepository
+          : null;
+      if (trackingRepository == null) {
+        throw UnsupportedError('SOS tracking is unavailable.');
+      }
+      final serverSosId = activeSos?.serverSosId ?? sosId;
+      final tracking = await trackingRepository.getTracking(serverSosId);
+      if (_disposed || !isSosActive || lastSosId != sosId) return;
+      activeSupporters = tracking.supporters
+          .where(
+            (supporter) => [
+              'accepted',
+              'en_route',
+              'arrived',
+              'pending_review',
+            ].contains(supporter.status.toLowerCase()),
+          )
+          .toList(growable: false);
+      activeSupporterCount = activeSupporters.length;
+      activeSosAccepted = activeSupporterCount > 0;
+      latestSupporterName = activeSupporters.isEmpty
+          ? null
+          : activeSupporters.last.supporterName;
+      _notify();
+      return;
+    } catch (_) {
+      // Fall back to the map summary for compatibility during API upgrades.
+    }
+    try {
       final visibleRequests = await _repository.getVisibleActiveRequests();
       if (_disposed || !isSosActive || lastSosId != sosId) return;
       ActiveSosMapItem? matching;
@@ -543,7 +578,10 @@ class SosProvider extends ChangeNotifier {
       if (matching == null) return;
       activeSupporterCount = matching.acceptedSupporterCount;
       activeSosAccepted = activeSupporterCount > 0;
-      if (!activeSosAccepted) latestSupporterName = null;
+      if (!activeSosAccepted) {
+        latestSupporterName = null;
+        activeSupporters = const [];
+      }
       _notify();
     } catch (_) {
       // The realtime notification still updates the screen while this refresh

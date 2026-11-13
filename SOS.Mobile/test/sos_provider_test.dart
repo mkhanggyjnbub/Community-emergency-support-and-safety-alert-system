@@ -261,6 +261,39 @@ void main() {
     provider.dispose();
   });
 
+  test(
+    'supporter contact and progress are restored from tracking API',
+    () async {
+      final request = _FakeSosRepository.sos();
+      final repository = _FakeSosRepository()
+        ..requests.add(request)
+        ..tracking = const SosTrackingSnapshot(
+          sosRequestId: '018f47a0-7b7c-7000-8000-000000000001',
+          supporters: [
+            SosTrackingSupporter(
+              rescueRequestId: 'rescue-1',
+              supporterUserId: 'supporter-1',
+              supporterName: 'Tran Minh',
+              supporterAvatarUrl: 'https://example.test/supporter.jpg',
+              supporterPhoneNumber: '0909123456',
+              status: 'arrived',
+            ),
+          ],
+        );
+      final provider = SosProvider(repository, _FakeLocationService());
+
+      await provider.initialize();
+
+      expect(provider.activeSupporters, hasLength(1));
+      expect(
+        provider.activeSupporters.single.supporterPhoneNumber,
+        '0909123456',
+      );
+      expect(provider.activeSupporters.single.status, 'arrived');
+      provider.dispose();
+    },
+  );
+
   testWidgets('cancelling countdown discards the SOS attempt', (tester) async {
     final repository = _FakeSosRepository();
     final provider = SosProvider(repository, _FakeLocationService());
@@ -524,7 +557,7 @@ void main() {
   });
 }
 
-class _FakeSosRepository implements SosRepository {
+class _FakeSosRepository implements SosRepository, SosTrackingRepository {
   _FakeSosRepository({
     this.sosMessage = 'I am in danger',
     this.autoRecordEvidence = false,
@@ -536,6 +569,7 @@ class _FakeSosRepository implements SosRepository {
   final Object? currentUserError;
   final List<SosModel> requests = [];
   List<ActiveSosMapItem> visibleRequests = const [];
+  SosTrackingSnapshot? tracking;
   String? closedSosId;
   String? closeReasonCode;
   String? closeReasonDetail;
@@ -596,6 +630,10 @@ class _FakeSosRepository implements SosRepository {
   @override
   Future<List<ActiveSosMapItem>> getVisibleActiveRequests() async =>
       visibleRequests;
+
+  @override
+  Future<SosTrackingSnapshot> getTracking(String sosRequestId) async =>
+      tracking ?? (throw StateError('Tracking unavailable'));
 
   @override
   Future<String?> getLastSyncError(String sosId) async => null;

@@ -458,6 +458,7 @@ async function bootstrap() {
   const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');
   const evidencePage = document.querySelector('[data-feature="evidence"]');
   const rescuePage = document.querySelector('[data-feature="rescue-management"]');
+  const rescueDetailPage = document.querySelector('[data-feature="rescue-detail"]');
   const sosMonitoringPage = document.querySelector('[data-feature="sos-monitoring"]');
   if (settingsHome && !["Customer", "Supporter"].includes(session?.role)) {
     window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
@@ -497,6 +498,14 @@ async function bootstrap() {
       const { mountRescueManagementPage } = await import("./pages/rescueManagementPage.js");
       await mountRescueManagementPage(rescuePage);
     }
+  }
+  if (rescueDetailPage) {
+    if (session?.role !== "Supporter" || session?.loginType !== "USER") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountRescueDetailPage } = await import("./pages/rescueDetailPage.js");
+    await mountRescueDetailPage(rescueDetailPage);
   }
   if (sosMonitoringPage) {
     if (session?.role !== "Dispatcher" || session?.loginType !== "STAFF") {

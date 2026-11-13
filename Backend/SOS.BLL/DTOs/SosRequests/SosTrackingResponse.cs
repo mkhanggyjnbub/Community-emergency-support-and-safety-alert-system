@@ -26,6 +26,7 @@ public sealed class SosTrackingSupporterResponse
     public required Guid SupporterUserId { get; init; }
     public required string SupporterName { get; init; }
     public string? SupporterAvatarUrl { get; init; }
+    public string? SupporterPhoneNumber { get; init; }
     public required string Status { get; init; }
     public required DateTimeOffset AssignedAt { get; init; }
     public DateTimeOffset? RespondedAt { get; init; }

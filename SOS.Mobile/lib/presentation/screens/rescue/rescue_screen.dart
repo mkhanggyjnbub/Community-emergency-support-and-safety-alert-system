@@ -281,10 +281,19 @@ class _RescueScreenState extends State<RescueScreen> {
   }
 
   Future<void> _viewHistoryDetails(RescueHistoryItem item) async {
+    var detail = RescueDetail.fromHistory(item);
+    try {
+      detail = await context.read<RescueProvider>().getDetail(
+        item.rescueRequestId,
+      );
+    } catch (_) {
+      // The history snapshot remains usable if the protected detail refresh fails.
+    }
+    if (!mounted) return;
     await Navigator.pushNamed(
       context,
       AppRoutes.rescueRequestDetails,
-      arguments: RescueDetail.fromHistory(item),
+      arguments: detail,
     );
   }
 }
@@ -752,7 +761,7 @@ class _RescueRequestRow extends StatelessWidget {
                         ),
                       const SizedBox(height: 5),
                       Text(
-                        '${detail.latitude.toStringAsFixed(5)}, ${detail.longitude.toStringAsFixed(5)} · updated ${_relativeTime(detail.locationCapturedAt)}',
+                        'Location updated ${_relativeTime(detail.locationCapturedAt)}',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                           height: 1.35,

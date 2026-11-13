@@ -111,6 +111,28 @@ test("creating an additional rescue request sends the selected audience", async 
   assert.equal(result.dispatcherRecipientCount, 1);
 });
 
+test("submitting rescue completion sends image evidence as multipart form data", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(JSON.stringify({
+      rescueRequestId: "rescue-1",
+      status: "pending_review",
+      completionImageUrl: "https://example.test/evidence.jpg",
+      submittedAt: "2026-11-13T09:00:00Z",
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const image = new Blob(["completion evidence"], { type: "image/jpeg" });
+
+  const result = await rescueService.submitCompletion("rescue-1", image);
+
+  assert.equal(request.url, "http://localhost:5080/api/rescue/rescue-1/completion");
+  assert.equal(request.options.method, "POST");
+  assert.ok(request.options.body instanceof FormData);
+  assert.equal(request.options.body.get("image").type, "image/jpeg");
+  assert.equal(result.status, "pending_review");
+});
+
 test("dispatcher review queue and decisions use staff-scoped endpoints", async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {
@@ -189,6 +211,8 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.match(page, /rescues\.listRescues\(\)/);
   assert.match(page, /rescues\.acceptRescue\(item\.sosRequestId\)/);
   assert.match(page, /rescues\.getDetail\(accepted\.rescueRequestId\)/);
+  assert.match(page, /View details/);
+  assert.match(page, /openRescueDetail\(\{ rescueRequestId: accepted\.rescueRequestId \}\)/);
   assert.match(page, /Create Additional Rescue Request/);
   assert.match(page, /rescues\.createAdditionalRequest\(item\.rescueRequestId, audience\)/);
   assert.doesNotMatch(page, /Identity and exact location appear after you accept/);
@@ -211,4 +235,38 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.match(reviewPage, /rewardPolicy/);
   assert.match(reviewPage, /recentRewards/);
   assert.doesNotMatch(reviewPage, /innerHTML/);
+  const detailHtml = await readFile(new URL("../pages/rescue/rescue-detail.html", import.meta.url), "utf8");
+  const detailPage = await readFile(new URL("../js/pages/rescueDetailPage.js", import.meta.url), "utf8");
+  const mapPage = await readFile(new URL("../js/pages/mapPage.js", import.meta.url), "utf8");
+  assert.match(detailHtml, /data-feature="rescue-detail"/);
+  assert.match(detailPage, /rescues\.getDetail\(rescueRequestId\)/);
+  assert.match(detailPage, /Get directions to SOS location/);
+  assert.match(detailPage, /requesterAvatarUrl/);
+  assert.match(detailPage, /requesterPhoneNumber/);
+  assert.match(detailPage, /Call now/);
+  assert.match(detailPage, /Copy phone number/);
+  assert.match(detailPage, /navigator\.clipboard/);
+  assert.match(detailPage, /window\.location\.assign\(href\)/);
+  assert.match(detailPage, /Create Additional Rescue Request/);
+  assert.match(detailPage, /Complete support with photo/);
+  assert.match(detailPage, /rescues\.submitCompletion/);
+  assert.doesNotMatch(detailPage, /Exact SOS location/);
+  assert.match(detailPage, /directionsAutoStart/);
+  assert.match(mapPage, /openRequestedDirections/);
+  assert.doesNotMatch(detailPage, /innerHTML/);
+});
+
+test("rescue detail builds a map directions URL for the exact SOS location", async () => {
+  const { directionsUrl } = await import("../js/pages/rescueDetailPage.js");
+  const url = new URL(directionsUrl({
+    requesterName: "Nguyen An",
+    latitude: 10.7769,
+    longitude: 106.7009,
+  }));
+
+  assert.match(decodeURIComponent(url.pathname), /\/SOS\.Web\/pages\/map\/map\.html$/);
+  assert.equal(url.searchParams.get("directionsLat"), "10.7769");
+  assert.equal(url.searchParams.get("directionsLng"), "106.7009");
+  assert.equal(url.searchParams.get("directionsLabel"), "SOS location for Nguyen An");
+  assert.equal(url.searchParams.get("directionsAutoStart"), "true");
 });

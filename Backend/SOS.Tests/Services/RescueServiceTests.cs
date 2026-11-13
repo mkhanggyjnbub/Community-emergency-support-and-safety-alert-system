@@ -188,7 +188,12 @@ public sealed class RescueServiceTests
                 {
                     SosRequestId = sosId,
                     RequesterUserId = requesterId,
-                    RequesterUser = new AppUser { AppUserId = requesterId, FullName = "Requester" },
+                    RequesterUser = new AppUser
+                    {
+                        AppUserId = requesterId,
+                        FullName = "Requester",
+                        PhoneNumber = "0901234567"
+                    },
                     MessageSnapshot = "Need medical help",
                     Location = new Point(106.7, 10.77) { SRID = 4326 },
                     LocationCapturedAt = now,
@@ -207,6 +212,7 @@ public sealed class RescueServiceTests
         var detail = await service.GetDetailAsync(supporterId, rescueId);
 
         Assert.AreEqual("Requester", detail.RequesterName);
+        Assert.AreEqual("0901234567", detail.RequesterPhoneNumber);
         Assert.AreEqual("Need medical help", detail.Message);
         Assert.AreEqual(10.77, detail.Latitude, 0.0001);
         rescues.Verify(repository => repository.GetDetailAsync(

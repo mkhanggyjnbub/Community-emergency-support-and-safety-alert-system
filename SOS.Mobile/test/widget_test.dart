@@ -279,8 +279,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('SOS Tracking'), findsOneWidget);
-    expect(find.text('Active SOS request'), findsOneWidget);
-    expect(find.text('Waiting for connection'), findsOneWidget);
+    expect(find.text('Active SOS request'), findsNothing);
+    expect(find.text('Waiting for connection'), findsNothing);
+    expect(find.text('Request details'), findsNothing);
     expect(find.text('SOS saved on this device'), findsOneWidget);
     expect(find.byKey(const ValueKey('open-active-sos-map')), findsOneWidget);
   });
@@ -303,6 +304,16 @@ void main() {
       ..activeSosAccepted = true
       ..activeSupporterCount = 1
       ..latestSupporterName = 'Supporter A'
+      ..activeSupporters = const [
+        SosTrackingSupporter(
+          rescueRequestId: 'rescue-1',
+          supporterUserId: 'supporter-1',
+          supporterName: 'Supporter A',
+          supporterAvatarUrl: 'https://example.test/supporter.jpg',
+          supporterPhoneNumber: '0909123456',
+          status: 'en_route',
+        ),
+      ]
       ..activeSos = SosModel(
         id: '019a4f20-1234-7000-8000-123456789abc',
         serverSosId: '019a4f20-1234-7000-8000-123456789abc',
@@ -322,13 +333,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('quick-action-sos-status')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Support is on the way'), findsOneWidget);
-    expect(
-      find.textContaining('Supporter A accepted your SOS'),
-      findsOneWidget,
-    );
     expect(
       find.text('A community supporter accepted your SOS'),
+      findsOneWidget,
+    );
+    expect(find.text('Supporters responding'), findsOneWidget);
+    expect(find.text('Supporter A'), findsWidgets);
+    expect(find.text('0909123456'), findsOneWidget);
+    expect(find.text('On the way'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('call-supporter-rescue-1')),
       findsOneWidget,
     );
   });

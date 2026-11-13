@@ -55,6 +55,61 @@ class ActiveSosMapItem {
   }
 }
 
+class SosTrackingSupporter {
+  const SosTrackingSupporter({
+    required this.rescueRequestId,
+    required this.supporterUserId,
+    required this.supporterName,
+    required this.status,
+    this.supporterAvatarUrl,
+    this.supporterPhoneNumber,
+  });
+
+  final String rescueRequestId;
+  final String supporterUserId;
+  final String supporterName;
+  final String? supporterAvatarUrl;
+  final String? supporterPhoneNumber;
+  final String status;
+
+  factory SosTrackingSupporter.fromApiJson(Map<String, Object?> json) =>
+      SosTrackingSupporter(
+        rescueRequestId: json['rescueRequestId']! as String,
+        supporterUserId: json['supporterUserId']! as String,
+        supporterName: json['supporterName']! as String,
+        supporterAvatarUrl: json['supporterAvatarUrl'] as String?,
+        supporterPhoneNumber: json['supporterPhoneNumber'] as String?,
+        status: json['status']! as String,
+      );
+}
+
+class SosTrackingSnapshot {
+  const SosTrackingSnapshot({
+    required this.sosRequestId,
+    required this.supporters,
+  });
+
+  final String sosRequestId;
+  final List<SosTrackingSupporter> supporters;
+
+  factory SosTrackingSnapshot.fromApiJson(Map<String, Object?> json) {
+    final supporters = json['supporters'];
+    if (supporters is! List) {
+      throw const FormatException('SOS tracking supporters must be a list.');
+    }
+    return SosTrackingSnapshot(
+      sosRequestId: json['sosRequestId']! as String,
+      supporters: supporters
+          .map(
+            (item) => SosTrackingSupporter.fromApiJson(
+              Map<String, Object?>.from(item as Map),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+}
+
 class SosModel {
   const SosModel({
     required this.id,

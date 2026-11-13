@@ -63,6 +63,7 @@ class RescueDetail {
     required this.triggeredAt,
     required this.assignedAt,
     this.requesterAvatarUrl,
+    this.requesterPhoneNumber,
     this.locationAccuracyM,
     this.respondedAt,
     this.completionImageUrl,
@@ -76,6 +77,7 @@ class RescueDetail {
   final String requesterUserId;
   final String requesterName;
   final String? requesterAvatarUrl;
+  final String? requesterPhoneNumber;
   final String message;
   final double latitude;
   final double longitude;
@@ -98,6 +100,7 @@ class RescueDetail {
     requesterUserId: json['requesterUserId']! as String,
     requesterName: json['requesterName']! as String,
     requesterAvatarUrl: json['requesterAvatarUrl'] as String?,
+    requesterPhoneNumber: json['requesterPhoneNumber'] as String?,
     message: json['message'] as String? ?? '',
     latitude: (json['latitude']! as num).toDouble(),
     longitude: (json['longitude']! as num).toDouble(),

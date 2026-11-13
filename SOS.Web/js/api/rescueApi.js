@@ -15,6 +15,14 @@ export const rescueApi = {
     `/rescue/${encodeURIComponent(rescueRequestId)}/additional-support`,
     { audience },
   ),
+  submitCompletion: (rescueRequestId, image) => {
+    const form = new FormData();
+    form.append("image", image, image.name || "rescue-completion.jpg");
+    return apiClient.post(
+      `/rescue/${encodeURIComponent(rescueRequestId)}/completion`,
+      form,
+    );
+  },
   getPendingReviews: (page = 1, pageSize = 20) => apiClient.get(
     `/rescue-reviews?page=${encodeURIComponent(page)}&pageSize=${encodeURIComponent(pageSize)}`,
   ),

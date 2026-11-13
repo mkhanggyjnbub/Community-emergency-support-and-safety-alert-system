@@ -11,7 +11,7 @@ import '../remote/api_client.dart';
 import '../remote/sos_api.dart';
 import 'sos_repository.dart';
 
-class LocalFirstSosRepository implements SosRepository {
+class LocalFirstSosRepository implements SosRepository, SosTrackingRepository {
   const LocalFirstSosRepository(this._dao, this._api, this._storageService);
 
   final SosDao _dao;
@@ -49,6 +49,10 @@ class LocalFirstSosRepository implements SosRepository {
 
   @override
   Future<List<ActiveSosMapItem>> getVisibleActiveRequests() => _api.getActive();
+
+  @override
+  Future<SosTrackingSnapshot> getTracking(String sosRequestId) =>
+      _api.getTracking(sosRequestId);
 
   @override
   Future<bool> hasPermanentFailure(String sosId) =>

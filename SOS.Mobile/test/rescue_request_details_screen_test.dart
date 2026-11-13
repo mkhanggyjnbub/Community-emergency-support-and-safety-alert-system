@@ -17,6 +17,7 @@ void main() {
       sosRequestId: 'sos-1',
       requesterUserId: 'requester-1',
       requesterName: 'Nguyen An',
+      requesterPhoneNumber: '0901234567',
       message: 'Need medical assistance',
       latitude: 10.7769,
       longitude: 106.7009,
@@ -51,8 +52,14 @@ void main() {
 
     expect(find.text('View Rescue Request Details'), findsOneWidget);
     expect(find.text('Nguyen An'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('rescue-requester-avatar')),
+      findsOneWidget,
+    );
+    expect(find.text('0901234567'), findsOneWidget);
+    expect(find.byKey(const ValueKey('call-rescue-customer')), findsOneWidget);
     expect(find.text('Need medical assistance'), findsOneWidget);
-    expect(find.text('10.77690, 106.70090'), findsOneWidget);
+    expect(find.text('10.77690, 106.70090'), findsNothing);
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('open-rescue-detail-map')),
       250,
@@ -153,6 +160,7 @@ RescueDetail _detail() => RescueDetail(
   sosRequestId: 'sos-1',
   requesterUserId: 'requester-1',
   requesterName: 'Nguyen An',
+  requesterPhoneNumber: '0901234567',
   message: 'Need medical assistance',
   latitude: 10.7769,
   longitude: 106.7009,

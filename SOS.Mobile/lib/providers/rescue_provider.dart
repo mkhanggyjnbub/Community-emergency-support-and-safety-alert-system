@@ -173,6 +173,18 @@ class RescueProvider extends ChangeNotifier {
     }
   }
 
+  Future<RescueDetail> getDetail(String rescueRequestId) async {
+    try {
+      return await repository.getDetail(rescueRequestId);
+    } catch (failure) {
+      error = failure is AppFailure
+          ? failure.message
+          : 'Unable to load the protected rescue details.';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   Future<RescueCompletionSubmission> submitCompletion(
     String rescueRequestId,
     String imagePath,

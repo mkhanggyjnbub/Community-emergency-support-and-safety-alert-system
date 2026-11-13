@@ -42,7 +42,7 @@ public sealed class SosRequestController : ControllerBase
     }
 
     [HttpGet("{sosRequestId:guid}/tracking")]
-    [Authorize(Roles = "Dispatcher")]
+    [Authorize(Roles = "Dispatcher,Customer,Supporter")]
     [ProducesResponseType<SosTrackingResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -58,10 +58,19 @@ public sealed class SosRequestController : ControllerBase
 
         try
         {
-            return Ok(await _sosRequestService.GetTrackingForDispatcherAsync(
+            if (string.Equals(loginType, AuthConstants.StaffLoginType,
+                    StringComparison.OrdinalIgnoreCase))
+                return Ok(await _sosRequestService.GetTrackingForDispatcherAsync(
+                    sosRequestId,
+                    loginType,
+                    role,
+                    cancellationToken));
+
+            var requesterUserId = ResolveRequesterUserId();
+            if (requesterUserId is null) return Unauthorized();
+            return Ok(await _sosRequestService.GetTrackingForRequesterAsync(
                 sosRequestId,
-                loginType,
-                role,
+                requesterUserId.Value,
                 cancellationToken));
         }
         catch (UnauthorizedAccessException)

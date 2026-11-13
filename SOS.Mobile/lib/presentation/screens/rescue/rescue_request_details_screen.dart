@@ -9,6 +9,7 @@ import '../../../models/rescue_model.dart';
 import '../../../providers/rescue_provider.dart';
 import '../../../services/rescue_completion_photo_service.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class RescueRequestDetailsScreen extends StatefulWidget {
   const RescueRequestDetailsScreen({super.key, required this.detail});
@@ -39,6 +40,29 @@ class _RescueRequestDetailsScreenState
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
               children: [
                 _SituationHeader(detail: rescue),
+                if (rescue.requesterPhoneNumber?.trim().isNotEmpty == true) ...[
+                  const SizedBox(height: 16),
+                  _DetailSection(
+                    title: 'Customer contact',
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SelectableText(
+                          rescue.requesterPhoneNumber!.trim(),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          key: const ValueKey('call-rescue-customer'),
+                          onPressed: () => _callCustomer(rescue),
+                          icon: const Icon(Icons.phone_outlined),
+                          label: const Text('Call now'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
                 _DetailSection(
                   title: 'Situation',
@@ -49,33 +73,6 @@ class _RescueRequestDetailsScreenState
                     style: Theme.of(
                       context,
                     ).textTheme.bodyLarge?.copyWith(height: 1.5),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _DetailSection(
-                  title: 'Exact SOS location',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SelectableText(
-                        '${rescue.latitude.toStringAsFixed(5)}, ${rescue.longitude.toStringAsFixed(5)}',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _locationNote(rescue),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -93,6 +90,11 @@ class _RescueRequestDetailsScreenState
                         value: _formatDateTime(
                           rescue.respondedAt ?? rescue.assignedAt,
                         ),
+                      ),
+                      const SizedBox(height: 12),
+                      _TimelineRow(
+                        label: 'Location updated',
+                        value: _formatDateTime(rescue.locationCapturedAt),
                       ),
                     ],
                   ),
@@ -174,8 +176,7 @@ class _RescueRequestDetailsScreenState
       arguments: LocationDetail(
         display: 'SOS location for ${rescue.requesterName}',
         name: 'SOS location',
-        address:
-            '${rescue.latitude.toStringAsFixed(5)}, ${rescue.longitude.toStringAsFixed(5)}',
+        address: 'Emergency location shared by the Customer',
         street: '',
         ward: '',
         district: '',
@@ -184,6 +185,27 @@ class _RescueRequestDetailsScreenState
         longitude: rescue.longitude,
       ),
     );
+  }
+
+  Future<void> _callCustomer(RescueDetail rescue) async {
+    final phone = rescue.requesterPhoneNumber?.trim();
+    if (phone == null || phone.isEmpty) return;
+    try {
+      final opened = await launchUrl(
+        Uri(scheme: 'tel', path: phone),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to open the phone app.')),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to open the phone app.')),
+      );
+    }
   }
 
   Future<void> _requestAdditionalSupport(RescueDetail rescue) async {
@@ -463,6 +485,8 @@ class _SituationHeader extends StatelessWidget {
         children: [
           Row(
             children: [
+              _RequesterAvatar(detail: detail),
+              const SizedBox(width: 14),
               Expanded(
                 child: Text(
                   detail.requesterName,
@@ -488,6 +512,46 @@ class _SituationHeader extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _RequesterAvatar extends StatelessWidget {
+  const _RequesterAvatar({required this.detail});
+
+  final RescueDetail detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = Uri.tryParse(detail.requesterAvatarUrl?.trim() ?? '');
+    final fallback = _requesterInitials(detail.requesterName);
+    Widget fallbackWidget() => ColoredBox(
+      color: Theme.of(context).colorScheme.primaryContainer,
+      child: Center(
+        child: Text(
+          fallback,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            color: Theme.of(context).colorScheme.onPrimaryContainer,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+
+    final validSource =
+        source != null && (source.scheme == 'http' || source.scheme == 'https');
+    return ClipOval(
+      key: const ValueKey('rescue-requester-avatar'),
+      child: SizedBox.square(
+        dimension: 58,
+        child: validSource
+            ? Image.network(
+                source.toString(),
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => fallbackWidget(),
+              )
+            : fallbackWidget(),
+      ),
+    );
+  }
 }
 
 class _DetailSection extends StatelessWidget {
@@ -594,18 +658,19 @@ class _UnavailableDetail extends StatelessWidget {
   );
 }
 
-String _locationNote(RescueDetail detail) {
-  final accuracy = detail.locationAccuracyM;
-  final accuracyText = accuracy == null
-      ? 'Accuracy unavailable'
-      : 'Accuracy about ${accuracy.round()} m';
-  return '$accuracyText · updated ${_formatDateTime(detail.locationCapturedAt)}';
-}
-
 String _formatDateTime(DateTime value) {
   final local = value.toLocal();
   String two(int number) => number.toString().padLeft(2, '0');
   return '${two(local.day)}/${two(local.month)}/${local.year} ${two(local.hour)}:${two(local.minute)}';
+}
+
+String _requesterInitials(String value) {
+  final parts = value
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((part) => part.isNotEmpty);
+  final letters = parts.take(2).map((part) => part[0].toUpperCase()).join();
+  return letters.isEmpty ? 'CM' : letters;
 }
 
 String _readable(String value) {

@@ -52,6 +52,23 @@ export const rescueService = {
     }
     return result;
   },
+  async submitCompletion(rescueRequestId, image) {
+    if (!rescueRequestId) throw new Error("A rescue request is required.");
+    if (!image || typeof image.size !== "number" || image.size <= 0) {
+      throw new Error("Choose a JPG or PNG completion photo.");
+    }
+    if (image.size > 5 * 1024 * 1024) {
+      throw new Error("The completion photo cannot exceed 5 MB.");
+    }
+    if (image.type && !["image/jpeg", "image/png"].includes(image.type)) {
+      throw new Error("The completion photo must be a JPG or PNG file.");
+    }
+    const result = await rescueApi.submitCompletion(rescueRequestId, image);
+    if (!result?.rescueRequestId || !result?.completionImageUrl || !result?.status) {
+      throw new Error("The rescue completion response is unavailable.");
+    }
+    return result;
+  },
   async getPendingReviews(page = 1, pageSize = 20) {
     const result = await rescueApi.getPendingReviews(page, pageSize);
     if (!result || !Array.isArray(result.items)) {

@@ -15,6 +15,7 @@ public sealed record RescueDetailResponse(
     Guid RequesterUserId,
     string RequesterName,
     string? RequesterAvatarUrl,
+    string? RequesterPhoneNumber,
     string Message,
     double Latitude,
     double Longitude,

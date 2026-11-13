@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
@@ -45,12 +46,6 @@ class _ActiveSosSheet extends StatelessWidget {
     final delivered =
         sos?.serverSosId != null || provider.syncState == SosSyncState.success;
     final supporterAccepted = provider.activeSupporterCount > 0;
-    final status = _TrackingStatus.from(
-      provider,
-      delivered: delivered,
-      supporterAccepted: supporterAccepted,
-    );
-
     return DecoratedBox(
       key: const ValueKey('active-sos-tracking-sheet'),
       decoration: BoxDecoration(
@@ -63,49 +58,16 @@ class _ActiveSosSheet extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Active SOS request',
-                        style: TextStyle(
-                          color: AppPalette.text,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -.3,
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Keep your phone nearby while help is being contacted.',
-                        style: TextStyle(
-                          color: AppPalette.textMuted,
-                          fontSize: 13,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                const _ActiveBadge(),
-              ],
-            ),
-            const SizedBox(height: 22),
-            _CurrentFinding(status: status),
-            const SizedBox(height: 24),
             _TrackingTimeline(
               syncState: provider.syncState,
               delivered: delivered,
               supporterAccepted: supporterAccepted,
-              supporterCount: provider.activeSupporterCount,
-              supporterName: provider.latestSupporterName,
               triggeredAt: sos?.createdAt,
             ),
+            if (provider.activeSupporters.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              _SupporterSection(supporters: provider.activeSupporters),
+            ],
             if (provider.syncErrorMessage case final error?) ...[
               const SizedBox(height: 18),
               _InlineNotice(
@@ -116,8 +78,6 @@ class _ActiveSosSheet extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 24),
-            _RequestDetails(sos: sos, syncState: provider.syncState),
             const SizedBox(height: 20),
             Row(
               children: [
@@ -163,88 +123,17 @@ class _ActiveSosSheet extends StatelessWidget {
   }
 }
 
-class _ActiveBadge extends StatelessWidget {
-  const _ActiveBadge();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-    decoration: BoxDecoration(
-      color: const Color(0xFFFFECEB),
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: const Text(
-      'Active',
-      style: TextStyle(
-        color: AppPalette.emergency,
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
-  );
-}
-
-class _CurrentFinding extends StatelessWidget {
-  const _CurrentFinding({required this.status});
-
-  final _TrackingStatus status;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: status.background,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(status.icon, color: status.foreground, size: 22),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                status.title,
-                style: TextStyle(
-                  color: status.foreground,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                status.message,
-                style: const TextStyle(
-                  color: AppPalette.text,
-                  fontSize: 13,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 class _TrackingTimeline extends StatelessWidget {
   const _TrackingTimeline({
     required this.syncState,
     required this.delivered,
     required this.supporterAccepted,
-    required this.supporterCount,
-    required this.supporterName,
     required this.triggeredAt,
   });
 
   final SosSyncState syncState;
   final bool delivered;
   final bool supporterAccepted;
-  final int supporterCount;
-  final String? supporterName;
   final DateTime? triggeredAt;
 
   @override
@@ -258,7 +147,7 @@ class _TrackingTimeline extends StatelessWidget {
           state: _TimelineState.done,
           title: 'SOS saved on this device',
           detail: triggeredAt == null
-              ? 'Your request is protected for retry.'
+              ? null
               : 'Created at ${_formatTime(triggeredAt!)}',
           showConnector: true,
         ),
@@ -277,9 +166,6 @@ class _TrackingTimeline extends StatelessWidget {
               : failed
               ? 'SOS could not be sent'
               : 'SOS is queued to send',
-          detail: delivered
-              ? 'The request can now be dispatched to eligible responders.'
-              : 'The app keeps the request and will not discard it.',
           showConnector: true,
         ),
         _TimelineStep(
@@ -291,13 +177,6 @@ class _TrackingTimeline extends StatelessWidget {
           title: supporterAccepted
               ? 'A community supporter accepted your SOS'
               : 'Finding nearby community supporters',
-          detail: supporterAccepted
-              ? supporterName != null
-                    ? '$supporterName is responding. $supporterCount supporter${supporterCount == 1 ? '' : 's'} accepted so far.'
-                    : '$supporterCount supporter${supporterCount == 1 ? '' : 's'} accepted and ${supporterCount == 1 ? 'is' : 'are'} responding.'
-              : delivered
-              ? 'Waiting for an eligible supporter to respond.'
-              : 'This begins after the server accepts your SOS.',
           showConnector: false,
         ),
       ],
@@ -309,13 +188,13 @@ class _TimelineStep extends StatelessWidget {
   const _TimelineStep({
     required this.state,
     required this.title,
-    required this.detail,
     required this.showConnector,
+    this.detail,
   });
 
   final _TimelineState state;
   final String title;
-  final String detail;
+  final String? detail;
   final bool showConnector;
 
   @override
@@ -378,21 +257,198 @@ class _TimelineStep extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    detail,
-                    style: const TextStyle(
-                      color: AppPalette.textMuted,
-                      fontSize: 12,
-                      height: 1.35,
+                  if (detail case final detail?) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      detail,
+                      style: const TextStyle(
+                        color: AppPalette.textMuted,
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SupporterSection extends StatelessWidget {
+  const _SupporterSection({required this.supporters});
+
+  final List<SosTrackingSupporter> supporters;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Supporters responding',
+        style: TextStyle(
+          color: AppPalette.text,
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 10),
+      for (var index = 0; index < supporters.length; index++) ...[
+        _SupporterCard(supporter: supporters[index]),
+        if (index != supporters.length - 1) const SizedBox(height: 10),
+      ],
+    ],
+  );
+}
+
+class _SupporterCard extends StatelessWidget {
+  const _SupporterCard({required this.supporter});
+
+  final SosTrackingSupporter supporter;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = supporter.supporterPhoneNumber?.trim();
+    return Container(
+      key: ValueKey('tracking-supporter-${supporter.rescueRequestId}'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppPalette.surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          _SupporterAvatar(supporter: supporter),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  supporter.supporterName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppPalette.text,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  phone?.isNotEmpty == true ? phone! : 'Phone unavailable',
+                  style: const TextStyle(
+                    color: AppPalette.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                _SupporterStatus(status: supporter.status),
+              ],
+            ),
+          ),
+          if (phone?.isNotEmpty == true) ...[
+            const SizedBox(width: 10),
+            OutlinedButton(
+              key: ValueKey('call-supporter-${supporter.rescueRequestId}'),
+              onPressed: () => _callSupporter(context, phone!),
+              child: const Text('Call'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SupporterAvatar extends StatelessWidget {
+  const _SupporterAvatar({required this.supporter});
+
+  final SosTrackingSupporter supporter;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = Uri.tryParse(supporter.supporterAvatarUrl?.trim() ?? '');
+    final validSource =
+        source != null && (source.scheme == 'http' || source.scheme == 'https');
+    final fallback = _initials(supporter.supporterName);
+    Widget fallbackWidget() => ColoredBox(
+      color: Theme.of(context).colorScheme.primaryContainer,
+      child: Center(
+        child: Text(
+          fallback,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onPrimaryContainer,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+
+    return ClipOval(
+      child: SizedBox.square(
+        dimension: 50,
+        child: validSource
+            ? Image.network(
+                source.toString(),
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => fallbackWidget(),
+              )
+            : fallbackWidget(),
+      ),
+    );
+  }
+}
+
+class _SupporterStatus extends StatelessWidget {
+  const _SupporterStatus({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = status.toLowerCase();
+    final (background, foreground) = switch (normalized) {
+      'arrived' => (const Color(0xFFDFF3E3), const Color(0xFF1F642F)),
+      'en_route' => (const Color(0xFFE7F0FF), const Color(0xFF274F82)),
+      _ => (const Color(0xFFFFF3D8), const Color(0xFF795B22)),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        _supporterStatusLabel(normalized),
+        style: TextStyle(
+          color: foreground,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _callSupporter(BuildContext context, String phone) async {
+  try {
+    final opened = await launchUrl(
+      Uri(scheme: 'tel', path: phone),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to open the phone app.')),
+      );
+    }
+  } catch (_) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Unable to open the phone app.')),
     );
   }
 }
@@ -437,89 +493,6 @@ class _InlineNotice extends StatelessWidget {
         TextButton(
           onPressed: retrying ? onRetry : null,
           child: const Text('Retry'),
-        ),
-      ],
-    ),
-  );
-}
-
-class _RequestDetails extends StatelessWidget {
-  const _RequestDetails({required this.sos, required this.syncState});
-
-  final SosModel? sos;
-  final SosSyncState syncState;
-
-  @override
-  Widget build(BuildContext context) {
-    final shortcut = sos?.settingsSnapshot['shortcut'] as String?;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Request details',
-          style: TextStyle(
-            color: AppPalette.text,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 10),
-        _DetailRow(label: 'Delivery', value: _syncLabel(syncState)),
-        _DetailRow(
-          label: 'Location captured',
-          value: sos == null ? '—' : _formatTime(sos!.locationCapturedAt),
-        ),
-        if (shortcut != null && shortcut.trim().isNotEmpty)
-          _DetailRow(label: 'Shortcut', value: shortcut),
-        _DetailRow(
-          label: 'Request ID',
-          value: sos == null ? '—' : _shortId(sos!.id),
-          isLast: true,
-        ),
-      ],
-    );
-  }
-}
-
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({
-    required this.label,
-    required this.value,
-    this.isLast = false,
-  });
-
-  final String label;
-  final String value;
-  final bool isLast;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(vertical: 10),
-    decoration: BoxDecoration(
-      border: isLast
-          ? null
-          : const Border(bottom: BorderSide(color: AppPalette.border)),
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(color: AppPalette.textMuted, fontSize: 13),
-          ),
-        ),
-        const SizedBox(width: 16),
-        Flexible(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: AppPalette.text,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
         ),
       ],
     ),
@@ -579,80 +552,6 @@ class _NoActiveSosSheet extends StatelessWidget {
 
 enum _TimelineState { done, current, pending, error }
 
-class _TrackingStatus {
-  const _TrackingStatus({
-    required this.title,
-    required this.message,
-    required this.icon,
-    required this.foreground,
-    required this.background,
-  });
-
-  final String title;
-  final String message;
-  final IconData icon;
-  final Color foreground;
-  final Color background;
-
-  factory _TrackingStatus.from(
-    SosProvider provider, {
-    required bool delivered,
-    required bool supporterAccepted,
-  }) {
-    if (provider.syncState == SosSyncState.permanentFailure) {
-      return const _TrackingStatus(
-        title: 'Action required',
-        message:
-            'The SOS is safe on this device but the server rejected it. Review the error below.',
-        icon: Icons.error_outline_rounded,
-        foreground: AppPalette.emergency,
-        background: Color(0xFFFFECEB),
-      );
-    }
-    if (provider.syncState == SosSyncState.retryPending) {
-      return const _TrackingStatus(
-        title: 'Waiting for connection',
-        message:
-            'The app will retry automatically and keep the SOS stored on this device.',
-        icon: Icons.cloud_off_outlined,
-        foreground: Color(0xFF795B22),
-        background: Color(0xFFFFF7E6),
-      );
-    }
-    if (!delivered) {
-      return const _TrackingStatus(
-        title: 'Sending your SOS',
-        message:
-            'Keep the app connected while the request is delivered to the emergency system.',
-        icon: Icons.cloud_upload_outlined,
-        foreground: AppPalette.primaryDark,
-        background: AppPalette.surfaceMuted,
-      );
-    }
-    if (supporterAccepted) {
-      final count = provider.activeSupporterCount;
-      final name = provider.latestSupporterName;
-      return _TrackingStatus(
-        title: 'Support is on the way',
-        message: name != null
-            ? '$name accepted your SOS. Keep your phone nearby so they can reach you.'
-            : '$count community supporter${count == 1 ? '' : 's'} accepted your SOS. Keep your phone nearby.',
-        icon: Icons.verified_outlined,
-        foreground: const Color(0xFF2E641F),
-        background: AppPalette.surfaceMuted,
-      );
-    }
-    return const _TrackingStatus(
-      title: 'Finding nearby help',
-      message:
-          'The emergency system received your SOS and is notifying eligible supporters.',
-      icon: Icons.radar_rounded,
-      foreground: Color(0xFF2E641F),
-      background: AppPalette.surfaceMuted,
-    );
-  }
-}
-
 String _formatTime(DateTime value) {
   final local = value.toLocal();
   final hour = local.hour.toString().padLeft(2, '0');
@@ -660,13 +559,18 @@ String _formatTime(DateTime value) {
   return '$hour:$minute';
 }
 
-String _shortId(String id) => id.length <= 8 ? id : id.substring(id.length - 8);
+String _initials(String value) {
+  final parts = value
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((part) => part.isNotEmpty);
+  final letters = parts.take(2).map((part) => part[0].toUpperCase()).join();
+  return letters.isEmpty ? 'S' : letters;
+}
 
-String _syncLabel(SosSyncState state) => switch (state) {
-  SosSyncState.idle => 'Saved',
-  SosSyncState.pending => 'Queued',
-  SosSyncState.syncing => 'Sending',
-  SosSyncState.success => 'Delivered',
-  SosSyncState.retryPending => 'Retry pending',
-  SosSyncState.permanentFailure => 'Failed',
+String _supporterStatusLabel(String status) => switch (status) {
+  'en_route' => 'On the way',
+  'arrived' => 'Arrived',
+  'pending_review' => 'Support completed',
+  _ => 'Accepted',
 };

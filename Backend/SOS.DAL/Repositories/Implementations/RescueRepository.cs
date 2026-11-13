@@ -53,7 +53,8 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
                     rescue.SupporterUserId == supporterUserId &&
                     (rescue.Status == "accepted" || rescue.Status == "en_route" ||
                      rescue.Status == "arrived" || rescue.Status == "pending_review" ||
-                     rescue.Status == "completed" || rescue.Status == "rejected"),
+                     rescue.Status == "completed" || rescue.Status == "rejected" ||
+                     rescue.Status == "cancelled"),
                 cancellationToken);
 
     public async Task<(IReadOnlyList<RescueRequest> Items, int TotalCount)> GetHistoryAsync(
