@@ -21,7 +21,7 @@ public sealed class PenaltiesController : ControllerBase
     }
 
     [HttpGet]
-    [Authorize(Roles = "Administrator,Dispatcher,MapModerator,Customer,Supporter")]
+    [Authorize(Roles = "Administrator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<PenaltyListDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Get(
@@ -43,7 +43,7 @@ public sealed class PenaltiesController : ControllerBase
     }
 
     [HttpGet("{penaltyId:guid}")]
-    [Authorize(Roles = "Administrator,Dispatcher,MapModerator,Customer,Supporter")]
+    [Authorize(Roles = "Administrator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<PenaltyDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(
@@ -137,17 +137,16 @@ public sealed class PenaltiesController : ControllerBase
 
     [HttpDelete("{penaltyId:guid}")]
     [Authorize(Roles = "Administrator")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiResponse<DeletePenaltyResultDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(
         Guid penaltyId,
         CancellationToken cancellationToken)
     {
         try
         {
-            await _service.DeleteAsync(penaltyId, cancellationToken);
-            return NoContent();
+            var result = await _service.DeleteAsync(penaltyId, cancellationToken);
+            return Ok(ApiResponse<DeletePenaltyResultDto>.Ok(result, result.Message));
         }
         catch (ArgumentException exception)
         {
@@ -156,10 +155,6 @@ public sealed class PenaltiesController : ControllerBase
         catch (KeyNotFoundException exception)
         {
             return NotFound(ApiResponse<object>.Fail(exception.Message));
-        }
-        catch (InvalidOperationException exception)
-        {
-            return Conflict(ApiResponse<object>.Fail(exception.Message));
         }
     }
 

@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../../providers/support_assignment_provider.dart';
 import '../../../providers/rescue_provider.dart';
 import '../../../app/routes.dart';
+import '../../../providers/profile_provider.dart';
+import '../../components/sos_user_profile_popup.dart';
 
 class DispatcherRequestsPanel extends StatefulWidget {
   const DispatcherRequestsPanel({super.key});
@@ -136,9 +138,27 @@ class _DispatcherRequestsPanelState extends State<DispatcherRequestsPanel>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      a.requesterName,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    TextButton(
+                      onPressed: () {
+                        final profile = context.read<ProfileProvider>();
+                        showDialog<void>(
+                          context: context,
+                          builder: (_) => ChangeNotifierProvider.value(
+                            value: profile,
+                            child: Dialog(
+                              insetPadding: const EdgeInsets.all(24),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(28),
+                              ),
+                              child: SosUserProfilePopup(sosId: a.sosId),
+                            ),
+                          ),
+                        );
+                      },
+                      child: Text(
+                        a.requesterName,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     ),
                     Text('Requested: ${a.assignedAt}'),
                     Wrap(

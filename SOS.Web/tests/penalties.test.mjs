@@ -28,6 +28,10 @@ test("administrator page uses audience tabs without search or filters", async ()
   );
   assert.equal((page.match(/data-audience=/g) ?? []).length, 3);
   assert.match(page, /data-audience="general">General</);
+  assert.match(page, /name="supportPointDeduction"/);
+  assert.match(page, /name="isPermanentSuspension"/);
+  assert.match(page, /name="isActive"/);
+  assert.match(page, /Delete penalty\?/);
   assert.doesNotMatch(page, /data-filter-form|type="search"|>Filters</);
 });
 
@@ -69,6 +73,7 @@ test("creates a normalized penalty", async () => {
     behaviorId: "behavior-1",
     penaltyName: " Warning penalty ",
     credibilityDeduction: "10",
+    supportPointDeduction: "4",
     suspensionMinutes: "60",
     isActive: true,
   });
@@ -78,6 +83,7 @@ test("creates a normalized penalty", async () => {
     behaviorId: "behavior-1",
     penaltyName: "Warning penalty",
     credibilityDeduction: 10,
+    supportPointDeduction: 4,
     suspensionMinutes: 60,
     isPermanentSuspension: false,
     isActive: true,
@@ -89,7 +95,11 @@ test("updates and deletes the selected penalty", async () => {
   globalThis.fetch = async (url, options) => {
     requests.push({ url, options });
     return options.method === "DELETE"
-      ? new Response(null, { status: 204 })
+      ? json({ success: true, data: {
+        penaltyId: "penalty/1",
+        action: "deactivated",
+        message: "The penalty was deactivated.",
+      } })
       : json({ success: true, data: { penaltyId: "penalty/1" } });
   };
 
@@ -97,12 +107,14 @@ test("updates and deletes the selected penalty", async () => {
     behaviorId: "behavior-1",
     penaltyName: "Warning",
     credibilityDeduction: 5,
+    supportPointDeduction: 0,
     suspensionMinutes: 0,
     isActive: false,
   });
-  await penaltyService.delete("penalty/1");
+  const deletion = await penaltyService.delete("penalty/1");
 
   assert.equal(requests[0].url, "http://localhost:5080/api/penalties/penalty%2F1");
   assert.equal(requests[0].options.method, "PUT");
   assert.equal(requests[1].options.method, "DELETE");
+  assert.equal(deletion.action, "deactivated");
 });

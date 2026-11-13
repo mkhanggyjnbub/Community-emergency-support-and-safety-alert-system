@@ -1,4 +1,5 @@
 using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Interfaces;
 
@@ -36,7 +37,9 @@ public interface IPenaltyRepository
         Penalty penalty,
         CancellationToken cancellationToken = default);
 
-    void Delete(Penalty penalty);
+    Task<PenaltyDeleteOutcome> DeleteOrDeactivateAsync(
+        Guid penaltyId,
+        DateTime changedAt,
+        CancellationToken cancellationToken = default);
 
-    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

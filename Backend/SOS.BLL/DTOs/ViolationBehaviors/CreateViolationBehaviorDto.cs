@@ -5,4 +5,5 @@ public sealed record CreateViolationBehaviorDto(
     string BehaviorName,
     string Description,
     string Severity,
-    bool IsActive = true);
+    bool IsActive = true,
+    string TargetActorType = "");

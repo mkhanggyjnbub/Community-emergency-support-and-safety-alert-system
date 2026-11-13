@@ -10,6 +10,11 @@ void main() {
   testWidgets('renders customer credibility view with priority and score bar', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final customerData = CredibilityModel(
       userId: 'user-c1',
       fullName: 'Nguyen Van A',
@@ -32,16 +37,25 @@ void main() {
     expect(find.text('Nguyen Van A'), findsOneWidget);
     expect(find.text('Credibility'), findsOneWidget);
     expect(find.text('High priority'), findsOneWidget);
-    expect(find.text('Credibility score (0 - 100)'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Point History'), 200);
-    expect(find.text('Point History'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Violation Behaviors'), 200);
-    expect(find.text('Violation Behaviors'), findsOneWidget);
+    expect(find.text('Score (0 - 100)'), findsOneWidget);
+    expect(find.text('Daily check-in'), findsOneWidget);
+    expect(find.text('Check in'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('History'), 300);
+    expect(find.text('History'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Restore requests'), 300);
+    expect(find.text('Restore requests'), findsOneWidget);
+    expect(find.text('Violations'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('renders supporter credibility summary and performance action', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final supporterData = CredibilityModel(
       userId: 'user-s1',
       fullName: 'Le Thi Supporter',
@@ -66,38 +80,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Le Thi Supporter'), findsOneWidget);
-    expect(find.text('Support Points'), findsOneWidget);
+    expect(find.text('Support points'), findsOneWidget);
     expect(find.text('Cumulative points · No maximum'), findsOneWidget);
     expect(find.text('45'), findsOneWidget);
     expect(find.text('Assigned'), findsNothing);
     expect(find.text('Completed'), findsNothing);
     expect(find.text('Average response'), findsNothing);
-    expect(find.text('Overall Credibility Score'), findsOneWidget);
+    expect(find.text('Credibility'), findsOneWidget);
     expect(find.text('92 / 100'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Supporter Performance'), 200);
-    expect(find.text('Supporter Performance'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Performance'), 300);
+    expect(find.text('Performance'), findsOneWidget);
+    expect(find.text('Restore requests'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 
 class _FakeCredibilityRepo implements CredibilityRepository {
   _FakeCredibilityRepo({required this.data});
   final CredibilityModel data;
-
-  @override
-  Future<CredibilityCheckInModel> getCheckInStatus() async =>
-      CredibilityCheckInModel(
-        serverDate: DateTime.utc(2026, 10, 6),
-        checkedInToday: false,
-        currentStreak: 0,
-        daysUntilReward: 7,
-        nextRewardPoints: 8,
-        rewardPoints: 0,
-        credibilityScore: data.credibilityScore,
-        credibilityStatus: data.credibilityStatus,
-      );
-
-  @override
-  Future<CredibilityCheckInModel> checkIn() => throw UnimplementedError();
 
   @override
   Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) async {
@@ -124,4 +124,24 @@ class _FakeCredibilityRepo implements CredibilityRepository {
   }) async {
     throw UnimplementedError();
   }
+
+  @override
+  Future<CredibilityCheckInModel> getCheckInStatus() async =>
+      _checkInStatus(data.credibilityScore, data.credibilityStatus);
+
+  @override
+  Future<CredibilityCheckInModel> checkIn() async =>
+      _checkInStatus(data.credibilityScore, data.credibilityStatus);
 }
+
+CredibilityCheckInModel _checkInStatus(int score, String status) =>
+    CredibilityCheckInModel(
+      serverDate: DateTime.utc(2026, 11, 11),
+      checkedInToday: false,
+      currentStreak: 0,
+      daysUntilReward: 1,
+      nextRewardPoints: 1,
+      rewardPoints: 0,
+      credibilityScore: score,
+      credibilityStatus: status,
+    );

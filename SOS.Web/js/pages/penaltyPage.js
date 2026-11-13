@@ -19,9 +19,11 @@ export function mountPenaltyPage(root) {
   let currentPage = 1;
   let totalPages = 1;
   let editingId = null;
+  let editingPenalty = null;
   let deletingPenalty = null;
   let loadSequence = 0;
   let currentAudience = "customer";
+  let behaviorsById = new Map();
 
   function showFeedback(message, kind = "info") {
     feedback.textContent = message;
@@ -39,7 +41,7 @@ export function mountPenaltyPage(root) {
   function renderMessageRow(message) {
     const row = documentRef.createElement("tr");
     const cell = textCell(message);
-    cell.colSpan = 6;
+    cell.colSpan = 7;
     cell.className = "behavior-table__message";
     row.append(cell);
     tableBody.replaceChildren(row);
@@ -75,7 +77,8 @@ export function mountPenaltyPage(root) {
       const behavior = textCell(`${penalty.behaviorCode} — ${penalty.behaviorName}`);
       behavior.className = "behavior-table__description";
       row.append(behavior);
-      row.append(textCell(`${penalty.credibilityDeduction} points`));
+      row.append(textCell(`${penalty.credibilityDeduction} pts`));
+      row.append(textCell(`${penalty.supportPointDeduction ?? 0} pts`));
       row.append(textCell(formatDuration(penalty.suspensionMinutes, penalty.isPermanentSuspension)));
 
       const statusCell = documentRef.createElement("td");
@@ -89,10 +92,13 @@ export function mountPenaltyPage(root) {
 
       const actions = documentRef.createElement("td");
       actions.className = "behavior-table__actions";
-      actions.append(
+      const actionGroup = documentRef.createElement("div");
+      actionGroup.className = "behavior-table__action-group";
+      actionGroup.append(
         actionButton("Edit", "behavior-action", () => openEditor(penalty)),
         actionButton("Delete", "behavior-action behavior-action--danger", () => openDelete(penalty)),
       );
+      actions.append(actionGroup);
       row.append(actions);
       return row;
     });
@@ -107,6 +113,7 @@ export function mountPenaltyPage(root) {
     });
     const select = editorForm.elements.behaviorId;
     const firstOption = select.options[0];
+    behaviorsById = new Map(result.items.map((behavior) => [behavior.behaviorId, behavior]));
     const options = result.items.map((behavior) => {
       const option = documentRef.createElement("option");
       option.value = behavior.behaviorId;
@@ -114,6 +121,33 @@ export function mountPenaltyPage(root) {
       return option;
     });
     select.replaceChildren(firstOption, ...options);
+    if (editingPenalty) {
+      select.value = editingPenalty.behaviorId;
+      syncBehaviorConsequences(editingPenalty.targetActorType);
+    }
+  }
+
+  function syncBehaviorConsequences(fallbackActorType = "") {
+    const behavior = behaviorsById.get(editorForm.elements.behaviorId.value);
+    const actorType = String(behavior?.targetActorType || fallbackActorType).toUpperCase();
+    const supportInput = editorForm.elements.supportPointDeduction;
+    const note = editor.querySelector("[data-behavior-note]");
+
+    if (actorType === "CUSTOMER") {
+      supportInput.value = 0;
+      supportInput.disabled = true;
+      note.textContent = "Customer penalties cannot deduct Support Points.";
+    } else if (actorType === "SUPPORTER") {
+      supportInput.disabled = false;
+      note.textContent = "Supporter penalties may combine Credibility, Support Point, and suspension consequences.";
+    } else if (actorType === "GENERAL") {
+      supportInput.disabled = false;
+      note.textContent = "For a general behavior, Support Points are deducted only when the actual violator is a Supporter.";
+    } else {
+      supportInput.value = 0;
+      supportInput.disabled = true;
+      note.textContent = "Select a behavior to see which consequences are available.";
+    }
   }
 
   function queryParams() {
@@ -146,16 +180,19 @@ export function mountPenaltyPage(root) {
 
   function openEditor(penalty = null) {
     editingId = penalty?.penaltyId ?? null;
+    editingPenalty = penalty;
     editorForm.reset();
     editor.querySelector("[data-editor-title]").textContent = editingId
-      ? "Update penalty" : "Create penalty";
+      ? "Edit penalty" : "Create penalty";
     editorForm.elements.behaviorId.value = penalty?.behaviorId ?? "";
     editorForm.elements.penaltyName.value = penalty?.penaltyName ?? "";
     editorForm.elements.credibilityDeduction.value = penalty?.credibilityDeduction ?? 0;
+    editorForm.elements.supportPointDeduction.value = penalty?.supportPointDeduction ?? 0;
     editorForm.elements.suspensionMinutes.value = penalty?.suspensionMinutes ?? 0;
     editorForm.elements.isPermanentSuspension.checked = penalty?.isPermanentSuspension ?? false;
     editorForm.elements.suspensionMinutes.disabled = penalty?.isPermanentSuspension ?? false;
     editorForm.elements.isActive.checked = penalty?.isActive ?? true;
+    syncBehaviorConsequences(penalty?.targetActorType);
     editor.querySelector("[data-editor-error]").textContent = "";
     editor.showModal();
     editorForm.elements.behaviorId.focus();
@@ -166,6 +203,7 @@ export function mountPenaltyPage(root) {
       behaviorId: editorForm.elements.behaviorId.value,
       penaltyName: editorForm.elements.penaltyName.value,
       credibilityDeduction: editorForm.elements.credibilityDeduction.value,
+      supportPointDeduction: editorForm.elements.supportPointDeduction.value,
       suspensionMinutes: editorForm.elements.suspensionMinutes.value,
       isPermanentSuspension: editorForm.elements.isPermanentSuspension.checked,
       isActive: editorForm.elements.isActive.checked,
@@ -184,8 +222,9 @@ export function mountPenaltyPage(root) {
         await penaltyService.create(payload());
         currentPage = 1;
       }
-      const message = editingId ? "Penalty version saved successfully." : "Penalty created successfully.";
+      const message = editingId ? "Penalty saved." : "Penalty created.";
       editor.close();
+      editingPenalty = null;
       await load();
       showFeedback(message, "success");
     } catch (error) {
@@ -210,11 +249,13 @@ export function mountPenaltyPage(root) {
     deleteButton.disabled = true;
     errorElement.textContent = "";
     try {
-      await penaltyService.delete(deletingPenalty.penaltyId);
+      const result = await penaltyService.delete(deletingPenalty.penaltyId);
       deleteDialog.close();
       deletingPenalty = null;
       await load();
-      showFeedback("Penalty deleted successfully.", "success");
+      showFeedback(result.message || (result.action === "deleted"
+        ? "Penalty deleted successfully."
+        : "Penalty deactivated to preserve violation history."), "success");
     } catch (error) {
       errorElement.textContent = error.message || "Could not delete the penalty.";
       errorElement.focus();
@@ -224,13 +265,17 @@ export function mountPenaltyPage(root) {
   }
 
   root.querySelector("[data-create]").addEventListener("click", () => openEditor());
+  editorForm.elements.behaviorId.addEventListener("change", () => syncBehaviorConsequences());
   editorForm.elements.isPermanentSuspension.addEventListener("change", (event) => {
     const permanent = event.currentTarget.checked;
     if (permanent) editorForm.elements.suspensionMinutes.value = 0;
     editorForm.elements.suspensionMinutes.disabled = permanent;
   });
   root.querySelector("[data-editor-cancel]").addEventListener("click", () => {
-    if (!submitButton.disabled) editor.close();
+    if (!submitButton.disabled) {
+      editingPenalty = null;
+      editor.close();
+    }
   });
   root.querySelector("[data-delete-cancel]").addEventListener("click", () => deleteDialog.close());
   deleteButton.addEventListener("click", confirmDelete);
@@ -243,8 +288,8 @@ export function mountPenaltyPage(root) {
         item.setAttribute("aria-selected", String(item === tab));
       }
       root.querySelector("[data-list-description]").textContent = currentAudience === "general"
-        ? "Penalties applicable to all community members."
-        : `Penalties applicable to ${currentAudience}s.`;
+        ? "Penalties for everyone."
+        : `${currentAudience[0].toUpperCase()}${currentAudience.slice(1)} penalties.`;
       void loadBehaviorOptions().catch((error) => {
         showFeedback(error.message || "Could not load violation behaviors.", "error");
       });

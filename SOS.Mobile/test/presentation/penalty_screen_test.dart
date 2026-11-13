@@ -10,6 +10,11 @@ void main() {
   testWidgets('switches between customer, supporter, and general penalties', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final repository = _FakeRepository();
     final provider = PenaltyProvider(repository);
     await tester.pumpWidget(
@@ -21,8 +26,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('penalty-audience-tabs')), findsOneWidget);
+    expect(tester.getSize(find.text('Customer')).height, lessThan(30));
+    expect(tester.getSize(find.text('Supporter')).height, lessThan(30));
+    expect(tester.getSize(find.text('General')).height, lessThan(30));
+    expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('penalty-search')), findsNothing);
     expect(find.text('Hình phạt báo SOS giả'), findsOneWidget);
+    expect(find.text('-50 credibility'), findsOneWidget);
+    expect(find.text('-30 Support Points'), findsOneWidget);
     expect(repository.audiences.last, 'customer');
 
     await tester.tap(find.text('Supporter'));
@@ -57,6 +68,7 @@ class _FakeRepository implements PenaltyRepository {
           behaviorName: 'Báo SOS giả',
           penaltyName: 'Hình phạt báo SOS giả',
           credibilityDeduction: 50,
+          supportPointDeduction: 30,
           suspensionMinutes: 10080,
           isActive: true,
         ),

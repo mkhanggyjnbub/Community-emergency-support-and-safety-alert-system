@@ -4,6 +4,10 @@ class CredibilityHistoryModel {
   final int balanceAfter;
   final String reason;
   final DateTime createdAt;
+  final String? restoreRequestStatus;
+  final int? restoredPoints;
+  final String? restoreReviewNote;
+  final DateTime? restoreReviewedAt;
 
   CredibilityHistoryModel({
     required this.historyId,
@@ -11,6 +15,10 @@ class CredibilityHistoryModel {
     required this.balanceAfter,
     required this.reason,
     required this.createdAt,
+    this.restoreRequestStatus,
+    this.restoredPoints,
+    this.restoreReviewNote,
+    this.restoreReviewedAt,
   });
 
   factory CredibilityHistoryModel.fromJson(Map<String, dynamic> json) {
@@ -24,8 +32,19 @@ class CredibilityHistoryModel {
           : (json['CreatedAt'] != null
                 ? DateTime.parse(json['CreatedAt'])
                 : DateTime.now()),
+      restoreRequestStatus:
+          json['restoreRequestStatus'] ?? json['RestoreRequestStatus'],
+      restoredPoints:
+          ((json['restoredPoints'] ?? json['RestoredPoints']) as num?)?.toInt(),
+      restoreReviewNote: json['restoreReviewNote'] ?? json['RestoreReviewNote'],
+      restoreReviewedAt: _optionalDate(
+        json['restoreReviewedAt'] ?? json['RestoreReviewedAt'],
+      ),
     );
   }
+
+  static DateTime? _optionalDate(Object? value) =>
+      value == null ? null : DateTime.tryParse(value.toString());
 }
 
 class CredibilityHistoryPageModel {
@@ -71,8 +90,7 @@ class CredibilityCheckInModel {
       serverDate: DateTime.parse(
         (json['serverDate'] ?? json['ServerDate']).toString(),
       ),
-      checkedInToday:
-          json['checkedInToday'] ?? json['CheckedInToday'] ?? false,
+      checkedInToday: json['checkedInToday'] ?? json['CheckedInToday'] ?? false,
       currentStreak:
           ((json['currentStreak'] ?? json['CurrentStreak']) as num?)?.toInt() ??
           0,

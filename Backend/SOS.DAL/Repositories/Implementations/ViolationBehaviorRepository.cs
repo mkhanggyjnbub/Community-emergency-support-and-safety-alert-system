@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Implementations;
 
@@ -41,18 +42,15 @@ public sealed class ViolationBehaviorRepository : IViolationBehaviorRepository
 
         if (audience == "customer")
         {
-            query = query.Where(behavior =>
-                behavior.BehaviorCode.StartsWith("CUSTOMER_"));
+            query = query.Where(behavior => behavior.TargetActorType == "CUSTOMER");
         }
         else if (audience == "supporter")
         {
-            query = query.Where(behavior =>
-                behavior.BehaviorCode.StartsWith("SUPPORTER_"));
+            query = query.Where(behavior => behavior.TargetActorType == "SUPPORTER");
         }
         else if (audience == "general")
         {
-            query = query.Where(behavior =>
-                behavior.BehaviorCode.StartsWith("GENERAL_"));
+            query = query.Where(behavior => behavior.TargetActorType == "GENERAL");
         }
 
         if (isActive.HasValue)
@@ -94,22 +92,6 @@ public sealed class ViolationBehaviorRepository : IViolationBehaviorRepository
             cancellationToken);
     }
 
-    public async Task<bool> HasDependenciesAsync(
-        Guid behaviorId,
-        CancellationToken cancellationToken = default)
-    {
-        return await _dbContext.Penalties.AnyAsync(
-                   penalty => penalty.BehaviorId == behaviorId,
-                   cancellationToken) ||
-               await _dbContext.ViolationRecords.AnyAsync(
-                   record => record.BehaviorId == behaviorId,
-                   cancellationToken) ||
-               await _dbContext.SystemActivityLogs.AnyAsync(log => log.ActionCode == "REPORT_CREATED"
-                   && log.EntityType == "report" && log.Metadata != null
-                   && EF.Functions.JsonContains(log.Metadata, "{\"behaviorId\":\"" + behaviorId.ToString() + "\"}")
-                   && _dbContext.Reports.Any(report => report.ReportId == log.EntityId), cancellationToken);
-    }
-
     public Task AddAsync(
         ViolationBehavior behavior,
         CancellationToken cancellationToken = default)
@@ -117,9 +99,63 @@ public sealed class ViolationBehaviorRepository : IViolationBehaviorRepository
         return _dbContext.ViolationBehaviors.AddAsync(behavior, cancellationToken).AsTask();
     }
 
-    public void Delete(ViolationBehavior behavior)
+    public async Task<ViolationBehaviorDeleteOutcome> DeleteOrDeactivateAsync(
+        Guid behaviorId,
+        DateTime changedAt,
+        CancellationToken cancellationToken = default)
     {
-        _dbContext.ViolationBehaviors.Remove(behavior);
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            // Lock the behavior while deciding whether a physical delete remains safe.
+            var behavior = await _dbContext.ViolationBehaviors
+                .FromSqlInterpolated($"SELECT * FROM violation_behavior WHERE behavior_id = {behaviorId} FOR UPDATE")
+                .SingleOrDefaultAsync(cancellationToken);
+            if (behavior is null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return ViolationBehaviorDeleteOutcome.NotFound;
+            }
+
+            var hasDependencies =
+                await _dbContext.Penalties.AnyAsync(
+                    penalty => penalty.BehaviorId == behaviorId,
+                    cancellationToken) ||
+                await _dbContext.ViolationRecords.AnyAsync(
+                    record => record.BehaviorId == behaviorId,
+                    cancellationToken) ||
+                await _dbContext.SystemActivityLogs.AnyAsync(log =>
+                    log.ActionCode == "REPORT_CREATED" &&
+                    log.EntityType == "report" &&
+                    log.Metadata != null &&
+                    EF.Functions.JsonContains(
+                        log.Metadata,
+                        "{\"behaviorId\":\"" + behaviorId.ToString() + "\"}") &&
+                    _dbContext.Reports.Any(report => report.ReportId == log.EntityId),
+                    cancellationToken);
+
+            ViolationBehaviorDeleteOutcome outcome;
+            if (hasDependencies)
+            {
+                behavior.IsActive = false;
+                behavior.UpdatedAt = changedAt;
+                outcome = ViolationBehaviorDeleteOutcome.Deactivated;
+            }
+            else
+            {
+                _dbContext.ViolationBehaviors.Remove(behavior);
+                outcome = ViolationBehaviorDeleteOutcome.Deleted;
+            }
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return outcome;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
     }
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

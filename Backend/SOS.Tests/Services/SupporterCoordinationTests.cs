@@ -61,6 +61,29 @@ public sealed class SupporterCoordinationTests
         await Assert.ThrowsExactlyAsync<ConflictException>(()=>service.AssignAsync(Guid.NewGuid(),request,default));
         repo.Verify(r=>r.Add(It.IsAny<RescueRequest>()),Times.Never);
     }
+    [TestMethod]
+    public async Task PendingAssignmentBlocksAnotherAssignmentUntilReleased()
+    {
+        var service = Service();
+        repo.Setup(r => r.BusyAsync(supporter.AppUserId, null, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.AssignAsync(Guid.NewGuid(), new(sos.SosRequestId, supporter.AppUserId, 5), default));
+        repo.Verify(r => r.Add(It.IsAny<RescueRequest>()), Times.Never);
+        // The existing terminal/closed assignment is no longer considered busy by persistence.
+        repo.Setup(r => r.BusyAsync(supporter.AppUserId, null, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        Assert.AreEqual("pending", (await service.AssignAsync(Guid.NewGuid(), new(sos.SosRequestId, supporter.AppUserId, 5), default)).Status);
+    }
+
+    [TestMethod]
+    public async Task CannotAcceptWhenAnotherSosIsReservedButCanDecline()
+    {
+        var service = Service(); var row = Row();
+        repo.Setup(r => r.FindAsync(row.RescueRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(row);
+        repo.Setup(r => r.BusyAsync(supporter.AppUserId, sos.SosRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.RespondAsync(supporter.AppUserId, row.RescueRequestId, true, default));
+        Assert.AreEqual("pending", row.Status);
+        Assert.AreEqual("declined", (await service.RespondAsync(supporter.AppUserId, row.RescueRequestId, false, default)).Status);
+    }
+
     private RescueRequest Row() => new() { RescueRequestId=Guid.NewGuid(),SosRequestId=sos.SosRequestId,SupporterUserId=supporter.AppUserId,DispatcherStaffId=Guid.NewGuid(),Status="pending",AssignedAt=DateTime.UtcNow,SosRequest=sos,SupporterUser=supporter };
     [TestMethod]
     public async Task ResponsesAreOwnerScopedTerminalAndIdempotent()

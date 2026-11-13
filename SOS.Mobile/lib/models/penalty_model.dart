@@ -6,6 +6,7 @@ class PenaltyModel {
     required this.behaviorName,
     required this.penaltyName,
     required this.credibilityDeduction,
+    required this.supportPointDeduction,
     required this.suspensionMinutes,
     required this.isActive,
   });
@@ -16,6 +17,7 @@ class PenaltyModel {
   final String behaviorName;
   final String penaltyName;
   final int credibilityDeduction;
+  final int supportPointDeduction;
   final int suspensionMinutes;
   final bool isActive;
 
@@ -26,6 +28,7 @@ class PenaltyModel {
     behaviorName: json['behaviorName'] as String? ?? '',
     penaltyName: json['penaltyName'] as String? ?? '',
     credibilityDeduction: json['credibilityDeduction'] as int? ?? 0,
+    supportPointDeduction: json['supportPointDeduction'] as int? ?? 0,
     suspensionMinutes: json['suspensionMinutes'] as int? ?? 0,
     isActive: json['isActive'] as bool? ?? false,
   );

@@ -1,8 +1,6 @@
 using System.Reflection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using SOS.BLL.DTOs.SosRequests;
 using SOS.BLL.Services.Implementations;
-using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 
@@ -15,9 +13,6 @@ public sealed class SosProfileServiceTests
     private readonly Guid _sosId = Guid.NewGuid();
     private readonly Guid _notificationId = Guid.NewGuid();
     private readonly AppUser _user = new() { AppUserId = Guid.NewGuid(), FullName = "Nguyễn Minh Ánh", Address = "Phường Tân Phú, Quận 7", UserType = "Supporter", Status = "active", EmailVerifiedAt = DateTime.UtcNow };
-    private bool _recipient = true, _visible;
-    private DateTime? _expiresAt;
-    private Guid? _targetOverride;
     private readonly List<EkycVerification> _verifications = [];
 
     private SosProfileService Service()
@@ -28,12 +23,7 @@ public sealed class SosProfileServiceTests
         ((RepositoryProxy<EkycVerification>)(object)ekyc).Items = _verifications;
         var requests = Fake<ISosRequestRepository>((method, args) => method.Name == "GetByRequestIdAsync"
             ? Task.FromResult((Guid)args[0]! == _sosId ? new SosRequest { SosRequestId = _sosId, RequesterUserId = _user.AppUserId } : null) : throw new NotSupportedException());
-        var notifications = Fake<INotificationRepository>((_, args) => Task.FromResult<NotificationRecipient?>(
-            _recipient && (Guid)args[0]! == _notificationId && (Guid)args[1]! == _viewer ? new()
-            { Notification = new() { NotificationType = "sos_alert", TargetType = "sos_request", TargetId = _targetOverride ?? _sosId, ExpiresAt = _expiresAt } } : null));
-        var sos = Fake<ISosRequestService>((_, _) => Task.FromResult<IReadOnlyList<ActiveSosMapResponse>>(_visible ? [new()
-        { SosRequestId = _sosId, RequesterUserId = _user.AppUserId, RequesterName = _user.FullName, Latitude = 10, Longitude = 106, LocationCapturedAt = DateTimeOffset.UtcNow, DangerLevel = "high", Status = "active", TriggeredAt = DateTimeOffset.UtcNow }] : []));
-        return new(requests, users, notifications, ekyc, sos);
+        return new(requests, users, ekyc);
     }
 
     [TestMethod]
@@ -51,22 +41,25 @@ public sealed class SosProfileServiceTests
     }
 
     [TestMethod]
-    public async Task UnrelatedAndMismatchedAndExpiredNotificationsCannotExposeProfile()
+    [DataRow("USER", "Customer")]
+    [DataRow("USER", "Supporter")]
+    [DataRow("STAFF", "Administrator")]
+    [DataRow("STAFF", "Dispatcher")]
+    [DataRow("STAFF", "MapModerator")]
+    public async Task SignedInAccountsCanViewWithoutNotificationOrMapVisibility(string loginType, string role)
     {
-        _recipient = false;
-        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().GetAsync(_sosId, _viewer, "USER", "Customer", _notificationId));
-        _recipient = true; _targetOverride = Guid.NewGuid();
-        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().GetAsync(_sosId, _viewer, "USER", "Customer", _notificationId));
-        _targetOverride = null; _expiresAt = DateTime.UtcNow.AddSeconds(-1);
-        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().GetAsync(_sosId, _viewer, "USER", "Customer", _notificationId));
+        Assert.AreEqual(_user.AppUserId,
+            (await Service().GetAsync(_sosId, _viewer, loginType, role)).UserId);
+        Assert.AreEqual(_user.AppUserId,
+            (await Service().GetAsync(_sosId, _viewer, loginType, role, Guid.NewGuid())).UserId);
     }
 
     [TestMethod]
-    public async Task MapViewerMustHaveExistingSosVisibility()
+    public async Task InvalidSessionOrMissingSosStillCannotReturnProfile()
     {
-        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().GetAsync(_sosId, _viewer, "USER", "Customer"));
-        _visible = true;
-        Assert.AreEqual(_user.AppUserId, (await Service().GetAsync(_sosId, _viewer, "USER", "Supporter")).UserId);
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().GetAsync(_sosId, Guid.Empty, "USER", "Customer"));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().GetAsync(_sosId, _viewer, "", "Customer"));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().GetAsync(Guid.NewGuid(), _viewer, "USER", "Customer"));
     }
 
     [TestMethod]

@@ -6,4 +6,5 @@ public sealed record CreatePenaltyDto(
     int CredibilityDeduction,
     int SuspensionMinutes,
     bool IsActive = true,
-    bool IsPermanentSuspension = false);
+    bool IsPermanentSuspension = false,
+    int SupportPointDeduction = 0);

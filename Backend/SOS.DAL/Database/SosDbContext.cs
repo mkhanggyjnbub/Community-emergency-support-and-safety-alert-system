@@ -1124,6 +1124,9 @@ public partial class SosDbContext : DbContext
         {
             entity.HasKey(e => e.PenaltyId).HasName("penalty_pkey");
 
+            entity.HasAlternateKey(e => new { e.PenaltyId, e.BehaviorId })
+                .HasName("uq_penalty_id_behavior");
+
             entity.ToTable("penalty");
 
             entity.HasIndex(e => e.BehaviorId, "ux_penalty_one_active_per_behavior")
@@ -1136,6 +1139,9 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.BehaviorId).HasColumnName("behavior_id");
             entity.Property(e => e.CreatedByStaffId).HasColumnName("created_by_staff_id");
             entity.Property(e => e.CredibilityDeduction).HasColumnName("credibility_deduction");
+            entity.Property(e => e.SupportPointDeduction)
+                .HasDefaultValue(0)
+                .HasColumnName("support_point_deduction");
             entity.Property(e => e.IsActive)
                 .HasDefaultValue(true)
                 .HasColumnName("is_active");
@@ -1168,14 +1174,6 @@ public partial class SosDbContext : DbContext
             entity.ToTable("point_restore_request");
 
             entity.HasIndex(e => new { e.Status, e.CreatedAt }, "ix_restore_request_status");
-
-            entity.HasIndex(e => new { e.RequesterUserId, e.CredibilityHistoryId }, "ux_restore_request_pending_cred_history")
-                .IsUnique()
-                .HasFilter("status = 'pending' AND credibility_history_id IS NOT NULL");
-
-            entity.HasIndex(e => new { e.RequesterUserId, e.SupportPointHistoryId }, "ux_restore_request_pending_support_history")
-                .IsUnique()
-                .HasFilter("status = 'pending' AND support_point_history_id IS NOT NULL");
 
             entity.Property(e => e.RestoreRequestId)
                 .HasDefaultValueSql("uuidv7()")
@@ -1606,12 +1604,26 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.SupporterUserId, e.CreatedAt }, "ix_support_history_user_created").IsDescending(false, true);
 
+            entity.HasIndex(e => e.RescueRequestId, "ix_support_history_rescue");
+
+            entity.HasIndex(e => e.SourceRestoreRequestId, "ix_support_history_restore");
+
+            entity.HasIndex(e => e.ViolationRecordId, "ix_support_history_violation");
+
             entity.HasIndex(e => e.IdempotencyKey, "support_point_history_idempotency_key_key").IsUnique();
+
+            entity.HasIndex(e => e.SourceRestoreRequestId, "ux_support_history_one_restore").IsUnique();
+
+            entity.HasIndex(e => e.ViolationRecordId, "ux_support_history_one_violation").IsUnique();
+
+            entity.HasIndex(e => new { e.RescueRequestId, e.EventType }, "ux_support_history_rescue_event")
+                .IsUnique()
+                .HasFilter("event_type IN ('rescue_reward', 'performance_bonus')");
 
             entity.Property(e => e.SupportPointHistoryId)
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("support_point_history_id");
-            entity.Property(e => e.ApprovedByStaffId).HasColumnName("approved_by_staff_id");
+            entity.Property(e => e.PerformedByStaffId).HasColumnName("performed_by_staff_id");
             entity.Property(e => e.BalanceAfter).HasColumnName("balance_after");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
@@ -1619,26 +1631,40 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.EventType)
                 .HasMaxLength(30)
                 .HasColumnName("event_type");
-            entity.Property(e => e.IdempotencyKey).HasColumnName("idempotency_key");
+            entity.Property(e => e.IdempotencyKey)
+                .HasMaxLength(200)
+                .HasColumnName("idempotency_key");
             entity.Property(e => e.PointDelta).HasColumnName("point_delta");
             entity.Property(e => e.Reason).HasColumnName("reason");
             entity.Property(e => e.RescueRequestId).HasColumnName("rescue_request_id");
+            entity.Property(e => e.SourceRestoreRequestId).HasColumnName("source_restore_request_id");
             entity.Property(e => e.SupporterUserId).HasColumnName("supporter_user_id");
+            entity.Property(e => e.ViolationRecordId).HasColumnName("violation_record_id");
 
-            entity.HasOne(d => d.ApprovedByStaff).WithMany(p => p.SupportPointHistories)
-                .HasForeignKey(d => d.ApprovedByStaffId)
-                .OnDelete(DeleteBehavior.SetNull)
-                .HasConstraintName("fk_support_history_approver");
+            entity.HasOne(d => d.PerformedByStaff).WithMany(p => p.SupportPointHistories)
+                .HasForeignKey(d => d.PerformedByStaffId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_support_history_performer");
 
             entity.HasOne(d => d.RescueRequest).WithMany(p => p.SupportPointHistories)
                 .HasForeignKey(d => d.RescueRequestId)
-                .OnDelete(DeleteBehavior.SetNull)
+                .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_support_history_rescue");
+
+            entity.HasOne(d => d.SourceRestoreRequest).WithMany(p => p.RestorationHistories)
+                .HasForeignKey(d => d.SourceRestoreRequestId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_support_history_restore_request");
 
             entity.HasOne(d => d.SupporterUser).WithMany(p => p.SupportPointHistories)
                 .HasForeignKey(d => d.SupporterUserId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_support_history_supporter");
+
+            entity.HasOne(d => d.ViolationRecord).WithMany(p => p.SupportPointHistories)
+                .HasForeignKey(d => d.ViolationRecordId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_support_history_violation");
         });
 
         modelBuilder.Entity<SupporterPerformance>(entity =>
@@ -1734,6 +1760,16 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.Severity)
                 .HasMaxLength(20)
                 .HasColumnName("severity");
+            entity.Property(e => e.TargetActorType)
+                .HasMaxLength(20)
+                .HasDefaultValueSql("'GENERAL'::character varying")
+                .HasColumnName("target_actor_type");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("clock_timestamp()")
+                .HasColumnName("created_at");
+            entity.Property(e => e.UpdatedAt)
+                .HasDefaultValueSql("clock_timestamp()")
+                .HasColumnName("updated_at");
         });
 
         modelBuilder.Entity<ViolationRecord>(entity =>
@@ -1748,6 +1784,9 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("violation_record_id");
             entity.Property(e => e.AppliedCredibilityDeduction).HasColumnName("applied_credibility_deduction");
+            entity.Property(e => e.AppliedSupportPointDeduction)
+                .HasDefaultValue(0)
+                .HasColumnName("applied_support_point_deduction");
             entity.Property(e => e.AppliedSuspensionMinutes).HasColumnName("applied_suspension_minutes");
             entity.Property(e => e.AppliedPermanentSuspension)
                 .HasDefaultValue(false)
@@ -1763,7 +1802,7 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.SourceReportId).HasColumnName("source_report_id");
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
-                .HasDefaultValueSql("'pending'::character varying")
+                .HasDefaultValueSql("'valid'::character varying")
                 .HasColumnName("status");
             entity.Property(e => e.UserId).HasColumnName("user_id");
 
@@ -1778,9 +1817,10 @@ public partial class SosDbContext : DbContext
                 .HasConstraintName("fk_violation_handler");
 
             entity.HasOne(d => d.Penalty).WithMany(p => p.ViolationRecords)
-                .HasForeignKey(d => d.PenaltyId)
+                .HasForeignKey(d => new { d.PenaltyId, d.BehaviorId })
+                .HasPrincipalKey(p => new { p.PenaltyId, p.BehaviorId })
                 .OnDelete(DeleteBehavior.Restrict)
-                .HasConstraintName("fk_violation_penalty");
+                .HasConstraintName("fk_violation_penalty_behavior");
 
             entity.HasOne(d => d.SourceReport).WithMany(p => p.ViolationRecords)
                 .HasForeignKey(d => d.SourceReportId)
