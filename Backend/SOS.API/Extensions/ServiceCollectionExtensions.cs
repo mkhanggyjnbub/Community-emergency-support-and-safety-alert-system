@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using SOS.DAL.Database;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.OData;
@@ -26,6 +28,13 @@ public static class ServiceCollectionExtensions
                 options.Select().Filter().OrderBy().SetMaxTop(100).Count().Expand()
             );
         services.AddSignalR();
+        services.AddSingleton<IAccountRealtimePublisher, AccountRealtimePublisher>();
+        services.AddScoped<AccountChangeBuffer>();
+        services.AddScoped<AccountSaveInterceptor>();
+        services.AddScoped<AccountTransactionInterceptor>();
+        services.AddDbContext<SosDbContext>((provider, options) => options.AddInterceptors(
+            provider.GetRequiredService<AccountSaveInterceptor>(),
+            provider.GetRequiredService<AccountTransactionInterceptor>()));
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
         services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
         services.AddSingleton<ICheckpointRealtimePublisher, CheckpointRealtimePublisher>();

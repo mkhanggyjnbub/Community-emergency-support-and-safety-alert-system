@@ -25,12 +25,6 @@
           <h1 style="margin: 0;">Account Details</h1>
           <p style="color: #64748b; margin: 0.25rem 0 0 0; font-size: 0.875rem;">View account details, verification and access settings.</p>
         </div>
-        <a href="user-management.html" class="btn-outline">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 16px; height: 16px; margin-right: 4px;">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
-          </svg>
-          Back to Accounts
-        </a>
       </div>
 
       <div id="loadingIndicator" style="text-align: center; padding: 2rem;">
@@ -98,6 +92,10 @@
               <button class="btn-danger-outline btn-sm action-btn" id="btnToggleStatus">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 0 0 5.636 5.636m12.728 12.728A9 9 0 0 1 5.636 5.636m12.728 12.728L5.636 5.636" /></svg>
                 Suspend
+              </button>
+              <button type="button" class="btn-danger-outline btn-sm action-btn" id="btnDeleteAccount">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>
+                <span>Delete Account</span>
               </button>
             </div>
           </div>
@@ -361,28 +359,6 @@
           <div class="form-group">
             <label for="editEmail">Email *</label>
             <input type="email" id="editEmail" class="form-control" required>
-          </div>
-          <div class="form-group">
-            <label for="editPhone">Phone Number</label>
-            <input type="text" id="editPhone" class="form-control">
-          </div>
-          <div id="userOnlyEditFields">
-            <div class="form-group">
-              <label for="editDob">Date of Birth</label>
-              <input type="date" id="editDob" class="form-control">
-            </div>
-            <div class="form-group">
-              <label for="editGender">Gender</label>
-              <select id="editGender" class="form-control">
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="editAddress">Address</label>
-              <input type="text" id="editAddress" class="form-control">
-            </div>
           </div>
         </form>
       </div>

@@ -6,7 +6,7 @@ const customer = { code: 'C001', fullName: 'Test User', role: 'Customer', status
 const admin = { role: 'Administrator', loginType: 'STAFF' };
 function render(account = customer, session = admin, type = 'user', callback = vi.fn()) {
   const body = document.createElement('tbody'); document.body.append(body);
-  renderAccountRows(body, [account], type, vi.fn(), session, callback); return body;
+  renderAccountRows(body, [account], type, session, callback); return body;
 }
 test('active Customer has an unchecked role switch only for Administrator staff', () => {
   const body = render();

@@ -1,7 +1,7 @@
 import { systemLogService as service, vietnamToday, addDays } from '../services/systemLogService.js';
 const labels = {sos_request:'SOS',rescue_request:'Rescue / coordination',checkpoint:'Checkpoint',dangerous_route:'Dangerous route',danger_zone:'Danger zone',comment:'Comment',report:'Report'};
 const text = (tag,value,className) => { const element=document.createElement(tag);element.textContent=value??'—';if(className)element.className=className;return element; };
-export function activityTime(value) { if(!value)return '—';const normalized=/Z$|[+-]\d{2}:\d{2}$/.test(value)?value:`${value}Z`;return new Date(normalized).toLocaleString('en-GB',{timeZone:'Asia/Ho_Chi_Minh'}); }
+export function activityTime(value) { if(!value)return '—';const normalized=/Z$|[+-]\d{2}:\d{2}$/.test(value)?value:`${value}Z`;return new Date(normalized).toLocaleString('en-GB',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}); }
 function actionLabel(code) { return code.toLowerCase().replaceAll('_',' ').replace(/\b(sos)\b/g,'SOS').replace(/^./,c=>c.toUpperCase()); }
 export async function mountSystemLog(root=document) {
  const get=id=>root.getElementById(id),message=get('activityMessage');if(!message)return;
@@ -13,7 +13,20 @@ export async function mountSystemLog(root=document) {
  async function load(){const revision=++generation;get('activityRows').replaceChildren();message.textContent='Loading system activity...';get('activityRetry').hidden=true;get('activityPrevious').disabled=get('activityNext').disabled=true;
   try{const result=await service.list({from:get('activityFrom').value,to:get('activityTo').value,entityType:get('activityType').value,result:get('activityResult').value,search:get('activitySearch').value.trim(),page,pageSize:20});if(disposed||revision!==generation)return;
    if(page>1&&!result.items.length){page--;await load();return;}
-   const body=get('activityRows');for(const item of result.items){const tr=document.createElement('tr'),actor=text('td',item.actorName),activity=text('td',actionLabel(item.actionCode)),outcome=text('td',''),badge=text('span',item.result,'activity-result'),actions=text('td',''),button=text('button','View detail','btn-outline');actor.append(text('span',item.actorRole,'activity-actor-role'));activity.append(text('span',item.actionCode,'activity-code'));badge.dataset.result=item.result;outcome.append(badge);button.type='button';button.addEventListener('click',()=>detail(item));actions.append(button);tr.append(text('td',activityTime(item.createdAt)),actor,activity,text('td',labels[item.entityType]||item.entityType),outcome,actions);body.append(tr);}
+   const body=get('activityRows');
+   for(const item of result.items){
+    const tr=document.createElement('tr');tr.className='activity-row';
+    const actor=text('td',''),open=text('button',item.actorName,'activity-actor-link');
+    open.type='button';open.title=`View activity detail for ${item.actorName || 'System'}`;
+    open.addEventListener('click',()=>detail(item));actor.append(open);
+    const outcome=text('td',''),badge=text('span',item.result,'activity-result');
+    badge.dataset.result=item.result;outcome.append(badge);
+    tr.append(text('td',activityTime(item.createdAt).replace(', ', '\n'),'activity-time'),actor,text('td',item.actorRole),
+     text('td',actionLabel(item.actionCode)),text('td',labels[item.entityType]||item.entityType),outcome);
+    for(const cell of tr.children)cell.title=cell.textContent;
+    tr.addEventListener('click',event=>{if(event.target.closest('button'))return;if(globalThis.getSelection?.()?.toString())return;detail(item);});
+    body.append(tr);
+   }
    if(!result.items.length){const tr=document.createElement('tr'),td=text('td','No activity found for these filters.');td.colSpan=6;tr.append(td);body.append(tr);}message.textContent='';get('activityPage').textContent=`Page ${page} · ${result.totalCount} events`;get('activityPrevious').disabled=page<=1;get('activityNext').disabled=page*20>=result.totalCount;
   }catch(e){if(disposed||revision!==generation)return;message.textContent=e.message||'Could not load activity. Please retry.';get('activityRetry').hidden=false;get('activityPage').textContent='';}
  }

@@ -16,6 +16,12 @@ public sealed class SafetyAlertHub : Hub
         _commentService = commentService;
     }
 
+    public const string AccountManagersGroup = "accounts:managers";
+    public static bool CanViewAccounts(ClaimsPrincipal? user) =>
+        user?.Identity?.IsAuthenticated == true
+        && user.FindFirstValue(AuthConstants.LoginTypeClaim) == AuthConstants.StaffLoginType
+        && (user.IsInRole("Administrator") || user.IsInRole("Dispatcher") || user.IsInRole("MapModerator"));
+
     public const string MapViewersGroup = "map:viewers";
     public const string MapManagersGroup = "map:managers";
     public const string CheckpointViewersGroup = MapViewersGroup;
@@ -84,6 +90,8 @@ public sealed class SafetyAlertHub : Hub
         {
             await Groups.AddToGroupAsync(Context.ConnectionId, MapManagersGroup);
         }
+        if (CanViewAccounts(Context.User))
+            await Groups.AddToGroupAsync(Context.ConnectionId, AccountManagersGroup);
         await base.OnConnectedAsync();
     }
 }

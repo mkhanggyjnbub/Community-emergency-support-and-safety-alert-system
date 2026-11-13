@@ -33,3 +33,45 @@
 .account-pagination { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:.75rem; }
 #pageInfo { font-size:.8rem; color:var(--muted); margin-right:auto; }
 @media(max-width:600px) { .user-management-actions { align-items:stretch; padding:1rem; } .user-management-filters { flex-basis:100%; } .account-page .search-input { flex-basis:100%; } #btnCreateAccount { width:100%; } .user-table th,.user-table td { padding:.8rem; } .account-pagination { justify-content:space-between; } #pageInfo { flex-basis:100%; } }
+
+/* The tab rim is part of the data frame, with a recessed inactive corner. */
+.account-page .user-management-header .account-heading { margin-bottom:0; }
+.account-page .account-data-panel { min-width:0; }
+.account-page .user-management-tabs { --tab-span:clamp(120px,20vw,160px); position:relative; display:flex; justify-content:space-between; width:100%; height:64px; margin:0; padding:0; border:0; border-radius:0; background:transparent; isolation:isolate; }
+.account-page .user-management-tabs::before { content:none; }
+.account-frame-middle { position:absolute; z-index:-1; top:.25px; bottom:0; left:var(--tab-span); right:var(--tab-span); border-top:1.5px solid var(--control-border); background:var(--surface); }
+.account-frame-cap { position:absolute; z-index:-1; top:0; left:0; width:var(--tab-span); height:64px; overflow:visible; pointer-events:none; }
+.account-frame-cap--right { left:auto; right:0; transform:scaleX(-1); }
+.account-frame-fill { fill:var(--surface); stroke:none; }
+.account-frame-outline { fill:none; stroke:var(--control-border); stroke-width:1.5px; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+.account-frame-cap path { transition:d .32s cubic-bezier(.2,.7,.2,1); }
+.account-frame-cap--left .account-frame-outline,.user-management-tabs[data-active-tab="staff"] .account-frame-cap--right .account-frame-outline { d:path("M 1 64 L 1 16 Q 1 1 16 1 L 76 1 Q 80 1 84 1 L 124 1 Q 128 1 132 1 L 160 1"); }
+.account-frame-cap--left .account-frame-fill,.user-management-tabs[data-active-tab="staff"] .account-frame-cap--right .account-frame-fill { d:path("M 1 64 L 1 16 Q 1 1 16 1 L 76 1 Q 80 1 84 1 L 124 1 Q 128 1 132 1 L 160 1 L 160 64 Z"); }
+.account-frame-cap--right .account-frame-outline,.user-management-tabs[data-active-tab="staff"] .account-frame-cap--left .account-frame-outline { d:path("M 1 64 L 1 52 Q 1 51 2 51 L 72 51 Q 77 51 81 47 L 123 5 Q 127 1 133 1 L 160 1"); }
+.account-frame-cap--right .account-frame-fill,.user-management-tabs[data-active-tab="staff"] .account-frame-cap--left .account-frame-fill { d:path("M 1 64 L 1 52 Q 1 51 2 51 L 72 51 Q 77 51 81 47 L 123 5 Q 127 1 133 1 L 160 1 L 160 64 Z"); }
+.account-page .user-management-tab { position:relative; width:var(--tab-span); min-height:64px; padding:.7rem 1.6rem 1.2rem; border:0; border-radius:0; box-shadow:none; color:var(--muted); opacity:.65; background:transparent; font-size:1rem; text-align:left; transition:color .25s,opacity .25s; }
+.account-page .user-management-tab[data-tab="staff"] { text-align:right; }
+.account-page .user-management-tab::after { content:none; }
+.account-page .user-management-tab.active { color:var(--primary); opacity:1; background:transparent; box-shadow:none; }
+.account-page .user-management-tab:hover { opacity:1; }
+.account-page .user-management-tab:focus-visible { outline:2px solid var(--primary); outline-offset:-8px; }
+.account-page .user-table-container { border:1.5px solid var(--control-border); border-top:0; border-radius:0 0 20px 20px; background:var(--surface); }
+.account-page .user-table { table-layout:fixed; min-width:1100px; }
+.account-page .user-table th,.account-page .user-table td { max-width:none; padding:1rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; overflow-wrap:normal; }
+.account-page .user-table th:nth-child(1) { width:9%; }
+.account-page .user-table th:nth-child(2) { width:22%; }
+.account-page .user-table th:nth-child(3) { width:30%; }
+.account-page .user-table th:nth-child(4) { width:15%; }
+.account-page .user-table th:nth-child(5) { width:10%; }
+.account-page .user-table th:nth-child(6) { width:14%; }
+.account-page .user-table[data-account-type="staff"] th:nth-child(2) { width:25%; }
+.account-page .user-table[data-account-type="staff"] th:nth-child(3) { width:35%; }
+.account-page .user-table[data-account-type="staff"] th:nth-child(4) { width:18%; }
+.account-page .user-table[data-account-type="staff"] th:nth-child(5) { width:12%; }
+.account-page .account-row { cursor:pointer; }
+.account-page .account-row-link { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); text-decoration:none; }
+.account-page .account-row-link:focus-visible { outline:2px solid var(--primary); outline-offset:3px; }
+.account-page .account-role-switch { max-width:100%; min-width:0; }
+.account-page .account-role-switch > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.account-page .account-role-switch__track { flex-shrink:0; }
+@media(prefers-reduced-motion:reduce) { .account-frame-cap path,.account-page .user-management-tab { transition:none; } }
