@@ -145,42 +145,93 @@
   display: none;
 }
 
-.notification-item {
-  display: block;
+[data-feature="notifications"] .notification-item {
+  display: grid;
+  align-items: center;
   width: 100%;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: #fff;
+  min-width: 0;
+  min-height: 4rem;
+  padding: 0.625rem 1rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: inherit;
   text-align: left;
   cursor: pointer;
-  padding-right: 7rem;
+}
+
+.notification-item--received {
+  grid-template-columns:
+    minmax(8rem, 1.3fr)
+    minmax(7rem, 1fr)
+    minmax(6rem, 0.9fr)
+    minmax(9.5rem, max-content)
+    max-content;
+  grid-template-areas: "title sender type received read-state";
+  gap: 1rem;
+}
+
+.notification-item--created {
+  grid-template-columns:
+    minmax(7rem, 1.1fr)
+    minmax(12rem, 1.8fr)
+    minmax(9rem, 1.1fr)
+    minmax(11rem, 1.35fr)
+    max-content;
+  grid-template-areas: "title delivery sender time status";
+  gap: 1rem;
+}
+
+.notification-item__title {
+  grid-area: title;
+}
+
+.notification-item__sender {
+  grid-area: sender;
 }
 
 .notification-list li {
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface, #fff);
+  transition: background-color var(--t-hover);
+}
+
+.notification-list li:last-child {
+  border-bottom: 0;
+}
+
+.notification-list li:hover {
+  background: var(--surface-selected);
+}
+
+.notification-list .notification-list__item--unread {
+  background: var(--surface-soft);
 }
 
 .notification-item__actions {
-  position: absolute;
-  right: 1rem;
-  bottom: 1rem;
   display: flex;
   align-items: center;
+  align-self: center;
   gap: 0.5rem;
+  padding-right: 0.75rem;
 }
 
-.notification-item__delete {
-  min-width: 2.75rem;
-  padding-inline: 0.7rem;
+[data-feature="notifications"] .notification-item__actions .notification-item__delete {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
   color: var(--danger, #b42318);
-  font-size: 1rem;
+  font-size: 0.9rem;
 }
 
 .notification-status {
+  grid-area: status;
   display: inline-block;
-  margin-top: 0.4rem;
+  justify-self: start;
   padding: 0.2rem 0.55rem;
   border-radius: 999px;
   background: #eef1e3;
@@ -194,6 +245,34 @@
 .notification-status--processing { background: #fff1ce; color: #765b12; }
 .notification-status--scheduled { background: #e8eefc; color: #34558b; }
 .notification-status--sent { background: #e3f4e7; color: #276538; }
+
+.notification-item__meta--delivery {
+  grid-area: delivery;
+}
+
+.notification-item__meta--time {
+  grid-area: time;
+}
+
+.notification-item__type {
+  grid-area: type;
+}
+
+.notification-item__received {
+  grid-area: received;
+  white-space: nowrap;
+}
+
+.notification-item__read-state {
+  grid-area: read-state;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.notification-item__read-state--unread {
+  color: var(--text);
+}
 
 .notification-compose {
   width: min(calc(100% - 2rem), 56rem);
@@ -791,7 +870,10 @@
 
 .notification-item__title {
   display: block;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
   font-weight: 700;
+  line-height: 1.35;
 }
 
 .notification-item__meta,
@@ -799,6 +881,35 @@
 .notification-item__summary {
   display: block;
   margin-top: 0.35rem;
+}
+
+[data-feature="notifications"] .notification-item > span {
+  min-width: 0;
+  margin-top: 0;
+}
+
+[data-feature="notifications"] .notification-item .notification-item__sender {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+[data-feature="notifications"] .notification-item :is(
+  .notification-item__meta,
+  .notification-item__type,
+  .notification-item__received
+) {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.notification-item__received,
+.notification-item__meta--time {
+  font-variant-numeric: tabular-nums;
 }
 
 .notification-item__sender {
@@ -881,4 +992,47 @@
 
 .notification-detail__error {
   color: var(--danger, #b42318);
+}
+
+@media (max-width: 1120px) {
+  .notification-item--created {
+    grid-template-columns: minmax(9rem, 1fr) minmax(13rem, 1.5fr) max-content;
+    grid-template-areas:
+      "title delivery delivery"
+      "sender time status";
+    gap: 0.4rem 1rem;
+  }
+
+  .notification-item--received {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) max-content;
+    grid-template-areas:
+      "title sender read-state"
+      "type received read-state";
+    gap: 0.35rem 1rem;
+  }
+}
+
+@media (max-width: 640px) {
+  [data-feature="notifications"] .notification-item {
+    display: block;
+    min-height: 0;
+    padding: 0.75rem 0.625rem 0.75rem 0.875rem;
+  }
+
+  [data-feature="notifications"] .notification-item > span + span {
+    margin-top: 0.35rem;
+  }
+
+  [data-feature="notifications"] .notification-item__received {
+    white-space: normal;
+  }
+
+  .notification-item__actions {
+    gap: 0.35rem;
+    padding-right: 0.5rem;
+  }
+
+  .notification-status {
+    margin-top: 0.5rem;
+  }
 }

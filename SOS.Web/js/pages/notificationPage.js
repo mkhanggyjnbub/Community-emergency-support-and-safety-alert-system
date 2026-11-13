@@ -87,26 +87,34 @@ export function mountNotificationPage(root, loginUrl, session) {
       const button = makeElement("button", "notification-item");
       button.type = "button";
       if (currentView === "received") {
-        if (!notification.isRead) button.classList.add("notification-item--unread");
+        button.classList.add("notification-item--received");
+        if (!notification.isRead) {
+          button.classList.add("notification-item--unread");
+          item.classList.add("notification-list__item--unread");
+        }
         button.append(
           makeElement("span", "notification-item__title", notification.title),
           makeElement("span", "notification-item__sender", `From: ${notification.senderName} (${notification.senderRole})`),
-          makeElement("span", "notification-item__meta",
-            `${notification.notificationType} · Received: ${formatter.dateTime(notification.receivedAt ?? notification.createdAt)} · ${notification.isRead ? "Read" : "Unread"}`),
-          makeElement("span", "notification-item__summary", notification.summary),
+          makeElement("span", "notification-item__type", notification.notificationType),
+          makeElement("span", "notification-item__received", receivedTimeSummary(notification)),
+          makeElement("span", `notification-item__read-state notification-item__read-state--${notification.isRead ? "read" : "unread"}`,
+            notification.isRead ? "Read" : "Unread"),
         );
         button.addEventListener("click", () => openDetail(notification, button));
         item.append(button);
       } else {
+        button.classList.add("notification-item--created");
         button.append(
           makeElement("span", "notification-item__title", notification.title),
-          makeElement("span", "notification-item__sender", `Created by: ${notification.senderName} (${notification.senderRole})`),
-          makeElement("span", `notification-status notification-status--${notification.lifecycleStatus}`, notification.lifecycleStatus),
-          makeElement("span", "notification-item__meta",
+          makeElement("span", "notification-item__meta notification-item__meta--delivery",
             `${notification.sendingType === "scheduled" ? "Scheduled" : "Immediate"} · ${notification.notificationType} · ${notification.targetAudiences.join(", ")} · ${notification.recipientCount} recipients`),
-          makeElement("span", "notification-item__summary", notification.content),
-          makeElement("span", "notification-item__meta", createdTimeSummary(notification)),
+          makeElement("span", "notification-item__sender", `Created by: ${notification.senderName} (${notification.senderRole})`),
         );
+        const timeSummary = createdTimeSummary(notification);
+        if (timeSummary) {
+          button.append(makeElement("span", "notification-item__meta notification-item__meta--time", timeSummary));
+        }
+        button.append(makeElement("span", `notification-status notification-status--${notification.lifecycleStatus}`, notification.lifecycleStatus));
         button.addEventListener("click", () => openCreatedDetail(notification, button));
         item.append(button);
       }
@@ -211,23 +219,16 @@ export function mountNotificationPage(root, loginUrl, session) {
   }
 
   function createdTimeSummary(notification) {
-    if (notification.sendingType === "immediate") {
-      const values = [`Created: ${formatVietnam(notification.createdAt)}`];
-      if (notification.sentAt) values.push(`Sent: ${formatVietnam(notification.sentAt)}`);
-      if (notification.failedAt) values.push(`Failed: ${formatVietnam(notification.failedAt)}`);
-      return values.join(" · ");
-    }
-    if (notification.lifecycleStatus === "sent" && notification.sentAt)
-      return `Sent: ${formatVietnam(notification.sentAt)}`;
-    if (notification.lifecycleStatus === "failed") {
-      const failed = notification.failedAt ? `Failed: ${formatVietnam(notification.failedAt)}` : "Failed";
-      return notification.scheduledAt
-        ? `${failed} · Scheduled: ${formatVietnam(notification.scheduledAt)}`
-        : failed;
-    }
-    return notification.scheduledAt
-      ? `Scheduled: ${formatVietnam(notification.scheduledAt)}`
-      : `Created: ${formatVietnam(notification.createdAt)}`;
+    const values = [];
+    if (notification.createdAt) values.push(`Created: ${formatVietnam(notification.createdAt)}`);
+    if (notification.sentAt) values.push(`Sent: ${formatVietnam(notification.sentAt)}`);
+    return values.join(" · ");
+  }
+
+  function receivedTimeSummary(notification) {
+    return notification.receivedAt
+      ? `Received: ${formatter.dateTime(notification.receivedAt)}`
+      : "Received: —";
   }
 
   function createdTimeDetails(notification) {
@@ -482,7 +483,7 @@ export function mountNotificationPage(root, loginUrl, session) {
     content.append(
       makeElement("p", "notification-item__sender", `From: ${notification.senderName} (${notification.senderRole})`),
       makeElement("p", "notification-item__meta",
-        `${notification.notificationType} · ${formatter.dateTime(notification.createdAt)}`),
+        `${notification.notificationType} · ${receivedTimeSummary(notification)}`),
     );
     const close = makeElement("button", "btn-outline", "Close");
     close.type = "button";
@@ -502,7 +503,7 @@ export function mountNotificationPage(root, loginUrl, session) {
       content.replaceChildren(
         makeElement("p", "notification-item__sender", `From: ${detail.senderName} (${detail.senderRole})`),
         makeElement("p", "notification-item__meta",
-          `${detail.notificationType} · ${formatter.dateTime(detail.createdAt)}${detail.isExpired ? " · Expired" : ""}`),
+          `${detail.notificationType} · ${receivedTimeSummary(detail)}${detail.isExpired ? " · Expired" : ""}`),
         makeElement("p", "notification-detail__content", detail.content),
       );
       if (detail.notificationType === 'sos_alert' && detail.targetType === 'sos_request' && detail.targetId && !detail.isExpired) {
