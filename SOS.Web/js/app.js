@@ -47,11 +47,13 @@ const sosAlertAudioUrl = new URL("assets/audio/sos_alert.mp3", webRoot).href;
 const sosSafeAudioUrl = new URL("assets/audio/sos_safe.mp3", webRoot).href;
 
 function playSosSound(notification) {
-  if (activeSession?.role !== "Supporter" || !["sos_alert", "sos_safe"].includes(notification?.notificationType)) return;
+  if (activeSession?.role !== "Supporter" ||
+      !["sos_alert", "sos_safe", "sos_cancelled"].includes(notification?.notificationType)) return;
   const notificationId = notification.notificationId;
   if (!notificationId || playedSosSoundIds.has(notificationId) || typeof Audio === "undefined") return;
   playedSosSoundIds.add(notificationId);
-  const audio = new Audio(notification.notificationType === "sos_safe" ? sosSafeAudioUrl : sosAlertAudioUrl);
+  const ended = ["sos_safe", "sos_cancelled"].includes(notification.notificationType);
+  const audio = new Audio(ended ? sosSafeAudioUrl : sosAlertAudioUrl);
   audio.play().catch((error) => {
     console.warn("Could not play the SOS alert sound. Check browser autoplay permission and the audio asset.", error);
   });
@@ -118,17 +120,25 @@ function showManagedNotification(notification) {
   }
 }
 
+function publishReceivedNotification(notification) {
+  playSosSound(notification);
+  showManagedNotification(notification);
+  document.dispatchEvent(new CustomEvent("sos:notification-received", {
+    detail: notification,
+  }));
+}
+
 function syncManagedNotifications() {
   if (!["Customer", "Supporter"].includes(activeSession?.role)) return Promise.resolve();
   if (managedNotificationSyncPromise) return managedNotificationSyncPromise;
   managedNotificationSyncPromise = notificationService.listNotifications()
     .then((notifications) => {
       if (!Array.isArray(notifications)) return;
-      const nextNotification = notifications.find((notification) =>
-        ["emergency", "rescue_accepted", "sos_cancelled", "sos_safe"].includes(notification.notificationType) &&
-        !notification.isRead &&
-        !wasManagedNotificationShown(notification.notificationId));
-      if (nextNotification) showManagedNotification(nextNotification);
+      const nextNotification = notifications.find((notification) => {
+        const alreadyShown = wasManagedNotificationShown(notification.notificationId);
+        return shouldShowManagedNotificationPopup(notification, activeSession?.role, alreadyShown);
+      });
+      if (nextNotification) publishReceivedNotification(nextNotification);
     })
     .catch((error) => {
       // Realtime remains available when the inbox endpoint is temporarily unavailable.
@@ -181,13 +191,7 @@ async function startNotificationRealtime() {
     const restartingExistingClient = Boolean(realtimeClient);
     if (!realtimeClient) {
       realtimeClient = createSignalRClient();
-      realtimeClient.onNotificationReceived((notification) => {
-        playSosSound(notification);
-        showManagedNotification(notification);
-        document.dispatchEvent(new CustomEvent("sos:notification-received", {
-          detail: notification,
-        }));
-      });
+      realtimeClient.onNotificationReceived(publishReceivedNotification);
       realtimeClient.onSosUpdated((change) => {
         document.dispatchEvent(new CustomEvent("sos:sos-updated", { detail: change }));
       });
@@ -454,6 +458,7 @@ async function bootstrap() {
   const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');
   const evidencePage = document.querySelector('[data-feature="evidence"]');
   const rescuePage = document.querySelector('[data-feature="rescue-management"]');
+  const sosMonitoringPage = document.querySelector('[data-feature="sos-monitoring"]');
   if (settingsHome && !["Customer", "Supporter"].includes(session?.role)) {
     window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
     return;
@@ -479,12 +484,27 @@ async function bootstrap() {
     mountEvidencePage(evidencePage, session);
   }
   if (rescuePage) {
-    if (session?.role !== "Supporter" || session?.loginType !== "USER") {
+    const isSupporter = session?.role === "Supporter" && session?.loginType === "USER";
+    const isDispatcher = session?.role === "Dispatcher" && session?.loginType === "STAFF";
+    if (!isSupporter && !isDispatcher) {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountRescueManagementPage } = await import("./pages/rescueManagementPage.js");
-    await mountRescueManagementPage(rescuePage);
+    if (isDispatcher) {
+      const { mountRescueReviewPage } = await import("./pages/rescueReviewPage.js");
+      await mountRescueReviewPage(rescuePage);
+    } else {
+      const { mountRescueManagementPage } = await import("./pages/rescueManagementPage.js");
+      await mountRescueManagementPage(rescuePage);
+    }
+  }
+  if (sosMonitoringPage) {
+    if (session?.role !== "Dispatcher" || session?.loginType !== "STAFF") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountSosMonitoringPage } = await import("./pages/sosMonitoringPage.js");
+    mountSosMonitoringPage(sosMonitoringPage);
   }
   const violationBehaviorPage = document.querySelector('[data-feature="violation-behaviors"]');
   if (violationBehaviorPage) {

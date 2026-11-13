@@ -33,7 +33,9 @@ import 'checkpoint_form_sheet.dart';
 import 'dangerous_route_form_sheet.dart';
 
 class MapScreen extends StatefulWidget {
-  const MapScreen({super.key});
+  const MapScreen({super.key, this.initialDirectionsDestination});
+
+  final LocationDetail? initialDirectionsDestination;
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -216,6 +218,7 @@ class _MapScreenState extends State<MapScreen> {
   MapDirectionsPlan? _renderedDirectionsPlan;
   String? _configuredToken;
   bool _hasAutoFocusedCurrentLocation = false;
+  bool _initialDirectionsApplied = false;
   bool _isSelectingCheckpointLocation = false;
   bool _isOpeningCheckpointSheet = false;
   bool _isSelectingDangerousRoute = false;
@@ -247,6 +250,15 @@ class _MapScreenState extends State<MapScreen> {
           if (mounted) unawaited(context.read<SafetyCircleProvider>().load());
         });
       }
+    }
+    final initialDestination = widget.initialDirectionsDestination;
+    if (!_initialDirectionsApplied &&
+        initialDestination != null &&
+        initialDestination.hasValidCoordinates) {
+      _initialDirectionsApplied = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) provider.startDirectionsTo(initialDestination);
+      });
     }
     final sosProvider = context.read<SosProvider?>();
     if (!identical(sosProvider, _sosProvider)) {

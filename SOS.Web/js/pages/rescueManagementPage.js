@@ -2,9 +2,7 @@ import { rescueService } from "../services/rescueService.js";
 import { supportAvailabilityService } from "../services/supportAvailabilityService.js";
 
 const HISTORY_PAGE_SIZE = 20;
-const describe = (enabled) => enabled
-  ? { title: "Ready to help", description: "You can receive nearby SOS requests while your location remains current." }
-  : { title: "Not receiving requests", description: "Turn Rescue Mode on when you are available to support the community." };
+const describe = (enabled) => enabled ? "Ready to help" : "Not receiving requests";
 
 function formatDate(value) {
   const date = new Date(value);
@@ -57,7 +55,7 @@ function statePanel(title, description, retry) {
   return panel;
 }
 
-function requestRow(item, onAccept, actionState) {
+function requestRow(item, onAccept, onAdditionalRequest, actionState) {
   const detail = item.detail;
   const article = element("article", "rescue-item");
   const heading = element("div", "rescue-item__heading");
@@ -72,25 +70,39 @@ function requestRow(item, onAccept, actionState) {
   article.append(metadata(detail ? [
     ["Exact location", `${coordinate(detail.latitude)}, ${coordinate(detail.longitude)}`],
     ["Location updated", formatDate(detail.locationCapturedAt)],
-    ["SOS status", readable(detail.sosStatus)],
-    ["Support status", readable(detail.supportStatus)],
   ] : [
     ["Approximate distance", item.distanceBand || "Nearby"],
-    ["SOS status", readable(item.sosStatus)],
-    ["Privacy", "Identity and exact location unlock after you accept"],
   ]));
   const actions = element("div", "rescue-item__actions");
   const accepted = Boolean(item.rescueRequestId);
-  const button = element(
-    "button",
-    "rescue-accept",
-    actionState?.busy ? "Accepting..." : accepted ? "Support accepted" : "Accept support",
-  );
-  button.type = "button";
-  button.disabled = accepted || actionState?.busy === true;
-  button.setAttribute("aria-label", `${accepted ? "Support accepted for" : "Accept support for"} ${detail?.requesterName || "this SOS request"}`);
-  if (!accepted) button.addEventListener("click", () => onAccept(item));
-  actions.append(button);
+  if (!accepted) {
+    const button = element(
+      "button",
+      "rescue-accept",
+      actionState?.busy ? "Accepting..." : "Accept support",
+    );
+    button.type = "button";
+    button.disabled = actionState?.busy === true;
+    button.setAttribute("aria-label", `Accept support for ${detail?.requesterName || "this SOS request"}`);
+    button.addEventListener("click", () => onAccept(item));
+    actions.append(button);
+  }
+  const supportStatus = String(detail?.supportStatus || item.supportStatus || "").toLowerCase();
+  const sosStatus = String(detail?.sosStatus || item.sosStatus || "").toLowerCase();
+  const canRequestAdditional = accepted && detail &&
+    ["accepted", "en_route", "arrived"].includes(supportStatus) &&
+    ["pending", "active"].includes(sosStatus);
+  if (canRequestAdditional) {
+    const additional = element(
+      "button",
+      "rescue-additional",
+      actionState?.additionalBusy ? "Sending request..." : "Create Additional Rescue Request",
+    );
+    additional.type = "button";
+    additional.disabled = actionState?.additionalBusy === true;
+    additional.addEventListener("click", () => onAdditionalRequest(item));
+    actions.append(additional);
+  }
   if (actionState?.message) {
     const feedback = element("p", "rescue-item__action-feedback", actionState.message);
     feedback.dataset.tone = actionState.tone || "";
@@ -99,6 +111,57 @@ function requestRow(item, onAccept, actionState) {
   }
   article.append(actions);
   return article;
+}
+
+function createAdditionalRequestDialog() {
+  const dialog = element("dialog", "rescue-additional-dialog");
+  dialog.setAttribute("aria-labelledby", "rescueAdditionalTitle");
+  const form = element("form", "rescue-additional-dialog__form");
+  const title = element("h2", "", "Create Additional Rescue Request");
+  title.id = "rescueAdditionalTitle";
+  const context = element("p", "rescue-additional-dialog__context");
+  const fieldset = element("fieldset", "rescue-additional-dialog__options");
+  fieldset.append(element("legend", "", "Who should receive this request?"));
+  const options = [
+    ["supporters", "Nearby Supporters", "Notify available Supporters in the rescue area."],
+    ["dispatcher", "Dispatcher", "Ask a Dispatcher to coordinate additional help."],
+    ["both", "Supporters and Dispatcher", "Send the request to both response groups."],
+  ];
+  options.forEach(([value, label, description], index) => {
+    const option = element("label", "rescue-additional-dialog__option");
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "additionalAudience";
+    input.value = value;
+    input.checked = index === 0;
+    const copy = element("span", "");
+    copy.append(element("strong", "", label), element("small", "", description));
+    option.append(input, copy);
+    fieldset.append(option);
+  });
+  const feedback = element("p", "rescue-additional-dialog__feedback");
+  feedback.setAttribute("role", "alert");
+  const actions = element("div", "rescue-additional-dialog__actions");
+  const cancel = element("button", "rescue-additional-dialog__cancel", "Cancel");
+  cancel.type = "button";
+  const submit = element("button", "rescue-additional-dialog__submit", "Send request");
+  submit.type = "submit";
+  actions.append(cancel, submit);
+  form.append(title, context, fieldset, feedback, actions);
+  dialog.append(form);
+  document.body.append(dialog);
+  return { dialog, form, context, feedback, cancel, submit };
+}
+
+function additionalRequestMessage(result) {
+  const recipients = [];
+  const supporterCount = Number(result?.supporterRecipientCount) || 0;
+  const dispatcherCount = Number(result?.dispatcherRecipientCount) || 0;
+  if (supporterCount > 0) recipients.push(`${supporterCount} Supporter${supporterCount === 1 ? "" : "s"}`);
+  if (dispatcherCount > 0) recipients.push(`${dispatcherCount} Dispatcher${dispatcherCount === 1 ? "" : "s"}`);
+  return recipients.length
+    ? `Additional request sent to ${recipients.join(" and ")}.`
+    : "Additional request recorded, but no eligible recipient is currently available.";
 }
 
 function historyRow(item) {
@@ -124,26 +187,26 @@ export async function mountRescueManagementPage(root, {
 } = {}) {
   const controls = {
     toggle: root.querySelector("[data-rescue-mode-toggle]"), title: root.querySelector("[data-rescue-mode-title]"),
-    description: root.querySelector("[data-rescue-mode-description]"), feedback: root.querySelector("[data-rescue-mode-feedback]"),
+    feedback: root.querySelector("[data-rescue-mode-feedback]"),
     requestList: root.querySelector("[data-rescue-requests-list]"), requestSummary: root.querySelector("[data-rescue-requests-summary]"),
     requestRefresh: root.querySelector("[data-rescue-requests-refresh]"), historyList: root.querySelector("[data-rescue-history-list]"),
     historySummary: root.querySelector("[data-rescue-history-summary]"), historyRefresh: root.querySelector("[data-rescue-history-refresh]"),
     historyMore: root.querySelector("[data-rescue-history-more]"),
   };
   if (Object.values(controls).some((control) => !control)) throw new Error("Rescue controls are unavailable.");
+  const additionalDialog = createAdditionalRequestDialog();
 
   let enabled = false, modeBusy = true, requestBusy = false, historyBusy = false, historyLoaded = false, disposed = false;
   let historyPage = 0, historyTotalPages = 0, historyTotalCount = 0, historyItems = [];
   let requestItems = [];
   const requestActions = new Map();
   let requestReloadPending = false;
+  let additionalRequestItem = null, additionalRequestBusy = false;
 
   function renderMode(message = "", tone = "") {
-    const copy = describe(enabled);
     controls.toggle.checked = enabled;
     controls.toggle.disabled = modeBusy;
-    controls.title.textContent = modeBusy ? "Updating availability..." : copy.title;
-    controls.description.textContent = copy.description;
+    controls.title.textContent = modeBusy ? "Updating availability..." : describe(enabled);
     controls.feedback.textContent = message;
     controls.feedback.dataset.tone = tone;
     root.setAttribute("aria-busy", String(modeBusy));
@@ -163,8 +226,64 @@ export async function mountRescueManagementPage(root, {
       items.forEach((item) => controls.requestList.append(requestRow(
         item,
         acceptRequest,
+        openAdditionalRequest,
         requestActions.get(item.sosRequestId),
       )));
+    }
+  }
+
+  function openAdditionalRequest(item) {
+    if (disposed || additionalRequestBusy || !item?.rescueRequestId) return;
+    additionalRequestItem = item;
+    additionalDialog.context.textContent = `Request more help for ${item.detail?.requesterName || "this active rescue"}.`;
+    additionalDialog.form.reset();
+    additionalDialog.feedback.textContent = "";
+    additionalDialog.dialog.showModal();
+    additionalDialog.form.elements.additionalAudience?.[0]?.focus();
+  }
+
+  async function submitAdditionalRequest(event) {
+    event.preventDefault();
+    const item = additionalRequestItem;
+    if (!item?.rescueRequestId || additionalRequestBusy) return;
+    const data = new FormData(additionalDialog.form);
+    const audience = String(data.get("additionalAudience") || "");
+    additionalRequestBusy = true;
+    additionalDialog.cancel.disabled = true;
+    additionalDialog.submit.disabled = true;
+    additionalDialog.feedback.textContent = "Sending additional rescue request...";
+    requestActions.set(item.sosRequestId, {
+      ...requestActions.get(item.sosRequestId),
+      additionalBusy: true,
+    });
+    renderRequests(requestItems);
+    try {
+      const result = await rescues.createAdditionalRequest(item.rescueRequestId, audience);
+      if (disposed) return;
+      requestActions.set(item.sosRequestId, {
+        tone: "success",
+        message: additionalRequestMessage(result),
+        additionalBusy: false,
+      });
+      additionalDialog.dialog.close();
+      additionalRequestItem = null;
+      renderRequests(requestItems);
+    } catch (error) {
+      if (!disposed) {
+        requestActions.set(item.sosRequestId, {
+          tone: "error",
+          message: error?.message || "Could not create the additional rescue request.",
+          additionalBusy: false,
+        });
+        additionalDialog.feedback.textContent = error?.message || "Could not create the additional rescue request.";
+        renderRequests(requestItems);
+      }
+    } finally {
+      additionalRequestBusy = false;
+      if (!disposed) {
+        additionalDialog.cancel.disabled = false;
+        additionalDialog.submit.disabled = false;
+      }
     }
   }
 
@@ -291,7 +410,7 @@ export async function mountRescueManagementPage(root, {
       const profile = requested ? await availability.enable() : await availability.disable();
       if (disposed) return;
       enabled = profile?.isAvailableForSupport === true;
-      renderMode(enabled ? "Rescue Mode is on. Your location will refresh automatically." : "Rescue Mode is off.", "success");
+      renderMode();
       if (enabled) await loadRequests(); else renderRequests([]);
     } catch (error) {
       if (!disposed) renderMode(error?.message || "Could not update Rescue Mode.", "error");
@@ -323,6 +442,11 @@ export async function mountRescueManagementPage(root, {
   controls.requestRefresh.addEventListener("click", loadRequests);
   controls.historyRefresh.addEventListener("click", () => loadHistory());
   controls.historyMore.addEventListener("click", () => loadHistory({ append: true }));
+  additionalDialog.form.addEventListener("submit", submitAdditionalRequest);
+  additionalDialog.cancel.addEventListener("click", () => additionalDialog.dialog.close());
+  additionalDialog.dialog.addEventListener("cancel", (event) => {
+    if (additionalRequestBusy) event.preventDefault();
+  });
   document.addEventListener("sos:notification-received", realtimeRefresh);
   document.addEventListener("sos:notification-sync", loadRequests);
   document.addEventListener("sos:sos-updated", realtimeStateRefresh);
@@ -335,7 +459,7 @@ export async function mountRescueManagementPage(root, {
     enabled = profile?.isAvailableForSupport === true;
     modeBusy = false;
     availability.initialize(profile, locationFailure);
-    renderMode(enabled ? "Rescue Mode is on." : "Rescue Mode is off.");
+      renderMode();
     await loadRequests();
   } catch (error) {
     if (!disposed) {
@@ -350,6 +474,8 @@ export async function mountRescueManagementPage(root, {
     disposed = true;
     controls.toggle.removeEventListener("change", updateMode);
     controls.requestRefresh.removeEventListener("click", loadRequests);
+    additionalDialog.form.removeEventListener("submit", submitAdditionalRequest);
+    additionalDialog.dialog.remove();
     document.removeEventListener("sos:notification-received", realtimeRefresh);
     document.removeEventListener("sos:notification-sync", loadRequests);
     document.removeEventListener("sos:sos-updated", realtimeStateRefresh);

@@ -30,6 +30,8 @@ class RescueProvider extends ChangeNotifier {
   bool _reloadPending = false;
   bool additionalRequestBusy = false;
   String? additionalRequestError;
+  bool completionBusy = false;
+  String? completionError;
 
   static const int _historyPageSize = 20;
 
@@ -171,6 +173,41 @@ class RescueProvider extends ChangeNotifier {
     }
   }
 
+  Future<RescueCompletionSubmission> submitCompletion(
+    String rescueRequestId,
+    String imagePath,
+  ) async {
+    if (completionBusy) {
+      throw StateError('A rescue completion is already being submitted.');
+    }
+    final revision = _revision;
+    completionBusy = true;
+    completionError = null;
+    notifyListeners();
+    try {
+      final result = await repository.submitCompletion(
+        rescueRequestId,
+        imagePath,
+      );
+      if (revision == _revision) {
+        await loadHistory();
+      }
+      return result;
+    } catch (failure) {
+      if (revision == _revision) {
+        completionError = failure is AppFailure
+            ? failure.message
+            : 'Unable to submit rescue completion.';
+      }
+      rethrow;
+    } finally {
+      if (revision == _revision) {
+        completionBusy = false;
+        notifyListeners();
+      }
+    }
+  }
+
   Future<void> loadHistory() async {
     if (historyLoading) return;
     final revision = _revision;
@@ -241,6 +278,8 @@ class RescueProvider extends ChangeNotifier {
     _reloadPending = false;
     additionalRequestBusy = false;
     additionalRequestError = null;
+    completionBusy = false;
+    completionError = null;
     requests = const [];
     loading = false;
     error = null;

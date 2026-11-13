@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
+import '../../../models/location_model.dart';
 import '../../../models/rescue_model.dart';
 import '../../../providers/rescue_provider.dart';
+import '../../../services/rescue_completion_photo_service.dart';
 import 'package:provider/provider.dart';
 
 class RescueRequestDetailsScreen extends StatefulWidget {
@@ -19,6 +23,10 @@ class RescueRequestDetailsScreen extends StatefulWidget {
 class _RescueRequestDetailsScreenState
     extends State<RescueRequestDetailsScreen> {
   bool _requestingAdditionalSupport = false;
+  bool _submittingCompletion = false;
+  bool _completionSubmitted = false;
+  final RescueCompletionPhotoService _completionPhoto =
+      RescueCompletionPhotoService();
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +98,38 @@ class _RescueRequestDetailsScreenState
                   ),
                 ),
                 const SizedBox(height: 24),
+                if (_hasCompletionState(rescue) || _completionSubmitted) ...[
+                  _CompletionStateCard(
+                    status: _completionSubmitted
+                        ? 'pending_review'
+                        : rescue.supportStatus,
+                    note: rescue.reviewNote,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (_canSubmitCompletion(rescue) && !_completionSubmitted) ...[
+                  FilledButton.icon(
+                    key: const ValueKey('submit-rescue-completion'),
+                    onPressed: _submittingCompletion
+                        ? null
+                        : () => _submitCompletion(rescue),
+                    icon: _submittingCompletion
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.camera_alt_outlined),
+                    label: Text(
+                      _submittingCompletion
+                          ? 'Submitting...'
+                          : 'Complete support with photo',
+                    ),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (_canRequestAdditionalSupport(rescue)) ...[
                   OutlinedButton.icon(
                     key: const ValueKey('create-additional-rescue-request'),
@@ -105,7 +145,7 @@ class _RescueRequestDetailsScreenState
                     label: Text(
                       _requestingAdditionalSupport
                           ? 'Sending request...'
-                          : 'Create rescue request',
+                          : 'Create Additional Rescue Request',
                     ),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(48),
@@ -115,15 +155,34 @@ class _RescueRequestDetailsScreenState
                 ],
                 FilledButton.icon(
                   key: const ValueKey('open-rescue-detail-map'),
-                  onPressed: () => Navigator.pushNamed(context, AppRoutes.map),
-                  icon: const Icon(Icons.map_outlined),
-                  label: const Text('Open exact location on map'),
+                  onPressed: () => _openDirections(rescue),
+                  icon: const Icon(Icons.directions_outlined),
+                  label: const Text('Get directions to SOS location'),
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(48),
                   ),
                 ),
               ],
             ),
+    );
+  }
+
+  Future<void> _openDirections(RescueDetail rescue) async {
+    await Navigator.pushNamed(
+      context,
+      AppRoutes.map,
+      arguments: LocationDetail(
+        display: 'SOS location for ${rescue.requesterName}',
+        name: 'SOS location',
+        address:
+            '${rescue.latitude.toStringAsFixed(5)}, ${rescue.longitude.toStringAsFixed(5)}',
+        street: '',
+        ward: '',
+        district: '',
+        city: '',
+        latitude: rescue.latitude,
+        longitude: rescue.longitude,
+      ),
     );
   }
 
@@ -164,6 +223,76 @@ class _RescueRequestDetailsScreenState
     }
   }
 
+  Future<void> _submitCompletion(RescueDetail rescue) async {
+    final imagePath = await _completionPhoto.capture();
+    if (imagePath == null || !mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Confirm support completion'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.file(
+                File(imagePath),
+                height: 220,
+                width: double.infinity,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'This photo will be sent to a Dispatcher for review. Points are awarded only after approval.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Retake'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _submittingCompletion = true);
+    try {
+      await context.read<RescueProvider>().submitCompletion(
+        rescue.rescueRequestId,
+        imagePath,
+      );
+      if (!mounted) return;
+      setState(() => _completionSubmitted = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Completion submitted and waiting for Dispatcher review.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      final provider = context.read<RescueProvider>();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            provider.completionError ?? 'Unable to submit rescue completion.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _submittingCompletion = false);
+    }
+  }
+
   String _successMessage(AdditionalRescueRequestResult result) {
     final recipients = <String>[];
     if (result.supporterRecipientCount > 0) {
@@ -189,7 +318,7 @@ class _AdditionalSupportSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Create rescue request',
+              'Create Additional Rescue Request',
               style: Theme.of(
                 context,
               ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
@@ -229,6 +358,64 @@ class _AdditionalSupportSheet extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _CompletionStateCard extends StatelessWidget {
+  const _CompletionStateCard({required this.status, this.note});
+
+  final String status;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = status.toLowerCase();
+    final (icon, title, message) = switch (normalized) {
+      'completed' => (
+        Icons.check_circle_outline,
+        'Completion approved',
+        'Your rescue was verified and support points were awarded.',
+      ),
+      'rejected' => (
+        Icons.error_outline,
+        'Completion rejected',
+        note?.trim().isNotEmpty == true
+            ? note!.trim()
+            : 'The Dispatcher could not verify this completion.',
+      ),
+      _ => (
+        Icons.hourglass_top,
+        'Waiting for review',
+        'A Dispatcher will verify the photo, time, location, and rescue history.',
+      ),
+    };
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(message),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _AudienceTile extends StatelessWidget {
@@ -434,4 +621,16 @@ bool _canRequestAdditionalSupport(RescueDetail detail) {
       (rescueStatus == 'accepted' ||
           rescueStatus == 'en_route' ||
           rescueStatus == 'arrived');
+}
+
+bool _canSubmitCompletion(RescueDetail detail) {
+  final status = detail.supportStatus.toLowerCase();
+  return status == 'accepted' || status == 'en_route' || status == 'arrived';
+}
+
+bool _hasCompletionState(RescueDetail detail) {
+  final status = detail.supportStatus.toLowerCase();
+  return status == 'pending_review' ||
+      status == 'completed' ||
+      status == 'rejected';
 }

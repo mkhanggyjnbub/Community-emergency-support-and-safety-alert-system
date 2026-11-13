@@ -99,3 +99,36 @@ test("a failed disable keeps location refresh active for the server-side enabled
   assert.equal(watchCalls, 2);
   service.dispose();
 });
+
+test("enabled Rescue Mode renews a stationary Supporter location on a heartbeat", async () => {
+  const samples = [];
+  const clearedIntervals = [];
+  let heartbeat;
+  const currentTime = 1_762_320_120_000;
+  const profiles = {
+    updateSupportLocation: async (sample) => samples.push(sample),
+  };
+  const geolocation = {
+    getCurrentPosition: (success) => success(position()),
+    watchPosition: () => 11,
+    clearWatch: () => {},
+  };
+  const service = createSupportAvailabilityService({
+    profiles,
+    geolocation,
+    now: () => currentTime,
+    setIntervalFn: (callback) => { heartbeat = callback; return 12; },
+    clearIntervalFn: (id) => clearedIntervals.push(id),
+  });
+
+  service.initialize({ isAvailableForSupport: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  heartbeat();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(samples.length, 2);
+  assert.equal(samples[0].capturedAt, "2025-11-05T05:22:00.000Z");
+  assert.equal(samples[1].capturedAt, "2025-11-05T05:22:00.000Z");
+  service.dispose();
+  assert.deepEqual(clearedIntervals, [12]);
+});

@@ -60,6 +60,7 @@ public sealed class SosDispatchServiceTests
         var requestingSupporterId = Guid.CreateVersion7();
         var assignedSupporterId = Guid.CreateVersion7();
         var availableSupporterId = Guid.CreateVersion7();
+        var busySupporterId = Guid.CreateVersion7();
         var dispatcherId = Guid.CreateVersion7();
         var sosId = Guid.CreateVersion7();
         var now = DateTime.UtcNow;
@@ -87,6 +88,7 @@ public sealed class SosDispatchServiceTests
             .ReturnsAsync([
                 NewSupporter(requestingSupporterId, now),
                 NewSupporter(assignedSupporterId, now),
+                NewSupporter(busySupporterId, now),
                 NewSupporter(availableSupporterId, now)
             ]);
         staff.Setup(repository => repository.GetStaffsAsync(
@@ -106,6 +108,9 @@ public sealed class SosDispatchServiceTests
                 new RescueRequest { SupporterUserId = requestingSupporterId },
                 new RescueRequest { SupporterUserId = assignedSupporterId }
             ]);
+        rescues.Setup(repository => repository.GetBusySupporterIdsAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid> { busySupporterId });
         realtime.Setup(publisher => publisher.PublishToUserAsync(
                 availableSupporterId,
                 It.IsAny<NotificationResponse>(),
@@ -150,7 +155,9 @@ public sealed class SosDispatchServiceTests
         Assert.IsTrue(saved.NotificationRecipients.Any(item =>
             item.AppUserId == availableSupporterId));
         Assert.IsFalse(saved.NotificationRecipients.Any(item =>
-            item.AppUserId == requestingSupporterId || item.AppUserId == assignedSupporterId));
+            item.AppUserId == requestingSupporterId ||
+            item.AppUserId == assignedSupporterId ||
+            item.AppUserId == busySupporterId));
         Assert.IsTrue(saved.NotificationRecipients.Any(item => item.StaffId == dispatcherId));
         saved.CreatedByAppUser = new AppUser
         {
@@ -170,6 +177,65 @@ public sealed class SosDispatchServiceTests
         realtime.Verify(publisher => publisher.PublishToStaffAsync(
             dispatcherId, It.IsAny<SOS.BLL.DTOs.Notifications.NotificationResponse>(),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task DispatchAsync_DoesNotSuggestSosToBusySupporter()
+    {
+        var requesterId = Guid.CreateVersion7();
+        var busySupporterId = Guid.CreateVersion7();
+        var availableSupporterId = Guid.CreateVersion7();
+        var sosId = Guid.CreateVersion7();
+        var now = DateTime.UtcNow;
+        var notifications = new Mock<INotificationRepository>();
+        var users = new Mock<IUserRepository>();
+        var rescues = new Mock<IRescueRepository>();
+        Notification? saved = null;
+        notifications.Setup(repository => repository.ExistsAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<Notification, bool>>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        notifications.Setup(repository => repository.AddAsync(
+                It.IsAny<Notification>(), It.IsAny<CancellationToken>()))
+            .Callback<Notification, CancellationToken>((notification, _) => saved = notification)
+            .Returns(Task.CompletedTask);
+        notifications.Setup(repository => repository.SaveChangesAsync(
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+        users.Setup(repository => repository.GetUsersAsync(
+                "Supporter", "active", null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                NewSupporter(busySupporterId, now),
+                NewSupporter(availableSupporterId, now)
+            ]);
+        rescues.Setup(repository => repository.GetBusySupporterIdsAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid> { busySupporterId });
+        var service = new SosDispatchService(
+            notifications.Object,
+            Mock.Of<IGenericRepository<NotificationRecipient>>(),
+            users.Object,
+            Mock.Of<IStaffRepository>(),
+            Mock.Of<ISafetyCircleRepository>(),
+            rescues.Object,
+            Mock.Of<INotificationRealtimePublisher>(),
+            TimeProvider.System,
+            Mock.Of<ILogger<SosDispatchService>>());
+        var request = new SosRequest
+        {
+            SosRequestId = sosId,
+            RequesterUserId = requesterId,
+            DangerLevel = "high",
+            Status = "pending",
+            Location = new Point(106.7, 10.77) { SRID = 4326 },
+            TriggeredAt = now
+        };
+
+        await service.DispatchAsync(request, true, false);
+
+        Assert.IsNotNull(saved);
+        Assert.IsFalse(saved.NotificationRecipients.Any(item => item.AppUserId == busySupporterId));
+        Assert.IsTrue(saved.NotificationRecipients.Any(item => item.AppUserId == availableSupporterId));
     }
 
     private static AppUser NewSupporter(Guid id, DateTime capturedAt) => new()

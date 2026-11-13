@@ -37,4 +37,56 @@ export const rescueService = {
       totalPages: Number(result.totalPages) || 0,
     };
   },
+  async createAdditionalRequest(rescueRequestId, audience) {
+    if (!rescueRequestId) throw new Error("A rescue request is required.");
+    const normalizedAudience = String(audience || "").trim().toLowerCase();
+    if (!["supporters", "dispatcher", "both"].includes(normalizedAudience)) {
+      throw new Error("Choose Supporters, Dispatcher, or both.");
+    }
+    const result = await rescueApi.createAdditionalRequest(
+      rescueRequestId,
+      normalizedAudience,
+    );
+    if (!result?.notificationId || !result?.rescueRequestId || !result?.sosRequestId) {
+      throw new Error("The additional rescue request response is unavailable.");
+    }
+    return result;
+  },
+  async getPendingReviews(page = 1, pageSize = 20) {
+    const result = await rescueApi.getPendingReviews(page, pageSize);
+    if (!result || !Array.isArray(result.items)) {
+      throw new Error("Rescue completion reviews are unavailable.");
+    }
+    return {
+      items: result.items,
+      totalCount: Number(result.totalCount) || 0,
+      page: Number(result.page) || page,
+      pageSize: Number(result.pageSize) || pageSize,
+      totalPages: Number(result.totalPages) || 0,
+    };
+  },
+  async getReviewDetail(rescueRequestId) {
+    if (!rescueRequestId) throw new Error("A rescue request is required.");
+    const result = await rescueApi.getReviewDetail(rescueRequestId);
+    if (!result?.rescueRequestId || !result?.completionImageUrl) {
+      throw new Error("Rescue completion evidence is unavailable.");
+    }
+    return result;
+  },
+  async reviewCompletion(rescueRequestId, approved, note = "", options = {}) {
+    if (!rescueRequestId) throw new Error("A rescue request is required.");
+    const normalizedNote = String(note || "").trim();
+    const overridePairLimit = Boolean(options.overridePairLimit);
+    const overrideReason = String(options.overrideReason || "").trim();
+    if (!approved && !normalizedNote) throw new Error("A rejection reason is required.");
+    if (overridePairLimit && !approved) throw new Error("A pair-limit exception can only be approved.");
+    if (overridePairLimit && !overrideReason) throw new Error("A pair-limit exception reason is required.");
+    return rescueApi.reviewCompletion(
+      rescueRequestId,
+      approved,
+      normalizedNote || null,
+      overridePairLimit,
+      overrideReason || null,
+    );
+  },
 };

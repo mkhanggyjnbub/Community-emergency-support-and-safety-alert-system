@@ -29,4 +29,25 @@ public interface IRescueService
         Guid rescueRequestId,
         CreateAdditionalRescueRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<SubmitRescueCompletionResponse> SubmitCompletionAsync(
+        Guid supporterUserId,
+        Guid rescueRequestId,
+        SubmitRescueCompletionRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<RescueCompletionReviewPageResponse> GetPendingReviewsAsync(
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<RescueCompletionReviewItemResponse> GetReviewDetailAsync(
+        Guid rescueRequestId,
+        CancellationToken cancellationToken = default);
+
+    Task<ReviewRescueCompletionResponse> ReviewCompletionAsync(
+        Guid dispatcherStaffId,
+        Guid rescueRequestId,
+        ReviewRescueCompletionRequest request,
+        CancellationToken cancellationToken = default);
 }

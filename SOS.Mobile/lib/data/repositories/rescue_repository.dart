@@ -14,6 +14,10 @@ abstract interface class RescueRepository {
     required int page,
     required int pageSize,
   });
+  Future<RescueCompletionSubmission> submitCompletion(
+    String rescueRequestId,
+    String imagePath,
+  );
 }
 
 class RemoteRescueRepository implements RescueRepository {
@@ -46,4 +50,12 @@ class RemoteRescueRepository implements RescueRepository {
     required int pageSize,
   }) =>
       guardRemoteRequest(() => _api.getHistory(page: page, pageSize: pageSize));
+
+  @override
+  Future<RescueCompletionSubmission> submitCompletion(
+    String rescueRequestId,
+    String imagePath,
+  ) => guardRemoteRequest(
+    () => _api.submitCompletion(rescueRequestId, imagePath),
+  );
 }

@@ -117,6 +117,7 @@ class _SosAppState extends State<SosApp> {
   late final CommentProvider _commentProvider;
   late final RemoteProfileRepository _profileRepository;
   late final RescueProvider _rescueProvider;
+  late final SosProvider _sosProvider;
   late final CachedContactRepository _contactRepository;
   late final CachedSafetyCircleRepository _safetyCircleRepository;
   int? _boundSessionVersion;
@@ -183,7 +184,7 @@ class _SosAppState extends State<SosApp> {
       final change = Map<String, dynamic>.from(value);
       final sosRequestId = change['sosRequestId']?.toString();
       if (sosRequestId == null || sosRequestId.isEmpty) return;
-      context.read<SosProvider>().receiveRescueStatusChanged(sosRequestId);
+      _sosProvider.receiveRescueStatusChanged(sosRequestId);
     });
     _notificationApi = NotificationApi(_apiClient);
     _sosAlertSound = SosAlertSoundService();
@@ -205,13 +206,13 @@ class _SosAppState extends State<SosApp> {
           }
         }
         if (notification.type == 'rescue_accepted') {
-          context.read<SosProvider>().receiveSupporterAccepted(
+          _sosProvider.receiveSupporterAccepted(
             notificationId: notification.id,
             sosRequestId: notification.targetId,
             supporterName: notification.senderName,
           );
         }
-        if (notification.type == 'sos_safe' &&
+        if (SosAlertSoundService.isSosEndedNotification(notification.type) &&
             _sessionProvider.currentUser?.userType == 'Supporter') {
           unawaited(
             _sosAlertSound.play(
@@ -290,6 +291,21 @@ class _SosAppState extends State<SosApp> {
     _emergencyContactDispatcher = DeviceEmergencyContactDispatcher(
       _contactRepository,
       _emergencyCommunication,
+    );
+    _sosProvider = SosProvider(
+      _sosRepository,
+      _locationService,
+      SyncService(
+        connectivityChanges: widget.enableConnectivitySync
+            ? _connectivityProvider.statusChanges
+            : null,
+      ),
+      LocalSosEvidenceRecorder(_evidenceRepository),
+      _emergencyContactDispatcher,
+      widget.requireAuthentication
+          ? LocalSosShortcutRepository(SosShortcutDao(LocalDatabase.shared))
+          : null,
+      _apiClient.setBackgroundPaused,
     );
     _sessionProvider.addListener(_syncLiveSharingSession);
   }
@@ -389,6 +405,7 @@ class _SosAppState extends State<SosApp> {
     _safetyCircleProvider.dispose();
     _notificationProvider.dispose();
     _rescueProvider.dispose();
+    _sosProvider.dispose();
     unawaited(_deviceNotificationService.stop());
     unawaited(_sosAlertSound.dispose());
     _evidenceProvider.dispose();
@@ -450,25 +467,7 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider.value(value: _evidenceProvider),
         ChangeNotifierProvider.value(value: _mapProvider),
         ChangeNotifierProvider.value(value: _commentProvider),
-        ChangeNotifierProvider(
-          create: (_) => SosProvider(
-            _sosRepository,
-            _locationService,
-            SyncService(
-              connectivityChanges: widget.enableConnectivitySync
-                  ? _connectivityProvider.statusChanges
-                  : null,
-            ),
-            LocalSosEvidenceRecorder(_evidenceRepository),
-            _emergencyContactDispatcher,
-            widget.requireAuthentication
-                ? LocalSosShortcutRepository(
-                    SosShortcutDao(LocalDatabase.shared),
-                  )
-                : null,
-            _apiClient.setBackgroundPaused,
-          ),
-        ),
+        ChangeNotifierProvider.value(value: _sosProvider),
         ChangeNotifierProvider(
           create: (context) => SupporterRegistrationProvider(
             RemoteSupporterRegistrationRepository(

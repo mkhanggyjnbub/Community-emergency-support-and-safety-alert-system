@@ -25,7 +25,11 @@ public sealed record RescueDetailResponse(
     string SupportStatus,
     DateTimeOffset TriggeredAt,
     DateTimeOffset AssignedAt,
-    DateTimeOffset? RespondedAt);
+    DateTimeOffset? RespondedAt,
+    string? CompletionImageUrl,
+    DateTimeOffset? CompletionSubmittedAt,
+    DateTimeOffset? ReviewedAt,
+    string? ReviewNote);
 
 public sealed record AcceptRescueResponse(
     Guid RescueRequestId,
@@ -60,7 +64,11 @@ public sealed record RescueHistoryItemResponse(
     DateTimeOffset AssignedAt,
     DateTimeOffset? RespondedAt,
     DateTimeOffset? CompletedAt,
-    string? CancelReason);
+    string? CancelReason,
+    string? CompletionImageUrl,
+    DateTimeOffset? CompletionSubmittedAt,
+    DateTimeOffset? ReviewedAt,
+    string? ReviewNote);
 
 public sealed record RescueHistoryResponse(
     IReadOnlyList<RescueHistoryItemResponse> Items,
@@ -68,3 +76,82 @@ public sealed record RescueHistoryResponse(
     int Page,
     int PageSize,
     int TotalPages);
+
+public sealed class SubmitRescueCompletionRequest
+{
+    public required Stream Image { get; init; }
+    public required string ImageFileName { get; init; }
+    public string? ImageContentType { get; init; }
+    public long ImageSizeBytes { get; init; }
+}
+
+public sealed record SubmitRescueCompletionResponse(
+    Guid RescueRequestId,
+    string Status,
+    string CompletionImageUrl,
+    DateTimeOffset SubmittedAt);
+
+public sealed record RescueCompletionReviewItemResponse(
+    Guid RescueRequestId,
+    Guid SosRequestId,
+    Guid SupporterUserId,
+    string SupporterName,
+    Guid RequesterUserId,
+    string RequesterName,
+    string DangerLevel,
+    string Status,
+    string CompletionImageUrl,
+    DateTimeOffset SubmittedAt,
+    DateTimeOffset AssignedAt,
+    DateTimeOffset? RespondedAt,
+    double Latitude,
+    double Longitude,
+    DateTimeOffset TriggeredAt,
+    DateTimeOffset? ReviewedAt,
+    string? ReviewNote,
+    RescueRewardPolicyAssessmentResponse? RewardPolicy = null);
+
+public sealed record RescueCompletionReviewPageResponse(
+    IReadOnlyList<RescueCompletionReviewItemResponse> Items,
+    int TotalCount,
+    int Page,
+    int PageSize,
+    int TotalPages);
+
+public sealed record RescueRewardHistoryItemResponse(
+    Guid RescueRequestId,
+    Guid RequesterUserId,
+    string RequesterName,
+    int AwardedPoints,
+    DateTimeOffset AwardedAt);
+
+public sealed record RescueRewardPolicyAssessmentResponse(
+    int RewardPoints,
+    int DailyPointCap,
+    int PointsAwardedToday,
+    int PointsRemainingToday,
+    int SamePairRewardsLast24Hours,
+    DateTimeOffset? LastSamePairRewardAt,
+    int SamePairRewardsLast30Days,
+    int ReciprocalRewardsLast30Days,
+    int SupporterRewardsLast30Days,
+    int DistinctRequestersLast30Days,
+    bool RequiresPairOverride,
+    bool DailyCapWouldBeExceeded,
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<RescueRewardHistoryItemResponse> RecentRewards);
+
+public sealed record ReviewRescueCompletionRequest(
+    bool Approved,
+    string? Note,
+    bool OverridePairLimit = false,
+    string? OverrideReason = null);
+
+public sealed record ReviewRescueCompletionResponse(
+    Guid RescueRequestId,
+    string Status,
+    Guid DispatcherStaffId,
+    DateTimeOffset ReviewedAt,
+    int AwardedPoints,
+    string? ReviewNote,
+    bool PairLimitOverridden);

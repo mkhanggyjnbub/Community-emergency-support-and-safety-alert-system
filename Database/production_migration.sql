@@ -297,11 +297,23 @@ CREATE TABLE rescue_request (
     sos_request_id uuid NOT NULL,
     supporter_user_id uuid NOT NULL,
     dispatcher_staff_id uuid,
-    status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'en_route', 'arrived', 'completed', 'declined', 'cancelled')),
+    status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'en_route', 'arrived', 'pending_review', 'completed', 'rejected', 'declined', 'cancelled')),
     assigned_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     responded_at timestamptz,
     completed_at timestamptz,
-    cancel_reason text
+    cancel_reason text,
+    completion_image_url varchar(2048),
+    completion_submitted_at timestamptz,
+    reviewed_at timestamptz,
+    review_note text,
+    CONSTRAINT ck_rescue_completion_submission CHECK (
+        status NOT IN ('pending_review', 'rejected')
+        OR (completion_image_url IS NOT NULL AND completion_submitted_at IS NOT NULL)
+    ),
+    CONSTRAINT ck_rescue_completion_review CHECK (
+        (status = 'pending_review' AND reviewed_at IS NULL)
+        OR status <> 'pending_review'
+    )
 );
 
 -- 4. Evidence
@@ -733,6 +745,8 @@ WHERE is_available_for_support = true AND support_location IS NOT NULL;
 CREATE INDEX ix_rescue_sos_status ON rescue_request (sos_request_id, status);
 CREATE INDEX ix_rescue_supporter_status ON rescue_request (supporter_user_id, status);
 CREATE INDEX ix_rescue_supporter_assigned_at ON rescue_request (supporter_user_id, assigned_at DESC);
+CREATE INDEX ix_rescue_pending_review_submitted ON rescue_request (completion_submitted_at, rescue_request_id)
+    WHERE status = 'pending_review';
 CREATE INDEX ix_evidence_owner ON evidence (owner_user_id, created_at DESC);
 CREATE INDEX ix_evidence_sos ON evidence (sos_request_id);
 CREATE UNIQUE INDEX uq_evidence_one_active_version ON evidence (evidence_group_id) WHERE version_status = 'ACTIVE';
@@ -780,6 +794,22 @@ CREATE INDEX ix_activity_created_at ON system_activity_log (created_at DESC);
 -- One active rescue assignment per SOS/supporter pair; historical reassignment remains allowed.
 CREATE UNIQUE INDEX ux_open_rescue_assignment
 ON rescue_request (sos_request_id, supporter_user_id)
+WHERE status IN ('pending', 'accepted', 'en_route', 'arrived', 'pending_review');
+
+-- A Supporter can work on only one rescue at a time. Pending review no longer
+-- occupies the Supporter because the on-site assistance has already ended.
+UPDATE rescue_request AS rescue
+SET status = 'cancelled',
+    cancel_reason = COALESCE(
+        NULLIF(btrim(rescue.cancel_reason), ''),
+        'The SOS request is no longer active.')
+FROM sos_request AS sos
+WHERE sos.sos_request_id = rescue.sos_request_id
+  AND rescue.status IN ('pending', 'accepted', 'en_route', 'arrived')
+  AND sos.status NOT IN ('pending', 'active');
+
+CREATE UNIQUE INDEX ux_active_rescue_per_supporter
+ON rescue_request (supporter_user_id)
 WHERE status IN ('pending', 'accepted', 'en_route', 'arrived');
 
 -- Update timestamps for mutable tables.

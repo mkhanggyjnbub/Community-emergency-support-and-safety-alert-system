@@ -15,6 +15,7 @@ import '../presentation/screens/settings/settings_screen.dart';
 import '../presentation/screens/settings/edit_profile_screen.dart';
 import '../presentation/screens/rescue/rescue_screen.dart';
 import '../presentation/screens/rescue/rescue_request_details_screen.dart';
+import '../models/location_model.dart';
 import '../models/rescue_model.dart';
 import '../presentation/screens/safety_circle/safety_circle_screen.dart';
 import '../presentation/screens/safety_circle/safety_circle_join_screen.dart';
@@ -78,7 +79,14 @@ abstract final class AppRoutes {
     contacts: (_) => const ContactSettingsScreen(),
     credibility: (_) => const CredibilityScreen(),
     supporterPerformance: (_) => const SupporterPerformanceScreen(),
-    map: (_) => const MapScreen(),
+    map: (context) {
+      final destination = ModalRoute.of(context)?.settings.arguments;
+      return MapScreen(
+        initialDirectionsDestination: destination is LocationDetail
+            ? destination
+            : null,
+      );
+    },
     notifications: (_) => const NotificationScreen(),
     profile: (_) => const SettingsScreen(),
     settings: (_) => const SettingsScreen(),

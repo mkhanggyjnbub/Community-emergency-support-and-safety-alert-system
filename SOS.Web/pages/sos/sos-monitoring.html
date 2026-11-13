@@ -11,14 +11,35 @@
   <link rel="stylesheet" href="../../css/pages/sos.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
-<body>
+<body class="sos-monitoring-page">
   <div class="app-shell">
     <main class="page-content">
-      <section class="page-card" data-feature="sos-monitoring">
-        <h1>SOS monitoring</h1>
-        <p class="sos-status">Realtime SOS requests will appear here.</p>
-        <a href="./sos-detail.html">Open SOS detail placeholder</a>
-      </section>
+      <div class="sos-monitoring" data-feature="sos-monitoring" aria-busy="true">
+        <header class="sos-monitoring__heading">
+          <div>
+            <h1>SOS monitoring</h1>
+            <p data-sos-summary>Loading active SOS requests...</p>
+          </div>
+          <button type="button" class="sos-monitoring__refresh" data-sos-refresh>Refresh</button>
+        </header>
+
+        <div class="sos-monitoring__workspace">
+          <section class="sos-monitoring__queue" aria-labelledby="activeSosTitle">
+            <header>
+              <h2 id="activeSosTitle">Active requests</h2>
+              <span data-sos-count class="sos-monitoring__count">0</span>
+            </header>
+            <div class="sos-monitoring__list" data-sos-list aria-live="polite"></div>
+          </section>
+
+          <section class="sos-tracking" data-sos-detail aria-live="polite" aria-labelledby="trackingTitle">
+            <div class="sos-tracking__empty">
+              <h2 id="trackingTitle">Select an SOS request</h2>
+              <p>Requester location and Supporter progress will appear here.</p>
+            </div>
+          </section>
+        </div>
+      </div>
     </main>
   </div>
   <script type="module" src="../../js/app.js"></script>

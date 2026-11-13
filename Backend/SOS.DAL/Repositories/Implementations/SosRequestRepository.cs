@@ -35,6 +35,17 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
                 cancellationToken);
     }
 
+    public Task<SosRequest?> GetTrackingAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken = default) =>
+        Entities.AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.RescueRequests)
+                .ThenInclude(rescue => rescue.SupporterUser)
+            .SingleOrDefaultAsync(
+                request => request.SosRequestId == sosRequestId,
+                cancellationToken);
+
     public Task<SosRequest?> GetForUpdateAsync(
         Guid sosRequestId,
         CancellationToken cancellationToken = default) =>

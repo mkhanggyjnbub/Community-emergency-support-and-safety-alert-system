@@ -4,6 +4,7 @@ using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Exceptions;
+using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
 using Microsoft.Extensions.Logging;
@@ -20,9 +21,18 @@ public sealed class RescueService(
     ISosRealtimePublisher? realtime = null,
     INotificationService? lifecycleNotifications = null,
     ILogger<RescueService>? logger = null,
-    ISosDispatchService? additionalSupportDispatch = null) : IRescueService
+    ISosDispatchService? additionalSupportDispatch = null,
+    IRescueCompletionImageStorage? completionImages = null) : IRescueService
 {
-    private static readonly string[] ActiveStatuses =
+    private const int CompletionRewardPoints = 10;
+    private const int DailyRescueRewardPointCap = 50;
+    private const int PairRewardCooldownHours = 24;
+    private const int RewardHistoryDays = 30;
+    private static readonly TimeSpan VietnamUtcOffset = TimeSpan.FromHours(7);
+    private const int MaximumCompletionImageBytes = 5 * 1024 * 1024;
+    private static readonly string[] OpenAssignmentStatuses =
+        ["pending", "accepted", "en_route", "arrived", "pending_review"];
+    private static readonly string[] BusyStatuses =
         ["pending", "accepted", "en_route", "arrived"];
 
     public async Task<IReadOnlyList<AvailableRescueResponse>> GetAvailableAsync(
@@ -30,10 +40,15 @@ public sealed class RescueService(
         CancellationToken cancellationToken = default)
     {
         var supporter = await EnsureEligibleSupporterAsync(supporterUserId, cancellationToken);
+        var busyAssignment = await FindBusyAssignmentAsync(supporterUserId, cancellationToken);
         var visible = await GetDispatchedSosAsync(supporterUserId, cancellationToken);
+        if (busyAssignment is not null)
+            visible = visible
+                .Where(request => request.SosRequestId == busyAssignment.SosRequestId)
+                .ToArray();
         var (assignments, _) = await rescues.GetPageAsync(
             rescue => rescue.SupporterUserId == supporterUserId &&
-                ActiveStatuses.Contains(rescue.Status),
+                OpenAssignmentStatuses.Contains(rescue.Status),
             rescue => rescue.AssignedAt,
             1,
             100,
@@ -110,7 +125,11 @@ public sealed class RescueService(
                 ToDateTimeOffset(rescue.AssignedAt),
                 ToNullableDateTimeOffset(rescue.RespondedAt),
                 ToNullableDateTimeOffset(rescue.CompletedAt),
-                rescue.CancelReason);
+                rescue.CancelReason,
+                rescue.CompletionImageUrl,
+                ToNullableDateTimeOffset(rescue.CompletionSubmittedAt),
+                ToNullableDateTimeOffset(rescue.ReviewedAt),
+                rescue.ReviewNote);
         }).ToArray();
 
         return new RescueHistoryResponse(
@@ -132,15 +151,19 @@ public sealed class RescueService(
         var supporter = await EnsureEligibleSupporterAsync(
             supporterUserId,
             cancellationToken);
-        var visible = await GetDispatchedSosAsync(supporterUserId, cancellationToken);
-        if (visible.All(request => request.SosRequestId != sosRequestId))
-            throw new ForbiddenException("This SOS request is not available to this Supporter.");
-
-        var existing = await FindActiveAssignmentAsync(
+        var existing = await FindOpenAssignmentAsync(
             supporterUserId,
             sosRequestId,
             cancellationToken);
         if (existing is not null) return ToResponse(existing);
+        var busyAssignment = await FindBusyAssignmentAsync(supporterUserId, cancellationToken);
+        if (busyAssignment is not null)
+            throw new ConflictException(
+                "Finish your current rescue before accepting another SOS request.");
+
+        var visible = await GetDispatchedSosAsync(supporterUserId, cancellationToken);
+        if (visible.All(request => request.SosRequestId != sosRequestId))
+            throw new ForbiddenException("This SOS request is not available to this Supporter.");
 
         var sos = await sosRequests.GetForUpdateAsync(sosRequestId, cancellationToken)
             ?? throw new KeyNotFoundException("SOS request not found.");
@@ -206,13 +229,18 @@ public sealed class RescueService(
         }
         catch (PersistenceConflictException)
         {
-            var concurrent = await FindActiveAssignmentAsync(
+            var concurrent = await FindOpenAssignmentAsync(
                 supporterUserId,
                 sosRequestId,
                 cancellationToken);
-            return concurrent is null
-                ? throw new ConflictException("This SOS response could not be recorded.")
-                : ToResponse(concurrent);
+            if (concurrent is not null) return ToResponse(concurrent);
+            var busyConcurrent = await FindBusyAssignmentAsync(
+                supporterUserId,
+                cancellationToken);
+            throw busyConcurrent is not null
+                ? new ConflictException(
+                    "Another rescue was accepted first. Finish it before accepting a new SOS request.")
+                : new ConflictException("This SOS response could not be recorded.");
         }
     }
 
@@ -255,6 +283,196 @@ public sealed class RescueService(
             result.SupporterRecipientCount,
             result.DispatcherRecipientCount,
             result.RequestedAt);
+    }
+
+    public async Task<SubmitRescueCompletionResponse> SubmitCompletionAsync(
+        Guid supporterUserId,
+        Guid rescueRequestId,
+        SubmitRescueCompletionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (supporterUserId == Guid.Empty || rescueRequestId == Guid.Empty)
+            throw new ArgumentException("A Supporter and rescue request are required.");
+        if (request.ImageSizeBytes is <= 0 or > MaximumCompletionImageBytes)
+            throw new RequestValidationException("Completion image must be JPG or PNG and no larger than 5 MB.");
+
+        var rescue = await rescues.GetDetailAsync(rescueRequestId, supporterUserId, cancellationToken)
+            ?? throw new KeyNotFoundException("Rescue request not found.");
+        if (rescue.Status is not ("accepted" or "en_route" or "arrived"))
+            throw new ConflictException("Only an active rescue can be submitted for completion review.");
+        if (completionImages is null)
+            throw new InvalidOperationException("Rescue completion image storage is unavailable.");
+
+        await using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await request.Image.ReadAsync(chunk, cancellationToken)) > 0)
+        {
+            if (buffer.Length + read > MaximumCompletionImageBytes)
+                throw new RequestValidationException("Completion image cannot exceed 5 MB.");
+            await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
+        }
+        if (buffer.Length != request.ImageSizeBytes)
+            throw new RequestValidationException("Completion image size is invalid.");
+        try
+        {
+            SOS.BLL.Validators.UpdateProfileRequestValidator.ValidateImage(
+                buffer.ToArray(), request.ImageFileName, request.ImageContentType);
+        }
+        catch (RequestValidationException)
+        {
+            throw new RequestValidationException("Completion image content must match a JPG or PNG file.");
+        }
+
+        var publicId = $"rescue-completions/{supporterUserId:N}/{rescueRequestId:N}-{Guid.NewGuid():N}";
+        buffer.Position = 0;
+        var imageUrl = await completionImages.UploadAsync(
+            publicId, buffer, request.ImageFileName, cancellationToken);
+        try
+        {
+            var submittedAt = timeProvider.GetUtcNow().UtcDateTime;
+            rescue.Status = "pending_review";
+            rescue.CompletionImageUrl = imageUrl;
+            rescue.CompletionSubmittedAt = submittedAt;
+            rescue.DispatcherStaffId = null;
+            rescue.ReviewedAt = null;
+            rescue.ReviewNote = null;
+            rescues.Update(rescue);
+            await rescues.SaveChangesAsync(cancellationToken);
+            await PublishRescueStatusSafelyAsync(rescue, cancellationToken);
+            return new SubmitRescueCompletionResponse(
+                rescue.RescueRequestId,
+                rescue.Status,
+                imageUrl,
+                ToDateTimeOffset(submittedAt));
+        }
+        catch
+        {
+            try
+            {
+                await completionImages.DeleteAsync(publicId, CancellationToken.None);
+            }
+            catch (Exception cleanupException)
+            {
+                logger?.LogWarning(cleanupException,
+                    "Rescue completion image {PublicId} could not be cleaned up.", publicId);
+            }
+            throw;
+        }
+    }
+
+    public async Task<RescueCompletionReviewPageResponse> GetPendingReviewsAsync(
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateReviewPagination(page, pageSize);
+        var (items, totalCount) = await rescues.GetPendingReviewAsync(page, pageSize, cancellationToken);
+        return new RescueCompletionReviewPageResponse(
+            items.Select(item => ToReviewItem(item)).ToArray(),
+            totalCount,
+            page,
+            pageSize,
+            totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / pageSize));
+    }
+
+    public async Task<RescueCompletionReviewItemResponse> GetReviewDetailAsync(
+        Guid rescueRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        if (rescueRequestId == Guid.Empty)
+            throw new ArgumentException("A rescue request is required.", nameof(rescueRequestId));
+        var now = timeProvider.GetUtcNow();
+        var (dayStart, dayEnd) = GetVietnamDayBounds(now);
+        var policyData = await rescues.GetRewardPolicyDataAsync(
+            rescueRequestId,
+            now.UtcDateTime.AddHours(-PairRewardCooldownHours),
+            now.UtcDateTime.AddDays(-RewardHistoryDays),
+            dayStart,
+            dayEnd,
+            cancellationToken) ?? throw new KeyNotFoundException("Rescue request not found.");
+        var rescue = policyData.Rescue;
+        if (rescue.CompletionImageUrl is null || rescue.CompletionSubmittedAt is null)
+            throw new ConflictException("This rescue has no completion evidence.");
+        return ToReviewItem(rescue, ToRewardPolicyAssessment(policyData));
+    }
+
+    public async Task<ReviewRescueCompletionResponse> ReviewCompletionAsync(
+        Guid dispatcherStaffId,
+        Guid rescueRequestId,
+        ReviewRescueCompletionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (dispatcherStaffId == Guid.Empty || rescueRequestId == Guid.Empty)
+            throw new ArgumentException("A Dispatcher and rescue request are required.");
+        var note = request.Note?.Trim();
+        if (!request.Approved && string.IsNullOrWhiteSpace(note))
+            throw new RequestValidationException("A rejection reason is required.");
+        if (note?.Length > 1000)
+            throw new RequestValidationException("Review note cannot exceed 1000 characters.");
+        var overrideReason = request.OverrideReason?.Trim();
+        if (request.OverridePairLimit && !request.Approved)
+            throw new RequestValidationException("A pair-limit exception can only be used when approving.");
+        if (overrideReason?.Length > 500)
+            throw new RequestValidationException("Pair-limit exception reason cannot exceed 500 characters.");
+
+        var now = timeProvider.GetUtcNow();
+        var (dayStart, dayEnd) = GetVietnamDayBounds(now);
+        var pairWindowStart = now.UtcDateTime.AddHours(-PairRewardCooldownHours);
+        var policyData = await rescues.GetRewardPolicyDataAsync(
+            rescueRequestId,
+            pairWindowStart,
+            now.UtcDateTime.AddDays(-RewardHistoryDays),
+            dayStart,
+            dayEnd,
+            cancellationToken) ?? throw new KeyNotFoundException("Rescue request not found.");
+        var assessment = ToRewardPolicyAssessment(policyData);
+        if (request.Approved && assessment.DailyCapWouldBeExceeded)
+            throw new ConflictException(
+                $"This Supporter cannot receive more than {DailyRescueRewardPointCap} rescue points per day.");
+        if (request.Approved && assessment.RequiresPairOverride && !request.OverridePairLimit)
+            throw new ConflictException(
+                "This Customer-Supporter pair already received a reward in the last 24 hours. Record an approved exception to continue.");
+        if (request.OverridePairLimit && !assessment.RequiresPairOverride)
+            throw new RequestValidationException("A pair-limit exception is not required for this review.");
+        if (request.OverridePairLimit && string.IsNullOrWhiteSpace(overrideReason))
+            throw new RequestValidationException("Enter a reason for the pair-limit exception.");
+
+        var reviewedAt = now.UtcDateTime;
+        SOS.DAL.Repositories.Models.RescueReviewPersistenceResult? persistence;
+        try
+        {
+            persistence = await rescues.ReviewCompletionAsync(
+                rescueRequestId,
+                dispatcherStaffId,
+                request.Approved,
+                note,
+                CompletionRewardPoints,
+                DailyRescueRewardPointCap,
+                pairWindowStart,
+                dayStart,
+                dayEnd,
+                request.OverridePairLimit,
+                overrideReason,
+                reviewedAt,
+                cancellationToken);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new ConflictException(exception.Message);
+        }
+        if (persistence is null) throw new KeyNotFoundException("Rescue request not found.");
+        await PublishRescueStatusSafelyAsync(persistence.Rescue, cancellationToken);
+        return new ReviewRescueCompletionResponse(
+            persistence.Rescue.RescueRequestId,
+            persistence.Rescue.Status,
+            dispatcherStaffId,
+            ToDateTimeOffset(reviewedAt),
+            persistence.AwardedPoints,
+            note,
+            persistence.PairLimitOverridden);
     }
 
     private async Task<AppUser> EnsureEligibleSupporterAsync(
@@ -311,19 +529,28 @@ public sealed class RescueService(
                     Status = request.Status,
                     TriggeredAt = ToDateTimeOffset(request.TriggeredAt),
                     AcceptedSupporterCount = request.RescueRequests.Count(rescue =>
-                        rescue.Status is "accepted" or "en_route" or "arrived" or "completed")
+                        rescue.Status is "accepted" or "en_route" or "arrived" or "pending_review" or "completed")
                 };
             })
             .ToArray();
     }
 
-    private Task<RescueRequest?> FindActiveAssignmentAsync(
+    private Task<RescueRequest?> FindOpenAssignmentAsync(
         Guid supporterUserId,
         Guid sosRequestId,
         CancellationToken cancellationToken) => rescues.FirstOrDefaultAsync(
         rescue => rescue.SupporterUserId == supporterUserId &&
             rescue.SosRequestId == sosRequestId &&
-            ActiveStatuses.Contains(rescue.Status),
+            OpenAssignmentStatuses.Contains(rescue.Status),
+        cancellationToken);
+
+    private Task<RescueRequest?> FindBusyAssignmentAsync(
+        Guid supporterUserId,
+        CancellationToken cancellationToken) => rescues.FirstOrDefaultAsync(
+        rescue => rescue.SupporterUserId == supporterUserId &&
+            BusyStatuses.Contains(rescue.Status) &&
+            (rescue.SosRequest.Status == "pending" ||
+             rescue.SosRequest.Status == "active"),
         cancellationToken);
 
     private static AcceptRescueResponse ToResponse(RescueRequest rescue) => new(
@@ -353,7 +580,134 @@ public sealed class RescueService(
             rescue.Status,
             ToDateTimeOffset(sos.TriggeredAt),
             ToDateTimeOffset(rescue.AssignedAt),
-            ToNullableDateTimeOffset(rescue.RespondedAt));
+            ToNullableDateTimeOffset(rescue.RespondedAt),
+            rescue.CompletionImageUrl,
+            ToNullableDateTimeOffset(rescue.CompletionSubmittedAt),
+            ToNullableDateTimeOffset(rescue.ReviewedAt),
+            rescue.ReviewNote);
+    }
+
+    private static RescueCompletionReviewItemResponse ToReviewItem(
+        RescueRequest rescue,
+        RescueRewardPolicyAssessmentResponse? rewardPolicy = null)
+    {
+        var sos = rescue.SosRequest;
+        var location = sos.LastLocation ?? sos.Location;
+        return new RescueCompletionReviewItemResponse(
+            rescue.RescueRequestId,
+            rescue.SosRequestId,
+            rescue.SupporterUserId,
+            rescue.SupporterUser.FullName,
+            sos.RequesterUserId,
+            sos.RequesterUser.FullName,
+            sos.DangerLevel,
+            rescue.Status,
+            rescue.CompletionImageUrl!,
+            ToDateTimeOffset(rescue.CompletionSubmittedAt!.Value),
+            ToDateTimeOffset(rescue.AssignedAt),
+            ToNullableDateTimeOffset(rescue.RespondedAt),
+            location.Y,
+            location.X,
+            ToDateTimeOffset(sos.TriggeredAt),
+            ToNullableDateTimeOffset(rescue.ReviewedAt),
+            rescue.ReviewNote,
+            rewardPolicy);
+    }
+
+    private static RescueRewardPolicyAssessmentResponse ToRewardPolicyAssessment(
+        SOS.DAL.Repositories.Models.RescueRewardPolicyData data)
+    {
+        var pointsRemaining = Math.Max(0, DailyRescueRewardPointCap - data.PointsAwardedToday);
+        var requiresPairOverride = data.SamePairRewardsLast24Hours > 0;
+        var dailyCapWouldBeExceeded = data.PointsAwardedToday + CompletionRewardPoints >
+            DailyRescueRewardPointCap;
+        var warnings = new List<string>();
+        if (requiresPairOverride)
+            warnings.Add("This Customer-Supporter pair already received a reward in the last 24 hours.");
+        if (dailyCapWouldBeExceeded)
+            warnings.Add($"This award would exceed the {DailyRescueRewardPointCap}-point daily limit.");
+        if (data.SamePairRewardsLast30Days >= 3)
+            warnings.Add($"This pair received {data.SamePairRewardsLast30Days} rewards in the last 30 days.");
+        if (data.ReciprocalRewardsLast30Days > 0)
+            warnings.Add("The requester and Supporter have rewarded rescue activity in both directions.");
+        if (data.SupporterRewardsLast30Days >= 4 && data.DistinctRequestersLast30Days <= 2)
+            warnings.Add("Most recent rewards are concentrated among two or fewer requester accounts.");
+
+        var recentRewards = data.RecentRewards.Select(history =>
+        {
+            var assignment = history.RescueRequest!;
+            var requester = assignment.SosRequest.RequesterUser;
+            return new RescueRewardHistoryItemResponse(
+                assignment.RescueRequestId,
+                assignment.SosRequest.RequesterUserId,
+                requester.FullName,
+                history.PointDelta,
+                ToDateTimeOffset(history.CreatedAt));
+        }).ToArray();
+
+        return new RescueRewardPolicyAssessmentResponse(
+            CompletionRewardPoints,
+            DailyRescueRewardPointCap,
+            data.PointsAwardedToday,
+            pointsRemaining,
+            data.SamePairRewardsLast24Hours,
+            ToNullableDateTimeOffset(data.LastSamePairRewardAt),
+            data.SamePairRewardsLast30Days,
+            data.ReciprocalRewardsLast30Days,
+            data.SupporterRewardsLast30Days,
+            data.DistinctRequestersLast30Days,
+            requiresPairOverride,
+            dailyCapWouldBeExceeded,
+            warnings,
+            recentRewards);
+    }
+
+    private static (DateTime Start, DateTime End) GetVietnamDayBounds(DateTimeOffset utcNow)
+    {
+        var localNow = utcNow.ToOffset(VietnamUtcOffset);
+        var localStart = new DateTimeOffset(
+            localNow.Year,
+            localNow.Month,
+            localNow.Day,
+            0,
+            0,
+            0,
+            VietnamUtcOffset);
+        return (localStart.UtcDateTime, localStart.AddDays(1).UtcDateTime);
+    }
+
+    private static void ValidateReviewPagination(int page, int pageSize)
+    {
+        if (page is < 1 or > 1_000_000 || pageSize is < 1 or > 100)
+            throw new RequestValidationException(
+                "Page must be between 1 and 1000000; pageSize must be between 1 and 100.");
+    }
+
+    private async Task PublishRescueStatusSafelyAsync(
+        RescueRequest rescue,
+        CancellationToken cancellationToken)
+    {
+        if (realtime is null) return;
+        try
+        {
+            await realtime.PublishRescueStatusChangedAsync(
+                rescue.SosRequestId,
+                rescue.RescueRequestId,
+                rescue.Status,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Persistence already succeeded; cancellation must not make the client retry the decision.
+        }
+        catch (Exception exception)
+        {
+            logger?.LogWarning(
+                exception,
+                "Rescue {RescueRequestId} changed to {Status}, but its realtime update could not be published.",
+                rescue.RescueRequestId,
+                rescue.Status);
+        }
     }
 
     private static string ToDistanceBand(Point? supporterLocation, double latitude, double longitude)

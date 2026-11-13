@@ -90,6 +90,87 @@ public sealed class SosRequestService : ISosRequestService
             .ToList();
     }
 
+    public async Task<SosTrackingResponse> GetTrackingForDispatcherAsync(
+        Guid sosRequestId,
+        string loginType,
+        string role,
+        CancellationToken cancellationToken = default)
+    {
+        if (sosRequestId == Guid.Empty)
+            throw new ArgumentException(null, nameof(sosRequestId));
+        if (!string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(role, "Dispatcher", StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException();
+
+        var request = await _sosRequestRepository.GetTrackingAsync(
+            sosRequestId,
+            cancellationToken) ?? throw new KeyNotFoundException();
+        if (request.Status is not ("pending" or "active") || !ReadAudienceSetting(
+                request.SettingsSnapshot,
+                "notifyContacts",
+                request.RequesterUser.NotifyContacts))
+            throw new KeyNotFoundException();
+        var location = request.LastLocation ?? request.Location;
+        var capturedAt = request.LastLocationCapturedAt ?? request.LocationCapturedAt;
+        var trackedStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "accepted", "en_route", "arrived"
+        };
+        var supporters = request.RescueRequests
+            .OrderBy(rescue => rescue.AssignedAt)
+            .ThenBy(rescue => rescue.RescueRequestId)
+            .Select(rescue =>
+            {
+                var mayExposeLiveLocation = trackedStatuses.Contains(rescue.Status) &&
+                    rescue.SupporterUser.SupportLocation is not null;
+                return new SosTrackingSupporterResponse
+                {
+                    RescueRequestId = rescue.RescueRequestId,
+                    SupporterUserId = rescue.SupporterUserId,
+                    SupporterName = rescue.SupporterUser.FullName,
+                    SupporterAvatarUrl = rescue.SupporterUser.AvatarUrl,
+                    Status = rescue.Status,
+                    AssignedAt = ToOffset(rescue.AssignedAt),
+                    RespondedAt = ToOffset(rescue.RespondedAt),
+                    CompletionSubmittedAt = ToOffset(rescue.CompletionSubmittedAt),
+                    CompletedAt = ToOffset(rescue.CompletedAt),
+                    ReviewedAt = ToOffset(rescue.ReviewedAt),
+                    Latitude = mayExposeLiveLocation
+                        ? rescue.SupporterUser.SupportLocation!.Y
+                        : null,
+                    Longitude = mayExposeLiveLocation
+                        ? rescue.SupporterUser.SupportLocation!.X
+                        : null,
+                    LocationCapturedAt = mayExposeLiveLocation
+                        ? ToOffset(rescue.SupporterUser.SupportLocationCapturedAt)
+                        : null
+                };
+            })
+            .ToList();
+
+        return new SosTrackingResponse
+        {
+            SosRequestId = request.SosRequestId,
+            RequesterUserId = request.RequesterUserId,
+            RequesterName = request.RequesterUser.FullName,
+            RequesterPhoneNumber = request.RequesterUser.PhoneNumber,
+            RequesterAvatarUrl = request.RequesterUser.AvatarUrl,
+            Message = request.MessageSnapshot,
+            Latitude = location.Y,
+            Longitude = location.X,
+            LocationAccuracyM = request.LocationAccuracyM,
+            LocationCapturedAt = ToOffset(capturedAt),
+            DangerLevel = request.DangerLevel,
+            Status = request.Status,
+            TriggeredAt = ToOffset(request.TriggeredAt),
+            ClosedAt = ToOffset(request.ClosedAt),
+            AcceptedSupporterCount = supporters.Count(item =>
+                item.Status is "accepted" or "en_route" or "arrived" or
+                    "pending_review" or "completed"),
+            Supporters = supporters
+        };
+    }
+
     public async Task<CreateSosResponse> CreateAsync(
         Guid requesterUserId,
         CreateSosRequest request,
@@ -131,6 +212,24 @@ public sealed class SosRequestService : ISosRequestService
                     requesterUserId, requester.FullName, requester.PhoneNumber,
                     result.Entity.MessageSnapshot, result.Entity.SosRequestId,
                     notifySupportersAndDispatchers, notifySafetyCircle, cancellationToken);
+            }
+        }
+
+        if (result.Created && _realtime is not null)
+        {
+            try
+            {
+                await _realtime.PublishSosUpdatedAsync(
+                    result.Entity.SosRequestId,
+                    result.Entity.Status,
+                    cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger?.LogWarning(
+                    exception,
+                    "SOS {SosRequestId} was created, but its realtime update could not be published.",
+                    result.Entity.SosRequestId);
             }
         }
 
@@ -343,5 +442,11 @@ public sealed class SosRequestService : ISosRequestService
                 DateTime.SpecifyKind(request.TriggeredAt, DateTimeKind.Utc))
         };
     }
+
+    private static DateTimeOffset ToOffset(DateTime value) => new(
+        DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    private static DateTimeOffset? ToOffset(DateTime? value) =>
+        value.HasValue ? ToOffset(value.Value) : null;
 
 }

@@ -1,5 +1,6 @@
 import 'package:community_emergency_sos/app/routes.dart';
 import 'package:community_emergency_sos/models/rescue_model.dart';
+import 'package:community_emergency_sos/models/location_model.dart';
 import 'package:community_emergency_sos/presentation/screens/rescue/rescue_request_details_screen.dart';
 import 'package:community_emergency_sos/data/repositories/rescue_repository.dart';
 import 'package:community_emergency_sos/providers/rescue_provider.dart';
@@ -33,7 +34,15 @@ void main() {
         create: (_) => RescueProvider(_FakeRescueRepository()),
         child: MaterialApp(
           routes: {
-            AppRoutes.map: (_) => const Scaffold(body: Text('Map screen')),
+            AppRoutes.map: (context) {
+              final destination =
+                  ModalRoute.of(context)?.settings.arguments as LocationDetail;
+              return Scaffold(
+                body: Text(
+                  '${destination.name}: ${destination.latitude}, ${destination.longitude}',
+                ),
+              );
+            },
           },
           home: RescueRequestDetailsScreen(detail: detail),
         ),
@@ -60,7 +69,33 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('open-rescue-detail-map')));
     await tester.pumpAndSettle();
-    expect(find.text('Map screen'), findsOneWidget);
+    expect(find.text('SOS location: 10.7769, 106.7009'), findsOneWidget);
+  });
+
+  test('builds protected detail from a rescue history item', () {
+    final detail = RescueDetail.fromHistory(
+      RescueHistoryItem(
+        rescueRequestId: 'rescue-history-1',
+        sosRequestId: 'sos-history-1',
+        requesterUserId: 'requester-history-1',
+        requesterName: 'Tran Binh',
+        message: 'History detail',
+        dangerLevel: 'medium',
+        sosStatus: 'completed',
+        rescueStatus: 'completed',
+        latitude: 10.1,
+        longitude: 106.2,
+        triggeredAt: DateTime.utc(2026, 11, 1, 8),
+        assignedAt: DateTime.utc(2026, 11, 1, 8, 2),
+        completionImageUrl: 'https://example.test/evidence.jpg',
+      ),
+    );
+
+    expect(detail.rescueRequestId, 'rescue-history-1');
+    expect(detail.requesterName, 'Tran Binh');
+    expect(detail.supportStatus, 'completed');
+    expect(detail.latitude, 10.1);
+    expect(detail.completionImageUrl, 'https://example.test/evidence.jpg');
   });
 
   testWidgets('requests more help from supporters and Dispatcher', (
@@ -85,6 +120,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Create Additional Rescue Request'), findsWidgets);
     expect(find.text('Other nearby supporters'), findsOneWidget);
     expect(find.text('Dispatcher'), findsOneWidget);
     expect(find.text('Supporters and Dispatcher'), findsOneWidget);
@@ -164,4 +200,10 @@ class _FakeRescueRepository implements RescueRepository {
 
   @override
   Future<List<RescueModel>> getRescues() => throw UnimplementedError();
+
+  @override
+  Future<RescueCompletionSubmission> submitCompletion(
+    String rescueRequestId,
+    String imagePath,
+  ) => throw UnimplementedError();
 }

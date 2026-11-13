@@ -23,6 +23,14 @@ public partial class RescueRequest
 
     public string? CancelReason { get; set; }
 
+    public string? CompletionImageUrl { get; set; }
+
+    public DateTime? CompletionSubmittedAt { get; set; }
+
+    public DateTime? ReviewedAt { get; set; }
+
+    public string? ReviewNote { get; set; }
+
     public virtual Staff? DispatcherStaff { get; set; }
 
     public virtual SosRequest SosRequest { get; set; } = null!;

@@ -226,6 +226,10 @@ public sealed class SosDispatchService(
             })
             .OrderBy(candidate => candidate.DistanceKm)
             .ToList();
+        var busySupporterIds = await rescues.GetBusySupporterIdsAsync(
+            candidates.Select(candidate => candidate.AppUserId).ToArray(),
+            cancellationToken);
+        candidates.RemoveAll(candidate => busySupporterIds.Contains(candidate.AppUserId));
 
         var radius = ResolveRadiusKm(
             now - request.TriggeredAt,
@@ -247,7 +251,7 @@ public sealed class SosDispatchService(
             null,
             cancellationToken);
         var requestLocation = request.LastLocation ?? request.Location;
-        return supporters
+        var candidates = supporters
             .Where(supporter =>
                 supporter.IsAvailableForSupport &&
                 string.Equals(
@@ -259,6 +263,11 @@ public sealed class SosDispatchService(
                 DistanceKm(requestLocation, supporter.SupportLocation) <= RadiusStepsKm[^1])
             .Select(supporter => supporter.AppUserId)
             .ToHashSet();
+        var busySupporterIds = await rescues.GetBusySupporterIdsAsync(
+            candidates.ToArray(),
+            cancellationToken);
+        candidates.ExceptWith(busySupporterIds);
+        return candidates;
     }
 
     private async Task<HashSet<(Guid? UserId, Guid? StaffId)>> GetExistingRecipientsAsync(

@@ -1264,7 +1264,14 @@ public partial class SosDbContext : DbContext
             entity.HasIndex(e => new { e.SupporterUserId, e.AssignedAt }, "ix_rescue_supporter_assigned_at")
                 .IsDescending(false, true);
 
+            entity.HasIndex(e => new { e.CompletionSubmittedAt, e.RescueRequestId }, "ix_rescue_pending_review_submitted")
+                .HasFilter("((status)::text = 'pending_review'::text)");
+
             entity.HasIndex(e => new { e.SosRequestId, e.SupporterUserId }, "ux_open_rescue_assignment")
+                .IsUnique()
+                .HasFilter("((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying, 'pending_review'::character varying])::text[]))");
+
+            entity.HasIndex(e => e.SupporterUserId, "ux_active_rescue_per_supporter")
                 .IsUnique()
                 .HasFilter("((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying])::text[]))");
 
@@ -1275,9 +1282,15 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("assigned_at");
             entity.Property(e => e.CancelReason).HasColumnName("cancel_reason");
+            entity.Property(e => e.CompletionImageUrl)
+                .HasMaxLength(2048)
+                .HasColumnName("completion_image_url");
+            entity.Property(e => e.CompletionSubmittedAt).HasColumnName("completion_submitted_at");
             entity.Property(e => e.CompletedAt).HasColumnName("completed_at");
             entity.Property(e => e.DispatcherStaffId).HasColumnName("dispatcher_staff_id");
             entity.Property(e => e.RespondedAt).HasColumnName("responded_at");
+            entity.Property(e => e.ReviewedAt).HasColumnName("reviewed_at");
+            entity.Property(e => e.ReviewNote).HasColumnName("review_note");
             entity.Property(e => e.SosRequestId).HasColumnName("sos_request_id");
             entity.Property(e => e.Status)
                 .HasMaxLength(30)

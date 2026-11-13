@@ -10,6 +10,12 @@ public interface ISosRequestService
         string role,
         CancellationToken cancellationToken = default);
 
+    Task<SosTrackingResponse> GetTrackingForDispatcherAsync(
+        Guid sosRequestId,
+        string loginType,
+        string role,
+        CancellationToken cancellationToken = default);
+
     Task<CreateSosResponse> CreateAsync(
         Guid requesterUserId,
         CreateSosRequest request,

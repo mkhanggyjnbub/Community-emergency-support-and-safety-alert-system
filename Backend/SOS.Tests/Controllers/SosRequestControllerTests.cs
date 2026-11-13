@@ -59,6 +59,18 @@ public sealed class SosRequestControllerTests
         Assert.AreEqual(authenticatedUserId, service.CreateRequesterUserId);
     }
 
+    [TestMethod]
+    public void GetTracking_RequiresDispatcherRole()
+    {
+        var method = typeof(SosRequestController).GetMethod(nameof(SosRequestController.GetTracking));
+        var attribute = method?.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .SingleOrDefault();
+
+        Assert.IsNotNull(attribute);
+        Assert.AreEqual("Dispatcher", attribute.Roles);
+    }
+
     private sealed class SosRequestServiceStub : ISosRequestService
     {
         public Guid? CreateRequesterUserId { get; private set; }
@@ -67,6 +79,11 @@ public sealed class SosRequestControllerTests
             Guid actorId, string loginType, string role,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ActiveSosMapResponse>>([]);
+
+        public Task<SosTrackingResponse> GetTrackingForDispatcherAsync(
+            Guid sosRequestId, string loginType, string role,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
 
         public Task<CreateSosResponse> CreateAsync(
             Guid requesterUserId,

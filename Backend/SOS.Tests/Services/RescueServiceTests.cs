@@ -7,7 +7,9 @@ using SOS.BLL.DTOs.SosRequests;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.Tests.Services;
 
@@ -24,6 +26,21 @@ public sealed class RescueServiceTests
         var sosRequests = new Mock<ISosRequestRepository>();
         var users = new Mock<IUserRepository>();
         var notifications = new Mock<INotificationRepository>();
+        var staleAssignment = new RescueRequest
+        {
+            RescueRequestId = Guid.CreateVersion7(),
+            SosRequestId = Guid.CreateVersion7(),
+            SupporterUserId = supporterId,
+            Status = "accepted",
+            SosRequest = new SosRequest { Status = "resolved" }
+        };
+        rescues.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, bool>>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((System.Linq.Expressions.Expression<Func<RescueRequest, bool>> predicate,
+                CancellationToken _) => predicate.Compile()(staleAssignment)
+                    ? staleAssignment
+                    : null);
         users.Setup(repository => repository.GetByIdAsync(
                 It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AppUser
@@ -73,6 +90,79 @@ public sealed class RescueServiceTests
         Assert.AreEqual("Within 1 km", result[0].DistanceBand);
         Assert.IsNull(typeof(SOS.BLL.DTOs.Rescue.AvailableRescueResponse).GetProperty("RequesterName"));
         Assert.IsNull(typeof(SOS.BLL.DTOs.Rescue.AvailableRescueResponse).GetProperty("Latitude"));
+    }
+
+    [TestMethod]
+    public async Task GetAvailableAsync_WhenSupporterIsBusy_ReturnsOnlyCurrentRescue()
+    {
+        var supporterId = Guid.CreateVersion7();
+        var currentSosId = Guid.CreateVersion7();
+        var otherSosId = Guid.CreateVersion7();
+        var currentRescueId = Guid.CreateVersion7();
+        var rescues = new Mock<IRescueRepository>();
+        var sosRequests = new Mock<ISosRequestRepository>();
+        var users = new Mock<IUserRepository>();
+        var notifications = new Mock<INotificationRepository>();
+        users.Setup(repository => repository.GetByIdAsync(
+                It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AppUser
+            {
+                AppUserId = supporterId,
+                UserType = "Supporter",
+                Status = "active",
+                SupporterStatus = "active",
+                IsAvailableForSupport = true,
+                SupportLocation = new Point(106.70, 10.77) { SRID = 4326 }
+            });
+        var busy = new RescueRequest
+        {
+            RescueRequestId = currentRescueId,
+            SosRequestId = currentSosId,
+            SupporterUserId = supporterId,
+            Status = "accepted",
+            AssignedAt = DateTime.UtcNow
+        };
+        rescues.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, bool>>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(busy);
+        rescues.Setup(repository => repository.GetPageAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, bool>>>(),
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, object>>>(),
+                1, 100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<RescueRequest> { busy }, 1));
+        notifications.Setup(repository => repository.GetNotificationsByRecipientAsync(
+                supporterId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { currentSosId, otherSosId }.Select(id => new NotificationRecipient
+            {
+                AppUserId = supporterId,
+                Notification = new Notification
+                {
+                    NotificationType = "sos_alert",
+                    TargetType = "sos_request",
+                    TargetId = id
+                }
+            }).ToArray());
+        sosRequests.Setup(repository => repository.GetActiveAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { currentSosId, otherSosId }.Select(id => new SosRequest
+            {
+                SosRequestId = id,
+                RequesterUserId = Guid.CreateVersion7(),
+                RequesterUser = new AppUser { FullName = "Requester" },
+                Location = new Point(106.705, 10.775) { SRID = 4326 },
+                LocationCapturedAt = DateTime.UtcNow,
+                DangerLevel = "high",
+                Status = "active",
+                TriggeredAt = DateTime.UtcNow
+            }).ToArray());
+        var service = new RescueService(
+            rescues.Object, sosRequests.Object, users.Object, notifications.Object, TimeProvider.System);
+
+        var result = await service.GetAvailableAsync(supporterId);
+
+        Assert.HasCount(1, result);
+        Assert.AreEqual(currentSosId, result[0].SosRequestId);
+        Assert.AreEqual(currentRescueId, result[0].RescueRequestId);
     }
 
     [TestMethod]
@@ -307,6 +397,52 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
+    public async Task AcceptAsync_WhenSupporterHasAnotherActiveRescue_IsRejected()
+    {
+        var supporterId = Guid.CreateVersion7();
+        var requestedSosId = Guid.CreateVersion7();
+        var rescues = new Mock<IRescueRepository>();
+        var sosRequests = new Mock<ISosRequestRepository>();
+        var users = new Mock<IUserRepository>();
+        users.Setup(repository => repository.GetByIdAsync(
+                It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AppUser
+            {
+                AppUserId = supporterId,
+                UserType = "Supporter",
+                Status = "active",
+                SupporterStatus = "active",
+                IsAvailableForSupport = true
+            });
+        rescues.SetupSequence(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, bool>>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((RescueRequest?)null)
+            .ReturnsAsync(new RescueRequest
+            {
+                RescueRequestId = Guid.CreateVersion7(),
+                SosRequestId = Guid.CreateVersion7(),
+                SupporterUserId = supporterId,
+                Status = "arrived"
+            });
+        var service = new RescueService(
+            rescues.Object,
+            sosRequests.Object,
+            users.Object,
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System);
+
+        var exception = await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.AcceptAsync(supporterId, requestedSosId));
+
+        StringAssert.Contains(exception.Message, "current rescue");
+        rescues.Verify(repository => repository.AddAsync(
+            It.IsAny<RescueRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        sosRequests.Verify(repository => repository.GetForUpdateAsync(
+            It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task CreateAdditionalRequestAsync_UsesOwnedActiveAssignmentAndSelectedAudience()
     {
         var supporterId = Guid.CreateVersion7();
@@ -385,5 +521,245 @@ public sealed class RescueServiceTests
             It.IsAny<Guid>(),
             It.IsAny<Guid>(),
             It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task SubmitCompletionAsync_UploadsValidatedImageAndMovesRescueToPendingReview()
+    {
+        var supporterId = Guid.CreateVersion7();
+        var rescueId = Guid.CreateVersion7();
+        var rescues = new Mock<IRescueRepository>();
+        var rescue = new RescueRequest
+        {
+            RescueRequestId = rescueId,
+            SupporterUserId = supporterId,
+            Status = "arrived"
+        };
+        rescues.Setup(repository => repository.GetDetailAsync(
+                rescueId, supporterId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(rescue);
+        var storage = new CompletionImageStorageStub();
+        var bytes = new byte[] { 255, 216, 255, 0, 255, 217 };
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System,
+            completionImages: storage);
+
+        var result = await service.SubmitCompletionAsync(
+            supporterId,
+            rescueId,
+            new SubmitRescueCompletionRequest
+            {
+                Image = new MemoryStream(bytes),
+                ImageFileName = "completion.jpg",
+                ImageContentType = "image/jpeg",
+                ImageSizeBytes = bytes.Length
+            });
+
+        Assert.AreEqual("pending_review", result.Status);
+        Assert.AreEqual("pending_review", rescue.Status);
+        Assert.AreEqual(storage.Url, rescue.CompletionImageUrl);
+        Assert.IsNotNull(rescue.CompletionSubmittedAt);
+        Assert.AreEqual(1, storage.UploadCount);
+        rescues.Verify(repository => repository.Update(rescue), Times.Once);
+        rescues.Verify(repository => repository.SaveChangesAsync(
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ReviewCompletionAsync_ApprovesThroughAtomicRepositoryWithReward()
+    {
+        var dispatcherId = Guid.CreateVersion7();
+        var rescueId = Guid.CreateVersion7();
+        var rescues = new Mock<IRescueRepository>();
+        var rescue = CreatePendingReviewRescue(rescueId);
+        rescues.Setup(repository => repository.GetRewardPolicyDataAsync(
+                rescueId,
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateRewardPolicyData(rescue));
+        rescues.Setup(repository => repository.ReviewCompletionAsync(
+                rescueId,
+                dispatcherId,
+                true,
+                "Verified",
+                10,
+                50,
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                false,
+                null,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RescueReviewPersistenceResult(
+                new RescueRequest
+                {
+                    RescueRequestId = rescueId,
+                    DispatcherStaffId = dispatcherId,
+                    Status = "completed"
+                },
+                10,
+                false));
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System);
+
+        var result = await service.ReviewCompletionAsync(
+            dispatcherId,
+            rescueId,
+            new ReviewRescueCompletionRequest(true, " Verified "));
+
+        Assert.AreEqual("completed", result.Status);
+        Assert.AreEqual(10, result.AwardedPoints);
+        rescues.VerifyAll();
+    }
+
+    [TestMethod]
+    public async Task ReviewCompletionAsync_RequiresOverrideForRewardedPairWithin24Hours()
+    {
+        var dispatcherId = Guid.CreateVersion7();
+        var rescueId = Guid.CreateVersion7();
+        var rescues = new Mock<IRescueRepository>();
+        var rescue = CreatePendingReviewRescue(rescueId);
+        rescues.Setup(repository => repository.GetRewardPolicyDataAsync(
+                rescueId,
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateRewardPolicyData(rescue, samePairRewardsLast24Hours: 1));
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System);
+
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.ReviewCompletionAsync(
+            dispatcherId,
+            rescueId,
+            new ReviewRescueCompletionRequest(true, "Verified")));
+
+        VerifyNoReviewPersistence(rescues);
+    }
+
+    [TestMethod]
+    public async Task ReviewCompletionAsync_BlocksAwardBeyondDailyCap()
+    {
+        var dispatcherId = Guid.CreateVersion7();
+        var rescueId = Guid.CreateVersion7();
+        var rescues = new Mock<IRescueRepository>();
+        var rescue = CreatePendingReviewRescue(rescueId);
+        rescues.Setup(repository => repository.GetRewardPolicyDataAsync(
+                rescueId,
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateRewardPolicyData(rescue, pointsAwardedToday: 50));
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System);
+
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.ReviewCompletionAsync(
+            dispatcherId,
+            rescueId,
+            new ReviewRescueCompletionRequest(true, "Verified")));
+
+        VerifyNoReviewPersistence(rescues);
+    }
+
+    [TestMethod]
+    public async Task ReviewCompletionAsync_RejectWithoutReasonIsRejectedBeforeDatabaseCall()
+    {
+        var rescues = new Mock<IRescueRepository>();
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System);
+
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            service.ReviewCompletionAsync(
+                Guid.CreateVersion7(),
+                Guid.CreateVersion7(),
+                new ReviewRescueCompletionRequest(false, " ")));
+
+        VerifyNoReviewPersistence(rescues);
+    }
+
+    private static void VerifyNoReviewPersistence(Mock<IRescueRepository> rescues) =>
+        rescues.Verify(repository => repository.ReviewCompletionAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
+            It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<DateTime>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+
+    private static RescueRequest CreatePendingReviewRescue(Guid rescueId)
+    {
+        var requester = new AppUser { AppUserId = Guid.CreateVersion7(), FullName = "Requester" };
+        return new RescueRequest
+        {
+            RescueRequestId = rescueId,
+            SosRequestId = Guid.CreateVersion7(),
+            SupporterUserId = Guid.CreateVersion7(),
+            Status = "pending_review",
+            CompletionImageUrl = "https://example.test/proof.jpg",
+            CompletionSubmittedAt = DateTime.UtcNow,
+            SosRequest = new SosRequest
+            {
+                RequesterUserId = requester.AppUserId,
+                RequesterUser = requester
+            }
+        };
+    }
+
+    private static RescueRewardPolicyData CreateRewardPolicyData(
+        RescueRequest rescue,
+        int pointsAwardedToday = 0,
+        int samePairRewardsLast24Hours = 0) => new(
+        rescue,
+        pointsAwardedToday,
+        samePairRewardsLast24Hours,
+        samePairRewardsLast24Hours > 0 ? DateTime.UtcNow.AddHours(-1) : null,
+        samePairRewardsLast24Hours,
+        0,
+        0,
+        0,
+        []);
+
+    private sealed class CompletionImageStorageStub : IRescueCompletionImageStorage
+    {
+        public string Url { get; } = "https://example.test/rescue-completion.jpg";
+        public int UploadCount { get; private set; }
+
+        public Task<string> UploadAsync(
+            string publicId,
+            Stream content,
+            string fileName,
+            CancellationToken cancellationToken)
+        {
+            UploadCount++;
+            return Task.FromResult(Url);
+        }
+
+        public Task DeleteAsync(string publicId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 }

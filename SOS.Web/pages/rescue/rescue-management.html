@@ -15,18 +15,13 @@
   <div class="app-shell">
     <main class="page-content">
       <div class="rescue-workspace" data-feature="rescue-management" aria-busy="true">
-        <header class="rescue-heading">
-          <div>
-            <h1>Rescue</h1>
-            <p>Choose whether you are ready to receive nearby community SOS requests.</p>
-          </div>
+        <header class="rescue-heading" data-rescue-heading>
+          <h1>Rescue</h1>
         </header>
 
-        <section class="rescue-mode" aria-labelledby="rescueModeTitle">
+        <section class="rescue-mode" aria-labelledby="rescueModeTitle" data-supporter-rescue>
           <div class="rescue-mode__copy">
-            <p class="rescue-mode__label">Support availability</p>
             <h2 id="rescueModeTitle" data-rescue-mode-title>Loading availability…</h2>
-            <p data-rescue-mode-description>Checking your current Supporter status.</p>
           </div>
           <label class="rescue-switch">
             <span class="sr-only">Receive nearby SOS requests</span>
@@ -35,34 +30,40 @@
           </label>
         </section>
 
-        <p class="rescue-feedback" data-rescue-mode-feedback role="status" aria-live="polite"></p>
+        <p class="rescue-feedback" data-rescue-mode-feedback data-supporter-rescue role="status" aria-live="polite"></p>
 
-        <nav class="rescue-tabs" aria-label="Rescue information">
+        <nav class="rescue-tabs" aria-label="Rescue information" data-supporter-rescue>
           <button type="button" data-rescue-tab="requests" aria-selected="true">Current requests</button>
           <button type="button" data-rescue-tab="history" aria-selected="false">Rescue history</button>
         </nav>
 
-        <section class="rescue-panel" data-rescue-panel="requests" aria-labelledby="rescueRequestsTitle">
+        <section class="rescue-panel" data-rescue-panel="requests" data-supporter-rescue aria-label="Current requests">
           <header class="rescue-panel__heading">
-            <div>
-              <h2 id="rescueRequestsTitle">Current requests</h2>
-              <p data-rescue-requests-summary>Loading requests sent to you…</p>
-            </div>
+            <p data-rescue-requests-summary>Loading requests sent to you…</p>
             <button type="button" class="rescue-refresh" data-rescue-requests-refresh>Refresh</button>
           </header>
           <div class="rescue-list" data-rescue-requests-list aria-live="polite"></div>
         </section>
 
-        <section class="rescue-panel" data-rescue-panel="history" aria-labelledby="rescueHistoryTitle" hidden>
+        <section class="rescue-panel" data-rescue-panel="history" data-supporter-rescue aria-label="Rescue history" hidden>
           <header class="rescue-panel__heading">
-            <div>
-              <h2 id="rescueHistoryTitle">Rescue history</h2>
-              <p data-rescue-history-summary>Requests you previously accepted appear here.</p>
-            </div>
+            <p data-rescue-history-summary>Loading rescue history…</p>
             <button type="button" class="rescue-refresh" data-rescue-history-refresh>Refresh</button>
           </header>
           <div class="rescue-list" data-rescue-history-list aria-live="polite"></div>
           <button type="button" class="rescue-load-more" data-rescue-history-more hidden>Load more</button>
+        </section>
+
+        <section class="rescue-panel rescue-review" data-rescue-review-panel hidden aria-labelledby="rescueReviewTitle">
+          <header class="rescue-panel__heading">
+            <div>
+              <h2 id="rescueReviewTitle">Pending completion reviews</h2>
+              <p data-rescue-review-summary>Loading submissions waiting for verification...</p>
+            </div>
+            <button type="button" class="rescue-refresh" data-rescue-review-refresh>Refresh</button>
+          </header>
+          <div class="rescue-list" data-rescue-review-list aria-live="polite"></div>
+          <button type="button" class="rescue-load-more" data-rescue-review-more hidden>Load more</button>
         </section>
       </div>
     </main>

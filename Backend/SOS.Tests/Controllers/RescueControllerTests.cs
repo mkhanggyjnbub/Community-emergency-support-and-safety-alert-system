@@ -82,5 +82,30 @@ public sealed class RescueControllerTests
             CreateAdditionalRescueRequest request,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+
+        public Task<SubmitRescueCompletionResponse> SubmitCompletionAsync(
+            Guid supporterUserId,
+            Guid rescueRequestId,
+            SubmitRescueCompletionRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<RescueCompletionReviewPageResponse> GetPendingReviewsAsync(
+            int page,
+            int pageSize,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<RescueCompletionReviewItemResponse> GetReviewDetailAsync(
+            Guid rescueRequestId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<ReviewRescueCompletionResponse> ReviewCompletionAsync(
+            Guid dispatcherStaffId,
+            Guid rescueRequestId,
+            ReviewRescueCompletionRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 }

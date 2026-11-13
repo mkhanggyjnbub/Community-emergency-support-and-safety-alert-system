@@ -65,6 +65,10 @@ class RescueDetail {
     this.requesterAvatarUrl,
     this.locationAccuracyM,
     this.respondedAt,
+    this.completionImageUrl,
+    this.completionSubmittedAt,
+    this.reviewedAt,
+    this.reviewNote,
   });
 
   final String rescueRequestId;
@@ -83,6 +87,10 @@ class RescueDetail {
   final DateTime triggeredAt;
   final DateTime assignedAt;
   final DateTime? respondedAt;
+  final String? completionImageUrl;
+  final DateTime? completionSubmittedAt;
+  final DateTime? reviewedAt;
+  final String? reviewNote;
 
   factory RescueDetail.fromJson(Map<String, Object?> json) => RescueDetail(
     rescueRequestId: json['rescueRequestId']! as String,
@@ -103,7 +111,55 @@ class RescueDetail {
     triggeredAt: DateTime.parse(json['triggeredAt']! as String).toUtc(),
     assignedAt: DateTime.parse(json['assignedAt']! as String).toUtc(),
     respondedAt: _optionalUtcDate(json['respondedAt']),
+    completionImageUrl: json['completionImageUrl'] as String?,
+    completionSubmittedAt: _optionalUtcDate(json['completionSubmittedAt']),
+    reviewedAt: _optionalUtcDate(json['reviewedAt']),
+    reviewNote: json['reviewNote'] as String?,
   );
+
+  factory RescueDetail.fromHistory(RescueHistoryItem item) => RescueDetail(
+    rescueRequestId: item.rescueRequestId,
+    sosRequestId: item.sosRequestId,
+    requesterUserId: item.requesterUserId,
+    requesterName: item.requesterName,
+    requesterAvatarUrl: item.requesterAvatarUrl,
+    message: item.message,
+    latitude: item.latitude,
+    longitude: item.longitude,
+    locationCapturedAt: item.triggeredAt,
+    dangerLevel: item.dangerLevel,
+    sosStatus: item.sosStatus,
+    supportStatus: item.rescueStatus,
+    triggeredAt: item.triggeredAt,
+    assignedAt: item.assignedAt,
+    respondedAt: item.respondedAt,
+    completionImageUrl: item.completionImageUrl,
+    completionSubmittedAt: item.completionSubmittedAt,
+    reviewedAt: item.reviewedAt,
+    reviewNote: item.reviewNote,
+  );
+}
+
+class RescueCompletionSubmission {
+  const RescueCompletionSubmission({
+    required this.rescueRequestId,
+    required this.status,
+    required this.completionImageUrl,
+    required this.submittedAt,
+  });
+
+  final String rescueRequestId;
+  final String status;
+  final String completionImageUrl;
+  final DateTime submittedAt;
+
+  factory RescueCompletionSubmission.fromJson(Map<String, Object?> json) =>
+      RescueCompletionSubmission(
+        rescueRequestId: json['rescueRequestId']! as String,
+        status: json['status']! as String,
+        completionImageUrl: json['completionImageUrl']! as String,
+        submittedAt: DateTime.parse(json['submittedAt']! as String).toUtc(),
+      );
 }
 
 class RescueAcceptance {
@@ -176,6 +232,10 @@ class RescueHistoryItem {
     this.respondedAt,
     this.completedAt,
     this.cancelReason,
+    this.completionImageUrl,
+    this.completionSubmittedAt,
+    this.reviewedAt,
+    this.reviewNote,
   });
 
   final String rescueRequestId;
@@ -194,6 +254,10 @@ class RescueHistoryItem {
   final DateTime? respondedAt;
   final DateTime? completedAt;
   final String? cancelReason;
+  final String? completionImageUrl;
+  final DateTime? completionSubmittedAt;
+  final DateTime? reviewedAt;
+  final String? reviewNote;
 
   factory RescueHistoryItem.fromJson(Map<String, Object?> json) =>
       RescueHistoryItem(
@@ -213,6 +277,10 @@ class RescueHistoryItem {
         respondedAt: _optionalUtcDate(json['respondedAt']),
         completedAt: _optionalUtcDate(json['completedAt']),
         cancelReason: json['cancelReason'] as String?,
+        completionImageUrl: json['completionImageUrl'] as String?,
+        completionSubmittedAt: _optionalUtcDate(json['completionSubmittedAt']),
+        reviewedAt: _optionalUtcDate(json['reviewedAt']),
+        reviewNote: json['reviewNote'] as String?,
       );
 }
 

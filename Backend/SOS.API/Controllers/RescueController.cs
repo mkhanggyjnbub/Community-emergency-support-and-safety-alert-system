@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SOS.API.Contracts.Rescue;
 using SOS.BLL.DTOs.Rescue;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Constants;
@@ -87,6 +88,35 @@ public sealed class RescueController(IRescueService rescueService) : ControllerB
             supporterId.Value,
             rescueRequestId,
             request,
+            cancellationToken));
+    }
+
+    [HttpPost("{rescueRequestId:guid}/completion")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 6 * 1024 * 1024)]
+    [ProducesResponseType<SubmitRescueCompletionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<SubmitRescueCompletionResponse>> SubmitCompletion(
+        Guid rescueRequestId,
+        [FromForm] SubmitRescueCompletionForm form,
+        CancellationToken cancellationToken)
+    {
+        var supporterId = ResolveSupporterId();
+        if (supporterId is null) return Unauthorized();
+        if (form.Image is null) return BadRequest("A completion image is required.");
+        await using var stream = form.Image.OpenReadStream();
+        return Ok(await rescueService.SubmitCompletionAsync(
+            supporterId.Value,
+            rescueRequestId,
+            new SubmitRescueCompletionRequest
+            {
+                Image = stream,
+                ImageFileName = form.Image.FileName,
+                ImageContentType = form.Image.ContentType,
+                ImageSizeBytes = form.Image.Length
+            },
             cancellationToken));
     }
 

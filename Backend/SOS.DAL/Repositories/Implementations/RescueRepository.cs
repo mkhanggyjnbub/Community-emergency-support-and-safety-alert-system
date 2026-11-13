@@ -2,11 +2,14 @@ using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Implementations;
 
 public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescueRepository
 {
+    private static readonly string[] BusyStatuses = ["pending", "accepted", "en_route", "arrived"];
+
     public RescueRepository(SosDbContext dbContext)
         : base(dbContext)
     {
@@ -18,8 +21,25 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
         await Entities
             .Where(rescue => rescue.SosRequestId == sosRequestId &&
                 (rescue.Status == "pending" || rescue.Status == "accepted" ||
-                 rescue.Status == "en_route" || rescue.Status == "arrived"))
+                 rescue.Status == "en_route" || rescue.Status == "arrived" ||
+                 rescue.Status == "pending_review"))
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlySet<Guid>> GetBusySupporterIdsAsync(
+        IReadOnlyCollection<Guid> supporterUserIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (supporterUserIds.Count == 0) return new HashSet<Guid>();
+        var ids = supporterUserIds.Distinct().ToArray();
+        return await Entities.AsNoTracking()
+            .Where(rescue => ids.Contains(rescue.SupporterUserId) &&
+                BusyStatuses.Contains(rescue.Status) &&
+                (rescue.SosRequest.Status == "pending" ||
+                 rescue.SosRequest.Status == "active"))
+            .Select(rescue => rescue.SupporterUserId)
+            .Distinct()
+            .ToHashSetAsync(cancellationToken);
+    }
 
     public Task<RescueRequest?> GetDetailAsync(
         Guid rescueRequestId,
@@ -32,7 +52,8 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
                 rescue => rescue.RescueRequestId == rescueRequestId &&
                     rescue.SupporterUserId == supporterUserId &&
                     (rescue.Status == "accepted" || rescue.Status == "en_route" ||
-                     rescue.Status == "arrived" || rescue.Status == "completed"),
+                     rescue.Status == "arrived" || rescue.Status == "pending_review" ||
+                     rescue.Status == "completed" || rescue.Status == "rejected"),
                 cancellationToken);
 
     public async Task<(IReadOnlyList<RescueRequest> Items, int TotalCount)> GetHistoryAsync(
@@ -54,5 +75,206 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
             .ToListAsync(cancellationToken);
 
         return (items, totalCount);
+    }
+
+    public async Task<(IReadOnlyList<RescueRequest> Items, int TotalCount)> GetPendingReviewAsync(
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = Entities.AsNoTracking().Where(rescue => rescue.Status == "pending_review");
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .Include(rescue => rescue.SupporterUser)
+            .Include(rescue => rescue.SosRequest)
+                .ThenInclude(sos => sos.RequesterUser)
+            .OrderBy(rescue => rescue.CompletionSubmittedAt)
+            .ThenBy(rescue => rescue.RescueRequestId)
+            .Skip(checked((page - 1) * pageSize))
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+        return (items, totalCount);
+    }
+
+    public Task<RescueRequest?> GetReviewDetailAsync(
+        Guid rescueRequestId,
+        CancellationToken cancellationToken = default) =>
+        Entities.AsNoTracking()
+            .Include(rescue => rescue.SupporterUser)
+            .Include(rescue => rescue.DispatcherStaff)
+            .Include(rescue => rescue.SosRequest)
+                .ThenInclude(sos => sos.RequesterUser)
+            .SingleOrDefaultAsync(rescue => rescue.RescueRequestId == rescueRequestId,
+                cancellationToken);
+
+    public async Task<RescueRewardPolicyData?> GetRewardPolicyDataAsync(
+        Guid rescueRequestId,
+        DateTime pairWindowStart,
+        DateTime historyWindowStart,
+        DateTime dayStart,
+        DateTime dayEnd,
+        CancellationToken cancellationToken = default)
+    {
+        var rescue = await GetReviewDetailAsync(rescueRequestId, cancellationToken);
+        if (rescue is null) return null;
+
+        var supporterId = rescue.SupporterUserId;
+        var requesterId = rescue.SosRequest.RequesterUserId;
+        var supporterRewards = await DbContext.SupportPointHistories.AsNoTracking()
+            .Include(history => history.RescueRequest!)
+                .ThenInclude(assignment => assignment.SosRequest)
+                    .ThenInclude(sos => sos.RequesterUser)
+            .Where(history => history.SupporterUserId == supporterId &&
+                history.EventType == "rescue_reward" &&
+                history.PointDelta > 0 &&
+                history.RescueRequestId != null &&
+                history.CreatedAt >= historyWindowStart)
+            .OrderByDescending(history => history.CreatedAt)
+            .ThenByDescending(history => history.SupportPointHistoryId)
+            .ToListAsync(cancellationToken);
+        var samePairRewards = supporterRewards
+            .Where(history => history.RescueRequest!.SosRequest.RequesterUserId == requesterId)
+            .ToArray();
+        var reciprocalRewards = await DbContext.SupportPointHistories.AsNoTracking()
+            .CountAsync(history => history.SupporterUserId == requesterId &&
+                history.EventType == "rescue_reward" &&
+                history.PointDelta > 0 &&
+                history.RescueRequestId != null &&
+                history.CreatedAt >= historyWindowStart &&
+                history.RescueRequest!.SosRequest.RequesterUserId == supporterId,
+                cancellationToken);
+        var pointsAwardedToday = supporterRewards
+            .Where(history => history.CreatedAt >= dayStart && history.CreatedAt < dayEnd)
+            .Sum(history => history.PointDelta);
+
+        return new RescueRewardPolicyData(
+            rescue,
+            pointsAwardedToday,
+            samePairRewards.Count(history => history.CreatedAt >= pairWindowStart),
+            samePairRewards.FirstOrDefault()?.CreatedAt,
+            samePairRewards.Length,
+            reciprocalRewards,
+            supporterRewards.Count,
+            supporterRewards.Select(history =>
+                    history.RescueRequest!.SosRequest.RequesterUserId)
+                .Distinct()
+                .Count(),
+            supporterRewards.Take(10).ToArray());
+    }
+
+    public async Task<RescueReviewPersistenceResult?> ReviewCompletionAsync(
+        Guid rescueRequestId,
+        Guid dispatcherStaffId,
+        bool approved,
+        string? reviewNote,
+        int rewardPoints,
+        int dailyPointCap,
+        DateTime pairWindowStart,
+        DateTime dayStart,
+        DateTime dayEnd,
+        bool overridePairLimit,
+        string? overrideReason,
+        DateTime reviewedAt,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            await DbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM rescue_request WHERE rescue_request_id = {rescueRequestId} FOR UPDATE",
+                cancellationToken);
+            var rescue = await Entities
+                .Include(item => item.SosRequest)
+                .SingleOrDefaultAsync(
+                item => item.RescueRequestId == rescueRequestId,
+                cancellationToken);
+            if (rescue is null) return null;
+            if (rescue.Status != "pending_review")
+                throw new InvalidOperationException("This rescue completion has already been reviewed.");
+
+            await DbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM app_user WHERE app_user_id = {rescue.SupporterUserId} FOR UPDATE",
+                cancellationToken);
+
+            var pairRewardExists = false;
+            var pointsAwardedToday = 0;
+            if (approved)
+            {
+                pairRewardExists = await DbContext.SupportPointHistories.AnyAsync(history =>
+                    history.SupporterUserId == rescue.SupporterUserId &&
+                    history.EventType == "rescue_reward" &&
+                    history.PointDelta > 0 &&
+                    history.CreatedAt >= pairWindowStart &&
+                    history.RescueRequestId != null &&
+                    history.RescueRequest!.SosRequest.RequesterUserId == rescue.SosRequest.RequesterUserId,
+                    cancellationToken);
+                if (pairRewardExists && !overridePairLimit)
+                    throw new InvalidOperationException(
+                        "This Customer-Supporter pair already received a rescue reward in the last 24 hours.");
+
+                pointsAwardedToday = await DbContext.SupportPointHistories
+                    .Where(history => history.SupporterUserId == rescue.SupporterUserId &&
+                        history.EventType == "rescue_reward" &&
+                        history.PointDelta > 0 &&
+                        history.CreatedAt >= dayStart && history.CreatedAt < dayEnd)
+                    .SumAsync(history => (int?)history.PointDelta, cancellationToken) ?? 0;
+                if (pointsAwardedToday + rewardPoints > dailyPointCap)
+                    throw new InvalidOperationException(
+                        $"This Supporter has reached the daily rescue reward limit of {dailyPointCap} points.");
+            }
+
+            rescue.DispatcherStaffId = dispatcherStaffId;
+            rescue.ReviewedAt = reviewedAt;
+            rescue.ReviewNote = reviewNote;
+            rescue.Status = approved ? "completed" : "rejected";
+            rescue.CompletedAt = approved ? reviewedAt : null;
+
+            if (approved)
+            {
+                var performance = await DbContext.SupporterPerformances.SingleOrDefaultAsync(
+                    item => item.SupporterUserId == rescue.SupporterUserId,
+                    cancellationToken);
+                if (performance is null)
+                {
+                    performance = new SupporterPerformance
+                    {
+                        SupporterUserId = rescue.SupporterUserId,
+                        UpdatedAt = reviewedAt
+                    };
+                    await DbContext.SupporterPerformances.AddAsync(performance, cancellationToken);
+                }
+
+                performance.CompletedRescues++;
+                performance.CurrentSupportPoints += rewardPoints;
+                performance.UpdatedAt = reviewedAt;
+                await DbContext.SupportPointHistories.AddAsync(new SupportPointHistory
+                {
+                    SupportPointHistoryId = Guid.CreateVersion7(),
+                    SupporterUserId = rescue.SupporterUserId,
+                    RescueRequestId = rescue.RescueRequestId,
+                    PointDelta = rewardPoints,
+                    BalanceAfter = performance.CurrentSupportPoints,
+                    EventType = "rescue_reward",
+                    Reason = pairRewardExists && overridePairLimit
+                        ? $"Dispatcher approved rescue completion evidence with a 24-hour pair exception: {overrideReason}"
+                        : "Dispatcher approved rescue completion evidence.",
+                    ApprovedByStaffId = dispatcherStaffId,
+                    IdempotencyKey = $"rescue-completion:{rescue.RescueRequestId:N}",
+                    CreatedAt = reviewedAt
+                }, cancellationToken);
+            }
+
+            await DbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new RescueReviewPersistenceResult(
+                rescue,
+                approved ? rewardPoints : 0,
+                approved && pairRewardExists && overridePairLimit);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
     }
 }

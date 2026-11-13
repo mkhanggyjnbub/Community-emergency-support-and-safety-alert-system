@@ -20,6 +20,10 @@ const notification = {
 test('managed popup accepts emergency and SOS lifecycle notifications for app users', () => {
   assert.equal(shouldShowManagedNotificationPopup(notification, 'Customer'), false);
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'emergency' }, 'Supporter'), true);
+  const currentSos = { ...notification, notificationType: 'sos_alert', createdAt: new Date().toISOString() };
+  assert.equal(shouldShowManagedNotificationPopup(currentSos, 'Supporter'), true);
+  assert.equal(shouldShowManagedNotificationPopup(currentSos, 'Customer'), false);
+  assert.equal(shouldShowManagedNotificationPopup({ ...currentSos, createdAt: '2026-11-05T04:06:00Z' }, 'Supporter'), false);
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'rescue_accepted' }, 'Customer'), true);
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'sos_cancelled' }, 'Supporter'), true);
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'sos_safe' }, 'Supporter'), true);

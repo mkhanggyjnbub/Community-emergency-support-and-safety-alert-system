@@ -88,18 +88,111 @@ test("protected rescue details use the assignment-scoped endpoint", async () => 
   assert.equal(result.requesterName, "Nguyen An");
 });
 
+test("creating an additional rescue request sends the selected audience", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(JSON.stringify({
+      notificationId: "notification-1",
+      rescueRequestId: "rescue-1",
+      sosRequestId: "sos-1",
+      audience: "both",
+      supporterRecipientCount: 2,
+      dispatcherRecipientCount: 1,
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+
+  const result = await rescueService.createAdditionalRequest("rescue-1", "BOTH");
+
+  assert.equal(request.url, "http://localhost:5080/api/rescue/rescue-1/additional-support");
+  assert.equal(request.options.method, "POST");
+  assert.deepEqual(JSON.parse(request.options.body), { audience: "both" });
+  assert.equal(result.supporterRecipientCount, 2);
+  assert.equal(result.dispatcherRecipientCount, 1);
+});
+
+test("dispatcher review queue and decisions use staff-scoped endpoints", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    if (options.method === "GET") {
+      return new Response(JSON.stringify({
+        items: [{ rescueRequestId: "rescue-1", completionImageUrl: "https://example.test/proof.jpg" }],
+        totalCount: 1, page: 1, pageSize: 20, totalPages: 1,
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({
+      rescueRequestId: "rescue-1", status: "completed", awardedPoints: 10,
+    }), { status: 200 });
+  };
+
+  const queue = await rescueService.getPendingReviews();
+  const decision = await rescueService.reviewCompletion("rescue-1", true, "Verified");
+
+  assert.equal(queue.totalCount, 1);
+  assert.equal(requests[0].url, "http://localhost:5080/api/rescue-reviews?page=1&pageSize=20");
+  assert.equal(requests[1].url, "http://localhost:5080/api/rescue-reviews/rescue-1/decision");
+  assert.deepEqual(JSON.parse(requests[1].options.body), {
+    approved: true,
+    note: "Verified",
+    overridePairLimit: false,
+    overrideReason: null,
+  });
+  assert.equal(decision.awardedPoints, 10);
+});
+
+test("dispatcher can record an approved pair-limit exception", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(JSON.stringify({
+      rescueRequestId: "rescue-1", status: "completed", awardedPoints: 10, pairLimitOverridden: true,
+    }), { status: 200 });
+  };
+
+  const result = await rescueService.reviewCompletion("rescue-1", true, "Evidence verified", {
+    overridePairLimit: true,
+    overrideReason: "Separate verified incident",
+  });
+
+  assert.deepEqual(JSON.parse(request.options.body), {
+    approved: true,
+    note: "Evidence verified",
+    overridePairLimit: true,
+    overrideReason: "Separate verified incident",
+  });
+  assert.equal(result.pairLimitOverridden, true);
+});
+
+test("dispatcher rejection requires a reason before making a request", async () => {
+  let called = false;
+  globalThis.fetch = async () => { called = true; return new Response(); };
+  await assert.rejects(
+    rescueService.reviewCompletion("rescue-1", false, "  "),
+    /rejection reason/i,
+  );
+  assert.equal(called, false);
+});
+
 test("rescue page exposes mode, current requests, and accepted history controls", async () => {
   const html = await readFile(new URL("../pages/rescue/rescue-management.html", import.meta.url), "utf8");
   const page = await readFile(new URL("../js/pages/rescueManagementPage.js", import.meta.url), "utf8");
   const app = await readFile(new URL("../js/app.js", import.meta.url), "utf8");
 
   assert.match(html, /data-rescue-mode-toggle/);
+  assert.doesNotMatch(html, /Choose whether you are ready/);
+  assert.doesNotMatch(html, /Support availability/);
+  assert.doesNotMatch(html, /data-rescue-mode-description/);
   assert.match(html, /data-rescue-panel="requests"/);
   assert.match(html, /data-rescue-panel="history"/);
+  assert.match(html, /data-rescue-review-panel/);
   assert.match(page, /rescues\.listRescues\(\)/);
   assert.match(page, /rescues\.acceptRescue\(item\.sosRequestId\)/);
   assert.match(page, /rescues\.getDetail\(accepted\.rescueRequestId\)/);
-  assert.match(page, /Identity and exact location unlock after you accept/);
+  assert.match(page, /Create Additional Rescue Request/);
+  assert.match(page, /rescues\.createAdditionalRequest\(item\.rescueRequestId, audience\)/);
+  assert.doesNotMatch(page, /Identity and exact location appear after you accept/);
+  assert.doesNotMatch(page, /Support accepted/);
   assert.match(page, /rescues\.getHistory\(nextPage, HISTORY_PAGE_SIZE\)/);
   assert.match(page, /sos:notification-received/);
   assert.match(page, /sos:sos-updated/);
@@ -107,5 +200,15 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.doesNotMatch(page, /setInterval/);
   assert.match(app, /onSosUpdated/);
   assert.match(app, /onRescueStatusChanged/);
+  assert.match(app, /sos_cancelled/);
+  assert.match(app, /if \(nextNotification\) publishReceivedNotification\(nextNotification\)/);
+  assert.match(app, /onNotificationReceived\(publishReceivedNotification\)/);
   assert.doesNotMatch(page, /innerHTML/);
+  const reviewPage = await readFile(new URL("../js/pages/rescueReviewPage.js", import.meta.url), "utf8");
+  assert.match(reviewPage, /rescues\.getPendingReviews/);
+  assert.match(reviewPage, /rescues\.getReviewDetail/);
+  assert.match(reviewPage, /rescues\.reviewCompletion/);
+  assert.match(reviewPage, /rewardPolicy/);
+  assert.match(reviewPage, /recentRewards/);
+  assert.doesNotMatch(reviewPage, /innerHTML/);
 });

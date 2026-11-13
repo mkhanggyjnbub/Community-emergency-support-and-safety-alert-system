@@ -121,11 +121,25 @@ void main() {
       provider.dispose();
     },
   );
+
+  test('submit completion forwards the image and clears busy state', () async {
+    final repository = _FakeRescueRepository();
+    final provider = RescueProvider(repository);
+
+    final result = await provider.submitCompletion('rescue-1', 'proof.jpg');
+
+    expect(repository.completionImagePath, 'proof.jpg');
+    expect(result.status, 'pending_review');
+    expect(provider.completionBusy, isFalse);
+    expect(provider.completionError, isNull);
+    provider.dispose();
+  });
 }
 
 class _FakeRescueRepository implements RescueRepository {
   List<RescueModel>? activeRequests;
   String? additionalRequestAudience;
+  String? completionImagePath;
 
   @override
   Future<List<RescueModel>> getRescues() async =>
@@ -193,6 +207,20 @@ class _FakeRescueRepository implements RescueRepository {
     pageSize: pageSize,
     totalPages: 2,
   );
+
+  @override
+  Future<RescueCompletionSubmission> submitCompletion(
+    String rescueRequestId,
+    String imagePath,
+  ) async {
+    completionImagePath = imagePath;
+    return RescueCompletionSubmission(
+      rescueRequestId: rescueRequestId,
+      status: 'pending_review',
+      completionImageUrl: 'https://example.test/proof.jpg',
+      submittedAt: DateTime.utc(2026, 11, 11, 8),
+    );
+  }
 
   RescueHistoryItem _historyItem(String id) => RescueHistoryItem(
     rescueRequestId: id,

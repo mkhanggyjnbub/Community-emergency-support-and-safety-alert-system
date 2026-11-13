@@ -11,4 +11,18 @@ export const rescueApi = {
   getHistory: (page = 1, pageSize = 20) => apiClient.get(
     `/rescue/history?page=${encodeURIComponent(page)}&pageSize=${encodeURIComponent(pageSize)}`,
   ),
+  createAdditionalRequest: (rescueRequestId, audience) => apiClient.post(
+    `/rescue/${encodeURIComponent(rescueRequestId)}/additional-support`,
+    { audience },
+  ),
+  getPendingReviews: (page = 1, pageSize = 20) => apiClient.get(
+    `/rescue-reviews?page=${encodeURIComponent(page)}&pageSize=${encodeURIComponent(pageSize)}`,
+  ),
+  getReviewDetail: (rescueRequestId) => apiClient.get(
+    `/rescue-reviews/${encodeURIComponent(rescueRequestId)}`,
+  ),
+  reviewCompletion: (rescueRequestId, approved, note, overridePairLimit, overrideReason) => apiClient.post(
+    `/rescue-reviews/${encodeURIComponent(rescueRequestId)}/decision`,
+    { approved, note, overridePairLimit, overrideReason },
+  ),
 };

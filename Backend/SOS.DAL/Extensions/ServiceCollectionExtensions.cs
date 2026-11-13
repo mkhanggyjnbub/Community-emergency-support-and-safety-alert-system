@@ -41,6 +41,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IDangerZoneImageStorage, CloudinaryDangerZoneImageStorage>();
         services.AddSingleton<IAvatarStorage, CloudinaryAvatarStorage>();
         services.AddSingleton<IReportImageStorage, CloudinaryReportImageStorage>();
+        services.AddSingleton<IRescueCompletionImageStorage, CloudinaryRescueCompletionImageStorage>();
         services.AddHttpClient("CloudinaryEvidence");
         services.AddHttpClient("CloudinaryDangerZone");
         services.AddSingleton(TimeProvider.System);

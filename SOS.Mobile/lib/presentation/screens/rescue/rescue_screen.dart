@@ -187,6 +187,7 @@ class _RescueScreenState extends State<RescueScreen> {
                   provider: rescue,
                   onRefresh: rescue.loadHistory,
                   onLoadMore: rescue.loadMoreHistory,
+                  onViewDetails: _viewHistoryDetails,
                 )
               else if (isAvailable)
                 _RescueRequestSection(
@@ -278,6 +279,14 @@ class _RescueScreenState extends State<RescueScreen> {
       arguments: detail,
     );
   }
+
+  Future<void> _viewHistoryDetails(RescueHistoryItem item) async {
+    await Navigator.pushNamed(
+      context,
+      AppRoutes.rescueRequestDetails,
+      arguments: RescueDetail.fromHistory(item),
+    );
+  }
 }
 
 class _RescueViewTabs extends StatelessWidget {
@@ -337,11 +346,13 @@ class _RescueHistorySection extends StatelessWidget {
     required this.provider,
     required this.onRefresh,
     required this.onLoadMore,
+    required this.onViewDetails,
   });
 
   final RescueProvider provider;
   final Future<void> Function() onRefresh;
   final Future<void> Function() onLoadMore;
+  final Future<void> Function(RescueHistoryItem item) onViewDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -396,7 +407,10 @@ class _RescueHistorySection extends StatelessWidget {
             const SizedBox(height: 10),
           ],
           for (var index = 0; index < items.length; index++) ...[
-            _RescueHistoryRow(item: items[index]),
+            _RescueHistoryRow(
+              item: items[index],
+              onViewDetails: () => onViewDetails(items[index]),
+            ),
             if (index != items.length - 1) const SizedBox(height: 10),
           ],
           if (provider.hasMoreHistory) ...[
@@ -419,9 +433,10 @@ class _RescueHistorySection extends StatelessWidget {
 }
 
 class _RescueHistoryRow extends StatelessWidget {
-  const _RescueHistoryRow({required this.item});
+  const _RescueHistoryRow({required this.item, required this.onViewDetails});
 
   final RescueHistoryItem item;
+  final VoidCallback onViewDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -497,6 +512,16 @@ class _RescueHistoryRow extends StatelessWidget {
                 ).textTheme.bodySmall?.copyWith(color: colors.error),
               ),
             ],
+            const SizedBox(height: 14),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                key: ValueKey('view-rescue-history-${item.rescueRequestId}'),
+                onPressed: onViewDetails,
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('View details'),
+              ),
+            ),
           ],
         ),
       ),
@@ -642,8 +667,7 @@ class _RescueRequestSection extends StatelessWidget {
               request: requests[index],
               accepting: provider.isAccepting(requests[index].sosRequestId),
               onAccept: () => onAccept(requests[index]),
-              onViewRequestDetails: () =>
-                  onViewRequestDetails(requests[index]),
+              onViewRequestDetails: () => onViewRequestDetails(requests[index]),
             ),
             if (index != requests.length - 1) const SizedBox(height: 10),
           ],

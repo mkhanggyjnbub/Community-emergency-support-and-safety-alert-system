@@ -1,10 +1,21 @@
 const popupRecipientRoles = new Set(["Customer", "Supporter"]);
-const popupNotificationTypes = new Set(["emergency", "rescue_accepted", "sos_cancelled", "sos_safe"]);
+const popupNotificationTypes = new Set(["emergency", "sos_alert", "rescue_accepted", "sos_cancelled", "sos_safe"]);
+const sosAlertPopupMaxAgeMs = 15 * 60 * 1000;
+
+function isCurrentSosAlert(notification, now = Date.now()) {
+  if (notification?.notificationType !== "sos_alert") return true;
+  const createdAt = Date.parse(notification.createdAt);
+  if (!Number.isFinite(createdAt)) return false;
+  const age = now - createdAt;
+  return age >= -60_000 && age <= sosAlertPopupMaxAgeMs;
+}
 
 export function shouldShowManagedNotificationPopup(notification, role, alreadyShown = false) {
   return Boolean(
     notification?.notificationId &&
     popupNotificationTypes.has(notification.notificationType) &&
+    (notification.notificationType !== "sos_alert" || role === "Supporter") &&
+    isCurrentSosAlert(notification) &&
     notification.isRead !== true &&
     popupRecipientRoles.has(role) &&
     !alreadyShown

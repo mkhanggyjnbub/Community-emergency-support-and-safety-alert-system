@@ -70,4 +70,22 @@ class RescueApi {
     }
     return RescueHistoryPage.fromJson(Map<String, Object?>.from(response));
   }
+
+  Future<RescueCompletionSubmission> submitCompletion(
+    String rescueRequestId,
+    String imagePath,
+  ) async {
+    final response = await _client.postMultipart(
+      '${ApiConstants.rescues}/${Uri.encodeComponent(rescueRequestId)}/completion',
+      fields: const {},
+      filePath: imagePath,
+      fileField: 'image',
+    );
+    if (response is! Map) {
+      throw const FormatException('Rescue completion must be an object.');
+    }
+    return RescueCompletionSubmission.fromJson(
+      Map<String, Object?>.from(response),
+    );
+  }
 }
