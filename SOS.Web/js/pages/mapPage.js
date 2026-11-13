@@ -7,7 +7,7 @@ import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261
 import { mountDirectionsPlanner } from "./directionsPlanner.js?v=20261112.2";
 import { createMapComments } from "../components/mapComments.js?v=20261101.2";
 import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261105.1";
-import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261112.2";
+import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261113.1";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
