@@ -36,6 +36,18 @@ export function appendMapAiAnalysis(container, targetType, targetId, options = {
     if (status !== "completed") {
       stateBadge.textContent = status === "disabled" ? "Not configured" : "Unavailable";
       message.textContent = analysis?.summary || "Review this item manually.";
+      if (status !== "disabled") {
+        const retryButton = document.createElement("button");
+        retryButton.type = "button";
+        retryButton.className = "map-ai-analysis__retry";
+        retryButton.textContent = "Try AI review again";
+        retryButton.addEventListener("click", () => {
+          retryButton.disabled = true;
+          const replacement = appendMapAiAnalysis(container, targetType, targetId, options);
+          section.replaceWith(replacement);
+        }, { once: true });
+        body.append(retryButton);
+      }
       return;
     }
 
@@ -56,7 +68,6 @@ export function appendMapAiAnalysis(container, targetType, targetId, options = {
       ["Matches description", yesNo(analysis.imageMatchesDescription)],
       ["Evidence quality", analysis.evidenceQuality],
       ["Confidence", Number.isFinite(confidence) ? `${Math.round(confidence * 100)}%` : null],
-      ["Reason", analysis.rationale],
     ].forEach(([label, value]) => {
       if (!value) return;
       const term = document.createElement("dt");
@@ -67,19 +78,20 @@ export function appendMapAiAnalysis(container, targetType, targetId, options = {
     });
     body.append(details);
 
+    appendListSection(body, "Visible evidence", analysis.observedEvidence);
+    appendTextSection(body, "Description comparison", analysis.descriptionMatchBasis);
+    appendTextSection(body, "Risk level basis", analysis.riskLevelBasis);
+    appendTextSection(body, "Recommendation basis", analysis.recommendationBasis);
+    appendTextSection(body, "Overall reasoning", analysis.rationale);
+    appendListSection(body, "Limitations", analysis.limitations);
+
     const flags = Array.isArray(analysis.flags) ? analysis.flags : [];
     if (flags.length) {
-      const list = document.createElement("ul");
-      flags.forEach((flag) => {
-        const item = document.createElement("li");
-        item.textContent = flag;
-        list.append(item);
-      });
-      body.append(list);
+      appendListSection(body, "Review flags", flags);
     }
 
     const notice = document.createElement("small");
-    notice.textContent = "AI is advisory only. The moderator remains responsible for the final decision.";
+    notice.textContent = "Assessment basis: the submitted image and report metadata only. AI cannot verify capture location, time, authenticity, or external conditions. The moderator remains responsible for the final decision.";
     body.append(notice);
   }).catch(() => {
     if (!section.isConnected) return;
@@ -89,4 +101,33 @@ export function appendMapAiAnalysis(container, targetType, targetId, options = {
   });
 
   return section;
+}
+
+function appendTextSection(container, titleText, value) {
+  if (!value) return;
+  const section = document.createElement("section");
+  section.className = "map-ai-analysis__section";
+  const title = document.createElement("h4");
+  title.textContent = titleText;
+  const text = document.createElement("p");
+  text.textContent = value;
+  section.append(title, text);
+  container.append(section);
+}
+
+function appendListSection(container, titleText, values) {
+  const items = Array.isArray(values) ? values.filter(Boolean) : [];
+  if (!items.length) return;
+  const section = document.createElement("section");
+  section.className = "map-ai-analysis__section";
+  const title = document.createElement("h4");
+  title.textContent = titleText;
+  const list = document.createElement("ul");
+  items.forEach((value) => {
+    const item = document.createElement("li");
+    item.textContent = value;
+    list.append(item);
+  });
+  section.append(title, list);
+  container.append(section);
 }

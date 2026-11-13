@@ -32,6 +32,7 @@ public sealed class MapController : ControllerBase
 
     [Authorize(Roles = CheckpointManagerRole)]
     [HttpGet("ai-analysis/{targetType}/{targetId:guid}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType<MapAiAnalysisResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

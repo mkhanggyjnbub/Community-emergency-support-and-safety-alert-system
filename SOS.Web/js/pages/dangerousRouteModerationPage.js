@@ -1,5 +1,5 @@
 import { mapService } from "../services/mapService.js";
-import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261112.2";
+import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261113.2";
 
 const PAGE_SIZE = 5;
 
