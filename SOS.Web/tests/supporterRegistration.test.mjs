@@ -36,3 +36,14 @@ test('Close works during submission without allowing a duplicate submission',asy
  document.querySelector('form').dispatchEvent(new Event('submit',{cancelable:true}));document.getElementById('supporterRegistrationClose').click();expect(document.querySelector('dialog').close).toHaveBeenCalledTimes(1);expect(document.getElementById('registerSupporter').disabled).toBe(true);
  document.querySelector('form').dispatchEvent(new Event('submit',{cancelable:true}));expect(service.create).toHaveBeenCalledTimes(1);resolve({status:'pending'});await settle();expect(document.getElementById('registerSupporter').disabled).toBe(false);
 });
+
+test('SignalR refreshes an open pending dialog without resetting the reason', async()=>{
+ service.state.mockResolvedValue({isEkycVerified:true,canApply:false,role:'Customer',latest:{status:'pending'}});
+ mountSupporterRegistration(); document.getElementById('registerSupporter').click(); await settle();
+ document.querySelector('dialog').setAttribute('open','');
+ document.getElementById('supporterRegistrationReason').value='Keep this draft';
+ service.state.mockResolvedValue({isEkycVerified:true,canApply:false,role:'Customer',latest:{status:'rejected',rejectionReason:'Please add experience'}});
+ document.dispatchEvent(new Event('sos:supporter-registration-changed'));
+ await vi.waitFor(()=>expect(document.getElementById('supporterRegistrationStatus').textContent).toContain('Please add experience'));
+ expect(document.getElementById('supporterRegistrationReason').value).toBe('Keep this draft');
+});

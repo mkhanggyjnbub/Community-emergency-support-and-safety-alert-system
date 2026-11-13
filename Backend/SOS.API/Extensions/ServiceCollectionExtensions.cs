@@ -29,12 +29,18 @@ public static class ServiceCollectionExtensions
             );
         services.AddSignalR();
         services.AddSingleton<IAccountRealtimePublisher, AccountRealtimePublisher>();
+        services.AddSingleton<IReportRealtimePublisher, ReportRealtimePublisher>();
+        services.AddScoped<ReportChangeBuffer>();
+        services.AddScoped<ReportSaveInterceptor>();
+        services.AddScoped<ReportTransactionInterceptor>();
         services.AddScoped<AccountChangeBuffer>();
         services.AddScoped<AccountSaveInterceptor>();
         services.AddScoped<AccountTransactionInterceptor>();
         services.AddDbContext<SosDbContext>((provider, options) => options.AddInterceptors(
             provider.GetRequiredService<AccountSaveInterceptor>(),
-            provider.GetRequiredService<AccountTransactionInterceptor>()));
+            provider.GetRequiredService<AccountTransactionInterceptor>(),
+            provider.GetRequiredService<ReportSaveInterceptor>(),
+            provider.GetRequiredService<ReportTransactionInterceptor>()));
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
         services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
         services.AddSingleton<ICheckpointRealtimePublisher, CheckpointRealtimePublisher>();

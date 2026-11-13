@@ -1,6 +1,6 @@
 import { mountLayout } from "./components/layout.js";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
-import { createSignalRClient } from "./realtime/signalrClient.js?v=20261113.1";
+import { createSignalRClient } from "./realtime/signalrClient.js?v=20261114.1";
 import { API_CONFIG } from "../config/apiConfig.js";
 import { liveLocationSharingService } from "./services/liveLocationSharingService.js";
 import { notificationService } from "./services/notificationService.js";
@@ -166,6 +166,10 @@ async function startNotificationRealtime() {
     const restartingExistingClient = Boolean(realtimeClient);
     if (!realtimeClient) {
       realtimeClient = createSignalRClient();
+      realtimeClient.onSupporterRegistrationChanged(() => document.dispatchEvent(new Event("sos:supporter-registration-changed")));
+      realtimeClient.onReportChanged(() => {
+        document.dispatchEvent(new Event("sos:report-changed"));
+      });
       realtimeClient.onAccountChanged((change) => {
         document.dispatchEvent(new CustomEvent("sos:account-changed", { detail: change }));
       });
@@ -202,6 +206,8 @@ async function startNotificationRealtime() {
       realtimeClient.onReconnected(() => {
         publishRealtimeState(true);
         document.dispatchEvent(new Event("sos:account-sync"));
+    document.dispatchEvent(new Event("sos:report-sync"));
+    document.dispatchEvent(new Event("sos:supporter-registration-sync"));
         document.dispatchEvent(new Event("sos:notification-sync"));
         document.dispatchEvent(new Event("sos:location-sync"));
         document.dispatchEvent(new Event("sos:checkpoint-sync"));
@@ -218,6 +224,8 @@ async function startNotificationRealtime() {
     await realtimeClient.start();
     realtimeStarted = true;
     document.dispatchEvent(new Event("sos:account-sync"));
+    document.dispatchEvent(new Event("sos:report-sync"));
+    document.dispatchEvent(new Event("sos:supporter-registration-sync"));
     publishRealtimeState(true);
     if (restartingExistingClient) {
       document.dispatchEvent(new Event("sos:comment-reconnected"));

@@ -102,6 +102,6 @@ internal static class NotificationMappings
             return (staff.FullName, staff.Position);
         if (notification.CreatedByAppUser is AppUser user)
             return (user.FullName, user.UserType);
-        return ("Community SOS", "System");
+        return (notification.NotificationType == "report_penalty" ? "System" : "Community SOS", "System");
     }
 }

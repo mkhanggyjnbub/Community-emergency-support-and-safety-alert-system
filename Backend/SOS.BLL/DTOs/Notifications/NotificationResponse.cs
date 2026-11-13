@@ -45,6 +45,7 @@ public sealed class NotificationDetailResponse
     public Guid? TargetId { get; init; }
     public DateTime? ExpiresAt { get; init; }
     public required bool IsExpired { get; init; }
+    public RestorationHistoryResponse? RestorationHistory { get; set; }
     public SafetyCircleJoinRequestDetailResponse? SafetyCircleRequest { get; init; }
     public SafetyCircleRemovalDetailResponse? SafetyCircleRemoval { get; init; }
 }
@@ -70,3 +71,6 @@ public sealed class SafetyCircleJoinRequestDetailResponse
     public required string Status { get; init; }
     public required bool CanReview { get; init; }
 }
+
+public sealed record RestorationHistoryResponse(Guid HistoryId, int PointDelta, int BalanceAfter,
+    string Reason, DateTime CreatedAt, string? RestoreRequestStatus);

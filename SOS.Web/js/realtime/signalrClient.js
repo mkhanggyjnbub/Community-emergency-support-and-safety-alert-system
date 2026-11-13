@@ -2,6 +2,7 @@ import { API_CONFIG } from "../../config/apiConfig.js";
 import { storage } from "../utils/storage.js";
 
 const eventNames = Object.freeze({
+  reportChanged: "ReportChanged",
   accountChanged: "AccountChanged",
   sosUpdated: "SosUpdated",
   notificationReceived: "NotificationReceived",
@@ -29,6 +30,8 @@ export function createSignalRClient(signalR = globalThis.signalR) {
     .build();
 
   return {
+    onSupporterRegistrationChanged: (handler) => connection.on("SupporterRegistrationChanged", handler),
+    onReportChanged: (handler) => connection.on(eventNames.reportChanged, handler),
     onAccountChanged: (handler) => connection.on(eventNames.accountChanged, handler),
     onSosUpdated: (handler) => connection.on(eventNames.sosUpdated, handler),
     onNotificationReceived(handler) {

@@ -6,6 +6,7 @@ import '../../../models/notification_model.dart';
 import '../../../providers/notification_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../components/sos_user_profile_popup.dart';
+import '../credibility/credibility_task_screen.dart';
 
 class NotificationScreen extends StatefulWidget {
   const NotificationScreen({super.key});
@@ -118,6 +119,32 @@ class _NotificationScreenState extends State<NotificationScreen> {
                       ),
                     ),
                     actions: [
+                      if (detail.restorationHistory case final history?)
+                        FilledButton(
+                          onPressed:
+                              [
+                                'pending',
+                                'approved',
+                              ].contains(history.restoreRequestStatus)
+                              ? null
+                              : () {
+                                  Navigator.pop(dialog);
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => CredibilityTaskScreen(
+                                        history: history,
+                                      ),
+                                    ),
+                                  );
+                                },
+                          child: Text(
+                            history.restoreRequestStatus == 'pending'
+                                ? 'Request pending'
+                                : history.restoreRequestStatus == 'approved'
+                                ? 'Points restored'
+                                : 'Request restoration',
+                          ),
+                        ),
                       if (detail.safetyCircleRequest?.canReview == true) ...[
                         TextButton(
                           onPressed: reviewing

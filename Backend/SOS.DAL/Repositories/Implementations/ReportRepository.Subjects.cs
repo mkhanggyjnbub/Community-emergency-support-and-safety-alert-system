@@ -49,7 +49,7 @@ public sealed partial class ReportRepository
                 ReportCount = g.Count(), PendingCount = g.Count(r => r.Status == "pending"),
                 ReviewingCount = g.Count(r => r.Status == "reviewing"), LastReportedAt = g.Max(r => r.CreatedAt)
             });
-        return view == "valid" ? summaries : summaries.Where(r => r.ReportCount >= 5);
+        return view == "valid" ? summaries : summaries.Where(r => r.ReportCount >= 10);
     }
     public async Task<(IReadOnlyList<ReportSubjectData> Items, int TotalCount)> GetSubjectsAsync(
         string? search, string? role, int page, int pageSize, CancellationToken cancellationToken, string view = "active")

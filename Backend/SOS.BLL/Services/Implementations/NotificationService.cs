@@ -147,8 +147,22 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             };
         }
 
-        return recipient.ToDetailResponse(
-            DateTime.UtcNow, safetyCircleRequest, safetyCircleRemoval);
+        var response = recipient.ToDetailResponse(DateTime.UtcNow, safetyCircleRequest, safetyCircleRemoval);
+        if (!isStaff && notification.NotificationType == "report_penalty"
+            && notification.TargetType == "violation_record" && notification.TargetId is Guid violationId)
+        {
+            var history = await _notificationRepository.GetPenaltyHistoryAsync(violationId, actorId, cancellationToken);
+            if (history is not null && history.UserId == actorId && history.PointDelta < 0)
+            {
+                var requests = history.PointRestoreRequests.Where(r => r.RequesterUserId == actorId).ToArray();
+                var status = requests.Any(r => r.Status == "approved") ? "approved"
+                    : requests.Any(r => r.Status == "pending") ? "pending"
+                    : requests.OrderByDescending(r => r.CreatedAt).FirstOrDefault()?.Status;
+                response.RestorationHistory = new(history.HistoryId, history.PointDelta, history.BalanceAfter,
+                    history.Reason, history.CreatedAt, status);
+            }
+        }
+        return response;
     }
 
     public async Task DeleteNotificationAsync(

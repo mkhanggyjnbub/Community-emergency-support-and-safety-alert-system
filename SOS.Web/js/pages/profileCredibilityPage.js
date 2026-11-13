@@ -1,3 +1,4 @@
+import { notificationService } from '../services/notificationService.js';
 import { credibilityService } from "../services/credibilityService.js";
 import { penaltyService } from "../services/penaltyService.js";
 import { violationBehaviorService } from "../services/violationBehaviorService.js";
@@ -721,6 +722,17 @@ export async function mountProfileCredibility(root = document) {
     summaryFeedback.textContent = error.message || "Unable to identify the account type.";
   }
   activateTab(initialTab);
+  if (initialTab === 'credibilityRestoreRequests' && params.get('notification')) {
+    try {
+      const detail = await notificationService.getNotificationDetail(params.get('notification'));
+      const history = detail.restorationHistory;
+      if (!history) throw new Error('This deduction is unavailable for restoration.');
+      if (history.restoreRequestStatus === 'pending' || history.restoreRequestStatus === 'approved') {
+        restoreOptionsFeedback.textContent = history.restoreRequestStatus === 'pending' ? 'Request pending.' : 'Points restored.';
+      } else openRestore(history);
+    } catch (error) { restoreOptionsFeedback.textContent = error.message || 'Unable to open the restore request.'; }
+  }
+
   if (initialTab === "credibilityHistory" && params.get("history") === "support") {
     const supportTab = pointHistoryTabs.find((tab) => tab.dataset.pointHistory === "support");
     if (supportTab && !supportTab.hidden) supportTab.click();

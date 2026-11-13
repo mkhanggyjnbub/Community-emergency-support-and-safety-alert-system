@@ -7,6 +7,10 @@ namespace SOS.DAL.Repositories.Implementations;
 
 public sealed class NotificationRepository : GenericRepository<Notification>, INotificationRepository
 {
+    public Task<CredibilityHistory?> GetPenaltyHistoryAsync(Guid violationId, Guid userId, CancellationToken cancellationToken = default) =>
+        DbContext.CredibilityHistories.AsNoTracking().Include(h => h.PointRestoreRequests)
+            .FirstOrDefaultAsync(h => h.UserId == userId && h.ViolationRecordId == violationId && h.PointDelta < 0, cancellationToken);
+
     public NotificationRepository(SosDbContext dbContext)
         : base(dbContext)
     {
