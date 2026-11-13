@@ -122,3 +122,7 @@ SOS.Mobile/README.md
  .agents/skills/
  .archify/
   skills-lock.json
+# Flutter - Ignore local version changes
+/SOS.Mobile/android/gradle/wrapper/gradle-wrapper.properties
+/SOS.Mobile/android/settings.gradle.kts
+/SOS.Mobile/pubspec.lock
