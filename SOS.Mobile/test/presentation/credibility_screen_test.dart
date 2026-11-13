@@ -33,7 +33,9 @@ void main() {
     expect(find.text('Credibility'), findsOneWidget);
     expect(find.text('High priority'), findsOneWidget);
     expect(find.text('Credibility score (0 - 100)'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Point History'), 200);
     expect(find.text('Point History'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Violation Behaviors'), 200);
     expect(find.text('Violation Behaviors'), findsOneWidget);
   });
 
@@ -70,15 +72,32 @@ void main() {
     expect(find.text('Assigned'), findsNothing);
     expect(find.text('Completed'), findsNothing);
     expect(find.text('Average response'), findsNothing);
-    expect(find.text('Supporter Performance'), findsOneWidget);
     expect(find.text('Overall Credibility Score'), findsOneWidget);
     expect(find.text('92 / 100'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Supporter Performance'), 200);
+    expect(find.text('Supporter Performance'), findsOneWidget);
   });
 }
 
 class _FakeCredibilityRepo implements CredibilityRepository {
   _FakeCredibilityRepo({required this.data});
   final CredibilityModel data;
+
+  @override
+  Future<CredibilityCheckInModel> getCheckInStatus() async =>
+      CredibilityCheckInModel(
+        serverDate: DateTime.utc(2026, 10, 6),
+        checkedInToday: false,
+        currentStreak: 0,
+        daysUntilReward: 7,
+        nextRewardPoints: 8,
+        rewardPoints: 0,
+        credibilityScore: data.credibilityScore,
+        credibilityStatus: data.credibilityStatus,
+      );
+
+  @override
+  Future<CredibilityCheckInModel> checkIn() => throw UnimplementedError();
 
   @override
   Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) async {
