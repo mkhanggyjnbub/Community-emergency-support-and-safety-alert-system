@@ -14,4 +14,9 @@ public sealed record MapAiAnalysisResponse(
     DateTime? CreatedAt,
     bool? ImageMatchesDescription = null,
     bool? VisibleHazard = null,
-    string? EvidenceQuality = null);
+    string? EvidenceQuality = null,
+    IReadOnlyList<string>? ObservedEvidence = null,
+    string? DescriptionMatchBasis = null,
+    string? RiskLevelBasis = null,
+    string? RecommendationBasis = null,
+    IReadOnlyList<string>? Limitations = null);

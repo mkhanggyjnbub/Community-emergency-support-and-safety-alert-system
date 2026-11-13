@@ -53,7 +53,11 @@ public sealed class MapAiAnalysisServiceTests
             .ReturnsAsync(new MapHazardAiResult(
                 "review", "high", 0.82m, true, "Possible flooding report.",
                 "The description is plausible but requires photo verification.", ["limited_evidence"],
-                true, true, "medium"));
+                true, true, "medium", ["Water visibly covers the road surface."],
+                "The visible water is consistent with the flooding description.",
+                "The water depth is unclear, so high risk needs verification.",
+                "Keep for human review because the hazard is visible but location is unverified.",
+                ["Capture location and time cannot be verified from the image."]));
         var fileStorage = new Mock<IEvidenceFileStorage>();
         fileStorage
             .Setup(storage => storage.DownloadAsync(
@@ -72,6 +76,11 @@ public sealed class MapAiAnalysisServiceTests
         Assert.IsTrue(result.ImageMatchesDescription);
         Assert.AreEqual("medium", result.EvidenceQuality);
         Assert.HasCount(1, result.Flags);
+        Assert.HasCount(1, result.ObservedEvidence!);
+        StringAssert.Contains(result.DescriptionMatchBasis, "consistent");
+        StringAssert.Contains(result.RiskLevelBasis, "depth");
+        StringAssert.Contains(result.RecommendationBasis, "human review");
+        Assert.HasCount(1, result.Limitations!);
         aiClient.Verify(client => client.AnalyzeAsync(
             It.Is<MapHazardAiRequest>(request =>
                 request.EvidenceImage != null
