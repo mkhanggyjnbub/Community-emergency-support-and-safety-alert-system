@@ -47,6 +47,13 @@ class _EmptyCredibilityRepository implements CredibilityRepository {
   );
 
   @override
+  Future<CredibilityCheckInModel> getCheckInStatus() =>
+      throw UnimplementedError();
+
+  @override
+  Future<CredibilityCheckInModel> checkIn() => throw UnimplementedError();
+
+  @override
   Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) =>
       throw UnimplementedError();
 
@@ -55,11 +62,4 @@ class _EmptyCredibilityRepository implements CredibilityRepository {
     required String credibilityHistoryId,
     required String requestContent,
   }) => throw UnimplementedError();
-
-  @override
-  Future<CredibilityCheckInModel> getCheckInStatus() =>
-      throw UnimplementedError();
-
-  @override
-  Future<CredibilityCheckInModel> checkIn() => throw UnimplementedError();
 }

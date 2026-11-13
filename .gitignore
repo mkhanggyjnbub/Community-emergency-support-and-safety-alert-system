@@ -121,7 +121,17 @@ SOS.Mobile/README.md
 # Local backend archive
 /[Bb][Aa][Cc][Kk][Ee][Nn][Dd].[Rr][Aa][Rr]
 
+<<<<<<< HEAD
+ .agents/skills/
+ .archify/
+  skills-lock.json
+# Flutter - Ignore local version changes
+/SOS.Mobile/android/gradle/wrapper/gradle-wrapper.properties
+/SOS.Mobile/android/settings.gradle.kts
+/SOS.Mobile/pubspec.lock
+=======
 # Local architecture tools
 .agents/skills/
 .archify/
 skills-lock.json
+>>>>>>> b94ed1f410b8bd5bb334d4f7a6d480f5696d6043
