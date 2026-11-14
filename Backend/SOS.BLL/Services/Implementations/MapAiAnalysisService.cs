@@ -12,6 +12,7 @@ namespace SOS.BLL.Services.Implementations;
 
 public sealed class MapAiAnalysisService : IMapAiAnalysisService
 {
+    private const string PromptVersion = "prompt-en-v1";
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> TargetLocks = new();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -58,7 +59,7 @@ public sealed class MapAiAnalysisService : IMapAiAnalysisService
             normalizedType,
             targetId,
             cancellationToken);
-        if (cached is not null && TryToResponse(cached, out var cachedResponse))
+        if (cached is not null && IsCurrentAnalysis(cached) && TryToResponse(cached, out var cachedResponse))
             return cachedResponse;
         if (!target.IsPending)
             return Unavailable("This community report is no longer pending moderation.", "not_applicable");
@@ -74,7 +75,7 @@ public sealed class MapAiAnalysisService : IMapAiAnalysisService
                 normalizedType,
                 targetId,
                 cancellationToken);
-            if (cached is not null && TryToResponse(cached, out cachedResponse))
+            if (cached is not null && IsCurrentAnalysis(cached) && TryToResponse(cached, out cachedResponse))
                 return cachedResponse;
 
             try
@@ -88,7 +89,7 @@ public sealed class MapAiAnalysisService : IMapAiAnalysisService
                     targetId,
                     JsonSerializer.Serialize(result, JsonOptions),
                     result.Confidence,
-                    _aiClient.ModelVersion,
+                    CurrentAnalysisVersion,
                     _timeProvider.GetUtcNow().UtcDateTime,
                     cancellationToken);
                 if (!TryToResponse(stored, out var storedResponse))
@@ -98,6 +99,16 @@ public sealed class MapAiAnalysisService : IMapAiAnalysisService
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
+            }
+            catch (HttpRequestException exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Gemini request failed for {TargetType} {TargetId} with status {StatusCode}.",
+                    normalizedType,
+                    targetId,
+                    exception.StatusCode);
+                return Unavailable(ProviderFailureSummary(exception.StatusCode));
             }
             catch (Exception exception)
             {
@@ -195,7 +206,14 @@ public sealed class MapAiAnalysisService : IMapAiAnalysisService
                 || result.EvidenceQuality is not ("poor" or "medium" or "good")
                 || string.IsNullOrWhiteSpace(result.Summary)
                 || string.IsNullOrWhiteSpace(result.Rationale)
-                || result.Flags is null)
+                || result.Flags is null
+                || result.ObservedEvidence is null
+                || !result.ObservedEvidence.Any(item => !string.IsNullOrWhiteSpace(item))
+                || string.IsNullOrWhiteSpace(result.DescriptionMatchBasis)
+                || string.IsNullOrWhiteSpace(result.RiskLevelBasis)
+                || string.IsNullOrWhiteSpace(result.RecommendationBasis)
+                || result.Limitations is null
+                || !result.Limitations.Any(item => !string.IsNullOrWhiteSpace(item)))
             {
                 response = null!;
                 return false;
@@ -215,7 +233,12 @@ public sealed class MapAiAnalysisService : IMapAiAnalysisService
                 data.CreatedAt,
                 result.ImageMatchesDescription,
                 result.VisibleHazard,
-                result.EvidenceQuality);
+                result.EvidenceQuality,
+                result.ObservedEvidence ?? [],
+                result.DescriptionMatchBasis,
+                result.RiskLevelBasis,
+                result.RecommendationBasis,
+                result.Limitations ?? []);
             return true;
         }
         catch (JsonException)
@@ -225,8 +248,28 @@ public sealed class MapAiAnalysisService : IMapAiAnalysisService
         }
     }
 
+    private string CurrentAnalysisVersion => $"{_aiClient.ModelVersion}|{PromptVersion}";
+
+    private bool IsCurrentAnalysis(MapAiAnalysisData data) =>
+        string.Equals(data.ModelVersion, CurrentAnalysisVersion, StringComparison.Ordinal);
+
     private static MapAiAnalysisResponse Unavailable(string summary, string status = "unavailable") =>
         new(null, status, null, null, null, true, summary, null, [], null, null);
+
+    private static string ProviderFailureSummary(System.Net.HttpStatusCode? statusCode) => statusCode switch
+    {
+        System.Net.HttpStatusCode.BadRequest =>
+            "Gemini rejected the analysis request. Check the configured model and structured-output schema.",
+        System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden =>
+            "Gemini rejected the API credentials or this key does not have access to the configured model.",
+        System.Net.HttpStatusCode.NotFound =>
+            "The configured Gemini model was not found or is not available to this API key.",
+        System.Net.HttpStatusCode.TooManyRequests =>
+            "Gemini quota or rate limit has been reached. Try again later or check the API quota.",
+        >= System.Net.HttpStatusCode.InternalServerError =>
+            "Gemini is temporarily unavailable. Try the analysis again later.",
+        _ => "The Gemini request could not be completed. Check the backend log for the provider response."
+    };
 
     private static string NormalizeTargetType(string value) => value?.Trim().ToLowerInvariant() switch
     {

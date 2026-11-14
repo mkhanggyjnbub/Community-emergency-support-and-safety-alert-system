@@ -1,6 +1,6 @@
 import { mountLayout } from "./components/layout.js";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
-import { createSignalRClient } from "./realtime/signalrClient.js?v=20261104.1";
+import { createSignalRClient } from "./realtime/signalrClient.js?v=20261113.1";
 import { API_CONFIG } from "../config/apiConfig.js";
 import { liveLocationSharingService } from "./services/liveLocationSharingService.js";
 import { notificationService } from "./services/notificationService.js";
@@ -166,6 +166,9 @@ async function startNotificationRealtime() {
     const restartingExistingClient = Boolean(realtimeClient);
     if (!realtimeClient) {
       realtimeClient = createSignalRClient();
+      realtimeClient.onAccountChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:account-changed", { detail: change }));
+      });
       realtimeClient.onNotificationReceived((notification) => {
         showManagedNotification(notification);
         document.dispatchEvent(new CustomEvent("sos:notification-received", {
@@ -216,6 +219,7 @@ async function startNotificationRealtime() {
       });
       realtimeClient.onReconnected(() => {
         publishRealtimeState(true);
+        document.dispatchEvent(new Event("sos:account-sync"));
         document.dispatchEvent(new Event("sos:notification-sync"));
         document.dispatchEvent(new Event("sos:location-sync"));
         document.dispatchEvent(new Event("sos:checkpoint-sync"));
@@ -233,6 +237,7 @@ async function startNotificationRealtime() {
     }
     await realtimeClient.start();
     realtimeStarted = true;
+    document.dispatchEvent(new Event("sos:account-sync"));
     publishRealtimeState(true);
     if (restartingExistingClient) {
       document.dispatchEvent(new Event("sos:comment-reconnected"));
@@ -414,7 +419,7 @@ async function bootstrap() {
   }
   const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261112.5");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261113.1");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
@@ -423,7 +428,7 @@ async function bootstrap() {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261112.2");
+    const { mountCheckpointModeration } = await import("./pages/checkpointModerationPage.js?v=20261113.2");
     await mountCheckpointModeration(checkpointModerationPage);
   }
   const dangerousRouteModerationPage = document.querySelector('[data-feature="dangerous-route-moderation"]');
@@ -432,7 +437,7 @@ async function bootstrap() {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountDangerousRouteModeration } = await import("./pages/dangerousRouteModerationPage.js?v=20261112.2");
+    const { mountDangerousRouteModeration } = await import("./pages/dangerousRouteModerationPage.js?v=20261113.2");
     await mountDangerousRouteModeration(dangerousRouteModerationPage);
   }
   const settingsHome = document.querySelector('[data-feature="settings-home"]');
