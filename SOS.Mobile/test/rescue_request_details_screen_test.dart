@@ -127,20 +127,61 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Create Additional Rescue Request'), findsWidgets);
-    expect(find.text('Other nearby supporters'), findsOneWidget);
-    expect(find.text('Dispatcher'), findsOneWidget);
-    expect(find.text('Supporters and Dispatcher'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('additional-audience-both')));
+    expect(find.text('Request reinforcement'), findsWidgets);
+    await tester.enterText(
+      find.byKey(const ValueKey('additional-support-reason')),
+      'Need help moving the Customer',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('additional-support-count')),
+      '2',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('submit-additional-support-request')),
+    );
     await tester.pumpAndSettle();
 
-    expect(repository.requestedAudience, 'both');
+    expect(repository.requestedReason, 'Need help moving the Customer');
+    expect(repository.requestedCount, 2);
     expect(
       find.text(
         'Additional rescue request sent to 2 supporter(s) and 1 dispatcher(s).',
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('requires a reason before cancelling an accepted rescue', (
+    tester,
+  ) async {
+    final repository = _FakeRescueRepository();
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => RescueProvider(repository),
+        child: MaterialApp(home: RescueRequestDetailsScreen(detail: _detail())),
+      ),
+    );
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('cancel-accepted-rescue')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const ValueKey('cancel-accepted-rescue')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-rescue-cancellation')));
+    await tester.pump();
+
+    expect(find.text('Enter a reason before cancelling.'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('rescue-cancel-reason')),
+      'I have an urgent personal issue',
+    );
+    await tester.tap(find.byKey(const ValueKey('confirm-rescue-cancellation')));
+    await tester.pumpAndSettle();
+
+    expect(repository.cancellationReason, 'I have an urgent personal issue');
   });
 
   testWidgets('does not expose fields when route detail is missing', (
@@ -173,19 +214,25 @@ RescueDetail _detail() => RescueDetail(
 );
 
 class _FakeRescueRepository implements RescueRepository {
-  String? requestedAudience;
+  String? requestedReason;
+  int? requestedCount;
+  String? cancellationReason;
 
   @override
   Future<AdditionalRescueRequestResult> createAdditionalRequest(
     String rescueRequestId,
-    String audience,
+    String reason,
+    int requestedSupporterCount,
   ) async {
-    requestedAudience = audience;
+    requestedReason = reason;
+    requestedCount = requestedSupporterCount;
     return AdditionalRescueRequestResult(
-      notificationId: 'notification-1',
+      additionalRescueRequestId: 'additional-1',
       rescueRequestId: rescueRequestId,
       sosRequestId: 'sos-1',
-      audience: audience,
+      reason: reason,
+      requestedSupporterCount: requestedSupporterCount,
+      status: 'active',
       supporterRecipientCount: 2,
       dispatcherRecipientCount: 1,
       requestedAt: DateTime.utc(2026, 11, 5, 12),
@@ -195,6 +242,21 @@ class _FakeRescueRepository implements RescueRepository {
   @override
   Future<RescueAcceptance> accept(String sosRequestId) =>
       throw UnimplementedError();
+
+  @override
+  Future<RescueCancellation> cancel(
+    String rescueRequestId,
+    String reason,
+  ) async {
+    cancellationReason = reason;
+    return RescueCancellation(
+      rescueRequestId: rescueRequestId,
+      sosRequestId: 'sos-1',
+      status: 'cancelled',
+      cancelReason: reason,
+      cancelledAt: DateTime.utc(2026, 11, 14, 8),
+    );
+  }
 
   @override
   Future<RescueDetail> getDetail(String rescueRequestId) =>

@@ -1,5 +1,5 @@
 const popupRecipientRoles = new Set(["Customer", "Supporter"]);
-const popupNotificationTypes = new Set(["emergency", "sos_alert", "rescue_accepted", "sos_cancelled", "sos_safe"]);
+const popupNotificationTypes = new Set(["emergency", "sos_alert", "rescue_accepted", "rescue_cancelled", "additional_rescue_accepted", "sos_cancelled", "sos_safe"]);
 const sosAlertPopupMaxAgeMs = 15 * 60 * 1000;
 
 function isCurrentSosAlert(notification, now = Date.now()) {

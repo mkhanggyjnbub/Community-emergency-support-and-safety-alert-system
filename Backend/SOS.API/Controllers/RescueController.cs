@@ -72,6 +72,25 @@ public sealed class RescueController(IRescueService rescueService) : ControllerB
             cancellationToken));
     }
 
+    [HttpPost("{rescueRequestId:guid}/cancel")]
+    [ProducesResponseType<CancelRescueResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CancelRescueResponse>> Cancel(
+        Guid rescueRequestId,
+        [FromBody] CancelRescueRequest request,
+        CancellationToken cancellationToken)
+    {
+        var supporterId = ResolveSupporterId();
+        if (supporterId is null) return Unauthorized();
+        return Ok(await rescueService.CancelAsync(
+            supporterId.Value,
+            rescueRequestId,
+            request,
+            cancellationToken));
+    }
+
     [HttpPost("{rescueRequestId:guid}/additional-support")]
     [ProducesResponseType<CreateAdditionalRescueResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

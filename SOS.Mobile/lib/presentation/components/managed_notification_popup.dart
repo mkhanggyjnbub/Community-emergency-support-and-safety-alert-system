@@ -6,6 +6,8 @@ bool shouldShowManagedNotificationPopup(NotificationModel notification) =>
     const {
       'emergency',
       'rescue_accepted',
+      'rescue_cancelled',
+      'additional_rescue_accepted',
       'sos_cancelled',
       'sos_safe',
     }.contains(notification.type) &&

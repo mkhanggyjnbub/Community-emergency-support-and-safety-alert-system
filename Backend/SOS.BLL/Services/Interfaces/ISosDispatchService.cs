@@ -12,10 +12,7 @@ public interface ISosDispatchService
 
     Task<AdditionalSupportDispatchResult> RequestAdditionalSupportAsync(
         SosRequest request,
-        Guid rescueRequestId,
-        Guid requestingSupporterId,
-        bool notifySupporters,
-        bool notifyDispatchers,
+        AdditionalRescueRequest additionalRequest,
         CancellationToken cancellationToken = default);
 }
 

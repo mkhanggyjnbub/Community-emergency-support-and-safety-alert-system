@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using SOS.BLL.Exceptions;
 using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
@@ -18,7 +17,8 @@ public sealed class SosDispatchService(
     IRescueRepository rescues,
     INotificationRealtimePublisher realtime,
     TimeProvider timeProvider,
-    ILogger<SosDispatchService> logger) : ISosDispatchService
+    ILogger<SosDispatchService> logger,
+    IGenericRepository<AdditionalRescueRequest>? additionalRequests = null) : ISosDispatchService
 {
     private static readonly double[] RadiusStepsKm = [1, 3, 5, 10];
     private static readonly string[] ActiveAcceptedStatuses = ["accepted", "en_route", "arrived"];
@@ -113,67 +113,46 @@ public sealed class SosDispatchService(
 
     public async Task<AdditionalSupportDispatchResult> RequestAdditionalSupportAsync(
         SosRequest request,
-        Guid rescueRequestId,
-        Guid requestingSupporterId,
-        bool notifySupporters,
-        bool notifyDispatchers,
+        AdditionalRescueRequest additionalRequest,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (rescueRequestId == Guid.Empty)
-            throw new ArgumentException(null, nameof(rescueRequestId));
-        if (requestingSupporterId == Guid.Empty)
-            throw new ArgumentException(null, nameof(requestingSupporterId));
-        if (!notifySupporters && !notifyDispatchers)
-            throw new ArgumentException("At least one additional support audience is required.");
+        ArgumentNullException.ThrowIfNull(additionalRequest);
+        if (additionalRequest.AdditionalRescueRequestId == Guid.Empty ||
+            additionalRequest.RequestingRescueRequestId == Guid.Empty ||
+            additionalRequest.RequestingSupporterUserId == Guid.Empty)
+            throw new ArgumentException("Additional rescue request context is invalid.");
+        if (additionalRequests is null)
+            throw new InvalidOperationException("Additional rescue request persistence is unavailable.");
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var cooldownStartedAt = now.AddMinutes(-2);
-        if (await notifications.ExistsAsync(notification =>
-                notification.NotificationType == NotificationConstants.AdditionalRescueSupportType &&
-                notification.TargetId == request.SosRequestId &&
-                notification.CreatedByAppUserId == requestingSupporterId &&
-                notification.CreatedAt >= cooldownStartedAt,
-                cancellationToken))
-            throw new ConflictException(
-                "Wait two minutes before requesting additional rescue support again.");
-
         var assignments = await rescues.GetActiveBySosAsync(
             request.SosRequestId,
             cancellationToken);
         var assignedSupporterIds = assignments
             .Select(item => item.SupporterUserId)
             .ToHashSet();
-        var supporterIds = notifySupporters
-            ? await FindAdditionalSupportersAsync(request, now, cancellationToken)
-            : [];
+        var supporterIds = await FindAdditionalSupportersAsync(request, now, cancellationToken);
         supporterIds.Remove(request.RequesterUserId);
-        supporterIds.Remove(requestingSupporterId);
+        supporterIds.Remove(additionalRequest.RequestingSupporterUserId);
         supporterIds.ExceptWith(assignedSupporterIds);
 
         var dispatcherIds = new HashSet<Guid>();
-        if (notifyDispatchers)
-        {
-            var dispatchers = await staff.GetStaffsAsync(
-                "Dispatcher",
-                "active",
-                null,
-                cancellationToken);
-            dispatcherIds.UnionWith(dispatchers.Select(item => item.StaffId));
-        }
+        var dispatchers = await staff.GetStaffsAsync(
+            "Dispatcher",
+            "active",
+            null,
+            cancellationToken);
+        dispatcherIds.UnionWith(dispatchers.Select(item => item.StaffId));
 
-        var notificationId = Guid.CreateVersion7();
         var notification = CreateAdditionalSupportNotification(
-            notificationId,
             request,
-            requestingSupporterId,
-            notifySupporters,
-            notifyDispatchers,
-            now);
+            additionalRequest);
         notification.NotificationRecipients = supporterIds
-            .Select(id => NewUserRecipient(notificationId, id))
-            .Concat(dispatcherIds.Select(id => NewStaffRecipient(notificationId, id)))
+            .Select(id => NewUserRecipient(additionalRequest.AdditionalRescueRequestId, id))
+            .Concat(dispatcherIds.Select(id => NewStaffRecipient(additionalRequest.AdditionalRescueRequestId, id)))
             .ToList();
+        await additionalRequests.AddAsync(additionalRequest, cancellationToken);
         await notifications.AddAsync(notification, cancellationToken);
         await notifications.SaveChangesAsync(cancellationToken);
 
@@ -186,7 +165,7 @@ public sealed class SosDispatchService(
                 logger.LogWarning(
                     exception,
                     "Additional rescue notification {NotificationId} could not be delivered to {RecipientId}.",
-                    notificationId,
+                    additionalRequest.AdditionalRescueRequestId,
                     id);
             }
         }
@@ -198,13 +177,13 @@ public sealed class SosDispatchService(
                 logger.LogWarning(
                     exception,
                     "Additional rescue notification {NotificationId} could not be delivered to staff {RecipientId}.",
-                    notificationId,
+                    additionalRequest.AdditionalRescueRequestId,
                     id);
             }
         }
 
         return new AdditionalSupportDispatchResult(
-            notificationId,
+            additionalRequest.AdditionalRescueRequestId,
             supporterIds.Count,
             dispatcherIds.Count,
             new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc)));
@@ -321,25 +300,20 @@ public sealed class SosDispatchService(
     }
 
     private static Notification CreateAdditionalSupportNotification(
-        Guid notificationId,
         SosRequest request,
-        Guid requestingSupporterId,
-        bool notifySupporters,
-        bool notifyDispatchers,
-        DateTime createdAt) => new()
+        AdditionalRescueRequest additionalRequest) => new()
     {
-        NotificationId = notificationId,
-        CreatedByAppUserId = requestingSupporterId,
+        NotificationId = additionalRequest.AdditionalRescueRequestId,
+        CreatedByAppUserId = additionalRequest.RequestingSupporterUserId,
         NotificationType = NotificationConstants.AdditionalRescueSupportType,
         Title = "Additional rescue support requested",
-        Content = $"An active rescue needs more support. Danger level: {request.DangerLevel}.",
+        Content = $"An active rescue needs {additionalRequest.RequestedSupporterCount} more Supporter(s). " +
+            $"Reason: {additionalRequest.Reason}. Danger level: {request.DangerLevel}.",
         TargetType = NotificationConstants.SosRequestTarget,
         TargetId = request.SosRequestId,
-        CreatedAt = createdAt,
-        ExpiresAt = createdAt.AddMinutes(15),
-        TargetAudiences = notifySupporters && notifyDispatchers
-            ? ["supporter", "dispatcher"]
-            : notifySupporters ? ["supporter"] : ["dispatcher"],
+        CreatedAt = additionalRequest.CreatedAt,
+        ExpiresAt = additionalRequest.ExpiresAt,
+        TargetAudiences = ["supporter", "dispatcher"],
         RecipientScope = "rescue",
         LifecycleStatus = NotificationConstants.SentStatus
     };

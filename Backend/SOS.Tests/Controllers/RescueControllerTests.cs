@@ -76,6 +76,13 @@ public sealed class RescueControllerTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<CancelRescueResponse> CancelAsync(
+            Guid supporterUserId,
+            Guid rescueRequestId,
+            CancelRescueRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<CreateAdditionalRescueResponse> CreateAdditionalRequestAsync(
             Guid supporterUserId,
             Guid rescueRequestId,

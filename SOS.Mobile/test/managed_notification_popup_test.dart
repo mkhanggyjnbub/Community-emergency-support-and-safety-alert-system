@@ -30,6 +30,16 @@ void main() {
       isTrue,
     );
     expect(
+      shouldShowManagedNotificationPopup(notification('rescue_cancelled')),
+      isTrue,
+    );
+    expect(
+      shouldShowManagedNotificationPopup(
+        notification('additional_rescue_accepted'),
+      ),
+      isTrue,
+    );
+    expect(
       shouldShowManagedNotificationPopup(notification('sos_cancelled')),
       isTrue,
     );

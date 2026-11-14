@@ -38,33 +38,6 @@ function initials(name) {
   return parts.slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "CM";
 }
 
-function phoneHref(value) {
-  const phone = String(value || "").trim().replace(/[^\d+*#]/g, "");
-  return phone ? `tel:${phone}` : null;
-}
-
-function canOpenPhoneDialer() {
-  if (navigator.userAgentData?.mobile === true) return true;
-  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
-}
-
-async function copyPhoneNumber(phone) {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(phone);
-    return;
-  }
-  const field = document.createElement("textarea");
-  field.value = phone;
-  field.setAttribute("readonly", "");
-  field.style.position = "fixed";
-  field.style.opacity = "0";
-  document.body.append(field);
-  field.select();
-  const copied = document.execCommand("copy");
-  field.remove();
-  if (!copied) throw new Error("Copy is unavailable.");
-}
-
 function hasCoordinates(detail) {
   if (detail?.latitude == null || detail?.longitude == null) return false;
   const latitude = Number(detail.latitude);
@@ -122,25 +95,28 @@ function createAdditionalDialog() {
   const dialog = element("dialog", "rescue-additional-dialog");
   dialog.setAttribute("aria-labelledby", "rescueDetailAdditionalTitle");
   const form = element("form", "rescue-additional-dialog__form");
-  const title = element("h2", "", "Create Additional Rescue Request");
+  const title = element("h2", "", "Request reinforcement");
   title.id = "rescueDetailAdditionalTitle";
   const context = element("p", "rescue-additional-dialog__context");
-  const fieldset = element("fieldset", "rescue-additional-dialog__options");
-  fieldset.append(element("legend", "", "Send request to"));
-  [
-    ["supporters", "Nearby Supporters"],
-    ["dispatcher", "Dispatcher"],
-    ["both", "Supporters and Dispatcher"],
-  ].forEach(([value, label], index) => {
-    const option = element("label", "rescue-additional-dialog__option");
-    const input = document.createElement("input");
-    input.type = "radio";
-    input.name = "additionalAudience";
-    input.value = value;
-    input.checked = index === 0;
-    option.append(input, element("strong", "", label));
-    fieldset.append(option);
-  });
+  const reasonLabel = element("label", "rescue-additional-dialog__label", "Why is reinforcement needed?");
+  const reason = document.createElement("textarea");
+  reason.name = "reason";
+  reason.required = true;
+  reason.maxLength = 500;
+  reason.rows = 4;
+  reason.placeholder = "For example: moving an injured person safely";
+  reasonLabel.append(reason);
+  const countLabel = element("label", "rescue-additional-dialog__label", "Number of additional Supporters");
+  const count = document.createElement("input");
+  count.type = "number";
+  count.name = "requestedSupporterCount";
+  count.required = true;
+  count.min = "1";
+  count.max = "2";
+  count.step = "1";
+  count.value = "1";
+  count.inputMode = "numeric";
+  countLabel.append(count, element("small", "", "Enter 1 or 2"));
   const feedback = element("p", "rescue-additional-dialog__feedback");
   feedback.setAttribute("role", "alert");
   const actions = element("div", "rescue-additional-dialog__actions");
@@ -149,10 +125,10 @@ function createAdditionalDialog() {
   const submit = element("button", "rescue-additional-dialog__submit", "Send request");
   submit.type = "submit";
   actions.append(cancel, submit);
-  form.append(title, context, fieldset, feedback, actions);
+  form.append(title, context, reasonLabel, countLabel, feedback, actions);
   dialog.append(form);
   document.body.append(dialog);
-  return { dialog, form, context, feedback, cancel, submit };
+  return { dialog, form, context, reason, count, feedback, cancel, submit };
 }
 
 function createCompletionDialog() {
@@ -192,6 +168,39 @@ function createCompletionDialog() {
   return { dialog, form, input, preview, feedback, cancel, submit };
 }
 
+function createCancellationDialog() {
+  const dialog = element("dialog", "rescue-cancellation-dialog");
+  dialog.setAttribute("aria-labelledby", "rescueCancellationTitle");
+  const form = element("form", "rescue-cancellation-dialog__form");
+  const title = element("h2", "", "Cancel accepted rescue?");
+  title.id = "rescueCancellationTitle";
+  const context = element(
+    "p",
+    "rescue-cancellation-dialog__context",
+    "Tell the Customer why you cannot continue. The system will immediately look for another Supporter.",
+  );
+  const label = element("label", "rescue-cancellation-dialog__label", "Reason for cancelling");
+  const input = document.createElement("textarea");
+  input.name = "reason";
+  input.required = true;
+  input.maxLength = 500;
+  input.rows = 4;
+  input.placeholder = "For example: an urgent personal issue came up";
+  label.append(input);
+  const feedback = element("p", "rescue-cancellation-dialog__feedback");
+  feedback.setAttribute("role", "alert");
+  const actions = element("div", "rescue-cancellation-dialog__actions");
+  const keep = element("button", "rescue-cancellation-dialog__keep", "Keep rescue");
+  keep.type = "button";
+  const submit = element("button", "rescue-cancellation-dialog__submit", "Cancel rescue");
+  submit.type = "submit";
+  actions.append(keep, submit);
+  form.append(title, context, label, feedback, actions);
+  dialog.append(form);
+  document.body.append(dialog);
+  return { dialog, form, input, feedback, keep, submit };
+}
+
 function additionalRequestMessage(result) {
   const supporterCount = Number(result?.supporterRecipientCount) || 0;
   const dispatcherCount = Number(result?.dispatcherRecipientCount) || 0;
@@ -205,8 +214,8 @@ function additionalRequestMessage(result) {
 
 function renderDetail(root, detail, {
   onAdditional,
-  onCall,
   onCompletion,
+  onCancellation,
   feedback,
 }) {
   root.replaceChildren();
@@ -222,26 +231,8 @@ function renderDetail(root, detail, {
     element("h1", "", detail.requesterName || "Community member"),
   );
   const phone = String(detail.requesterPhoneNumber || "").trim();
-  const callHref = phoneHref(phone);
   const contact = element("div", "rescue-detail__contact");
   contact.append(element("span", "", phone || "Phone number unavailable"));
-  if (callHref) {
-    const directCall = canOpenPhoneDialer();
-    const call = element(
-      "button",
-      "rescue-detail__call",
-      directCall ? "Call now" : "Copy phone number",
-    );
-    call.type = "button";
-    call.setAttribute(
-      "aria-label",
-      directCall
-        ? `Call ${detail.requesterName || "Customer"} at ${phone}`
-        : `Copy ${detail.requesterName || "Customer"} phone number ${phone}`,
-    );
-    call.addEventListener("click", onCall);
-    contact.append(call);
-  }
   heading.append(contact);
   identity.append(requesterAvatar(detail), heading);
   const status = element("span", "rescue-badge", readable(detail.supportStatus));
@@ -293,7 +284,7 @@ function renderDetail(root, detail, {
     const additional = element(
       "button",
       "rescue-detail__action",
-      "Create Additional Rescue Request",
+      "Request reinforcement",
     );
     additional.type = "button";
     additional.addEventListener("click", onAdditional);
@@ -304,7 +295,14 @@ function renderDetail(root, detail, {
     );
     completion.type = "button";
     completion.addEventListener("click", onCompletion);
-    actions.append(additional, completion);
+    const cancellation = element(
+      "button",
+      "rescue-detail__action rescue-detail__action--danger",
+      "Cancel accepted rescue",
+    );
+    cancellation.type = "button";
+    cancellation.addEventListener("click", onCancellation);
+    actions.append(additional, completion, cancellation);
   }
   if (feedback) {
     const message = element("p", "rescue-detail__feedback", feedback.message);
@@ -346,23 +344,25 @@ export async function mountRescueDetailPage(root, { rescues = rescueService } = 
 
   const additionalDialog = createAdditionalDialog();
   const completionDialog = createCompletionDialog();
+  const cancellationDialog = createCancellationDialog();
   let detail;
   let actionFeedback;
   let additionalBusy = false;
   let completionBusy = false;
+  let cancellationBusy = false;
   let previewUrl;
 
   const rerender = () => renderDetail(root, detail, {
     onAdditional: openAdditional,
-    onCall: callCustomer,
     onCompletion: openCompletion,
+    onCancellation: openCancellation,
     feedback: actionFeedback,
   });
 
   function openAdditional() {
     if (!detail || additionalBusy) return;
     additionalDialog.form.reset();
-    additionalDialog.context.textContent = `Request more help for ${detail.requesterName || "this rescue"}.`;
+    additionalDialog.context.textContent = `Nearby eligible Supporters will be invited for ${detail.requesterName || "this rescue"}. A Dispatcher will be notified; assignment happens only after a Supporter accepts.`;
     additionalDialog.feedback.textContent = "";
     additionalDialog.dialog.showModal();
   }
@@ -382,31 +382,12 @@ export async function mountRescueDetailPage(root, { rescues = rescueService } = 
     completionDialog.dialog.showModal();
   }
 
-  async function callCustomer() {
-    const phone = String(detail?.requesterPhoneNumber || "").trim();
-    const href = phoneHref(phone);
-    if (!href) return;
-    if (canOpenPhoneDialer()) {
-      try {
-        window.location.assign(href);
-        return;
-      } catch {
-        // Fall back to copying when the browser has no registered phone handler.
-      }
-    }
-    try {
-      await copyPhoneNumber(phone);
-      actionFeedback = {
-        tone: "success",
-        message: `Phone number ${phone} copied. Paste it into your calling app.`,
-      };
-    } catch {
-      actionFeedback = {
-        tone: "error",
-        message: `Copy failed. Use this number: ${phone}.`,
-      };
-    }
-    rerender();
+  function openCancellation() {
+    if (!detail || cancellationBusy) return;
+    cancellationDialog.form.reset();
+    cancellationDialog.feedback.textContent = "";
+    cancellationDialog.dialog.showModal();
+    cancellationDialog.input.focus();
   }
 
   additionalDialog.cancel.addEventListener("click", () => additionalDialog.dialog.close());
@@ -414,13 +395,18 @@ export async function mountRescueDetailPage(root, { rescues = rescueService } = 
     event.preventDefault();
     if (!detail || additionalBusy) return;
     const data = new FormData(additionalDialog.form);
-    const audience = String(data.get("additionalAudience") || "");
+    const reason = String(data.get("reason") || "");
+    const requestedSupporterCount = Number(data.get("requestedSupporterCount"));
     additionalBusy = true;
     additionalDialog.cancel.disabled = true;
     additionalDialog.submit.disabled = true;
     additionalDialog.feedback.textContent = "Sending request...";
     try {
-      const result = await rescues.createAdditionalRequest(detail.rescueRequestId, audience);
+      const result = await rescues.createAdditionalRequest(
+        detail.rescueRequestId,
+        reason,
+        requestedSupporterCount,
+      );
       actionFeedback = { tone: "success", message: additionalRequestMessage(result) };
       additionalDialog.dialog.close();
       rerender();
@@ -474,6 +460,45 @@ export async function mountRescueDetailPage(root, { rescues = rescueService } = 
       completionBusy = false;
       completionDialog.cancel.disabled = false;
       completionDialog.submit.disabled = false;
+    }
+  });
+
+  cancellationDialog.keep.addEventListener("click", () => {
+    cancellationDialog.dialog.close();
+  });
+  cancellationDialog.form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!detail || cancellationBusy) return;
+    const reason = cancellationDialog.input.value.trim();
+    if (!reason) {
+      cancellationDialog.feedback.textContent = "Enter a reason before cancelling.";
+      cancellationDialog.input.focus();
+      return;
+    }
+    cancellationBusy = true;
+    cancellationDialog.keep.disabled = true;
+    cancellationDialog.submit.disabled = true;
+    cancellationDialog.feedback.textContent = "Cancelling your response...";
+    try {
+      const result = await rescues.cancelRescue(detail.rescueRequestId, reason);
+      detail = {
+        ...detail,
+        supportStatus: result.status,
+        cancelReason: result.cancelReason,
+        cancelledAt: result.cancelledAt,
+      };
+      actionFeedback = {
+        tone: "success",
+        message: "Response cancelled. The Customer was notified and the system is finding another Supporter.",
+      };
+      cancellationDialog.dialog.close();
+      rerender();
+    } catch (error) {
+      cancellationDialog.feedback.textContent = error?.message || "Could not cancel this rescue response.";
+    } finally {
+      cancellationBusy = false;
+      cancellationDialog.keep.disabled = false;
+      cancellationDialog.submit.disabled = false;
     }
   });
 

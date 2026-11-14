@@ -83,10 +83,11 @@ public sealed class SosRequestServiceTests
                 sosRequestId,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync([rescue]);
+        var notifications = new NotificationServiceStub();
         var service = new SosRequestService(
             repository,
             new UserRepositoryStub(),
-            new NotificationServiceStub(),
+            notifications,
             new SafetyCircleRepositoryStub(),
             rescueRepository: rescues.Object);
 
@@ -104,6 +105,9 @@ public sealed class SosRequestServiceTests
         Assert.AreEqual("A family member arrived.", response.ReasonDetail);
         Assert.AreEqual("cancelled", rescue.Status);
         Assert.AreEqual("A family member arrived.", rescue.CancelReason);
+        CollectionAssert.AreEqual(
+            new[] { rescue.SupporterUserId },
+            notifications.ClosedSosActiveSupporterIds.ToArray());
     }
 
     [TestMethod]
@@ -838,6 +842,19 @@ public sealed class SosRequestServiceTests
         public string? SosContent { get; private set; }
         public bool NotifySupportersAndDispatchers { get; private set; }
         public bool NotifySafetyCircle { get; private set; }
+        public IReadOnlyCollection<Guid> ClosedSosActiveSupporterIds { get; private set; } = [];
+
+        public Task QueueSosClosedAsync(
+            Guid requesterId,
+            Guid sosRequestId,
+            string reasonCode,
+            string reason,
+            IReadOnlyCollection<Guid>? activeSupporterIds = null,
+            CancellationToken cancellationToken = default)
+        {
+            ClosedSosActiveSupporterIds = activeSupporterIds ?? [];
+            return Task.CompletedTask;
+        }
 
         public Task<IReadOnlyList<NotificationResponse>> GetUserNotificationsAsync(
             Guid actorId, string loginType, CancellationToken cancellationToken = default) =>

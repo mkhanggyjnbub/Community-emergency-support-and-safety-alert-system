@@ -40,13 +40,31 @@ class RescueApi {
     return RescueDetail.fromJson(Map<String, Object?>.from(response));
   }
 
+  Future<RescueCancellation> cancel(
+    String rescueRequestId,
+    String reason,
+  ) async {
+    final response = await _client.post(
+      '${ApiConstants.rescues}/${Uri.encodeComponent(rescueRequestId)}/cancel',
+      body: {'reason': reason},
+    );
+    if (response is! Map) {
+      throw const FormatException('Rescue cancellation must be an object.');
+    }
+    return RescueCancellation.fromJson(Map<String, Object?>.from(response));
+  }
+
   Future<AdditionalRescueRequestResult> createAdditionalRequest(
     String rescueRequestId,
-    String audience,
+    String reason,
+    int requestedSupporterCount,
   ) async {
     final response = await _client.post(
       '${ApiConstants.rescues}/${Uri.encodeComponent(rescueRequestId)}/additional-support',
-      body: {'audience': audience},
+      body: {
+        'reason': reason,
+        'requestedSupporterCount': requestedSupporterCount,
+      },
     );
     if (response is! Map) {
       throw const FormatException(

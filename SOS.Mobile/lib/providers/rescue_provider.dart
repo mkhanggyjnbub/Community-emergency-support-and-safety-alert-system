@@ -32,6 +32,8 @@ class RescueProvider extends ChangeNotifier {
   String? additionalRequestError;
   bool completionBusy = false;
   String? completionError;
+  bool cancellationBusy = false;
+  String? cancellationError;
 
   static const int _historyPageSize = 20;
 
@@ -144,10 +146,20 @@ class RescueProvider extends ChangeNotifier {
 
   Future<AdditionalRescueRequestResult> createAdditionalRequest(
     String rescueRequestId,
-    String audience,
+    String reason,
+    int requestedSupporterCount,
   ) async {
     if (additionalRequestBusy) {
       throw StateError('An additional rescue request is already being sent.');
+    }
+    final normalizedReason = reason.trim();
+    if (normalizedReason.isEmpty || normalizedReason.length > 500) {
+      throw ArgumentError(
+        'A reinforcement reason is required and must not exceed 500 characters.',
+      );
+    }
+    if (requestedSupporterCount < 1 || requestedSupporterCount > 2) {
+      throw ArgumentError('Choose one or two additional Supporters.');
     }
     final revision = _revision;
     additionalRequestBusy = true;
@@ -156,7 +168,8 @@ class RescueProvider extends ChangeNotifier {
     try {
       return await repository.createAdditionalRequest(
         rescueRequestId,
-        audience,
+        normalizedReason,
+        requestedSupporterCount,
       );
     } catch (failure) {
       if (revision == _revision) {
@@ -182,6 +195,47 @@ class RescueProvider extends ChangeNotifier {
           : 'Unable to load the protected rescue details.';
       notifyListeners();
       rethrow;
+    }
+  }
+
+  Future<RescueCancellation> cancel(
+    String rescueRequestId,
+    String reason,
+  ) async {
+    if (cancellationBusy) {
+      throw StateError('A rescue cancellation is already being sent.');
+    }
+    final normalizedReason = reason.trim();
+    if (normalizedReason.isEmpty || normalizedReason.length > 500) {
+      throw ArgumentError(
+        'A cancellation reason is required and must not exceed 500 characters.',
+      );
+    }
+    final revision = _revision;
+    cancellationBusy = true;
+    cancellationError = null;
+    notifyListeners();
+    try {
+      final result = await repository.cancel(rescueRequestId, normalizedReason);
+      if (revision == _revision) {
+        requests = requests
+            .where((item) => item.rescueRequestId != rescueRequestId)
+            .toList(growable: false);
+        await loadHistory();
+      }
+      return result;
+    } catch (failure) {
+      if (revision == _revision) {
+        cancellationError = failure is AppFailure
+            ? failure.message
+            : 'Unable to cancel this rescue response.';
+      }
+      rethrow;
+    } finally {
+      if (revision == _revision) {
+        cancellationBusy = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -292,6 +346,8 @@ class RescueProvider extends ChangeNotifier {
     additionalRequestError = null;
     completionBusy = false;
     completionError = null;
+    cancellationBusy = false;
+    cancellationError = null;
     requests = const [];
     loading = false;
     error = null;

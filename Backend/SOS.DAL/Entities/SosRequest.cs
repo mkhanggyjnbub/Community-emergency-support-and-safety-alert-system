@@ -42,6 +42,9 @@ public partial class SosRequest
 
     public virtual ICollection<Evidence> Evidences { get; set; } = new List<Evidence>();
 
+    public virtual ICollection<AdditionalRescueRequest> AdditionalRescueRequests { get; set; } =
+        new List<AdditionalRescueRequest>();
+
     public virtual SosExtensionDevice? ExtensionDevice { get; set; }
 
     public virtual AppUser RequesterUser { get; set; } = null!;

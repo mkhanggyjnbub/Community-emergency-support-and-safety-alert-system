@@ -297,15 +297,21 @@ CREATE TABLE rescue_request (
     sos_request_id uuid NOT NULL,
     supporter_user_id uuid NOT NULL,
     dispatcher_staff_id uuid,
+    additional_rescue_request_id uuid,
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'en_route', 'arrived', 'pending_review', 'completed', 'rejected', 'declined', 'cancelled')),
     assigned_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     responded_at timestamptz,
     completed_at timestamptz,
     cancel_reason text,
+    cancelled_at timestamptz,
     completion_image_url varchar(2048),
     completion_submitted_at timestamptz,
     reviewed_at timestamptz,
     review_note text,
+    CONSTRAINT ck_rescue_cancellation_details CHECK (
+        status <> 'cancelled'
+        OR (NULLIF(btrim(cancel_reason), '') IS NOT NULL AND cancelled_at IS NOT NULL)
+    ),
     CONSTRAINT ck_rescue_completion_submission CHECK (
         status NOT IN ('pending_review', 'rejected')
         OR (completion_image_url IS NOT NULL AND completion_submitted_at IS NOT NULL)
@@ -315,6 +321,36 @@ CREATE TABLE rescue_request (
         OR status <> 'pending_review'
     )
 );
+
+CREATE TABLE additional_rescue_request (
+    additional_rescue_request_id uuid PRIMARY KEY DEFAULT uuidv7(),
+    sos_request_id uuid NOT NULL,
+    requesting_rescue_request_id uuid NOT NULL,
+    requesting_supporter_user_id uuid NOT NULL,
+    reason varchar(500) NOT NULL CHECK (NULLIF(btrim(reason), '') IS NOT NULL),
+    requested_supporter_count integer NOT NULL CHECK (requested_supporter_count BETWEEN 1 AND 2),
+    accepted_supporter_count integer NOT NULL DEFAULT 0,
+    status varchar(20) NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'fulfilled', 'expired', 'cancelled')),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL,
+    fulfilled_at timestamptz,
+    CONSTRAINT ck_additional_rescue_accepted_count CHECK (
+        accepted_supporter_count BETWEEN 0 AND requested_supporter_count
+    ),
+    CONSTRAINT fk_additional_rescue_sos FOREIGN KEY (sos_request_id)
+        REFERENCES sos_request(sos_request_id) ON DELETE CASCADE,
+    CONSTRAINT fk_additional_rescue_requesting_rescue FOREIGN KEY (requesting_rescue_request_id)
+        REFERENCES rescue_request(rescue_request_id) ON DELETE CASCADE,
+    CONSTRAINT fk_additional_rescue_requesting_supporter FOREIGN KEY (requesting_supporter_user_id)
+        REFERENCES app_user(app_user_id) ON DELETE RESTRICT
+);
+
+ALTER TABLE rescue_request
+    ADD CONSTRAINT fk_rescue_additional_request
+    FOREIGN KEY (additional_rescue_request_id)
+    REFERENCES additional_rescue_request(additional_rescue_request_id)
+    ON DELETE SET NULL;
 
 -- 4. Evidence
 CREATE TABLE evidence_password (
@@ -747,6 +783,10 @@ CREATE INDEX ix_rescue_supporter_status ON rescue_request (supporter_user_id, st
 CREATE INDEX ix_rescue_supporter_assigned_at ON rescue_request (supporter_user_id, assigned_at DESC);
 CREATE INDEX ix_rescue_pending_review_submitted ON rescue_request (completion_submitted_at, rescue_request_id)
     WHERE status = 'pending_review';
+CREATE INDEX ix_additional_rescue_sos ON additional_rescue_request (sos_request_id);
+CREATE UNIQUE INDEX ux_additional_rescue_active_request
+    ON additional_rescue_request (requesting_rescue_request_id)
+    WHERE status = 'active';
 CREATE INDEX ix_evidence_owner ON evidence (owner_user_id, created_at DESC);
 CREATE INDEX ix_evidence_sos ON evidence (sos_request_id);
 CREATE UNIQUE INDEX uq_evidence_one_active_version ON evidence (evidence_group_id) WHERE version_status = 'ACTIVE';
@@ -802,7 +842,12 @@ UPDATE rescue_request AS rescue
 SET status = 'cancelled',
     cancel_reason = COALESCE(
         NULLIF(btrim(rescue.cancel_reason), ''),
-        'The SOS request is no longer active.')
+        'The SOS request is no longer active.'),
+    cancelled_at = COALESCE(
+        rescue.cancelled_at,
+        rescue.completed_at,
+        rescue.responded_at,
+        rescue.assigned_at)
 FROM sos_request AS sos
 WHERE sos.sos_request_id = rescue.sos_request_id
   AND rescue.status IN ('pending', 'accepted', 'en_route', 'arrived')

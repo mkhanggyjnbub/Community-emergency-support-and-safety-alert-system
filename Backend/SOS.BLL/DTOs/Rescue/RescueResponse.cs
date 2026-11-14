@@ -30,7 +30,9 @@ public sealed record RescueDetailResponse(
     string? CompletionImageUrl,
     DateTimeOffset? CompletionSubmittedAt,
     DateTimeOffset? ReviewedAt,
-    string? ReviewNote);
+    string? ReviewNote,
+    string? CancelReason,
+    DateTimeOffset? CancelledAt);
 
 public sealed record AcceptRescueResponse(
     Guid RescueRequestId,
@@ -38,13 +40,26 @@ public sealed record AcceptRescueResponse(
     string Status,
     DateTimeOffset RespondedAt);
 
-public sealed record CreateAdditionalRescueRequest(string Audience);
+public sealed record CancelRescueRequest(string Reason);
 
-public sealed record CreateAdditionalRescueResponse(
-    Guid NotificationId,
+public sealed record CancelRescueResponse(
     Guid RescueRequestId,
     Guid SosRequestId,
-    string Audience,
+    string Status,
+    string CancelReason,
+    DateTimeOffset CancelledAt);
+
+public sealed record CreateAdditionalRescueRequest(
+    string Reason,
+    int RequestedSupporterCount);
+
+public sealed record CreateAdditionalRescueResponse(
+    Guid AdditionalRescueRequestId,
+    Guid RescueRequestId,
+    Guid SosRequestId,
+    string Reason,
+    int RequestedSupporterCount,
+    string Status,
     int SupporterRecipientCount,
     int DispatcherRecipientCount,
     DateTimeOffset RequestedAt);
@@ -66,6 +81,7 @@ public sealed record RescueHistoryItemResponse(
     DateTimeOffset? RespondedAt,
     DateTimeOffset? CompletedAt,
     string? CancelReason,
+    DateTimeOffset? CancelledAt,
     string? CompletionImageUrl,
     DateTimeOffset? CompletionSubmittedAt,
     DateTimeOffset? ReviewedAt,

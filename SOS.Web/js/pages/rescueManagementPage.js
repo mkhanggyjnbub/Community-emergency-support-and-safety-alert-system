@@ -104,7 +104,7 @@ function requestRow(item, onAccept, onAdditionalRequest, onViewDetail, actionSta
     const additional = element(
       "button",
       "rescue-additional",
-      actionState?.additionalBusy ? "Sending request..." : "Create Additional Rescue Request",
+      actionState?.additionalBusy ? "Sending request..." : "Request reinforcement",
     );
     additional.type = "button";
     additional.disabled = actionState?.additionalBusy === true;
@@ -125,28 +125,28 @@ function createAdditionalRequestDialog() {
   const dialog = element("dialog", "rescue-additional-dialog");
   dialog.setAttribute("aria-labelledby", "rescueAdditionalTitle");
   const form = element("form", "rescue-additional-dialog__form");
-  const title = element("h2", "", "Create Additional Rescue Request");
+  const title = element("h2", "", "Request reinforcement");
   title.id = "rescueAdditionalTitle";
   const context = element("p", "rescue-additional-dialog__context");
-  const fieldset = element("fieldset", "rescue-additional-dialog__options");
-  fieldset.append(element("legend", "", "Who should receive this request?"));
-  const options = [
-    ["supporters", "Nearby Supporters", "Notify available Supporters in the rescue area."],
-    ["dispatcher", "Dispatcher", "Ask a Dispatcher to coordinate additional help."],
-    ["both", "Supporters and Dispatcher", "Send the request to both response groups."],
-  ];
-  options.forEach(([value, label, description], index) => {
-    const option = element("label", "rescue-additional-dialog__option");
-    const input = document.createElement("input");
-    input.type = "radio";
-    input.name = "additionalAudience";
-    input.value = value;
-    input.checked = index === 0;
-    const copy = element("span", "");
-    copy.append(element("strong", "", label), element("small", "", description));
-    option.append(input, copy);
-    fieldset.append(option);
-  });
+  const reasonLabel = element("label", "rescue-additional-dialog__label", "Why is reinforcement needed?");
+  const reason = document.createElement("textarea");
+  reason.name = "reason";
+  reason.required = true;
+  reason.maxLength = 500;
+  reason.rows = 4;
+  reason.placeholder = "For example: moving an injured person safely";
+  reasonLabel.append(reason);
+  const countLabel = element("label", "rescue-additional-dialog__label", "Number of additional Supporters");
+  const count = document.createElement("input");
+  count.type = "number";
+  count.name = "requestedSupporterCount";
+  count.required = true;
+  count.min = "1";
+  count.max = "2";
+  count.step = "1";
+  count.value = "1";
+  count.inputMode = "numeric";
+  countLabel.append(count, element("small", "", "Enter 1 or 2"));
   const feedback = element("p", "rescue-additional-dialog__feedback");
   feedback.setAttribute("role", "alert");
   const actions = element("div", "rescue-additional-dialog__actions");
@@ -155,10 +155,10 @@ function createAdditionalRequestDialog() {
   const submit = element("button", "rescue-additional-dialog__submit", "Send request");
   submit.type = "submit";
   actions.append(cancel, submit);
-  form.append(title, context, fieldset, feedback, actions);
+  form.append(title, context, reasonLabel, countLabel, feedback, actions);
   dialog.append(form);
   document.body.append(dialog);
-  return { dialog, form, context, feedback, cancel, submit };
+  return { dialog, form, context, reason, count, feedback, cancel, submit };
 }
 
 function additionalRequestMessage(result) {
@@ -250,11 +250,11 @@ export async function mountRescueManagementPage(root, {
   function openAdditionalRequest(item) {
     if (disposed || additionalRequestBusy || !item?.rescueRequestId) return;
     additionalRequestItem = item;
-    additionalDialog.context.textContent = `Request more help for ${item.detail?.requesterName || "this active rescue"}.`;
+    additionalDialog.context.textContent = `Nearby eligible Supporters will be invited for ${item.detail?.requesterName || "this active rescue"}. A Dispatcher will be notified; assignment happens only after a Supporter accepts.`;
     additionalDialog.form.reset();
     additionalDialog.feedback.textContent = "";
     additionalDialog.dialog.showModal();
-    additionalDialog.form.elements.additionalAudience?.[0]?.focus();
+    additionalDialog.reason.focus();
   }
 
   async function submitAdditionalRequest(event) {
@@ -262,7 +262,8 @@ export async function mountRescueManagementPage(root, {
     const item = additionalRequestItem;
     if (!item?.rescueRequestId || additionalRequestBusy) return;
     const data = new FormData(additionalDialog.form);
-    const audience = String(data.get("additionalAudience") || "");
+    const reason = String(data.get("reason") || "");
+    const requestedSupporterCount = Number(data.get("requestedSupporterCount"));
     additionalRequestBusy = true;
     additionalDialog.cancel.disabled = true;
     additionalDialog.submit.disabled = true;
@@ -273,7 +274,11 @@ export async function mountRescueManagementPage(root, {
     });
     renderRequests(requestItems);
     try {
-      const result = await rescues.createAdditionalRequest(item.rescueRequestId, audience);
+      const result = await rescues.createAdditionalRequest(
+        item.rescueRequestId,
+        reason,
+        requestedSupporterCount,
+      );
       if (disposed) return;
       requestActions.set(item.sosRequestId, {
         tone: "success",

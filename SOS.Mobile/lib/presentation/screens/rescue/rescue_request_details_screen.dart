@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
@@ -26,6 +27,7 @@ class _RescueRequestDetailsScreenState
   bool _requestingAdditionalSupport = false;
   bool _submittingCompletion = false;
   bool _completionSubmitted = false;
+  bool _cancelling = false;
   final RescueCompletionPhotoService _completionPhoto =
       RescueCompletionPhotoService();
 
@@ -147,10 +149,37 @@ class _RescueRequestDetailsScreenState
                     label: Text(
                       _requestingAdditionalSupport
                           ? 'Sending request...'
-                          : 'Create Additional Rescue Request',
+                          : 'Request reinforcement',
                     ),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(48),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (_canCancelRescue(rescue)) ...[
+                  OutlinedButton.icon(
+                    key: const ValueKey('cancel-accepted-rescue'),
+                    onPressed: _cancelling
+                        ? null
+                        : () => _cancelAcceptedRescue(rescue),
+                    icon: _cancelling
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.cancel_outlined),
+                    label: Text(
+                      _cancelling
+                          ? 'Cancelling response...'
+                          : 'Cancel accepted rescue',
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                      side: BorderSide(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -209,19 +238,23 @@ class _RescueRequestDetailsScreenState
   }
 
   Future<void> _requestAdditionalSupport(RescueDetail rescue) async {
-    final audience = await showModalBottomSheet<String>(
+    final input = await showModalBottomSheet<_AdditionalSupportInput>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
       builder: (context) => const _AdditionalSupportSheet(),
     );
-    if (audience == null || !mounted) return;
+    if (input == null || !mounted) return;
 
     setState(() => _requestingAdditionalSupport = true);
     try {
       final result = await context
           .read<RescueProvider>()
-          .createAdditionalRequest(rescue.rescueRequestId, audience);
+          .createAdditionalRequest(
+            rescue.rescueRequestId,
+            input.reason,
+            input.requestedSupporterCount,
+          );
       if (!mounted) return;
       final message = result.recipientCount == 0
           ? 'Request recorded, but no additional responders are currently available.'
@@ -315,6 +348,95 @@ class _RescueRequestDetailsScreenState
     }
   }
 
+  Future<void> _cancelAcceptedRescue(RescueDetail rescue) async {
+    final formKey = GlobalKey<FormState>();
+    final reasonController = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cancel accepted rescue?'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Tell the Customer why you cannot continue. The system will immediately look for another Supporter.',
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const ValueKey('rescue-cancel-reason'),
+                controller: reasonController,
+                maxLength: 500,
+                minLines: 3,
+                maxLines: 5,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for cancelling',
+                  hintText: 'For example: an urgent personal issue came up',
+                  alignLabelWithHint: true,
+                ),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter a reason before cancelling.'
+                    : null,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Keep rescue'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-rescue-cancellation'),
+            onPressed: () {
+              if (formKey.currentState?.validate() != true) return;
+              Navigator.pop(dialogContext, reasonController.text.trim());
+            },
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
+            child: const Text('Cancel rescue'),
+          ),
+        ],
+      ),
+    );
+    reasonController.dispose();
+    if (reason == null || !mounted) return;
+
+    setState(() => _cancelling = true);
+    try {
+      await context.read<RescueProvider>().cancel(
+        rescue.rescueRequestId,
+        reason,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Your response was cancelled. The Customer was notified and the system is finding another Supporter.',
+          ),
+        ),
+      );
+      Navigator.of(context).pop(true);
+    } catch (_) {
+      if (!mounted) return;
+      final provider = context.read<RescueProvider>();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            provider.cancellationError ??
+                'Unable to cancel this rescue response.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _cancelling = false);
+    }
+  }
+
   String _successMessage(AdditionalRescueRequestResult result) {
     final recipients = <String>[];
     if (result.supporterRecipientCount > 0) {
@@ -327,8 +449,32 @@ class _RescueRequestDetailsScreenState
   }
 }
 
-class _AdditionalSupportSheet extends StatelessWidget {
+class _AdditionalSupportInput {
+  const _AdditionalSupportInput(this.reason, this.requestedSupporterCount);
+
+  final String reason;
+  final int requestedSupporterCount;
+}
+
+class _AdditionalSupportSheet extends StatefulWidget {
   const _AdditionalSupportSheet();
+
+  @override
+  State<_AdditionalSupportSheet> createState() =>
+      _AdditionalSupportSheetState();
+}
+
+class _AdditionalSupportSheetState extends State<_AdditionalSupportSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _reasonController = TextEditingController();
+  final _countController = TextEditingController(text: '1');
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    _countController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -340,40 +486,76 @@ class _AdditionalSupportSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Create Additional Rescue Request',
+              'Request reinforcement',
               style: Theme.of(
                 context,
               ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
             Text(
-              'Ask for more help on this active rescue. Personal details remain protected until another supporter accepts.',
+              'Nearby eligible Supporters will be invited automatically. A Dispatcher will be notified, but each Supporter must accept before being assigned.',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                 height: 1.45,
               ),
             ),
-            const SizedBox(height: 16),
-            _AudienceTile(
-              key: const ValueKey('additional-audience-supporters'),
-              icon: Icons.people_outline,
-              title: 'Other nearby supporters',
-              subtitle: 'Notify available supporters within the rescue area.',
-              value: 'supporters',
+            const SizedBox(height: 20),
+            Form(
+              key: _formKey,
+              child: Column(
+                children: [
+                  TextFormField(
+                    key: const ValueKey('additional-support-reason'),
+                    controller: _reasonController,
+                    maxLength: 500,
+                    minLines: 3,
+                    maxLines: 5,
+                    decoration: const InputDecoration(
+                      labelText: 'Why is reinforcement needed?',
+                      hintText: 'For example: moving an injured person safely',
+                      alignLabelWithHint: true,
+                    ),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Enter a reason for the reinforcement request.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    key: const ValueKey('additional-support-count'),
+                    controller: _countController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: const InputDecoration(
+                      labelText: 'Number of additional Supporters',
+                      helperText: 'Enter 1 or 2',
+                    ),
+                    validator: (value) {
+                      final count = int.tryParse(value?.trim() ?? '');
+                      return count == null || count < 1 || count > 2
+                          ? 'Enter a number from 1 to 2.'
+                          : null;
+                    },
+                  ),
+                ],
+              ),
             ),
-            _AudienceTile(
-              key: const ValueKey('additional-audience-dispatcher'),
-              icon: Icons.support_agent_outlined,
-              title: 'Dispatcher',
-              subtitle: 'Ask an active Dispatcher to coordinate more help.',
-              value: 'dispatcher',
-            ),
-            _AudienceTile(
-              key: const ValueKey('additional-audience-both'),
-              icon: Icons.campaign_outlined,
-              title: 'Supporters and Dispatcher',
-              subtitle: 'Send the request to both response groups.',
-              value: 'both',
+            const SizedBox(height: 20),
+            FilledButton(
+              key: const ValueKey('submit-additional-support-request'),
+              onPressed: () {
+                if (_formKey.currentState?.validate() != true) return;
+                Navigator.pop(
+                  context,
+                  _AdditionalSupportInput(
+                    _reasonController.text.trim(),
+                    int.parse(_countController.text.trim()),
+                  ),
+                );
+              },
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              child: const Text('Send reinforcement request'),
             ),
           ],
         ),
@@ -438,31 +620,6 @@ class _CompletionStateCard extends StatelessWidget {
       ),
     );
   }
-}
-
-class _AudienceTile extends StatelessWidget {
-  const _AudienceTile({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    leading: Icon(icon),
-    title: Text(title),
-    subtitle: Text(subtitle),
-    trailing: const Icon(Icons.chevron_right),
-    onTap: () => Navigator.pop(context, value),
-  );
 }
 
 class _SituationHeader extends StatelessWidget {
@@ -692,6 +849,9 @@ bool _canSubmitCompletion(RescueDetail detail) {
   final status = detail.supportStatus.toLowerCase();
   return status == 'accepted' || status == 'en_route' || status == 'arrived';
 }
+
+bool _canCancelRescue(RescueDetail detail) =>
+    _canRequestAdditionalSupport(detail);
 
 bool _hasCompletionState(RescueDetail detail) {
   final status = detail.supportStatus.toLowerCase();

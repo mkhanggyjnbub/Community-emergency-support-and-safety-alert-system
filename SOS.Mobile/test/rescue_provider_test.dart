@@ -106,14 +106,22 @@ void main() {
   });
 
   test(
-    'creates an additional rescue request for the selected audience',
+    'creates a reinforcement request with reason and requested count',
     () async {
       final repository = _FakeRescueRepository();
       final provider = RescueProvider(repository);
 
-      final result = await provider.createAdditionalRequest('rescue-1', 'both');
+      final result = await provider.createAdditionalRequest(
+        'rescue-1',
+        'Need help moving the Customer',
+        2,
+      );
 
-      expect(repository.additionalRequestAudience, 'both');
+      expect(
+        repository.additionalRequestReason,
+        'Need help moving the Customer',
+      );
+      expect(repository.additionalRequestCount, 2);
       expect(result.supporterRecipientCount, 2);
       expect(result.dispatcherRecipientCount, 1);
       expect(provider.additionalRequestBusy, isFalse);
@@ -134,12 +142,30 @@ void main() {
     expect(provider.completionError, isNull);
     provider.dispose();
   });
+
+  test('cancels an accepted rescue with a required reason', () async {
+    final repository = _FakeRescueRepository();
+    final provider = RescueProvider(repository);
+    await provider.load();
+    await provider.accept('sos-1');
+
+    final result = await provider.cancel('rescue-1', '  Personal emergency  ');
+
+    expect(repository.cancellationReason, 'Personal emergency');
+    expect(result.status, 'cancelled');
+    expect(provider.requests, isEmpty);
+    expect(provider.cancellationBusy, isFalse);
+    expect(provider.cancellationError, isNull);
+    provider.dispose();
+  });
 }
 
 class _FakeRescueRepository implements RescueRepository {
   List<RescueModel>? activeRequests;
-  String? additionalRequestAudience;
+  String? additionalRequestReason;
+  int? additionalRequestCount;
   String? completionImagePath;
+  String? cancellationReason;
 
   @override
   Future<List<RescueModel>> getRescues() async =>
@@ -182,14 +208,18 @@ class _FakeRescueRepository implements RescueRepository {
   @override
   Future<AdditionalRescueRequestResult> createAdditionalRequest(
     String rescueRequestId,
-    String audience,
+    String reason,
+    int requestedSupporterCount,
   ) async {
-    additionalRequestAudience = audience;
+    additionalRequestReason = reason;
+    additionalRequestCount = requestedSupporterCount;
     return AdditionalRescueRequestResult(
-      notificationId: 'notification-1',
+      additionalRescueRequestId: 'additional-1',
       rescueRequestId: rescueRequestId,
       sosRequestId: 'sos-1',
-      audience: audience,
+      reason: reason,
+      requestedSupporterCount: requestedSupporterCount,
+      status: 'active',
       supporterRecipientCount: 2,
       dispatcherRecipientCount: 1,
       requestedAt: DateTime.utc(2026, 11, 5, 12),
@@ -219,6 +249,21 @@ class _FakeRescueRepository implements RescueRepository {
       status: 'pending_review',
       completionImageUrl: 'https://example.test/proof.jpg',
       submittedAt: DateTime.utc(2026, 11, 11, 8),
+    );
+  }
+
+  @override
+  Future<RescueCancellation> cancel(
+    String rescueRequestId,
+    String reason,
+  ) async {
+    cancellationReason = reason;
+    return RescueCancellation(
+      rescueRequestId: rescueRequestId,
+      sosRequestId: 'sos-1',
+      status: 'cancelled',
+      cancelReason: reason,
+      cancelledAt: DateTime.utc(2026, 11, 14, 8),
     );
   }
 

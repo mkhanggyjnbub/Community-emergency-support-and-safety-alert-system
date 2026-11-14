@@ -79,7 +79,24 @@ public interface INotificationService
         Guid sosRequestId, Guid rescueRequestId,
         CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+    Task QueueRescueCancelledAsync(
+        Guid requesterId, Guid supporterId, string supporterName,
+        Guid sosRequestId, Guid rescueRequestId, string reason,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    Task QueueAdditionalRescueAcceptedAsync(
+        Guid requestingSupporterId,
+        Guid acceptedSupporterId,
+        string acceptedSupporterName,
+        Guid sosRequestId,
+        Guid rescueRequestId,
+        Guid additionalRescueRequestId,
+        int acceptedCount,
+        int requestedCount,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     Task QueueSosClosedAsync(
         Guid requesterId, Guid sosRequestId, string reasonCode, string reason,
+        IReadOnlyCollection<Guid>? activeSupporterIds = null,
         CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

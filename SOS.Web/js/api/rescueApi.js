@@ -8,12 +8,16 @@ export const rescueApi = {
   getDetail: (rescueRequestId) => apiClient.get(
     `/rescue/${encodeURIComponent(rescueRequestId)}`,
   ),
+  cancel: (rescueRequestId, reason) => apiClient.post(
+    `/rescue/${encodeURIComponent(rescueRequestId)}/cancel`,
+    { reason },
+  ),
   getHistory: (page = 1, pageSize = 20) => apiClient.get(
     `/rescue/history?page=${encodeURIComponent(page)}&pageSize=${encodeURIComponent(pageSize)}`,
   ),
-  createAdditionalRequest: (rescueRequestId, audience) => apiClient.post(
+  createAdditionalRequest: (rescueRequestId, reason, requestedSupporterCount) => apiClient.post(
     `/rescue/${encodeURIComponent(rescueRequestId)}/additional-support`,
-    { audience },
+    { reason, requestedSupporterCount },
   ),
   submitCompletion: (rescueRequestId, image) => {
     const form = new FormData();

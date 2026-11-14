@@ -33,6 +33,8 @@ public sealed class SosTrackingSupporterResponse
     public DateTimeOffset? CompletionSubmittedAt { get; init; }
     public DateTimeOffset? CompletedAt { get; init; }
     public DateTimeOffset? ReviewedAt { get; init; }
+    public string? CancelReason { get; init; }
+    public DateTimeOffset? CancelledAt { get; init; }
     public double? Latitude { get; init; }
     public double? Longitude { get; init; }
     public DateTimeOffset? LocationCapturedAt { get; init; }

@@ -70,6 +70,8 @@ class RescueDetail {
     this.completionSubmittedAt,
     this.reviewedAt,
     this.reviewNote,
+    this.cancelReason,
+    this.cancelledAt,
   });
 
   final String rescueRequestId;
@@ -93,6 +95,8 @@ class RescueDetail {
   final DateTime? completionSubmittedAt;
   final DateTime? reviewedAt;
   final String? reviewNote;
+  final String? cancelReason;
+  final DateTime? cancelledAt;
 
   factory RescueDetail.fromJson(Map<String, Object?> json) => RescueDetail(
     rescueRequestId: json['rescueRequestId']! as String,
@@ -118,6 +122,8 @@ class RescueDetail {
     completionSubmittedAt: _optionalUtcDate(json['completionSubmittedAt']),
     reviewedAt: _optionalUtcDate(json['reviewedAt']),
     reviewNote: json['reviewNote'] as String?,
+    cancelReason: json['cancelReason'] as String?,
+    cancelledAt: _optionalUtcDate(json['cancelledAt']),
   );
 
   factory RescueDetail.fromHistory(RescueHistoryItem item) => RescueDetail(
@@ -140,7 +146,34 @@ class RescueDetail {
     completionSubmittedAt: item.completionSubmittedAt,
     reviewedAt: item.reviewedAt,
     reviewNote: item.reviewNote,
+    cancelReason: item.cancelReason,
+    cancelledAt: item.cancelledAt,
   );
+}
+
+class RescueCancellation {
+  const RescueCancellation({
+    required this.rescueRequestId,
+    required this.sosRequestId,
+    required this.status,
+    required this.cancelReason,
+    required this.cancelledAt,
+  });
+
+  final String rescueRequestId;
+  final String sosRequestId;
+  final String status;
+  final String cancelReason;
+  final DateTime cancelledAt;
+
+  factory RescueCancellation.fromJson(Map<String, Object?> json) =>
+      RescueCancellation(
+        rescueRequestId: json['rescueRequestId']! as String,
+        sosRequestId: json['sosRequestId']! as String,
+        status: json['status']! as String,
+        cancelReason: json['cancelReason']! as String,
+        cancelledAt: DateTime.parse(json['cancelledAt']! as String).toUtc(),
+      );
 }
 
 class RescueCompletionSubmission {
@@ -186,19 +219,23 @@ class RescueAcceptance {
 
 class AdditionalRescueRequestResult {
   const AdditionalRescueRequestResult({
-    required this.notificationId,
+    required this.additionalRescueRequestId,
     required this.rescueRequestId,
     required this.sosRequestId,
-    required this.audience,
+    required this.reason,
+    required this.requestedSupporterCount,
+    required this.status,
     required this.supporterRecipientCount,
     required this.dispatcherRecipientCount,
     required this.requestedAt,
   });
 
-  final String notificationId;
+  final String additionalRescueRequestId;
   final String rescueRequestId;
   final String sosRequestId;
-  final String audience;
+  final String reason;
+  final int requestedSupporterCount;
+  final String status;
   final int supporterRecipientCount;
   final int dispatcherRecipientCount;
   final DateTime requestedAt;
@@ -207,10 +244,12 @@ class AdditionalRescueRequestResult {
 
   factory AdditionalRescueRequestResult.fromJson(Map<String, Object?> json) =>
       AdditionalRescueRequestResult(
-        notificationId: json['notificationId']! as String,
+        additionalRescueRequestId: json['additionalRescueRequestId']! as String,
         rescueRequestId: json['rescueRequestId']! as String,
         sosRequestId: json['sosRequestId']! as String,
-        audience: json['audience']! as String,
+        reason: json['reason']! as String,
+        requestedSupporterCount: json['requestedSupporterCount'] as int? ?? 1,
+        status: json['status']! as String,
         supporterRecipientCount: json['supporterRecipientCount'] as int? ?? 0,
         dispatcherRecipientCount: json['dispatcherRecipientCount'] as int? ?? 0,
         requestedAt: DateTime.parse(json['requestedAt']! as String).toUtc(),
@@ -235,6 +274,7 @@ class RescueHistoryItem {
     this.respondedAt,
     this.completedAt,
     this.cancelReason,
+    this.cancelledAt,
     this.completionImageUrl,
     this.completionSubmittedAt,
     this.reviewedAt,
@@ -257,6 +297,7 @@ class RescueHistoryItem {
   final DateTime? respondedAt;
   final DateTime? completedAt;
   final String? cancelReason;
+  final DateTime? cancelledAt;
   final String? completionImageUrl;
   final DateTime? completionSubmittedAt;
   final DateTime? reviewedAt;
@@ -280,6 +321,7 @@ class RescueHistoryItem {
         respondedAt: _optionalUtcDate(json['respondedAt']),
         completedAt: _optionalUtcDate(json['completedAt']),
         cancelReason: json['cancelReason'] as String?,
+        cancelledAt: _optionalUtcDate(json['cancelledAt']),
         completionImageUrl: json['completionImageUrl'] as String?,
         completionSubmittedAt: _optionalUtcDate(json['completionSubmittedAt']),
         reviewedAt: _optionalUtcDate(json['reviewedAt']),

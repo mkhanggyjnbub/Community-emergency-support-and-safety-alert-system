@@ -22,7 +22,9 @@ public sealed class RescueService(
     INotificationService? lifecycleNotifications = null,
     ILogger<RescueService>? logger = null,
     ISosDispatchService? additionalSupportDispatch = null,
-    IRescueCompletionImageStorage? completionImages = null) : IRescueService
+    IRescueCompletionImageStorage? completionImages = null,
+    IGenericRepository<AdditionalRescueRequest>? additionalRequests = null,
+    IGenericRepository<NotificationRecipient>? notificationRecipients = null) : IRescueService
 {
     private const int CompletionRewardPoints = 10;
     private const int DailyRescueRewardPointCap = 50;
@@ -53,11 +55,24 @@ public sealed class RescueService(
             1,
             100,
             cancellationToken);
+        var visibleSosIds = visible.Select(request => request.SosRequestId).ToArray();
+        var (cancelledAssignments, _) = await rescues.GetPageAsync(
+            rescue => rescue.SupporterUserId == supporterUserId &&
+                visibleSosIds.Contains(rescue.SosRequestId) &&
+                (rescue.Status == "cancelled" || rescue.Status == "declined"),
+            rescue => rescue.AssignedAt,
+            1,
+            100,
+            cancellationToken);
+        var blockedSosIds = cancelledAssignments
+            .Where(rescue => rescue.Status is "cancelled" or "declined")
+            .Select(rescue => rescue.SosRequestId)
+            .ToHashSet();
         var assignmentsBySos = assignments
             .GroupBy(rescue => rescue.SosRequestId)
             .ToDictionary(group => group.Key, group => group.Last());
 
-        return visible.Select(request =>
+        return visible.Where(request => !blockedSosIds.Contains(request.SosRequestId)).Select(request =>
         {
             assignmentsBySos.TryGetValue(request.SosRequestId, out var assignment);
             return new AvailableRescueResponse(
@@ -126,6 +141,7 @@ public sealed class RescueService(
                 ToNullableDateTimeOffset(rescue.RespondedAt),
                 ToNullableDateTimeOffset(rescue.CompletedAt),
                 rescue.CancelReason,
+                ToNullableDateTimeOffset(rescue.CancelledAt),
                 rescue.CompletionImageUrl,
                 ToNullableDateTimeOffset(rescue.CompletionSubmittedAt),
                 ToNullableDateTimeOffset(rescue.ReviewedAt),
@@ -151,6 +167,13 @@ public sealed class RescueService(
         var supporter = await EnsureEligibleSupporterAsync(
             supporterUserId,
             cancellationToken);
+        if (await rescues.ExistsAsync(
+                rescue => rescue.SupporterUserId == supporterUserId &&
+                    rescue.SosRequestId == sosRequestId &&
+                    (rescue.Status == "cancelled" || rescue.Status == "declined"),
+                cancellationToken))
+            throw new ConflictException(
+                "You already cancelled this rescue and cannot accept it again.");
         var existing = await FindOpenAssignmentAsync(
             supporterUserId,
             sosRequestId,
@@ -173,6 +196,21 @@ public sealed class RescueService(
             throw new ConflictException("This SOS request is no longer active.");
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
+        AdditionalRescueRequest? additionalRequest = null;
+        if (additionalRequests is not null && notificationRecipients is not null)
+        {
+            var candidate = await additionalRequests.FirstOrDefaultAsync(
+                request => request.SosRequestId == sosRequestId &&
+                    request.Status == "active" &&
+                    request.ExpiresAt > now &&
+                    request.AcceptedSupporterCount < request.RequestedSupporterCount,
+                cancellationToken);
+            if (candidate is not null && await notificationRecipients.ExistsAsync(
+                    recipient => recipient.NotificationId == candidate.AdditionalRescueRequestId &&
+                        recipient.AppUserId == supporterUserId,
+                    cancellationToken))
+                additionalRequest = candidate;
+        }
         var rescue = new RescueRequest
         {
             RescueRequestId = Guid.CreateVersion7(),
@@ -180,13 +218,26 @@ public sealed class RescueService(
             SupporterUserId = supporterUserId,
             Status = "accepted",
             AssignedAt = now,
-            RespondedAt = now
+            RespondedAt = now,
+            AdditionalRescueRequestId = additionalRequest?.AdditionalRescueRequestId
         };
         await rescues.AddAsync(rescue, cancellationToken);
         if (sos.Status == "pending") sos.Status = "active";
         try
         {
             await rescues.SaveChangesAsync(cancellationToken);
+            if (additionalRequest is not null)
+            {
+                additionalRequest.AcceptedSupporterCount++;
+                if (additionalRequest.AcceptedSupporterCount >=
+                    additionalRequest.RequestedSupporterCount)
+                {
+                    additionalRequest.Status = "fulfilled";
+                    additionalRequest.FulfilledAt = now;
+                }
+                additionalRequests!.Update(additionalRequest);
+                await additionalRequests.SaveChangesAsync(cancellationToken);
+            }
             if (realtime is not null)
             {
                 try
@@ -224,6 +275,29 @@ public sealed class RescueService(
                         "Rescue {RescueRequestId} was accepted, but the requester notification could not be queued.",
                         rescue.RescueRequestId);
                 }
+                if (additionalRequest is not null)
+                {
+                    try
+                    {
+                        await lifecycleNotifications.QueueAdditionalRescueAcceptedAsync(
+                            additionalRequest.RequestingSupporterUserId,
+                            supporterUserId,
+                            supporter.FullName,
+                            sosRequestId,
+                            rescue.RescueRequestId,
+                            additionalRequest.AdditionalRescueRequestId,
+                            additionalRequest.AcceptedSupporterCount,
+                            additionalRequest.RequestedSupporterCount,
+                            cancellationToken);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        logger?.LogWarning(
+                            exception,
+                            "Additional rescue request {AdditionalRescueRequestId} was accepted, but coordination notifications could not be queued.",
+                            additionalRequest.AdditionalRescueRequestId);
+                    }
+                }
             }
             return ToResponse(rescue);
         }
@@ -244,6 +318,87 @@ public sealed class RescueService(
         }
     }
 
+    public async Task<CancelRescueResponse> CancelAsync(
+        Guid supporterUserId,
+        Guid rescueRequestId,
+        CancelRescueRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (supporterUserId == Guid.Empty || rescueRequestId == Guid.Empty)
+            throw new ArgumentException("A Supporter and rescue request are required.");
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (reason.Length is < 1 or > 500)
+            throw new RequestValidationException(
+                "A cancellation reason is required and must not exceed 500 characters.");
+
+        var rescue = await rescues.GetDetailAsync(
+            rescueRequestId,
+            supporterUserId,
+            cancellationToken) ?? throw new KeyNotFoundException("Rescue request not found.");
+        if (rescue.Status is not ("accepted" or "en_route" or "arrived"))
+            throw new ConflictException("Only an active accepted rescue can be cancelled.");
+        if (rescue.SosRequest.Status is not ("pending" or "active"))
+            throw new ConflictException("This SOS request is no longer active.");
+
+        var cancelledAt = timeProvider.GetUtcNow().UtcDateTime;
+        rescue.Status = "cancelled";
+        rescue.CancelReason = reason;
+        rescue.CancelledAt = cancelledAt;
+        rescues.Update(rescue);
+        await rescues.SaveChangesAsync(cancellationToken);
+        await PublishRescueStatusSafelyAsync(rescue, cancellationToken);
+
+        var supporter = await users.GetByIdAsync([supporterUserId], cancellationToken);
+        if (lifecycleNotifications is not null)
+        {
+            try
+            {
+                await lifecycleNotifications.QueueRescueCancelledAsync(
+                    rescue.SosRequest.RequesterUserId,
+                    supporterUserId,
+                    supporter?.FullName ?? "A Supporter",
+                    rescue.SosRequestId,
+                    rescue.RescueRequestId,
+                    reason,
+                    cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger?.LogWarning(
+                    exception,
+                    "Rescue {RescueRequestId} was cancelled, but the requester notification could not be queued.",
+                    rescue.RescueRequestId);
+            }
+        }
+
+        if (additionalSupportDispatch is not null)
+        {
+            try
+            {
+                await additionalSupportDispatch.DispatchAsync(
+                    rescue.SosRequest,
+                    notifySupportersAndDispatchers: true,
+                    notifySafetyCircle: false,
+                    cancellationToken: cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger?.LogWarning(
+                    exception,
+                    "Rescue {RescueRequestId} was cancelled, but replacement dispatch could not be completed.",
+                    rescue.RescueRequestId);
+            }
+        }
+
+        return new CancelRescueResponse(
+            rescue.RescueRequestId,
+            rescue.SosRequestId,
+            rescue.Status,
+            reason,
+            ToDateTimeOffset(cancelledAt));
+    }
+
     public async Task<CreateAdditionalRescueResponse> CreateAdditionalRequestAsync(
         Guid supporterUserId,
         Guid rescueRequestId,
@@ -251,10 +406,13 @@ public sealed class RescueService(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var audience = request.Audience?.Trim().ToLowerInvariant();
-        if (audience is not ("supporters" or "dispatcher" or "both"))
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (reason.Length is < 1 or > 500)
             throw new RequestValidationException(
-                "Audience must be supporters, dispatcher, or both.");
+                "A reinforcement reason is required and must not exceed 500 characters.");
+        if (request.RequestedSupporterCount is < 1 or > 2)
+            throw new RequestValidationException(
+                "Requested supporter count must be 1 or 2.");
 
         var rescue = await rescues.GetDetailAsync(
             rescueRequestId,
@@ -267,19 +425,48 @@ public sealed class RescueService(
             throw new ConflictException("Additional support can only be requested for an active SOS.");
         if (additionalSupportDispatch is null)
             throw new InvalidOperationException("Additional rescue dispatch is unavailable.");
+        if (additionalRequests is null)
+            throw new InvalidOperationException("Additional rescue request persistence is unavailable.");
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var existing = await additionalRequests.FirstOrDefaultAsync(
+            item => item.RequestingRescueRequestId == rescueRequestId &&
+                item.Status == "active",
+            cancellationToken);
+        if (existing is not null)
+        {
+            if (existing.ExpiresAt > now)
+                throw new ConflictException("An additional rescue request is already active.");
+            existing.Status = "expired";
+            additionalRequests.Update(existing);
+            await additionalRequests.SaveChangesAsync(cancellationToken);
+        }
+
+        var additionalRequest = new AdditionalRescueRequest
+        {
+            AdditionalRescueRequestId = Guid.CreateVersion7(),
+            SosRequestId = rescue.SosRequestId,
+            RequestingRescueRequestId = rescue.RescueRequestId,
+            RequestingSupporterUserId = supporterUserId,
+            Reason = reason,
+            RequestedSupporterCount = request.RequestedSupporterCount,
+            AcceptedSupporterCount = 0,
+            Status = "active",
+            CreatedAt = now,
+            ExpiresAt = now.AddMinutes(15)
+        };
 
         var result = await additionalSupportDispatch.RequestAdditionalSupportAsync(
             rescue.SosRequest,
-            rescue.RescueRequestId,
-            supporterUserId,
-            audience is "supporters" or "both",
-            audience is "dispatcher" or "both",
+            additionalRequest,
             cancellationToken);
         return new CreateAdditionalRescueResponse(
-            result.NotificationId,
+            additionalRequest.AdditionalRescueRequestId,
             rescue.RescueRequestId,
             rescue.SosRequestId,
-            audience,
+            reason,
+            request.RequestedSupporterCount,
+            additionalRequest.Status,
             result.SupporterRecipientCount,
             result.DispatcherRecipientCount,
             result.RequestedAt);
@@ -499,10 +686,28 @@ public sealed class RescueService(
             supporterUserId,
             false,
             cancellationToken);
+        HashSet<Guid>? activeAdditionalRequestIds = null;
+        if (additionalRequests is not null)
+        {
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            var (activeReinforcementRequests, _) = await additionalRequests.GetPageAsync(
+                request => request.Status == "active" &&
+                    request.ExpiresAt > now &&
+                    request.AcceptedSupporterCount < request.RequestedSupporterCount,
+                request => request.CreatedAt,
+                1,
+                100,
+                cancellationToken);
+            activeAdditionalRequestIds = activeReinforcementRequests
+                .Select(request => request.AdditionalRescueRequestId)
+                .ToHashSet();
+        }
         var dispatchedSosIds = recipients
             .Where(recipient =>
                 (recipient.Notification.NotificationType == NotificationConstants.SosAlertType ||
-                 recipient.Notification.NotificationType == NotificationConstants.AdditionalRescueSupportType) &&
+                 (recipient.Notification.NotificationType == NotificationConstants.AdditionalRescueSupportType &&
+                  (activeAdditionalRequestIds is null ||
+                   activeAdditionalRequestIds.Contains(recipient.NotificationId)))) &&
                 recipient.Notification.TargetType == NotificationConstants.SosRequestTarget &&
                 recipient.Notification.TargetId.HasValue)
             .Select(recipient => recipient.Notification.TargetId!.Value)
@@ -585,7 +790,9 @@ public sealed class RescueService(
             rescue.CompletionImageUrl,
             ToNullableDateTimeOffset(rescue.CompletionSubmittedAt),
             ToNullableDateTimeOffset(rescue.ReviewedAt),
-            rescue.ReviewNote);
+            rescue.ReviewNote,
+            rescue.CancelReason,
+            ToNullableDateTimeOffset(rescue.CancelledAt));
     }
 
     private static RescueCompletionReviewItemResponse ToReviewItem(

@@ -88,25 +88,66 @@ test("protected rescue details use the assignment-scoped endpoint", async () => 
   assert.equal(result.requesterName, "Nguyen An");
 });
 
-test("creating an additional rescue request sends the selected audience", async () => {
+test("cancelling an accepted rescue sends its required reason", async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
     return new Response(JSON.stringify({
-      notificationId: "notification-1",
       rescueRequestId: "rescue-1",
       sosRequestId: "sos-1",
-      audience: "both",
+      status: "cancelled",
+      cancelReason: "Personal emergency",
+      cancelledAt: "2026-11-14T08:00:00Z",
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+
+  const result = await rescueService.cancelRescue("rescue-1", "  Personal emergency  ");
+
+  assert.equal(request.url, "http://localhost:5080/api/rescue/rescue-1/cancel");
+  assert.equal(request.options.method, "POST");
+  assert.deepEqual(JSON.parse(request.options.body), { reason: "Personal emergency" });
+  assert.equal(result.status, "cancelled");
+});
+
+test("cancelling a rescue requires a reason before making a request", async () => {
+  let called = false;
+  globalThis.fetch = async () => { called = true; return new Response(); };
+
+  await assert.rejects(
+    rescueService.cancelRescue("rescue-1", "  "),
+    /reason before cancelling/i,
+  );
+  assert.equal(called, false);
+});
+
+test("requesting reinforcement sends a reason and requested supporter count", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(JSON.stringify({
+      additionalRescueRequestId: "additional-1",
+      rescueRequestId: "rescue-1",
+      sosRequestId: "sos-1",
+      reason: "Need help moving the Customer",
+      requestedSupporterCount: 2,
+      status: "active",
       supporterRecipientCount: 2,
       dispatcherRecipientCount: 1,
     }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
 
-  const result = await rescueService.createAdditionalRequest("rescue-1", "BOTH");
+  const result = await rescueService.createAdditionalRequest(
+    "rescue-1",
+    "  Need help moving the Customer  ",
+    2,
+  );
 
   assert.equal(request.url, "http://localhost:5080/api/rescue/rescue-1/additional-support");
   assert.equal(request.options.method, "POST");
-  assert.deepEqual(JSON.parse(request.options.body), { audience: "both" });
+  assert.deepEqual(JSON.parse(request.options.body), {
+    reason: "Need help moving the Customer",
+    requestedSupporterCount: 2,
+  });
   assert.equal(result.supporterRecipientCount, 2);
   assert.equal(result.dispatcherRecipientCount, 1);
 });
@@ -213,8 +254,11 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.match(page, /rescues\.getDetail\(accepted\.rescueRequestId\)/);
   assert.match(page, /View details/);
   assert.match(page, /openRescueDetail\(\{ rescueRequestId: accepted\.rescueRequestId \}\)/);
-  assert.match(page, /Create Additional Rescue Request/);
-  assert.match(page, /rescues\.createAdditionalRequest\(item\.rescueRequestId, audience\)/);
+  assert.match(page, /Request reinforcement/);
+  assert.match(page, /requestedSupporterCount/);
+  assert.match(page, /count\.type = "number"/);
+  assert.match(page, /count\.min = "1"/);
+  assert.match(page, /count\.max = "2"/);
   assert.doesNotMatch(page, /Identity and exact location appear after you accept/);
   assert.doesNotMatch(page, /Support accepted/);
   assert.match(page, /rescues\.getHistory\(nextPage, HISTORY_PAGE_SIZE\)/);
@@ -243,13 +287,17 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.match(detailPage, /Get directions to SOS location/);
   assert.match(detailPage, /requesterAvatarUrl/);
   assert.match(detailPage, /requesterPhoneNumber/);
-  assert.match(detailPage, /Call now/);
-  assert.match(detailPage, /Copy phone number/);
-  assert.match(detailPage, /navigator\.clipboard/);
-  assert.match(detailPage, /window\.location\.assign\(href\)/);
-  assert.match(detailPage, /Create Additional Rescue Request/);
+  assert.doesNotMatch(detailPage, /Call now/);
+  assert.doesNotMatch(detailPage, /Copy phone number/);
+  assert.doesNotMatch(detailPage, /navigator\.clipboard/);
+  assert.match(detailPage, /Request reinforcement/);
+  assert.match(detailPage, /count\.type = "number"/);
   assert.match(detailPage, /Complete support with photo/);
   assert.match(detailPage, /rescues\.submitCompletion/);
+  assert.match(detailPage, /Cancel accepted rescue/);
+  assert.match(detailPage, /rescues\.cancelRescue\(detail\.rescueRequestId, reason\)/);
+  assert.match(detailPage, /input\.required = true/);
+  assert.match(detailPage, /input\.maxLength = 500/);
   assert.doesNotMatch(detailPage, /Exact SOS location/);
   assert.match(detailPage, /directionsAutoStart/);
   assert.match(mapPage, /openRequestedDirections/);

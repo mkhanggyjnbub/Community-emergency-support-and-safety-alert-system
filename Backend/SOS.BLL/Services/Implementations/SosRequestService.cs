@@ -161,6 +161,8 @@ public sealed class SosRequestService : ISosRequestService
                     CompletionSubmittedAt = ToOffset(rescue.CompletionSubmittedAt),
                     CompletedAt = ToOffset(rescue.CompletedAt),
                     ReviewedAt = ToOffset(rescue.ReviewedAt),
+                    CancelReason = rescue.CancelReason,
+                    CancelledAt = ToOffset(rescue.CancelledAt),
                     Latitude = mayExposeLiveLocation
                         ? rescue.SupporterUser.SupportLocation!.Y
                         : null,
@@ -280,6 +282,7 @@ public sealed class SosRequestService : ISosRequestService
         EnsureSameRequester(entity, requesterUserId);
 
         var closeReason = NormalizeCloseReason(request.ReasonCode, request.ReasonDetail);
+        IReadOnlyCollection<Guid> activeSupporterIds = [];
 
         if (entity.Status is "pending" or "active")
         {
@@ -290,10 +293,15 @@ public sealed class SosRequestService : ISosRequestService
             var activeRescues = _rescueRepository is null
                 ? []
                 : await _rescueRepository.GetActiveBySosAsync(sosRequestId, cancellationToken);
+            activeSupporterIds = activeRescues
+                .Select(rescue => rescue.SupporterUserId)
+                .Distinct()
+                .ToArray();
             foreach (var rescue in activeRescues)
             {
                 rescue.Status = "cancelled";
                 rescue.CancelReason = closeReason.DisplayText;
+                rescue.CancelledAt = entity.ClosedAt;
             }
             await _sosRequestRepository.SaveChangesAsync(cancellationToken);
             if (_realtime is not null)
@@ -322,6 +330,7 @@ public sealed class SosRequestService : ISosRequestService
                 sosRequestId,
                 entity.CloseReasonCode ?? closeReason.Code,
                 entity.CloseReasonDetail ?? closeReason.DisplayText,
+                activeSupporterIds,
                 cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

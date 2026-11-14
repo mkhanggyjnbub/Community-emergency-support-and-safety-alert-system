@@ -6,9 +6,11 @@ abstract interface class RescueRepository {
   Future<List<RescueModel>> getRescues();
   Future<RescueAcceptance> accept(String sosRequestId);
   Future<RescueDetail> getDetail(String rescueRequestId);
+  Future<RescueCancellation> cancel(String rescueRequestId, String reason);
   Future<AdditionalRescueRequestResult> createAdditionalRequest(
     String rescueRequestId,
-    String audience,
+    String reason,
+    int requestedSupporterCount,
   );
   Future<RescueHistoryPage> getHistory({
     required int page,
@@ -37,11 +39,20 @@ class RemoteRescueRepository implements RescueRepository {
       guardRemoteRequest(() => _api.getDetail(rescueRequestId));
 
   @override
+  Future<RescueCancellation> cancel(String rescueRequestId, String reason) =>
+      guardRemoteRequest(() => _api.cancel(rescueRequestId, reason));
+
+  @override
   Future<AdditionalRescueRequestResult> createAdditionalRequest(
     String rescueRequestId,
-    String audience,
+    String reason,
+    int requestedSupporterCount,
   ) => guardRemoteRequest(
-    () => _api.createAdditionalRequest(rescueRequestId, audience),
+    () => _api.createAdditionalRequest(
+      rescueRequestId,
+      reason,
+      requestedSupporterCount,
+    ),
   );
 
   @override

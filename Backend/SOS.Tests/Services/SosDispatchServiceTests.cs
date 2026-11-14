@@ -70,6 +70,7 @@ public sealed class SosDispatchServiceTests
         var staff = new Mock<IStaffRepository>();
         var rescues = new Mock<IRescueRepository>();
         var realtime = new Mock<INotificationRealtimePublisher>();
+        var additionalRequests = new Mock<IGenericRepository<AdditionalRescueRequest>>();
         Notification? saved = null;
         NotificationResponse? deliveredToSupporter = null;
         notifications.Setup(repository => repository.ExistsAsync(
@@ -127,7 +128,8 @@ public sealed class SosDispatchServiceTests
             rescues.Object,
             realtime.Object,
             TimeProvider.System,
-            Mock.Of<ILogger<SosDispatchService>>());
+            Mock.Of<ILogger<SosDispatchService>>(),
+            additionalRequests.Object);
         var request = new SosRequest
         {
             SosRequestId = sosId,
@@ -138,12 +140,19 @@ public sealed class SosDispatchServiceTests
             TriggeredAt = now.AddMinutes(-5)
         };
 
-        var result = await service.RequestAdditionalSupportAsync(
-            request,
-            Guid.CreateVersion7(),
-            requestingSupporterId,
-            true,
-            true);
+        var additionalRequest = new AdditionalRescueRequest
+        {
+            AdditionalRescueRequestId = Guid.CreateVersion7(),
+            SosRequestId = sosId,
+            RequestingRescueRequestId = Guid.CreateVersion7(),
+            RequestingSupporterUserId = requestingSupporterId,
+            Reason = "Need help moving the Customer",
+            RequestedSupporterCount = 2,
+            Status = "active",
+            CreatedAt = now,
+            ExpiresAt = now.AddMinutes(15)
+        };
+        var result = await service.RequestAdditionalSupportAsync(request, additionalRequest);
 
         Assert.AreEqual(1, result.SupporterRecipientCount);
         Assert.AreEqual(1, result.DispatcherRecipientCount);
@@ -159,6 +168,8 @@ public sealed class SosDispatchServiceTests
             item.AppUserId == assignedSupporterId ||
             item.AppUserId == busySupporterId));
         Assert.IsTrue(saved.NotificationRecipients.Any(item => item.StaffId == dispatcherId));
+        additionalRequests.Verify(repository => repository.AddAsync(
+            additionalRequest, It.IsAny<CancellationToken>()), Times.Once);
         saved.CreatedByAppUser = new AppUser
         {
             AppUserId = requestingSupporterId,

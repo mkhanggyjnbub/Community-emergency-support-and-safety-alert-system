@@ -14,6 +14,8 @@ public partial class SosDbContext : DbContext
 
     public virtual DbSet<AiAnalysisResult> AiAnalysisResults { get; set; }
 
+    public virtual DbSet<AdditionalRescueRequest> AdditionalRescueRequests { get; set; }
+
     public virtual DbSet<AiChatLog> AiChatLogs { get; set; }
 
     public virtual DbSet<AppUser> AppUsers { get; set; }
@@ -1251,6 +1253,59 @@ public partial class SosDbContext : DbContext
                 .HasConstraintName("fk_report_zone");
         });
 
+        modelBuilder.Entity<AdditionalRescueRequest>(entity =>
+        {
+            entity.HasKey(e => e.AdditionalRescueRequestId)
+                .HasName("additional_rescue_request_pkey");
+            entity.ToTable("additional_rescue_request", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_additional_rescue_requested_count",
+                    "requested_supporter_count BETWEEN 1 AND 2");
+                table.HasCheckConstraint(
+                    "ck_additional_rescue_accepted_count",
+                    "accepted_supporter_count BETWEEN 0 AND requested_supporter_count");
+                table.HasCheckConstraint(
+                    "ck_additional_rescue_status",
+                    "status IN ('active', 'fulfilled', 'expired', 'cancelled')");
+            });
+            entity.HasIndex(e => e.SosRequestId, "ix_additional_rescue_sos");
+            entity.HasIndex(e => e.RequestingRescueRequestId, "ux_additional_rescue_active_request")
+                .IsUnique()
+                .HasFilter("status = 'active'");
+            entity.Property(e => e.AdditionalRescueRequestId)
+                .HasDefaultValueSql("uuidv7()")
+                .HasColumnName("additional_rescue_request_id");
+            entity.Property(e => e.SosRequestId).HasColumnName("sos_request_id");
+            entity.Property(e => e.RequestingRescueRequestId)
+                .HasColumnName("requesting_rescue_request_id");
+            entity.Property(e => e.RequestingSupporterUserId)
+                .HasColumnName("requesting_supporter_user_id");
+            entity.Property(e => e.Reason).HasMaxLength(500).HasColumnName("reason");
+            entity.Property(e => e.RequestedSupporterCount)
+                .HasColumnName("requested_supporter_count");
+            entity.Property(e => e.AcceptedSupporterCount)
+                .HasDefaultValue(0)
+                .HasColumnName("accepted_supporter_count");
+            entity.Property(e => e.Status).HasMaxLength(20).HasColumnName("status");
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.FulfilledAt).HasColumnName("fulfilled_at");
+
+            entity.HasOne(e => e.SosRequest).WithMany(e => e.AdditionalRescueRequests)
+                .HasForeignKey(e => e.SosRequestId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_additional_rescue_sos");
+            entity.HasOne(e => e.RequestingRescueRequest).WithMany()
+                .HasForeignKey(e => e.RequestingRescueRequestId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_additional_rescue_requesting_rescue");
+            entity.HasOne(e => e.RequestingSupporterUser).WithMany(e => e.AdditionalRescueRequests)
+                .HasForeignKey(e => e.RequestingSupporterUserId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_additional_rescue_requesting_supporter");
+        });
+
         modelBuilder.Entity<RescueRequest>(entity =>
         {
             entity.HasKey(e => e.RescueRequestId).HasName("rescue_request_pkey");
@@ -1282,12 +1337,14 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("assigned_at");
             entity.Property(e => e.CancelReason).HasColumnName("cancel_reason");
+            entity.Property(e => e.CancelledAt).HasColumnName("cancelled_at");
             entity.Property(e => e.CompletionImageUrl)
                 .HasMaxLength(2048)
                 .HasColumnName("completion_image_url");
             entity.Property(e => e.CompletionSubmittedAt).HasColumnName("completion_submitted_at");
             entity.Property(e => e.CompletedAt).HasColumnName("completed_at");
             entity.Property(e => e.DispatcherStaffId).HasColumnName("dispatcher_staff_id");
+            entity.Property(e => e.AdditionalRescueRequestId).HasColumnName("additional_rescue_request_id");
             entity.Property(e => e.RespondedAt).HasColumnName("responded_at");
             entity.Property(e => e.ReviewedAt).HasColumnName("reviewed_at");
             entity.Property(e => e.ReviewNote).HasColumnName("review_note");
@@ -1302,6 +1359,12 @@ public partial class SosDbContext : DbContext
                 .HasForeignKey(d => d.DispatcherStaffId)
                 .OnDelete(DeleteBehavior.SetNull)
                 .HasConstraintName("fk_rescue_dispatcher");
+
+            entity.HasOne(d => d.AdditionalRescueRequest)
+                .WithMany(p => p.AcceptedRescueRequests)
+                .HasForeignKey(d => d.AdditionalRescueRequestId)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("fk_rescue_additional_request");
 
             entity.HasOne(d => d.SosRequest).WithMany(p => p.RescueRequests)
                 .HasForeignKey(d => d.SosRequestId)

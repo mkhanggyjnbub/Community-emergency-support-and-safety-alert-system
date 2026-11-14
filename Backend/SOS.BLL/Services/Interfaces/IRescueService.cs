@@ -24,6 +24,12 @@ public interface IRescueService
         Guid sosRequestId,
         CancellationToken cancellationToken = default);
 
+    Task<CancelRescueResponse> CancelAsync(
+        Guid supporterUserId,
+        Guid rescueRequestId,
+        CancelRescueRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<CreateAdditionalRescueResponse> CreateAdditionalRequestAsync(
         Guid supporterUserId,
         Guid rescueRequestId,

@@ -24,6 +24,20 @@ export const rescueService = {
     }
     return result;
   },
+  async cancelRescue(rescueRequestId, reason) {
+    if (!rescueRequestId) throw new Error("A rescue request is required.");
+    const normalizedReason = String(reason || "").trim();
+    if (!normalizedReason) throw new Error("Enter a reason before cancelling.");
+    if (normalizedReason.length > 500) {
+      throw new Error("The cancellation reason cannot exceed 500 characters.");
+    }
+    const result = await rescueApi.cancel(rescueRequestId, normalizedReason);
+    if (!result?.rescueRequestId || !result?.sosRequestId
+      || result?.status !== "cancelled" || !result?.cancelledAt) {
+      throw new Error("The rescue cancellation response is unavailable.");
+    }
+    return result;
+  },
   async getHistory(page = 1, pageSize = 20) {
     const result = await rescueApi.getHistory(page, pageSize);
     if (!result || !Array.isArray(result.items)) {
@@ -37,17 +51,19 @@ export const rescueService = {
       totalPages: Number(result.totalPages) || 0,
     };
   },
-  async createAdditionalRequest(rescueRequestId, audience) {
+  async createAdditionalRequest(rescueRequestId, reason, requestedSupporterCount) {
     if (!rescueRequestId) throw new Error("A rescue request is required.");
-    const normalizedAudience = String(audience || "").trim().toLowerCase();
-    if (!["supporters", "dispatcher", "both"].includes(normalizedAudience)) {
-      throw new Error("Choose Supporters, Dispatcher, or both.");
-    }
+    const normalizedReason = String(reason || "").trim();
+    const count = Number(requestedSupporterCount);
+    if (!normalizedReason) throw new Error("Enter a reason for requesting reinforcement.");
+    if (normalizedReason.length > 500) throw new Error("The reinforcement reason cannot exceed 500 characters.");
+    if (![1, 2].includes(count)) throw new Error("Choose one or two additional Supporters.");
     const result = await rescueApi.createAdditionalRequest(
       rescueRequestId,
-      normalizedAudience,
+      normalizedReason,
+      count,
     );
-    if (!result?.notificationId || !result?.rescueRequestId || !result?.sosRequestId) {
+    if (!result?.additionalRescueRequestId || !result?.rescueRequestId || !result?.sosRequestId) {
       throw new Error("The additional rescue request response is unavailable.");
     }
     return result;

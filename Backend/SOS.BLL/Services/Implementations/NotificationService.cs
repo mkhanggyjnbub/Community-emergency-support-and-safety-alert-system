@@ -754,11 +754,129 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             cancellationToken);
     }
 
+    public async Task QueueRescueCancelledAsync(
+        Guid requesterId,
+        Guid supporterId,
+        string supporterName,
+        Guid sosRequestId,
+        Guid rescueRequestId,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        if (requesterId == Guid.Empty || supporterId == Guid.Empty ||
+            sosRequestId == Guid.Empty || rescueRequestId == Guid.Empty)
+            throw new ArgumentException("Rescue cancellation notification context is invalid.");
+
+        var displayName = string.IsNullOrWhiteSpace(supporterName)
+            ? "A Supporter"
+            : supporterName.Trim();
+        var normalizedReason = reason.Trim();
+        var notification = CreateLifecycleNotification(
+            Guid.CreateVersion7(),
+            supporterId,
+            NotificationConstants.RescueCancelledType,
+            "A Supporter cannot continue",
+            $"{displayName} cancelled their response: {normalizedReason}. The system is finding another Supporter.",
+            sosRequestId,
+            [requesterId]);
+        await SaveAndPublishLifecycleAsync(
+            notification,
+            [requesterId],
+            displayName,
+            "Supporter",
+            cancellationToken);
+    }
+
+    public async Task QueueAdditionalRescueAcceptedAsync(
+        Guid requestingSupporterId,
+        Guid acceptedSupporterId,
+        string acceptedSupporterName,
+        Guid sosRequestId,
+        Guid rescueRequestId,
+        Guid additionalRescueRequestId,
+        int acceptedCount,
+        int requestedCount,
+        CancellationToken cancellationToken = default)
+    {
+        if (requestingSupporterId == Guid.Empty || acceptedSupporterId == Guid.Empty ||
+            sosRequestId == Guid.Empty || rescueRequestId == Guid.Empty ||
+            additionalRescueRequestId == Guid.Empty)
+            throw new ArgumentException("Additional rescue acceptance context is invalid.");
+
+        var dispatcherIds = (await _staffRepository.GetStaffsAsync(
+                "Dispatcher", "active", null, cancellationToken))
+            .Select(staff => staff.StaffId)
+            .Distinct()
+            .ToArray();
+        var notificationId = Guid.CreateVersion7();
+        var displayName = string.IsNullOrWhiteSpace(acceptedSupporterName)
+            ? "A Supporter"
+            : acceptedSupporterName.Trim();
+        var fulfilled = acceptedCount >= requestedCount;
+        var notification = new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByAppUserId = acceptedSupporterId,
+            NotificationType = NotificationConstants.AdditionalRescueAcceptedType,
+            Title = fulfilled
+                ? "Reinforcement request fulfilled"
+                : "A Supporter accepted reinforcement",
+            Content = $"{displayName} accepted the reinforcement request " +
+                $"({acceptedCount}/{requestedCount} assigned).",
+            TargetType = NotificationConstants.SosRequestTarget,
+            TargetId = sosRequestId,
+            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
+            TargetAudiences = ["supporter", "dispatcher"],
+            RecipientScope = "rescue",
+            LifecycleStatus = NotificationConstants.SentStatus,
+            NotificationRecipients =
+            [
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    AppUserId = requestingSupporterId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                },
+                .. dispatcherIds.Select(dispatcherId => new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    StaffId = dispatcherId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                })
+            ]
+        };
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+        var response = notification.ToQueuedResponse();
+        await PublishUserNotificationAsync(requestingSupporterId, response, cancellationToken);
+        foreach (var dispatcherId in dispatcherIds)
+        {
+            try
+            {
+                await _realtimePublisher.PublishToStaffAsync(
+                    dispatcherId, response, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Additional rescue acceptance {NotificationId} could not be delivered to Dispatcher {DispatcherId}.",
+                    notificationId,
+                    dispatcherId);
+            }
+        }
+    }
+
     public async Task QueueSosClosedAsync(
         Guid requesterId,
         Guid sosRequestId,
         string reasonCode,
         string reason,
+        IReadOnlyCollection<Guid>? activeSupporterIds = null,
         CancellationToken cancellationToken = default)
     {
         if (requesterId == Guid.Empty || sosRequestId == Guid.Empty)
@@ -773,10 +891,16 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             return;
         }
 
-        var recipientIds = (await _notificationRepository.GetAppUserRecipientIdsAsync(
+        var originalRecipientIds = await _notificationRepository.GetAppUserRecipientIdsAsync(
                 sosRequestId,
-                cancellationToken))
+                cancellationToken);
+        var eligibleRecipientIds = activeSupporterIds?.ToHashSet() ?? [];
+        var safetyCircleParticipantIds = await _safetyCircleRepository
+            .GetAcceptedParticipantUserIdsAsync(requesterId, cancellationToken);
+        eligibleRecipientIds.UnionWith(safetyCircleParticipantIds);
+        var recipientIds = originalRecipientIds
             .Where(id => id != requesterId)
+            .Where(eligibleRecipientIds.Contains)
             .Distinct()
             .ToArray();
         if (recipientIds.Length == 0) return;
