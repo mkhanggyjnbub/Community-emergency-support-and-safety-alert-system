@@ -27,7 +27,7 @@ public sealed class MapAiAnalysisServiceTests
                 targetId,
                 It.IsAny<string>(),
                 0.82m,
-                "test-model",
+                "test-model|prompt-en-v1",
                 It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((string targetType, Guid storedTargetId, string payload, decimal confidence, string model,
@@ -75,6 +75,7 @@ public sealed class MapAiAnalysisServiceTests
         Assert.IsTrue(result.VisibleHazard);
         Assert.IsTrue(result.ImageMatchesDescription);
         Assert.AreEqual("medium", result.EvidenceQuality);
+        Assert.AreEqual("test-model|prompt-en-v1", result.ModelVersion);
         Assert.HasCount(1, result.Flags);
         Assert.HasCount(1, result.ObservedEvidence!);
         StringAssert.Contains(result.DescriptionMatchBasis, "consistent");
@@ -88,7 +89,7 @@ public sealed class MapAiAnalysisServiceTests
                 && request.EvidenceImage.Bytes.Length == 3),
             It.IsAny<CancellationToken>()), Times.Once);
         analysisRepository.Verify(repository => repository.CreateAsync(
-            "checkpoint", targetId, It.IsAny<string>(), 0.82m, "test-model",
+            "checkpoint", targetId, It.IsAny<string>(), 0.82m, "test-model|prompt-en-v1",
             It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
