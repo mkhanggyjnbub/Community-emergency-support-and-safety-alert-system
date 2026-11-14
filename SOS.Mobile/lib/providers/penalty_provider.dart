@@ -3,13 +3,27 @@ import 'package:flutter/foundation.dart';
 import '../data/repositories/penalty_repository.dart';
 import '../models/app_failure.dart';
 import '../models/penalty_model.dart';
+import '../services/signalr_service.dart';
 
 enum PenaltyStatus { idle, loading, ready, error }
 
 class PenaltyProvider extends ChangeNotifier {
-  PenaltyProvider(this._repository);
+  PenaltyProvider(this._repository, {SignalRService? realtime}) {
+    if (realtime != null) {
+      _realtimeSubscriptions.add(
+        realtime.onPenaltyCatalogChanged((_) => _refreshIfLoaded()),
+      );
+      _realtimeSubscriptions.add(
+        realtime.onViolationCatalogChanged((_) => _refreshIfLoaded()),
+      );
+      _realtimeSubscriptions.add(
+        realtime.onDomainReconnected(_refreshIfLoaded),
+      );
+    }
+  }
 
   final PenaltyRepository _repository;
+  final List<RealtimeSubscription> _realtimeSubscriptions = [];
   int _requestId = 0;
   bool _disposed = false;
 
@@ -55,10 +69,19 @@ class PenaltyProvider extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  void _refreshIfLoaded() {
+    if (_disposed || status == PenaltyStatus.idle) return;
+    load(search: search, audience: audience);
+  }
+
   @override
   void dispose() {
     _disposed = true;
     _requestId++;
+    for (final unsubscribe in _realtimeSubscriptions) {
+      unsubscribe();
+    }
+    _realtimeSubscriptions.clear();
     super.dispose();
   }
 }

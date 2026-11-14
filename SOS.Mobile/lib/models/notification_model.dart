@@ -52,6 +52,7 @@ class NotificationDetail {
     required this.isExpired,
     this.targetId,
     this.targetType,
+    this.senderActorId,
     this.safetyCircleRequest,
     this.safetyCircleRemoval,
     this.senderName = 'Community SOS',
@@ -64,6 +65,7 @@ class NotificationDetail {
   final String type;
   final bool isExpired;
   final String? targetId, targetType;
+  final String? senderActorId;
   final SafetyCircleJoinRequestDetail? safetyCircleRequest;
   final SafetyCircleRemovalDetail? safetyCircleRemoval;
   final String senderName;
@@ -80,6 +82,7 @@ class NotificationDetail {
         senderRole: (json['senderRole'] ?? 'System').toString(),
         targetId: json['targetId'] as String?,
         targetType: json['targetType'] as String?,
+        senderActorId: json['senderActorId']?.toString(),
         safetyCircleRequest: json['safetyCircleRequest'] is Map
             ? SafetyCircleJoinRequestDetail.fromJson(
                 Map<String, dynamic>.from(json['safetyCircleRequest'] as Map),

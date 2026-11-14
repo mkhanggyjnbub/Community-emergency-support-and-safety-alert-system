@@ -3,16 +3,39 @@ import 'package:flutter/foundation.dart';
 import '../data/repositories/supporter_performance_repository.dart';
 import '../models/app_failure.dart';
 import '../models/supporter_performance_model.dart';
+import '../services/signalr_service.dart';
 
 class SupporterPerformanceProvider extends ChangeNotifier {
-  SupporterPerformanceProvider(this._repository);
+  SupporterPerformanceProvider(this._repository, {SignalRService? realtime}) {
+    if (realtime != null) {
+      _realtimeSubscriptions.add(
+        realtime.onSupportPointsChanged((_) => _refreshLoadedData()),
+      );
+      _realtimeSubscriptions.add(
+        realtime.onSupporterPerformanceChanged((_) => _refreshLoadedData()),
+      );
+      _realtimeSubscriptions.add(
+        realtime.onRestoreRequestChanged((arguments) {
+          if (_pointType(arguments) == 'support_points') {
+            _refreshLoadedData();
+          }
+        }),
+      );
+      _realtimeSubscriptions.add(
+        realtime.onDomainReconnected(_refreshLoadedData),
+      );
+    }
+  }
 
   final SupporterPerformanceRepository _repository;
+  final List<RealtimeSubscription> _realtimeSubscriptions = [];
   int _performanceRequestId = 0;
   int _historyRequestId = 0;
   bool _disposed = false;
   bool _isPerformanceLoading = false;
   bool _isHistoryLoading = false;
+  bool _hasLoadedPerformance = false;
+  bool _hasLoadedHistory = false;
   bool isSubmitting = false;
   String? performanceErrorMessage;
   String? historyErrorMessage;
@@ -30,6 +53,7 @@ class SupporterPerformanceProvider extends ChangeNotifier {
   }
 
   Future<void> loadPerformance() async {
+    _hasLoadedPerformance = true;
     final requestId = ++_performanceRequestId;
     _isPerformanceLoading = true;
     performanceErrorMessage = null;
@@ -50,6 +74,7 @@ class SupporterPerformanceProvider extends ChangeNotifier {
   }
 
   Future<void> loadHistory({int pageNumber = 1, int pageSize = 10}) async {
+    _hasLoadedHistory = true;
     final requestId = ++_historyRequestId;
     _isHistoryLoading = true;
     historyErrorMessage = null;
@@ -107,6 +132,19 @@ class SupporterPerformanceProvider extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  void _refreshLoadedData() {
+    if (_disposed) return;
+    if (_hasLoadedPerformance) loadPerformance();
+    if (_hasLoadedHistory) {
+      loadHistory(pageNumber: historyPageNumber);
+    }
+  }
+
+  static String? _pointType(List<Object?>? arguments) {
+    final payload = arguments?.isNotEmpty == true ? arguments!.first : null;
+    return payload is Map ? payload['pointType']?.toString() : null;
+  }
+
   static String _message(Object error) {
     if (error is AppFailure) return error.message;
     return 'An error occurred. Please try again.';
@@ -117,6 +155,10 @@ class SupporterPerformanceProvider extends ChangeNotifier {
     _disposed = true;
     _performanceRequestId++;
     _historyRequestId++;
+    for (final unsubscribe in _realtimeSubscriptions) {
+      unsubscribe();
+    }
+    _realtimeSubscriptions.clear();
     super.dispose();
   }
 }

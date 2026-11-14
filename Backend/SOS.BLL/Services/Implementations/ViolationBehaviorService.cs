@@ -1,9 +1,12 @@
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.DTOs.ViolationBehaviors;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -19,10 +22,17 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
         new("^[A-Z][A-Z0-9_]*$", RegexOptions.CultureInvariant);
 
     private readonly IViolationBehaviorRepository _repository;
+    private readonly ICredibilitySupportRealtimePublisher? _realtimePublisher;
+    private readonly ILogger<ViolationBehaviorService>? _logger;
 
-    public ViolationBehaviorService(IViolationBehaviorRepository repository)
+    public ViolationBehaviorService(
+        IViolationBehaviorRepository repository,
+        ICredibilitySupportRealtimePublisher? realtimePublisher = null,
+        ILogger<ViolationBehaviorService>? logger = null)
     {
         _repository = repository;
+        _realtimePublisher = realtimePublisher;
+        _logger = logger;
     }
 
     public async Task<ViolationBehaviorListDto> GetAsync(
@@ -99,6 +109,7 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
 
         await _repository.AddAsync(behavior, cancellationToken);
         await _repository.SaveChangesAsync(cancellationToken);
+        await PublishCatalogChangedAsync(behavior, "created", cancellationToken);
         return Map(behavior);
     }
 
@@ -142,6 +153,7 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
         behavior.UpdatedAt = DateTime.UtcNow;
 
         await _repository.SaveChangesAsync(cancellationToken);
+        await PublishCatalogChangedAsync(behavior, "updated", cancellationToken);
         return Map(behavior);
     }
 
@@ -150,6 +162,9 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
         CancellationToken cancellationToken = default)
     {
         EnsureValidId(behaviorId);
+        var existing = await _repository.GetByIdAsync(
+            behaviorId,
+            cancellationToken: cancellationToken);
         var outcome = await _repository.DeleteOrDeactivateAsync(
             behaviorId,
             DateTime.UtcNow,
@@ -158,6 +173,11 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
         {
             throw new KeyNotFoundException($"Violation behavior with ID '{behaviorId}' was not found.");
         }
+
+        await PublishCatalogChangedAsync(
+            existing!,
+            outcome == ViolationBehaviorDeleteOutcome.Deleted ? "deleted" : "deactivated",
+            cancellationToken);
 
         return outcome == ViolationBehaviorDeleteOutcome.Deleted
             ? new DeleteViolationBehaviorResultDto(
@@ -281,4 +301,22 @@ public sealed class ViolationBehaviorService : IViolationBehaviorService
         behavior.TargetActorType,
         behavior.CreatedAt,
         behavior.UpdatedAt);
+
+    private Task PublishCatalogChangedAsync(
+        ViolationBehavior behavior,
+        string operation,
+        CancellationToken cancellationToken)
+    {
+        if (_realtimePublisher is null) return Task.CompletedTask;
+        return RealtimePublishHelper.TryPublishAsync(
+            () => _realtimePublisher.PublishViolationCatalogChangedAsync(
+                new CatalogChangedDto(
+                    Guid.NewGuid(), behavior.BehaviorId, behavior.BehaviorId,
+                    operation, behavior.TargetActorType, DateTime.UtcNow),
+                cancellationToken),
+            _logger,
+            CredibilityRealtimeConstants.ViolationCatalogChangedEvent,
+            behavior.BehaviorId,
+            cancellationToken);
+    }
 }

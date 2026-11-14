@@ -390,6 +390,7 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider(
           create: (_) => CredibilityProvider(
             RemoteCredibilityRepository(CredibilityApiService(_apiClient)),
+            realtime: _notificationRealtime,
           ),
         ),
         ChangeNotifierProvider(
@@ -397,17 +398,21 @@ class _SosAppState extends State<SosApp> {
             RemoteSupporterPerformanceRepository(
               SupporterPerformanceApi(_apiClient),
             ),
+            realtime: _notificationRealtime,
           ),
         ),
         ChangeNotifierProvider(create: (_) => UserProvider()),
         ChangeNotifierProvider(
           create: (_) => ViolationBehaviorProvider(
             RemoteViolationBehaviorRepository(ViolationBehaviorApi(_apiClient)),
+            realtime: _notificationRealtime,
           ),
         ),
         ChangeNotifierProvider(
-          create: (_) =>
-              PenaltyProvider(RemotePenaltyRepository(PenaltyApi(_apiClient))),
+          create: (_) => PenaltyProvider(
+            RemotePenaltyRepository(PenaltyApi(_apiClient)),
+            realtime: _notificationRealtime,
+          ),
         ),
         ChangeNotifierProvider(
           create: (context) => ContactProvider(

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.Mappings;
 using SOS.BLL.DTOs.Supporters;
 using SOS.BLL.Exceptions;
@@ -6,8 +7,9 @@ using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.Shared.Constants;
 namespace SOS.BLL.Services.Implementations;
-public sealed class SupporterCoordinationService(ISupporterCoordinationRepository repository, ISupporterSearchService search, IUserRepository users, IStaffRepository staff, IAuthUnitOfWork work, TimeProvider clock, INotificationRealtimePublisher realtime, ILogger<SupporterCoordinationService> logger) : ISupporterCoordinationService
+public sealed class SupporterCoordinationService(ISupporterCoordinationRepository repository, ISupporterSearchService search, IUserRepository users, IStaffRepository staff, IAuthUnitOfWork work, TimeProvider clock, INotificationRealtimePublisher realtime, ILogger<SupporterCoordinationService> logger, ICredibilitySupportRealtimePublisher? performanceRealtime = null) : ISupporterCoordinationService
 {
     public async Task<SupporterList> ListAsync(string? text, string? status, bool? available, int page, int pageSize, CancellationToken ct)
     {
@@ -57,11 +59,17 @@ public sealed class SupporterCoordinationService(ISupporterCoordinationRepositor
                 try { await realtime.PublishToUserAsync(request.SupporterId, notification.ToQueuedResponse(), ct); }
                 catch (Exception) { logger.LogWarning("Support assignment {AssignmentId} was saved but its live notification could not be delivered.", result.AssignmentId); }
             }
+            await PublishPerformanceChangedAsync(
+                request.SupporterId,
+                result.AssignmentId,
+                "assignment_created",
+                ct);
             return result;
         } catch (PersistenceConflictException) { throw new ConflictException("An active assignment already exists. Refresh assignments."); }
     }
-    public async Task<SupportAssignment> RespondAsync(Guid owner, Guid assignment, bool accept, CancellationToken ct) =>
-        await work.ExecuteAsync($"coordination:supporter:{owner:N}", async token => {
+    public async Task<SupportAssignment> RespondAsync(Guid owner, Guid assignment, bool accept, CancellationToken ct)
+    {
+        var result = await work.ExecuteAsync($"coordination:supporter:{owner:N}", async token => {
             var row = await repository.FindAsync(assignment, token);
             if (row == null || row.SupporterUserId != owner || row.DispatcherStaffId == null) throw new KeyNotFoundException("Assignment not found.");
             var desired = accept ? "accepted" : "declined";
@@ -77,6 +85,33 @@ public sealed class SupporterCoordinationService(ISupporterCoordinationRepositor
             row.Status = desired; row.RespondedAt = clock.GetUtcNow().UtcDateTime;
             return Map(row);
         }, ct);
+        await PublishPerformanceChangedAsync(
+            owner,
+            assignment,
+            accept ? "assignment_accepted" : "assignment_declined",
+            ct);
+        return result;
+    }
+
+    private Task PublishPerformanceChangedAsync(
+        Guid supporterUserId,
+        Guid assignmentId,
+        string changeType,
+        CancellationToken cancellationToken) => performanceRealtime is null
+        ? Task.CompletedTask
+        : RealtimePublishHelper.TryPublishAsync(
+            () => performanceRealtime.PublishSupporterPerformanceChangedAsync(
+                new AccountMetricChangedDto(
+                    Guid.NewGuid(),
+                    supporterUserId,
+                    changeType,
+                    assignmentId,
+                    clock.GetUtcNow().UtcDateTime),
+                cancellationToken),
+            logger,
+            CredibilityRealtimeConstants.SupporterPerformanceChangedEvent,
+            assignmentId,
+            cancellationToken);
     private async Task<SosRequest> ActiveSos(Guid id, CancellationToken ct) {
         var sos = await repository.SosAsync(id, ct) ?? throw new KeyNotFoundException("SOS request not found.");
         if (sos.Status is not ("pending" or "active")) throw new ConflictException("This SOS is no longer active.");

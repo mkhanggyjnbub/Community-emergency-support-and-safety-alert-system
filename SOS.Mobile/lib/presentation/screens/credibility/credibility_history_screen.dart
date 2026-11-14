@@ -19,11 +19,13 @@ String _restoreStatusLabel(String? value) {
 class CredibilityHistoryScreen extends StatefulWidget {
   final String? targetUserId;
   final bool includeSupportPoints;
+  final bool initialSupportPoints;
 
   const CredibilityHistoryScreen({
     super.key,
     this.targetUserId,
     this.includeSupportPoints = false,
+    this.initialSupportPoints = false,
   });
 
   @override
@@ -197,6 +199,9 @@ class _CredibilityHistoryScreenState extends State<CredibilityHistoryScreen> {
     final credibilityProvider = context.watch<CredibilityProvider>();
     return DefaultTabController(
       length: widget.includeSupportPoints ? 2 : 1,
+      initialIndex: widget.includeSupportPoints && widget.initialSupportPoints
+          ? 1
+          : 0,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('History'),

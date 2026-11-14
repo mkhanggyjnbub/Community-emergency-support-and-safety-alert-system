@@ -1,13 +1,19 @@
+using Microsoft.Extensions.Logging;
 using SOS.BLL.DTOs.SupporterPerformance;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class SupporterPerformanceService(
     ISupporterPerformanceRepository repository,
-    TimeProvider timeProvider) : ISupporterPerformanceService
+    TimeProvider timeProvider,
+    ICredibilitySupportNotifier? notifier = null,
+    ILogger<SupporterPerformanceService>? logger = null,
+    ICredibilitySupportRealtimePublisher? realtimePublisher = null) : ISupporterPerformanceService
 {
     public async Task<SupportPointResponseDto> GetSupportPointsAsync(
         Guid actorId,
@@ -105,6 +111,23 @@ public sealed class SupporterPerformanceService(
             key,
             timeProvider.GetUtcNow().UtcDateTime,
             cancellationToken);
+        await TryNotifyAsync(
+            () => notifier!.NotifySupportPointChangedAsync(
+                administratorId,
+                request.TargetUserId,
+                history.SupportPointHistoryId,
+                history.PointDelta,
+                history.BalanceAfter,
+                history.Reason,
+                cancellationToken),
+            NotificationConstants.SupportPointChangedType,
+            history.SupportPointHistoryId,
+            cancellationToken);
+        await PublishSupportPointsChangedAsync(
+            request.TargetUserId,
+            "manual_adjustment",
+            history.SupportPointHistoryId,
+            cancellationToken);
         return MapHistory(history);
     }
 
@@ -139,6 +162,20 @@ public sealed class SupporterPerformanceService(
             Status = "pending",
             CreatedAt = timeProvider.GetUtcNow().UtcDateTime
         }, cancellationToken);
+        await TryNotifyAsync(
+            () => notifier!.NotifySupportRestoreRequestedAsync(
+                supporterId,
+                created.RestoreRequestId,
+                cancellationToken),
+            NotificationConstants.SupportRestoreRequestedType,
+            created.RestoreRequestId,
+            cancellationToken);
+        await PublishRestoreRequestChangedAsync(
+            created.RequesterUserId,
+            created.RestoreRequestId,
+            "created",
+            created.Status,
+            cancellationToken);
         return new SupportPointRestoreRequestResponseDto(
             created.RestoreRequestId,
             created.RequesterUserId,
@@ -247,6 +284,32 @@ public sealed class SupporterPerformanceService(
             reviewNote,
             timeProvider.GetUtcNow().UtcDateTime,
             cancellationToken);
+        await TryNotifyAsync(
+            () => notifier!.NotifySupportRestoreReviewedAsync(
+                reviewerStaffId,
+                reviewed.RequesterUserId,
+                reviewed.RestoreRequestId,
+                decision,
+                reviewed.RestoredPoints,
+                reviewNote,
+                cancellationToken),
+            NotificationConstants.SupportRestoreReviewedType,
+            reviewed.RestoreRequestId,
+            cancellationToken);
+        await PublishRestoreRequestChangedAsync(
+            reviewed.RequesterUserId,
+            reviewed.RestoreRequestId,
+            "reviewed",
+            reviewed.Status,
+            cancellationToken);
+        if (string.Equals(reviewed.Status, "approved", StringComparison.OrdinalIgnoreCase))
+        {
+            await PublishSupportPointsChangedAsync(
+                reviewed.RequesterUserId,
+                "restoration",
+                reviewed.RestoreRequestId,
+                cancellationToken);
+        }
         return MapRestoreRequest(reviewed);
     }
 
@@ -317,4 +380,69 @@ public sealed class SupporterPerformanceService(
         history.ViolationRecordId,
         history.SourceRestoreRequestId,
         history.PerformedByStaffId);
+
+    private async Task TryNotifyAsync(
+        Func<Task> notification,
+        string notificationType,
+        Guid targetId,
+        CancellationToken cancellationToken)
+    {
+        if (notifier is null) return;
+        try
+        {
+            await notification();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger?.LogError(
+                exception,
+                "Notification {NotificationType} for target {TargetId} could not be queued.",
+                notificationType,
+                targetId);
+        }
+    }
+
+    private Task PublishSupportPointsChangedAsync(
+        Guid userId,
+        string changeType,
+        Guid? resourceId,
+        CancellationToken cancellationToken)
+    {
+        if (realtimePublisher is null) return Task.CompletedTask;
+        return RealtimePublishHelper.TryPublishAsync(
+            () => realtimePublisher.PublishSupportPointsChangedAsync(
+                new AccountMetricChangedDto(
+                    Guid.NewGuid(), userId, changeType, resourceId,
+                    timeProvider.GetUtcNow().UtcDateTime),
+                cancellationToken),
+            logger,
+            CredibilityRealtimeConstants.SupportPointsChangedEvent,
+            resourceId ?? userId,
+            cancellationToken);
+    }
+
+    private Task PublishRestoreRequestChangedAsync(
+        Guid requesterUserId,
+        Guid restoreRequestId,
+        string operation,
+        string status,
+        CancellationToken cancellationToken)
+    {
+        if (realtimePublisher is null) return Task.CompletedTask;
+        return RealtimePublishHelper.TryPublishAsync(
+            () => realtimePublisher.PublishRestoreRequestChangedAsync(
+                new RestoreRequestChangedDto(
+                    Guid.NewGuid(), requesterUserId, restoreRequestId,
+                    "support_points", operation, status,
+                    timeProvider.GetUtcNow().UtcDateTime),
+                cancellationToken),
+            logger,
+            CredibilityRealtimeConstants.RestoreRequestChangedEvent,
+            restoreRequestId,
+            cancellationToken);
+    }
 }

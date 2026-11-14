@@ -18,6 +18,56 @@ function safetyCircleUrl() {
   return new URL("../../pages/safety-circle/safety-circle.html", import.meta.url).href;
 }
 
+function credibilityUrl(parameters = {}) {
+  const url = new URL("../../pages/profile/credibility_management.html", import.meta.url);
+  for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
+  return url.href;
+}
+
+function supportPointUrl(parameters = {}) {
+  const url = new URL("../../pages/profile/support_point_management.html", import.meta.url);
+  for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
+  return url.href;
+}
+
+function restoreReviewUrl(detail, restoreType) {
+  if (!detail.senderActorCode) return null;
+  const url = new URL("../../pages/user/user-detail.html", import.meta.url);
+  url.hash = new URLSearchParams({
+    id: detail.senderActorCode,
+    type: "user",
+    section: "restore",
+    restore: restoreType,
+    request: detail.targetId ?? "",
+  }).toString();
+  return url.href;
+}
+
+function notificationAction(detail) {
+  switch (detail.notificationType) {
+    case "credibility_point_changed":
+      return { label: "View credibility history", href: credibilityUrl({ tab: "history" }) };
+    case "support_point_changed":
+      return { label: "View Support Point history", href: supportPointUrl({ tab: "history" }) };
+    case "credibility_restore_reviewed":
+      return { label: "View restore request", href: credibilityUrl({ tab: "restore" }) };
+    case "support_restore_reviewed":
+      return { label: "View restore request", href: supportPointUrl({ tab: "restore" }) };
+    case "violation_penalty_applied":
+      return { label: "View point history", href: credibilityUrl({ tab: "history" }) };
+    case "credibility_restore_requested": {
+      const href = restoreReviewUrl(detail, "credibility");
+      return href ? { label: "Review request", href } : null;
+    }
+    case "support_restore_requested": {
+      const href = restoreReviewUrl(detail, "support");
+      return href ? { label: "Review request", href } : null;
+    }
+    default:
+      return null;
+  }
+}
+
 function displayValue(value) {
   return typeof value === "string" && value.trim() ? value.trim() : "Not provided";
 }
@@ -602,6 +652,14 @@ export function mountNotificationPage(root, loginUrl, session) {
         const actions = makeElement("div", "notification-detail__actions");
         const link = makeElement("a", "", "Go to Safety Circle");
         link.href = safetyCircleUrl();
+        actions.append(link);
+        content.append(actions);
+      }
+      const targetAction = notificationAction(detail);
+      if (targetAction) {
+        const actions = makeElement("div", "notification-detail__actions");
+        const link = makeElement("a", "btn-primary", targetAction.label);
+        link.href = targetAction.href;
         actions.append(link);
         content.append(actions);
       }

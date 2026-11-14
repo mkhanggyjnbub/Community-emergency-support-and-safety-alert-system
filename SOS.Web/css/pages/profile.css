@@ -407,6 +407,7 @@
 .supporter-points-container { margin-top: 0; }
 .supporter-points-container .supporter-score-val { color: #0284c7; }
 .supporter-points-hint { margin: .15rem 0 0; color: var(--muted); font-size: .75rem; }
+.supporter-performance-heading { margin: 1.5rem 0 .75rem; color: var(--primary); font-size: .95rem; }
 @media (max-width: 48rem) {
   .supporter-stats-grid { grid-template-columns: repeat(2, 1fr); }
   .customer-stats-grid { grid-template-columns: 1fr; }

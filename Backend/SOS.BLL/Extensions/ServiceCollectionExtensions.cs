@@ -73,6 +73,8 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<NotificationService>());
         services.AddScoped<IMapModerationNotifier>(provider =>
             provider.GetRequiredService<NotificationService>());
+        services.AddScoped<ICredibilitySupportNotifier>(provider =>
+            provider.GetRequiredService<NotificationService>());
         services.AddScoped<ICredibilityService, CredibilityService>();
         services.AddScoped<ISupporterPerformanceService, SupporterPerformanceService>();
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();

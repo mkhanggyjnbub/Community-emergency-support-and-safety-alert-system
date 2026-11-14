@@ -338,5 +338,18 @@ export function mountViolationBehaviorPage(root, { canManage = false } = {}) {
     void load();
   });
 
+  let realtimeReloadTimer = null;
+  const scheduleRealtimeReload = () => {
+    if (realtimeReloadTimer !== null) window.clearTimeout(realtimeReloadTimer);
+    realtimeReloadTimer = window.setTimeout(() => void load(), 150);
+  };
+  document.addEventListener("sos:violation-catalog-changed", scheduleRealtimeReload);
+  document.addEventListener("sos:credibility-catalog-sync", scheduleRealtimeReload);
+  window.addEventListener("pagehide", () => {
+    if (realtimeReloadTimer !== null) window.clearTimeout(realtimeReloadTimer);
+    document.removeEventListener("sos:violation-catalog-changed", scheduleRealtimeReload);
+    document.removeEventListener("sos:credibility-catalog-sync", scheduleRealtimeReload);
+  }, { once: true });
+
   void load();
 }
