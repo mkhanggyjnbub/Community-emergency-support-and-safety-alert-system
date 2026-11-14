@@ -66,7 +66,10 @@ class _ActiveSosSheet extends StatelessWidget {
             ),
             if (provider.activeSupporters.isNotEmpty) ...[
               const SizedBox(height: 6),
-              _SupporterSection(supporters: provider.activeSupporters),
+              _SupporterSection(
+                supporters: provider.activeSupporters,
+                additionalRequests: provider.activeAdditionalRescueRequests,
+              ),
             ],
             if (provider.syncErrorMessage case final error?) ...[
               const SizedBox(height: 18),
@@ -279,28 +282,173 @@ class _TimelineStep extends StatelessWidget {
 }
 
 class _SupporterSection extends StatelessWidget {
-  const _SupporterSection({required this.supporters});
+  const _SupporterSection({
+    required this.supporters,
+    required this.additionalRequests,
+  });
 
   final List<SosTrackingSupporter> supporters;
+  final List<SosTrackingAdditionalRescueRequest> additionalRequests;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    final primarySupporters = supporters
+        .where((item) => item.additionalRescueRequestId == null)
+        .toList(growable: false);
+    final requestIds = additionalRequests.map((item) => item.id).toSet();
+    final ungroupedReinforcements = supporters
+        .where(
+          (item) =>
+              item.additionalRescueRequestId != null &&
+              !requestIds.contains(item.additionalRescueRequestId),
+        )
+        .toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Supporters responding',
+              style: TextStyle(
+                color: AppPalette.text,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              '${supporters.length} responding',
+              key: const ValueKey('active-supporter-count'),
+              style: const TextStyle(
+                color: AppPalette.textMuted,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        if (primarySupporters.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _SupporterGroupLabel(
+            title: 'Primary support',
+            detail: '${primarySupporters.length} assigned',
+          ),
+          const SizedBox(height: 8),
+          ..._supporterCards(primarySupporters),
+        ],
+        for (final request in additionalRequests)
+          ..._reinforcementGroup(request),
+        if (ungroupedReinforcements.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _SupporterGroupLabel(
+            title: 'Additional support',
+            detail: '${ungroupedReinforcements.length} assigned',
+          ),
+          const SizedBox(height: 8),
+          ..._supporterCards(ungroupedReinforcements),
+        ],
+      ],
+    );
+  }
+
+  static List<Widget> _supporterCards(List<SosTrackingSupporter> group) => [
+    for (var index = 0; index < group.length; index++) ...[
+      _SupporterCard(supporter: group[index]),
+      if (index != group.length - 1) const SizedBox(height: 10),
+    ],
+  ];
+
+  List<Widget> _reinforcementGroup(SosTrackingAdditionalRescueRequest request) {
+    final requestSupporters = supporters
+        .where((item) => item.additionalRescueRequestId == request.id)
+        .toList(growable: false);
+    return [
+      const SizedBox(height: 16),
+      _ReinforcementSummary(request: request),
+      if (requestSupporters.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        ..._supporterCards(requestSupporters),
+      ],
+    ];
+  }
+}
+
+class _SupporterGroupLabel extends StatelessWidget {
+  const _SupporterGroupLabel({required this.title, required this.detail});
+
+  final String title;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
     children: [
-      const Text(
-        'Supporters responding',
-        style: TextStyle(
+      Text(
+        title,
+        style: const TextStyle(
           color: AppPalette.text,
-          fontSize: 16,
+          fontSize: 13,
           fontWeight: FontWeight.w700,
         ),
       ),
-      const SizedBox(height: 10),
-      for (var index = 0; index < supporters.length; index++) ...[
-        _SupporterCard(supporter: supporters[index]),
-        if (index != supporters.length - 1) const SizedBox(height: 10),
-      ],
+      Text(
+        detail,
+        style: const TextStyle(color: AppPalette.textMuted, fontSize: 12),
+      ),
     ],
+  );
+}
+
+class _ReinforcementSummary extends StatelessWidget {
+  const _ReinforcementSummary({required this.request});
+
+  final SosTrackingAdditionalRescueRequest request;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: ValueKey('reinforcement-progress-${request.id}'),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: AppPalette.surfaceMuted,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Reinforcement',
+              style: TextStyle(
+                color: AppPalette.text,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              '${request.acceptedSupporterCount}/${request.requestedSupporterCount} assigned',
+              style: const TextStyle(
+                color: AppPalette.text,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        Text(
+          request.reason,
+          style: const TextStyle(
+            color: AppPalette.textMuted,
+            fontSize: 12,
+            height: 1.35,
+          ),
+        ),
+      ],
+    ),
   );
 }
 

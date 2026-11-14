@@ -24,6 +24,7 @@ test("dispatcher tracking uses the protected SOS tracking endpoint", async () =>
       sosRequestId: "sos-1",
       requesterName: "Nguyen An",
       supporters: [],
+      additionalRescueRequests: [],
     }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
 
@@ -35,7 +36,7 @@ test("dispatcher tracking uses the protected SOS tracking endpoint", async () =>
   assert.equal(result.requesterName, "Nguyen An");
 });
 
-test("SOS monitoring exposes an active queue and read-only tracking detail", async () => {
+test("Monitor Rescue Requests exposes an active queue and read-only tracking detail", async () => {
   const html = await readFile(new URL("../pages/sos/sos-monitoring.html", import.meta.url), "utf8");
   const page = await readFile(new URL("../js/pages/sosMonitoringPage.js", import.meta.url), "utf8");
   const app = await readFile(new URL("../js/app.js", import.meta.url), "utf8");
@@ -43,10 +44,15 @@ test("SOS monitoring exposes an active queue and read-only tracking detail", asy
   assert.match(html, /data-feature="sos-monitoring"/);
   assert.match(html, /data-sos-list/);
   assert.match(html, /data-sos-detail/);
+  assert.match(html, /<h1>Monitor Rescue Requests<\/h1>/);
   assert.match(page, /services\.listActiveRequests\(\)/);
   assert.match(page, /services\.getTracking\(selectedId\)/);
   assert.match(page, /sos:rescue-status-changed/);
   assert.match(page, /sos:location-updated/);
+  assert.match(page, /Primary support/);
+  assert.match(page, /Reinforcement/);
+  assert.match(page, /additionalRescueRequestId/);
+  assert.match(page, /acceptedSupporterCount/);
   assert.doesNotMatch(page, /innerHTML/);
   assert.match(app, /session\?\.role !== "Dispatcher"/);
   assert.match(app, /mountSosMonitoringPage/);

@@ -267,9 +267,10 @@ void main() {
       final request = _FakeSosRepository.sos();
       final repository = _FakeSosRepository()
         ..requests.add(request)
-        ..tracking = const SosTrackingSnapshot(
+        ..tracking = SosTrackingSnapshot(
           sosRequestId: '018f47a0-7b7c-7000-8000-000000000001',
-          supporters: [
+          acceptedSupporterCount: 1,
+          supporters: const [
             SosTrackingSupporter(
               rescueRequestId: 'rescue-1',
               supporterUserId: 'supporter-1',
@@ -277,6 +278,19 @@ void main() {
               supporterAvatarUrl: 'https://example.test/supporter.jpg',
               supporterPhoneNumber: '0909123456',
               status: 'arrived',
+            ),
+          ],
+          additionalRescueRequests: [
+            SosTrackingAdditionalRescueRequest(
+              id: 'additional-1',
+              requestingRescueRequestId: 'rescue-1',
+              requestingSupporterUserId: 'supporter-1',
+              reason: 'Need medical assistance',
+              requestedSupporterCount: 2,
+              acceptedSupporterCount: 1,
+              status: 'active',
+              createdAt: DateTime.utc(2026, 11, 14, 2),
+              expiresAt: DateTime.utc(2026, 11, 14, 2, 15),
             ),
           ],
         );
@@ -290,6 +304,12 @@ void main() {
         '0909123456',
       );
       expect(provider.activeSupporters.single.status, 'arrived');
+      expect(provider.activeSupporterCount, 1);
+      expect(provider.activeAdditionalRescueRequests, hasLength(1));
+      expect(
+        provider.activeAdditionalRescueRequests.single.requestedSupporterCount,
+        2,
+      );
       provider.dispose();
     },
   );

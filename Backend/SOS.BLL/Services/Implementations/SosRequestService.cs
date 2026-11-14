@@ -152,6 +152,7 @@ public sealed class SosRequestService : ISosRequestService
                 {
                     RescueRequestId = rescue.RescueRequestId,
                     SupporterUserId = rescue.SupporterUserId,
+                    AdditionalRescueRequestId = rescue.AdditionalRescueRequestId,
                     SupporterName = rescue.SupporterUser.FullName,
                     SupporterAvatarUrl = rescue.SupporterUser.AvatarUrl,
                     SupporterPhoneNumber = rescue.SupporterUser.PhoneNumber,
@@ -195,7 +196,24 @@ public sealed class SosRequestService : ISosRequestService
             AcceptedSupporterCount = supporters.Count(item =>
                 item.Status is "accepted" or "en_route" or "arrived" or
                     "pending_review" or "completed"),
-            Supporters = supporters
+            Supporters = supporters,
+            AdditionalRescueRequests = request.AdditionalRescueRequests
+                .OrderBy(item => item.CreatedAt)
+                .ThenBy(item => item.AdditionalRescueRequestId)
+                .Select(item => new SosTrackingAdditionalRescueResponse
+                {
+                    AdditionalRescueRequestId = item.AdditionalRescueRequestId,
+                    RequestingRescueRequestId = item.RequestingRescueRequestId,
+                    RequestingSupporterUserId = item.RequestingSupporterUserId,
+                    Reason = item.Reason,
+                    RequestedSupporterCount = item.RequestedSupporterCount,
+                    AcceptedSupporterCount = item.AcceptedSupporterCount,
+                    Status = item.Status,
+                    CreatedAt = ToOffset(item.CreatedAt),
+                    ExpiresAt = ToOffset(item.ExpiresAt),
+                    FulfilledAt = ToOffset(item.FulfilledAt)
+                })
+                .ToList()
         };
     }
 

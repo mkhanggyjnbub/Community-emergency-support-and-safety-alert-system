@@ -109,6 +109,33 @@ function supporterRow(supporter) {
   return row;
 }
 
+function supporterGroup(title, detail, supporters, emptyMessage) {
+  const group = element("section", "sos-supporter-group");
+  const heading = element("header", "sos-supporter-group__heading");
+  heading.append(
+    element("h4", "", title),
+    element("span", "", detail),
+  );
+  const rows = element("div", "sos-tracking__supporter-list");
+  if (supporters.length) supporters.forEach((item) => rows.append(supporterRow(item)));
+  else rows.append(element("p", "sos-supporter-group__empty", emptyMessage));
+  group.append(heading, rows);
+  return group;
+}
+
+function reinforcementGroup(request, supporters) {
+  const group = supporterGroup(
+    "Reinforcement",
+    `${Number(request.acceptedSupporterCount || 0)}/${Number(request.requestedSupporterCount || 0)} assigned`,
+    supporters,
+    "Waiting for an invited Supporter to accept.",
+  );
+  group.dataset.additionalRescueRequestId = request.additionalRescueRequestId;
+  const reason = element("p", "sos-supporter-group__reason", request.reason || "No reason provided.");
+  group.insertBefore(reason, group.querySelector(".sos-tracking__supporter-list"));
+  return group;
+}
+
 function renderTracking(detailRoot, tracking) {
   const header = element("header", "sos-tracking__heading");
   const titleGroup = element("div", "");
@@ -149,12 +176,44 @@ function renderTracking(detailRoot, tracking) {
   const supportHeading = element("header", "");
   supportHeading.append(
     element("h3", "", "Supporter progress"),
-    element("span", "", `${tracking.supporters.length} assignment${tracking.supporters.length === 1 ? "" : "s"}`),
+    element("span", "", `${Number(tracking.acceptedSupporterCount || 0)} assigned`),
   );
-  const rows = element("div", "sos-tracking__supporter-list");
-  if (tracking.supporters.length) tracking.supporters.forEach((item) => rows.append(supporterRow(item)));
-  else rows.append(statePanel("No Supporter assigned", "This SOS request is still waiting for a Supporter to accept it."));
-  supportSection.append(supportHeading, rows);
+  supportSection.append(supportHeading);
+
+  const supporters = tracking.supporters || [];
+  const additionalRequests = tracking.additionalRescueRequests || [];
+  const primarySupporters = supporters.filter((item) => !item.additionalRescueRequestId);
+  const knownRequestIds = new Set(additionalRequests.map((item) => item.additionalRescueRequestId));
+  const ungroupedReinforcements = supporters.filter((item) =>
+    item.additionalRescueRequestId && !knownRequestIds.has(item.additionalRescueRequestId));
+
+  if (primarySupporters.length) {
+    supportSection.append(supporterGroup(
+      "Primary support",
+      `${primarySupporters.length} assigned`,
+      primarySupporters,
+      "No primary Supporter assigned.",
+    ));
+  }
+  additionalRequests.forEach((request) => {
+    const assigned = supporters.filter((item) =>
+      item.additionalRescueRequestId === request.additionalRescueRequestId);
+    supportSection.append(reinforcementGroup(request, assigned));
+  });
+  if (ungroupedReinforcements.length) {
+    supportSection.append(supporterGroup(
+      "Additional support",
+      `${ungroupedReinforcements.length} assigned`,
+      ungroupedReinforcements,
+      "No additional Supporter assigned.",
+    ));
+  }
+  if (!supporters.length && !additionalRequests.length) {
+    supportSection.append(statePanel(
+      "No Supporter assigned",
+      "This SOS request is still waiting for a Supporter to accept it.",
+    ));
+  }
 
   detailRoot.replaceChildren(header, location, facts, supportSection);
 }
@@ -232,7 +291,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
       else detail.replaceChildren(statePanel("No request selected", "Tracking details will appear when an SOS request becomes active."));
     } catch (error) {
       if (disposed || generation !== listGeneration) return;
-      summary.textContent = "SOS monitoring is temporarily unavailable.";
+      summary.textContent = "Rescue request monitoring is temporarily unavailable.";
       list.replaceChildren(statePanel("Could not load SOS requests", error?.message || "Try again in a moment.", () => void load()));
     } finally {
       if (!disposed && generation === listGeneration) {

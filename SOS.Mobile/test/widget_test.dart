@@ -302,8 +302,8 @@ void main() {
       ..triggerState = SosTriggerState.saved
       ..syncState = SosSyncState.success
       ..activeSosAccepted = true
-      ..activeSupporterCount = 1
-      ..latestSupporterName = 'Supporter A'
+      ..activeSupporterCount = 2
+      ..latestSupporterName = 'Supporter B'
       ..activeSupporters = const [
         SosTrackingSupporter(
           rescueRequestId: 'rescue-1',
@@ -312,6 +312,26 @@ void main() {
           supporterAvatarUrl: 'https://example.test/supporter.jpg',
           supporterPhoneNumber: '0909123456',
           status: 'en_route',
+        ),
+        SosTrackingSupporter(
+          rescueRequestId: 'rescue-2',
+          supporterUserId: 'supporter-2',
+          additionalRescueRequestId: 'additional-1',
+          supporterName: 'Supporter B',
+          status: 'accepted',
+        ),
+      ]
+      ..activeAdditionalRescueRequests = [
+        SosTrackingAdditionalRescueRequest(
+          id: 'additional-1',
+          requestingRescueRequestId: 'rescue-1',
+          requestingSupporterUserId: 'supporter-1',
+          reason: 'Need lifting assistance',
+          requestedSupporterCount: 2,
+          acceptedSupporterCount: 1,
+          status: 'active',
+          createdAt: createdAt,
+          expiresAt: createdAt.add(const Duration(minutes: 15)),
         ),
       ]
       ..activeSos = SosModel(
@@ -338,7 +358,13 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Supporters responding'), findsOneWidget);
+    expect(find.text('2 responding'), findsOneWidget);
+    expect(find.text('Primary support'), findsOneWidget);
+    expect(find.text('Reinforcement'), findsOneWidget);
+    expect(find.text('1/2 assigned'), findsOneWidget);
+    expect(find.text('Need lifting assistance'), findsOneWidget);
     expect(find.text('Supporter A'), findsWidgets);
+    expect(find.text('Supporter B'), findsWidgets);
     expect(find.text('0909123456'), findsOneWidget);
     expect(find.text('On the way'), findsOneWidget);
     expect(

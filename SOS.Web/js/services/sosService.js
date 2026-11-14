@@ -9,7 +9,8 @@ export const sosService = {
   async getTracking(id, options) {
     if (!id) throw new Error("An SOS request is required.");
     const result = await sosApi.getTracking(id, options);
-    if (!result?.sosRequestId || !result?.requesterName || !Array.isArray(result.supporters)) {
+    if (!result?.sosRequestId || !result?.requesterName || !Array.isArray(result.supporters) ||
+        (result.additionalRescueRequests != null && !Array.isArray(result.additionalRescueRequests))) {
       throw new Error("The SOS tracking response is invalid.");
     }
     return result;

@@ -18,12 +18,14 @@ public sealed class SosTrackingResponse
     public DateTimeOffset? ClosedAt { get; init; }
     public int AcceptedSupporterCount { get; init; }
     public required IReadOnlyList<SosTrackingSupporterResponse> Supporters { get; init; }
+    public required IReadOnlyList<SosTrackingAdditionalRescueResponse> AdditionalRescueRequests { get; init; }
 }
 
 public sealed class SosTrackingSupporterResponse
 {
     public required Guid RescueRequestId { get; init; }
     public required Guid SupporterUserId { get; init; }
+    public Guid? AdditionalRescueRequestId { get; init; }
     public required string SupporterName { get; init; }
     public string? SupporterAvatarUrl { get; init; }
     public string? SupporterPhoneNumber { get; init; }
@@ -38,4 +40,18 @@ public sealed class SosTrackingSupporterResponse
     public double? Latitude { get; init; }
     public double? Longitude { get; init; }
     public DateTimeOffset? LocationCapturedAt { get; init; }
+}
+
+public sealed class SosTrackingAdditionalRescueResponse
+{
+    public required Guid AdditionalRescueRequestId { get; init; }
+    public required Guid RequestingRescueRequestId { get; init; }
+    public required Guid RequestingSupporterUserId { get; init; }
+    public required string Reason { get; init; }
+    public int RequestedSupporterCount { get; init; }
+    public int AcceptedSupporterCount { get; init; }
+    public required string Status { get; init; }
+    public required DateTimeOffset CreatedAt { get; init; }
+    public required DateTimeOffset ExpiresAt { get; init; }
+    public DateTimeOffset? FulfilledAt { get; init; }
 }

@@ -40,6 +40,7 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
         CancellationToken cancellationToken = default) =>
         Entities.AsNoTracking()
             .Include(request => request.RequesterUser)
+            .Include(request => request.AdditionalRescueRequests)
             .Include(request => request.RescueRequests)
                 .ThenInclude(rescue => rescue.SupporterUser)
             .SingleOrDefaultAsync(

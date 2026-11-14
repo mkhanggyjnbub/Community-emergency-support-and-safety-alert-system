@@ -361,11 +361,27 @@ public sealed class SosRequestServiceTests
             new DateTime(2026, 11, 11, 8, 30, 0), DateTimeKind.Utc);
         var supporterLocationCapturedAt = DateTime.SpecifyKind(
             new DateTime(2026, 11, 11, 8, 31, 0), DateTimeKind.Utc);
+        var additionalRequestId = Guid.NewGuid();
+        var requestingRescueRequestId = Guid.NewGuid();
+        request.AdditionalRescueRequests.Add(new AdditionalRescueRequest
+        {
+            AdditionalRescueRequestId = additionalRequestId,
+            SosRequestId = request.SosRequestId,
+            RequestingRescueRequestId = requestingRescueRequestId,
+            RequestingSupporterUserId = Guid.NewGuid(),
+            Reason = "Need lifting assistance",
+            RequestedSupporterCount = 2,
+            AcceptedSupporterCount = 1,
+            Status = "active",
+            CreatedAt = DateTime.UtcNow.AddMinutes(-4),
+            ExpiresAt = DateTime.UtcNow.AddMinutes(11)
+        });
         request.RescueRequests.Add(new RescueRequest
         {
             RescueRequestId = Guid.NewGuid(),
             SosRequestId = request.SosRequestId,
             SupporterUserId = Guid.NewGuid(),
+            AdditionalRescueRequestId = additionalRequestId,
             Status = "en_route",
             AssignedAt = DateTime.UtcNow.AddMinutes(-3),
             RespondedAt = DateTime.UtcNow.AddMinutes(-2),
@@ -393,10 +409,19 @@ public sealed class SosRequestServiceTests
         Assert.AreEqual(106.72, result.Longitude);
         Assert.HasCount(1, result.Supporters);
         Assert.AreEqual("en_route", result.Supporters[0].Status);
+        Assert.AreEqual(additionalRequestId, result.Supporters[0].AdditionalRescueRequestId);
         Assert.AreEqual("https://example.test/supporter.jpg", result.Supporters[0].SupporterAvatarUrl);
         Assert.AreEqual("0909123456", result.Supporters[0].SupporterPhoneNumber);
         Assert.AreEqual(10.77, result.Supporters[0].Latitude);
         Assert.AreEqual(106.71, result.Supporters[0].Longitude);
+        Assert.HasCount(1, result.AdditionalRescueRequests);
+        Assert.AreEqual(additionalRequestId,
+            result.AdditionalRescueRequests[0].AdditionalRescueRequestId);
+        Assert.AreEqual(requestingRescueRequestId,
+            result.AdditionalRescueRequests[0].RequestingRescueRequestId);
+        Assert.AreEqual("Need lifting assistance", result.AdditionalRescueRequests[0].Reason);
+        Assert.AreEqual(1, result.AdditionalRescueRequests[0].AcceptedSupporterCount);
+        Assert.AreEqual(2, result.AdditionalRescueRequests[0].RequestedSupporterCount);
     }
 
     [TestMethod]

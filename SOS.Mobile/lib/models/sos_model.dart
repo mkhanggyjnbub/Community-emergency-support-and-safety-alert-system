@@ -61,12 +61,14 @@ class SosTrackingSupporter {
     required this.supporterUserId,
     required this.supporterName,
     required this.status,
+    this.additionalRescueRequestId,
     this.supporterAvatarUrl,
     this.supporterPhoneNumber,
   });
 
   final String rescueRequestId;
   final String supporterUserId;
+  final String? additionalRescueRequestId;
   final String supporterName;
   final String? supporterAvatarUrl;
   final String? supporterPhoneNumber;
@@ -76,6 +78,7 @@ class SosTrackingSupporter {
       SosTrackingSupporter(
         rescueRequestId: json['rescueRequestId']! as String,
         supporterUserId: json['supporterUserId']! as String,
+        additionalRescueRequestId: json['additionalRescueRequestId'] as String?,
         supporterName: json['supporterName']! as String,
         supporterAvatarUrl: json['supporterAvatarUrl'] as String?,
         supporterPhoneNumber: json['supporterPhoneNumber'] as String?,
@@ -83,25 +86,87 @@ class SosTrackingSupporter {
       );
 }
 
+class SosTrackingAdditionalRescueRequest {
+  const SosTrackingAdditionalRescueRequest({
+    required this.id,
+    required this.requestingRescueRequestId,
+    required this.requestingSupporterUserId,
+    required this.reason,
+    required this.requestedSupporterCount,
+    required this.acceptedSupporterCount,
+    required this.status,
+    required this.createdAt,
+    required this.expiresAt,
+    this.fulfilledAt,
+  });
+
+  final String id;
+  final String requestingRescueRequestId;
+  final String requestingSupporterUserId;
+  final String reason;
+  final int requestedSupporterCount;
+  final int acceptedSupporterCount;
+  final String status;
+  final DateTime createdAt;
+  final DateTime expiresAt;
+  final DateTime? fulfilledAt;
+
+  factory SosTrackingAdditionalRescueRequest.fromApiJson(
+    Map<String, Object?> json,
+  ) => SosTrackingAdditionalRescueRequest(
+    id: json['additionalRescueRequestId']! as String,
+    requestingRescueRequestId: json['requestingRescueRequestId']! as String,
+    requestingSupporterUserId: json['requestingSupporterUserId']! as String,
+    reason: json['reason']! as String,
+    requestedSupporterCount: (json['requestedSupporterCount']! as num).toInt(),
+    acceptedSupporterCount: (json['acceptedSupporterCount']! as num).toInt(),
+    status: json['status']! as String,
+    createdAt: DateTime.parse(json['createdAt']! as String).toUtc(),
+    expiresAt: DateTime.parse(json['expiresAt']! as String).toUtc(),
+    fulfilledAt: json['fulfilledAt'] is String
+        ? DateTime.parse(json['fulfilledAt']! as String).toUtc()
+        : null,
+  );
+}
+
 class SosTrackingSnapshot {
   const SosTrackingSnapshot({
     required this.sosRequestId,
     required this.supporters,
+    this.acceptedSupporterCount = 0,
+    this.additionalRescueRequests = const [],
   });
 
   final String sosRequestId;
   final List<SosTrackingSupporter> supporters;
+  final int acceptedSupporterCount;
+  final List<SosTrackingAdditionalRescueRequest> additionalRescueRequests;
 
   factory SosTrackingSnapshot.fromApiJson(Map<String, Object?> json) {
     final supporters = json['supporters'];
     if (supporters is! List) {
       throw const FormatException('SOS tracking supporters must be a list.');
     }
+    final additionalRequests = json['additionalRescueRequests'];
+    if (additionalRequests != null && additionalRequests is! List) {
+      throw const FormatException(
+        'SOS tracking additional rescue requests must be a list.',
+      );
+    }
     return SosTrackingSnapshot(
       sosRequestId: json['sosRequestId']! as String,
+      acceptedSupporterCount:
+          (json['acceptedSupporterCount'] as num?)?.toInt() ?? 0,
       supporters: supporters
           .map(
             (item) => SosTrackingSupporter.fromApiJson(
+              Map<String, Object?>.from(item as Map),
+            ),
+          )
+          .toList(growable: false),
+      additionalRescueRequests: (additionalRequests as List? ?? const [])
+          .map(
+            (item) => SosTrackingAdditionalRescueRequest.fromApiJson(
               Map<String, Object?>.from(item as Map),
             ),
           )

@@ -82,6 +82,8 @@ class SosProvider extends ChangeNotifier {
   int activeSupporterCount = 0;
   String? latestSupporterName;
   List<SosTrackingSupporter> activeSupporters = const [];
+  List<SosTrackingAdditionalRescueRequest> activeAdditionalRescueRequests =
+      const [];
   final Set<String> _acceptedNotificationIds = <String>{};
   int _activationSerial = 0;
   int get activationSerial => _activationSerial;
@@ -115,6 +117,7 @@ class SosProvider extends ChangeNotifier {
         activeSosAccepted = false;
         activeSupporterCount = 0;
         activeSupporters = const [];
+        activeAdditionalRescueRequests = const [];
         lastSosId = latest.id;
         _activeOwnerUserId = latest.ownerUserId;
         isSosActive = true;
@@ -168,6 +171,7 @@ class SosProvider extends ChangeNotifier {
     activeSupporterCount = 0;
     latestSupporterName = null;
     activeSupporters = const [];
+    activeAdditionalRescueRequests = const [];
     _acceptedNotificationIds.clear();
     _activeOwnerUserId = null;
   }
@@ -381,6 +385,7 @@ class SosProvider extends ChangeNotifier {
       activeSupporterCount = 0;
       latestSupporterName = null;
       activeSupporters = const [];
+      activeAdditionalRescueRequests = const [];
       _acceptedNotificationIds.clear();
       _activationSerial++;
       _activeOwnerUserId = profile.id;
@@ -489,6 +494,7 @@ class SosProvider extends ChangeNotifier {
       activeSupporterCount = 0;
       latestSupporterName = null;
       activeSupporters = const [];
+      activeAdditionalRescueRequests = const [];
       _acceptedNotificationIds.clear();
       isStoppingSos = false;
       _activeOwnerUserId = null;
@@ -555,7 +561,10 @@ class SosProvider extends ChangeNotifier {
             ].contains(supporter.status.toLowerCase()),
           )
           .toList(growable: false);
-      activeSupporterCount = activeSupporters.length;
+      activeAdditionalRescueRequests = tracking.additionalRescueRequests;
+      activeSupporterCount = tracking.acceptedSupporterCount > 0
+          ? tracking.acceptedSupporterCount
+          : activeSupporters.length;
       activeSosAccepted = activeSupporterCount > 0;
       latestSupporterName = activeSupporters.isEmpty
           ? null
@@ -581,6 +590,7 @@ class SosProvider extends ChangeNotifier {
       if (!activeSosAccepted) {
         latestSupporterName = null;
         activeSupporters = const [];
+        activeAdditionalRescueRequests = const [];
       }
       _notify();
     } catch (_) {

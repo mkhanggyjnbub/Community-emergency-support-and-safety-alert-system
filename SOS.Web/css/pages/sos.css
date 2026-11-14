@@ -54,6 +54,12 @@
 .sos-tracking__supporters > header { display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin-bottom:12px; }
 .sos-tracking__supporters h3 { margin:0; font-size:16px; }
 .sos-tracking__supporters > header span { color:var(--muted); font-size:12px; }
+.sos-supporter-group + .sos-supporter-group { margin-top:24px; }
+.sos-supporter-group__heading { display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin-bottom:4px; }
+.sos-supporter-group__heading h4 { margin:0; font-size:14px; }
+.sos-supporter-group__heading span { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.sos-supporter-group__reason { margin:5px 0 10px; color:var(--muted); font-size:12px; line-height:1.5; }
+.sos-supporter-group__empty { margin:0; padding:16px 0; color:var(--muted); font-size:13px; }
 .sos-tracking__supporter-list { display:grid; border-top:1px solid var(--border); }
 .sos-supporter-row { display:grid; gap:14px; padding:18px 0; border-bottom:1px solid var(--border); }
 .sos-supporter-row__heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
