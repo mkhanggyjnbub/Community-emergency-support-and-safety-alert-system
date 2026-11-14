@@ -5,6 +5,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.BLL.DTOs.Profile;
 using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Implementations;
+using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Validators;
 using SOS.DAL.Entities;
 using SOS.DAL.Exceptions;
@@ -23,7 +24,7 @@ public sealed class ProfileServiceTests
     private static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC3sAAAAASUVORK5CYII=");
     private ProfileService Service(Exception? saveFailure = null, bool exists = true, bool duplicatePhone = false,
         Staff? staffProfile = null, bool userPageReturnsEmpty = false,
-        ILogger<ProfileService>? logger = null)
+        ILogger<ProfileService>? logger = null, IRescueArrivalService? rescueArrival = null)
     {
         var users = DispatchProxy.Create<IUserRepository, RepositoryProxy<AppUser>>();
         var proxy = (RepositoryProxy<AppUser>)(object)users;
@@ -37,12 +38,27 @@ public sealed class ProfileServiceTests
         if (staffProfile is not null) _lastStaffRepository.Items.Add(staffProfile);
         var addresses = SOS.API.Configurations.ProfileAddressConfiguration.Load(AppContext.BaseDirectory);
         return new(users, staff, _storage, new UpdateProfileRequestValidator(addresses),
-            logger ?? NullLogger<ProfileService>.Instance, new Work(), addresses);
+            logger ?? NullLogger<ProfileService>.Instance, new Work(), addresses, rescueArrival);
     }
     private sealed class Work : IAuthUnitOfWork
     {
         public Task<T> ExecuteAsync<T>(string key, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
             => operation(cancellationToken);
+    }
+    private sealed class ArrivalServiceStub : IRescueArrivalService
+    {
+        public Guid SupporterUserId { get; private set; }
+        public double Latitude { get; private set; }
+        public double Longitude { get; private set; }
+
+        public Task EvaluateAsync(Guid supporterUserId, double latitude, double longitude,
+            CancellationToken cancellationToken = default)
+        {
+            SupporterUserId = supporterUserId;
+            Latitude = latitude;
+            Longitude = longitude;
+            return Task.CompletedTask;
+        }
     }
     [TestMethod]
     public async Task ExplicitClearFlags_CannotEraseRequiredProfileFields()
@@ -117,6 +133,25 @@ public sealed class ProfileServiceTests
         Assert.AreEqual(10.776, _user.SupportLocation.Y, 0.000001);
         Assert.AreEqual(capturedAt.UtcDateTime, _user.SupportLocationCapturedAt);
         Assert.AreEqual(1, _lastUserRepository!.Saves);
+    }
+
+    [TestMethod]
+    public async Task FreshSupportLocationEvaluatesAutomaticArrival()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+        _user.IsAvailableForSupport = true;
+        var arrival = new ArrivalServiceStub();
+
+        await Service(rescueArrival: arrival).UpdateSupportLocationAsync(
+            _user.AppUserId,
+            "USER",
+            new UpdateSupportLocationRequest(10.776, 106.7, DateTimeOffset.UtcNow.AddSeconds(-1)));
+
+        Assert.AreEqual(_user.AppUserId, arrival.SupporterUserId);
+        Assert.AreEqual(10.776, arrival.Latitude, 0.000001);
+        Assert.AreEqual(106.7, arrival.Longitude, 0.000001);
     }
 
     [TestMethod]

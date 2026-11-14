@@ -41,6 +41,18 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
             .ToHashSetAsync(cancellationToken);
     }
 
+    public Task<RescueRequest?> GetArrivalCandidateAsync(
+        Guid supporterUserId,
+        CancellationToken cancellationToken = default) =>
+        Entities
+            .Include(rescue => rescue.SosRequest)
+            .Where(rescue => rescue.SupporterUserId == supporterUserId &&
+                (rescue.Status == "accepted" || rescue.Status == "en_route") &&
+                (rescue.SosRequest.Status == "pending" || rescue.SosRequest.Status == "active"))
+            .OrderByDescending(rescue => rescue.RespondedAt)
+            .ThenByDescending(rescue => rescue.AssignedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public Task<RescueRequest?> GetDetailAsync(
         Guid rescueRequestId,
         Guid supporterUserId,

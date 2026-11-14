@@ -15,4 +15,22 @@ export const sosService = {
     }
     return result;
   },
+  async listSupporterCandidates(id, options) {
+    if (!id) throw new Error("An SOS request is required.");
+    const result = await sosApi.getSupporterCandidates(id, options);
+    if (!Array.isArray(result) || result.some((item) =>
+      !item?.supporterUserId || !item?.fullName || typeof item.isReadyToHelp !== "boolean" ||
+      typeof item.canInvite !== "boolean")) {
+      throw new Error("The Supporter list response is invalid.");
+    }
+    return result;
+  },
+  async inviteSupporter(id, supporterUserId, options) {
+    if (!id || !supporterUserId) throw new Error("Select a Supporter to invite.");
+    const result = await sosApi.inviteSupporter(id, supporterUserId, options);
+    if (!result?.sosRequestId || !result?.supporterUserId) {
+      throw new Error("The Supporter invitation response is invalid.");
+    }
+    return result;
+  },
 };

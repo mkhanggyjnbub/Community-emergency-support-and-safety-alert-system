@@ -6,4 +6,13 @@ export const sosApi = {
     `/sosrequest/${encodeURIComponent(id)}/tracking`,
     options,
   ),
+  getSupporterCandidates: (id, options) => apiClient.get(
+    `/dispatcher/rescue-requests/${encodeURIComponent(id)}/supporters`,
+    options,
+  ),
+  inviteSupporter: (id, supporterUserId, options) => apiClient.post(
+    `/dispatcher/rescue-requests/${encodeURIComponent(id)}/supporter-invitations`,
+    { supporterUserId },
+    options,
+  ),
 };

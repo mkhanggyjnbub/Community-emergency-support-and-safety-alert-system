@@ -43,7 +43,10 @@ public sealed class RescueService(
     {
         var supporter = await EnsureEligibleSupporterAsync(supporterUserId, cancellationToken);
         var busyAssignment = await FindBusyAssignmentAsync(supporterUserId, cancellationToken);
-        var visible = await GetDispatchedSosAsync(supporterUserId, cancellationToken);
+        var visible = await GetDispatchedSosAsync(
+            supporterUserId,
+            includeClaimedPrimaryInvitations: false,
+            cancellationToken);
         if (busyAssignment is not null)
             visible = visible
                 .Where(request => request.SosRequestId == busyAssignment.SosRequestId)
@@ -184,7 +187,10 @@ public sealed class RescueService(
             throw new ConflictException(
                 "Finish your current rescue before accepting another SOS request.");
 
-        var visible = await GetDispatchedSosAsync(supporterUserId, cancellationToken);
+        var visible = await GetDispatchedSosAsync(
+            supporterUserId,
+            includeClaimedPrimaryInvitations: true,
+            cancellationToken);
         if (visible.All(request => request.SosRequestId != sosRequestId))
             throw new ForbiddenException("This SOS request is not available to this Supporter.");
 
@@ -210,6 +216,15 @@ public sealed class RescueService(
                         recipient.AppUserId == supporterUserId,
                     cancellationToken))
                 additionalRequest = candidate;
+        }
+        if (additionalRequest is null)
+        {
+            var primaryAssignment = await FindActivePrimaryAssignmentAsync(
+                sosRequestId,
+                cancellationToken);
+            if (primaryAssignment is not null)
+                throw new ConflictException(
+                    "Another Supporter has already accepted this SOS request.");
         }
         var rescue = new RescueRequest
         {
@@ -311,10 +326,13 @@ public sealed class RescueService(
             var busyConcurrent = await FindBusyAssignmentAsync(
                 supporterUserId,
                 cancellationToken);
-            throw busyConcurrent is not null
-                ? new ConflictException(
-                    "Another rescue was accepted first. Finish it before accepting a new SOS request.")
-                : new ConflictException("This SOS response could not be recorded.");
+            if (busyConcurrent is not null)
+                throw new ConflictException(
+                    "Another rescue was accepted first. Finish it before accepting a new SOS request.");
+            if (await FindActivePrimaryAssignmentAsync(sosRequestId, cancellationToken) is not null)
+                throw new ConflictException(
+                    "Another Supporter has already accepted this SOS request.");
+            throw new ConflictException("This SOS response could not be recorded.");
         }
     }
 
@@ -680,6 +698,7 @@ public sealed class RescueService(
 
     private async Task<IReadOnlyList<ActiveSosMapResponse>> GetDispatchedSosAsync(
         Guid supporterUserId,
+        bool includeClaimedPrimaryInvitations,
         CancellationToken cancellationToken)
     {
         var recipients = await notifications.GetNotificationsByRecipientAsync(
@@ -702,21 +721,37 @@ public sealed class RescueService(
                 .Select(request => request.AdditionalRescueRequestId)
                 .ToHashSet();
         }
-        var dispatchedSosIds = recipients
+        var primaryInvitationSosIds = recipients
             .Where(recipient =>
-                (recipient.Notification.NotificationType == NotificationConstants.SosAlertType ||
-                 (recipient.Notification.NotificationType == NotificationConstants.AdditionalRescueSupportType &&
-                  (activeAdditionalRequestIds is null ||
-                   activeAdditionalRequestIds.Contains(recipient.NotificationId)))) &&
+                recipient.Notification.NotificationType == NotificationConstants.SosAlertType &&
                 recipient.Notification.TargetType == NotificationConstants.SosRequestTarget &&
                 recipient.Notification.TargetId.HasValue)
             .Select(recipient => recipient.Notification.TargetId!.Value)
             .ToHashSet();
-        if (dispatchedSosIds.Count == 0) return [];
+        var reinforcementInvitationSosIds = recipients
+            .Where(recipient =>
+                recipient.Notification.NotificationType == NotificationConstants.AdditionalRescueSupportType &&
+                (activeAdditionalRequestIds is null ||
+                 activeAdditionalRequestIds.Contains(recipient.NotificationId)) &&
+                recipient.Notification.TargetType == NotificationConstants.SosRequestTarget &&
+                recipient.Notification.TargetId.HasValue)
+            .Select(recipient => recipient.Notification.TargetId!.Value)
+            .ToHashSet();
+        if (primaryInvitationSosIds.Count == 0 && reinforcementInvitationSosIds.Count == 0)
+            return [];
 
         var activeRequests = await sosRequests.GetActiveAsync(cancellationToken);
         return activeRequests
-            .Where(request => dispatchedSosIds.Contains(request.SosRequestId))
+            .Where(request =>
+                request.RescueRequests.Any(rescue =>
+                    rescue.SupporterUserId == supporterUserId &&
+                    OpenAssignmentStatuses.Contains(rescue.Status)) ||
+                reinforcementInvitationSosIds.Contains(request.SosRequestId) ||
+                (primaryInvitationSosIds.Contains(request.SosRequestId) &&
+                 (includeClaimedPrimaryInvitations ||
+                  !request.RescueRequests.Any(rescue =>
+                      rescue.AdditionalRescueRequestId == null &&
+                      OpenAssignmentStatuses.Contains(rescue.Status)))))
             .Select(request =>
             {
                 var location = request.LastLocation ?? request.Location;
@@ -756,6 +791,14 @@ public sealed class RescueService(
             BusyStatuses.Contains(rescue.Status) &&
             (rescue.SosRequest.Status == "pending" ||
              rescue.SosRequest.Status == "active"),
+        cancellationToken);
+
+    private Task<RescueRequest?> FindActivePrimaryAssignmentAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken) => rescues.FirstOrDefaultAsync(
+        rescue => rescue.SosRequestId == sosRequestId &&
+            rescue.AdditionalRescueRequestId == null &&
+            OpenAssignmentStatuses.Contains(rescue.Status),
         cancellationToken);
 
     private static AcceptRescueResponse ToResponse(RescueRequest rescue) => new(

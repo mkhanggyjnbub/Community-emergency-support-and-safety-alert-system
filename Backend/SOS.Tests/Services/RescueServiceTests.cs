@@ -404,6 +404,92 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
+    public async Task AcceptAsync_WhenPrimarySupporterAlreadyAccepted_RejectsSecondPrimarySupporter()
+    {
+        var supporterId = Guid.CreateVersion7();
+        var firstSupporterId = Guid.CreateVersion7();
+        var requesterId = Guid.CreateVersion7();
+        var sosId = Guid.CreateVersion7();
+        var rescues = new Mock<IRescueRepository>();
+        var sosRequests = new Mock<ISosRequestRepository>();
+        var users = new Mock<IUserRepository>();
+        var notifications = new Mock<INotificationRepository>();
+        var primary = new RescueRequest
+        {
+            RescueRequestId = Guid.CreateVersion7(),
+            SosRequestId = sosId,
+            SupporterUserId = firstSupporterId,
+            Status = "accepted",
+            AssignedAt = DateTime.UtcNow.AddMinutes(-1)
+        };
+        users.Setup(repository => repository.GetByIdAsync(
+                It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AppUser
+            {
+                AppUserId = supporterId,
+                FullName = "Supporter B",
+                UserType = "Supporter",
+                Status = "active",
+                SupporterStatus = "active",
+                IsAvailableForSupport = true
+            });
+        rescues.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, bool>>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((System.Linq.Expressions.Expression<Func<RescueRequest, bool>> predicate,
+                CancellationToken _) => predicate.Compile()(primary) ? primary : null);
+        notifications.Setup(repository => repository.GetNotificationsByRecipientAsync(
+                supporterId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new NotificationRecipient
+            {
+                AppUserId = supporterId,
+                NotificationId = sosId,
+                Notification = new Notification
+                {
+                    NotificationId = sosId,
+                    NotificationType = NotificationConstants.SosAlertType,
+                    TargetType = NotificationConstants.SosRequestTarget,
+                    TargetId = sosId
+                }
+            }]);
+        sosRequests.Setup(repository => repository.GetActiveAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SosRequest
+            {
+                SosRequestId = sosId,
+                RequesterUserId = requesterId,
+                RequesterUser = new AppUser { AppUserId = requesterId, FullName = "Requester" },
+                Location = new Point(106.70, 10.77) { SRID = 4326 },
+                LocationCapturedAt = DateTime.UtcNow,
+                DangerLevel = "high",
+                Status = "active",
+                TriggeredAt = DateTime.UtcNow
+            }]);
+        sosRequests.Setup(repository => repository.GetForUpdateAsync(
+                sosId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SosRequest
+            {
+                SosRequestId = sosId,
+                RequesterUserId = requesterId,
+                Status = "active"
+            });
+        var service = new RescueService(
+            rescues.Object,
+            sosRequests.Object,
+            users.Object,
+            notifications.Object,
+            TimeProvider.System);
+
+        var exception = await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.AcceptAsync(supporterId, sosId));
+
+        Assert.AreEqual(
+            "Another Supporter has already accepted this SOS request.",
+            exception.Message);
+        rescues.Verify(repository => repository.AddAsync(
+            It.IsAny<RescueRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task AcceptAsync_ReinforcementAcceptanceFulfillsRequestAndNotifiesCoordination()
     {
         var supporterId = Guid.CreateVersion7();

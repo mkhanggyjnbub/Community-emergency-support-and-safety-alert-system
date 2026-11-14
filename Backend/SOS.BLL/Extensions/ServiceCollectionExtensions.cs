@@ -32,11 +32,13 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
         services.AddScoped<ISosDispatchService, SosDispatchService>();
+        services.AddScoped<IDispatcherRescueService, DispatcherRescueService>();
         services.AddHostedService<SosDispatchWorker>();
         services.AddScoped<ISafetyCircleService, SafetyCircleService>();
         services.AddScoped<ILiveLocationService, LiveLocationService>();
         services.AddScoped<IContactService, ContactService>();
         services.AddScoped<IRescueService, RescueService>();
+        services.AddScoped<IRescueArrivalService, RescueArrivalService>();
         services.AddScoped<IMapService, MapService>();
         services.AddScoped<NotificationService>();
         services.AddScoped<INotificationService>(provider =>

@@ -836,6 +836,13 @@ CREATE UNIQUE INDEX ux_open_rescue_assignment
 ON rescue_request (sos_request_id, supporter_user_id)
 WHERE status IN ('pending', 'accepted', 'en_route', 'arrived', 'pending_review');
 
+-- Exactly one primary Supporter may own an active SOS. Additional Supporters
+-- are linked through additional_rescue_request_id and are not limited by this index.
+CREATE UNIQUE INDEX ux_active_primary_rescue_per_sos
+ON rescue_request (sos_request_id)
+WHERE additional_rescue_request_id IS NULL
+  AND status IN ('pending', 'accepted', 'en_route', 'arrived', 'pending_review');
+
 -- A Supporter can work on only one rescue at a time. Pending review no longer
 -- occupies the Supporter because the on-site assistance has already ended.
 UPDATE rescue_request AS rescue

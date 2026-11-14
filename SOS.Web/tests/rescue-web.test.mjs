@@ -269,6 +269,9 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.match(app, /onSosUpdated/);
   assert.match(app, /onRescueStatusChanged/);
   assert.match(app, /sos_cancelled/);
+  assert.match(app, /additional_rescue_support/);
+  assert.match(app, /reinforcement_invitation\.mp3/);
+  assert.match(app, /activeSession\?\.role !== "Supporter"/);
   assert.match(app, /if \(nextNotification\) publishReceivedNotification\(nextNotification\)/);
   assert.match(app, /onNotificationReceived\(publishReceivedNotification\)/);
   assert.doesNotMatch(page, /innerHTML/);

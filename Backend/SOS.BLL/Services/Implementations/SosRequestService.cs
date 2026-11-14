@@ -488,12 +488,28 @@ public sealed class SosRequestService : ISosRequestService
                 DateTime.SpecifyKind(capturedAt, DateTimeKind.Utc)),
             DangerLevel = request.DangerLevel,
             Status = request.Status,
+            ProgressStage = RescueProgressStage(request),
             AcceptedSupporterCount = request.RescueRequests.Count(rescue =>
                 rescue.Status == "accepted" || rescue.Status == "en_route" ||
                 rescue.Status == "arrived" || rescue.Status == "completed"),
             TriggeredAt = new DateTimeOffset(
                 DateTime.SpecifyKind(request.TriggeredAt, DateTimeKind.Utc))
         };
+    }
+
+    private static string RescueProgressStage(SosRequest request)
+    {
+        if (request.Status is "resolved" or "completed" or "closed")
+            return "resolved";
+        var primaryAssignments = request.RescueRequests
+            .Where(rescue => rescue.AdditionalRescueRequestId == null);
+        if (primaryAssignments.Any(rescue =>
+                rescue.Status is "arrived" or "pending_review" or "completed"))
+            return "assisting";
+        if (primaryAssignments.Any(rescue =>
+                rescue.Status is "accepted" or "en_route"))
+            return "on_the_way";
+        return "triggered";
     }
 
     private static DateTimeOffset ToOffset(DateTime value) => new(

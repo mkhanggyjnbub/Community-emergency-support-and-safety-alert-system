@@ -1326,6 +1326,10 @@ public partial class SosDbContext : DbContext
                 .IsUnique()
                 .HasFilter("((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying, 'pending_review'::character varying])::text[]))");
 
+            entity.HasIndex(e => e.SosRequestId, "ux_active_primary_rescue_per_sos")
+                .IsUnique()
+                .HasFilter("additional_rescue_request_id IS NULL AND ((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying, 'pending_review'::character varying])::text[]))");
+
             entity.HasIndex(e => e.SupporterUserId, "ux_active_rescue_per_supporter")
                 .IsUnique()
                 .HasFilter("((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying])::text[]))");

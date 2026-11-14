@@ -13,6 +13,10 @@ public interface IRescueRepository : IGenericRepository<RescueRequest>
         IReadOnlyCollection<Guid> supporterUserIds,
         CancellationToken cancellationToken = default);
 
+    Task<RescueRequest?> GetArrivalCandidateAsync(
+        Guid supporterUserId,
+        CancellationToken cancellationToken = default);
+
     Task<RescueRequest?> GetDetailAsync(
         Guid rescueRequestId,
         Guid supporterUserId,

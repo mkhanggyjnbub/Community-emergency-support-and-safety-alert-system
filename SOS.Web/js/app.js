@@ -42,20 +42,33 @@ let managedNotificationSyncTimer = null;
 let managedNotificationSyncPromise = null;
 let supportAvailabilityController = null;
 const shownManagedNotificationIds = new Set();
-const playedSosSoundIds = new Set();
+const playedNotificationSoundIds = new Set();
 const sosAlertAudioUrl = new URL("assets/audio/sos_alert.mp3", webRoot).href;
 const sosSafeAudioUrl = new URL("assets/audio/sos_safe.mp3", webRoot).href;
+const reinforcementInvitationAudioUrl = new URL(
+  "assets/audio/reinforcement_invitation.mp3",
+  webRoot,
+).href;
 
-function playSosSound(notification) {
+function playNotificationSound(notification) {
+  const supportedTypes = [
+    "sos_alert",
+    "sos_safe",
+    "sos_cancelled",
+    "additional_rescue_support",
+  ];
   if (activeSession?.role !== "Supporter" ||
-      !["sos_alert", "sos_safe", "sos_cancelled"].includes(notification?.notificationType)) return;
+      !supportedTypes.includes(notification?.notificationType)) return;
   const notificationId = notification.notificationId;
-  if (!notificationId || playedSosSoundIds.has(notificationId) || typeof Audio === "undefined") return;
-  playedSosSoundIds.add(notificationId);
+  if (!notificationId || playedNotificationSoundIds.has(notificationId) || typeof Audio === "undefined") return;
+  playedNotificationSoundIds.add(notificationId);
   const ended = ["sos_safe", "sos_cancelled"].includes(notification.notificationType);
-  const audio = new Audio(ended ? sosSafeAudioUrl : sosAlertAudioUrl);
+  const audioUrl = notification.notificationType === "additional_rescue_support"
+    ? reinforcementInvitationAudioUrl
+    : ended ? sosSafeAudioUrl : sosAlertAudioUrl;
+  const audio = new Audio(audioUrl);
   audio.play().catch((error) => {
-    console.warn("Could not play the SOS alert sound. Check browser autoplay permission and the audio asset.", error);
+    console.warn("Could not play the notification sound. Check browser autoplay permission and the audio asset.", error);
   });
 }
 
@@ -121,7 +134,7 @@ function showManagedNotification(notification) {
 }
 
 function publishReceivedNotification(notification) {
-  playSosSound(notification);
+  playNotificationSound(notification);
   showManagedNotification(notification);
   document.dispatchEvent(new CustomEvent("sos:notification-received", {
     detail: notification,

@@ -13,7 +13,7 @@ namespace SOS.BLL.Services.Implementations;
 
 public sealed class ProfileService(IUserRepository users, IStaffRepository staff, IAvatarStorage avatars,
     IRequestValidator<UpdateProfileRequest> validator, ILogger<ProfileService> logger, IAuthUnitOfWork unitOfWork,
-    ProfileAddressCatalog addresses) : IProfileService
+    ProfileAddressCatalog addresses, IRescueArrivalService? rescueArrival = null) : IProfileService
 {
     public async Task<ProfileResponse> GetProfileAsync(Guid userId, string loginType, CancellationToken cancellationToken = default)
     {
@@ -80,7 +80,7 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
         if (capturedAt < now.AddMinutes(-10) || capturedAt > now.AddMinutes(2))
             throw new RequestValidationException("The support location timestamp is stale or in the future.");
 
-        await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", async ct =>
+        var locationUpdated = await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", async ct =>
         {
             var user = await users.FirstOrDefaultAsync(u => u.AppUserId == userId, ct)
                 ?? throw new KeyNotFoundException("Profile not found.");
@@ -89,7 +89,7 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
             if (!user.IsAvailableForSupport)
                 throw new InvalidOperationException("Enable support availability before updating location.");
             if (user.SupportLocationCapturedAt >= capturedAt)
-                return true;
+                return false;
 
             user.SupportLocation = new Point(request.Longitude, request.Latitude) { SRID = 4326 };
             user.SupportLocationCapturedAt = capturedAt;
@@ -97,6 +97,13 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
             await users.SaveChangesAsync(ct);
             return true;
         }, cancellationToken);
+
+        if (locationUpdated && rescueArrival is not null)
+            await rescueArrival.EvaluateAsync(
+                userId,
+                request.Latitude,
+                request.Longitude,
+                cancellationToken);
     }
     private async Task<ProfileResponse> UpdateCoreAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken)
     {

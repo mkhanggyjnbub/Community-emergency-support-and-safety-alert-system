@@ -36,7 +36,36 @@ test("dispatcher tracking uses the protected SOS tracking endpoint", async () =>
   assert.equal(result.requesterName, "Nguyen An");
 });
 
-test("Monitor Rescue Requests exposes an active queue and read-only tracking detail", async () => {
+test("dispatcher can list every Supporter and send a targeted invitation", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    if (options.method === "GET") {
+      return new Response(JSON.stringify([
+        { supporterUserId: "supporter-1", fullName: "Ready Supporter", isReadyToHelp: true, canInvite: true },
+        { supporterUserId: "supporter-2", fullName: "Offline Supporter", isReadyToHelp: false, canInvite: false },
+      ]), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response(JSON.stringify({
+      sosRequestId: "sos-1",
+      supporterUserId: "supporter-1",
+      alreadyInvited: false,
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+
+  const supporters = await sosService.listSupporterCandidates("sos-1");
+  const invitation = await sosService.inviteSupporter("sos-1", "supporter-1");
+
+  assert.equal(supporters.length, 2);
+  assert.equal(supporters[1].isReadyToHelp, false);
+  assert.equal(requests[0].url, "http://localhost:5080/api/dispatcher/rescue-requests/sos-1/supporters");
+  assert.equal(requests[1].url, "http://localhost:5080/api/dispatcher/rescue-requests/sos-1/supporter-invitations");
+  assert.equal(requests[1].options.method, "POST");
+  assert.deepEqual(JSON.parse(requests[1].options.body), { supporterUserId: "supporter-1" });
+  assert.equal(invitation.supporterUserId, "supporter-1");
+});
+
+test("View Rescue Request exposes monitoring and targeted Supporter invitation controls", async () => {
   const html = await readFile(new URL("../pages/sos/sos-monitoring.html", import.meta.url), "utf8");
   const page = await readFile(new URL("../js/pages/sosMonitoringPage.js", import.meta.url), "utf8");
   const app = await readFile(new URL("../js/app.js", import.meta.url), "utf8");
@@ -44,7 +73,17 @@ test("Monitor Rescue Requests exposes an active queue and read-only tracking det
   assert.match(html, /data-feature="sos-monitoring"/);
   assert.match(html, /data-sos-list/);
   assert.match(html, /data-sos-detail/);
-  assert.match(html, /<h1>Monitor Rescue Requests<\/h1>/);
+  assert.match(html, /<h1>View Rescue Request<\/h1>/);
+  assert.match(html, /data-sos-total/);
+  assert.match(html, /data-sos-waiting/);
+  assert.match(html, /data-sos-progress/);
+  assert.match(html, /data-sos-supporters/);
+  assert.match(html, /data-sos-filter="waiting"/);
+  assert.match(html, /data-supporter-picker/);
+  assert.match(html, /data-supporter-search/);
+  assert.match(html, /data-supporter-area-filter/);
+  assert.match(html, /All areas/);
+  assert.match(html, /Ready to help/);
   assert.match(page, /services\.listActiveRequests\(\)/);
   assert.match(page, /services\.getTracking\(selectedId\)/);
   assert.match(page, /sos:rescue-status-changed/);
@@ -53,6 +92,28 @@ test("Monitor Rescue Requests exposes an active queue and read-only tracking det
   assert.match(page, /Reinforcement/);
   assert.match(page, /additionalRescueRequestId/);
   assert.match(page, /acceptedSupporterCount/);
+  assert.match(page, /supporterProgressStage\(supporter\.status\)/);
+  assert.match(page, /"sos-supporter-progress"/);
+  assert.doesNotMatch(page, /rescueProgress\(tracking\)/);
+  assert.match(page, /progressBar\(item\.progressStage, "sos-request-progress"\)/);
+  assert.match(page, /Supporter on the way/);
+  assert.match(page, /candidate\.avatarUrl/);
+  assert.match(page, /supporter\.supporterAvatarUrl/);
+  assert.match(page, /supporter\.supporterPhoneNumber/);
+  assert.match(page, /sos-supporter-row__phone/);
+  assert.match(page, /phone\.href = `tel:/);
+  assert.match(page, /profile photo/);
+  assert.match(page, /directionsAutoStart/);
+  assert.match(page, /\/pages\/map\/map\.html/);
+  assert.doesNotMatch(page, /google\.com\/maps/);
+  assert.doesNotMatch(page, /sos-tracking__coordinates/);
+  assert.doesNotMatch(page, /sos-request-row__location/);
+  assert.match(page, /Nearby eligible Supporters have been invited automatically/);
+  assert.match(page, /Choose Supporter/);
+  assert.match(page, /services\.listSupporterCandidates\(selectedId\)/);
+  assert.match(page, /candidateAreaKey/);
+  assert.match(page, /services\.inviteSupporter\(selectedId, selectedSupporterId\)/);
+  assert.match(page, /The Supporter must accept before being assigned/);
   assert.doesNotMatch(page, /innerHTML/);
   assert.match(app, /session\?\.role !== "Dispatcher"/);
   assert.match(app, /mountSosMonitoringPage/);

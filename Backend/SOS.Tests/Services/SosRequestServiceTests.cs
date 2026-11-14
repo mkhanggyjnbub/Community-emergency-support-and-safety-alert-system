@@ -288,6 +288,14 @@ public sealed class SosRequestServiceTests
             SupporterUserId = Guid.NewGuid(),
             Status = "cancelled"
         });
+        own.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = own.SosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            AdditionalRescueRequestId = Guid.NewGuid(),
+            Status = "arrived"
+        });
         var repository = new SosRequestRepositoryStub { Entity = own, ActiveRequests = [own] };
         var service = CreateService(repository);
 
@@ -295,7 +303,32 @@ public sealed class SosRequestServiceTests
 
         Assert.HasCount(1, result);
         Assert.AreEqual(own.SosRequestId, result[0].SosRequestId);
-        Assert.AreEqual(1, result[0].AcceptedSupporterCount);
+        Assert.AreEqual(2, result[0].AcceptedSupporterCount);
+        Assert.AreEqual("on_the_way", result[0].ProgressStage);
+    }
+
+    [TestMethod]
+    public async Task GetActiveForMapAsync_ReportsAssistingWhenSupporterHasArrived()
+    {
+        var actorId = Guid.NewGuid();
+        var own = CreateActiveRequest();
+        own.RequesterUserId = actorId;
+        own.RequesterUser.AppUserId = actorId;
+        own.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = own.SosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            Status = "arrived"
+        });
+        var repository = new SosRequestRepositoryStub { Entity = own, ActiveRequests = [own] };
+        var service = CreateService(repository);
+
+        var result = await service.GetActiveForMapAsync(
+            actorId, AuthConstants.UserLoginType, "Customer");
+
+        Assert.HasCount(1, result);
+        Assert.AreEqual("assisting", result[0].ProgressStage);
     }
 
     [TestMethod]

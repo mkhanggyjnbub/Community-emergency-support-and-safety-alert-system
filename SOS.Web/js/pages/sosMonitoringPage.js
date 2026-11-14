@@ -2,12 +2,18 @@ import { sosService } from "../services/sosService.js";
 
 const REFRESH_INTERVAL_MS = 15000;
 const ACTIVE_SUPPORT_STATUSES = new Set(["accepted", "en_route", "arrived"]);
+const PROGRESS_STAGES = Object.freeze([
+  ["SOS triggered", "triggered"],
+  ["Supporter on the way", "on_the_way"],
+  ["Assisting", "assisting"],
+  ["Resolved", "resolved"],
+]);
 
 const STATUS_LABELS = Object.freeze({
   pending: "Waiting for support",
   active: "Support in progress",
-  accepted: "Accepted",
-  en_route: "En route",
+  accepted: "On the way",
+  en_route: "On the way",
   arrived: "Arrived",
   pending_review: "Pending review",
   completed: "Completed",
@@ -22,12 +28,55 @@ function element(tag, className, text) {
   return node;
 }
 
+function safeImageUrl(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(String(value), window.location.href);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function initials(name) {
+  const parts = String(name || "Supporter").trim().split(/\s+/).filter(Boolean);
+  return parts.slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "S";
+}
+
+function supporterAvatar(name, avatarUrl, className) {
+  const frame = element("span", className);
+  const fallback = element("span", "", initials(name));
+  const source = safeImageUrl(avatarUrl);
+  if (!source) {
+    frame.append(fallback);
+    return frame;
+  }
+
+  const image = document.createElement("img");
+  image.src = source;
+  image.alt = `${name || "Supporter"} profile photo`;
+  image.loading = "lazy";
+  image.addEventListener("error", () => frame.replaceChildren(fallback), { once: true });
+  frame.append(image);
+  return frame;
+}
+
 function formatDate(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "Not available" : new Intl.DateTimeFormat("en-GB", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
+}
+
+function formatRelativeTime(value) {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return "Time unavailable";
+  const minutes = Math.max(0, Math.floor((Date.now() - time) / 60000));
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours} hr ago` : `${Math.floor(hours / 24)} day${hours < 48 ? "" : "s"} ago`;
 }
 
 function statusLabel(value) {
@@ -41,11 +90,62 @@ function statusTag(value) {
   return tag;
 }
 
-function mapLink(latitude, longitude, label = "Open location in maps") {
+function dangerTag(value) {
+  const normalized = String(value || "unknown").toLowerCase();
+  const tag = element("span", "sos-danger-tag", `${normalized === "unknown" ? "Unknown" : normalized} danger`);
+  tag.dataset.level = normalized;
+  return tag;
+}
+
+function availabilityTag(candidate) {
+  const ready = candidate.isReadyToHelp;
+  const tag = element("span", "supporter-availability", ready ? "Ready to help" : "Not ready");
+  tag.dataset.ready = String(ready);
+  return tag;
+}
+
+function supporterCandidateRow(candidate, selected, onSelect) {
+  const label = element("label", "supporter-candidate");
+  label.dataset.available = String(candidate.canInvite);
+  const input = document.createElement("input");
+  input.type = "radio";
+  input.name = "supporterCandidate";
+  input.value = candidate.supporterUserId;
+  input.checked = selected;
+  input.disabled = !candidate.canInvite;
+  input.addEventListener("change", () => onSelect(candidate.supporterUserId));
+
+  const identity = element("span", "supporter-candidate__identity");
+  const avatar = supporterAvatar(candidate.fullName, candidate.avatarUrl, "supporter-candidate__avatar");
+  const name = element("span", "supporter-candidate__name");
+  name.append(
+    element("strong", "", candidate.fullName || "Supporter"),
+    element("small", "", candidate.phoneNumber || "No phone number"),
+    element("small", "", candidate.address || "Area not provided"),
+  );
+  identity.append(avatar, name);
+
+  const status = element("span", "supporter-candidate__status");
+  status.append(availabilityTag(candidate));
+  if (candidate.isBusy) status.append(element("span", "supporter-candidate__note", "Busy"));
+  else if (candidate.isAssignedToThisSos) status.append(element("span", "supporter-candidate__note", "Assigned"));
+  else if (candidate.isAlreadyInvited) status.append(element("span", "supporter-candidate__note", "Invited"));
+  else if (candidate.distanceKm != null) status.append(element("span", "supporter-candidate__distance", `${candidate.distanceKm} km away`));
+  if (candidate.unavailableReason) status.append(element("small", "", candidate.unavailableReason));
+
+  label.append(input, identity, status);
+  return label;
+}
+
+function mapLink(latitude, longitude, label = "Open internal map", destinationLabel = "SOS location") {
   const link = element("a", "sos-map-link", label);
-  link.href = `https://www.google.com/maps?q=${encodeURIComponent(`${latitude},${longitude}`)}`;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
+  const params = new URLSearchParams({
+    directionsLat: String(latitude),
+    directionsLng: String(longitude),
+    directionsLabel: destinationLabel,
+    directionsAutoStart: "true",
+  });
+  link.href = `/pages/map/map.html?${params.toString()}`;
   return link;
 }
 
@@ -73,10 +173,31 @@ function requestButton(item, selected, onSelect) {
     element("span", "", formatDate(item.triggeredAt)),
     element("span", "", `${Number(item.acceptedSupporterCount || 0)} Supporter${Number(item.acceptedSupporterCount || 0) === 1 ? "" : "s"}`),
   );
-  const location = element("span", "sos-request-row__location", `${Number(item.latitude).toFixed(5)}, ${Number(item.longitude).toFixed(5)}`);
-  button.append(top, meta, location);
+  const signals = element("span", "sos-request-row__signals");
+  signals.append(dangerTag(item.dangerLevel), element("span", "", formatRelativeTime(item.triggeredAt)));
+  button.append(top, meta, progressBar(item.progressStage, "sos-request-progress"), signals);
   button.addEventListener("click", () => onSelect(item.sosRequestId));
   return button;
+}
+
+function progressBar(stage, className) {
+  const normalized = String(stage || "triggered").toLowerCase();
+  const current = Math.max(0, PROGRESS_STAGES.findIndex(([, value]) => value === normalized));
+  const progress = element("ol", className);
+  PROGRESS_STAGES.forEach(([label], index) => {
+    const item = element("li", "", label);
+    item.dataset.state = index < current ? "done" : index === current ? "current" : "pending";
+    progress.append(item);
+  });
+  return progress;
+}
+
+function supporterProgressStage(status) {
+  const normalized = String(status || "").toLowerCase();
+  if (["completed", "pending_review"].includes(normalized)) return "resolved";
+  if (normalized === "arrived") return "assisting";
+  if (["accepted", "en_route"].includes(normalized)) return "on_the_way";
+  return "triggered";
 }
 
 function fact(label, value) {
@@ -88,21 +209,51 @@ function fact(label, value) {
 function supporterRow(supporter) {
   const row = element("article", "sos-supporter-row");
   const heading = element("header", "sos-supporter-row__heading");
-  heading.append(element("h3", "", supporter.supporterName || "Supporter"), statusTag(supporter.status));
+  const identity = element("div", "sos-supporter-row__identity");
+  const identityText = element("div", "sos-supporter-row__identity-text");
+  const supporterName = supporter.supporterName || "Supporter";
+  const phoneNumber = String(supporter.supporterPhoneNumber || "").trim();
+  identityText.append(element("h3", "", supporterName));
+  if (phoneNumber) {
+    const phone = element("a", "sos-supporter-row__phone", phoneNumber);
+    phone.href = `tel:${phoneNumber.replace(/[^\d+]/g, "")}`;
+    phone.setAttribute("aria-label", `Call ${supporterName} at ${phoneNumber}`);
+    identityText.append(phone);
+  } else {
+    identityText.append(element("span", "sos-supporter-row__phone sos-supporter-row__phone--missing", "No phone number"));
+  }
+  identity.append(
+    supporterAvatar(supporterName, supporter.supporterAvatarUrl, "sos-supporter-row__avatar"),
+    identityText,
+  );
+  heading.append(identity, statusTag(supporter.status));
+  const progress = progressBar(
+    supporterProgressStage(supporter.status),
+    "sos-supporter-progress",
+  );
+  progress.setAttribute(
+    "aria-label",
+    `${supporterName} progress`,
+  );
   const timeline = element("dl", "sos-supporter-row__timeline");
   timeline.append(fact("Assigned", formatDate(supporter.assignedAt)));
   if (supporter.respondedAt) timeline.append(fact("Responded", formatDate(supporter.respondedAt)));
   if (supporter.completionSubmittedAt) timeline.append(fact("Evidence sent", formatDate(supporter.completionSubmittedAt)));
   if (supporter.completedAt) timeline.append(fact("Completed", formatDate(supporter.completedAt)));
   if (supporter.reviewedAt) timeline.append(fact("Reviewed", formatDate(supporter.reviewedAt)));
-  row.append(heading, timeline);
+  row.append(heading, progress, timeline);
 
   if (ACTIVE_SUPPORT_STATUSES.has(String(supporter.status).toLowerCase()) &&
       Number.isFinite(supporter.latitude) && Number.isFinite(supporter.longitude)) {
     const location = element("div", "sos-supporter-row__location");
     location.append(
       element("span", "", `Latest location · ${formatDate(supporter.locationCapturedAt)}`),
-      mapLink(supporter.latitude, supporter.longitude, "View Supporter location"),
+      mapLink(
+        supporter.latitude,
+        supporter.longitude,
+        "View Supporter on map",
+        supporterName,
+      ),
     );
     row.append(location);
   }
@@ -136,24 +287,34 @@ function reinforcementGroup(request, supporters) {
   return group;
 }
 
-function renderTracking(detailRoot, tracking) {
+function renderTracking(detailRoot, tracking, onChooseSupporter) {
   const header = element("header", "sos-tracking__heading");
   const titleGroup = element("div", "");
   const title = element("h2", "", tracking.requesterName);
   title.id = "trackingTitle";
   titleGroup.append(title, element("p", "", tracking.message || "No SOS message provided."));
-  header.append(titleGroup, statusTag(tracking.status));
+  const headerMeta = element("div", "sos-tracking__heading-meta");
+  headerMeta.append(
+    statusTag(tracking.status),
+    dangerTag(tracking.dangerLevel),
+    element("span", "sos-tracking__relative-time", formatRelativeTime(tracking.triggeredAt)),
+  );
+  header.append(titleGroup, headerMeta);
 
   const location = element("section", "sos-tracking__location");
   const locationTitle = element("div", "sos-tracking__location-title");
   locationTitle.append(
     element("h3", "", "Requester location"),
-    element("p", "", `Updated ${formatDate(tracking.locationCapturedAt)}`),
+    element("p", "", `Live SOS location · updated ${formatDate(tracking.locationCapturedAt)}`),
   );
   location.append(
     locationTitle,
-    element("p", "sos-tracking__coordinates", `${Number(tracking.latitude).toFixed(6)}, ${Number(tracking.longitude).toFixed(6)}`),
-    mapLink(tracking.latitude, tracking.longitude),
+    mapLink(
+      tracking.latitude,
+      tracking.longitude,
+      "Open route on internal map",
+      `${tracking.requesterName || "Requester"} SOS location`,
+    ),
   );
 
   const facts = element("dl", "sos-tracking__facts");
@@ -174,9 +335,17 @@ function renderTracking(detailRoot, tracking) {
 
   const supportSection = element("section", "sos-tracking__supporters");
   const supportHeading = element("header", "");
+  const supportActions = element("div", "sos-tracking__support-actions");
+  const chooseButton = element("button", "sos-choose-supporter", "Choose Supporter");
+  chooseButton.type = "button";
+  chooseButton.addEventListener("click", (event) => onChooseSupporter(event.currentTarget));
+  supportActions.append(
+    element("span", "", `${Number(tracking.acceptedSupporterCount || 0)} assigned`),
+    chooseButton,
+  );
   supportHeading.append(
     element("h3", "", "Supporter progress"),
-    element("span", "", `${Number(tracking.acceptedSupporterCount || 0)} assigned`),
+    supportActions,
   );
   supportSection.append(supportHeading);
 
@@ -209,10 +378,12 @@ function renderTracking(detailRoot, tracking) {
     ));
   }
   if (!supporters.length && !additionalRequests.length) {
-    supportSection.append(statePanel(
-      "No Supporter assigned",
-      "This SOS request is still waiting for a Supporter to accept it.",
-    ));
+    const empty = element("div", "sos-empty-assignment");
+    empty.append(
+      element("strong", "", "No Supporter assigned"),
+      element("p", "", "Nearby eligible Supporters have been invited automatically. The system is waiting for one to accept."),
+    );
+    supportSection.append(empty);
   }
 
   detailRoot.replaceChildren(header, location, facts, supportSection);
@@ -224,15 +395,61 @@ export function mountSosMonitoringPage(root, services = sosService) {
   const summary = root.querySelector("[data-sos-summary]");
   const count = root.querySelector("[data-sos-count]");
   const refresh = root.querySelector("[data-sos-refresh]");
+  const supporterPicker = root.querySelector("[data-supporter-picker]");
+  const supporterPickerForm = root.querySelector("[data-supporter-picker-form]");
+  const supporterPickerList = root.querySelector("[data-supporter-picker-list]");
+  const supporterPickerStatus = root.querySelector("[data-supporter-picker-status]");
+  const supporterSearch = root.querySelector("[data-supporter-search]");
+  const supporterAreaFilter = root.querySelector("[data-supporter-area-filter]");
+  const supporterFilter = root.querySelector("[data-supporter-filter]");
+  const supporterSubmit = root.querySelector("[data-supporter-picker-submit]");
+  const metrics = {
+    total: root.querySelector("[data-sos-total]"),
+    waiting: root.querySelector("[data-sos-waiting]"),
+    progress: root.querySelector("[data-sos-progress]"),
+    supporters: root.querySelector("[data-sos-supporters]"),
+  };
+  const filterButtons = [...root.querySelectorAll("[data-sos-filter]")];
   let requests = [];
   let selectedId = new URLSearchParams(window.location.search).get("id");
+  let activeFilter = "all";
   let disposed = false;
   let listGeneration = 0;
   let detailGeneration = 0;
+  let supporterCandidates = [];
+  let selectedSupporterId = null;
+  let pickerTrigger = null;
+  let supporterGeneration = 0;
+  let invitationPending = false;
+
+  const inFilter = (item, filter) => {
+    if (filter === "waiting") return String(item.status).toLowerCase() === "pending";
+    if (filter === "progress") return String(item.status).toLowerCase() === "active";
+    if (filter === "danger") return ["high", "critical"].includes(String(item.dangerLevel).toLowerCase());
+    return true;
+  };
+
+  const updateSummary = () => {
+    const waiting = requests.filter((item) => inFilter(item, "waiting")).length;
+    const progress = requests.filter((item) => inFilter(item, "progress")).length;
+    const danger = requests.filter((item) => inFilter(item, "danger")).length;
+    const supporters = requests.reduce((total, item) => total + Number(item.acceptedSupporterCount || 0), 0);
+    metrics.total.textContent = String(requests.length);
+    metrics.waiting.textContent = String(waiting);
+    metrics.progress.textContent = String(progress);
+    metrics.supporters.textContent = String(supporters);
+    const counts = { all: requests.length, waiting, progress, danger };
+    filterButtons.forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.sosFilter === activeFilter));
+      const output = button.querySelector("[data-filter-count]");
+      if (output) output.textContent = String(counts[button.dataset.sosFilter] || 0);
+    });
+  };
 
   const renderList = () => {
     list.replaceChildren();
     count.textContent = String(requests.length);
+    updateSummary();
     summary.textContent = requests.length
       ? `${requests.length} active SOS request${requests.length === 1 ? "" : "s"}. Locations refresh every 15 seconds.`
       : "No active SOS requests at this time.";
@@ -240,7 +457,110 @@ export function mountSosMonitoringPage(root, services = sosService) {
       list.append(statePanel("No active requests", "New SOS requests will appear here automatically."));
       return;
     }
-    requests.forEach((item) => list.append(requestButton(item, item.sosRequestId === selectedId, selectRequest)));
+    const visible = requests.filter((item) => inFilter(item, activeFilter));
+    if (!visible.length) {
+      list.append(statePanel("No matching requests", "Choose another filter to view active rescue requests."));
+      return;
+    }
+    visible.forEach((item) => list.append(requestButton(item, item.sosRequestId === selectedId, selectRequest)));
+  };
+
+  const candidateMatchesFilter = (candidate) => {
+    const query = supporterSearch.value.trim().toLowerCase();
+    const filter = supporterFilter.value;
+    const text = `${candidate.fullName || ""} ${candidate.phoneNumber || ""}`.toLowerCase();
+    if (query && !text.includes(query)) return false;
+    if (supporterAreaFilter.value !== "all" &&
+        supporterAreaFilter.value !== candidateAreaKey(candidate)) return false;
+    if (filter === "ready") return candidate.isReadyToHelp;
+    if (filter === "not-ready") return !candidate.isReadyToHelp;
+    if (filter === "busy") return candidate.isBusy;
+    return true;
+  };
+
+  function candidateAreaKey(candidate) {
+    if (!candidate.provinceCode && !candidate.communeCode) return "unknown";
+    return `${candidate.provinceCode || ""}:${candidate.communeCode || ""}`;
+  }
+
+  const populateAreaFilter = () => {
+    const selected = supporterAreaFilter.value;
+    const areas = new Map();
+    supporterCandidates.forEach((candidate) => {
+      const key = candidateAreaKey(candidate);
+      if (!areas.has(key)) areas.set(key, candidate.address || "Area not provided");
+    });
+    supporterAreaFilter.replaceChildren(new Option("All areas", "all"));
+    [...areas.entries()]
+      .sort((left, right) => left[1].localeCompare(right[1], "vi"))
+      .forEach(([value, label]) => supporterAreaFilter.append(new Option(label, value)));
+    supporterAreaFilter.value = areas.has(selected) ? selected : "all";
+  };
+
+  const renderSupporterCandidates = () => {
+    supporterPickerList.replaceChildren();
+    const visible = supporterCandidates.filter(candidateMatchesFilter);
+    if (!visible.length) {
+      supporterPickerList.append(statePanel(
+        "No matching Supporters",
+        supporterCandidates.length
+          ? "Change the search or availability filter."
+          : "No Supporter accounts are available.",
+      ));
+    } else {
+      visible.forEach((candidate) => supporterPickerList.append(supporterCandidateRow(
+        candidate,
+        candidate.supporterUserId === selectedSupporterId,
+        (id) => {
+          selectedSupporterId = id;
+          supporterSubmit.disabled = invitationPending || !selectedSupporterId;
+        },
+      )));
+    }
+    const readyCount = supporterCandidates.filter((candidate) => candidate.canInvite).length;
+    supporterPickerStatus.textContent = supporterCandidates.length
+      ? `${supporterCandidates.length} Supporter${supporterCandidates.length === 1 ? "" : "s"} · ${readyCount} available to invite`
+      : "";
+    supporterSubmit.disabled = invitationPending || !selectedSupporterId;
+  };
+
+  const loadSupporterCandidates = async () => {
+    const generation = ++supporterGeneration;
+    selectedSupporterId = null;
+    supporterSubmit.disabled = true;
+    supporterPickerStatus.textContent = "Loading all Supporters...";
+    supporterPickerList.replaceChildren(statePanel("Loading Supporters", "Checking Ready to help and current rescue status."));
+    try {
+      const result = await services.listSupporterCandidates(selectedId);
+      if (disposed || generation !== supporterGeneration || !supporterPicker.open) return;
+      supporterCandidates = result;
+      populateAreaFilter();
+      renderSupporterCandidates();
+    } catch (error) {
+      if (disposed || generation !== supporterGeneration || !supporterPicker.open) return;
+      supporterPickerStatus.textContent = "Could not load Supporters.";
+      supporterPickerList.replaceChildren(statePanel(
+        "Supporter list unavailable",
+        error?.message || "Try again in a moment.",
+        () => void loadSupporterCandidates(),
+      ));
+    }
+  };
+
+  function openSupporterPicker(trigger) {
+    if (!selectedId || invitationPending) return;
+    pickerTrigger = trigger;
+    supporterSearch.value = "";
+    supporterAreaFilter.value = "all";
+    supporterFilter.value = "all";
+    supporterPicker.showModal();
+    void loadSupporterCandidates();
+  }
+
+  const closeSupporterPicker = () => {
+    supporterGeneration++;
+    supporterPicker.close();
+    if (pickerTrigger?.isConnected) pickerTrigger.focus();
   };
 
   const loadDetail = async ({ quiet = false } = {}) => {
@@ -250,7 +570,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
     try {
       const tracking = await services.getTracking(selectedId);
       if (disposed || generation !== detailGeneration) return;
-      renderTracking(detail, tracking);
+      renderTracking(detail, tracking, openSupporterPicker);
     } catch (error) {
       if (disposed || generation !== detailGeneration) return;
       if (error?.status === 404) {
@@ -272,6 +592,56 @@ export function mountSosMonitoringPage(root, services = sosService) {
     void loadDetail();
   }
 
+  filterButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      activeFilter = button.dataset.sosFilter || "all";
+      const visible = requests.filter((item) => inFilter(item, activeFilter));
+      if (!visible.some((item) => item.sosRequestId === selectedId)) {
+        selectedId = visible[0]?.sosRequestId || null;
+      }
+      renderList();
+      if (selectedId) void loadDetail();
+      else detail.replaceChildren(statePanel("No request selected", "No active request matches this filter."));
+    });
+  });
+
+  root.querySelectorAll("[data-supporter-picker-close]").forEach((button) => {
+    button.addEventListener("click", closeSupporterPicker);
+  });
+  supporterPicker.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeSupporterPicker();
+  });
+  supporterSearch.addEventListener("input", renderSupporterCandidates);
+  supporterAreaFilter.addEventListener("change", renderSupporterCandidates);
+  supporterFilter.addEventListener("change", renderSupporterCandidates);
+  supporterPickerForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!selectedId || !selectedSupporterId || invitationPending) return;
+    invitationPending = true;
+    supporterSubmit.disabled = true;
+    supporterPickerStatus.textContent = "Sending invitation...";
+    try {
+      const result = await services.inviteSupporter(selectedId, selectedSupporterId);
+      supporterCandidates = supporterCandidates.map((candidate) =>
+        candidate.supporterUserId === selectedSupporterId
+          ? { ...candidate, canInvite: false, isAlreadyInvited: true, unavailableReason: "Invitation already sent" }
+          : candidate);
+      selectedSupporterId = null;
+      renderSupporterCandidates();
+      supporterPickerStatus.textContent = result.alreadyInvited
+        ? "This Supporter had already received the invitation."
+        : "Invitation sent. The Supporter must accept before being assigned.";
+      void loadDetail({ quiet: true });
+    } catch (error) {
+      supporterPickerStatus.textContent = error?.message || "Could not send the invitation.";
+      if ([403, 409].includes(error?.status)) void loadSupporterCandidates();
+    } finally {
+      invitationPending = false;
+      supporterSubmit.disabled = !selectedSupporterId;
+    }
+  });
+
   const load = async ({ quiet = false } = {}) => {
     const generation = ++listGeneration;
     if (!quiet) {
@@ -291,7 +661,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
       else detail.replaceChildren(statePanel("No request selected", "Tracking details will appear when an SOS request becomes active."));
     } catch (error) {
       if (disposed || generation !== listGeneration) return;
-      summary.textContent = "Rescue request monitoring is temporarily unavailable.";
+      summary.textContent = "Rescue request details are temporarily unavailable.";
       list.replaceChildren(statePanel("Could not load SOS requests", error?.message || "Try again in a moment.", () => void load()));
     } finally {
       if (!disposed && generation === listGeneration) {
@@ -315,6 +685,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
     document.removeEventListener("sos:rescue-status-changed", synchronize);
     document.removeEventListener("sos:location-updated", synchronize);
     document.removeEventListener("sos:notification-sync", synchronize);
+    if (supporterPicker.open) supporterPicker.close();
   };
   window.addEventListener("pagehide", dispose, { once: true });
   document.addEventListener("sos:logout", dispose, { once: true });
