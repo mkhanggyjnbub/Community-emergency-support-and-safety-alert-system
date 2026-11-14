@@ -69,7 +69,11 @@ public sealed class GeminiMapHazardClient : IMapHazardAiClient
                             coordinates or time. Never make the final moderation decision. Recommend reject
                             only for clearly irrelevant, abusive, spam, or contradictory submissions. Use
                             review when evidence is unclear or authenticity/location cannot be established.
-                            Explain the assessment in Vietnamese so a moderator can audit it. Separate:
+                            Write the entire assessment in clear English so a moderator can audit it.
+                            All human-readable output fields must be in English, including summary,
+                            rationale, flags, observedEvidence, descriptionMatchBasis, riskLevelBasis,
+                            recommendationBasis, and limitations, even when the submitted report is
+                            written in Vietnamese or another language. Separate:
                             (1) concrete facts visibly observed in the submitted image,
                             (2) why the image does or does not match the submitted description,
                             (3) why the suggested risk level is proportionate to the visible evidence,

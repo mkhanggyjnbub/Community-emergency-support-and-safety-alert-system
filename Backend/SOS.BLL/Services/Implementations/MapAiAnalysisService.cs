@@ -12,6 +12,7 @@ namespace SOS.BLL.Services.Implementations;
 
 public sealed class MapAiAnalysisService : IMapAiAnalysisService
 {
+    private const string PromptVersion = "prompt-en-v1";
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> TargetLocks = new();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -58,7 +59,7 @@ public sealed class MapAiAnalysisService : IMapAiAnalysisService
             normalizedType,
             targetId,
             cancellationToken);
-        if (cached is not null && TryToResponse(cached, out var cachedResponse))
+        if (cached is not null && IsCurrentAnalysis(cached) && TryToResponse(cached, out var cachedResponse))
             return cachedResponse;
         if (!target.IsPending)
             return Unavailable("This community report is no longer pending moderation.", "not_applicable");
@@ -74,7 +75,7 @@ public sealed class MapAiAnalysisService : IMapAiAnalysisService
                 normalizedType,
                 targetId,
                 cancellationToken);
-            if (cached is not null && TryToResponse(cached, out cachedResponse))
+            if (cached is not null && IsCurrentAnalysis(cached) && TryToResponse(cached, out cachedResponse))
                 return cachedResponse;
 
             try
@@ -88,7 +89,7 @@ public sealed class MapAiAnalysisService : IMapAiAnalysisService
                     targetId,
                     JsonSerializer.Serialize(result, JsonOptions),
                     result.Confidence,
-                    _aiClient.ModelVersion,
+                    CurrentAnalysisVersion,
                     _timeProvider.GetUtcNow().UtcDateTime,
                     cancellationToken);
                 if (!TryToResponse(stored, out var storedResponse))
@@ -246,6 +247,11 @@ public sealed class MapAiAnalysisService : IMapAiAnalysisService
             return false;
         }
     }
+
+    private string CurrentAnalysisVersion => $"{_aiClient.ModelVersion}|{PromptVersion}";
+
+    private bool IsCurrentAnalysis(MapAiAnalysisData data) =>
+        string.Equals(data.ModelVersion, CurrentAnalysisVersion, StringComparison.Ordinal);
 
     private static MapAiAnalysisResponse Unavailable(string summary, string status = "unavailable") =>
         new(null, status, null, null, null, true, summary, null, [], null, null);

@@ -18,7 +18,7 @@ public sealed class GeminiMapHazardClientTests
               "candidates": [{
                 "content": {
                   "parts": [{
-                    "text": "{\"recommendation\":\"review\",\"suggestedRiskLevel\":\"high\",\"confidence\":0.8,\"needsHumanReview\":true,\"imageMatchesDescription\":true,\"visibleHazard\":true,\"evidenceQuality\":\"medium\",\"summary\":\"Cần kiểm tra thêm.\",\"rationale\":\"Ảnh phù hợp mô tả nhưng không xác minh được vị trí.\",\"flags\":[\"Không xác minh được vị trí\"],\"observedEvidence\":[\"Nước phủ trên mặt đường\"],\"descriptionMatchBasis\":\"Hình ảnh có nước ngập như mô tả.\",\"riskLevelBasis\":\"Mực nước có thể cản trở giao thông.\",\"recommendationBasis\":\"Cần người kiểm duyệt xác minh vị trí.\",\"limitations\":[\"Không thể xác minh thời gian và vị trí chụp\"]}"
+                    "text": "{\"recommendation\":\"review\",\"suggestedRiskLevel\":\"high\",\"confidence\":0.8,\"needsHumanReview\":true,\"imageMatchesDescription\":true,\"visibleHazard\":true,\"evidenceQuality\":\"medium\",\"summary\":\"Further review is required.\",\"rationale\":\"The image is consistent with the description, but its location cannot be verified.\",\"flags\":[\"Location cannot be verified\"],\"observedEvidence\":[\"Water visibly covers the road surface\"],\"descriptionMatchBasis\":\"Visible standing water is consistent with the flooding description.\",\"riskLevelBasis\":\"The visible water may obstruct road traffic.\",\"recommendationBasis\":\"A human moderator should verify the reported location.\",\"limitations\":[\"The capture time and location cannot be verified\"]}"
                   }]
                 }
               }]
@@ -50,7 +50,7 @@ public sealed class GeminiMapHazardClientTests
         Assert.IsTrue(result.VisibleHazard);
         Assert.AreEqual("medium", result.EvidenceQuality);
         Assert.HasCount(1, result.ObservedEvidence!);
-        StringAssert.Contains(result.RiskLevelBasis, "giao thông");
+        StringAssert.Contains(result.RiskLevelBasis, "road traffic");
         Assert.HasCount(1, result.Limitations!);
         Assert.AreEqual("test-key", handler.ApiKey);
         StringAssert.EndsWith(handler.RequestUri, "models/test-model:generateContent");
@@ -59,6 +59,7 @@ public sealed class GeminiMapHazardClientTests
         StringAssert.Contains(handler.RequestBody, "\"responseJsonSchema\"");
         StringAssert.Contains(handler.RequestBody, "\"observedEvidence\"");
         StringAssert.Contains(handler.RequestBody, "\"recommendationBasis\"");
+        StringAssert.Contains(handler.RequestBody, "entire assessment in clear English");
     }
 
     [TestMethod]
@@ -98,7 +99,7 @@ public sealed class GeminiMapHazardClientTests
     {
         const string successfulResponse = """
             {
-              "candidates": [{"content":{"parts":[{"text":"{\"recommendation\":\"review\",\"suggestedRiskLevel\":\"low\",\"confidence\":0.7,\"needsHumanReview\":true,\"imageMatchesDescription\":false,\"visibleHazard\":false,\"evidenceQuality\":\"poor\",\"summary\":\"KhÃ´ng tháº¥y nguy hiá»ƒm rÃµ rÃ ng.\",\"rationale\":\"áº¢nh khÃ´ng thá»ƒ hiá»‡n nguy hiá»ƒm Ä‘Ã£ mÃ´ táº£.\",\"flags\":[],\"observedEvidence\":[\"KhÃ´ng tháº¥y váº­t cáº£n rÃµ rÃ ng\"],\"descriptionMatchBasis\":\"HÃ¬nh áº£nh khÃ´ng khá»›p mÃ´ táº£.\",\"riskLevelBasis\":\"ChÆ°a cÃ³ báº±ng chá»©ng hÃ¬nh áº£nh Ä‘á»ƒ xÃ¡c Ä‘á»‹nh má»©c nguy hiá»ƒm.\",\"recommendationBasis\":\"Cáº§n ngÆ°á»i kiá»ƒm duyá»‡t xÃ¡c minh.\",\"limitations\":[\"KhÃ´ng xÃ¡c minh Ä‘Æ°á»£c vá»‹ trÃ­\"]}"}]}}]
+              "candidates": [{"content":{"parts":[{"text":"{\"recommendation\":\"review\",\"suggestedRiskLevel\":\"low\",\"confidence\":0.7,\"needsHumanReview\":true,\"imageMatchesDescription\":false,\"visibleHazard\":false,\"evidenceQuality\":\"poor\",\"summary\":\"No clear hazard is visible.\",\"rationale\":\"The image does not show the reported hazard.\",\"flags\":[],\"observedEvidence\":[\"No clear obstruction is visible\"],\"descriptionMatchBasis\":\"The image does not match the submitted description.\",\"riskLevelBasis\":\"There is insufficient visual evidence to determine a hazard level.\",\"recommendationBasis\":\"A human moderator should verify the report.\",\"limitations\":[\"The reported location cannot be verified\"]}"}]}}]
             }
             """;
         var handler = new SequenceHandler(
