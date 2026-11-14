@@ -303,6 +303,26 @@ export function mountPenaltyPage(root) {
     if (currentPage < totalPages) { currentPage++; void load(); }
   });
 
+  let realtimeReloadTimer = null;
+  const scheduleRealtimeReload = () => {
+    if (realtimeReloadTimer !== null) window.clearTimeout(realtimeReloadTimer);
+    realtimeReloadTimer = window.setTimeout(() => {
+      void loadBehaviorOptions().catch((error) => {
+        showFeedback(error.message || "Could not load violation behaviors.", "error");
+      });
+      void load();
+    }, 150);
+  };
+  document.addEventListener("sos:penalty-catalog-changed", scheduleRealtimeReload);
+  document.addEventListener("sos:violation-catalog-changed", scheduleRealtimeReload);
+  document.addEventListener("sos:credibility-catalog-sync", scheduleRealtimeReload);
+  window.addEventListener("pagehide", () => {
+    if (realtimeReloadTimer !== null) window.clearTimeout(realtimeReloadTimer);
+    document.removeEventListener("sos:penalty-catalog-changed", scheduleRealtimeReload);
+    document.removeEventListener("sos:violation-catalog-changed", scheduleRealtimeReload);
+    document.removeEventListener("sos:credibility-catalog-sync", scheduleRealtimeReload);
+  }, { once: true });
+
   void loadBehaviorOptions().catch((error) => {
     showFeedback(error.message || "Could not load violation behaviors.", "error");
   });

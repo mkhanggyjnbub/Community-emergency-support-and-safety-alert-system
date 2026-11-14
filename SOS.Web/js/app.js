@@ -196,6 +196,24 @@ async function startNotificationRealtime() {
       realtimeClient.onCommentDeleted((change) => {
         document.dispatchEvent(new CustomEvent("sos:comment-deleted", { detail: change }));
       });
+      realtimeClient.onCredibilityChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:credibility-changed", { detail: change }));
+      });
+      realtimeClient.onSupportPointsChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:support-points-changed", { detail: change }));
+      });
+      realtimeClient.onSupporterPerformanceChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:supporter-performance-changed", { detail: change }));
+      });
+      realtimeClient.onRestoreRequestChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:restore-request-changed", { detail: change }));
+      });
+      realtimeClient.onViolationCatalogChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:violation-catalog-changed", { detail: change }));
+      });
+      realtimeClient.onPenaltyCatalogChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:penalty-catalog-changed", { detail: change }));
+      });
       realtimeClient.onReconnected(() => {
         publishRealtimeState(true);
         document.dispatchEvent(new Event("sos:notification-sync"));
@@ -203,6 +221,8 @@ async function startNotificationRealtime() {
         document.dispatchEvent(new Event("sos:checkpoint-sync"));
         document.dispatchEvent(new Event("sos:dangerous-route-sync"));
         document.dispatchEvent(new Event("sos:comment-reconnected"));
+        document.dispatchEvent(new Event("sos:credibility-support-sync"));
+        document.dispatchEvent(new Event("sos:credibility-catalog-sync"));
       });
       realtimeClient.onReconnecting(() => publishRealtimeState(false));
       realtimeClient.onClosed(() => {
@@ -221,6 +241,8 @@ async function startNotificationRealtime() {
     document.dispatchEvent(new Event("sos:location-sync"));
     document.dispatchEvent(new Event("sos:checkpoint-sync"));
     document.dispatchEvent(new Event("sos:dangerous-route-sync"));
+    document.dispatchEvent(new Event("sos:credibility-support-sync"));
+    document.dispatchEvent(new Event("sos:credibility-catalog-sync"));
   })().catch(() => {
     publishRealtimeState(false);
     // REST remains authoritative while realtime is unavailable.

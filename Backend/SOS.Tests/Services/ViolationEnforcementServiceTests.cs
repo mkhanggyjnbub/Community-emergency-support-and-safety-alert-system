@@ -1,6 +1,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using SOS.BLL.Services.Implementations;
+using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Implementations;
 using SOS.DAL.Repositories.Interfaces;
@@ -39,6 +40,7 @@ public sealed class ViolationEnforcementServiceTests
             CreatedAt = DateTime.UtcNow
         };
         var repository = new Mock<IViolationEnforcementRepository>();
+        var notifier = new Mock<ICredibilitySupportNotifier>();
         repository.Setup(item => item.GetActivePenaltyByBehaviorCodeAsync(
                 "CUSTOMER_SPAM_SOS", It.IsAny<CancellationToken>()))
             .ReturnsAsync(penalty);
@@ -46,7 +48,7 @@ public sealed class ViolationEnforcementServiceTests
                 null, userId, penalty.PenaltyId, penalty.BehaviorId, null, "Detected SOS spam.",
                 "automatic:spam-key", It.IsAny<CancellationToken>()))
             .ReturnsAsync((record, user));
-        var service = new ViolationEnforcementService(repository.Object);
+        var service = new ViolationEnforcementService(repository.Object, notifier.Object);
 
         var result = await service.ApplyAutomaticAsync(
             userId,
@@ -58,6 +60,17 @@ public sealed class ViolationEnforcementServiceTests
         Assert.AreEqual(record.ViolationRecordId, result.ViolationRecordId);
         Assert.AreEqual(12, result.AppliedSupportPointDeduction);
         repository.VerifyAll();
+        notifier.Verify(item => item.NotifyViolationAppliedAsync(
+            null,
+            userId,
+            record.ViolationRecordId,
+            record.AppliedCredibilityDeduction,
+            record.AppliedSupportPointDeduction,
+            user.CredibilityScore,
+            record.AppliedSuspensionMinutes,
+            record.AppliedPermanentSuspension,
+            record.Reason,
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]

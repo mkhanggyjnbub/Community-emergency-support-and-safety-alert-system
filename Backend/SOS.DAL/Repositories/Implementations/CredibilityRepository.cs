@@ -327,6 +327,11 @@ public sealed class CredibilityRepository : ICredibilityRepository
                 CreatedAt = DateTime.UtcNow
             };
 
+            // Register this as a new row explicitly. Adding an entity with a
+            // pre-generated Guid only through the navigation collection can
+            // make EF treat it as an existing row and issue an UPDATE, which
+            // then raises DbUpdateConcurrencyException because the history ID
+            // does not exist yet.
             await _dbContext.CredibilityHistories.AddAsync(historyEntry, cancellationToken);
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);

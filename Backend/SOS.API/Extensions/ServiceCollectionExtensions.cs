@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
             );
         services.AddSignalR();
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
+        services.AddSingleton<ICredibilitySupportRealtimePublisher, CredibilitySupportRealtimePublisher>();
         services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
         services.AddSingleton<ICheckpointRealtimePublisher, CheckpointRealtimePublisher>();
         services.AddSingleton<IDangerousRouteRealtimePublisher, DangerousRouteRealtimePublisher>();

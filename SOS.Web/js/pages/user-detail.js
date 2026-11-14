@@ -9,6 +9,9 @@ const supportHistoryState = { pageNumber: 1, totalPages: 1 };
 const restoreState = { pageNumber: 1, totalPages: 1 };
 const supportRestoreState = { pageNumber: 1, totalPages: 1 };
 let selectedRestoreRequest = null;
+let deepLinkedRestoreRequestId = null;
+let activeDetailRealtimeContext = null;
+let detailRealtimeTimer = null;
 
 export function credibilityAccessForRole(role) {
     const normalizedRole = role?.trim().toLowerCase();
@@ -32,6 +35,7 @@ export async function init() {
     try { session = await accountService.requireAccess(); }
     catch (error) { showError(error.message); return; }
     const parameters = accountPageParameters(window.location);
+    deepLinkedRestoreRequestId = parameters.get('request')?.trim() || null;
     const id = parameters.get('id')?.trim();
     const type = parameters.get('type') || 'user';
     if (!id || !['user', 'staff'].includes(type)) {
@@ -49,6 +53,7 @@ export async function init() {
             document.getElementById('credibilityHistorySection').style.display = access.canViewHistory ? '' : 'none';
             document.getElementById('restoreRequestsSection').style.display = access.canManageRestoreRequests ? '' : 'none';
             const isSupporter = detail.role === 'Supporter';
+            activeDetailRealtimeContext = { userId: detail.id, access, isSupporter };
             document.getElementById('accountSupportHistoryTab').hidden = !isSupporter;
             document.getElementById('accountSupportRestoreTab').hidden = !isSupporter;
             setupCredibilityPanels(detail.id, access, isSupporter);
@@ -57,10 +62,44 @@ export async function init() {
             if (access.canViewHistory) requests.push(loadCredibilityHistory(detail.id));
             if (access.canManageRestoreRequests) requests.push(loadRestoreRequests(detail.id));
             await Promise.all(requests);
+            if (access.canManageRestoreRequests && parameters.get('section') === 'restore') {
+                const restoreType = parameters.get('restore') === 'support' && isSupporter
+                    ? 'support'
+                    : 'credibility';
+                const restoreTab = document.querySelector(
+                    `[data-account-restore-type="${restoreType}"]`
+                );
+                if (restoreTab && !restoreTab.hidden) restoreTab.click();
+                document.getElementById('restoreRequestsSection').scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'start'
+                });
+            }
         }
     } catch (error) {
         showError(error.message || 'Could not load account details. Please try again.');
     }
+}
+
+function scheduleDetailRealtimeRefresh(event) {
+    const context = activeDetailRealtimeContext;
+    if (!context) return;
+    const subjectUserId = event?.detail?.subjectUserId ?? event?.detail?.requesterUserId;
+    if (subjectUserId && String(subjectUserId).toLowerCase() !== String(context.userId).toLowerCase()) return;
+    if (detailRealtimeTimer !== null) window.clearTimeout(detailRealtimeTimer);
+    detailRealtimeTimer = window.setTimeout(async () => {
+        const tasks = [loadCurrentCredibility(context.userId)];
+        if (context.isSupporter) tasks.push(loadSupporterPerformance(context.userId));
+        if (context.access.canViewHistory) {
+            tasks.push(loadCredibilityHistory(context.userId));
+            if (context.isSupporter) tasks.push(loadSupportPointHistory(context.userId));
+        }
+        if (context.access.canManageRestoreRequests) {
+            tasks.push(loadRestoreRequests(context.userId));
+            if (context.isSupporter) tasks.push(loadSupportRestoreRequests(context.userId));
+        }
+        await Promise.allSettled(tasks);
+    }, 150);
 }
 
 function renderDetail(profile) {
@@ -299,19 +338,24 @@ function setupEventHandlers(profile, type, session) {
     const cancelEditScore = document.getElementById('cancelEditScore');
     const saveEditScore = document.getElementById('saveEditScore');
     const editScoreForm = document.getElementById('editScoreForm');
+    const editScoreFeedback = document.getElementById('credibilityUpdateFeedback');
 
     if (btnEditScore) btnEditScore.hidden = session.role !== 'Administrator';
     if (btnEditScore && session.role === 'Administrator') {
         btnEditScore.onclick = () => {
             document.getElementById('editScoreValue').value = '';
             document.getElementById('editScoreReason').value = '';
+            editScoreFeedback.textContent = '';
             document.getElementById('currentScoreHint').textContent =
                 `Current score: ${document.getElementById('statScore').textContent}. Use a positive value to add points or a negative value to deduct points.`;
             editScoreModal.classList.add('active');
             document.getElementById('editScoreValue').focus();
         };
 
-        const closeScore = () => editScoreModal.classList.remove('active');
+        const closeScore = () => {
+            editScoreModal.classList.remove('active');
+            editScoreFeedback.textContent = '';
+        };
         closeEditScoreModal.onclick = closeScore;
         cancelEditScore.onclick = closeScore;
 
@@ -325,10 +369,11 @@ function setupEventHandlers(profile, type, session) {
             const pointDelta = Number.parseInt(document.getElementById('editScoreValue').value, 10);
             const reason = document.getElementById('editScoreReason').value.trim();
             if (!Number.isInteger(pointDelta) || pointDelta === 0) {
-                alert('Point change must be a non-zero whole number.');
+                editScoreFeedback.textContent = 'Point change must be a non-zero whole number.';
                 return;
             }
             saveEditScore.disabled = true;
+            editScoreFeedback.textContent = 'Saving credibility points...';
 
             try {
                 const result = await credibilityService.updateCredibilityPoint({
@@ -340,10 +385,9 @@ function setupEventHandlers(profile, type, session) {
                 renderCredibilitySummary(result);
                 historyState.pageNumber = 1;
                 await loadCredibilityHistory(profile.id);
-                editScoreModal.classList.remove('active');
-                alert('Credibility points updated successfully.');
+                closeScore();
             } catch (error) {
-                alert(error.message || 'Failed to update credibility points.');
+                editScoreFeedback.textContent = error.message || 'Failed to update credibility points.';
                 console.error(error);
             } finally {
                 saveEditScore.disabled = false;
@@ -703,6 +747,13 @@ async function loadRestoreRequests(userId) {
             row.append(actionCell);
             body.append(row);
         });
+        const deepLinkedRequest = result.items.find(
+            item => item.restoreRequestId === deepLinkedRestoreRequestId
+        );
+        if (deepLinkedRequest) {
+            deepLinkedRestoreRequestId = null;
+            openRestoreReview(deepLinkedRequest, 'credibility');
+        }
         updatePagination('restore', restoreState);
     } catch (error) {
         feedback.textContent = error.message || 'Failed to load restore requests.';
@@ -766,6 +817,16 @@ async function loadSupportRestoreRequests(userId) {
             row.append(actionCell);
             body.append(row);
         });
+        const deepLinkedRequest = result.items.find(
+            item => item.restoreRequestId === deepLinkedRestoreRequestId
+        );
+        if (deepLinkedRequest) {
+            deepLinkedRestoreRequestId = null;
+            const detail = await supporterPerformanceService.getRestoreRequestById(
+                deepLinkedRequest.restoreRequestId
+            );
+            openRestoreReview(detail, 'support');
+        }
         updatePagination('supportRestore', supportRestoreState);
     } catch (error) {
         feedback.textContent = error.message || 'Failed to load Support Point restore requests.';
@@ -831,6 +892,23 @@ function updatePagination(prefix, state) {
 }
 
 if (document.getElementById('loadingIndicator')) void init();
+
+const detailRealtimeEvents = [
+    'sos:credibility-changed',
+    'sos:support-points-changed',
+    'sos:supporter-performance-changed',
+    'sos:restore-request-changed',
+    'sos:credibility-support-sync'
+];
+for (const eventName of detailRealtimeEvents) {
+    document.addEventListener(eventName, scheduleDetailRealtimeRefresh);
+}
+window.addEventListener('pagehide', () => {
+    if (detailRealtimeTimer !== null) window.clearTimeout(detailRealtimeTimer);
+    for (const eventName of detailRealtimeEvents) {
+        document.removeEventListener(eventName, scheduleDetailRealtimeRefresh);
+    }
+}, { once: true });
 
 // Keep modal keyboard navigation inside the visible dialog and return focus on close.
 for (const modal of document.querySelectorAll('.modal')) {
