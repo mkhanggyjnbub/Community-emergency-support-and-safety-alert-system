@@ -213,18 +213,16 @@ async function startNotificationRealtime() {
     const restartingExistingClient = Boolean(realtimeClient);
     if (!realtimeClient) {
       realtimeClient = createSignalRClient();
-<<<<<<< HEAD
       realtimeClient.onSupporterRegistrationChanged(() => document.dispatchEvent(new Event("sos:supporter-registration-changed")));
       realtimeClient.onReportChanged(() => {
         document.dispatchEvent(new Event("sos:report-changed"));
-=======
+      });
       realtimeClient.onNotificationReceived(publishReceivedNotification);
       realtimeClient.onSosUpdated((change) => {
         document.dispatchEvent(new CustomEvent("sos:sos-updated", { detail: change }));
       });
       realtimeClient.onRescueStatusChanged((change) => {
         document.dispatchEvent(new CustomEvent("sos:rescue-status-changed", { detail: change }));
->>>>>>> 77c0679f6cc994bd475b0d5eb49a4ea9badcab19
       });
       realtimeClient.onAccountChanged((change) => {
         document.dispatchEvent(new CustomEvent("sos:account-changed", { detail: change }));

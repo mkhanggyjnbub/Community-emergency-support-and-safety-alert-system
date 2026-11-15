@@ -26,11 +26,12 @@ export async function mountSidebar(element, session = null) {
   } else if (!["Customer", "Supporter"].includes(session?.role)) {
     element.querySelectorAll("[data-user-only]").forEach((link) => link.remove());
   }
+  if (!isStaff || session?.role !== 'Dispatcher') element.querySelectorAll('[data-dispatcher-only]').forEach(link => link.remove());
   const currentPath = window.location.pathname.toLowerCase();
   if (!isStaff) element.dataset.profileNavigation = "";
   element.querySelectorAll("[data-nav-path]").forEach((link) => {
     if (currentPath.endsWith(link.dataset.navPath.toLowerCase()) ||
-        (link.dataset.navSection && currentPath.includes(link.dataset.navSection.toLowerCase()))) {
+      (link.dataset.navSection && currentPath.includes(link.dataset.navSection.toLowerCase()))) {
       link.setAttribute("aria-current", "page");
     }
   });

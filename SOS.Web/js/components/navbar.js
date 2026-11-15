@@ -31,7 +31,8 @@ export async function mountNavbar(element, session = null) {
   const isStaff = session?.loginType === "STAFF";
   if (session && !isUser) element.querySelectorAll("[data-user-only]").forEach((link) => link.remove());
   if (!isStaff) element.querySelectorAll("[data-staff-only]").forEach((link) => link.remove());
-  if (!isStaff && session?.role !== "Supporter") element.querySelectorAll("[data-rescue-navigation]").forEach((link) => link.remove());
+  if (!isStaff || session?.role !== 'Dispatcher') element.querySelectorAll('[data-dispatcher-only]').forEach(link => link.remove());
+  if (!(isStaff && session?.role === 'Dispatcher') && !(session?.loginType === 'USER' && session?.role === 'Supporter')) element.querySelectorAll("[data-rescue-navigation]").forEach((link) => link.remove());
   if (session?.role !== "MapModerator") element.querySelectorAll("[data-map-moderator-only]").forEach((link) => link.remove());
   if (!isStaff || session?.role !== "Administrator") {
     element.querySelectorAll("[data-account-management]").forEach((link) => link.remove());
