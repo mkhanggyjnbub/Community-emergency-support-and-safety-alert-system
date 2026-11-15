@@ -1,4 +1,5 @@
 import { mapService } from "../services/mapService.js";
+import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261113.2";
 
 const PAGE_SIZE = 5;
 
@@ -108,6 +109,12 @@ function createCreationCard(elements, route, refresh) {
   const card = baseCard("New dangerous route", route.routeName, route.description,
     `${route.riskLevel} risk`, route.createdBy);
   appendRouteImage(card, route);
+  appendMapAiAnalysis(
+    card.querySelector(".checkpoint-request-card__content"),
+    "dangerous_route",
+    route.routeId,
+    { hideNotApplicable: true },
+  );
   card.querySelector(".checkpoint-request-card__content").append(createActions(async (approved, buttons) => {
     setButtons(buttons, true);
     try {

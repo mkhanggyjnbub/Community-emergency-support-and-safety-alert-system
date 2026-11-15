@@ -1,3 +1,6 @@
+import '../providers/support_assignment_provider.dart';
+import '../data/repositories/support_assignment_repository.dart';
+import '../data/remote/support_assignment_api.dart';
 import '../data/remote/supporter_registration_api.dart';
 import '../data/repositories/supporter_registration_repository.dart';
 import '../providers/supporter_registration_provider.dart';
@@ -13,6 +16,7 @@ import '../data/repositories/cached_safety_circle_repository.dart';
 import '../data/local/dao/sos_shortcut_dao.dart';
 import '../data/local/dao/evidence_dao.dart';
 import '../data/local/dao/contact_dao.dart';
+import '../data/local/dao/danger_alert_state_dao.dart';
 import '../data/local/database.dart';
 import '../data/local/evidence_file_outbox.dart';
 import '../data/local/evidence_access_cache.dart';
@@ -303,6 +307,7 @@ class _SosAppState extends State<SosApp> {
       safetyCircles: _safetyCircleRepository,
       sosRepository: _sosRepository,
       realtime: _mapRealtime,
+      dangerAlertStateRepository: DangerAlertStateDao(LocalDatabase.shared),
     );
     _profileRepository = RemoteProfileRepository(ProfileApi(_apiClient));
     _rescueProvider = RescueProvider(
@@ -366,7 +371,7 @@ class _SosAppState extends State<SosApp> {
         );
       }
       _mapProvider.clearViewport();
-      unawaited(_mapProvider.resetForAccount());
+      unawaited(_mapProvider.resetForAccount(userId: boundUserId));
       _commentProvider.reset();
       unawaited(_mapProvider.setCircleLocationsEnabled(false));
       _mapProvider.clearActiveSos();
@@ -512,6 +517,7 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider(
           create: (_) => CredibilityProvider(
             RemoteCredibilityRepository(CredibilityApiService(_apiClient)),
+            realtime: _notificationRealtime,
           ),
         ),
         ChangeNotifierProvider(
@@ -519,17 +525,21 @@ class _SosAppState extends State<SosApp> {
             RemoteSupporterPerformanceRepository(
               SupporterPerformanceApi(_apiClient),
             ),
+            realtime: _notificationRealtime,
           ),
         ),
         ChangeNotifierProvider(create: (_) => UserProvider()),
         ChangeNotifierProvider(
           create: (_) => ViolationBehaviorProvider(
             RemoteViolationBehaviorRepository(ViolationBehaviorApi(_apiClient)),
+            realtime: _notificationRealtime,
           ),
         ),
         ChangeNotifierProvider(
-          create: (_) =>
-              PenaltyProvider(RemotePenaltyRepository(PenaltyApi(_apiClient))),
+          create: (_) => PenaltyProvider(
+            RemotePenaltyRepository(PenaltyApi(_apiClient)),
+            realtime: _notificationRealtime,
+          ),
         ),
         ChangeNotifierProvider(
           create: (context) => ContactProvider(
@@ -541,6 +551,12 @@ class _SosAppState extends State<SosApp> {
         ChangeNotifierProvider.value(value: _mapProvider),
         ChangeNotifierProvider.value(value: _commentProvider),
         ChangeNotifierProvider.value(value: _sosProvider),
+        ChangeNotifierProvider(
+          create: (context) => SupportAssignmentProvider(
+            RemoteSupportAssignmentRepository(SupportAssignmentApi(_apiClient)),
+            context.read<SessionProvider>(),
+          ),
+        ),
         ChangeNotifierProvider(
           create: (context) => SupporterRegistrationProvider(
             RemoteSupporterRegistrationRepository(

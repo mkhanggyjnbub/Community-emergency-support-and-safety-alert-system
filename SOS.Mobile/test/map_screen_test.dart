@@ -1,3 +1,4 @@
+import 'package:community_emergency_sos/models/live_device_status.dart';
 import 'package:community_emergency_sos/data/repositories/map_repository.dart';
 import 'package:community_emergency_sos/data/repositories/notification_repository.dart';
 import 'package:community_emergency_sos/data/repositories/safety_circle_repository.dart';
@@ -351,13 +352,18 @@ class _FakeSafetyCircleRepository implements SafetyCircleRepository {
   Future<void> reviewRequest(String memberId, bool approve) =>
       throw UnimplementedError();
   @override
-  Future<LiveLocationStatus> start(Position position, String duration) =>
-      throw UnimplementedError();
+  Future<LiveLocationStatus> start(
+    Position position,
+    String duration, {
+    LiveDeviceStatus? device,
+  }) => throw UnimplementedError();
   @override
   Future<void> stop() async {}
   @override
-  Future<LiveLocationStatus> update(Position position) =>
-      throw UnimplementedError();
+  Future<LiveLocationStatus> update(
+    Position position, {
+    LiveDeviceStatus? device,
+  }) => throw UnimplementedError();
   @override
   Future<bool> updateConsent(String circleId, bool consent) async => consent;
   @override

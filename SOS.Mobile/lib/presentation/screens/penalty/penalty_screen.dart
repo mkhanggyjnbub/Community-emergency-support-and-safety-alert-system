@@ -39,17 +39,38 @@ class _PenaltyScreenState extends State<PenaltyScreen> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Column(
               children: [
-                SegmentedButton<String>(
-                  key: const Key('penalty-audience-tabs'),
-                  segments: const [
-                    ButtonSegment(value: 'customer', label: Text('Customer')),
-                    ButtonSegment(value: 'supporter', label: Text('Supporter')),
-                  ],
-                  selected: {_audience},
-                  onSelectionChanged: (selection) {
-                    setState(() => _audience = selection.first);
-                    _load();
-                  },
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<String>(
+                    key: const Key('penalty-audience-tabs'),
+                    showSelectedIcon: false,
+                    expandedInsets: EdgeInsets.zero,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      padding: WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                      ),
+                    ),
+                    segments: const [
+                      ButtonSegment(
+                        value: 'customer',
+                        label: _AudienceLabel('Customer'),
+                      ),
+                      ButtonSegment(
+                        value: 'supporter',
+                        label: _AudienceLabel('Supporter'),
+                      ),
+                      ButtonSegment(
+                        value: 'general',
+                        label: _AudienceLabel('General'),
+                      ),
+                    ],
+                    selected: {_audience},
+                    onSelectionChanged: (selection) {
+                      setState(() => _audience = selection.first);
+                      _load();
+                    },
+                  ),
                 ),
               ],
             ),
@@ -66,7 +87,7 @@ class _PenaltyScreenState extends State<PenaltyScreen> {
                 ),
                 PenaltyStatus.ready =>
                   provider.items.isEmpty
-                      ? const Center(child: Text('No penalties found.'))
+                      ? const Center(child: Text('No penalties.'))
                       : RefreshIndicator(
                           onRefresh: () => provider.load(audience: _audience),
                           child: ListView.separated(
@@ -86,6 +107,18 @@ class _PenaltyScreenState extends State<PenaltyScreen> {
       ),
     );
   }
+}
+
+class _AudienceLabel extends StatelessWidget {
+  const _AudienceLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(label, maxLines: 1, softWrap: false),
+  );
 }
 
 class _PenaltyCard extends StatelessWidget {
@@ -133,8 +166,18 @@ class _PenaltyCard extends StatelessWidget {
             children: [
               Chip(
                 avatar: const Icon(Icons.trending_down, size: 18),
-                label: Text('-${penalty.credibilityDeduction} points'),
+                label: Text('-${penalty.credibilityDeduction} credibility'),
               ),
+              if (penalty.supportPointDeduction > 0)
+                Chip(
+                  avatar: const Icon(
+                    Icons.volunteer_activism_outlined,
+                    size: 18,
+                  ),
+                  label: Text(
+                    '-${penalty.supportPointDeduction} Support Points',
+                  ),
+                ),
               Chip(
                 avatar: const Icon(Icons.timer_outlined, size: 18),
                 label: Text(_duration(penalty.suspensionMinutes)),

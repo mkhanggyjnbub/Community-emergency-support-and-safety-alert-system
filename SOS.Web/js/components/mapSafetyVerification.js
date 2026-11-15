@@ -89,6 +89,8 @@ export async function mountMapSafetyVerification(root, {
   let currentTarget = null;
   let busy = false;
   let lastPromptAt = 0;
+  let closeTimer = null;
+  const lifecycle = new AbortController();
 
   try {
     const targets = await service.loadSubmittedSafetyVerifications();
@@ -105,13 +107,15 @@ export async function mountMapSafetyVerification(root, {
     dialog.hidden = true;
     currentTarget = null;
   };
-  closeButtons.forEach((button) => button.addEventListener("click", close));
+  closeButtons.forEach((button) => button.addEventListener("click", close, {
+    signal: lifecycle.signal,
+  }));
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) close();
-  });
+  }, { signal: lifecycle.signal });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !dialog.hidden) close();
-  });
+  }, { signal: lifecycle.signal });
 
   answerButtons.forEach((button) => button.addEventListener("click", async () => {
     if (!currentTarget || busy) return;
@@ -132,14 +136,14 @@ export async function mountMapSafetyVerification(root, {
         : result.targetExtended
           ? "Thank you. This warning has been extended."
           : "Thank you. Your update has been recorded.";
-      window.setTimeout(close, 1100);
+      closeTimer = window.setTimeout(close, 1100);
     } catch (error) {
       status.textContent = error.message || "Unable to send your update. Please try again.";
     } finally {
       busy = false;
       answerButtons.forEach((item) => { item.disabled = false; });
     }
-  }));
+  }, { signal: lifecycle.signal }));
 
   const watchId = geolocation.watchPosition((position) => {
     if (!dialog.hidden || Date.now() - lastPromptAt < 60_000) return;
@@ -175,7 +179,13 @@ export async function mountMapSafetyVerification(root, {
     timeout: 15_000,
   });
 
-  return { dispose: () => geolocation.clearWatch(watchId) };
+  return {
+    dispose: () => {
+      lifecycle.abort();
+      if (closeTimer !== null) window.clearTimeout(closeTimer);
+      geolocation.clearWatch(watchId);
+    },
+  };
 }
 
 function remainingLabel(value) {

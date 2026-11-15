@@ -273,7 +273,7 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
                     Reason = pairRewardExists && overridePairLimit
                         ? $"Dispatcher approved rescue completion evidence with a 24-hour pair exception: {overrideReason}"
                         : "Dispatcher approved rescue completion evidence.",
-                    ApprovedByStaffId = dispatcherStaffId,
+                    PerformedByStaffId = dispatcherStaffId,
                     IdempotencyKey = $"rescue-completion:{rescue.RescueRequestId:N}",
                     CreatedAt = reviewedAt
                 }, cancellationToken);

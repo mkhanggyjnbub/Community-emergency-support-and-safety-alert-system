@@ -11,4 +11,9 @@ public interface IMapPlacesClient
     Task<MapPlaceDetailData?> GetDetailAsync(
         string placeId,
         CancellationToken cancellationToken = default);
+
+    Task<MapPlaceDetailData?> ReverseGeocodeAsync(
+        double latitude,
+        double longitude,
+        CancellationToken cancellationToken = default);
 }

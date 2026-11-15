@@ -13,7 +13,11 @@ public partial class Penalty
 
     public int CredibilityDeduction { get; set; }
 
+    public int SupportPointDeduction { get; set; }
+
     public int SuspensionMinutes { get; set; }
+
+    public bool IsPermanentSuspension { get; set; }
 
     public bool IsActive { get; set; }
 

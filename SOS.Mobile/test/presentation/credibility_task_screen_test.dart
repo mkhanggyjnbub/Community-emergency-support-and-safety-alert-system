@@ -8,6 +8,11 @@ import 'package:provider/provider.dart';
 
 void main() {
   testWidgets('validates short restore request content', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final repository = _FakeCredibilityRepository();
     await tester.pumpWidget(
       ChangeNotifierProvider(
@@ -28,6 +33,7 @@ void main() {
       findsOneWidget,
     );
     expect(repository.createCallCount, 0);
+    expect(tester.takeException(), isNull);
   });
 }
 
@@ -57,6 +63,13 @@ class _FakeCredibilityRepository implements CredibilityRepository {
       createdAt: DateTime.utc(2026, 10, 6),
     );
   }
+
+  @override
+  Future<CredibilityCheckInModel> getCheckInStatus() =>
+      throw UnimplementedError();
+
+  @override
+  Future<CredibilityCheckInModel> checkIn() => throw UnimplementedError();
 
   @override
   Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) =>

@@ -31,6 +31,7 @@ class MapComment {
     required this.canDelete,
     required this.canReport,
     this.parentCommentId,
+    this.cooldownSeconds,
   });
 
   final String id;
@@ -43,6 +44,7 @@ class MapComment {
   final DateTime updatedAt;
   final bool canDelete;
   final bool canReport;
+  final int? cooldownSeconds;
 
   factory MapComment.fromJson(Map<String, dynamic> json) => MapComment(
     id: (json['commentId'] ?? '').toString(),
@@ -57,6 +59,7 @@ class MapComment {
     updatedAt: DateTime.parse(json['updatedAt'].toString()),
     canDelete: json['canDelete'] == true,
     canReport: json['canReport'] == true,
+    cooldownSeconds: (json['cooldownSeconds'] as num?)?.toInt(),
   );
 }
 
@@ -79,7 +82,9 @@ class CommentPage {
 
   factory CommentPage.fromJson(Map<String, dynamic> json) => CommentPage(
     items: (json['items'] as List? ?? const [])
-        .map((item) => MapComment.fromJson(Map<String, dynamic>.from(item as Map)))
+        .map(
+          (item) => MapComment.fromJson(Map<String, dynamic>.from(item as Map)),
+        )
         .toList(growable: false),
     totalCount: (json['totalCount'] as num?)?.toInt() ?? 0,
     page: (json['page'] as num?)?.toInt() ?? 1,

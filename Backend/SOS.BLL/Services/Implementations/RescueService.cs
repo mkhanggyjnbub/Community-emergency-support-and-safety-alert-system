@@ -1,4 +1,5 @@
 using SOS.BLL.DTOs.Rescue;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.DTOs.SosRequests;
 using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
@@ -25,7 +26,10 @@ public sealed class RescueService(
     IRescueCompletionImageStorage? completionImages = null,
     ISosCompletionService? completionWorkflow = null,
     IGenericRepository<AdditionalRescueRequest>? additionalRequests = null,
-    IGenericRepository<NotificationRecipient>? notificationRecipients = null) : IRescueService
+    IGenericRepository<NotificationRecipient>? notificationRecipients = null,
+    ISupporterCoordinationRepository? coordination = null,
+    IAuthUnitOfWork? work = null,
+    ICredibilitySupportRealtimePublisher? performanceRealtime = null) : IRescueService
 {
     private const int CompletionRewardPoints = 10;
     private const int DailyRescueRewardPointCap = 50;
@@ -75,6 +79,10 @@ public sealed class RescueService(
         var assignmentsBySos = assignments
             .GroupBy(rescue => rescue.SosRequestId)
             .ToDictionary(group => group.Key, group => group.Last());
+
+        if (coordination is not null &&
+            await coordination.BusyAsync(supporterUserId, null, cancellationToken))
+            visible = visible.Where(request => assignmentsBySos.ContainsKey(request.SosRequestId)).ToArray();
 
         return visible.Where(request => !blockedSosIds.Contains(request.SosRequestId)).Select(request =>
         {
@@ -160,7 +168,33 @@ public sealed class RescueService(
             totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / pageSize));
     }
 
-    public async Task<AcceptRescueResponse> AcceptAsync(
+    public async Task<AcceptRescueResponse> AcceptAsync(Guid supporterUserId, Guid sosRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = work is null
+            ? await AcceptCoreAsync(supporterUserId, sosRequestId, cancellationToken)
+            : await work.ExecuteAsync($"coordination:supporter:{supporterUserId:N}",
+                ct => AcceptCoreAsync(supporterUserId, sosRequestId, ct), cancellationToken);
+        if (performanceRealtime is not null)
+        {
+            await RealtimePublishHelper.TryPublishAsync(
+                () => performanceRealtime.PublishSupporterPerformanceChangedAsync(
+                    new AccountMetricChangedDto(
+                        Guid.NewGuid(),
+                        supporterUserId,
+                        "assignment_accepted",
+                        result.RescueRequestId,
+                        timeProvider.GetUtcNow().UtcDateTime),
+                    cancellationToken),
+                null,
+                CredibilityRealtimeConstants.SupporterPerformanceChangedEvent,
+                result.RescueRequestId,
+                cancellationToken);
+        }
+        return result;
+    }
+
+    private async Task<AcceptRescueResponse> AcceptCoreAsync(
         Guid supporterUserId,
         Guid sosRequestId,
         CancellationToken cancellationToken = default)
@@ -187,6 +221,10 @@ public sealed class RescueService(
         if (busyAssignment is not null)
             throw new ConflictException(
                 "Finish your current rescue before accepting another SOS request.");
+        if (coordination is not null &&
+            await coordination.BusyAsync(supporterUserId, null, cancellationToken))
+            throw new ConflictException(
+                "You already have an SOS assignment. Complete it before accepting another SOS.");
 
         var visible = await GetDispatchedSosAsync(
             supporterUserId,
@@ -194,6 +232,8 @@ public sealed class RescueService(
             cancellationToken);
         if (visible.All(request => request.SosRequestId != sosRequestId))
             throw new ForbiddenException("This SOS request is not available to this Supporter.");
+        if (coordination is not null)
+            await coordination.LockSosAsync(sosRequestId, cancellationToken);
 
         var sos = await sosRequests.GetForUpdateAsync(sosRequestId, cancellationToken)
             ?? throw new KeyNotFoundException("SOS request not found.");

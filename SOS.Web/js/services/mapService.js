@@ -1,6 +1,4 @@
-import { mapApi } from "../api/mapApi.js?v=20261104.2";
-
-const MAPBOX_REVERSE_GEOCODING_URL = "https://api.mapbox.com/search/geocode/v6/reverse";
+import { mapApi } from "../api/mapApi.js?v=20261111.3";
 
 function normalizePlaces(response) {
   return Array.isArray(response) ? response : [];
@@ -9,6 +7,13 @@ function normalizePlaces(response) {
 export const mapService = {
   loadConfiguration() {
     return mapApi.getConfiguration();
+  },
+
+  loadMapAiAnalysis(targetType, targetId) {
+    if (!["checkpoint", "dangerous_route"].includes(targetType) || !targetId) {
+      throw new TypeError("The AI analysis target is invalid.");
+    }
+    return mapApi.getMapAiAnalysis(targetType, targetId);
   },
 
   async searchPlaces(query) {
@@ -22,34 +27,21 @@ export const mapService = {
     return mapApi.getPlaceDetail(refId);
   },
 
-  async reverseGeocode(latitude, longitude, accessToken, signal) {
+  async reverseGeocode(latitude, longitude, signal) {
     const normalizedLatitude = Number(latitude);
     const normalizedLongitude = Number(longitude);
-    const token = String(accessToken || "").trim();
     if (!Number.isFinite(normalizedLatitude)
         || !Number.isFinite(normalizedLongitude)
         || Math.abs(normalizedLatitude) > 90
-        || Math.abs(normalizedLongitude) > 180
-        || !token) {
+        || Math.abs(normalizedLongitude) > 180) {
       throw new TypeError("The reverse geocoding request is invalid.");
     }
-
-    const url = new URL(MAPBOX_REVERSE_GEOCODING_URL);
-    url.searchParams.set("longitude", String(normalizedLongitude));
-    url.searchParams.set("latitude", String(normalizedLatitude));
-    url.searchParams.set("access_token", token);
-    url.searchParams.set("language", "vi");
-    url.searchParams.set("limit", "1");
-    const response = await fetch(url, { signal });
-    if (!response.ok) throw new Error("Mapbox reverse geocoding is unavailable.");
-
-    const feature = (await response.json())?.features?.[0];
-    const properties = feature?.properties;
-    const address = properties?.full_address
-      || feature?.place_name
-      || [properties?.name_preferred || properties?.name, properties?.place_formatted]
-        .filter(Boolean).join(", ");
-    return String(address || "").trim() || null;
+    const place = await mapApi.reverseGeocode(
+      normalizedLatitude,
+      normalizedLongitude,
+      { signal },
+    );
+    return String(place?.address || place?.display || "").trim() || null;
   },
 
   getDirections(origin, destination) {
@@ -65,6 +57,27 @@ export const mapService = {
     }
 
     return mapApi.getDirections({
+      originLatitude: Number(origin.latitude),
+      originLongitude: Number(origin.longitude),
+      destinationLatitude: Number(destination.latitude),
+      destinationLongitude: Number(destination.longitude),
+      profile: "driving",
+    });
+  },
+
+  getSafeDirections(origin, destination) {
+    const isValidPoint = (point) =>
+      point
+      && Number.isFinite(Number(point.latitude))
+      && Number.isFinite(Number(point.longitude))
+      && Math.abs(Number(point.latitude)) <= 90
+      && Math.abs(Number(point.longitude)) <= 180;
+
+    if (!isValidPoint(origin) || !isValidPoint(destination)) {
+      throw new TypeError("The route origin or destination is invalid.");
+    }
+
+    return mapApi.getSafeDirections({
       originLatitude: Number(origin.latitude),
       originLongitude: Number(origin.longitude),
       destinationLatitude: Number(destination.latitude),

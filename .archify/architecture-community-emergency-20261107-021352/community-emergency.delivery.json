@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "a9e97cf5-685e-4358-9f68-9da866df6431",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "D:\\doantotnghiep\\Feacher_Safety_contact\\.archify\\architecture-community-emergency-20261107-021352\\candidate.json",
+  "output": "D:\\doantotnghiep\\Feacher_Safety_contact\\.archify\\architecture-community-emergency-20261107-021352\\community-emergency.html",
+  "specification": {
+    "sha256": "6fad450487d0c216777560c6aff54436fb89ae6526817e0f043dcdd6c54f78f2",
+    "bytes": 12389
+  },
+  "artifact": {
+    "sha256": "04bdf5b605b3fe323ae4d777156afcb7e2a5ea40d460969199e37eb1b00eaa74",
+    "bytes": 864859
+  }
+}

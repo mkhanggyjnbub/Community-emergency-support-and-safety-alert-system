@@ -4,7 +4,7 @@ public sealed class RedisOptions
 {
     public const string SectionName = "Redis";
 
-    public string InstanceName { get; init; } = "sos:viewmap:";
+    public string InstanceName { get; init; } = "sos:comments:";
 
     public int ConnectTimeoutMilliseconds { get; init; } = 1000;
 

@@ -33,24 +33,45 @@ class _ViolationBehaviorScreenState extends State<ViolationBehaviorScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Violation Behaviors')),
+      appBar: AppBar(title: const Text('Violations')),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Column(
               children: [
-                SegmentedButton<String>(
-                  key: const Key('violation-audience-tabs'),
-                  segments: const [
-                    ButtonSegment(value: 'customer', label: Text('Customer')),
-                    ButtonSegment(value: 'supporter', label: Text('Supporter')),
-                  ],
-                  selected: {_audience},
-                  onSelectionChanged: (selection) {
-                    setState(() => _audience = selection.first);
-                    _load();
-                  },
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<String>(
+                    key: const Key('violation-audience-tabs'),
+                    showSelectedIcon: false,
+                    expandedInsets: EdgeInsets.zero,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      padding: WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                      ),
+                    ),
+                    segments: const [
+                      ButtonSegment(
+                        value: 'customer',
+                        label: _AudienceLabel('Customer'),
+                      ),
+                      ButtonSegment(
+                        value: 'supporter',
+                        label: _AudienceLabel('Supporter'),
+                      ),
+                      ButtonSegment(
+                        value: 'general',
+                        label: _AudienceLabel('General'),
+                      ),
+                    ],
+                    selected: {_audience},
+                    onSelectionChanged: (selection) {
+                      setState(() => _audience = selection.first);
+                      _load();
+                    },
+                  ),
                 ),
               ],
             ),
@@ -91,6 +112,18 @@ class _ViolationBehaviorScreenState extends State<ViolationBehaviorScreen> {
       ),
     );
   }
+}
+
+class _AudienceLabel extends StatelessWidget {
+  const _AudienceLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(label, maxLines: 1, softWrap: false),
+  );
 }
 
 class _BehaviorCard extends StatelessWidget {
@@ -208,7 +241,7 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) => const Center(
     child: Padding(
       padding: EdgeInsets.all(24),
-      child: Text('No violation behaviors found.', textAlign: TextAlign.center),
+      child: Text('No violations found.', textAlign: TextAlign.center),
     ),
   );
 }

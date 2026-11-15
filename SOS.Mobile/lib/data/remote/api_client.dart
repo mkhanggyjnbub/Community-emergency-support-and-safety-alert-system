@@ -283,12 +283,16 @@ class ApiClient {
         await onUnauthorized?.call();
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        final responseBody = utf8.decode(response.bodyBytes);
         throw ApiException(
           response.statusCode,
-          utf8.decode(response.bodyBytes),
-          retryAfterSeconds: int.tryParse(
-            response.headers['retry-after'] ?? '',
-          ),
+          responseBody,
+          code: _errorField(responseBody, 'code'),
+          retryAfterSeconds:
+              int.tryParse(response.headers['retry-after'] ?? '') ??
+              int.tryParse(
+                _errorField(responseBody, 'retryAfterSeconds') ?? '',
+              ),
         );
       }
       return response;
@@ -309,11 +313,27 @@ class ApiClient {
 }
 
 class ApiException implements Exception {
-  const ApiException(this.statusCode, this.message, {this.retryAfterSeconds});
+  const ApiException(
+    this.statusCode,
+    this.message, {
+    this.code,
+    this.retryAfterSeconds,
+  });
   final int statusCode;
   final String message;
+  final String? code;
   final int? retryAfterSeconds;
 
   @override
   String toString() => 'API $statusCode: $message';
+}
+
+String? _errorField(String responseBody, String name) {
+  try {
+    final decoded = jsonDecode(responseBody);
+    final value = decoded is Map ? decoded[name] : null;
+    return value?.toString();
+  } catch (_) {
+    return null;
+  }
 }

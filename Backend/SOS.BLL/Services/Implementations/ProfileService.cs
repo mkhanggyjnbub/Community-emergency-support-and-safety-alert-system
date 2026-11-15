@@ -41,7 +41,20 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
                 ProvinceCode = selection.ProvinceCode,
                 CommuneCode = selection.CommuneCode
             };
-        return await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}", ct => UpdateCoreAsync(userId, loginType, request, ct), cancellationToken);
+        string? previousAvatar = null;
+        var result = await unitOfWork.ExecuteAsync($"auth:owner:{userId:N}",
+            ct => UpdateCoreAsync(userId, loginType, request, url => previousAvatar = url, ct), cancellationToken);
+        // ExecuteAsync returns only after commit. A failed replacement must keep the old image.
+        if (request.Avatar is not null && previousAvatar != result.AvatarUrl)
+        {
+            var oldPublicId = avatars.GetOwnedPublicId(previousAvatar, $"avatars/{loginType.ToLowerInvariant()}/{userId:N}/");
+            if (oldPublicId is not null)
+            {
+                try { await avatars.DeleteAsync(oldPublicId, CancellationToken.None); }
+                catch (Exception) { logger.LogWarning("Could not delete a replaced profile avatar."); }
+            }
+        }
+        return result;
     }
     public async Task<UserProfileResponse> UpdateSupportAvailabilityAsync(Guid userId, string loginType, bool isAvailable, CancellationToken cancellationToken = default)
     {
@@ -64,7 +77,9 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
             }
             user.UpdatedAt = DateTime.UtcNow;
             await users.SaveChangesAsync(ct);
-            return (UserProfileResponse)user.ToProfileResponse();
+            return (UserProfileResponse)user.ToProfileResponse() with {
+                IsEkycVerified = await users.ExistsAsync(u => u.AppUserId == userId && u.EkycVerifications.Any(v => v.Status == "approved"), ct)
+            };
         }, cancellationToken);
     }
     public async Task UpdateSupportLocationAsync(Guid userId, string loginType, UpdateSupportLocationRequest request, CancellationToken cancellationToken = default)
@@ -105,7 +120,7 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
                 request.Longitude,
                 cancellationToken);
     }
-    private async Task<ProfileResponse> UpdateCoreAsync(Guid userId, string loginType, UpdateProfileRequest request, CancellationToken cancellationToken)
+    private async Task<ProfileResponse> UpdateCoreAsync(Guid userId, string loginType, UpdateProfileRequest request, Action<string?> rememberPreviousAvatar, CancellationToken cancellationToken)
     {
         var user = loginType == "USER" ? await users.FirstOrDefaultAsync(u => u.AppUserId == userId, cancellationToken) : null;
         var employee = loginType == "STAFF" ? await staff.FirstOrDefaultAsync(s => s.StaffId == userId, cancellationToken) : null;
@@ -135,6 +150,7 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
             ? await users.ExistsAsync(u => u.AppUserId != userId && u.PhoneNumber == phone, cancellationToken)
             : await staff.ExistsAsync(s => s.StaffId != userId && s.PhoneNumber == phone, cancellationToken)))
             throw new ConflictException("Phone number is already registered.");
+        rememberPreviousAvatar(user?.AvatarUrl ?? employee?.AvatarUrl);
         string? publicId = null, avatarUrl = null;
         if (request.Avatar is not null)
         {

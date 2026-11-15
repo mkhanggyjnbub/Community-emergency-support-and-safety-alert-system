@@ -1,4 +1,5 @@
 using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Interfaces;
 
@@ -22,13 +23,23 @@ public interface IPenaltyRepository
         Guid behaviorId,
         CancellationToken cancellationToken = default);
 
+    Task<ViolationBehavior?> GetBehaviorAsync(
+        Guid behaviorId,
+        CancellationToken cancellationToken = default);
+
     Task<bool> HasViolationRecordsAsync(
         Guid penaltyId,
         CancellationToken cancellationToken = default);
 
     Task AddAsync(Penalty penalty, CancellationToken cancellationToken = default);
 
-    void Delete(Penalty penalty);
+    Task<int> SaveWithExclusiveActivationAsync(
+        Penalty penalty,
+        CancellationToken cancellationToken = default);
 
-    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+    Task<PenaltyDeleteOutcome> DeleteOrDeactivateAsync(
+        Guid penaltyId,
+        DateTime changedAt,
+        CancellationToken cancellationToken = default);
+
 }

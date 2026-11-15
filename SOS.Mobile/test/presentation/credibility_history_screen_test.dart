@@ -10,6 +10,11 @@ void main() {
   testWidgets('disables next page when credibility history is empty', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     await tester.pumpWidget(
       ChangeNotifierProvider(
         create: (_) => CredibilityProvider(_EmptyCredibilityRepository()),
@@ -23,6 +28,7 @@ void main() {
     );
     expect(nextButton.onPressed, isNull);
     expect(find.text('Page 1 / 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 
@@ -39,6 +45,13 @@ class _EmptyCredibilityRepository implements CredibilityRepository {
     totalPages: 1,
     totalItems: 0,
   );
+
+  @override
+  Future<CredibilityCheckInModel> getCheckInStatus() =>
+      throw UnimplementedError();
+
+  @override
+  Future<CredibilityCheckInModel> checkIn() => throw UnimplementedError();
 
   @override
   Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) =>

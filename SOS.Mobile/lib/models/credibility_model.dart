@@ -4,6 +4,10 @@ class CredibilityHistoryModel {
   final int balanceAfter;
   final String reason;
   final DateTime createdAt;
+  final String? restoreRequestStatus;
+  final int? restoredPoints;
+  final String? restoreReviewNote;
+  final DateTime? restoreReviewedAt;
 
   CredibilityHistoryModel({
     required this.historyId,
@@ -11,6 +15,10 @@ class CredibilityHistoryModel {
     required this.balanceAfter,
     required this.reason,
     required this.createdAt,
+    this.restoreRequestStatus,
+    this.restoredPoints,
+    this.restoreReviewNote,
+    this.restoreReviewedAt,
   });
 
   factory CredibilityHistoryModel.fromJson(Map<String, dynamic> json) {
@@ -24,8 +32,19 @@ class CredibilityHistoryModel {
           : (json['CreatedAt'] != null
                 ? DateTime.parse(json['CreatedAt'])
                 : DateTime.now()),
+      restoreRequestStatus:
+          json['restoreRequestStatus'] ?? json['RestoreRequestStatus'],
+      restoredPoints:
+          ((json['restoredPoints'] ?? json['RestoredPoints']) as num?)?.toInt(),
+      restoreReviewNote: json['restoreReviewNote'] ?? json['RestoreReviewNote'],
+      restoreReviewedAt: _optionalDate(
+        json['restoreReviewedAt'] ?? json['RestoreReviewedAt'],
+      ),
     );
   }
+
+  static DateTime? _optionalDate(Object? value) =>
+      value == null ? null : DateTime.tryParse(value.toString());
 }
 
 class CredibilityHistoryPageModel {
@@ -40,6 +59,63 @@ class CredibilityHistoryPageModel {
   final int pageNumber;
   final int totalPages;
   final int totalItems;
+}
+
+class CredibilityCheckInModel {
+  const CredibilityCheckInModel({
+    required this.serverDate,
+    required this.checkedInToday,
+    required this.currentStreak,
+    required this.daysUntilReward,
+    required this.nextRewardPoints,
+    required this.rewardPoints,
+    required this.credibilityScore,
+    required this.credibilityStatus,
+    this.checkedInAt,
+  });
+
+  final DateTime serverDate;
+  final bool checkedInToday;
+  final int currentStreak;
+  final int daysUntilReward;
+  final int nextRewardPoints;
+  final int rewardPoints;
+  final int credibilityScore;
+  final String credibilityStatus;
+  final DateTime? checkedInAt;
+
+  factory CredibilityCheckInModel.fromJson(Map<String, dynamic> json) {
+    final rawCheckedInAt = json['checkedInAt'] ?? json['CheckedInAt'];
+    return CredibilityCheckInModel(
+      serverDate: DateTime.parse(
+        (json['serverDate'] ?? json['ServerDate']).toString(),
+      ),
+      checkedInToday: json['checkedInToday'] ?? json['CheckedInToday'] ?? false,
+      currentStreak:
+          ((json['currentStreak'] ?? json['CurrentStreak']) as num?)?.toInt() ??
+          0,
+      daysUntilReward:
+          ((json['daysUntilReward'] ?? json['DaysUntilReward']) as num?)
+              ?.toInt() ??
+          7,
+      nextRewardPoints:
+          ((json['nextRewardPoints'] ?? json['NextRewardPoints']) as num?)
+              ?.toInt() ??
+          8,
+      rewardPoints:
+          ((json['rewardPoints'] ?? json['RewardPoints']) as num?)?.toInt() ??
+          0,
+      credibilityScore:
+          ((json['credibilityScore'] ?? json['CredibilityScore']) as num?)
+              ?.toInt() ??
+          0,
+      credibilityStatus:
+          json['credibilityStatus'] ?? json['CredibilityStatus'] ?? 'Critical',
+      checkedInAt: rawCheckedInAt == null
+          ? null
+          : DateTime.tryParse(rawCheckedInAt.toString()),
+    );
+  }
 }
 
 class CredibilityModel {

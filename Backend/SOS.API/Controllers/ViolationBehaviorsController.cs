@@ -19,7 +19,7 @@ public sealed class ViolationBehaviorsController : ControllerBase
     }
 
     [HttpGet]
-    [Authorize(Roles = "Administrator,Dispatcher,MapModerator,Customer,Supporter")]
+    [Authorize(Roles = "Administrator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<ViolationBehaviorListDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Get(
@@ -41,7 +41,7 @@ public sealed class ViolationBehaviorsController : ControllerBase
     }
 
     [HttpGet("{behaviorId:guid}")]
-    [Authorize(Roles = "Administrator,Dispatcher,MapModerator,Customer,Supporter")]
+    [Authorize(Roles = "Administrator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<ViolationBehaviorDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(
@@ -125,17 +125,16 @@ public sealed class ViolationBehaviorsController : ControllerBase
 
     [HttpDelete("{behaviorId:guid}")]
     [Authorize(Roles = "Administrator")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiResponse<DeleteViolationBehaviorResultDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(
         Guid behaviorId,
         CancellationToken cancellationToken)
     {
         try
         {
-            await _service.DeleteAsync(behaviorId, cancellationToken);
-            return NoContent();
+            var result = await _service.DeleteAsync(behaviorId, cancellationToken);
+            return Ok(ApiResponse<DeleteViolationBehaviorResultDto>.Ok(result, result.Message));
         }
         catch (ArgumentException exception)
         {
@@ -144,10 +143,6 @@ public sealed class ViolationBehaviorsController : ControllerBase
         catch (KeyNotFoundException exception)
         {
             return NotFound(ApiResponse<object>.Fail(exception.Message));
-        }
-        catch (InvalidOperationException exception)
-        {
-            return Conflict(ApiResponse<object>.Fail(exception.Message));
         }
     }
 }

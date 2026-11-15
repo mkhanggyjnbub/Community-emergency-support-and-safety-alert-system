@@ -22,7 +22,10 @@ public interface IPenaltyService
     Task<PenaltyDto> UpdateAsync(
         Guid penaltyId,
         UpdatePenaltyDto request,
+        Guid updatedByStaffId,
         CancellationToken cancellationToken = default);
 
-    Task DeleteAsync(Guid penaltyId, CancellationToken cancellationToken = default);
+    Task<DeletePenaltyResultDto> DeleteAsync(
+        Guid penaltyId,
+        CancellationToken cancellationToken = default);
 }

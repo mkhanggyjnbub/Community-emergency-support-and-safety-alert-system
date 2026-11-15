@@ -43,6 +43,7 @@ PenaltyModel _penalty({required bool isActive}) => PenaltyModel(
   behaviorName: 'Báo SOS giả',
   penaltyName: 'Hình phạt báo SOS giả',
   credibilityDeduction: 50,
+  supportPointDeduction: 0,
   suspensionMinutes: 10080,
   isActive: isActive,
 );

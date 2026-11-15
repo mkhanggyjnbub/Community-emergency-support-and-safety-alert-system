@@ -25,11 +25,10 @@ public interface ICommentRepository
         Guid targetId,
         CancellationToken cancellationToken);
 
-    Task<bool> HasRecentDuplicateAsync(
+    Task<IReadOnlyList<string>> GetRecentContentsAsync(
         Guid authorUserId,
         string targetType,
         Guid targetId,
-        string content,
         DateTime since,
         CancellationToken cancellationToken);
 

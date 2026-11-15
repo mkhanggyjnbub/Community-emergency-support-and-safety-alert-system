@@ -1,5 +1,7 @@
+using Moq;
 using SOS.BLL.DTOs.Map;
 using SOS.BLL.DTOs.Notifications;
+using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.ExternalServices.Interfaces;
@@ -73,6 +75,78 @@ public sealed class DangerousRouteServiceTests
         Assert.AreEqual("private", repository.Items.Single().Visibility);
         Assert.AreEqual("approved", repository.Items.Single().Status);
         Assert.IsNull(result.ExpiresAt);
+    }
+
+    [TestMethod]
+    public async Task CreateDangerousRouteAsync_ThreePendingPublicWarnings_ReturnsRateLimit()
+    {
+        var pending = Enumerable.Range(0, 3)
+            .Select(index => CreateRoute("pending") with
+            {
+                CreatedByAppUserId = UserId,
+                Visibility = "public",
+                CreatedAt = DateTime.UtcNow.AddHours(-index - 1)
+            })
+            .ToArray();
+        var repository = new DangerousRouteRepositoryStub(pending);
+        var storage = new FileStorageStub();
+
+        var exception = await Assert.ThrowsExactlyAsync<MapSubmissionLimitException>(() =>
+            CreateService(repository, storage: storage).CreateDangerousRouteAsync(
+                UserId,
+                new CreateDangerousRouteRequest(
+                    "Flooded road", null, 10, 106, 10.1, 106.1, "high"),
+                new MemoryStream([1]),
+                "route.jpg",
+                "image/jpeg",
+                1));
+
+        StringAssert.Contains(exception.Message, "waiting for review");
+        Assert.AreEqual(0, storage.UploadCount);
+    }
+
+    [TestMethod]
+    public async Task CreateDangerousRouteAsync_CheckpointsDoNotConsumeRouteDailyLimit()
+    {
+        var now = DateTime.UtcNow;
+        var routes = Enumerable.Range(1, 9)
+            .Select(index => CreateRoute("approved") with
+            {
+                CreatedByAppUserId = UserId,
+                Visibility = index % 2 == 0 ? "private" : "public",
+                CreatedAt = now.AddHours(-index)
+            })
+            .ToArray();
+        var checkpointItems = Enumerable.Range(1, 10)
+            .Select(index => new CheckpointData(
+                Guid.NewGuid(), Guid.NewGuid(), $"Checkpoint {index}", null,
+                10, 106, "high", "approved", null, null, UserId, null, null,
+                "User", null, null, now.AddHours(-index - 10),
+                now.AddHours(-index - 10), index % 2 == 0 ? "private" : "public"))
+            .ToArray();
+        var checkpoints = new Mock<ICheckpointRepository>(MockBehavior.Strict);
+        checkpoints
+            .Setup(repository => repository.GetOwnedByUserAsync(UserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(checkpointItems);
+        var storage = new FileStorageStub();
+        var repository = new DangerousRouteRepositoryStub(routes);
+
+        var result = await CreateService(
+            repository,
+            storage: storage,
+            checkpointRepository: checkpoints.Object)
+            .CreateDangerousRouteAsync(
+                UserId,
+                new CreateDangerousRouteRequest(
+                    "Blocked road", null, 10, 106, 10.1, 106.1, "high"),
+                new MemoryStream([1]),
+                "route.jpg",
+                "image/jpeg",
+                1);
+
+        Assert.AreEqual("pending", result.Status);
+        Assert.AreEqual(1, storage.UploadCount);
+        Assert.HasCount(10, repository.Items);
     }
 
     [TestMethod]
@@ -166,6 +240,24 @@ public sealed class DangerousRouteServiceTests
         Assert.AreEqual(ModeratorId, repository.Items.Single().ImageOwnerId);
         Assert.IsNotNull(route.ExpiresAt);
         Assert.AreEqual(24, (route.ExpiresAt.Value - route.CreatedAt).TotalHours, 0.01);
+    }
+
+    [TestMethod]
+    public async Task CreateManagedDangerousRouteAsync_WithoutImage_IsRejectedBeforePersistence()
+    {
+        var repository = new DangerousRouteRepositoryStub();
+        var storage = new FileStorageStub();
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(repository, storage: storage).CreateManagedDangerousRouteAsync(
+                ModeratorId,
+                new CreateManagedDangerousRouteRequest(
+                    "Managed route", null, 10, 106, 10.1, 106.1, "high", "approved"),
+                null, null, null, 0));
+
+        StringAssert.Contains(exception.Message, "dangerous route photo");
+        Assert.AreEqual(0, storage.UploadCount);
+        Assert.IsEmpty(repository.Items);
     }
 
     [TestMethod]
@@ -464,9 +556,11 @@ public sealed class DangerousRouteServiceTests
         IDangerousRouteRealtimePublisher? realtime = null,
         IMapSafetyVerificationRepository? safetyVerifications = null,
         IEvidenceFileStorage? storage = null,
-        IMapModerationNotifier? moderationNotifier = null) => new(
+        IMapModerationNotifier? moderationNotifier = null,
+        ICheckpointRepository? checkpointRepository = null) => new(
         new MapProviderConfigurationStub(),
         new MapPlacesClientStub(),
+        checkpointRepository: checkpointRepository,
         fileStorage: storage ?? new FileStorageStub(),
         dangerousRouteRepository: repository,
         dangerousRouteRealtimePublisher: realtime,
@@ -817,6 +911,11 @@ public sealed class DangerousRouteServiceTests
         public Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(string query, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<MapPlaceSuggestionData>>([]);
         public Task<MapPlaceDetailData?> GetDetailAsync(string placeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<MapPlaceDetailData?>(null);
+        public Task<MapPlaceDetailData?> ReverseGeocodeAsync(
+            double latitude,
+            double longitude,
+            CancellationToken cancellationToken = default) =>
             Task.FromResult<MapPlaceDetailData?>(null);
     }
 }

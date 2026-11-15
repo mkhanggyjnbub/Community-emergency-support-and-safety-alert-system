@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using SOS.DAL.Database;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.OData;
@@ -18,14 +20,24 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.AddHttpContextAccessor();
+        services.AddScoped<SOS.DAL.Repositories.Interfaces.IActivityContextAccessor, HttpActivityContextAccessor>();
         services.AddControllers()
             .ConfigureApiBehaviorOptions(ApiBehaviorConfiguration.Configure)
             .AddOData(options =>
                 options.Select().Filter().OrderBy().SetMaxTop(100).Count().Expand()
             );
         services.AddSignalR();
+        services.AddSingleton<IAccountRealtimePublisher, AccountRealtimePublisher>();
+        services.AddScoped<AccountChangeBuffer>();
+        services.AddScoped<AccountSaveInterceptor>();
+        services.AddScoped<AccountTransactionInterceptor>();
+        services.AddDbContext<SosDbContext>((provider, options) => options.AddInterceptors(
+            provider.GetRequiredService<AccountSaveInterceptor>(),
+            provider.GetRequiredService<AccountTransactionInterceptor>()));
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
         services.AddSingleton<ISosRealtimePublisher, SosRealtimePublisher>();
+        services.AddSingleton<ICredibilitySupportRealtimePublisher, CredibilitySupportRealtimePublisher>();
         services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
         services.AddSingleton<ICheckpointRealtimePublisher, CheckpointRealtimePublisher>();
         services.AddSingleton<IDangerousRouteRealtimePublisher, DangerousRouteRealtimePublisher>();

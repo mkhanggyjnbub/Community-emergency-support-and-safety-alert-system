@@ -44,6 +44,46 @@ public sealed class SupporterPerformanceController(ISupporterPerformanceService 
         CancellationToken cancellationToken) =>
         ExecuteAsync((id, role) => service.CreateRestoreRequestAsync(id, role, request, cancellationToken), created: true);
 
+    [HttpGet("restore-requests")]
+    [Authorize(Roles = "Administrator")]
+    public Task<IActionResult> GetRestoreRequests(
+        [FromQuery] Guid? requesterUserId,
+        [FromQuery] string? status = null,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync((_, role) => service.GetRestoreRequestsAsync(
+            role,
+            new SupportPointRestoreRequestListRequestDto(
+                requesterUserId,
+                status,
+                pageNumber,
+                pageSize),
+            cancellationToken));
+
+    [HttpGet("restore-requests/{restoreRequestId:guid}")]
+    [Authorize(Roles = "Administrator")]
+    public Task<IActionResult> GetRestoreRequestById(
+        [FromRoute] Guid restoreRequestId,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync((_, role) => service.GetRestoreRequestByIdAsync(
+            role,
+            restoreRequestId,
+            cancellationToken));
+
+    [HttpPost("restore-requests/{restoreRequestId:guid}/review")]
+    [Authorize(Roles = "Administrator")]
+    public Task<IActionResult> ReviewRestoreRequest(
+        [FromRoute] Guid restoreRequestId,
+        [FromBody] ReviewSupportPointRestoreRequestDto request,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync((id, role) => service.ReviewRestoreRequestAsync(
+            id,
+            role,
+            restoreRequestId,
+            request,
+            cancellationToken));
+
     private async Task<IActionResult> ExecuteAsync<T>(
         Func<Guid, string, Task<T>> operation,
         bool created = false)

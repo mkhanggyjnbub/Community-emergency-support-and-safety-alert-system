@@ -110,6 +110,8 @@ export function createMapComments(targetType, targetId, session) {
   const canUseRealtime = ["Customer", "Supporter", "MapModerator"].includes(session?.role);
   let composerForm = null;
   let composerPanel = null;
+  let stopComposerCountdown = () => {};
+  let refreshComposerSubmit = () => {};
   if (canCreate) {
     const form = element("form", "map-comments__form");
     composerForm = form;
@@ -124,28 +126,69 @@ export function createMapComments(targetType, targetId, session) {
     const submit = iconButton("Post comment", ICON_PATHS.send, "map-comments__send");
     submit.type = "submit";
     submit.disabled = true;
+    let posting = false;
+    let cooldownUntil = 0;
+    let cooldownTimer = null;
+
+    const updateSubmitState = () => {
+      const seconds = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      const coolingDown = seconds > 0;
+      submit.disabled = posting || loading || coolingDown || !input.value.trim() || input.value.length > 1000;
+      submit.classList.toggle("map-comments__send--countdown", coolingDown);
+      submit.replaceChildren(coolingDown
+        ? document.createTextNode(`Chờ ${seconds}s`)
+        : svgIcon(ICON_PATHS.send));
+      submit.title = coolingDown ? `Please wait ${seconds} seconds` : "Post comment";
+      submit.setAttribute("aria-label", submit.title);
+      if (!coolingDown && cooldownTimer) {
+        clearInterval(cooldownTimer);
+        cooldownTimer = null;
+      }
+    };
+    refreshComposerSubmit = updateSubmitState;
+
+    const startCooldown = (seconds) => {
+      const duration = Math.max(1, Math.ceil(Number(seconds) || 10));
+      cooldownUntil = Math.max(cooldownUntil, Date.now() + duration * 1000);
+      if (!cooldownTimer) cooldownTimer = setInterval(updateSubmitState, 250);
+      updateSubmitState();
+    };
+    stopComposerCountdown = () => {
+      if (cooldownTimer) clearInterval(cooldownTimer);
+      cooldownTimer = null;
+    };
     input.addEventListener("input", () => {
       const length = input.value.length;
       remaining.textContent = `${length}/1000`;
-      submit.disabled = loading || !input.value.trim() || length > 1000;
+      updateSubmitState();
     });
     inputShell.append(input, remaining, submit);
     form.append(inputShell);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (submit.disabled) return;
-      submit.disabled = true;
+      if (submit.disabled || posting) return;
+      posting = true;
+      updateSubmitState();
       status.textContent = "Posting comment...";
       try {
-        await commentService.create(targetType, targetId, input.value);
+        const created = await commentService.create(targetType, targetId, input.value);
+        startCooldown(created?.cooldownSeconds || 10);
         input.value = "";
         input.dispatchEvent(new Event("input"));
         await syncLoadedPages();
         status.textContent = "Comment posted.";
       } catch (error) {
-        status.textContent = error.message || "Unable to post the comment.";
+        if (error.status === 429) {
+          startCooldown(error.retryAfter || 1);
+          status.textContent = `Bạn đã gửi bình luận quá nhanh. Vui lòng thử lại sau ${error.retryAfter || 1} giây.`;
+        } else if (error.status === 409 && error.code === "DUPLICATE_COMMENT") {
+          status.textContent = "Bạn đã gửi bình luận này tại địa điểm này. Vui lòng không gửi nội dung trùng lặp.";
+        } else {
+          status.textContent = error.message || "Unable to post the comment.";
+        }
       } finally {
-        submit.disabled = !input.value.trim();
+        posting = false;
+        updateSubmitState();
       }
     });
     disclosure.append(form);
@@ -175,7 +218,10 @@ export function createMapComments(targetType, targetId, session) {
     composerPanel = null;
     composerForm.style.removeProperty("left");
     composerForm.style.removeProperty("width");
-    if (remove || !section.isConnected) composerForm.remove();
+    if (remove || !section.isConnected) {
+      stopComposerCountdown();
+      composerForm.remove();
+    }
     else disclosure.append(composerForm);
   }
 
@@ -301,6 +347,7 @@ export function createMapComments(targetType, targetId, session) {
       if (requestGeneration === generation) {
         loading = false;
         more.disabled = false;
+        refreshComposerSubmit();
         if (requestSucceeded && newCommentCount > 0) void syncLoadedPages();
       }
     }
@@ -471,6 +518,9 @@ export function createMapComments(targetType, targetId, session) {
     void load(1, false);
   });
   more.addEventListener("click", () => void load(page + 1, true));
-  section.destroy = stopWatchingRealtime;
+  section.destroy = () => {
+    stopComposerCountdown();
+    stopWatchingRealtime();
+  };
   return section;
 }

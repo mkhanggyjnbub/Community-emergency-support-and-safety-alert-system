@@ -201,6 +201,7 @@ class RemoteProfileRepository implements ProfileRepository {
       final data = response['data'] as Map<String, dynamic>;
       return UserModel(
         id: data['id'] as String,
+        isEkycVerified: data['isEkycVerified'] as bool?,
         fullName: data['fullName'] as String? ?? 'SOS User',
         email: data['email'] as String,
         phoneNumber: data['phoneNumber'] as String?,

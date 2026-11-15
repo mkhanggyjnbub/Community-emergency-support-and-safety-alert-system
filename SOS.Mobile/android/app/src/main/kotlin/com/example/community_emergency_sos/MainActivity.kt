@@ -10,6 +10,9 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.BatteryManager
+import android.net.wifi.WifiManager
+import android.location.Geocoder
 import android.os.Handler
 import android.os.Looper
 import android.telephony.SmsManager
@@ -34,6 +37,32 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "community_emergency_sos/live_location")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "deviceStatus" -> result.success(liveDeviceStatus(call.argument<Boolean>("shareWifiSsid") == true))
+                    "reverseGeocode" -> {
+                        val latitude = call.argument<Double>("latitude")
+                        val longitude = call.argument<Double>("longitude")
+                        if (latitude == null || longitude == null || !Geocoder.isPresent()) {
+                            result.success(null)
+                        } else {
+                            // Geocoder can block on the OS provider; keep it off the UI thread.
+                            Thread {
+                                try {
+                                    @Suppress("DEPRECATION")
+                                    val address = Geocoder(applicationContext).getFromLocation(latitude, longitude, 1)
+                                        ?.firstOrNull()?.getAddressLine(0)
+                                    runOnUiThread { result.success(address) }
+                                } catch (_: Exception) {
+                                    runOnUiThread { result.error("geocoding_unavailable", "Address unavailable.", null) }
+                                }
+                            }.start()
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -43,6 +72,36 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun liveDeviceStatus(shareWifiSsid: Boolean): Map<String, Any?> {
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val values = mutableMapOf<String, Any?>(
+            "batteryPercentage" to if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else null,
+            "isCharging" to if (status < 0 || status == BatteryManager.BATTERY_STATUS_UNKNOWN) null
+                else status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
+            "wifiSsidStatus" to "notShared",
+        )
+        if (!shareWifiSsid) return values
+        if (!hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            values["wifiSsidStatus"] = "permissionDenied"
+            return values
+        }
+        try {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val ssid = wifi.connectionInfo?.ssid?.removeSurrounding("\"")
+            if (!ssid.isNullOrBlank() && ssid != WifiManager.UNKNOWN_SSID) {
+                values["wifiSsid"] = ssid
+                values["wifiSsidStatus"] = "available"
+            } else values["wifiSsidStatus"] = "unavailable"
+        } catch (_: SecurityException) {
+            values["wifiSsidStatus"] = "permissionDenied"
+        }
+        return values
     }
 
     private fun requestEmergencyPermissions(call: MethodCall, result: MethodChannel.Result) {

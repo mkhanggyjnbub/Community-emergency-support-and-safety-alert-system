@@ -21,7 +21,11 @@ public partial class ViolationRecord
 
     public int AppliedCredibilityDeduction { get; set; }
 
+    public int AppliedSupportPointDeduction { get; set; }
+
     public int AppliedSuspensionMinutes { get; set; }
+
+    public bool AppliedPermanentSuspension { get; set; }
 
     public string Reason { get; set; } = null!;
 
@@ -38,6 +42,8 @@ public partial class ViolationRecord
     public virtual Penalty Penalty { get; set; } = null!;
 
     public virtual Report? SourceReport { get; set; }
+
+    public virtual ICollection<SupportPointHistory> SupportPointHistories { get; set; } = new List<SupportPointHistory>();
 
     public virtual AppUser User { get; set; } = null!;
 }

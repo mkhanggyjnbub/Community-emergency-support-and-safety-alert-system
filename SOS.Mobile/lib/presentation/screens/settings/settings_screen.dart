@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../components/logout_action_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -48,6 +49,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) context.read<ProfileProvider>().fetchProfile();
     });
+  }
+
+  Widget _logoutTile() {
+    final sharing = context.read<LiveLocationSharingService>();
+    final auth = context.watch<AuthProvider>();
+    return LogoutActionTile(
+      key: const ValueKey('profile-logout-action'),
+      enabled: !auth.isLoading,
+      prepareLogout: () =>
+          sharing.stop(requestTimeout: const Duration(seconds: 3)),
+      logout: auth.logout,
+    );
   }
 
   Future<void> _loadContactSummary() async {
@@ -490,20 +503,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                   const SizedBox(height: 10),
-                  ProfileActionTile(
-                    key: const ValueKey('profile-logout-tile'),
-                    icon: Icons.logout_rounded,
-                    title: 'Log out',
-                    subtitle: 'Sign out of your account.',
-                    isDestructive: true,
-                    onTap: () async {
-                      final liveLocation = context
-                          .read<LiveLocationSharingService>();
-                      await liveLocation.stop();
-                      if (!context.mounted) return;
-                      await context.read<AuthProvider>().logout();
-                    },
-                  ),
+                  _logoutTile(),
                 ],
               ),
             );

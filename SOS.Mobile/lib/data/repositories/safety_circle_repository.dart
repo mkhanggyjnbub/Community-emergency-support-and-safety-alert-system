@@ -1,6 +1,7 @@
 import 'package:geolocator/geolocator.dart';
 
 import '../../models/safety_circle_model.dart';
+import '../../models/live_device_status.dart';
 import '../remote/safety_circle_api.dart';
 import 'remote_failure.dart';
 
@@ -16,8 +17,15 @@ abstract interface class SafetyCircleRepository {
   Future<void> reviewRequest(String memberId, bool approve);
   Future<LiveLocationStatus> getStatus();
   Future<List<CircleLiveLocation>> getLiveLocations();
-  Future<LiveLocationStatus> start(Position position, String duration);
-  Future<LiveLocationStatus> update(Position position);
+  Future<LiveLocationStatus> start(
+    Position position,
+    String duration, {
+    LiveDeviceStatus? device,
+  });
+  Future<LiveLocationStatus> update(
+    Position position, {
+    LiveDeviceStatus? device,
+  });
   Future<void> stop();
   Future<bool> updateConsent(String circleId, bool consent);
 }
@@ -97,10 +105,14 @@ class RemoteSafetyCircleRepository implements SafetyCircleRepository {
       );
 
   @override
-  Future<LiveLocationStatus> start(Position position, String duration) async {
+  Future<LiveLocationStatus> start(
+    Position position,
+    String duration, {
+    LiveDeviceStatus? device,
+  }) async {
     return guardRemoteRequest(() async {
       final response = _object(
-        await _api.start({..._sample(position), 'duration': duration}),
+        await _api.start({..._sample(position, device), 'duration': duration}),
       );
       return LiveLocationStatus(
         active: true,
@@ -111,9 +123,12 @@ class RemoteSafetyCircleRepository implements SafetyCircleRepository {
   }
 
   @override
-  Future<LiveLocationStatus> update(Position position) async {
+  Future<LiveLocationStatus> update(
+    Position position, {
+    LiveDeviceStatus? device,
+  }) async {
     return guardRemoteRequest(() async {
-      final response = _object(await _api.update(_sample(position)));
+      final response = _object(await _api.update(_sample(position, device)));
       return LiveLocationStatus(
         active: true,
         expiresAt: DateTime.tryParse((response['expiresAt'] ?? '').toString()),
@@ -135,10 +150,21 @@ class RemoteSafetyCircleRepository implements SafetyCircleRepository {
             true,
       );
 
-  static Map<String, Object?> _sample(Position position) => {
+  static Map<String, Object?> _sample(
+    Position position,
+    LiveDeviceStatus? device,
+  ) => {
     'latitude': position.latitude,
     'longitude': position.longitude,
     'accuracy': position.accuracy,
+    'speed':
+        position.speed.isFinite &&
+            position.speed >= 0 &&
+            position.speedAccuracy.isFinite &&
+            position.speedAccuracy > 0
+        ? position.speed
+        : null,
+    'device': device?.toJson(),
     'capturedAt': position.timestamp.toUtc().toIso8601String(),
   };
 

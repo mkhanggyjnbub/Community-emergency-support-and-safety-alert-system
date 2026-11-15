@@ -6,6 +6,7 @@ using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Validators;
 using SOS.BLL.BackgroundJobs;
+using SOS.BLL.Options;
 using SOS.DAL.Extensions;
 
 namespace SOS.BLL.Extensions;
@@ -18,6 +19,29 @@ public static class ServiceCollectionExtensions
     {
         services.AddDataAccess(configuration);
         services.AddMemoryCache();
+        services
+            .AddOptions<CommentRateLimitOptions>()
+            .Bind(configuration.GetSection(CommentRateLimitOptions.SectionName))
+            .Validate(options => options.CooldownSeconds is >= 1 and <= 300,
+                "CommentRateLimit:CooldownSeconds must be between 1 and 300.")
+            .Validate(options => options.ShortTermLimit > 0 && options.ShortTermWindowSeconds > 0,
+                "CommentRateLimit short-term values must be positive.")
+            .Validate(options => options.DailyLimit > 0 && options.DailyWindowSeconds > 0,
+                "CommentRateLimit daily values must be positive.")
+            .Validate(options => options.LocationLimit > 0 && options.LocationWindowSeconds > 0,
+                "CommentRateLimit location values must be positive.")
+            .Validate(options => options.DuplicateWindowSeconds > 0,
+                "CommentRateLimit:DuplicateWindowSeconds must be positive.")
+            .ValidateOnStart();
+        services.AddOptions<MapSubmissionLimitOptions>()
+            .Bind(configuration.GetSection(MapSubmissionLimitOptions.SectionName))
+            .Validate(
+                options => options.MaxSubmissionsPerTypePerWindow > 0
+                    && options.WindowHours > 0
+                    && options.CooldownMinutes > 0
+                    && options.MaxPendingPublicSubmissions > 0,
+                "Map submission limits must all be greater than zero.")
+            .ValidateOnStart();
         services.AddSingleton<IRequestValidator<LoginRequest>, LoginRequestValidator>();
         services.AddSingleton<IRequestValidator<RegisterRequest>, RegisterRequestValidator>();
         services.AddSingleton<IRequestValidator<VerifyOtpRequest>, VerifyOtpRequestValidator>();
@@ -30,7 +54,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRequestValidator<UpdateAccountBasicInfoRequest>, UpdateAccountBasicInfoRequestValidator>();
         services.AddSingleton<IRequestValidator<UpdateAccountStatusRequest>, UpdateAccountStatusRequestValidator>();
         services.AddScoped<IAccountService, AccountService>();
+        services.AddScoped<ISystemLogService, SystemLogService>();
         services.AddScoped<ISosRequestService, SosRequestService>();
+        services.AddScoped<ISupporterSearchService, SupporterSearchService>();
+        services.AddScoped<ISupporterCoordinationService, SupporterCoordinationService>();
         services.AddScoped<ISosDispatchService, SosDispatchService>();
         services.AddScoped<IDispatcherRescueService, DispatcherRescueService>();
         services.AddHostedService<SosDispatchWorker>();
@@ -41,16 +68,24 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISosCompletionService, SosCompletionService>();
         services.AddHostedService<SosCompletionConfirmationWorker>();
         services.AddScoped<IRescueArrivalService, RescueArrivalService>();
+        services.AddScoped<IRouteRiskAnalysisService, RouteRiskAnalysisService>();
+        services.AddScoped<ISafeRouteRecommendationService, SafeRouteRecommendationService>();
+        services.AddScoped<IMapAiAnalysisService, MapAiAnalysisService>();
         services.AddScoped<IMapService, MapService>();
         services.AddScoped<NotificationService>();
         services.AddScoped<INotificationService>(provider =>
             provider.GetRequiredService<NotificationService>());
         services.AddScoped<IMapModerationNotifier>(provider =>
             provider.GetRequiredService<NotificationService>());
+        services.AddScoped<ICredibilitySupportNotifier>(provider =>
+            provider.GetRequiredService<NotificationService>());
         services.AddScoped<ICredibilityService, CredibilityService>();
         services.AddScoped<ISupporterPerformanceService, SupporterPerformanceService>();
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
         services.AddScoped<IPenaltyService, PenaltyService>();
+        services.AddScoped<IViolationEnforcementService, ViolationEnforcementService>();
+        services.AddScoped<IAutomatedViolationDetectionService, AutomatedViolationDetectionService>();
+        services.AddHostedService<AutomatedViolationDetectionWorker>();
         services.AddScoped<IReportService, ReportService>();
         services.AddSingleton<EkycJobQueue>();
         services.AddHostedService<EkycWorker>();

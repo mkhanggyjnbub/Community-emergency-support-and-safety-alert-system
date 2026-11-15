@@ -16,6 +16,87 @@ public sealed class LiveLocationServiceTests
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
     [TestMethod]
+    public async Task DeviceStatus_RequiresSeparateSsidConsent_AndFiltersInvalidValues()
+    {
+        var context = Context();
+        var result = await context.Service.StartAsync(context.UserId,
+            new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now, double.NaN,
+                new LiveDeviceStatus(Now, 150, true, "wifi", false, "Private Wi-Fi", "available")));
+
+        Assert.IsNull(result.Speed);
+        Assert.IsNull(result.Device!.BatteryPercentage);
+        Assert.IsTrue(result.Device.IsCharging);
+        Assert.IsNull(result.Device.WifiSsid);
+        Assert.AreEqual("notShared", result.Device.WifiSsidStatus);
+        Assert.IsNull(context.Store.Get(context.UserId, Now)!.Sample.Device!.WifiSsid);
+    }
+
+    [TestMethod]
+    public async Task DeviceStatus_SharesConsentedSsid_AndClearsItForLegacyUpdates()
+    {
+        var context = Context();
+        var result = await context.Service.StartAsync(context.UserId,
+            new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now, 3,
+                new LiveDeviceStatus(Now, 65, false, "wifi", true, "Home", "available")));
+        Assert.AreEqual("Home", result.Device!.WifiSsid);
+        Assert.AreEqual(65, result.Device.BatteryPercentage);
+        Assert.AreEqual(3d, result.Speed);
+
+        var updated = await context.Service.UpdateAsync(context.UserId,
+            new UpdateLiveLocationRequest(10.77, 106.70, 5, Now));
+        Assert.IsNull(updated.Device);
+        Assert.IsNull(context.Store.Get(context.UserId, Now)!.Sample.Device);
+    }
+
+    [TestMethod]
+    public async Task DeviceStatus_DoesNotExposeStaleOrDisconnectedSsid()
+    {
+        var clock = new TestTimeProvider(Now);
+        var context = Context(clock);
+        var started = await context.Service.StartAsync(context.UserId,
+            new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now, null,
+                new LiveDeviceStatus(Now, 65, false, "mobile", true, "Old Wi-Fi", "available")));
+        Assert.IsNull(started.Device!.WifiSsid);
+        Assert.AreEqual("notConnected", started.Device.WifiSsidStatus);
+
+        clock.UtcNow = Now.AddSeconds(31);
+        var visible = await context.Service.GetCurrentAsync(context.Circle.OwnerUserId, context.Circle.CircleId);
+        Assert.IsFalse(visible.Single().IsLive);
+        Assert.IsNull(visible.Single().Device);
+    }
+
+    [TestMethod]
+    public async Task DeviceStatus_IsInaccessibleToOutsidersAndAfterConsentRevocationOrStop()
+    {
+        var context = Context();
+        await context.Service.StartAsync(context.UserId,
+            new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now, null,
+                new LiveDeviceStatus(Now, 65, false, "wifi", true, "Home", "available")));
+        Assert.AreEqual(0, (await context.Service.GetCurrentAsync(Guid.NewGuid(), context.Circle.CircleId)).Count);
+        Assert.AreEqual(1, (await context.Service.GetCurrentAsync(context.Circle.OwnerUserId, context.Circle.CircleId)).Count);
+
+        await context.Service.UpdateConsentAsync(context.UserId, context.Circle.CircleId, false);
+        Assert.AreEqual(0, (await context.Service.GetCurrentAsync(context.Circle.OwnerUserId, context.Circle.CircleId)).Count);
+        await context.Service.StopAsync(context.UserId);
+        Assert.AreEqual(0, (await context.Service.GetCurrentAsync(context.UserId, null)).Count);
+    }
+
+    [TestMethod]
+    public async Task RealtimeLocation_ExcludesPendingRecipients()
+    {
+        var context = Context();
+        var pendingUser = Guid.NewGuid();
+        context.Circle.SafetyCircleMembers.Add(new SafetyCircleMember
+        {
+            MemberUserId = pendingUser, Status = "invited"
+        });
+        await context.Service.StartAsync(context.UserId,
+            new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now));
+        Assert.IsFalse(context.Publisher.LocationRecipients.Contains(pendingUser));
+        Assert.IsTrue(context.Publisher.LocationRecipients.Contains(context.Circle.OwnerUserId));
+    }
+
+    [TestMethod]
     public async Task StartAsync_WithValidDuration_StoresAndPublishesLocation()
     {
         var context = Context();
@@ -357,6 +438,7 @@ public sealed class LiveLocationServiceTests
 
     private sealed class PublisherStub : ILiveLocationRealtimePublisher
     {
+        public HashSet<Guid> LocationRecipients { get; } = [];
         public string? LastEventName { get; private set; }
         public int LocationPublishCount { get; private set; }
         public int StoppedPublishCount { get; private set; }
@@ -366,6 +448,7 @@ public sealed class LiveLocationServiceTests
             LiveLocationResponse location, CancellationToken cancellationToken)
         {
             LastEventName = eventName;
+            LocationRecipients.UnionWith(recipients);
             LocationPublishCount++;
             return Task.CompletedTask;
         }

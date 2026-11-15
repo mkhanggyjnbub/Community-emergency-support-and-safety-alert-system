@@ -2,6 +2,7 @@ import { API_CONFIG } from "../../config/apiConfig.js";
 import { storage } from "../utils/storage.js";
 
 const eventNames = Object.freeze({
+  accountChanged: "AccountChanged",
   sosUpdated: "SosUpdated",
   notificationReceived: "NotificationReceived",
   rescueStatusChanged: "RescueStatusChanged",
@@ -13,6 +14,12 @@ const eventNames = Object.freeze({
   dangerousRouteChanged: "DangerousRouteChanged",
   commentCreated: "CommentCreated",
   commentDeleted: "CommentDeleted",
+  credibilityChanged: "CredibilityChanged",
+  supportPointsChanged: "SupportPointsChanged",
+  supporterPerformanceChanged: "SupporterPerformanceChanged",
+  restoreRequestChanged: "RestoreRequestChanged",
+  violationCatalogChanged: "ViolationCatalogChanged",
+  penaltyCatalogChanged: "PenaltyCatalogChanged",
 });
 
 export function createSignalRClient(signalR = globalThis.signalR) {
@@ -28,6 +35,7 @@ export function createSignalRClient(signalR = globalThis.signalR) {
     .build();
 
   return {
+    onAccountChanged: (handler) => connection.on(eventNames.accountChanged, handler),
     onSosUpdated: (handler) => connection.on(eventNames.sosUpdated, handler),
     onNotificationReceived(handler) {
       connection.on(eventNames.notificationReceived, handler);
@@ -42,6 +50,12 @@ export function createSignalRClient(signalR = globalThis.signalR) {
     onDangerousRouteChanged: (handler) => connection.on(eventNames.dangerousRouteChanged, handler),
     onCommentCreated: (handler) => connection.on(eventNames.commentCreated, handler),
     onCommentDeleted: (handler) => connection.on(eventNames.commentDeleted, handler),
+    onCredibilityChanged: (handler) => connection.on(eventNames.credibilityChanged, handler),
+    onSupportPointsChanged: (handler) => connection.on(eventNames.supportPointsChanged, handler),
+    onSupporterPerformanceChanged: (handler) => connection.on(eventNames.supporterPerformanceChanged, handler),
+    onRestoreRequestChanged: (handler) => connection.on(eventNames.restoreRequestChanged, handler),
+    onViolationCatalogChanged: (handler) => connection.on(eventNames.violationCatalogChanged, handler),
+    onPenaltyCatalogChanged: (handler) => connection.on(eventNames.penaltyCatalogChanged, handler),
     onReconnected: (handler) => connection.onreconnected(handler),
     onReconnecting: (handler) => connection.onreconnecting(handler),
     onClosed: (handler) => connection.onclose(handler),

@@ -1,13 +1,19 @@
+using Microsoft.Extensions.Logging;
 using SOS.BLL.DTOs.SupporterPerformance;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class SupporterPerformanceService(
     ISupporterPerformanceRepository repository,
-    TimeProvider timeProvider) : ISupporterPerformanceService
+    TimeProvider timeProvider,
+    ICredibilitySupportNotifier? notifier = null,
+    ILogger<SupporterPerformanceService>? logger = null,
+    ICredibilitySupportRealtimePublisher? realtimePublisher = null) : ISupporterPerformanceService
 {
     public async Task<SupportPointResponseDto> GetSupportPointsAsync(
         Guid actorId,
@@ -105,6 +111,23 @@ public sealed class SupporterPerformanceService(
             key,
             timeProvider.GetUtcNow().UtcDateTime,
             cancellationToken);
+        await TryNotifyAsync(
+            () => notifier!.NotifySupportPointChangedAsync(
+                administratorId,
+                request.TargetUserId,
+                history.SupportPointHistoryId,
+                history.PointDelta,
+                history.BalanceAfter,
+                history.Reason,
+                cancellationToken),
+            NotificationConstants.SupportPointChangedType,
+            history.SupportPointHistoryId,
+            cancellationToken);
+        await PublishSupportPointsChangedAsync(
+            request.TargetUserId,
+            "manual_adjustment",
+            history.SupportPointHistoryId,
+            cancellationToken);
         return MapHistory(history);
     }
 
@@ -125,6 +148,9 @@ public sealed class SupporterPerformanceService(
             throw new UnauthorizedAccessException("You can only request restoration for your own support point history.");
         if (history.PointDelta >= 0)
             throw new InvalidOperationException("Only a support point deduction can be restored.");
+        if (history.PointRestoreRequests.Any(item =>
+                string.Equals(item.Status, "approved", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("This support point deduction has already been restored.");
         if (await repository.HasPendingRestoreRequestAsync(supporterId, history.SupportPointHistoryId, cancellationToken))
             throw new InvalidOperationException("A restore request for this deduction is already pending.");
         var created = await repository.AddRestoreRequestAsync(new PointRestoreRequest
@@ -136,6 +162,20 @@ public sealed class SupporterPerformanceService(
             Status = "pending",
             CreatedAt = timeProvider.GetUtcNow().UtcDateTime
         }, cancellationToken);
+        await TryNotifyAsync(
+            () => notifier!.NotifySupportRestoreRequestedAsync(
+                supporterId,
+                created.RestoreRequestId,
+                cancellationToken),
+            NotificationConstants.SupportRestoreRequestedType,
+            created.RestoreRequestId,
+            cancellationToken);
+        await PublishRestoreRequestChangedAsync(
+            created.RequesterUserId,
+            created.RestoreRequestId,
+            "created",
+            created.Status,
+            cancellationToken);
         return new SupportPointRestoreRequestResponseDto(
             created.RestoreRequestId,
             created.RequesterUserId,
@@ -143,6 +183,134 @@ public sealed class SupporterPerformanceService(
             created.RequestContent,
             created.Status,
             created.CreatedAt);
+    }
+
+    public async Task<SupportPointRestoreRequestListResponseDto> GetRestoreRequestsAsync(
+        string actorRole,
+        SupportPointRestoreRequestListRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureAdministrator(actorRole, "view Support Point restore requests");
+        var normalizedStatus = NormalizeRestoreStatus(request.Status);
+        var pageNumber = Math.Max(1, request.PageNumber);
+        var pageSize = request.PageSize is >= 1 and <= 100 ? request.PageSize : 10;
+        var (items, totalCount) = await repository.GetPagedRestoreRequestsAsync(
+            request.RequesterUserId,
+            normalizedStatus,
+            pageNumber,
+            pageSize,
+            cancellationToken);
+
+        return new SupportPointRestoreRequestListResponseDto(
+            totalCount,
+            pageNumber,
+            pageSize,
+            (int)Math.Ceiling((double)totalCount / pageSize),
+            items.Select(MapRestoreRequest).ToArray());
+    }
+
+    public async Task<SupportPointRestoreRequestDetailDto> GetRestoreRequestByIdAsync(
+        string actorRole,
+        Guid restoreRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureAdministrator(actorRole, "view Support Point restore requests");
+        if (restoreRequestId == Guid.Empty)
+            throw new ArgumentException("Restore request ID is required.", nameof(restoreRequestId));
+
+        var request = await repository.GetRestoreRequestByIdAsync(restoreRequestId, cancellationToken)
+            ?? throw new KeyNotFoundException(
+                $"Support Point restore request with ID '{restoreRequestId}' was not found.");
+        return MapRestoreRequest(request);
+    }
+
+    public async Task<SupportPointRestoreRequestDetailDto> ReviewRestoreRequestAsync(
+        Guid reviewerStaffId,
+        string actorRole,
+        Guid restoreRequestId,
+        ReviewSupportPointRestoreRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureAdministrator(actorRole, "review Support Point restore requests");
+        if (reviewerStaffId == Guid.Empty || restoreRequestId == Guid.Empty)
+            throw new ArgumentException("Reviewer and restore request IDs are required.", nameof(request));
+
+        var decision = request.Decision?.Trim().ToLowerInvariant();
+        if (decision is not ("approved" or "rejected"))
+            throw new ArgumentException("Decision must be approved or rejected.", nameof(request));
+
+        var reviewNote = request.ReviewNote?.Trim() ?? string.Empty;
+        if (reviewNote.Length is < 5 or > 1000)
+            throw new ArgumentException("ReviewNote must be between 5 and 1000 characters.", nameof(request));
+
+        var existing = await repository.GetRestoreRequestByIdAsync(restoreRequestId, cancellationToken)
+            ?? throw new KeyNotFoundException(
+                $"Support Point restore request with ID '{restoreRequestId}' was not found.");
+        if (!string.Equals(existing.Status, "pending", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("This restore request has already been reviewed.");
+
+        var history = existing.SupportPointHistory
+            ?? throw new InvalidOperationException(
+                "The restore request is missing its Support Point history entry.");
+        if (history.PointDelta >= 0)
+            throw new InvalidOperationException("Only a Support Point deduction can be restored.");
+
+        int? restoredPoints = null;
+        if (decision == "approved")
+        {
+            var maximumRestorable = history.PointDelta == int.MinValue
+                ? int.MaxValue
+                : Math.Abs(history.PointDelta);
+            restoredPoints = request.RestoredPoints;
+            if (restoredPoints is null or < 1 || restoredPoints > maximumRestorable)
+            {
+                throw new ArgumentException(
+                    $"RestoredPoints must be between 1 and {maximumRestorable}.",
+                    nameof(request));
+            }
+        }
+        else if (request.RestoredPoints.HasValue)
+        {
+            throw new ArgumentException(
+                "RestoredPoints must be omitted when rejecting a restore request.",
+                nameof(request));
+        }
+
+        var reviewed = await repository.ReviewRestoreRequestAsync(
+            restoreRequestId,
+            reviewerStaffId,
+            decision,
+            restoredPoints,
+            reviewNote,
+            timeProvider.GetUtcNow().UtcDateTime,
+            cancellationToken);
+        await TryNotifyAsync(
+            () => notifier!.NotifySupportRestoreReviewedAsync(
+                reviewerStaffId,
+                reviewed.RequesterUserId,
+                reviewed.RestoreRequestId,
+                decision,
+                reviewed.RestoredPoints,
+                reviewNote,
+                cancellationToken),
+            NotificationConstants.SupportRestoreReviewedType,
+            reviewed.RestoreRequestId,
+            cancellationToken);
+        await PublishRestoreRequestChangedAsync(
+            reviewed.RequesterUserId,
+            reviewed.RestoreRequestId,
+            "reviewed",
+            reviewed.Status,
+            cancellationToken);
+        if (string.Equals(reviewed.Status, "approved", StringComparison.OrdinalIgnoreCase))
+        {
+            await PublishSupportPointsChangedAsync(
+                reviewed.RequesterUserId,
+                "restoration",
+                reviewed.RestoreRequestId,
+                cancellationToken);
+        }
+        return MapRestoreRequest(reviewed);
     }
 
     private static Guid ResolveTarget(Guid actorId, string role, Guid? requested, bool allowMapModerator)
@@ -158,6 +326,48 @@ public sealed class SupporterPerformanceService(
     private static bool IsRole(string actual, string expected) =>
         string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
 
+    private static void EnsureAdministrator(string actorRole, string action)
+    {
+        if (!IsRole(actorRole, "Administrator") && !IsRole(actorRole, "Admin"))
+            throw new UnauthorizedAccessException($"Only Administrators can {action}.");
+    }
+
+    private static string? NormalizeRestoreStatus(string? status)
+    {
+        var normalized = status?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(normalized) &&
+            normalized is not ("pending" or "approved" or "rejected"))
+            throw new ArgumentException("Status must be pending, approved, or rejected.", nameof(status));
+        return string.IsNullOrEmpty(normalized) ? null : normalized;
+    }
+
+    private static SupportPointRestoreRequestDetailDto MapRestoreRequest(PointRestoreRequest request)
+    {
+        var history = request.SupportPointHistory
+            ?? throw new InvalidOperationException(
+                "The restore request is missing its Support Point history entry.");
+        var deductedPoints = history.PointDelta == int.MinValue
+            ? int.MaxValue
+            : Math.Abs(history.PointDelta);
+        return new SupportPointRestoreRequestDetailDto(
+            request.RestoreRequestId,
+            request.RequesterUserId,
+            request.RequesterUser.FullName,
+            request.RequesterUser.Email,
+            history.SupportPointHistoryId,
+            deductedPoints,
+            history.BalanceAfter,
+            history.Reason,
+            history.CreatedAt,
+            request.RequestContent,
+            request.Status,
+            request.RestoredPoints,
+            request.ReviewNote,
+            request.ReviewedByStaffId,
+            request.CreatedAt,
+            request.ReviewedAt);
+    }
+
     private static SupportPointHistoryItemDto MapHistory(SupportPointHistory history) => new(
         history.SupportPointHistoryId,
         history.PointDelta,
@@ -165,5 +375,74 @@ public sealed class SupporterPerformanceService(
         history.EventType,
         history.Reason,
         history.CreatedAt,
-        history.PointRestoreRequests.OrderByDescending(item => item.CreatedAt).FirstOrDefault()?.Status);
+        history.PointRestoreRequests.OrderByDescending(item => item.CreatedAt).FirstOrDefault()?.Status,
+        history.RescueRequestId,
+        history.ViolationRecordId,
+        history.SourceRestoreRequestId,
+        history.PerformedByStaffId);
+
+    private async Task TryNotifyAsync(
+        Func<Task> notification,
+        string notificationType,
+        Guid targetId,
+        CancellationToken cancellationToken)
+    {
+        if (notifier is null) return;
+        try
+        {
+            await notification();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger?.LogError(
+                exception,
+                "Notification {NotificationType} for target {TargetId} could not be queued.",
+                notificationType,
+                targetId);
+        }
+    }
+
+    private Task PublishSupportPointsChangedAsync(
+        Guid userId,
+        string changeType,
+        Guid? resourceId,
+        CancellationToken cancellationToken)
+    {
+        if (realtimePublisher is null) return Task.CompletedTask;
+        return RealtimePublishHelper.TryPublishAsync(
+            () => realtimePublisher.PublishSupportPointsChangedAsync(
+                new AccountMetricChangedDto(
+                    Guid.NewGuid(), userId, changeType, resourceId,
+                    timeProvider.GetUtcNow().UtcDateTime),
+                cancellationToken),
+            logger,
+            CredibilityRealtimeConstants.SupportPointsChangedEvent,
+            resourceId ?? userId,
+            cancellationToken);
+    }
+
+    private Task PublishRestoreRequestChangedAsync(
+        Guid requesterUserId,
+        Guid restoreRequestId,
+        string operation,
+        string status,
+        CancellationToken cancellationToken)
+    {
+        if (realtimePublisher is null) return Task.CompletedTask;
+        return RealtimePublishHelper.TryPublishAsync(
+            () => realtimePublisher.PublishRestoreRequestChangedAsync(
+                new RestoreRequestChangedDto(
+                    Guid.NewGuid(), requesterUserId, restoreRequestId,
+                    "support_points", operation, status,
+                    timeProvider.GetUtcNow().UtcDateTime),
+                cancellationToken),
+            logger,
+            CredibilityRealtimeConstants.RestoreRequestChangedEvent,
+            restoreRequestId,
+            cancellationToken);
+    }
 }

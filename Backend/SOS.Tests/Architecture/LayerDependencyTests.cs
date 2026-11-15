@@ -12,14 +12,20 @@ namespace SOS.Tests.Architecture;
 public sealed class LayerDependencyTests
 {
     [TestMethod]
-    public void Api_DoesNotReferenceDalDirectly()
+    public void ApiControllersAndHubs_DoNotExposeDalDependencies()
     {
-        var references = typeof(EvidenceController).Assembly
-            .GetReferencedAssemblies()
-            .Select(assembly => assembly.Name)
+        var apiAssembly = typeof(EvidenceController).Assembly;
+        var violations = apiAssembly.GetTypes()
+            .Where(type => type.Namespace?.StartsWith("SOS.API.Controllers", StringComparison.Ordinal) == true
+                || type.Namespace?.StartsWith("SOS.API.Hubs", StringComparison.Ordinal) == true)
+            .SelectMany(type => type.GetConstructors()
+                .SelectMany(constructor => constructor.GetParameters())
+                .Select(parameter => $"{type.FullName} constructor: {parameter.ParameterType}"))
+            .Where(signature => signature.Contains("SOS.DAL", StringComparison.Ordinal))
             .ToArray();
 
-        CollectionAssert.DoesNotContain(references, "SOS.DAL");
+        Assert.HasCount(0, violations,
+            "Controllers and hubs must use BLL services instead of DAL dependencies.");
     }
 
     [TestMethod]

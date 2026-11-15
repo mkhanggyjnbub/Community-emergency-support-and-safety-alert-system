@@ -89,6 +89,14 @@ export const credibilityService = {
     );
   },
 
+  async getCheckInStatus() {
+    return dataOf(await credibilityApi.getCheckInStatus(), "loading check-in status");
+  },
+
+  async checkIn() {
+    return dataOf(await credibilityApi.checkIn(), "checking in");
+  },
+
   async reviewRestoreRequest(restoreRequestId, payload, token = null) {
     if (!restoreRequestId) throw new Error("Restore request ID is required.");
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -108,6 +116,8 @@ export const credibilityService = {
         return "badge-restricted";
       case "banned":
         return "badge-banned";
+      case "critical":
+        return "badge-critical";
       default:
         return "badge-secondary";
     }

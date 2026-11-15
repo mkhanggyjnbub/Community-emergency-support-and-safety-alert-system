@@ -45,6 +45,7 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
+app.UseMiddleware<SOS.API.Middleware.SystemActivityMiddleware>();
 app.UseApiExceptionHandling();
 
 if (app.Environment.IsDevelopment())

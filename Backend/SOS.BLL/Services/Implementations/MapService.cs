@@ -1,6 +1,9 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Mappings;
+using SOS.BLL.Exceptions;
+using SOS.BLL.Options;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.BLL.DTOs.Map;
 using SOS.DAL.ExternalServices.Models;
@@ -26,8 +29,11 @@ public sealed class MapService : IMapService
     private readonly IDangerZoneImageStorage? _dangerZoneImageStorage;
     private readonly IDangerZoneRealtimePublisher? _dangerZoneRealtimePublisher;
     private readonly IMapDirectionsClient? _mapDirectionsClient;
+    private readonly ISafeRouteRecommendationService? _safeRouteRecommendationService;
     private readonly IMapModerationNotifier? _mapModerationNotifier;
+    private readonly IMapAiAnalysisService? _mapAiAnalysisService;
     private readonly ILogger<MapService>? _logger;
+    private readonly MapSubmissionLimitOptions _submissionLimits;
 
     private static readonly HashSet<string> RiskLevels =
         new(StringComparer.OrdinalIgnoreCase) { "unknown", "low", "medium", "high", "critical" };
@@ -59,8 +65,11 @@ public sealed class MapService : IMapService
         IDangerZoneImageStorage? dangerZoneImageStorage = null,
         IDangerZoneRealtimePublisher? dangerZoneRealtimePublisher = null,
         IMapDirectionsClient? mapDirectionsClient = null,
+        ISafeRouteRecommendationService? safeRouteRecommendationService = null,
         IMapModerationNotifier? mapModerationNotifier = null,
-        ILogger<MapService>? logger = null)
+        ILogger<MapService>? logger = null,
+        IOptions<MapSubmissionLimitOptions>? submissionLimits = null,
+        IMapAiAnalysisService? mapAiAnalysisService = null)
     {
         _providerConfiguration = providerConfiguration;
         _mapPlacesClient = mapPlacesClient;
@@ -75,9 +84,20 @@ public sealed class MapService : IMapService
         _dangerZoneImageStorage = dangerZoneImageStorage;
         _dangerZoneRealtimePublisher = dangerZoneRealtimePublisher;
         _mapDirectionsClient = mapDirectionsClient;
+        _safeRouteRecommendationService = safeRouteRecommendationService;
         _mapModerationNotifier = mapModerationNotifier;
+        _mapAiAnalysisService = mapAiAnalysisService;
         _logger = logger;
+        _submissionLimits = submissionLimits?.Value ?? new MapSubmissionLimitOptions();
     }
+
+    public Task<MapAiAnalysisResponse> GetMapAiAnalysisAsync(
+        string targetType,
+        Guid targetId,
+        CancellationToken cancellationToken = default) =>
+        (_mapAiAnalysisService
+            ?? throw new InvalidOperationException("Map AI analysis service is unavailable."))
+        .GetOrAnalyzeAsync(targetType, targetId, cancellationToken);
 
     public async Task<IReadOnlyList<DangerZoneResponse>> GetDangerZonesAsync(
         bool includeUnapproved = false,
@@ -107,6 +127,7 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         if (staffId == Guid.Empty) throw new ArgumentException("A staff id is required.", nameof(staffId));
+        ValidateRequiredDangerZoneImage(image, imageFileName, imageContentType, imageSizeBytes);
         var boundary = NormalizeDangerZoneBoundary(request.Boundary);
         ValidateDangerZone(request.ZoneName, request.Description, request.RiskLevel);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -225,7 +246,7 @@ public sealed class MapService : IMapService
             return [];
         }
 
-        // The combined result includes temporary Mapbox data, so BLL must not cache it.
+        // SearchBox references contain a session token and must not be cached by BLL.
         var results = await _mapPlacesClient.SearchAsync(normalizedQuery, cancellationToken);
         return results.Select(place => place.ToResponse()).ToArray();
     }
@@ -245,9 +266,81 @@ public sealed class MapService : IMapService
         return result?.ToResponse();
     }
 
+    public async Task<MapPlaceDetailResponse?> ReverseGeocodeAsync(
+        double latitude,
+        double longitude,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateCoordinate(latitude, longitude, "location");
+        var result = await _mapPlacesClient.ReverseGeocodeAsync(
+            latitude,
+            longitude,
+            cancellationToken);
+        return result?.ToResponse();
+    }
+
     public async Task<MapDirectionsResponse?> GetDirectionsAsync(
         MapDirectionsRequest request,
         CancellationToken cancellationToken = default)
+    {
+        var result = await GetRouteAsync(request, cancellationToken);
+        return result is null
+            ? null
+            : result.Value.Route.ToResponse(result.Value.Profile, result.Value.CalculatedAt);
+    }
+
+    public async Task<SafeMapDirectionsResponse?> GetSafeDirectionsAsync(
+        MapDirectionsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var profile = ValidateDirectionsRequest(request);
+        var routes = await MapDirectionsClient.GetRoutesAsync(
+            request.OriginLatitude,
+            request.OriginLongitude,
+            request.DestinationLatitude,
+            request.DestinationLongitude,
+            profile,
+            cancellationToken);
+        if (routes.Count == 0) return null;
+        if (_safeRouteRecommendationService is null)
+            throw new ExternalServiceUnavailableException("Safe route recommendation is not configured.");
+
+        var recommendation = await _safeRouteRecommendationService.RecommendAsync(
+            routes,
+            cancellationToken);
+        var calculatedAt = _timeProvider.GetUtcNow();
+        return new SafeMapDirectionsResponse(
+            recommendation.RecommendedRouteId,
+            recommendation.Reason,
+            recommendation.Routes
+                .Select(candidate => new SafeMapRouteResponse(
+                    candidate.RouteId,
+                    candidate.IsRecommended,
+                    candidate.Route.ToResponse(profile, calculatedAt),
+                    candidate.RiskAssessment,
+                    candidate.AdditionalDurationSeconds,
+                    candidate.AdditionalDistanceMeters))
+                .ToArray());
+    }
+
+    private async Task<(MapDirectionData Route, string Profile, DateTimeOffset CalculatedAt)?> GetRouteAsync(
+        MapDirectionsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var profile = ValidateDirectionsRequest(request);
+        var route = await MapDirectionsClient.GetRouteAsync(
+            request.OriginLatitude,
+            request.OriginLongitude,
+            request.DestinationLatitude,
+            request.DestinationLongitude,
+            profile,
+            cancellationToken);
+        return route is null
+            ? null
+            : (route, profile, _timeProvider.GetUtcNow());
+    }
+
+    private static string ValidateDirectionsRequest(MapDirectionsRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -277,17 +370,7 @@ public sealed class MapService : IMapService
                 "Origin and destination must be different locations.", nameof(request));
         }
 
-        if (_mapDirectionsClient is null)
-            throw new ExternalServiceUnavailableException("Map directions is not configured.");
-
-        var route = await _mapDirectionsClient.GetRouteAsync(
-            request.OriginLatitude,
-            request.OriginLongitude,
-            request.DestinationLatitude,
-            request.DestinationLongitude,
-            profile,
-            cancellationToken);
-        return route?.ToResponse(profile, _timeProvider.GetUtcNow());
+        return profile;
     }
 
     public async Task<IReadOnlyList<CheckpointResponse>> GetCheckpointsAsync(
@@ -361,6 +444,13 @@ public sealed class MapService : IMapService
             return ToResponse(existing);
         }
 
+        await EnsureSubmissionAllowedAsync(
+            userId,
+            "checkpoint",
+            visibility,
+            now,
+            cancellationToken);
+
         var stored = await FileStorage.UploadAsync(
             userId,
             image,
@@ -425,18 +515,22 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         if (staffId == Guid.Empty) throw new ArgumentException("A staff id is required.", nameof(staffId));
+        if (image is null)
+            throw new ArgumentException(
+                "A checkpoint photo up to 10 MB is required.",
+                nameof(image));
         ValidateCommon(request.CheckpointName, request.Latitude, request.Longitude, request.RiskLevel);
         var status = NormalizeStatus(request.Status);
         var visibility = NormalizeVisibility(request.Visibility);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
-        var storedImage = await UploadOptionalCheckpointImageAsync(
+        var storedImage = (await UploadOptionalCheckpointImageAsync(
             staffId,
             image,
             imageFileName,
             imageContentType,
             imageSizeBytes,
-            cancellationToken);
+            cancellationToken))!;
         var checkpointData = new CreateCheckpointData(
             Guid.CreateVersion7(),
             null,
@@ -446,8 +540,8 @@ public sealed class MapService : IMapService
             request.Longitude,
             NormalizeRisk(request.RiskLevel),
             status,
-            storedImage?.FileName,
-            storedImage is null ? null : staffId,
+            storedImage.FileName,
+            staffId,
             null,
             staffId,
             status == "pending" ? null : staffId,
@@ -462,8 +556,7 @@ public sealed class MapService : IMapService
         }
         catch
         {
-            if (storedImage is not null)
-                await FileStorage.DeleteAsync(staffId, storedImage.FileName, CancellationToken.None);
+            await FileStorage.DeleteAsync(staffId, storedImage.FileName, CancellationToken.None);
             throw;
         }
         var response = ToResponse(checkpoint);
@@ -842,6 +935,12 @@ public sealed class MapService : IMapService
         var visibility = NormalizeVisibility(request.Visibility);
         var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
         var initialStatus = visibility == "private" ? "approved" : "pending";
+        await EnsureSubmissionAllowedAsync(
+            userId,
+            "dangerous_route",
+            visibility,
+            now,
+            cancellationToken);
         var storedImage = await UploadRequiredDangerousRouteImageAsync(
             userId,
             image,
@@ -888,6 +987,10 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         if (staffId == Guid.Empty) throw new ArgumentException("A staff id is required.", nameof(staffId));
+        if (image is null)
+            throw new ArgumentException(
+                "A dangerous route photo up to 10 MB is required.",
+                nameof(image));
         ValidateDangerousRoute(request.RouteName, request.StartLatitude, request.StartLongitude,
             request.EndLatitude, request.EndLongitude, request.RiskLevel);
         var path = NormalizeDangerousRoutePath(request.PathCoordinates, request.StartLatitude,
@@ -896,8 +999,9 @@ public sealed class MapService : IMapService
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var visibility = NormalizeVisibility(request.Visibility);
         var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
-        var storedImage = await UploadOptionalDangerousRouteImageAsync(
-            staffId, image, imageFileName, imageContentType, imageSizeBytes, cancellationToken);
+        var storedImage = await UploadRequiredDangerousRouteImageAsync(
+            staffId, image, imageFileName ?? string.Empty, imageContentType,
+            imageSizeBytes, cancellationToken);
         DangerousRouteData route;
         try
         {
@@ -907,14 +1011,13 @@ public sealed class MapService : IMapService
                     request.StartLatitude, request.StartLongitude, request.EndLatitude, request.EndLongitude,
                     path, NormalizeRisk(request.RiskLevel), status, null, staffId,
                     status == "pending" ? null : staffId,
-                    storedImage?.FileName, storedImage is null ? null : staffId,
+                    storedImage.FileName, staffId,
                     now, now, expiresAt, visibility),
                 cancellationToken);
         }
         catch
         {
-            if (storedImage is not null)
-                await FileStorage.DeleteAsync(staffId, storedImage.FileName, CancellationToken.None);
+            await FileStorage.DeleteAsync(staffId, storedImage.FileName, CancellationToken.None);
             throw;
         }
         var response = ToResponse(route);
@@ -1404,8 +1507,91 @@ public sealed class MapService : IMapService
             .ToArray();
     }
 
+    private async Task EnsureSubmissionAllowedAsync(
+        Guid userId,
+        string submissionType,
+        string visibility,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        var submissions = new List<(
+            DateTime CreatedAt,
+            string Status,
+            string Visibility,
+            string Type)>();
+        if (_checkpointRepository is not null)
+        {
+            var checkpoints = await _checkpointRepository.GetOwnedByUserAsync(
+                userId,
+                cancellationToken);
+            submissions.AddRange(checkpoints
+                .Select(item => (
+                    item.CreatedAt,
+                    item.Status,
+                    item.Visibility,
+                    Type: "checkpoint")));
+        }
+
+        if (_dangerousRouteRepository is not null)
+        {
+            var routes = await _dangerousRouteRepository.GetOwnedByUserAsync(
+                userId,
+                cancellationToken);
+            submissions.AddRange(routes
+                .Select(item => (
+                    item.CreatedAt,
+                    item.Status,
+                    item.Visibility,
+                    Type: "dangerous_route")));
+        }
+
+        if (string.Equals(visibility, "public", StringComparison.OrdinalIgnoreCase))
+        {
+            var pendingCount = submissions.Count(item =>
+                string.Equals(item.Visibility, "public", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(item.Status, "pending", StringComparison.OrdinalIgnoreCase));
+            if (pendingCount >= _submissionLimits.MaxPendingPublicSubmissions)
+                throw new MapSubmissionLimitException(
+                    $"You already have {pendingCount} public map warnings waiting for review. "
+                    + "Wait for a map moderator to review one before submitting another.");
+        }
+
+        var window = TimeSpan.FromHours(_submissionLimits.WindowHours);
+        var windowStart = now - window;
+        var recentSubmissions = submissions
+            .Where(item => item.CreatedAt > windowStart
+                && string.Equals(item.Type, submissionType, StringComparison.Ordinal))
+            .OrderBy(item => item.CreatedAt)
+            .ToArray();
+        if (recentSubmissions.Length >= _submissionLimits.MaxSubmissionsPerTypePerWindow)
+        {
+            var retryAt = recentSubmissions[0].CreatedAt + window;
+            throw new MapSubmissionLimitException(
+                $"You can submit at most {_submissionLimits.MaxSubmissionsPerTypePerWindow} "
+                + $"{submissionType.Replace('_', ' ')} items every {_submissionLimits.WindowHours} hours.",
+                GetRetryAfterSeconds(retryAt, now));
+        }
+
+        if (submissions.Count > 0)
+        {
+            var latestSubmission = submissions.MaxBy(item => item.CreatedAt);
+            var retryAt = latestSubmission.CreatedAt
+                .AddMinutes(_submissionLimits.CooldownMinutes);
+            if (retryAt > now)
+                throw new MapSubmissionLimitException(
+                    $"Please wait {_submissionLimits.CooldownMinutes} minutes between map submissions.",
+                    GetRetryAfterSeconds(retryAt, now));
+        }
+    }
+
+    private static int GetRetryAfterSeconds(DateTime retryAt, DateTime now) =>
+        Math.Max(1, (int)Math.Ceiling((retryAt - now).TotalSeconds));
+
     private ICheckpointRepository Repository => _checkpointRepository
         ?? throw new InvalidOperationException("Checkpoint persistence is not configured.");
+
+    private IMapDirectionsClient MapDirectionsClient => _mapDirectionsClient
+        ?? throw new ExternalServiceUnavailableException("Map directions is not configured.");
 
     private IDangerousRouteRepository DangerousRouteRepository => _dangerousRouteRepository
         ?? throw new InvalidOperationException("Dangerous route persistence is not configured.");
@@ -1434,6 +1620,27 @@ public sealed class MapService : IMapService
             imageContentType,
             imageSizeBytes,
             cancellationToken);
+    }
+
+    private static void ValidateRequiredDangerZoneImage(
+        Stream? image,
+        string? imageFileName,
+        string? imageContentType,
+        long imageSizeBytes)
+    {
+        if (image is null || imageSizeBytes is <= 0 or > MaximumImageSizeBytes)
+            throw new ArgumentException(
+                "A danger zone image up to 10 MB is required.",
+                nameof(image));
+        if (string.IsNullOrWhiteSpace(imageFileName))
+            throw new ArgumentException(
+                "The danger zone image file name is required.",
+                nameof(imageFileName));
+        if (string.IsNullOrWhiteSpace(imageContentType)
+            || !imageContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException(
+                "The danger zone attachment must be an image.",
+                nameof(image));
     }
 
     private IMapSafetyVerificationRepository SafetyVerificationRepository => _safetyVerificationRepository

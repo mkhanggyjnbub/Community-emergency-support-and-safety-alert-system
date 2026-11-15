@@ -1,3 +1,4 @@
+import { subscribeAccountUpdates } from '../realtime/accountUpdates.js';
 import { accountService } from '../services/accountService.js';
 import { loginPage } from '../services/authService.js';
 import { accountPageLink, accountPageParameters } from '../utils/accountNavigation.js';
@@ -5,19 +6,19 @@ import { accountPageLink, accountPageParameters } from '../utils/accountNavigati
 function renderAccountMessage(body, message, type) {
   const row = document.createElement('tr');
   const cell = document.createElement('td');
-  cell.colSpan = type === 'user' ? 7 : 6;
+  cell.colSpan = type === 'user' ? 6 : 5;
   cell.textContent = message;
   row.append(cell); body.replaceChildren(row);
 }
 
-export function renderAccountRows(body, accounts, type, onAction, session = null, onPromote = null) {
+export function renderAccountRows(body, accounts, type, session = null, onPromote = null) {
   body.replaceChildren();
   if (!accounts.length) { renderAccountMessage(body, 'No accounts found.', type); return; }
   for (const account of accounts) {
     const row = document.createElement('tr');
     for (const value of [account.code, account.fullName, account.email, account.role, account.status,
       ...(type === 'user' ? [account.hasEkyc ? 'Confirmed' : 'Unconfirmed'] : [])]) {
-      const cell = document.createElement('td'); cell.textContent = value ?? ''; row.append(cell);
+      const cell = document.createElement('td'); cell.textContent = value ?? ''; cell.title = value ?? ''; row.append(cell);
     }
     if (type === 'user' && session?.role === 'Administrator' && session?.loginType === 'STAFF'
         && ['Customer', 'Supporter'].includes(account.role)) {
@@ -32,7 +33,8 @@ export function renderAccountRows(body, accounts, type, onAction, session = null
       const track = document.createElement('span'); track.className = 'account-role-switch__track'; track.setAttribute('aria-hidden', 'true');
       const label = document.createElement('span'); label.textContent = account.role;
       toggle.append(track, label); roleCell.replaceChildren(toggle);
-      toggle.addEventListener('click', async () => {
+      toggle.addEventListener('click', async event => {
+        event.stopPropagation();
         if (toggle.disabled) return;
         toggle.disabled = true;
         try { await onPromote(account); }
@@ -48,21 +50,18 @@ export function renderAccountRows(body, accounts, type, onAction, session = null
       ekycBadge.className = `status-badge status-${account.hasEkyc ? 'active' : 'pending'}`;
       ekycBadge.textContent = account.hasEkyc ? 'Confirmed' : 'Unconfirmed'; row.children[5].replaceChildren(ekycBadge);
     }
-    const actions = document.createElement('td'); actions.className = 'table-actions';
-    const view = document.createElement('a'); view.className = 'btn-icon'; view.textContent = 'View'; view.title = 'View Details';
-    view.href = accountPageLink('user-detail', { id: account.code, type });
-    const button = document.createElement('button'); button.className = 'btn-icon';
-    const deleted = account.status === 'deleted'; button.textContent = deleted ? 'Restore' : 'Delete'; button.setAttribute('data-action', deleted ? 'restore' : 'delete');
-    button.title = deleted ? 'Restore' : 'Delete'; button.setAttribute('aria-label', button.title);
-    button.addEventListener('click', async () => {
-      if (button.disabled) return;
-      button.disabled = true;
-      try { await onAction(account.code, type, deleted ? 'active' : 'deleted'); }
-      finally { button.disabled = false; }
+    const href = accountPageLink('user-detail', { id: account.code, type });
+    const link = document.createElement('a'); link.className = 'account-row-link';
+    link.href = href; link.textContent = account.fullName || account.code;
+    link.title = account.fullName || account.code;
+    row.children[1].replaceChildren(link);
+    row.className = 'account-row';
+    row.addEventListener('click', event => {
+      if (event.target.closest?.('button, a, input, select, textarea')) return;
+      if (globalThis.getSelection?.()?.toString()) return;
+      window.location.assign(href);
     });
-    actions.append(view);
-    if (session?.role === 'Administrator' && !(type === 'staff' && account.id === session.userId)) actions.append(button);
-    row.append(actions); body.append(row);
+    body.append(row);
   }
 }
 
@@ -103,7 +102,7 @@ export async function mountAccountManagement(root = document) {
   catch (error) { renderAccountMessage(body, error.message, 'user'); if (error.status === 401) window.location.assign(loginPage('STAFF')); return; }
   create.hidden = session.role !== 'Administrator';
   let type = accountPageParameters(window.location).get('tab') === 'staff' ? 'staff' : 'user';
-  let page = 1, sequence = 0, controller, total = 0;
+  let page = 1, sequence = 0, controller, total = 0, disposed = false, appliedFilters;
   const pageSize = 20;
   function filters() {
     role.replaceChildren();
@@ -112,26 +111,45 @@ export async function mountAccountManagement(root = document) {
     }
     ekyc.hidden = type !== 'user'; ekyc.value = '';
     root.getElementById('thEkyc').hidden = type !== 'user';
-    root.querySelectorAll('.user-management-tab').forEach(button => button.classList.toggle('active', button.dataset.tab === type));
+    root.getElementById('userTabs').setAttribute('data-active-tab', type);
+    root.getElementById('accountTable')?.setAttribute('data-account-type', type);
+    root.querySelectorAll('.user-management-tab').forEach(button => {
+      const active = button.dataset.tab === type;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+    });
   }
   function pagination() {
     previous.disabled = page <= 1; next.disabled = page * pageSize >= total;
     info.textContent = `Page ${page} / ${Math.max(1, Math.ceil(total / pageSize))} · ${total} accounts`;
   }
-  async function load() {
+  async function load(background = false) {
+    if (disposed) return;
     const current = ++sequence, requestedType = type;
     controller?.abort(); controller = new AbortController();
-    renderAccountMessage(body, 'Loading...', requestedType); previous.disabled = true; next.disabled = true;
+    if (!background) {
+      appliedFilters = { role: role.value, status: status.value, search: search.value.trim(),
+        ...(requestedType === 'user' && ekyc.value !== '' ? { ekyc: ekyc.value } : {}) };
+      renderAccountMessage(body, 'Loading...', requestedType);
+    }
+    previous.disabled = true; next.disabled = true;
     try {
-      const result = await accountService.fetchAccounts(requestedType, { role: role.value, status: status.value, search: search.value.trim(),
-        ...(requestedType === 'user' && ekyc.value !== '' ? { ekyc: ekyc.value } : {}), page, pageSize }, { signal: controller.signal });
+      const result = await accountService.fetchAccounts(requestedType, { ...appliedFilters, page, pageSize }, { signal: controller.signal });
       if (current !== sequence) return;
       total = result.totalCount;
-      if (page > 1 && !result.items.length) { page = Math.max(1, Math.ceil(total / pageSize)); return load(); }
-      renderAccountRows(body, result.items, requestedType, changeStatus, session, promoteAccount); pagination();
+      if (page > 1 && !result.items.length) { page = Math.max(1, Math.ceil(total / pageSize)); return load(background); }
+      renderAccountRows(body, result.items, requestedType, session, promoteAccount); pagination();
+      if (!background && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+        root.getElementById('accountTable')?.animate?.([
+          { opacity: 0, transform: `translateX(${requestedType === 'staff' ? '12px' : '-12px'})` },
+          { opacity: 1, transform: 'translateX(0)' }
+        ], { duration: 240, easing: 'cubic-bezier(.2,.7,.2,1)' });
     } catch (error) {
       if (current !== sequence || error.name === 'AbortError') return;
-      renderAccountMessage(body, error.message || 'Could not load accounts. Press Search to retry.', requestedType);
+      if ([401, 403].includes(error.status)) { renderAccountMessage(body, error.message || 'You do not have permission to view accounts.', requestedType); dispose(); return; }
+      if (!background) renderAccountMessage(body, error.message || 'Could not load accounts. Press Search to retry.', requestedType);
+      else { pagination(); info.textContent += ' · Live update unavailable. Press Search to retry.'; }
     }
   }
   async function promoteAccount(account) {
@@ -143,22 +161,29 @@ export async function mountAccountManagement(root = document) {
       await load();
     } catch (error) { alert(error.message || 'Could not promote this account. Please try again.'); }
   }
-  async function changeStatus(code, accountType, value) {
-    if (!confirm(`Are you sure you want to ${value === 'deleted' ? 'delete' : 'restore'} this account?`)) return;
-    try { await accountService.updateAccountStatus(code, accountType, value); await load(); }
-    catch (error) { alert(error.message || 'Could not update account.'); }
-  }
   root.getElementById('userTabs').addEventListener('click', event => {
     const button = event.target.closest('.user-management-tab');
-    if (!button || !['user', 'staff'].includes(button.dataset.tab)) return;
+    if (!button || !['user', 'staff'].includes(button.dataset.tab) || type === button.dataset.tab) return;
     type = button.dataset.tab; page = 1; search.value = ''; status.value = ''; filters(); void load();
+  });
+  root.getElementById('userTabs').addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const tab = root.getElementById(event.key === 'ArrowLeft' || event.key === 'Home' ? 'userTab' : 'staffTab');
+    event.preventDefault(); tab.focus(); tab.click();
   });
   root.getElementById('btnFilterSearch').addEventListener('click', () => { page = 1; void load(); });
   search.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); page = 1; void load(); } });
   previous.addEventListener('click', () => { if (page > 1) { page--; void load(); } });
   next.addEventListener('click', () => { if (page * pageSize < total) { page++; void load(); } });
   create.addEventListener('click', () => window.location.assign(accountPageLink('user-create', { type })));
-  window.addEventListener('pagehide', () => { sequence++; controller?.abort(); }, { once: true });
+  const stopUpdates = subscribeAccountUpdates(() => load(true), () => type);
+  const dispose = () => {
+    disposed = true; sequence++; controller?.abort(); stopUpdates();
+    document.removeEventListener?.('sos:logout', dispose);
+  };
+  window.addEventListener('pagehide', dispose, { once: true });
+  document.addEventListener?.('sos:logout', dispose, { once: true });
   filters(); await load();
+  return dispose;
 }
 if (document.getElementById('accountTableBody')) void mountAccountManagement();

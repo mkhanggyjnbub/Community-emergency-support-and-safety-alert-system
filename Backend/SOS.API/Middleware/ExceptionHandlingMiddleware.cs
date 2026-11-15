@@ -41,6 +41,7 @@ public sealed class ExceptionHandlingMiddleware(
                 RegistrationEmailUnavailableException delivery => delivery.RetryAfterSeconds,
                 EvidenceRecoveryEmailUnavailableException delivery => delivery.RetryAfterSeconds,
                 EvidenceRateLimitException rateLimit => rateLimit.RetryAfterSeconds,
+                MapSubmissionLimitException rateLimit => rateLimit.RetryAfterSeconds,
                 _ => (int?)null
             };
             if (retryAfterSeconds is not null)
@@ -63,6 +64,9 @@ public sealed class ExceptionHandlingMiddleware(
                 StatusCodes.Status429TooManyRequests,
                 ApiResponse<object>.Fail(exception.Message)),
             EvidenceRateLimitException => (
+                StatusCodes.Status429TooManyRequests,
+                ApiResponse<object>.Fail(exception.Message)),
+            MapSubmissionLimitException => (
                 StatusCodes.Status429TooManyRequests,
                 ApiResponse<object>.Fail(exception.Message)),
             ExpiredPasswordResetException => (

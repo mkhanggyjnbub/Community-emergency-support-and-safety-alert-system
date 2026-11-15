@@ -1,3 +1,4 @@
+import { mountAccountStatusActions } from '../components/accountStatusActions.js';
 import { accountService } from '../services/accountService.js';
 import { credibilityService } from '../services/credibilityService.js';
 import { supporterPerformanceService } from '../services/supporterPerformanceService.js';
@@ -7,7 +8,11 @@ import { accountPageParameters } from '../utils/accountNavigation.js';
 const historyState = { pageNumber: 1, totalPages: 1 };
 const supportHistoryState = { pageNumber: 1, totalPages: 1 };
 const restoreState = { pageNumber: 1, totalPages: 1 };
+const supportRestoreState = { pageNumber: 1, totalPages: 1 };
 let selectedRestoreRequest = null;
+let deepLinkedRestoreRequestId = null;
+let activeDetailRealtimeContext = null;
+let detailRealtimeTimer = null;
 
 export function credibilityAccessForRole(role) {
     const normalizedRole = role?.trim().toLowerCase();
@@ -31,6 +36,7 @@ export async function init() {
     try { session = await accountService.requireAccess(); }
     catch (error) { showError(error.message); return; }
     const parameters = accountPageParameters(window.location);
+    deepLinkedRestoreRequestId = parameters.get('request')?.trim() || null;
     const id = parameters.get('id')?.trim();
     const type = parameters.get('type') || 'user';
     if (!id || !['user', 'staff'].includes(type)) {
@@ -48,17 +54,53 @@ export async function init() {
             document.getElementById('credibilityHistorySection').style.display = access.canViewHistory ? '' : 'none';
             document.getElementById('restoreRequestsSection').style.display = access.canManageRestoreRequests ? '' : 'none';
             const isSupporter = detail.role === 'Supporter';
+            activeDetailRealtimeContext = { userId: detail.id, access, isSupporter };
             document.getElementById('accountSupportHistoryTab').hidden = !isSupporter;
+            document.getElementById('accountSupportRestoreTab').hidden = !isSupporter;
             setupCredibilityPanels(detail.id, access, isSupporter);
             const requests = [loadCurrentCredibility(detail.id)];
             if (isSupporter) requests.push(loadSupporterPerformance(detail.id));
             if (access.canViewHistory) requests.push(loadCredibilityHistory(detail.id));
             if (access.canManageRestoreRequests) requests.push(loadRestoreRequests(detail.id));
             await Promise.all(requests);
+            if (access.canManageRestoreRequests && parameters.get('section') === 'restore') {
+                const restoreType = parameters.get('restore') === 'support' && isSupporter
+                    ? 'support'
+                    : 'credibility';
+                const restoreTab = document.querySelector(
+                    `[data-account-restore-type="${restoreType}"]`
+                );
+                if (restoreTab && !restoreTab.hidden) restoreTab.click();
+                document.getElementById('restoreRequestsSection').scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'start'
+                });
+            }
         }
     } catch (error) {
         showError(error.message || 'Could not load account details. Please try again.');
     }
+}
+
+function scheduleDetailRealtimeRefresh(event) {
+    const context = activeDetailRealtimeContext;
+    if (!context) return;
+    const subjectUserId = event?.detail?.subjectUserId ?? event?.detail?.requesterUserId;
+    if (subjectUserId && String(subjectUserId).toLowerCase() !== String(context.userId).toLowerCase()) return;
+    if (detailRealtimeTimer !== null) window.clearTimeout(detailRealtimeTimer);
+    detailRealtimeTimer = window.setTimeout(async () => {
+        const tasks = [loadCurrentCredibility(context.userId)];
+        if (context.isSupporter) tasks.push(loadSupporterPerformance(context.userId));
+        if (context.access.canViewHistory) {
+            tasks.push(loadCredibilityHistory(context.userId));
+            if (context.isSupporter) tasks.push(loadSupportPointHistory(context.userId));
+        }
+        if (context.access.canManageRestoreRequests) {
+            tasks.push(loadRestoreRequests(context.userId));
+            if (context.isSupporter) tasks.push(loadSupportRestoreRequests(context.userId));
+        }
+        await Promise.allSettled(tasks);
+    }, 150);
 }
 
 function renderDetail(profile) {
@@ -69,6 +111,7 @@ function renderDetail(profile) {
     // --- Header ---
     document.getElementById('fullName').textContent = profile.fullName || 'Unknown';
     document.getElementById('emailValue').textContent = profile.email || 'N/A';
+    document.getElementById('emailValue').title = profile.email || 'N/A';
     document.getElementById('phoneValue').textContent = profile.phoneNumber || 'N/A';
 
     if(profile.avatarUrl) {
@@ -208,17 +251,6 @@ function setupEventHandlers(profile, type, session) {
         // Pre-fill data
         document.getElementById('editFullName').value = profile.fullName || '';
         document.getElementById('editEmail').value = profile.email || '';
-        document.getElementById('editPhone').value = profile.phoneNumber || '';
-
-        if (profile.accountType === 'Staff') {
-            document.getElementById('userOnlyEditFields').style.display = 'none';
-        } else {
-            document.getElementById('userOnlyEditFields').style.display = 'block';
-            document.getElementById('editDob').value = profile.dateOfBirth || '';
-            document.getElementById('editGender').value = profile.gender || 'Male';
-            document.getElementById('editAddress').value = profile.address || '';
-        }
-
         editProfileModal.classList.add('active');
     };
 
@@ -236,10 +268,11 @@ function setupEventHandlers(profile, type, session) {
         const data = {
             fullName: document.getElementById('editFullName').value,
             email: document.getElementById('editEmail').value,
-            phoneNumber: document.getElementById('editPhone').value,
-            dateOfBirth: document.getElementById('editDob').value || null,
-            gender: document.getElementById('editGender').value,
-            address: document.getElementById('editAddress').value
+            // Preserve fields that are no longer editable in this dialog.
+            phoneNumber: profile.phoneNumber ?? null,
+            dateOfBirth: profile.dateOfBirth ?? null,
+            gender: profile.gender ?? null,
+            address: profile.address ?? null
         };
 
         saveEditProfile.disabled = true;
@@ -255,40 +288,7 @@ function setupEventHandlers(profile, type, session) {
         }
     };
 
-    // 2. Suspend / Unban Toggle
-    const btnToggleStatus = document.getElementById('btnToggleStatus');
-    const isSuspended = (profile.status || '').toLowerCase() === 'suspended';
-
-    // Update button visual initially
-    if (isSuspended) {
-        btnToggleStatus.innerHTML = `
-            <svg xmlns="http://www.3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
-            Unban Account
-        `;
-        btnToggleStatus.className = "btn-outline btn-sm action-btn"; // Green-ish or standard outline
-        btnToggleStatus.style.color = "#10b981";
-        btnToggleStatus.style.borderColor = "#10b981";
-    }
-
-    btnToggleStatus.onclick = async () => {
-        if (btnToggleStatus.disabled) return;
-        const newStatus = isSuspended ? 'active' : 'suspended';
-        const confirmMsg = isSuspended ? "Are you sure you want to unban this account?" : "Are you sure you want to suspend this account?";
-
-        if (!confirm(confirmMsg)) return;
-
-        btnToggleStatus.disabled = true;
-        try {
-            await accountService.updateAccountStatus(profile.code, type, newStatus);
-            alert("Account status updated!");
-            window.location.reload();
-        } catch (error) {
-            alert(error.message || "Failed to update status.");
-            console.error(error);
-        } finally {
-            btnToggleStatus.disabled = false;
-        }
-    };
+    mountAccountStatusActions(profile, type, session);
 
     // 3. Edit Credibility Score
     const btnEditScore = document.getElementById('btnEditScore');
@@ -297,19 +297,24 @@ function setupEventHandlers(profile, type, session) {
     const cancelEditScore = document.getElementById('cancelEditScore');
     const saveEditScore = document.getElementById('saveEditScore');
     const editScoreForm = document.getElementById('editScoreForm');
+    const editScoreFeedback = document.getElementById('credibilityUpdateFeedback');
 
     if (btnEditScore) btnEditScore.hidden = session.role !== 'Administrator';
     if (btnEditScore && session.role === 'Administrator') {
         btnEditScore.onclick = () => {
             document.getElementById('editScoreValue').value = '';
             document.getElementById('editScoreReason').value = '';
+            editScoreFeedback.textContent = '';
             document.getElementById('currentScoreHint').textContent =
                 `Current score: ${document.getElementById('statScore').textContent}. Use a positive value to add points or a negative value to deduct points.`;
             editScoreModal.classList.add('active');
             document.getElementById('editScoreValue').focus();
         };
 
-        const closeScore = () => editScoreModal.classList.remove('active');
+        const closeScore = () => {
+            editScoreModal.classList.remove('active');
+            editScoreFeedback.textContent = '';
+        };
         closeEditScoreModal.onclick = closeScore;
         cancelEditScore.onclick = closeScore;
 
@@ -323,10 +328,11 @@ function setupEventHandlers(profile, type, session) {
             const pointDelta = Number.parseInt(document.getElementById('editScoreValue').value, 10);
             const reason = document.getElementById('editScoreReason').value.trim();
             if (!Number.isInteger(pointDelta) || pointDelta === 0) {
-                alert('Point change must be a non-zero whole number.');
+                editScoreFeedback.textContent = 'Point change must be a non-zero whole number.';
                 return;
             }
             saveEditScore.disabled = true;
+            editScoreFeedback.textContent = 'Saving credibility points...';
 
             try {
                 const result = await credibilityService.updateCredibilityPoint({
@@ -338,10 +344,9 @@ function setupEventHandlers(profile, type, session) {
                 renderCredibilitySummary(result);
                 historyState.pageNumber = 1;
                 await loadCredibilityHistory(profile.id);
-                editScoreModal.classList.remove('active');
-                alert('Credibility points updated successfully.');
+                closeScore();
             } catch (error) {
-                alert(error.message || 'Failed to update credibility points.');
+                editScoreFeedback.textContent = error.message || 'Failed to update credibility points.';
                 console.error(error);
             } finally {
                 saveEditScore.disabled = false;
@@ -476,9 +481,31 @@ function setupCredibilityPanels(userId, access, isSupporter) {
 
     if (!access.canManageRestoreRequests) return;
 
+    let activeRestoreType = 'credibility';
+    const restoreTabs = [...document.querySelectorAll('[data-account-restore-type]')];
+    const loadActiveRestoreRequests = () => activeRestoreType === 'support'
+        ? loadSupportRestoreRequests(userId)
+        : loadRestoreRequests(userId);
+    const selectRestoreType = type => {
+        if (type === 'support' && !isSupporter) return;
+        activeRestoreType = type;
+        restoreTabs.forEach(tab => tab.setAttribute(
+            'aria-selected',
+            String(tab.dataset.accountRestoreType === type)
+        ));
+        document.getElementById('accountCredibilityRestorePanel').hidden = type !== 'credibility';
+        document.getElementById('accountSupportRestorePanel').hidden = type !== 'support';
+        void loadActiveRestoreRequests();
+    };
+    restoreTabs.forEach(tab => tab.addEventListener(
+        'click',
+        () => selectRestoreType(tab.dataset.accountRestoreType)
+    ));
+
     document.getElementById('restoreStatusFilter').addEventListener('change', () => {
         restoreState.pageNumber = 1;
-        void loadRestoreRequests(userId);
+        supportRestoreState.pageNumber = 1;
+        void loadActiveRestoreRequests();
     });
     document.getElementById('restorePrevious').addEventListener('click', () => {
         if (restoreState.pageNumber <= 1) return;
@@ -490,12 +517,27 @@ function setupCredibilityPanels(userId, access, isSupporter) {
         restoreState.pageNumber += 1;
         void loadRestoreRequests(userId);
     });
+    document.getElementById('supportRestorePrevious').addEventListener('click', () => {
+        if (supportRestoreState.pageNumber <= 1) return;
+        supportRestoreState.pageNumber -= 1;
+        void loadSupportRestoreRequests(userId);
+    });
+    document.getElementById('supportRestoreNext').addEventListener('click', () => {
+        if (supportRestoreState.pageNumber >= supportRestoreState.totalPages) return;
+        supportRestoreState.pageNumber += 1;
+        void loadSupportRestoreRequests(userId);
+    });
 
     const reviewModal = document.getElementById('reviewRestoreModal');
     const closeReview = () => {
         reviewModal.classList.remove('active');
         selectedRestoreRequest = null;
         document.getElementById('reviewRestoreFeedback').textContent = '';
+        document.getElementById('reviewDecision').disabled = false;
+        document.getElementById('reviewRestoredPoints').disabled = false;
+        document.getElementById('reviewNote').disabled = false;
+        document.getElementById('submitReviewRestore').hidden = false;
+        document.getElementById('cancelReviewRestore').textContent = 'Cancel';
     };
     document.getElementById('closeReviewRestoreModal').addEventListener('click', closeReview);
     document.getElementById('cancelReviewRestore').addEventListener('click', closeReview);
@@ -518,19 +560,41 @@ function setupCredibilityPanels(userId, access, isSupporter) {
         submit.disabled = true;
         feedback.textContent = 'Saving review...';
         try {
-            await credibilityService.reviewRestoreRequest(selectedRestoreRequest.restoreRequestId, {
+            const reviewPayload = {
                 decision,
                 reviewNote,
                 restoredPoints
-            });
+            };
+            if (selectedRestoreRequest.type === 'support') {
+                await supporterPerformanceService.reviewRestoreRequest(
+                    selectedRestoreRequest.item.restoreRequestId,
+                    reviewPayload
+                );
+            } else {
+                await credibilityService.reviewRestoreRequest(
+                    selectedRestoreRequest.item.restoreRequestId,
+                    reviewPayload
+                );
+            }
+            const reviewedType = selectedRestoreRequest.type;
             closeReview();
-            historyState.pageNumber = 1;
-            restoreState.pageNumber = 1;
-            await Promise.all([
-                loadCurrentCredibility(userId),
-                loadCredibilityHistory(userId),
-                loadRestoreRequests(userId)
-            ]);
+            if (reviewedType === 'support') {
+                supportHistoryState.pageNumber = 1;
+                supportRestoreState.pageNumber = 1;
+                await Promise.all([
+                    loadSupporterPerformance(userId),
+                    loadSupportPointHistory(userId),
+                    loadSupportRestoreRequests(userId)
+                ]);
+            } else {
+                historyState.pageNumber = 1;
+                restoreState.pageNumber = 1;
+                await Promise.all([
+                    loadCurrentCredibility(userId),
+                    loadCredibilityHistory(userId),
+                    loadRestoreRequests(userId)
+                ]);
+            }
         } catch (error) {
             feedback.textContent = error.message || 'Failed to review restore request.';
             console.error('Failed to review restore request:', error);
@@ -634,7 +698,7 @@ async function loadRestoreRequests(userId) {
                 reviewButton.type = 'button';
                 reviewButton.className = 'btn-outline btn-sm';
                 reviewButton.textContent = 'Review';
-                reviewButton.addEventListener('click', () => openRestoreReview(item));
+                reviewButton.addEventListener('click', () => openRestoreReview(item, 'credibility'));
                 actionCell.append(reviewButton);
             } else {
                 actionCell.textContent = item.reviewNote || 'Reviewed';
@@ -642,6 +706,13 @@ async function loadRestoreRequests(userId) {
             row.append(actionCell);
             body.append(row);
         });
+        const deepLinkedRequest = result.items.find(
+            item => item.restoreRequestId === deepLinkedRestoreRequestId
+        );
+        if (deepLinkedRequest) {
+            deepLinkedRestoreRequestId = null;
+            openRestoreReview(deepLinkedRequest, 'credibility');
+        }
         updatePagination('restore', restoreState);
     } catch (error) {
         feedback.textContent = error.message || 'Failed to load restore requests.';
@@ -650,28 +721,119 @@ async function loadRestoreRequests(userId) {
     }
 }
 
-function openRestoreReview(item) {
-    selectedRestoreRequest = item;
-    const maximumPoints = Math.abs(item.pointDelta);
-    document.getElementById('reviewDeduction').textContent = `${item.pointDelta} points`;
-    document.getElementById('reviewOriginalReason').textContent = item.historyReason;
+async function loadSupportRestoreRequests(userId) {
+    const feedback = document.getElementById('supportRestoreRequestsFeedback');
+    const body = document.getElementById('supportRestoreRequestsBody');
+    feedback.textContent = 'Loading Support Point restore requests...';
+    body.replaceChildren();
+
+    try {
+        const result = await supporterPerformanceService.getRestoreRequests({
+            requesterUserId: userId,
+            status: document.getElementById('restoreStatusFilter').value,
+            pageNumber: supportRestoreState.pageNumber,
+            pageSize: 10
+        });
+        supportRestoreState.pageNumber = result.pageNumber;
+        supportRestoreState.totalPages = Math.max(result.totalPages, 1);
+        feedback.textContent = result.totalItems === 0
+            ? 'No Support Point restore requests found.'
+            : '';
+        result.items.forEach(item => {
+            const row = document.createElement('tr');
+            appendTextCell(row, new Date(item.createdAt).toLocaleString());
+            appendTextCell(row, `-${item.deductedPoints}`, 'point-negative');
+            appendTextCell(row, item.deductionReason);
+            appendTextCell(row, item.requestContent);
+            const statusLabel = item.status === 'approved' && item.restoredPoints
+                ? `approved (+${item.restoredPoints})`
+                : item.status;
+            const statusCell = appendTextCell(row, statusLabel);
+            statusCell.classList.add(`restore-status-${item.status}`);
+            const actionCell = document.createElement('td');
+            {
+                const detailButton = document.createElement('button');
+                detailButton.type = 'button';
+                detailButton.className = 'btn-outline btn-sm';
+                detailButton.textContent = item.status === 'pending' ? 'Review' : 'View';
+                detailButton.addEventListener('click', async () => {
+                    detailButton.disabled = true;
+                    feedback.textContent = 'Loading request details...';
+                    try {
+                        const detail = await supporterPerformanceService.getRestoreRequestById(
+                            item.restoreRequestId
+                        );
+                        feedback.textContent = '';
+                        openRestoreReview(detail, 'support');
+                    } catch (error) {
+                        feedback.textContent = error.message || 'Failed to load the restore request.';
+                    } finally {
+                        detailButton.disabled = false;
+                    }
+                });
+                actionCell.append(detailButton);
+            }
+            row.append(actionCell);
+            body.append(row);
+        });
+        const deepLinkedRequest = result.items.find(
+            item => item.restoreRequestId === deepLinkedRestoreRequestId
+        );
+        if (deepLinkedRequest) {
+            deepLinkedRestoreRequestId = null;
+            const detail = await supporterPerformanceService.getRestoreRequestById(
+                deepLinkedRequest.restoreRequestId
+            );
+            openRestoreReview(detail, 'support');
+        }
+        updatePagination('supportRestore', supportRestoreState);
+    } catch (error) {
+        feedback.textContent = error.message || 'Failed to load Support Point restore requests.';
+        updatePagination('supportRestore', supportRestoreState);
+        console.error('Failed to load Support Point restore requests:', error);
+    }
+}
+
+function openRestoreReview(item, type) {
+    selectedRestoreRequest = { type, item };
+    const isPending = item.status === 'pending';
+    const maximumPoints = type === 'support'
+        ? Number(item.deductedPoints)
+        : Math.abs(item.pointDelta);
+    document.getElementById('reviewRestoreTitle').textContent = `${isPending ? 'Review' : 'View'} ${
+        type === 'support' ? 'Support Point' : 'credibility'
+    } restore request`;
+    document.getElementById('reviewDeduction').textContent = `-${maximumPoints} points`;
+    document.getElementById('reviewOriginalReason').textContent = type === 'support'
+        ? item.deductionReason
+        : item.historyReason;
     document.getElementById('reviewRequestReason').textContent = item.requestContent;
-    document.getElementById('reviewDecision').value = 'approved';
+    const decision = document.getElementById('reviewDecision');
+    decision.value = isPending ? 'approved' : item.status;
+    decision.disabled = !isPending;
     const restoredPoints = document.getElementById('reviewRestoredPoints');
     restoredPoints.max = String(maximumPoints);
-    restoredPoints.value = String(maximumPoints);
-    document.getElementById('reviewPointsHint').textContent = `Maximum: ${maximumPoints} points.`;
-    document.getElementById('reviewNote').value = '';
+    restoredPoints.value = String(isPending ? maximumPoints : (item.restoredPoints ?? ''));
+    restoredPoints.disabled = !isPending;
+    document.getElementById('reviewPointsHint').textContent = isPending
+        ? `Maximum: ${maximumPoints} points.`
+        : `Originally deducted: ${maximumPoints} points.`;
+    const reviewNote = document.getElementById('reviewNote');
+    reviewNote.value = isPending ? '' : (item.reviewNote || 'No review note.');
+    reviewNote.disabled = !isPending;
     document.getElementById('reviewRestoreFeedback').textContent = '';
+    document.getElementById('submitReviewRestore').hidden = !isPending;
+    document.getElementById('cancelReviewRestore').textContent = isPending ? 'Cancel' : 'Close';
     updateRestoreReviewForm();
     document.getElementById('reviewRestoreModal').classList.add('active');
-    document.getElementById('reviewNote').focus();
+    (isPending ? reviewNote : document.getElementById('cancelReviewRestore')).focus();
 }
 
 function updateRestoreReviewForm() {
     const approved = document.getElementById('reviewDecision').value === 'approved';
     document.getElementById('restoredPointsGroup').style.display = approved ? 'block' : 'none';
-    document.getElementById('reviewRestoredPoints').required = approved;
+    document.getElementById('reviewRestoredPoints').required = approved &&
+        selectedRestoreRequest?.item?.status === 'pending';
 }
 
 function appendTextCell(row, value, className = '') {
@@ -689,6 +851,23 @@ function updatePagination(prefix, state) {
 }
 
 if (document.getElementById('loadingIndicator')) void init();
+
+const detailRealtimeEvents = [
+    'sos:credibility-changed',
+    'sos:support-points-changed',
+    'sos:supporter-performance-changed',
+    'sos:restore-request-changed',
+    'sos:credibility-support-sync'
+];
+for (const eventName of detailRealtimeEvents) {
+    document.addEventListener(eventName, scheduleDetailRealtimeRefresh);
+}
+window.addEventListener('pagehide', () => {
+    if (detailRealtimeTimer !== null) window.clearTimeout(detailRealtimeTimer);
+    for (const eventName of detailRealtimeEvents) {
+        document.removeEventListener(eventName, scheduleDetailRealtimeRefresh);
+    }
+}, { once: true });
 
 // Keep modal keyboard navigation inside the visible dialog and return focus on close.
 for (const modal of document.querySelectorAll('.modal')) {

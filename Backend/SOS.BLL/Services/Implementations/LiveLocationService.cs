@@ -40,7 +40,7 @@ public sealed class LiveLocationService : ILiveLocationService
         };
         var now = _clock.GetUtcNow();
         var sample = ValidateSample(request.Latitude, request.Longitude, request.Accuracy,
-            request.CapturedAt, now);
+            request.CapturedAt, now, request.Speed, request.Device);
         var state = new LiveLocationStateData(userId, ownCircle.OwnerUser.FullName, sample,
             now, duration is { } value ? now.Add(value) : null);
         _store.Set(state);
@@ -55,7 +55,7 @@ public sealed class LiveLocationService : ILiveLocationService
         if (_store.Get(userId, now) is null)
             throw new InvalidOperationException("Live location sharing is no longer active.");
         var sample = ValidateSample(request.Latitude, request.Longitude, request.Accuracy,
-            request.CapturedAt, now);
+            request.CapturedAt, now, request.Speed, request.Device);
         if (!_store.TryUpdate(userId, sample, now, out var state) || state is null)
             throw new InvalidOperationException("Live location sharing expired or the sample is older than the latest update.");
         var circles = await EligibleCirclesAsync(userId, cancellationToken);
@@ -170,11 +170,13 @@ public sealed class LiveLocationService : ILiveLocationService
             member.MemberUserId == userId && member.Status == "accepted" && member.LocationSharingConsent);
 
     private static Guid[] Recipients(SafetyCircle circle) =>
-        circle.SafetyCircleMembers.Select(member => member.MemberUserId)
+        circle.SafetyCircleMembers.Where(member => member.Status == "accepted")
+            .Select(member => member.MemberUserId)
             .Append(circle.OwnerUserId).Distinct().ToArray();
 
     private static LiveLocationSampleData ValidateSample(double latitude, double longitude,
-        double? accuracy, DateTimeOffset capturedAt, DateTimeOffset now)
+        double? accuracy, DateTimeOffset capturedAt, DateTimeOffset now,
+        double? speed, LiveDeviceStatus? device)
     {
         if (!double.IsFinite(latitude) || latitude is < -90 or > 90 ||
             !double.IsFinite(longitude) || longitude is < -180 or > 180 ||
@@ -182,7 +184,27 @@ public sealed class LiveLocationService : ILiveLocationService
             capturedAt == default || capturedAt > now.AddSeconds(5) ||
             capturedAt < now.Subtract(MaximumSampleAge))
             throw new ArgumentException("Enter a valid, recent location sample.");
-        return new LiveLocationSampleData(latitude, longitude, accuracy, capturedAt);
+        var validSpeed = speed is { } s && double.IsFinite(s) && s >= 0 ? speed : null;
+        LiveDeviceStatusData? status = null;
+        if (device is not null && device.CapturedAt != default &&
+            device.CapturedAt <= now.AddSeconds(5) && device.CapturedAt >= now.Subtract(Freshness))
+        {
+            var network = device.NetworkType is "wifi" or "mobile" or "ethernet" or "none" or "other"
+                ? device.NetworkType : null;
+            var ssid = device.WifiSsidConsent && network == "wifi" &&
+                device.WifiSsidStatus == "available" && !string.IsNullOrWhiteSpace(device.WifiSsid) &&
+                device.WifiSsid.Length <= 32 && !device.WifiSsid.Any(char.IsControl)
+                    ? device.WifiSsid : null;
+            var ssidStatus = !device.WifiSsidConsent ? "notShared"
+                : network != "wifi" ? "notConnected"
+                : ssid is not null ? "available"
+                : device.WifiSsidStatus is "permissionDenied" or "unsupported"
+                    ? device.WifiSsidStatus : "unavailable";
+            status = new LiveDeviceStatusData(device.CapturedAt,
+                device.BatteryPercentage is >= 0 and <= 100 ? device.BatteryPercentage : null,
+                device.IsCharging, network, device.WifiSsidConsent, ssid, ssidStatus);
+        }
+        return new LiveLocationSampleData(latitude, longitude, accuracy, capturedAt, validSpeed, status);
     }
 
     private static LiveLocationResponse ToResponse(SafetyCircle circle, LiveLocationStateData state,
@@ -199,9 +221,15 @@ public sealed class LiveLocationService : ILiveLocationService
         var displayName = string.IsNullOrWhiteSpace(evocativeName)
             ? participant.FullName
             : evocativeName.Trim();
+        var device = state.Sample.Device;
+        var liveDevice = device is not null && now - device.CapturedAt <= Freshness
+            ? new LiveDeviceStatus(device.CapturedAt, device.BatteryPercentage, device.IsCharging,
+                device.NetworkType, device.WifiSsidConsent,
+                device.WifiSsidConsent ? device.WifiSsid : null, device.WifiSsidStatus)
+            : null;
         return new LiveLocationResponse(circle.CircleId, state.UserId, displayName, participant.AvatarUrl,
             state.Sample.Latitude, state.Sample.Longitude, state.Sample.Accuracy,
             state.Sample.CapturedAt, state.ExpiresAt, state.Sample.CapturedAt.Add(Freshness),
-            now - state.Sample.CapturedAt <= Freshness);
+            now - state.Sample.CapturedAt <= Freshness, state.Sample.Speed, liveDevice);
     }
 }

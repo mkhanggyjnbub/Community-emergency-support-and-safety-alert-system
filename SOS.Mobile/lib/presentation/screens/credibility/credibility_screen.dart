@@ -6,6 +6,7 @@ import '../../../providers/credibility_provider.dart';
 import '../penalty/penalty_screen.dart';
 import '../violation_behavior/violation_behavior_screen.dart';
 import 'credibility_history_screen.dart';
+import 'credibility_restore_requests_screen.dart';
 import 'supporter_performance_screen.dart';
 
 class CredibilityScreen extends StatefulWidget {
@@ -27,10 +28,11 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
   }
 
   void _loadCredibility() {
-    Provider.of<CredibilityProvider>(
-      context,
-      listen: false,
-    ).fetchCurrentCredibility(targetUserId: widget.targetUserId);
+    final provider = Provider.of<CredibilityProvider>(context, listen: false);
+    provider.fetchCurrentCredibility(targetUserId: widget.targetUserId);
+    if (widget.targetUserId == null) {
+      provider.fetchCheckInStatus();
+    }
   }
 
   Color _getStatusColor(String status) {
@@ -148,6 +150,9 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
               await provider.fetchCurrentCredibility(
                 targetUserId: widget.targetUserId,
               );
+              if (widget.targetUserId == null) {
+                await provider.fetchCheckInStatus();
+              }
             },
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -156,9 +161,13 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   _buildSupporterView(data)
                 else
                   _buildCustomerView(data),
+                if (widget.targetUserId == null) ...[
+                  const SizedBox(height: 16),
+                  _buildCheckInCard(provider),
+                ],
                 const SizedBox(height: 20),
                 const Text(
-                  'CREDIBILITY FEATURES',
+                  'MORE',
                   style: TextStyle(
                     color: Color(0xFF64748B),
                     fontSize: 12,
@@ -171,8 +180,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   icon: Icons.history,
                   iconBg: const Color(0xFFD9FAED),
                   iconColor: const Color(0xFF0FAD7E),
-                  title: 'Point History',
-                  subtitle: 'View point changes and submit restore requests',
+                  title: 'History',
+                  subtitle: 'Point changes and restore requests',
                   onTap: () {
                     Navigator.push(
                       context,
@@ -187,14 +196,35 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   },
                 ),
                 const SizedBox(height: 10),
+                if (widget.targetUserId == null) ...[
+                  _buildActionCard(
+                    icon: Icons.restore_outlined,
+                    iconBg: const Color(0xFFF3E8FF),
+                    iconColor: const Color(0xFF7E22CE),
+                    title: 'Restore requests',
+                    subtitle: isSupporter
+                        ? 'Credibility and Support Point requests'
+                        : 'Credibility requests and review status',
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => CredibilityRestoreRequestsScreen(
+                            includeSupportPoints: isSupporter,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (isSupporter && widget.targetUserId == null) ...[
                   _buildActionCard(
                     icon: Icons.insights_outlined,
                     iconBg: const Color(0xFFE0F2FE),
                     iconColor: const Color(0xFF0284C7),
-                    title: 'Supporter Performance',
-                    subtitle:
-                        'View assigned tasks, completions and response metrics',
+                    title: 'Performance',
+                    subtitle: 'Tasks, completion rate and response time',
                     onTap: () {
                       Navigator.push(
                         context,
@@ -210,9 +240,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   icon: Icons.gavel_outlined,
                   iconBg: const Color(0xFFFFF3D6),
                   iconColor: const Color(0xFFF59E0B),
-                  title: 'Violation Behaviors',
-                  subtitle:
-                      'View violation definitions and their severity levels',
+                  title: 'Violations',
+                  subtitle: 'Rules and severity levels',
                   onTap: () {
                     Navigator.push(
                       context,
@@ -230,8 +259,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   iconBg: const Color(0xFFFFE7E7),
                   iconColor: const Color(0xFFB42318),
                   title: 'Penalties',
-                  subtitle:
-                      'View credibility deductions and suspension durations',
+                  subtitle: 'Point deductions and suspensions',
                   onTap: () {
                     Navigator.push(
                       context,
@@ -247,6 +275,142 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildCheckInCard(CredibilityProvider provider) {
+    final checkIn = provider.checkInData;
+    final checked = checkIn?.checkedInToday == true;
+    final streak = checkIn?.currentStreak ?? 0;
+    final daysUntilReward = checkIn?.daysUntilReward ?? 7;
+    final isMaximumScore = (checkIn?.credibilityScore ?? 0) >= 100;
+    final completedInCycle = streak > 0 && streak % 7 == 0 ? 7 : streak % 7;
+    final progress = completedInCycle / 7;
+
+    return Card(
+      elevation: 0,
+      color: const Color(0xFFF0FDF4),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0xFFBBF7D0)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.calendar_month, color: Color(0xFF15803D)),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Daily check-in',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    '$streak-day streak',
+                    maxLines: 1,
+                    textAlign: TextAlign.end,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF15803D),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Complete 7 days to earn 7 points plus a streak bonus.',
+              style: TextStyle(color: Color(0xFF475569), fontSize: 12.5),
+            ),
+            if (isMaximumScore) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDCFCE7),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.verified, size: 18, color: Color(0xFF15803D)),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '100/100. Check in to keep your streak; no points will be added.',
+                        style: TextStyle(
+                          color: Color(0xFF166534),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            LinearProgressIndicator(
+              value: progress,
+              minHeight: 7,
+              borderRadius: BorderRadius.circular(10),
+              backgroundColor: const Color(0xFFDCFCE7),
+              valueColor: const AlwaysStoppedAnimation(Color(0xFF16A34A)),
+            ),
+            const SizedBox(height: 12),
+            if (!isMaximumScore && (checkIn?.rewardPoints ?? 0) == 0) ...[
+              Text(
+                '$daysUntilReward ${daysUntilReward == 1 ? 'day' : 'days'} to +${checkIn?.nextRewardPoints ?? 8} points.',
+                style: const TextStyle(
+                  color: Color(0xFF166534),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: checked || provider.isCheckInLoading
+                    ? null
+                    : () async {
+                        final success = await provider.checkIn();
+                        if (!mounted || !success) return;
+                        final reward = provider.checkInData?.rewardPoints ?? 0;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              reward > 0
+                                  ? 'Checked in. +$reward credibility points.'
+                                  : (provider.checkInData?.credibilityScore ??
+                                            0) >=
+                                        100
+                                  ? 'Checked in. Score remains 100/100.'
+                                  : 'Checked in.',
+                            ),
+                          ),
+                        );
+                      },
+                icon: provider.isCheckInLoading
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(checked ? Icons.check_circle : Icons.touch_app),
+                label: Text(checked ? 'Checked in today' : 'Check in'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -298,6 +462,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                         ],
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -310,6 +475,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                       ),
                       child: Text(
                         data.credibilityStatus,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: statusColor,
                           fontWeight: FontWeight.w700,
@@ -349,16 +516,18 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                 ),
                 const SizedBox(height: 20),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Credibility score (0 - 100)',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF64748B),
+                    const Expanded(
+                      child: Text(
+                        'Score (0 - 100)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF64748B),
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '${data.credibilityScore} / 100',
                       style: TextStyle(
@@ -449,6 +618,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                         ],
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -461,6 +631,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                       ),
                       child: Text(
                         data.credibilityStatus,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: statusColor,
                           fontWeight: FontWeight.w700,
@@ -472,22 +644,24 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                 ),
                 const SizedBox(height: 20),
                 _buildUnboundedPoints(
-                  label: 'Support Points',
+                  label: 'Support points',
                   value: data.supportPoints ?? 0,
                   color: const Color(0xFF0284C7),
                 ),
                 const SizedBox(height: 20),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Overall Credibility Score',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF64748B),
+                    const Expanded(
+                      child: Text(
+                        'Credibility',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF64748B),
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '${data.credibilityScore} / 100',
                       style: TextStyle(
@@ -532,24 +706,24 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
         children: [
           Text(
             label,
+            textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: 11,
               color: Color(0xFF64748B),
               fontWeight: FontWeight.w500,
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            maxLines: 2,
           ),
           const SizedBox(height: 4),
           Text(
             value,
+            textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.bold,
               color: valueColor,
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            maxLines: 2,
           ),
         ],
       ),
@@ -571,16 +745,18 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
       child: Column(
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF334155),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF334155),
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 '$value',
                 style: TextStyle(
@@ -596,7 +772,11 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
             alignment: Alignment.centerLeft,
             child: Text(
               'Cumulative points · No maximum',
-              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              style: TextStyle(
+                fontSize: 12,
+                color: Color(0xFF64748B),
+                height: 1.3,
+              ),
             ),
           ),
         ],

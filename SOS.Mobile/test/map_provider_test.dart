@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:community_emergency_sos/data/repositories/map_repository.dart';
+import 'package:community_emergency_sos/data/repositories/danger_alert_state_repository.dart';
 import 'package:community_emergency_sos/data/repositories/location_repository.dart';
 import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/checkpoint_model.dart';
 import 'package:community_emergency_sos/models/device_location.dart';
 import 'package:community_emergency_sos/models/dangerous_route_model.dart';
 import 'package:community_emergency_sos/models/danger_zone_model.dart';
+import 'package:community_emergency_sos/models/danger_alert_acknowledgement.dart';
 import 'package:community_emergency_sos/models/location_model.dart';
 import 'package:community_emergency_sos/models/map_directions_model.dart';
 import 'package:community_emergency_sos/models/safety_verification_model.dart';
@@ -56,6 +58,334 @@ void main() {
     expect(provider.searchStatus, MapSearchStatus.success);
     expect(provider.selectedLocation?.name, 'FPT Shop');
     expect(provider.suggestions, isEmpty);
+  });
+
+  test('alerts when the user enters each public danger type', () async {
+    final expiresAt = DateTime.now().toUtc().add(const Duration(hours: 1));
+    final locationRepository = _FakeLocationRepository(
+      DeviceLocation(
+        latitude: 10,
+        longitude: 106,
+        accuracy: 5,
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
+    final repository = _FakeMapRepository(
+      configuration: configuration,
+      suggestions: const [],
+      detail: detail,
+      checkpoints: [
+        CheckpointModel(
+          id: 'checkpoint-1',
+          name: 'Flooded checkpoint',
+          latitude: 10,
+          longitude: 106,
+          riskLevel: 'high',
+          status: 'approved',
+          visibility: 'public',
+          createdAt: DateTime.now().toUtc(),
+          expiresAt: expiresAt,
+        ),
+      ],
+      dangerousRoutes: [
+        DangerousRouteModel(
+          id: 'route-1',
+          name: 'Unsafe road',
+          startLatitude: 10.002,
+          startLongitude: 106,
+          endLatitude: 10.002,
+          endLongitude: 106.001,
+          riskLevel: 'critical',
+          status: 'approved',
+          visibility: 'public',
+          createdAt: DateTime.now().toUtc(),
+          expiresAt: expiresAt,
+        ),
+      ],
+      dangerZones: [
+        DangerZoneModel(
+          id: 'zone-1',
+          name: 'Landslide area',
+          boundary: const [
+            DangerZonePoint(latitude: 10.0038, longitude: 105.9998),
+            DangerZonePoint(latitude: 10.0038, longitude: 106.0002),
+            DangerZonePoint(latitude: 10.0042, longitude: 106.0002),
+            DangerZonePoint(latitude: 10.0042, longitude: 105.9998),
+            DangerZonePoint(latitude: 10.0038, longitude: 105.9998),
+          ],
+          riskLevel: 'high',
+          status: 'approved',
+          updatedAt: DateTime.now().toUtc(),
+          expiresAt: expiresAt,
+        ),
+      ],
+    );
+    final provider = MapProvider(
+      repository,
+      locationRepository: locationRepository,
+    );
+    addTearDown(provider.dispose);
+    addTearDown(locationRepository.close);
+
+    await provider.initialize();
+    await provider.startCurrentLocationTracking();
+    expect(provider.nearbyDangerAlert?.targetType, 'checkpoint');
+    await provider.acknowledgeNearbyDangerAlert('checkpoint:checkpoint-1');
+
+    locationRepository.emit(
+      DeviceLocation(
+        latitude: 10.002,
+        longitude: 106.0005,
+        accuracy: 5,
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.nearbyDangerAlert?.targetType, 'dangerous_route');
+    await provider.acknowledgeNearbyDangerAlert('dangerous_route:route-1');
+
+    locationRepository.emit(
+      DeviceLocation(
+        latitude: 10.004,
+        longitude: 106,
+        accuracy: 5,
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.nearbyDangerAlert?.targetType, 'danger_zone');
+  });
+
+  test(
+    'does not repeat a danger alert until the user leaves and re-enters',
+    () async {
+      final locationRepository = _FakeLocationRepository(
+        DeviceLocation(
+          latitude: 10,
+          longitude: 106,
+          accuracy: 5,
+          timestamp: DateTime.now().toUtc(),
+        ),
+      );
+      final repository = _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+        checkpoints: [
+          CheckpointModel(
+            id: 'checkpoint-1',
+            name: 'Flooded checkpoint',
+            latitude: 10,
+            longitude: 106,
+            riskLevel: 'high',
+            status: 'approved',
+            visibility: 'public',
+            createdAt: DateTime.now().toUtc(),
+            expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+          ),
+        ],
+      );
+      final provider = MapProvider(
+        repository,
+        locationRepository: locationRepository,
+      );
+      addTearDown(provider.dispose);
+      addTearDown(locationRepository.close);
+
+      await provider.initialize();
+      await provider.startCurrentLocationTracking();
+      expect(provider.nearbyDangerAlert, isNotNull);
+      await provider.acknowledgeNearbyDangerAlert('checkpoint:checkpoint-1');
+
+      locationRepository.emit(locationRepository.location);
+      await Future<void>.delayed(Duration.zero);
+      expect(provider.nearbyDangerAlert, isNull);
+
+      locationRepository.emit(
+        DeviceLocation(
+          latitude: 10.002,
+          longitude: 106,
+          accuracy: 5,
+          timestamp: DateTime.now().toUtc(),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      locationRepository.emit(
+        DeviceLocation(
+          latitude: 10.002,
+          longitude: 106,
+          accuracy: 5,
+          timestamp: DateTime.now().toUtc(),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      locationRepository.emit(locationRepository.location);
+      await Future<void>.delayed(Duration.zero);
+      expect(provider.nearbyDangerAlert?.targetId, 'checkpoint-1');
+    },
+  );
+
+  test(
+    'queues simultaneous dangers by risk and does not drop the rest',
+    () async {
+      final expiresAt = DateTime.now().toUtc().add(const Duration(hours: 1));
+      final locationRepository = _FakeLocationRepository(
+        DeviceLocation(
+          latitude: 10,
+          longitude: 106,
+          accuracy: 5,
+          timestamp: DateTime.now().toUtc(),
+        ),
+      );
+      final provider = MapProvider(
+        _FakeMapRepository(
+          configuration: configuration,
+          suggestions: const [],
+          detail: detail,
+          checkpoints: [
+            CheckpointModel(
+              id: 'checkpoint-1',
+              name: 'Flooded checkpoint',
+              latitude: 10,
+              longitude: 106,
+              riskLevel: 'high',
+              status: 'approved',
+              visibility: 'public',
+              createdAt: DateTime.now().toUtc(),
+              expiresAt: expiresAt,
+            ),
+          ],
+          dangerZones: [
+            DangerZoneModel(
+              id: 'zone-1',
+              name: 'Critical zone',
+              boundary: const [
+                DangerZonePoint(latitude: 9.999, longitude: 105.999),
+                DangerZonePoint(latitude: 9.999, longitude: 106.001),
+                DangerZonePoint(latitude: 10.001, longitude: 106.001),
+                DangerZonePoint(latitude: 10.001, longitude: 105.999),
+                DangerZonePoint(latitude: 9.999, longitude: 105.999),
+              ],
+              riskLevel: 'critical',
+              status: 'approved',
+              updatedAt: DateTime.now().toUtc(),
+              expiresAt: expiresAt,
+            ),
+          ],
+        ),
+        locationRepository: locationRepository,
+      );
+      addTearDown(provider.dispose);
+      addTearDown(locationRepository.close);
+
+      await provider.initialize();
+      await provider.startCurrentLocationTracking();
+      expect(provider.nearbyDangerAlert?.key, 'danger_zone:zone-1');
+
+      await provider.acknowledgeNearbyDangerAlert('danger_zone:zone-1');
+
+      expect(provider.nearbyDangerAlert?.key, 'checkpoint:checkpoint-1');
+    },
+  );
+
+  test('restores an acknowledgement for the same account', () async {
+    final locationRepository = _FakeLocationRepository(
+      DeviceLocation(
+        latitude: 10,
+        longitude: 106,
+        accuracy: 5,
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
+    final alertStates = _FakeDangerAlertStateRepository();
+    final provider = MapProvider(
+      _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+        checkpoints: [
+          CheckpointModel(
+            id: 'checkpoint-1',
+            name: 'Flooded checkpoint',
+            latitude: 10,
+            longitude: 106,
+            riskLevel: 'high',
+            status: 'approved',
+            visibility: 'public',
+            createdAt: DateTime.now().toUtc(),
+            expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+          ),
+        ],
+      ),
+      locationRepository: locationRepository,
+      dangerAlertStateRepository: alertStates,
+    );
+    addTearDown(provider.dispose);
+    addTearDown(locationRepository.close);
+
+    await provider.resetForAccount(userId: 'user-1');
+    await provider.initialize();
+    await provider.startCurrentLocationTracking();
+    expect(provider.nearbyDangerAlert, isNotNull);
+    await provider.acknowledgeNearbyDangerAlert('checkpoint:checkpoint-1');
+
+    await provider.resetForAccount(userId: 'user-1');
+    await provider.initialize();
+    locationRepository.emit(locationRepository.location);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(provider.nearbyDangerAlert, isNull);
+    expect(alertStates.savedFor('user-1'), hasLength(1));
+  });
+
+  test('alerts again when an acknowledged danger risk increases', () async {
+    final location = DeviceLocation(
+      latitude: 10,
+      longitude: 106,
+      accuracy: 5,
+      timestamp: DateTime.now().toUtc(),
+    );
+    final alertStates = _FakeDangerAlertStateRepository();
+    await alertStates.saveAcknowledgement(
+      'user-1',
+      DangerAlertAcknowledgement(
+        targetType: 'checkpoint',
+        targetId: 'checkpoint-1',
+        riskLevel: 'medium',
+        acknowledgedAt: DateTime.now().toUtc(),
+      ),
+    );
+    final locationRepository = _FakeLocationRepository(location);
+    final provider = MapProvider(
+      _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+        checkpoints: [
+          CheckpointModel(
+            id: 'checkpoint-1',
+            name: 'Escalated checkpoint',
+            latitude: 10,
+            longitude: 106,
+            riskLevel: 'critical',
+            status: 'approved',
+            visibility: 'public',
+            createdAt: DateTime.now().toUtc(),
+            expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+          ),
+        ],
+      ),
+      locationRepository: locationRepository,
+      dangerAlertStateRepository: alertStates,
+    );
+    addTearDown(provider.dispose);
+    addTearDown(locationRepository.close);
+
+    await provider.resetForAccount(userId: 'user-1');
+    await provider.initialize();
+    await provider.startCurrentLocationTracking();
+
+    expect(provider.nearbyDangerAlert?.riskLevel, 'critical');
   });
 
   test('starts directions from the current location automatically', () async {
@@ -131,6 +461,45 @@ void main() {
 
     expect(directions.callCount, 2);
   });
+
+  test(
+    'resolves a dangerous route path through the directions repository',
+    () async {
+      final directions = _FakeDirectionsRepository(
+        MapDirectionsPlan(
+          coordinates: const [
+            RouteCoordinate(latitude: 10.03, longitude: 105.78),
+            RouteCoordinate(latitude: 10.04, longitude: 105.79),
+          ],
+          distanceMeters: 1500,
+          durationSeconds: 600,
+          estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 30),
+          steps: const [],
+        ),
+      );
+      final provider = MapProvider(
+        _FakeMapRepository(
+          configuration: configuration,
+          suggestions: const [],
+          detail: detail,
+        ),
+        directionsRepository: directions,
+      );
+      addTearDown(provider.dispose);
+
+      final path = await provider.resolveDangerousRoutePath(
+        startLatitude: 10.03,
+        startLongitude: 105.78,
+        endLatitude: 10.04,
+        endLongitude: 105.79,
+      );
+
+      expect(path, hasLength(2));
+      expect(path?.last.latitude, 10.04);
+      expect(directions.callCount, 1);
+      expect(directions.lastOrigin?.longitude, 105.78);
+    },
+  );
 
   test('searches and selects a custom directions origin', () async {
     const destination = LocationDetail(
@@ -290,6 +659,7 @@ void main() {
           riskLevel: 'low',
           status: 'approved',
           createdAt: DateTime.utc(2026, 10, 9),
+          expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
         ),
       ];
       final repository = _FakeMapRepository(
@@ -315,6 +685,7 @@ void main() {
             riskLevel: 'high',
             status: 'approved',
             createdAt: DateTime.utc(2026, 10, 9, 1),
+            expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
           ),
         );
 
@@ -371,6 +742,7 @@ void main() {
         riskLevel: 'high',
         status: 'approved',
         createdAt: DateTime.utc(2026, 10, 27),
+        expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
       ),
     ];
     final repository = _FakeMapRepository(
@@ -397,6 +769,7 @@ void main() {
           riskLevel: 'critical',
           status: 'approved',
           createdAt: DateTime.utc(2026, 10, 27, 1),
+          expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
         ),
       );
 
@@ -420,6 +793,7 @@ void main() {
         riskLevel: 'high',
         status: 'approved',
         updatedAt: DateTime.utc(2026, 10, 27),
+        expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
       ),
     ];
     final repository = _FakeMapRepository(
@@ -448,6 +822,7 @@ void main() {
           riskLevel: 'critical',
           status: 'approved',
           updatedAt: DateTime.utc(2026, 10, 27, 1),
+          expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
         ),
       );
 
@@ -466,6 +841,7 @@ void main() {
       riskLevel: 'low',
       status: 'approved',
       createdAt: DateTime.utc(2026, 10, 9),
+      expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
     );
     final repository = _FakeMapRepository(
       configuration: configuration,
@@ -853,6 +1229,34 @@ class _FakeLocationRepository implements LocationRepository {
   void emit(DeviceLocation location) => _positions.add(location);
 
   Future<void> close() => _positions.close();
+}
+
+class _FakeDangerAlertStateRepository implements DangerAlertStateRepository {
+  final Map<String, Map<String, DangerAlertAcknowledgement>> _states = {};
+
+  List<DangerAlertAcknowledgement> savedFor(String ownerUserId) =>
+      _states[ownerUserId]?.values.toList(growable: false) ?? const [];
+
+  @override
+  Future<List<DangerAlertAcknowledgement>> getAcknowledgements(
+    String ownerUserId,
+  ) async => savedFor(ownerUserId);
+
+  @override
+  Future<void> removeAcknowledgement(
+    String ownerUserId,
+    String targetKey,
+  ) async {
+    _states[ownerUserId]?.remove(targetKey);
+  }
+
+  @override
+  Future<void> saveAcknowledgement(
+    String ownerUserId,
+    DangerAlertAcknowledgement acknowledgement,
+  ) async {
+    (_states[ownerUserId] ??= {})[acknowledgement.key] = acknowledgement;
+  }
 }
 
 class _FakeMapRepository

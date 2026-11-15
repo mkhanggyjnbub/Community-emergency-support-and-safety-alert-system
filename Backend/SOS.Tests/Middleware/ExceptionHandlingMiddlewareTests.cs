@@ -112,6 +112,26 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
+    public async Task MapSubmissionLimit_Returns429WithRetryAfter()
+    {
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        var middleware = new ExceptionHandlingMiddleware(
+            _ => throw new MapSubmissionLimitException("Please wait before submitting again.", 300),
+            NullLogger<ExceptionHandlingMiddleware>.Instance);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.AreEqual(429, context.Response.StatusCode);
+        Assert.AreEqual("300", context.Response.Headers.RetryAfter.ToString());
+        context.Response.Body.Position = 0;
+        using var json = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.AreEqual(
+            "Please wait before submitting again.",
+            json.RootElement.GetProperty("message").GetString());
+    }
+
+    [TestMethod]
     public async Task UnexpectedException_Returns500WithGenericMessage()
     {
         var (status, body) = await RunAsync(new InvalidOperationException("secret db detail"));

@@ -1,3 +1,5 @@
+import 'live_device_status.dart';
+
 String _circleString(Object? value) {
   if (value is! String || value.trim().isEmpty) {
     throw const FormatException('Incomplete Safety Circle snapshot.');
@@ -251,6 +253,8 @@ class CircleLiveLocation {
     required this.latitude,
     required this.longitude,
     this.accuracy,
+    this.speed,
+    this.device,
     required this.capturedAt,
     required this.freshUntil,
     this.expiresAt,
@@ -263,6 +267,8 @@ class CircleLiveLocation {
   final double latitude;
   final double longitude;
   final double? accuracy;
+  final double? speed;
+  final LiveDeviceStatus? device;
   final DateTime capturedAt;
   final DateTime freshUntil;
   final DateTime? expiresAt;
@@ -278,6 +284,12 @@ class CircleLiveLocation {
         latitude: (json['latitude'] as num).toDouble(),
         longitude: (json['longitude'] as num).toDouble(),
         accuracy: (json['accuracy'] as num?)?.toDouble(),
+        speed: _validSpeed(json['speed']),
+        device: json['device'] is Map
+            ? LiveDeviceStatus.fromJson(
+                Map<String, dynamic>.from(json['device'] as Map),
+              )
+            : null,
         capturedAt: DateTime.parse(json['capturedAt'].toString()),
         freshUntil: DateTime.parse(json['freshUntil'].toString()),
         expiresAt: DateTime.tryParse((json['expiresAt'] ?? '').toString()),
@@ -289,4 +301,9 @@ class SafetyCircleSnapshot {
   final OwnSafetyCircle own;
   final List<SafetyCircleMembership> memberships;
   final DateTime fetchedAt;
+}
+
+double? _validSpeed(Object? value) {
+  final speed = (value as num?)?.toDouble();
+  return speed != null && speed.isFinite && speed >= 0 ? speed : null;
 }

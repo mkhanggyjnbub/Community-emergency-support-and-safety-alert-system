@@ -21,6 +21,10 @@ abstract interface class CredibilityRepository {
     required String credibilityHistoryId,
     required String requestContent,
   });
+
+  Future<CredibilityCheckInModel> getCheckInStatus();
+
+  Future<CredibilityCheckInModel> checkIn();
 }
 
 class RemoteCredibilityRepository implements CredibilityRepository {
@@ -59,6 +63,13 @@ class RemoteCredibilityRepository implements CredibilityRepository {
       requestContent: requestContent,
     ),
   );
+
+  @override
+  Future<CredibilityCheckInModel> getCheckInStatus() =>
+      _guard(_apiService.fetchCheckInStatus);
+
+  @override
+  Future<CredibilityCheckInModel> checkIn() => _guard(_apiService.checkIn);
 
   Future<T> _guard<T>(Future<T> Function() request) async {
     try {

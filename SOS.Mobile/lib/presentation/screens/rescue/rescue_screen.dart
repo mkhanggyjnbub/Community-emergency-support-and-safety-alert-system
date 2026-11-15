@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'dispatcher_requests_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -178,6 +179,7 @@ class _RescueScreenState extends State<RescueScreen> {
                 isSaving: profile.isSaving,
                 onChanged: canChange ? _setAvailability : null,
               ),
+            if (isSupporter) const DispatcherRequestsPanel(),
             if (isSupporter) ...[
               const SizedBox(height: 28),
               _RescueViewTabs(selected: _selectedView, onSelected: _selectView),

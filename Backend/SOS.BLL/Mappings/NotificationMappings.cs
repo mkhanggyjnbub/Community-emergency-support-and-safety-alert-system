@@ -22,6 +22,9 @@ internal static class NotificationMappings
             Content = notification.Content,
             SenderName = sender.Name,
             SenderRole = sender.Role,
+            SenderActorId = notification.CreatedByAppUserId ?? notification.CreatedByStaffId,
+            SenderActorCode = notification.CreatedByAppUser?.ConnectionCode
+                ?? notification.CreatedByStaff?.StaffCode,
             CreatedAt = notification.CreatedAt,
             ReceivedAt = recipient.DeliveredAt ?? notification.SentAt ?? notification.CreatedAt,
             IsRead = recipient.ReadAt is not null,

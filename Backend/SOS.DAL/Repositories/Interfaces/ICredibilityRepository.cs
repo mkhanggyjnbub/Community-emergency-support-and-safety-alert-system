@@ -61,4 +61,17 @@ public interface ICredibilityRepository
         Guid? ruleId = null,
         string? idempotencyKey = null,
         CancellationToken cancellationToken = default);
+
+    Task<CredibilityCheckIn?> GetLatestCheckInAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<(CredibilityCheckIn CheckIn, int CredibilityScore)> CheckInAsync(
+        Guid userId,
+        DateOnly checkInDate,
+        int rewardIntervalDays,
+        int baseRewardPoints,
+        int maximumStreakBonusPoints,
+        int maximumScore,
+        CancellationToken cancellationToken = default);
 }

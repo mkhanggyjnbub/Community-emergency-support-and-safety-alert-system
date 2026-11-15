@@ -146,10 +146,20 @@ for (const [role, moderation] of [
     assert.ok(sidebar.querySelector('[data-nav-path="/pages/map/map.html"]'));
     assert.equal(!!sidebar.querySelector("[data-map-moderator-only]"), moderation);
     assert.ok(sidebar.querySelector("[data-account-management]"));
-    assert.equal(sidebar.querySelectorAll("[data-nav-path]").length, (moderation ? 7 : 5) + 1 + (role === 'Administrator' ? 1 : 0) + (['Administrator','Dispatcher'].includes(role) ? 1 : 0));
+    assert.equal(sidebar.querySelectorAll("[data-nav-path]").length, (moderation ? 7 : 5) + 1 + (role === 'Administrator' ? 1 : 0) + (['Administrator','Dispatcher'].includes(role) ? 1 : 0) + (role === 'Dispatcher' ? 1 : 0) + (role === 'Administrator' ? 3 : 0));
     assert.equal(!!sidebar.querySelector('[data-statistics-management]'), role === 'Administrator');
+    assert.equal(!!sidebar.querySelector('[data-system-log]'), role === 'Administrator');
+    assert.equal(!!sidebar.querySelector('[data-supporter-coordination]'), role === 'Dispatcher');
     assert.equal(sidebar.querySelector('[data-ekyc-review]'), null);
     assert.equal(!!sidebar.querySelector("[data-report-management]"), true);
+    assert.equal(
+      !!sidebar.querySelector('[data-nav-path="/pages/admin/violation-behaviors.html"]'),
+      role === "Administrator",
+    );
+    assert.equal(
+      !!sidebar.querySelector('[data-nav-path="/pages/admin/penalties.html"]'),
+      role === "Administrator",
+    );
     assert.equal(!!sidebar.querySelector("[data-supporter-registration-management]"), ["Administrator","Dispatcher"].includes(role));
     assert.equal(sidebar.querySelector('[aria-current="page"]').dataset.navPath,
       moderation ? "/pages/map/checkpoint-moderation.html" : "/pages/dashboard/dashboard.html");
