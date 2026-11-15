@@ -52,6 +52,12 @@ public sealed class RescueControllerTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AvailableRescueResponse>>([]);
 
+        public Task<RescueDetailResponse> GetDetailAsync(
+            Guid supporterUserId,
+            Guid rescueRequestId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<RescueHistoryResponse> GetHistoryAsync(
             Guid supporterUserId,
             int page,
@@ -67,6 +73,45 @@ public sealed class RescueControllerTests
         public Task<AcceptRescueResponse> AcceptAsync(
             Guid supporterUserId,
             Guid sosRequestId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<CancelRescueResponse> CancelAsync(
+            Guid supporterUserId,
+            Guid rescueRequestId,
+            CancelRescueRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<CreateAdditionalRescueResponse> CreateAdditionalRequestAsync(
+            Guid supporterUserId,
+            Guid rescueRequestId,
+            CreateAdditionalRescueRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SubmitRescueCompletionResponse> SubmitCompletionAsync(
+            Guid supporterUserId,
+            Guid rescueRequestId,
+            SubmitRescueCompletionRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<RescueCompletionReviewPageResponse> GetPendingReviewsAsync(
+            int page,
+            int pageSize,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<RescueCompletionReviewItemResponse> GetReviewDetailAsync(
+            Guid rescueRequestId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<ReviewRescueCompletionResponse> ReviewCompletionAsync(
+            Guid dispatcherStaffId,
+            Guid rescueRequestId,
+            ReviewRescueCompletionRequest request,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }

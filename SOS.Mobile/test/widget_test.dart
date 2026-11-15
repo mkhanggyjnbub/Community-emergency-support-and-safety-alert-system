@@ -279,10 +279,98 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('SOS Tracking'), findsOneWidget);
-    expect(find.text('Active SOS request'), findsOneWidget);
-    expect(find.text('Waiting for connection'), findsOneWidget);
+    expect(find.text('Active SOS request'), findsNothing);
+    expect(find.text('Waiting for connection'), findsNothing);
+    expect(find.text('Request details'), findsNothing);
     expect(find.text('SOS saved on this device'), findsOneWidget);
     expect(find.byKey(const ValueKey('open-active-sos-map')), findsOneWidget);
+  });
+
+  testWidgets('SOS tracker shows when a supporter accepts the request', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+    final provider = Provider.of<SosProvider>(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    );
+    final createdAt = DateTime.utc(2026, 11, 5, 8, 15);
+    provider
+      ..isSosActive = true
+      ..triggerState = SosTriggerState.saved
+      ..syncState = SosSyncState.success
+      ..activeSosAccepted = true
+      ..activeSupporterCount = 2
+      ..latestSupporterName = 'Supporter B'
+      ..activeSupporters = const [
+        SosTrackingSupporter(
+          rescueRequestId: 'rescue-1',
+          supporterUserId: 'supporter-1',
+          supporterName: 'Supporter A',
+          supporterAvatarUrl: 'https://example.test/supporter.jpg',
+          supporterPhoneNumber: '0909123456',
+          status: 'en_route',
+        ),
+        SosTrackingSupporter(
+          rescueRequestId: 'rescue-2',
+          supporterUserId: 'supporter-2',
+          additionalRescueRequestId: 'additional-1',
+          supporterName: 'Supporter B',
+          status: 'accepted',
+        ),
+      ]
+      ..activeAdditionalRescueRequests = [
+        SosTrackingAdditionalRescueRequest(
+          id: 'additional-1',
+          requestingRescueRequestId: 'rescue-1',
+          requestingSupporterUserId: 'supporter-1',
+          reason: 'Need lifting assistance',
+          requestedSupporterCount: 2,
+          acceptedSupporterCount: 1,
+          status: 'active',
+          createdAt: createdAt,
+          expiresAt: createdAt.add(const Duration(minutes: 15)),
+        ),
+      ]
+      ..activeSos = SosModel(
+        id: '019a4f20-1234-7000-8000-123456789abc',
+        serverSosId: '019a4f20-1234-7000-8000-123456789abc',
+        ownerUserId: 'user-1',
+        status: SosStatus.open,
+        messageSnapshot: 'Please help me.',
+        settingsSnapshot: const {},
+        latitude: 10.776,
+        longitude: 106.7,
+        locationCapturedAt: createdAt,
+        dangerLevel: 'high',
+        createdAt: createdAt,
+      )
+      ..notifyListeners();
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('quick-action-sos-status')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('A community supporter accepted your SOS'),
+      findsOneWidget,
+    );
+    expect(find.text('Supporters responding'), findsOneWidget);
+    expect(find.text('2 responding'), findsOneWidget);
+    expect(find.text('Primary support'), findsOneWidget);
+    expect(find.text('Reinforcement'), findsOneWidget);
+    expect(find.text('1/2 assigned'), findsOneWidget);
+    expect(find.text('Need lifting assistance'), findsOneWidget);
+    expect(find.text('Supporter A'), findsWidgets);
+    expect(find.text('Supporter B'), findsWidgets);
+    expect(find.text('0909123456'), findsOneWidget);
+    expect(find.text('On the way'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('call-supporter-rescue-1')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('opens the SOS countdown from the Timer navigation item', (

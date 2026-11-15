@@ -85,6 +85,7 @@ flutter:
     - assets/images/
     - assets/icons/
     - assets/files/
+    - assets/audio/
 
   fonts:
     - family: DM Sans

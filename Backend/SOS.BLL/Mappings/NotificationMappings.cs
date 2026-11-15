@@ -1,5 +1,6 @@
 using SOS.BLL.DTOs.Notifications;
 using SOS.DAL.Entities;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Mappings;
 
@@ -52,6 +53,8 @@ internal static class NotificationMappings
             Summary = summary,
             SenderName = sender.Name,
             SenderRole = sender.Role,
+            TargetType = notification.TargetType,
+            TargetId = notification.TargetId,
             CreatedAt = notification.CreatedAt,
             ReceivedAt = recipient.DeliveredAt ?? notification.SentAt ?? notification.CreatedAt,
             IsRead = recipient.ReadAt is not null,
@@ -70,6 +73,8 @@ internal static class NotificationMappings
             Summary = notification.Content,
             SenderName = sender.Name,
             SenderRole = sender.Role,
+            TargetType = notification.TargetType,
+            TargetId = notification.TargetId,
             CreatedAt = notification.CreatedAt,
             IsRead = false
         };
@@ -101,6 +106,9 @@ internal static class NotificationMappings
 
     private static (string Name, string Role) GetSender(Notification notification)
     {
+        if (notification.NotificationType is NotificationConstants.SosAlertType or
+            NotificationConstants.AdditionalRescueSupportType)
+            return ("Community SOS", "System");
         if (notification.CreatedByStaff is Staff staff)
             return (staff.FullName, staff.Position);
         if (notification.CreatedByAppUser is AppUser user)

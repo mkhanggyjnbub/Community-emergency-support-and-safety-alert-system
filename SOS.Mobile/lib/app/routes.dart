@@ -14,6 +14,9 @@ import '../presentation/screens/notification/notification_screen.dart';
 import '../presentation/screens/settings/settings_screen.dart';
 import '../presentation/screens/settings/edit_profile_screen.dart';
 import '../presentation/screens/rescue/rescue_screen.dart';
+import '../presentation/screens/rescue/rescue_request_details_screen.dart';
+import '../models/location_model.dart';
+import '../models/rescue_model.dart';
 import '../presentation/screens/safety_circle/safety_circle_screen.dart';
 import '../presentation/screens/safety_circle/safety_circle_join_screen.dart';
 import '../presentation/screens/sos/sos_detail_screen.dart';
@@ -35,6 +38,7 @@ abstract final class AppRoutes {
   static const sosTracking = '/sos/tracking';
   static const sosSettings = '/sos/settings';
   static const rescue = '/rescue';
+  static const rescueRequestDetails = '/rescue/request-details';
   static const safetyCircle = '/safety-circle';
   static const safetyCircleJoin = '/safety-circle/join';
   static const contacts = '/contacts';
@@ -61,6 +65,12 @@ abstract final class AppRoutes {
     sosTracking: (_) => const SosTrackingScreen(),
     sosSettings: (_) => const SosSettingsScreen(),
     rescue: (_) => const RescueScreen(),
+    rescueRequestDetails: (context) {
+      final detail = ModalRoute.of(context)?.settings.arguments;
+      return RescueRequestDetailsScreen(
+        detail: detail is RescueDetail ? detail : null,
+      );
+    },
     safetyCircle: (_) => const SafetyCircleScreen(),
     safetyCircleJoin: (context) => SafetyCircleJoinScreen(
       scanOnOpen: ModalRoute.of(context)?.settings.arguments == true,
@@ -69,7 +79,14 @@ abstract final class AppRoutes {
     contacts: (_) => const ContactSettingsScreen(),
     credibility: (_) => const CredibilityScreen(),
     supporterPerformance: (_) => const SupporterPerformanceScreen(),
-    map: (_) => const MapScreen(),
+    map: (context) {
+      final destination = ModalRoute.of(context)?.settings.arguments;
+      return MapScreen(
+        initialDirectionsDestination: destination is LocationDetail
+            ? destination
+            : null,
+      );
+    },
     notifications: (_) => const NotificationScreen(),
     profile: (_) => const SettingsScreen(),
     settings: (_) => const SettingsScreen(),

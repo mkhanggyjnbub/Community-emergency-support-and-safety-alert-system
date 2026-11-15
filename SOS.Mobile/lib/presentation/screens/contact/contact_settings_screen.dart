@@ -47,12 +47,10 @@ class _DraftContact {
 class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   final _name = TextEditingController();
   final _phone = TextEditingController();
-  final _message = TextEditingController();
   late final DeviceContactsService _device;
   List<_DraftContact> _contacts = [];
   bool _ready = false;
   bool _saving = false;
-  bool _savingSmsContent = false;
 
   @override
   void initState() {
@@ -65,7 +63,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   void dispose() {
     _name.dispose();
     _phone.dispose();
-    _message.dispose();
     super.dispose();
   }
 
@@ -96,7 +93,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     final saved = context.read<ContactProvider>();
     setState(() {
       _contacts = _savedContacts(saved);
-      _message.text = saved.smsContent;
       _ready = true;
     });
   }
@@ -109,48 +105,9 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     });
   }
 
-  void _cancelSmsContent() {
-    _message.text = context.read<ContactProvider>().smsContent;
-    FocusScope.of(context).unfocus();
-  }
-
   void _notice(String message) => ScaffoldMessenger.of(
     context,
   ).showSnackBar(SnackBar(content: Text(message)));
-
-  Future<bool> _confirmLocationSharingForFirstContact(int nextCount) async {
-    final savedContacts = context.read<ContactProvider>().contacts;
-    if (savedContacts.isNotEmpty || nextCount == 0) return true;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        key: const Key('first-contact-location-sharing-dialog'),
-        icon: Icon(
-          Icons.location_on_outlined,
-          color: Theme.of(dialog).colorScheme.primary,
-          size: 32,
-        ),
-        title: const Text('Location Sharing for Emergency Contacts'),
-        content: const Text(
-          'When you add an emergency contact, location sharing will be '
-          'automatically enabled. If an SOS alert is triggered, your emergency '
-          'SMS will include your available location so your contacts can find '
-          'and assist you.\n\nLocation sharing through SMS only occurs when an '
-          'emergency message is sent. Your contacts cannot continuously track '
-          'your location through this feature.',
-        ),
-        actions: [
-          FilledButton(
-            key: const Key('confirm-location-sharing-button'),
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
-    );
-    return mounted && confirmed == true;
-  }
 
   void _add(String name, String phone) {
     if (name.trim().isEmpty || phone.trim().isEmpty) {
@@ -324,25 +281,16 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   Future<void> _autoAddFamily() async {
     if (_saving) return;
     setState(() => _saving = true);
-    var confirmationCancelled = false;
     try {
       final added = await context
           .read<ContactProvider>()
           .autoAddSuggestedContacts(
             _contacts.map((item) => item.toJson()).toList(),
-            context.read<ContactProvider>().smsContent,
-            beforeSave: () async {
-              final confirmed = await _confirmLocationSharingForFirstContact(
-                _contacts.length + 1,
-              );
-              confirmationCancelled = !confirmed;
-              return confirmed;
-            },
           );
       if (!mounted) return;
       if (added > 0) {
         _restoreContacts();
-      } else if (!confirmationCancelled) {
+      } else {
         _notice('No new eligible family contacts were found.');
       }
     } on ContactsPermissionDenied {
@@ -386,10 +334,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     if (_saving) return;
     setState(() => _saving = true);
     final payload = draft.map((item) => item.toJson()).toList();
-    final savedContent = context.read<ContactProvider>().smsContent;
     try {
-      if (!await _confirmLocationSharingForFirstContact(payload.length)) return;
-      await context.read<ContactProvider>().save(payload, savedContent);
+      await context.read<ContactProvider>().save(payload);
       if (!mounted) return;
       _restoreContacts();
       _name.clear();
@@ -402,34 +348,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
       }
     } finally {
       if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _saveSmsContent() async {
-    if (_saving) return;
-    setState(() {
-      _saving = true;
-      _savingSmsContent = true;
-    });
-    final payload = _contacts.map((item) => item.toJson()).toList();
-    try {
-      await context.read<ContactProvider>().save(payload, _message.text);
-      if (!mounted) return;
-      _message.text = context.read<ContactProvider>().smsContent;
-      FocusScope.of(context).unfocus();
-    } on AppFailure catch (error) {
-      if (mounted) _notice('Unable to save: ${error.message}');
-    } catch (error) {
-      if (mounted) {
-        _notice('Unable to save SMS content. Please try again.');
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _savingSmsContent = false;
-        });
-      }
     }
   }
 
@@ -642,57 +560,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                 ),
                               ),
                             ),
-                          Text(
-                            'SMS content',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            key: const Key('sms-content-field'),
-                            controller: _message,
-                            maxLines: 4,
-                            maxLength: 2000,
-                            decoration: const InputDecoration(
-                              border: OutlineInputBorder(),
-                              hintText: 'Enter SOS content for SMS',
-                            ),
-                          ),
                         ],
-                      ),
-                    ),
-                    AnimatedPadding(
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOut,
-                      padding: EdgeInsets.only(
-                        bottom: MediaQuery.viewInsetsOf(context).bottom,
-                      ),
-                      child: Material(
-                        elevation: 8,
-                        color: Theme.of(context).colorScheme.surface,
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  key: const Key('cancel-sms-content-button'),
-                                  onPressed: _saving ? null : _cancelSmsContent,
-                                  child: const Text('Cancel'),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: FilledButton(
-                                  key: const Key('save-sms-content-button'),
-                                  onPressed: _saving ? null : _saveSmsContent,
-                                  child: Text(
-                                    _savingSmsContent ? 'Saving…' : 'Save',
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
                     ),
                   ],

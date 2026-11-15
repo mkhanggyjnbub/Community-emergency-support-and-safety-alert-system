@@ -9,6 +9,7 @@ import '../../../app/theme.dart';
 import '../../../providers/sos_provider.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_tabs.dart';
+import '../../components/sos_close_dialog.dart';
 
 typedef SosCountdownElapsed = FutureOr<void> Function();
 
@@ -211,7 +212,9 @@ class _SosCountdownTimerScreenState extends State<SosCountdownTimerScreen> {
                           stoppingSos: sos?.isStoppingSos ?? false,
                           onEdit: _editDuration,
                           onStart: isSosActive ? null : _startCountdown,
-                          onStopSos: isSosActive ? sos?.stopActiveSos : null,
+                          onStopSos: isSosActive && sos != null
+                              ? () => confirmAndStopActiveSos(context, sos)
+                              : null,
                         ),
                       if (_errorMessage case final message?) ...[
                         const SizedBox(height: 12),

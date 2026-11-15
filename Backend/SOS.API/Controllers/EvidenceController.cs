@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Services.Implementations;
 using SOS.BLL.DTOs.Evidence;
 using SOS.Shared.Responses;
 
@@ -14,14 +15,56 @@ public sealed class EvidenceController : ControllerBase
 {
     private const string PinHeader = "X-Evidence-Pin";
     private readonly IEvidenceService _service;
+    private readonly EvidencePinRecoveryService _pinRecovery;
     private readonly IWebHostEnvironment _environment;
 
     public EvidenceController(
         IEvidenceService service,
+        EvidencePinRecoveryService pinRecovery,
         IWebHostEnvironment environment)
     {
         _service = service;
+        _pinRecovery = pinRecovery;
         _environment = environment;
+    }
+
+    [HttpPost("pin/recovery/request")]
+    public async Task<ActionResult<ApiResponse<EvidencePinRecoveryChallengeResponse>>> RequestPinRecovery(
+        [FromBody] RequestEvidencePinRecoveryRequest request,
+        CancellationToken cancellationToken)
+    {
+        var resolved = ResolveUserId(request.UserId);
+        if (resolved is null) return Error(StatusCodes.Status401Unauthorized, "Unauthorized.");
+        return Ok(ApiResponse<EvidencePinRecoveryChallengeResponse>.Ok(
+            await _pinRecovery.RequestAsync(
+                request with { UserId = resolved.Value },
+                cancellationToken)));
+    }
+
+    [HttpPost("pin/recovery/verify")]
+    public async Task<ActionResult<ApiResponse<EvidencePinRecoveryVerificationResponse>>> VerifyPinRecovery(
+        [FromBody] VerifyEvidencePinRecoveryRequest request,
+        CancellationToken cancellationToken)
+    {
+        var resolved = ResolveUserId(request.UserId);
+        if (resolved is null) return Error(StatusCodes.Status401Unauthorized, "Unauthorized.");
+        return Ok(ApiResponse<EvidencePinRecoveryVerificationResponse>.Ok(
+            await _pinRecovery.VerifyOtpAsync(
+                request with { UserId = resolved.Value },
+                cancellationToken)));
+    }
+
+    [HttpPost("pin/recovery/reset")]
+    public async Task<ActionResult<ApiResponse<EvidenceAccessStatusResponse>>> ResetPin(
+        [FromBody] ResetEvidencePinRequest request,
+        CancellationToken cancellationToken)
+    {
+        var resolved = ResolveUserId(request.UserId);
+        if (resolved is null) return Error(StatusCodes.Status401Unauthorized, "Unauthorized.");
+        return Ok(ApiResponse<EvidenceAccessStatusResponse>.Ok(
+            await _pinRecovery.ResetAsync(
+                request with { UserId = resolved.Value },
+                cancellationToken)));
     }
 
     [HttpGet("access")]

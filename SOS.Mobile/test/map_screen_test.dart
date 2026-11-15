@@ -80,6 +80,49 @@ void main() {
     );
   });
 
+  testWidgets('opens directions for an SOS destination passed by the route', (
+    tester,
+  ) async {
+    final provider = MapProvider(const _FailingMapRepository());
+    final sosProvider = SosProvider(_MapSosRepository(), _MapLocationService());
+    final dependencies = _MapScreenDependencies();
+    addTearDown(provider.dispose);
+    addTearDown(sosProvider.dispose);
+    addTearDown(dependencies.dispose);
+
+    const destination = LocationDetail(
+      display: 'SOS location for Nguyen An',
+      name: 'SOS location',
+      address: '10.77690, 106.70090',
+      street: '',
+      ward: '',
+      district: '',
+      city: '',
+      latitude: 10.7769,
+      longitude: 106.7009,
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: provider),
+          ChangeNotifierProvider.value(value: sosProvider),
+          ChangeNotifierProvider.value(value: dependencies.safetyCircles),
+          ChangeNotifierProvider.value(value: dependencies.notifications),
+        ],
+        child: const MaterialApp(
+          home: MapScreen(initialDirectionsDestination: destination),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(provider.directionsOpen, isTrue);
+    expect(provider.directionsDestinationLabel, 'SOS location');
+    expect(provider.directionsDestination?.latitude, 10.7769);
+    expect(provider.directionsDestination?.longitude, 106.7009);
+  });
+
   for (final index in [2, 3]) {
     testWidgets('tab $index SOS action activates, cancels, and stops SOS', (
       tester,
@@ -384,7 +427,12 @@ class _MapSosRepository implements SosRepository {
   }
 
   @override
-  Future<void> enqueueClose(String sosId, DateTime closedAt) async {}
+  Future<void> enqueueClose(
+    String sosId,
+    DateTime closedAt, {
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  }) async {}
 
   @override
   Future<List<SosModel>> getActiveRequests() async => requests;

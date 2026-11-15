@@ -111,7 +111,12 @@ class SosDao {
     return (count ?? 0) > 0;
   }
 
-  Future<void> enqueueClose(String sosId, DateTime closedAt) async {
+  Future<void> enqueueClose(
+    String sosId,
+    DateTime closedAt, {
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  }) async {
     final db = await database.instance;
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await db.transaction((transaction) async {
@@ -131,12 +136,26 @@ class SosDao {
         SyncQueueTable.operation: 'UPDATE',
         SyncQueueTable.payloadJson: jsonEncode({
           'closedAt': closedAt.toUtc().toIso8601String(),
+          'reasonCode': reasonCode,
+          'reasonDetail': ?reasonDetail,
         }),
         SyncQueueTable.status: 'PENDING',
         SyncQueueTable.attemptCount: 0,
         SyncQueueTable.createdAt: now,
       });
     });
+  }
+
+  Future<void> markCompletedByServer(String sosId) async {
+    final db = await database.instance;
+    await db.update(
+      LocalSosRequestTable.name,
+      {LocalSosRequestTable.lifecycleState: 'CLOSED'},
+      where:
+          '${LocalSosRequestTable.localSosId} = ? OR '
+          '${LocalSosRequestTable.serverSosId} = ?',
+      whereArgs: [sosId, sosId],
+    );
   }
 
   Future<void> updateLocation({
@@ -458,6 +477,8 @@ class SosDao {
           return SosCloseQueueItem(
             sosId: row[SyncQueueTable.entityId]! as String,
             closedAt: DateTime.parse(payload['closedAt']! as String).toUtc(),
+            reasonCode: payload['reasonCode'] as String? ?? 'safe',
+            reasonDetail: payload['reasonDetail'] as String?,
           );
         })
         .toList(growable: false);
@@ -465,8 +486,15 @@ class SosDao {
 }
 
 class SosCloseQueueItem {
-  const SosCloseQueueItem({required this.sosId, required this.closedAt});
+  const SosCloseQueueItem({
+    required this.sosId,
+    required this.closedAt,
+    this.reasonCode = 'safe',
+    this.reasonDetail,
+  });
 
   final String sosId;
   final DateTime closedAt;
+  final String reasonCode;
+  final String? reasonDetail;
 }

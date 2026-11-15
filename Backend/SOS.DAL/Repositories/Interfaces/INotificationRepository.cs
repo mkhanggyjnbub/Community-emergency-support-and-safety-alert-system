@@ -7,6 +7,10 @@ public interface INotificationRepository : IGenericRepository<Notification>
     Task<IReadOnlyList<NotificationRecipient>> GetNotificationsByRecipientAsync(
         Guid actorId, bool isStaff, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<Guid>> GetAppUserRecipientIdsAsync(
+        Guid notificationId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>>([]);
+
     Task<(IReadOnlyList<NotificationRecipient> Items, int TotalCount)> SearchReceivedNotificationsAsync(
         Guid staffId, ReceivedNotificationFilter filter,
         CancellationToken cancellationToken = default) => throw new NotSupportedException();

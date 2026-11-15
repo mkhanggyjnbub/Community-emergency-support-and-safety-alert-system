@@ -5,4 +5,12 @@ export const profileApi = {
   get: () => apiClient.get("/profile"),
   getAddressOptions: () => apiClient.get("/profile/address-options"),
   update: (formData) => apiClient.put("/profile", formData),
+  updateSupportAvailability: (isAvailableForSupport) => apiClient.put(
+    "/profile/support-availability",
+    { isAvailableForSupport },
+  ),
+  updateSupportLocation: (location) => apiClient.put(
+    "/profile/support-location",
+    location,
+  ),
 };

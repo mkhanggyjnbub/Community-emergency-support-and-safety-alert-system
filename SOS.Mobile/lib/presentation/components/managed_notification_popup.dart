@@ -3,13 +3,22 @@ import 'package:flutter/material.dart';
 import '../../models/notification_model.dart';
 
 bool shouldShowManagedNotificationPopup(NotificationModel notification) =>
-    notification.type == 'emergency' && !notification.isRead;
+    const {
+      'emergency',
+      'rescue_accepted',
+      'rescue_cancelled',
+      'additional_rescue_accepted',
+      'sos_support_continued',
+      'sos_cancelled',
+      'sos_safe',
+    }.contains(notification.type) &&
+    !notification.isRead;
 
 Future<void> showManagedNotificationPopup(
   BuildContext context,
-  NotificationModel notification,
-  {Future<void> Function()? onAcknowledge,}
-) {
+  NotificationModel notification, {
+  Future<void> Function()? onAcknowledge,
+}) {
   final vietnamTime = notification.createdAt.toUtc().add(
     const Duration(hours: 7),
   );

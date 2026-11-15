@@ -237,9 +237,10 @@ class SessionProvider extends ChangeNotifier {
     if (JwtAccessToken.activeSubject(accessToken) != user.id) {
       throw StateError('Access token does not belong to the signed-in user.');
     }
+    final persistedUser = _preserveLocalSosSettings(user);
     await _mutateSession(() async {
       if (_disposed || version != _sessionVersion) return;
-      await _repository.establishSession(user, accessToken);
+      await _repository.establishSession(persistedUser, accessToken);
       if (refreshToken != null &&
           _repository is RefreshTokenSessionRepository) {
         await (_repository as RefreshTokenSessionRepository).writeRefreshToken(
@@ -248,11 +249,29 @@ class SessionProvider extends ChangeNotifier {
       }
     });
     if (_disposed || version != _sessionVersion) return;
-    currentUser = user;
+    currentUser = persistedUser;
     this.accessToken = accessToken;
     state = SessionState.authenticated;
     errorMessage = null;
     _notify();
+  }
+
+  UserModel _preserveLocalSosSettings(UserModel remoteUser) {
+    final localUser = currentUser;
+    if (localUser == null ||
+        localUser.id != remoteUser.id ||
+        localUser.sosSettingsUpdatedAt == null) {
+      return remoteUser;
+    }
+    return remoteUser.copyWith(
+      contentTemplate: localUser.contentTemplate,
+      countdownSeconds: localUser.countdownSeconds,
+      autoRecordEvidence: localUser.autoRecordEvidence,
+      notifyContacts: localUser.notifyContacts,
+      notifySafetyCircle: localUser.notifySafetyCircle,
+      useContactSettings: localUser.useContactSettings,
+      sosSettingsUpdatedAt: localUser.sosSettingsUpdatedAt,
+    );
   }
 
   Future<void> updateSosSettings({

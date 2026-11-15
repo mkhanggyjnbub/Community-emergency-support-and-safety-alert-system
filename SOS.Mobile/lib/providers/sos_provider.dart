@@ -79,6 +79,17 @@ class SosProvider extends ChangeNotifier {
   double? activeLongitude;
   SosModel? activeSos;
   bool activeSosAccepted = false;
+  int activeSupporterCount = 0;
+  String? latestSupporterName;
+  List<SosTrackingSupporter> activeSupporters = const [];
+  List<SosTrackingAdditionalRescueRequest> activeAdditionalRescueRequests =
+      const [];
+  bool supportTrackingBusy = false;
+  String? supportTrackingError;
+  SosCompletionConfirmation? completionConfirmation;
+  bool completionDecisionBusy = false;
+  String? completionDecisionError;
+  final Set<String> _acceptedNotificationIds = <String>{};
   int _activationSerial = 0;
   int get activationSerial => _activationSerial;
   String? _activeOwnerUserId;
@@ -108,7 +119,10 @@ class SosProvider extends ChangeNotifier {
       if (active.isNotEmpty) {
         final latest = active.first;
         activeSos = latest;
-        activeSosAccepted = latest.serverSosId != null;
+        activeSosAccepted = false;
+        activeSupporterCount = 0;
+        activeSupporters = const [];
+        activeAdditionalRescueRequests = const [];
         lastSosId = latest.id;
         _activeOwnerUserId = latest.ownerUserId;
         isSosActive = true;
@@ -119,6 +133,7 @@ class SosProvider extends ChangeNotifier {
       readyForPrefetch = true;
       _notify();
       await synchronizePendingRequests();
+      await refreshSupportStatus();
     } catch (error) {
       if (_disposed) return;
       syncState = SosSyncState.retryPending;
@@ -158,6 +173,16 @@ class SosProvider extends ChangeNotifier {
     activeLongitude = null;
     activeSos = null;
     activeSosAccepted = false;
+    activeSupporterCount = 0;
+    latestSupporterName = null;
+    activeSupporters = const [];
+    activeAdditionalRescueRequests = const [];
+    supportTrackingBusy = false;
+    supportTrackingError = null;
+    completionConfirmation = null;
+    completionDecisionBusy = false;
+    completionDecisionError = null;
+    _acceptedNotificationIds.clear();
     _activeOwnerUserId = null;
   }
 
@@ -367,6 +392,13 @@ class SosProvider extends ChangeNotifier {
       lastSosId = sos.id;
       activeSos = sos;
       activeSosAccepted = false;
+      activeSupporterCount = 0;
+      latestSupporterName = null;
+      activeSupporters = const [];
+      activeAdditionalRescueRequests = const [];
+      supportTrackingBusy = false;
+      supportTrackingError = null;
+      _acceptedNotificationIds.clear();
       _activationSerial++;
       _activeOwnerUserId = profile.id;
       isSosActive = true;
@@ -429,7 +461,10 @@ class SosProvider extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> stopActiveSos() async {
+  Future<void> stopActiveSos({
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  }) async {
     if (!isSosActive || isStoppingSos) return;
     final sosId = lastSosId;
     final ownerUserId = _activeOwnerUserId;
@@ -449,7 +484,12 @@ class SosProvider extends ChangeNotifier {
     } finally {
       try {
         if (sosId != null) {
-          await _repository.enqueueClose(sosId, DateTime.now().toUtc());
+          await _repository.enqueueClose(
+            sosId,
+            DateTime.now().toUtc(),
+            reasonCode: reasonCode,
+            reasonDetail: reasonDetail,
+          );
         }
         syncState = SosSyncState.pending;
         syncErrorMessage = null;
@@ -463,6 +503,13 @@ class SosProvider extends ChangeNotifier {
       activeLongitude = null;
       activeSos = null;
       activeSosAccepted = false;
+      activeSupporterCount = 0;
+      latestSupporterName = null;
+      activeSupporters = const [];
+      activeAdditionalRescueRequests = const [];
+      supportTrackingBusy = false;
+      supportTrackingError = null;
+      _acceptedNotificationIds.clear();
       isStoppingSos = false;
       _activeOwnerUserId = null;
       _notify();
@@ -482,6 +529,208 @@ class SosProvider extends ChangeNotifier {
 
   Future<void> synchronizePendingRequests() => _syncService.synchronize();
 
+  void receiveSupporterAccepted({
+    required String notificationId,
+    String? sosRequestId,
+    String? supporterName,
+  }) {
+    if (!isSosActive || lastSosId == null) return;
+    if (sosRequestId != null && !_matchesActiveSos(sosRequestId)) return;
+    if (!_acceptedNotificationIds.add(notificationId)) return;
+    if (activeSupporterCount == 0) activeSupporterCount = 1;
+    activeSosAccepted = true;
+    final normalizedName = supporterName?.trim();
+    if (normalizedName != null && normalizedName.isNotEmpty) {
+      latestSupporterName = normalizedName;
+    }
+    _notify();
+    unawaited(refreshSupportStatus());
+  }
+
+  void receiveRescueStatusChanged(String sosRequestId) {
+    if (!isSosActive || !_matchesActiveSos(sosRequestId)) return;
+    unawaited(refreshSupportStatus());
+  }
+
+  bool _matchesActiveSos(String sosRequestId) =>
+      lastSosId == sosRequestId || activeSos?.serverSosId == sosRequestId;
+
+  Future<SosCompletionConfirmation?> loadCompletionConfirmation(
+    String sosRequestId,
+  ) async {
+    final trackingRepository = _repository is SosTrackingRepository
+        ? _repository as SosTrackingRepository
+        : null;
+    if (trackingRepository == null) return null;
+    final tracking = await trackingRepository.getTracking(sosRequestId);
+    if (_disposed || (isSosActive && !_matchesActiveSos(sosRequestId))) {
+      return null;
+    }
+    completionConfirmation = tracking.completionConfirmation;
+    _notify();
+    return completionConfirmation;
+  }
+
+  Future<SosCompletionDecision> confirmCompletion(String sosRequestId) async {
+    final trackingRepository = _repository is SosTrackingRepository
+        ? _repository as SosTrackingRepository
+        : throw UnsupportedError('SOS completion confirmation is unavailable.');
+    completionDecisionBusy = true;
+    completionDecisionError = null;
+    _notify();
+    try {
+      final decision = await trackingRepository.confirmCompletion(sosRequestId);
+      await _finishServerCompletedSos(sosRequestId);
+      return decision;
+    } catch (error) {
+      completionDecisionError = _message(error);
+      rethrow;
+    } finally {
+      completionDecisionBusy = false;
+      _notify();
+    }
+  }
+
+  Future<SosCompletionDecision> continueSupport(
+    String sosRequestId, {
+    required String reason,
+    String? description,
+    String? imagePath,
+  }) async {
+    final trackingRepository = _repository is SosTrackingRepository
+        ? _repository as SosTrackingRepository
+        : throw UnsupportedError('SOS completion confirmation is unavailable.');
+    completionDecisionBusy = true;
+    completionDecisionError = null;
+    _notify();
+    try {
+      final decision = await trackingRepository.continueSupport(
+        sosRequestId,
+        reason: reason,
+        description: description,
+        imagePath: imagePath,
+      );
+      if (decision.sosStatus == 'resolved') {
+        await _finishServerCompletedSos(sosRequestId);
+      } else {
+        completionConfirmation = null;
+        await refreshSupportStatus();
+      }
+      return decision;
+    } catch (error) {
+      completionDecisionError = _message(error);
+      rethrow;
+    } finally {
+      completionDecisionBusy = false;
+      _notify();
+    }
+  }
+
+  Future<void> _finishServerCompletedSos(String sosRequestId) async {
+    await _repository.markCompletedByServer(sosRequestId);
+    if (!_matchesActiveSos(sosRequestId)) return;
+    isSosActive = false;
+    activeLatitude = null;
+    activeLongitude = null;
+    activeSos = null;
+    activeSosAccepted = false;
+    activeSupporterCount = 0;
+    latestSupporterName = null;
+    activeSupporters = const [];
+    activeAdditionalRescueRequests = const [];
+    completionConfirmation = null;
+    supportTrackingBusy = false;
+    supportTrackingError = null;
+    _activeOwnerUserId = null;
+    lastSosId = null;
+    _notify();
+  }
+
+  Future<void> receiveCompletionClosed(String sosRequestId) async {
+    if (!_matchesActiveSos(sosRequestId)) return;
+    await _finishServerCompletedSos(sosRequestId);
+  }
+
+  Future<void> refreshSupportStatus() async {
+    if (!isSosActive || lastSosId == null || _disposed || supportTrackingBusy) {
+      return;
+    }
+    final sosId = lastSosId!;
+    supportTrackingBusy = true;
+    _notify();
+    try {
+      final trackingRepository = _repository is SosTrackingRepository
+          ? _repository as SosTrackingRepository
+          : null;
+      if (trackingRepository == null) {
+        throw UnsupportedError('SOS tracking is unavailable.');
+      }
+      final serverSosId = activeSos?.serverSosId ?? sosId;
+      final tracking = await trackingRepository.getTracking(serverSosId);
+      if (_disposed || !isSosActive || lastSosId != sosId) {
+        supportTrackingBusy = false;
+        return;
+      }
+      activeSupporters = tracking.supporters
+          .where(
+            (supporter) => [
+              'accepted',
+              'en_route',
+              'arrived',
+              'reserved',
+              'pending_review',
+            ].contains(supporter.status.toLowerCase()),
+          )
+          .toList(growable: false);
+      activeAdditionalRescueRequests = tracking.additionalRescueRequests;
+      completionConfirmation = tracking.completionConfirmation;
+      supportTrackingError = null;
+      activeSupporterCount = tracking.acceptedSupporterCount > 0
+          ? tracking.acceptedSupporterCount
+          : activeSupporters.length;
+      activeSosAccepted = activeSupporterCount > 0;
+      latestSupporterName = activeSupporters.isEmpty
+          ? null
+          : activeSupporters.last.supporterName;
+      supportTrackingBusy = false;
+      _notify();
+      return;
+    } catch (error) {
+      supportTrackingError =
+          'Supporter information could not be refreshed. Please try again.';
+      debugPrint('SOS tracking refresh failed: ${error.runtimeType}');
+      // Fall back to the map summary for compatibility during API upgrades.
+    }
+    try {
+      final visibleRequests = await _repository.getVisibleActiveRequests();
+      if (_disposed || !isSosActive || lastSosId != sosId) return;
+      ActiveSosMapItem? matching;
+      for (final request in visibleRequests) {
+        if (request.id == sosId || request.id == activeSos?.serverSosId) {
+          matching = request;
+          break;
+        }
+      }
+      if (matching == null) return;
+      activeSupporterCount = matching.acceptedSupporterCount;
+      activeSosAccepted = activeSupporterCount > 0;
+      if (!activeSosAccepted) {
+        latestSupporterName = null;
+        activeSupporters = const [];
+        activeAdditionalRescueRequests = const [];
+        completionConfirmation = null;
+      }
+      _notify();
+    } catch (error) {
+      debugPrint('SOS tracking fallback failed: ${error.runtimeType}');
+      // The realtime notification still updates the screen while this refresh
+      // remains best-effort for reconnect and app restart recovery.
+    } finally {
+      supportTrackingBusy = false;
+      _notify();
+    }
+  }
+
   Future<void> _synchronizePendingRequests() async {
     final ownerUserId = _initializedOwnerUserId;
     if (ownerUserId == null) return;
@@ -495,9 +744,9 @@ class SosProvider extends ChangeNotifier {
           : await _repository.getLastSyncError(lastSosId!);
       if (!_isCurrentOwner(ownerUserId)) return;
       if (count > 0) {
-        activeSosAccepted = isSosActive;
         syncState = SosSyncState.success;
         syncErrorMessage = null;
+        unawaited(refreshSupportStatus());
       } else if (lastError != null) {
         final permanentlyFailed =
             lastSosId != null &&

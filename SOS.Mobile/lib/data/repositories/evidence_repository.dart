@@ -16,6 +16,14 @@ abstract interface class EvidenceRepository {
     String newPin,
     String confirmation,
   );
+  Future<int> requestPinRecovery(String userId);
+  Future<String> verifyPinRecoveryOtp(String userId, String otp);
+  Future<EvidenceAccessStatus> resetPin(
+    String userId,
+    String recoveryToken,
+    String newPin,
+    String confirmation,
+  );
   Future<void> setAccess(String userId, bool enabled, {String? pin});
   Future<void> verifyPin(String userId, String pin);
   Future<List<EvidenceModel>> getAll(String userId);

@@ -170,6 +170,7 @@ export async function mountMap(root, session) {
     state.directionsPlanner = mountDirectionsPlanner(root, map, {
       onOpen: () => closeDetailPanel(elements, state),
     });
+    openRequestedDirections(state);
     await initializeCheckpoints(elements, state);
     await initializeDangerZones(elements, state);
     await initializeDangerousRoutes(elements, state);
@@ -239,6 +240,23 @@ export async function mountMap(root, session) {
   } finally {
     setLoading(elements, false);
   }
+}
+
+function openRequestedDirections(state) {
+  const params = new URLSearchParams(window.location.search);
+  const latitudeParam = params.get("directionsLat");
+  const longitudeParam = params.get("directionsLng");
+  if (latitudeParam === null || longitudeParam === null) return;
+  const latitude = Number(latitudeParam);
+  const longitude = Number(longitudeParam);
+  if (!isCoordinate(latitude, longitude)) return;
+  const label = params.get("directionsLabel")?.trim() || "SOS location";
+  state.directionsPlanner?.setDestination(
+    { latitude, longitude },
+    label,
+    { useCurrentLocation: params.get("directionsAutoStart") === "true" },
+  );
+  state.map.flyTo({ center: [longitude, latitude], zoom: LOCATION_ZOOM });
 }
 
 function disposeMapPage(state) {
