@@ -5,7 +5,7 @@ import { formatter } from "../utils/formatter.js";
 import { canEditScheduledNotification } from "../utils/notificationSchedule.js";
 import { createSosProfileTrigger } from '../components/sosUserProfile.js';
 
-const MANAGED_NOTIFICATION_PAGE_SIZE = 10;
+const NOTIFICATION_PAGE_SIZE = 10;
 
 function makeElement(tag, className, text) {
   const element = document.createElement(tag);
@@ -90,12 +90,14 @@ export function mountNotificationPage(root, loginUrl, session) {
   const previousPage = root.querySelector("[data-page-previous]");
   const nextPage = root.querySelector("[data-page-next]");
   const pageSummary = root.querySelector("[data-page-summary]");
+  const notificationTabs = root.querySelector(".notification-tabs");
   const tabs = [...root.querySelectorAll("[data-tab]")];
   const createdTab = root.querySelector('[data-tab="created"]');
   const createButton = root.querySelector("[data-create]");
   const compose = document.querySelector("[data-compose]");
   const composeForm = compose?.querySelector("[data-compose-form]");
-  const canCreate = session?.loginType === "STAFF" && ["Administrator", "Dispatcher"].includes(session?.role);
+  const isStaff = session?.loginType === "STAFF";
+  const canCreate = isStaff && ["Administrator", "Dispatcher"].includes(session?.role);
   let currentView = "received";
   let editingId = null;
   let addressOptions = null;
@@ -107,6 +109,8 @@ export function mountNotificationPage(root, loginUrl, session) {
     received: { notifications: [], page: 1, totalPages: 0, totalCount: 0 },
     created: { notifications: [], page: 1, totalPages: 0, totalCount: 0 },
   };
+
+  notificationTabs.hidden = !isStaff;
 
   if (canCreate) {
     listPanel.classList.add("notification-list-panel--managed");
@@ -195,7 +199,7 @@ export function mountNotificationPage(root, loginUrl, session) {
       : "No notifications yet.";
     empty.hidden = result.totalCount > 0;
     listPanel.hidden = result.items.length === 0;
-    pagination.hidden = !canCreate || result.totalPages <= 1;
+    pagination.hidden = result.totalPages <= 1;
     previousPage.disabled = result.page <= 1;
     nextPage.disabled = result.page >= result.totalPages;
     pageSummary.textContent = result.totalPages > 0
@@ -213,7 +217,7 @@ export function mountNotificationPage(root, loginUrl, session) {
     values.fromDate = dateBoundary(values.fromDate);
     values.toDate = dateBoundary(values.toDate, true);
     values.page = viewState[currentView].page;
-    values.pageSize = MANAGED_NOTIFICATION_PAGE_SIZE;
+    values.pageSize = NOTIFICATION_PAGE_SIZE;
     return values;
   }
 
@@ -233,11 +237,16 @@ export function mountNotificationPage(root, loginUrl, session) {
           : await notificationService.searchReceivedNotifications(currentQuery());
       } else {
         const notifications = await notificationService.listNotifications();
+        if (!Array.isArray(notifications)) throw new Error("Invalid notification response.");
+        const totalCount = notifications.length;
+        const totalPages = totalCount ? Math.ceil(totalCount / NOTIFICATION_PAGE_SIZE) : 0;
+        const page = totalPages ? Math.min(viewState.received.page, totalPages) : 1;
+        const startIndex = (page - 1) * NOTIFICATION_PAGE_SIZE;
         result = {
-          items: notifications,
-          page: 1,
-          totalPages: notifications?.length ? 1 : 0,
-          totalCount: notifications?.length ?? 0,
+          items: notifications.slice(startIndex, startIndex + NOTIFICATION_PAGE_SIZE),
+          page,
+          totalPages,
+          totalCount,
         };
       }
       if (sequence !== loadSequence) return;
