@@ -43,6 +43,38 @@ public sealed class MapboxPlacesClientTests
         Assert.AreEqual("Landmark 81", results[0].Name);
     }
 
+    [TestMethod]
+    public async Task ReverseGeocodeAsync_UsesReverseEndpointAndMapsAddress()
+    {
+        const string responseJson = """
+            {
+              "features": [{
+                "geometry": { "coordinates": [105.78, 10.03] },
+                "properties": {
+                  "name": "Can Tho",
+                  "full_address": "Can Tho, Vietnam"
+                }
+              }]
+            }
+            """;
+        var handler = new RecordingJsonHandler(responseJson);
+        using var httpClient = new HttpClient(handler)
+        {
+            BaseAddress = new Uri("https://api.mapbox.com/")
+        };
+        var client = new MapboxPlacesClient(
+            httpClient,
+            Options.Create(new MapboxOptions { AccessToken = "pk.test" }));
+
+        var result = await client.ReverseGeocodeAsync(10.03, 105.78);
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual("Can Tho, Vietnam", result.Address);
+        StringAssert.Contains(handler.LastRequestUri?.AbsolutePath, "/search/geocode/v6/reverse");
+        StringAssert.Contains(handler.LastRequestUri?.Query, "latitude=10.03");
+        StringAssert.Contains(handler.LastRequestUri?.Query, "longitude=105.78");
+    }
+
     private sealed class RecordingJsonHandler(string json) : HttpMessageHandler
     {
         public Uri? LastRequestUri { get; private set; }

@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 17;
+  static const version = 18;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -64,6 +64,13 @@ abstract final class LocalDatabaseSchema {
         'ALTER TABLE ${AppUserCacheTable.name} '
         'ADD COLUMN ${AppUserCacheTable.isAvailableForSupport} INTEGER NOT NULL '
         'DEFAULT 0 CHECK(${AppUserCacheTable.isAvailableForSupport} IN (0, 1))',
+      );
+    }
+    if (oldVersion < 18 && newVersion >= 18) {
+      await database.execute(_createDangerAlertStateTableStatement);
+      await database.execute(
+        'CREATE INDEX IF NOT EXISTS ix_danger_alert_state_owner '
+        'ON ${DangerAlertStateTable.name}(owner_user_id)',
       );
     }
     if (oldVersion < 5) await _migrateEvidenceToVersion5(database);
@@ -799,6 +806,7 @@ abstract final class LocalDatabaseSchema {
         FOREIGN KEY(user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
       )
     ''',
+    _createDangerAlertStateTableStatement,
     '''
       CREATE TABLE IF NOT EXISTS ${LocalSosRequestTable.name} (
         local_sos_id TEXT NOT NULL PRIMARY KEY CHECK(length(local_sos_id) = 36),
@@ -884,6 +892,8 @@ abstract final class LocalDatabaseSchema {
         'ON ${RouteCacheTable.name}(expires_at)',
     'CREATE INDEX IF NOT EXISTS ix_notification_cache_user_created '
         'ON ${NotificationCacheTable.name}(user_id, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS ix_danger_alert_state_owner '
+        'ON ${DangerAlertStateTable.name}(owner_user_id)',
     'CREATE INDEX IF NOT EXISTS ix_local_sos_owner_created '
         'ON ${LocalSosRequestTable.name}(owner_user_id, created_at DESC)',
     'CREATE INDEX IF NOT EXISTS ix_location_queue_sos_status_captured '
@@ -901,6 +911,20 @@ abstract final class LocalDatabaseSchema {
     'CREATE INDEX IF NOT EXISTS ix_sync_queue_entity '
         'ON ${SyncQueueTable.name}(entity_type, entity_id)',
   ];
+
+  static const _createDangerAlertStateTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${DangerAlertStateTable.name} (
+      owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) BETWEEN 1 AND 100),
+      target_type TEXT NOT NULL
+        CHECK(target_type IN ('checkpoint', 'dangerous_route', 'danger_zone')),
+      target_id TEXT NOT NULL CHECK(length(target_id) BETWEEN 1 AND 100),
+      risk_level TEXT NOT NULL
+        CHECK(risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
+      acknowledged_at INTEGER NOT NULL,
+      PRIMARY KEY(owner_user_id, target_type, target_id)
+    )
+  ''';
 
   static const _createContactCacheTableStatement =
       '''

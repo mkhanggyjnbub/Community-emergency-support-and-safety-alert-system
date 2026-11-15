@@ -53,7 +53,7 @@ beforeEach(async () => {
   options = { getDistance: () => 100, distanceBetween: () => 0 };
   overlay = mountSafetyCircleMapOverlay(root, {
     getCanvas: () => ({ clientWidth: 900, clientHeight: 600 }), project: () => ({ x: 100, y: 100 }), on: vi.fn(), off: vi.fn(),
-  }, "viewer", "test-token", options);
+  }, "viewer", options);
   await vi.advanceTimersByTimeAsync(0);
 });
 

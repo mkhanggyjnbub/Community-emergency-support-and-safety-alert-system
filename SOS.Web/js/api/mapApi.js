@@ -10,6 +10,13 @@ export const mapApi = {
     apiClient.get(`/map/places/search?query=${encodeURIComponent(query)}`),
   getPlaceDetail: (refId) =>
     apiClient.get(`/map/places/detail?refId=${encodeURIComponent(refId)}`),
+  reverseGeocode: (latitude, longitude, { signal } = {}) => {
+    const params = new URLSearchParams({
+      latitude: String(latitude),
+      longitude: String(longitude),
+    });
+    return apiClient.get(`/map/places/reverse?${params.toString()}`, { signal });
+  },
   getDirections: ({
     originLatitude,
     originLongitude,

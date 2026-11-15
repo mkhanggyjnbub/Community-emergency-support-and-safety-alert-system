@@ -127,6 +127,7 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         if (staffId == Guid.Empty) throw new ArgumentException("A staff id is required.", nameof(staffId));
+        ValidateRequiredDangerZoneImage(image, imageFileName, imageContentType, imageSizeBytes);
         var boundary = NormalizeDangerZoneBoundary(request.Boundary);
         ValidateDangerZone(request.ZoneName, request.Description, request.RiskLevel);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -262,6 +263,19 @@ public sealed class MapService : IMapService
 
         // The result may contain temporary Mapbox data, so BLL must not cache it.
         var result = await _mapPlacesClient.GetDetailAsync(normalizedRefId, cancellationToken);
+        return result?.ToResponse();
+    }
+
+    public async Task<MapPlaceDetailResponse?> ReverseGeocodeAsync(
+        double latitude,
+        double longitude,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateCoordinate(latitude, longitude, "location");
+        var result = await _mapPlacesClient.ReverseGeocodeAsync(
+            latitude,
+            longitude,
+            cancellationToken);
         return result?.ToResponse();
     }
 
@@ -501,18 +515,22 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         if (staffId == Guid.Empty) throw new ArgumentException("A staff id is required.", nameof(staffId));
+        if (image is null)
+            throw new ArgumentException(
+                "A checkpoint photo up to 10 MB is required.",
+                nameof(image));
         ValidateCommon(request.CheckpointName, request.Latitude, request.Longitude, request.RiskLevel);
         var status = NormalizeStatus(request.Status);
         var visibility = NormalizeVisibility(request.Visibility);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
-        var storedImage = await UploadOptionalCheckpointImageAsync(
+        var storedImage = (await UploadOptionalCheckpointImageAsync(
             staffId,
             image,
             imageFileName,
             imageContentType,
             imageSizeBytes,
-            cancellationToken);
+            cancellationToken))!;
         var checkpointData = new CreateCheckpointData(
             Guid.CreateVersion7(),
             null,
@@ -522,8 +540,8 @@ public sealed class MapService : IMapService
             request.Longitude,
             NormalizeRisk(request.RiskLevel),
             status,
-            storedImage?.FileName,
-            storedImage is null ? null : staffId,
+            storedImage.FileName,
+            staffId,
             null,
             staffId,
             status == "pending" ? null : staffId,
@@ -538,8 +556,7 @@ public sealed class MapService : IMapService
         }
         catch
         {
-            if (storedImage is not null)
-                await FileStorage.DeleteAsync(staffId, storedImage.FileName, CancellationToken.None);
+            await FileStorage.DeleteAsync(staffId, storedImage.FileName, CancellationToken.None);
             throw;
         }
         var response = ToResponse(checkpoint);
@@ -970,6 +987,10 @@ public sealed class MapService : IMapService
         CancellationToken cancellationToken = default)
     {
         if (staffId == Guid.Empty) throw new ArgumentException("A staff id is required.", nameof(staffId));
+        if (image is null)
+            throw new ArgumentException(
+                "A dangerous route photo up to 10 MB is required.",
+                nameof(image));
         ValidateDangerousRoute(request.RouteName, request.StartLatitude, request.StartLongitude,
             request.EndLatitude, request.EndLongitude, request.RiskLevel);
         var path = NormalizeDangerousRoutePath(request.PathCoordinates, request.StartLatitude,
@@ -978,8 +999,9 @@ public sealed class MapService : IMapService
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var visibility = NormalizeVisibility(request.Visibility);
         var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
-        var storedImage = await UploadOptionalDangerousRouteImageAsync(
-            staffId, image, imageFileName, imageContentType, imageSizeBytes, cancellationToken);
+        var storedImage = await UploadRequiredDangerousRouteImageAsync(
+            staffId, image, imageFileName ?? string.Empty, imageContentType,
+            imageSizeBytes, cancellationToken);
         DangerousRouteData route;
         try
         {
@@ -989,14 +1011,13 @@ public sealed class MapService : IMapService
                     request.StartLatitude, request.StartLongitude, request.EndLatitude, request.EndLongitude,
                     path, NormalizeRisk(request.RiskLevel), status, null, staffId,
                     status == "pending" ? null : staffId,
-                    storedImage?.FileName, storedImage is null ? null : staffId,
+                    storedImage.FileName, staffId,
                     now, now, expiresAt, visibility),
                 cancellationToken);
         }
         catch
         {
-            if (storedImage is not null)
-                await FileStorage.DeleteAsync(staffId, storedImage.FileName, CancellationToken.None);
+            await FileStorage.DeleteAsync(staffId, storedImage.FileName, CancellationToken.None);
             throw;
         }
         var response = ToResponse(route);
@@ -1599,6 +1620,27 @@ public sealed class MapService : IMapService
             imageContentType,
             imageSizeBytes,
             cancellationToken);
+    }
+
+    private static void ValidateRequiredDangerZoneImage(
+        Stream? image,
+        string? imageFileName,
+        string? imageContentType,
+        long imageSizeBytes)
+    {
+        if (image is null || imageSizeBytes is <= 0 or > MaximumImageSizeBytes)
+            throw new ArgumentException(
+                "A danger zone image up to 10 MB is required.",
+                nameof(image));
+        if (string.IsNullOrWhiteSpace(imageFileName))
+            throw new ArgumentException(
+                "The danger zone image file name is required.",
+                nameof(imageFileName));
+        if (string.IsNullOrWhiteSpace(imageContentType)
+            || !imageContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException(
+                "The danger zone attachment must be an image.",
+                nameof(image));
     }
 
     private IMapSafetyVerificationRepository SafetyVerificationRepository => _safetyVerificationRepository
