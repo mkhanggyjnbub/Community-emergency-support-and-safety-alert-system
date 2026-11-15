@@ -5,6 +5,10 @@ namespace SOS.DAL.Repositories.Interfaces;
 public interface ISupporterPerformanceRepository
 {
     Task<AppUser?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<bool> HasCustomerSupportRelationshipAsync(
+        Guid customerUserId,
+        Guid supporterUserId,
+        CancellationToken cancellationToken = default);
     Task<(int Assigned, int Completed, int Cancelled, int Declined, decimal? AverageResponseSeconds)> GetTaskMetricsAsync(
         Guid userId,
         CancellationToken cancellationToken = default);

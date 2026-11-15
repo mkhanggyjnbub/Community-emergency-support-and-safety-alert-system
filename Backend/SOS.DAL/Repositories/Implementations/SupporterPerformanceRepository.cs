@@ -12,6 +12,17 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
             .Include(user => user.SupporterPerformance)
             .FirstOrDefaultAsync(user => user.AppUserId == userId, cancellationToken);
 
+    public Task<bool> HasCustomerSupportRelationshipAsync(
+        Guid customerUserId,
+        Guid supporterUserId,
+        CancellationToken cancellationToken = default) =>
+        db.RescueRequests.AsNoTracking().AnyAsync(
+            rescue => rescue.SupporterUserId == supporterUserId &&
+                      rescue.SosRequest.RequesterUserId == customerUserId &&
+                      rescue.Status != "pending" &&
+                      rescue.Status != "declined",
+            cancellationToken);
+
     public async Task<(int Assigned, int Completed, int Cancelled, int Declined, decimal? AverageResponseSeconds)> GetTaskMetricsAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
@@ -21,8 +32,15 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
         var completed = await tasks.CountAsync(task => task.Status == "completed", cancellationToken);
         var cancelled = await tasks.CountAsync(task => task.Status == "cancelled", cancellationToken);
         var declined = await tasks.CountAsync(task => task.Status == "declined", cancellationToken);
+        // A decline is a decision, not a rescue response. Only accepted/progressed
+        // assignments with a valid timestamp contribute to response performance.
         var responseTimes = await tasks
-            .Where(task => task.RespondedAt.HasValue)
+            .Where(task => task.RespondedAt.HasValue &&
+                           task.RespondedAt >= task.AssignedAt &&
+                           (task.Status == "accepted" ||
+                            task.Status == "en_route" ||
+                            task.Status == "arrived" ||
+                            task.Status == "completed"))
             .Select(task => new { task.AssignedAt, task.RespondedAt })
             .ToListAsync(cancellationToken);
         decimal? average = responseTimes.Count == 0
