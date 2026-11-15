@@ -24,6 +24,19 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
             .OrderByDescending(request => request.TriggeredAt)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<SosRequest>> GetMonitoringAsync(
+        CancellationToken cancellationToken = default) =>
+        await Entities
+            .AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.RescueRequests)
+            .Where(request => request.Status == "pending" || request.Status == "active" ||
+                request.Status == "pending_confirmation" || request.Status == "resolved" ||
+                request.Status == "completed" || request.Status == "closed" ||
+                request.Status == "cancelled")
+            .OrderByDescending(request => request.TriggeredAt)
+            .ToListAsync(cancellationToken);
+
     public Task<SosRequest?> GetByRequestIdAsync(
         Guid sosRequestId,
         CancellationToken cancellationToken = default)

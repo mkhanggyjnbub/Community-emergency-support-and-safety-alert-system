@@ -33,6 +33,8 @@
 .sos-status-tag[data-status="pending"],
 .sos-status-tag[data-status="pending_confirmation"],
 .sos-status-tag[data-status="pending_review"] { background:var(--surface-soft); color:var(--brand-muted); }
+.sos-status-tag[data-status="resolved"],
+.sos-status-tag[data-status="closed"],
 .sos-status-tag[data-status="completed"] { background:var(--positive-soft); color:var(--positive); }
 .sos-status-tag[data-status="rejected"],
 .sos-status-tag[data-status="cancelled"] { background:var(--danger-soft); color:var(--danger); }

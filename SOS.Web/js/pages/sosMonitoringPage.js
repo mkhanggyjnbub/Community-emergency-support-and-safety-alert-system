@@ -18,6 +18,8 @@ const STATUS_LABELS = Object.freeze({
   arrived: "Arrived",
   reserved: "Reserved",
   pending_review: "Pending review",
+  resolved: "Resolved",
+  closed: "Resolved",
   completed: "Completed",
   rejected: "Rejected",
   cancelled: "Cancelled",
@@ -339,6 +341,8 @@ function reinforcementGroup(request, supporters) {
 }
 
 function renderTracking(detailRoot, tracking, onChooseSupporter) {
+  const terminal = ["resolved", "completed", "closed", "cancelled"]
+    .includes(String(tracking.status || "").toLowerCase());
   const header = element("header", "sos-tracking__heading");
   const titleGroup = element("div", "");
   const title = element("h2", "", tracking.requesterName);
@@ -356,7 +360,7 @@ function renderTracking(detailRoot, tracking, onChooseSupporter) {
   const locationTitle = element("div", "sos-tracking__location-title");
   locationTitle.append(
     element("h3", "", "Requester location"),
-    element("p", "", `Live SOS location · updated ${formatDate(tracking.locationCapturedAt)}`),
+    element("p", "", `${terminal ? "Last SOS location" : "Live SOS location"} · updated ${formatDate(tracking.locationCapturedAt)}`),
   );
   location.append(
     locationTitle,
@@ -372,7 +376,6 @@ function renderTracking(detailRoot, tracking, onChooseSupporter) {
   facts.append(
     fact("Triggered", formatDate(tracking.triggeredAt)),
     fact("Danger level", String(tracking.dangerLevel || "unknown")),
-    fact("Location accuracy", tracking.locationAccuracyM == null ? "Not available" : `${tracking.locationAccuracyM} m`),
     fact("Supporters", String(tracking.acceptedSupporterCount || 0)),
   );
   if (tracking.requesterPhoneNumber) {
@@ -390,10 +393,8 @@ function renderTracking(detailRoot, tracking, onChooseSupporter) {
   const chooseButton = element("button", "sos-choose-supporter", "Choose Supporter");
   chooseButton.type = "button";
   chooseButton.addEventListener("click", (event) => onChooseSupporter(event.currentTarget));
-  supportActions.append(
-    element("span", "", `${Number(tracking.acceptedSupporterCount || 0)} assigned`),
-    chooseButton,
-  );
+  supportActions.append(element("span", "", `${Number(tracking.acceptedSupporterCount || 0)} assigned`));
+  if (!terminal) supportActions.append(chooseButton);
   supportHeading.append(
     element("h3", "", "Supporter progress"),
     supportActions,
@@ -470,7 +471,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
   const filterButtons = [...root.querySelectorAll("[data-sos-filter]")];
   let requests = [];
   let selectedId = new URLSearchParams(window.location.search).get("id");
-  let activeFilter = "all";
+  let activeFilter = "waiting";
   let disposed = false;
   let listGeneration = 0;
   let detailGeneration = 0;
@@ -485,20 +486,24 @@ export function mountSosMonitoringPage(root, services = sosService) {
     if (filter === "progress") {
       return ["active", "pending_confirmation"].includes(String(item.status).toLowerCase());
     }
-    if (filter === "danger") return ["high", "critical"].includes(String(item.dangerLevel).toLowerCase());
-    return true;
+    if (filter === "resolved") {
+      return ["resolved", "completed", "closed", "cancelled"].includes(String(item.status).toLowerCase());
+    }
+    return false;
   };
 
   const updateSummary = () => {
     const waiting = requests.filter((item) => inFilter(item, "waiting")).length;
     const progress = requests.filter((item) => inFilter(item, "progress")).length;
-    const danger = requests.filter((item) => inFilter(item, "danger")).length;
-    const supporters = requests.reduce((total, item) => total + Number(item.acceptedSupporterCount || 0), 0);
-    metrics.total.textContent = String(requests.length);
+    const resolved = requests.filter((item) => inFilter(item, "resolved")).length;
+    const supporters = requests
+      .filter((item) => inFilter(item, "waiting") || inFilter(item, "progress"))
+      .reduce((total, item) => total + Number(item.acceptedSupporterCount || 0), 0);
+    metrics.total.textContent = String(waiting + progress);
     metrics.waiting.textContent = String(waiting);
     metrics.progress.textContent = String(progress);
     metrics.supporters.textContent = String(supporters);
-    const counts = { all: requests.length, waiting, progress, danger };
+    const counts = { waiting, progress, resolved };
     filterButtons.forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.sosFilter === activeFilter));
       const output = button.querySelector("[data-filter-count]");
@@ -508,18 +513,13 @@ export function mountSosMonitoringPage(root, services = sosService) {
 
   const renderList = () => {
     list.replaceChildren();
-    count.textContent = String(requests.length);
-    updateSummary();
-    summary.textContent = requests.length
-      ? `${requests.length} active SOS request${requests.length === 1 ? "" : "s"}. Locations refresh every 15 seconds.`
-      : "No active SOS requests at this time.";
-    if (!requests.length) {
-      list.append(statePanel("No active requests", "New SOS requests will appear here automatically."));
-      return;
-    }
     const visible = requests.filter((item) => inFilter(item, activeFilter));
+    count.textContent = String(visible.length);
+    updateSummary();
+    const filterLabel = activeFilter === "waiting" ? "waiting" : activeFilter === "progress" ? "in progress" : "resolved";
+    summary.textContent = `${visible.length} ${filterLabel} SOS request${visible.length === 1 ? "" : "s"}. Locations refresh every 15 seconds.`;
     if (!visible.length) {
-      list.append(statePanel("No matching requests", "Choose another filter to view active rescue requests."));
+      list.append(statePanel("No matching requests", "Choose another filter to view rescue requests."));
       return;
     }
     visible.forEach((item) => list.append(requestButton(item, item.sosRequestId === selectedId, selectRequest)));
@@ -654,14 +654,14 @@ export function mountSosMonitoringPage(root, services = sosService) {
 
   filterButtons.forEach((button) => {
     button.addEventListener("click", () => {
-      activeFilter = button.dataset.sosFilter || "all";
+      activeFilter = button.dataset.sosFilter || "waiting";
       const visible = requests.filter((item) => inFilter(item, activeFilter));
       if (!visible.some((item) => item.sosRequestId === selectedId)) {
         selectedId = visible[0]?.sosRequestId || null;
       }
       renderList();
       if (selectedId) void loadDetail();
-      else detail.replaceChildren(statePanel("No request selected", "No active request matches this filter."));
+      else detail.replaceChildren(statePanel("No request selected", "No rescue request matches this filter."));
     });
   });
 
@@ -710,11 +710,12 @@ export function mountSosMonitoringPage(root, services = sosService) {
       list.replaceChildren(statePanel("Loading active requests", "Checking the current SOS queue."));
     }
     try {
-      const result = await services.listActiveRequests();
+      const result = await services.listMonitoringRequests();
       if (disposed || generation !== listGeneration) return;
       requests = result;
-      if (!selectedId || !requests.some((item) => item.sosRequestId === selectedId)) {
-        selectedId = requests[0]?.sosRequestId || null;
+      const visible = requests.filter((item) => inFilter(item, activeFilter));
+      if (!selectedId || !visible.some((item) => item.sosRequestId === selectedId)) {
+        selectedId = visible[0]?.sosRequestId || null;
       }
       renderList();
       if (selectedId) await loadDetail({ quiet });

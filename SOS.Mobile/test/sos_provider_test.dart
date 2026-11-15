@@ -4,11 +4,14 @@ import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/models/sos_shortcut_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
+import 'package:community_emergency_sos/presentation/screens/sos/sos_tracking_screen.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
 import 'package:community_emergency_sos/services/emergency_contact_dispatcher.dart';
 import 'package:community_emergency_sos/services/sos_evidence_recorder.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   test('initialize restores shortcuts saved for the current user', () async {
@@ -310,9 +313,48 @@ void main() {
         provider.activeAdditionalRescueRequests.single.requestedSupporterCount,
         2,
       );
+      expect(repository.trackingCalls, 1);
+      await provider.refreshSupportStatus();
+      expect(repository.trackingCalls, 2);
+      expect(provider.supportTrackingError, isNull);
       provider.dispose();
     },
   );
+
+  testWidgets('SOS Tracking refreshes supporter data when opened', (
+    tester,
+  ) async {
+    final request = _FakeSosRepository.sos();
+    final repository = _FakeSosRepository()
+      ..requests.add(request)
+      ..tracking = SosTrackingSnapshot(
+        sosRequestId: request.id,
+        acceptedSupporterCount: 1,
+        supporters: const [
+          SosTrackingSupporter(
+            rescueRequestId: 'rescue-1',
+            supporterUserId: 'supporter-1',
+            supporterName: 'Tran Minh',
+            status: 'accepted',
+          ),
+        ],
+      );
+    final provider = SosProvider(repository, _FakeLocationService());
+    await provider.initialize();
+    final initialCalls = repository.trackingCalls;
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<SosProvider>.value(
+        value: provider,
+        child: const MaterialApp(home: SosTrackingScreen()),
+      ),
+    );
+    await tester.pump();
+    expect(repository.trackingCalls, initialCalls + 1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
 
   testWidgets('cancelling countdown discards the SOS attempt', (tester) async {
     final repository = _FakeSosRepository();
@@ -590,6 +632,7 @@ class _FakeSosRepository implements SosRepository, SosTrackingRepository {
   final List<SosModel> requests = [];
   List<ActiveSosMapItem> visibleRequests = const [];
   SosTrackingSnapshot? tracking;
+  int trackingCalls = 0;
   String? closedSosId;
   String? closeReasonCode;
   String? closeReasonDetail;
@@ -653,8 +696,10 @@ class _FakeSosRepository implements SosRepository, SosTrackingRepository {
       visibleRequests;
 
   @override
-  Future<SosTrackingSnapshot> getTracking(String sosRequestId) async =>
-      tracking ?? (throw StateError('Tracking unavailable'));
+  Future<SosTrackingSnapshot> getTracking(String sosRequestId) async {
+    trackingCalls++;
+    return tracking ?? (throw StateError('Tracking unavailable'));
+  }
 
   @override
   Future<SosCompletionDecision> confirmCompletion(String sosRequestId) async =>

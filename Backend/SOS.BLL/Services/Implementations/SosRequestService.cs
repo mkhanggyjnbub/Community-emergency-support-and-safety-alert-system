@@ -90,6 +90,27 @@ public sealed class SosRequestService : ISosRequestService
             .ToList();
     }
 
+    public async Task<IReadOnlyList<ActiveSosMapResponse>> GetForDispatcherMonitoringAsync(
+        Guid actorId,
+        string loginType,
+        string role,
+        CancellationToken cancellationToken = default)
+    {
+        if (actorId == Guid.Empty) throw new ArgumentException(null, nameof(actorId));
+        if (!string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(role, "Dispatcher", StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException();
+
+        var requests = await _sosRequestRepository.GetMonitoringAsync(cancellationToken);
+        return requests
+            .Where(request => ReadAudienceSetting(
+                request.SettingsSnapshot,
+                "notifyContacts",
+                request.RequesterUser.NotifyContacts))
+            .Select(ToActiveMapResponse)
+            .ToList();
+    }
+
     public async Task<SosTrackingResponse> GetTrackingForDispatcherAsync(
         Guid sosRequestId,
         string loginType,
@@ -105,7 +126,8 @@ public sealed class SosRequestService : ISosRequestService
         var request = await _sosRequestRepository.GetTrackingAsync(
             sosRequestId,
             cancellationToken) ?? throw new KeyNotFoundException();
-        if (request.Status is not ("pending" or "active" or "pending_confirmation") || !ReadAudienceSetting(
+        if (request.Status is not ("pending" or "active" or "pending_confirmation" or
+                "resolved" or "completed" or "closed" or "cancelled") || !ReadAudienceSetting(
                 request.SettingsSnapshot,
                 "notifyContacts",
                 request.RequesterUser.NotifyContacts))
@@ -515,7 +537,7 @@ public sealed class SosRequestService : ISosRequestService
 
     private static string RescueProgressStage(SosRequest request)
     {
-        if (request.Status is "resolved" or "completed" or "closed")
+        if (request.Status is "resolved" or "completed" or "closed" or "cancelled")
             return "resolved";
         var primaryAssignments = request.RescueRequests
             .Where(rescue => rescue.AdditionalRescueRequestId == null);

@@ -97,6 +97,35 @@ public sealed class SosRequestController : ControllerBase
             cancellationToken));
     }
 
+    [HttpGet("monitoring")]
+    [Authorize(Roles = "Dispatcher")]
+    [ProducesResponseType<IReadOnlyList<ActiveSosMapResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<ActiveSosMapResponse>>> GetMonitoring(
+        CancellationToken cancellationToken)
+    {
+        var actorId = ResolveRequesterUserId();
+        var loginType = User.FindFirstValue(AuthConstants.LoginTypeClaim);
+        var role = User.FindFirstValue(ClaimTypes.Role);
+        if (actorId is null || string.IsNullOrWhiteSpace(loginType) ||
+            string.IsNullOrWhiteSpace(role))
+            return Unauthorized();
+
+        try
+        {
+            return Ok(await _sosRequestService.GetForDispatcherMonitoringAsync(
+                actorId.Value,
+                loginType,
+                role,
+                cancellationToken));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+    }
+
     [HttpGet("{sosRequestId:guid}/tracking")]
     [Authorize(Roles = "Dispatcher,Customer,Supporter")]
     [ProducesResponseType<SosTrackingResponse>(StatusCodes.Status200OK)]

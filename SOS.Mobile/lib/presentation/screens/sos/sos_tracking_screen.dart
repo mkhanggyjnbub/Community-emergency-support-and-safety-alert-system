@@ -10,8 +10,37 @@ import '../../../models/sos_model.dart';
 import '../../../providers/sos_provider.dart';
 import '../../components/sos_close_dialog.dart';
 
-class SosTrackingScreen extends StatelessWidget {
+class SosTrackingScreen extends StatefulWidget {
   const SosTrackingScreen({super.key});
+
+  @override
+  State<SosTrackingScreen> createState() => _SosTrackingScreenState();
+}
+
+class _SosTrackingScreenState extends State<SosTrackingScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshTracking());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshTracking();
+  }
+
+  void _refreshTracking() {
+    if (!mounted) return;
+    unawaited(context.read<SosProvider>().refreshSupportStatus());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +107,16 @@ class _ActiveSosSheet extends StatelessWidget {
                 retrying: provider.syncState == SosSyncState.retryPending,
                 onRetry: () => unawaited(
                   context.read<SosProvider>().synchronizePendingRequests(),
+                ),
+              ),
+            ],
+            if (provider.supportTrackingError case final error?) ...[
+              const SizedBox(height: 12),
+              _InlineNotice(
+                message: error,
+                retrying: !provider.supportTrackingBusy,
+                onRetry: () => unawaited(
+                  context.read<SosProvider>().refreshSupportStatus(),
                 ),
               ),
             ],

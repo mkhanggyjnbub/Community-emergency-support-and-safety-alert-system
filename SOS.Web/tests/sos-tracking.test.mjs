@@ -16,6 +16,22 @@ globalThis.window = {
 
 const { sosService } = await import("../js/services/sosService.js");
 
+test("dispatcher monitoring includes the closed-request endpoint", async () => {
+  let requestUrl;
+  globalThis.fetch = async (url) => {
+    requestUrl = url;
+    return new Response(JSON.stringify([]), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  const result = await sosService.listMonitoringRequests();
+
+  assert.deepEqual(result, []);
+  assert.equal(requestUrl, "http://localhost:5080/api/sosrequest/monitoring");
+});
+
 test("dispatcher tracking uses the protected SOS tracking endpoint", async () => {
   let request;
   globalThis.fetch = async (url, options) => {
@@ -79,12 +95,17 @@ test("View Rescue Request exposes monitoring and targeted Supporter invitation c
   assert.match(html, /data-sos-progress/);
   assert.match(html, /data-sos-supporters/);
   assert.match(html, /data-sos-filter="waiting"/);
+  assert.match(html, /data-sos-filter="progress"/);
+  assert.match(html, /data-sos-filter="resolved"/);
+  assert.doesNotMatch(html, /data-sos-filter="all"/);
+  assert.doesNotMatch(html, /data-sos-filter="danger"/);
   assert.match(html, /data-supporter-picker/);
   assert.match(html, /data-supporter-search/);
   assert.match(html, /data-supporter-area-filter/);
   assert.match(html, /All areas/);
   assert.match(html, /Ready to help/);
-  assert.match(page, /services\.listActiveRequests\(\)/);
+  assert.match(page, /services\.listMonitoringRequests\(\)/);
+  assert.match(page, /"resolved", "completed", "closed", "cancelled"/);
   assert.match(page, /services\.getTracking\(selectedId\)/);
   assert.match(page, /sos:rescue-status-changed/);
   assert.match(page, /sos:location-updated/);

@@ -13,9 +13,14 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class RescueRequestDetailsScreen extends StatefulWidget {
-  const RescueRequestDetailsScreen({super.key, required this.detail});
+  const RescueRequestDetailsScreen({
+    super.key,
+    required this.detail,
+    this.completionPhotoService,
+  });
 
   final RescueDetail? detail;
+  final RescueCompletionPhotoService? completionPhotoService;
 
   @override
   State<RescueRequestDetailsScreen> createState() =>
@@ -28,8 +33,14 @@ class _RescueRequestDetailsScreenState
   bool _submittingCompletion = false;
   bool _completionSubmitted = false;
   bool _cancelling = false;
-  final RescueCompletionPhotoService _completionPhoto =
-      RescueCompletionPhotoService();
+  late final RescueCompletionPhotoService _completionPhoto;
+
+  @override
+  void initState() {
+    super.initState();
+    _completionPhoto =
+        widget.completionPhotoService ?? RescueCompletionPhotoService();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -279,8 +290,37 @@ class _RescueRequestDetailsScreenState
   }
 
   Future<void> _submitCompletion(RescueDetail rescue) async {
-    final imagePath = await _completionPhoto.capture();
+    String? imagePath;
+    try {
+      imagePath = await _completionPhoto.capture();
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      final permissionDenied = const {
+        'camera_access_denied',
+        'camera_access_denied_without_prompt',
+        'camera_access_restricted',
+      }.contains(error.code);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            permissionDenied
+                ? 'Camera access is required to submit rescue completion evidence. Enable Camera permission in app settings and try again.'
+                : 'Unable to open the camera. Check that this device has an available camera and try again.',
+          ),
+        ),
+      );
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to take a photo. Please try again.'),
+        ),
+      );
+      return;
+    }
     if (imagePath == null || !mounted) return;
+    final completionImagePath = imagePath;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -292,7 +332,7 @@ class _RescueRequestDetailsScreenState
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: Image.file(
-                File(imagePath),
+                File(completionImagePath),
                 height: 220,
                 width: double.infinity,
                 fit: BoxFit.cover,
@@ -322,7 +362,7 @@ class _RescueRequestDetailsScreenState
     try {
       await context.read<RescueProvider>().submitCompletion(
         rescue.rescueRequestId,
-        imagePath,
+        completionImagePath,
       );
       if (!mounted) return;
       setState(() => _completionSubmitted = true);

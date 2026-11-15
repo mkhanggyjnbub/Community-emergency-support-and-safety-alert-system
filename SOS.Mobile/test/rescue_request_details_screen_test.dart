@@ -4,7 +4,9 @@ import 'package:community_emergency_sos/models/location_model.dart';
 import 'package:community_emergency_sos/presentation/screens/rescue/rescue_request_details_screen.dart';
 import 'package:community_emergency_sos/data/repositories/rescue_repository.dart';
 import 'package:community_emergency_sos/providers/rescue_provider.dart';
+import 'package:community_emergency_sos/services/rescue_completion_photo_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -184,6 +186,33 @@ void main() {
     expect(repository.cancellationReason, 'I have an urgent personal issue');
   });
 
+  testWidgets('camera permission failure does not close rescue details', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => RescueProvider(_FakeRescueRepository()),
+        child: MaterialApp(
+          home: RescueRequestDetailsScreen(
+            detail: _detail(),
+            completionPhotoService: _ThrowingCompletionPhotoService(),
+          ),
+        ),
+      ),
+    );
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('submit-rescue-completion')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const ValueKey('submit-rescue-completion')));
+    await tester.pump();
+
+    expect(find.text('View Rescue Request Details'), findsOneWidget);
+    expect(find.textContaining('Camera access is required'), findsOneWidget);
+  });
+
   testWidgets('does not expose fields when route detail is missing', (
     tester,
   ) async {
@@ -276,4 +305,10 @@ class _FakeRescueRepository implements RescueRepository {
     String rescueRequestId,
     String imagePath,
   ) => throw UnimplementedError();
+}
+
+class _ThrowingCompletionPhotoService extends RescueCompletionPhotoService {
+  @override
+  Future<String?> capture() =>
+      throw PlatformException(code: 'camera_access_denied');
 }

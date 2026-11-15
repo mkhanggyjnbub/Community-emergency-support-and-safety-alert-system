@@ -18,7 +18,7 @@
         <header class="sos-monitoring__heading">
           <div>
             <h1>View Rescue Request</h1>
-            <p data-sos-summary>Loading active SOS requests...</p>
+            <p data-sos-summary>Loading rescue requests...</p>
           </div>
           <div class="sos-monitoring__actions">
             <span class="sos-monitoring__live"><span aria-hidden="true"></span>Live monitoring</span>
@@ -49,16 +49,15 @@
           <section class="sos-monitoring__queue" aria-labelledby="activeSosTitle">
             <header>
               <div>
-                <h2 id="activeSosTitle">Active rescue requests</h2>
+                <h2 id="activeSosTitle">Rescue requests</h2>
                 <p>Select a request to view its complete rescue details.</p>
               </div>
               <span data-sos-count class="sos-monitoring__count">0</span>
             </header>
             <div class="sos-monitoring__filters" role="group" aria-label="Filter rescue requests">
-              <button type="button" data-sos-filter="all" aria-pressed="true">All <span data-filter-count="all">0</span></button>
-              <button type="button" data-sos-filter="waiting" aria-pressed="false">Waiting <span data-filter-count="waiting">0</span></button>
+              <button type="button" data-sos-filter="waiting" aria-pressed="true">Waiting <span data-filter-count="waiting">0</span></button>
               <button type="button" data-sos-filter="progress" aria-pressed="false">In progress <span data-filter-count="progress">0</span></button>
-              <button type="button" data-sos-filter="danger" aria-pressed="false">High danger <span data-filter-count="danger">0</span></button>
+              <button type="button" data-sos-filter="resolved" aria-pressed="false">Resolved <span data-filter-count="resolved">0</span></button>
             </div>
             <div class="sos-monitoring__list" data-sos-list aria-live="polite"></div>
           </section>

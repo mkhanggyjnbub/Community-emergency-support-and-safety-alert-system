@@ -237,6 +237,31 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    public async Task GetForDispatcherMonitoringAsync_IncludesResolvedRequests()
+    {
+        var active = CreateActiveRequest(notifyContacts: true);
+        var resolved = CreateActiveRequest(notifyContacts: true);
+        resolved.Status = "resolved";
+        var repository = new SosRequestRepositoryStub
+        {
+            Entity = active,
+            MonitoringRequests = [active, resolved]
+        };
+        var service = CreateService(repository);
+
+        var result = await service.GetForDispatcherMonitoringAsync(
+            Guid.NewGuid(), AuthConstants.StaffLoginType, "Dispatcher");
+
+        CollectionAssert.AreEquivalent(
+            new[] { active.SosRequestId, resolved.SosRequestId },
+            result.Select(item => item.SosRequestId).ToArray());
+        Assert.AreEqual(
+            "resolved",
+            result.Single(item => item.SosRequestId == resolved.SosRequestId).ProgressStage);
+        Assert.AreEqual(1, repository.GetMonitoringCallCount);
+    }
+
+    [TestMethod]
     public async Task GetActiveForMapAsync_UnavailableSupporterDoesNotSeeCommunityAudience()
     {
         var viewerId = Guid.NewGuid();
@@ -789,9 +814,11 @@ public sealed class SosRequestServiceTests
     {
         public required SosRequest Entity { get; init; }
         public IReadOnlyList<SosRequest> ActiveRequests { get; init; } = [];
+        public IReadOnlyList<SosRequest> MonitoringRequests { get; init; } = [];
         public int SaveChangesCallCount { get; private set; }
         public int GetForUpdateCallCount { get; private set; }
         public int GetActiveCallCount { get; private set; }
+        public int GetMonitoringCallCount { get; private set; }
         public int GetByRequestIdCallCount { get; private set; }
         public int GetTrackingCallCount { get; private set; }
         public int AddIdempotentCallCount { get; private set; }
@@ -819,6 +846,13 @@ public sealed class SosRequestServiceTests
         {
             GetActiveCallCount++;
             return Task.FromResult(ActiveRequests);
+        }
+
+        public Task<IReadOnlyList<SosRequest>> GetMonitoringAsync(
+            CancellationToken cancellationToken = default)
+        {
+            GetMonitoringCallCount++;
+            return Task.FromResult(MonitoringRequests);
         }
 
         public Task<SosRequest?> GetForUpdateAsync(

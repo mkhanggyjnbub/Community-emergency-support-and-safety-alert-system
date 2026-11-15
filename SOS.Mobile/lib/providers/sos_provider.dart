@@ -84,6 +84,8 @@ class SosProvider extends ChangeNotifier {
   List<SosTrackingSupporter> activeSupporters = const [];
   List<SosTrackingAdditionalRescueRequest> activeAdditionalRescueRequests =
       const [];
+  bool supportTrackingBusy = false;
+  String? supportTrackingError;
   SosCompletionConfirmation? completionConfirmation;
   bool completionDecisionBusy = false;
   String? completionDecisionError;
@@ -175,6 +177,8 @@ class SosProvider extends ChangeNotifier {
     latestSupporterName = null;
     activeSupporters = const [];
     activeAdditionalRescueRequests = const [];
+    supportTrackingBusy = false;
+    supportTrackingError = null;
     completionConfirmation = null;
     completionDecisionBusy = false;
     completionDecisionError = null;
@@ -392,6 +396,8 @@ class SosProvider extends ChangeNotifier {
       latestSupporterName = null;
       activeSupporters = const [];
       activeAdditionalRescueRequests = const [];
+      supportTrackingBusy = false;
+      supportTrackingError = null;
       _acceptedNotificationIds.clear();
       _activationSerial++;
       _activeOwnerUserId = profile.id;
@@ -501,6 +507,8 @@ class SosProvider extends ChangeNotifier {
       latestSupporterName = null;
       activeSupporters = const [];
       activeAdditionalRescueRequests = const [];
+      supportTrackingBusy = false;
+      supportTrackingError = null;
       _acceptedNotificationIds.clear();
       isStoppingSos = false;
       _activeOwnerUserId = null;
@@ -527,7 +535,7 @@ class SosProvider extends ChangeNotifier {
     String? supporterName,
   }) {
     if (!isSosActive || lastSosId == null) return;
-    if (sosRequestId != null && sosRequestId != lastSosId) return;
+    if (sosRequestId != null && !_matchesActiveSos(sosRequestId)) return;
     if (!_acceptedNotificationIds.add(notificationId)) return;
     if (activeSupporterCount == 0) activeSupporterCount = 1;
     activeSosAccepted = true;
@@ -631,6 +639,8 @@ class SosProvider extends ChangeNotifier {
     activeSupporters = const [];
     activeAdditionalRescueRequests = const [];
     completionConfirmation = null;
+    supportTrackingBusy = false;
+    supportTrackingError = null;
     _activeOwnerUserId = null;
     lastSosId = null;
     _notify();
@@ -642,8 +652,12 @@ class SosProvider extends ChangeNotifier {
   }
 
   Future<void> refreshSupportStatus() async {
-    if (!isSosActive || lastSosId == null || _disposed) return;
+    if (!isSosActive || lastSosId == null || _disposed || supportTrackingBusy) {
+      return;
+    }
     final sosId = lastSosId!;
+    supportTrackingBusy = true;
+    _notify();
     try {
       final trackingRepository = _repository is SosTrackingRepository
           ? _repository as SosTrackingRepository
@@ -653,7 +667,10 @@ class SosProvider extends ChangeNotifier {
       }
       final serverSosId = activeSos?.serverSosId ?? sosId;
       final tracking = await trackingRepository.getTracking(serverSosId);
-      if (_disposed || !isSosActive || lastSosId != sosId) return;
+      if (_disposed || !isSosActive || lastSosId != sosId) {
+        supportTrackingBusy = false;
+        return;
+      }
       activeSupporters = tracking.supporters
           .where(
             (supporter) => [
@@ -667,6 +684,7 @@ class SosProvider extends ChangeNotifier {
           .toList(growable: false);
       activeAdditionalRescueRequests = tracking.additionalRescueRequests;
       completionConfirmation = tracking.completionConfirmation;
+      supportTrackingError = null;
       activeSupporterCount = tracking.acceptedSupporterCount > 0
           ? tracking.acceptedSupporterCount
           : activeSupporters.length;
@@ -674,9 +692,13 @@ class SosProvider extends ChangeNotifier {
       latestSupporterName = activeSupporters.isEmpty
           ? null
           : activeSupporters.last.supporterName;
+      supportTrackingBusy = false;
       _notify();
       return;
-    } catch (_) {
+    } catch (error) {
+      supportTrackingError =
+          'Supporter information could not be refreshed. Please try again.';
+      debugPrint('SOS tracking refresh failed: ${error.runtimeType}');
       // Fall back to the map summary for compatibility during API upgrades.
     }
     try {
@@ -684,7 +706,7 @@ class SosProvider extends ChangeNotifier {
       if (_disposed || !isSosActive || lastSosId != sosId) return;
       ActiveSosMapItem? matching;
       for (final request in visibleRequests) {
-        if (request.id == sosId) {
+        if (request.id == sosId || request.id == activeSos?.serverSosId) {
           matching = request;
           break;
         }
@@ -699,9 +721,13 @@ class SosProvider extends ChangeNotifier {
         completionConfirmation = null;
       }
       _notify();
-    } catch (_) {
+    } catch (error) {
+      debugPrint('SOS tracking fallback failed: ${error.runtimeType}');
       // The realtime notification still updates the screen while this refresh
       // remains best-effort for reconnect and app restart recovery.
+    } finally {
+      supportTrackingBusy = false;
+      _notify();
     }
   }
 

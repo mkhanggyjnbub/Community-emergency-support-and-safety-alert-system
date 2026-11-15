@@ -7,6 +7,10 @@ public interface ISosRequestRepository : IGenericRepository<SosRequest>
     Task<IReadOnlyList<SosRequest>> GetActiveAsync(
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<SosRequest>> GetMonitoringAsync(
+        CancellationToken cancellationToken = default) =>
+        GetActiveAsync(cancellationToken);
+
     Task<SosRequest?> GetByRequestIdAsync(
         Guid sosRequestId,
         CancellationToken cancellationToken = default);
