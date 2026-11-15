@@ -18,8 +18,16 @@ abstract interface class SosRepository {
   Future<bool> hasPermanentFailure(String sosId);
   Future<bool> hasRetryablePendingRequests();
   Future<int> synchronizePendingRequests();
+  Future<void> markCompletedByServer(String sosId);
 }
 
 abstract interface class SosTrackingRepository {
   Future<SosTrackingSnapshot> getTracking(String sosRequestId);
+  Future<SosCompletionDecision> confirmCompletion(String sosRequestId);
+  Future<SosCompletionDecision> continueSupport(
+    String sosRequestId, {
+    required String reason,
+    String? description,
+    String? imagePath,
+  });
 }

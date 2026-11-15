@@ -23,6 +23,7 @@ public sealed class RescueService(
     ILogger<RescueService>? logger = null,
     ISosDispatchService? additionalSupportDispatch = null,
     IRescueCompletionImageStorage? completionImages = null,
+    ISosCompletionService? completionWorkflow = null,
     IGenericRepository<AdditionalRescueRequest>? additionalRequests = null,
     IGenericRepository<NotificationRecipient>? notificationRecipients = null) : IRescueService
 {
@@ -33,9 +34,9 @@ public sealed class RescueService(
     private static readonly TimeSpan VietnamUtcOffset = TimeSpan.FromHours(7);
     private const int MaximumCompletionImageBytes = 5 * 1024 * 1024;
     private static readonly string[] OpenAssignmentStatuses =
-        ["pending", "accepted", "en_route", "arrived", "pending_review"];
+        ["pending", "accepted", "en_route", "arrived", "reserved", "pending_review"];
     private static readonly string[] BusyStatuses =
-        ["pending", "accepted", "en_route", "arrived"];
+        ["pending", "accepted", "en_route", "arrived", "reserved"];
 
     public async Task<IReadOnlyList<AvailableRescueResponse>> GetAvailableAsync(
         Guid supporterUserId,
@@ -508,6 +509,8 @@ public sealed class RescueService(
             throw new ConflictException("Only an active rescue can be submitted for completion review.");
         if (completionImages is null)
             throw new InvalidOperationException("Rescue completion image storage is unavailable.");
+        if (completionWorkflow is null)
+            throw new InvalidOperationException("SOS completion confirmation is unavailable.");
 
         await using var buffer = new MemoryStream();
         var chunk = new byte[81920];
@@ -536,21 +539,20 @@ public sealed class RescueService(
             publicId, buffer, request.ImageFileName, cancellationToken);
         try
         {
-            var submittedAt = timeProvider.GetUtcNow().UtcDateTime;
-            rescue.Status = "pending_review";
-            rescue.CompletionImageUrl = imageUrl;
-            rescue.CompletionSubmittedAt = submittedAt;
-            rescue.DispatcherStaffId = null;
-            rescue.ReviewedAt = null;
-            rescue.ReviewNote = null;
-            rescues.Update(rescue);
-            await rescues.SaveChangesAsync(cancellationToken);
+            var confirmation = await completionWorkflow.StartAsync(
+                rescueRequestId,
+                supporterUserId,
+                imageUrl,
+                cancellationToken);
+            rescue.Status = "reserved";
             await PublishRescueStatusSafelyAsync(rescue, cancellationToken);
             return new SubmitRescueCompletionResponse(
                 rescue.RescueRequestId,
                 rescue.Status,
                 imageUrl,
-                ToDateTimeOffset(submittedAt));
+                confirmation.StartedAt,
+                confirmation.ConfirmationId,
+                confirmation.ExpiresAt);
         }
         catch
         {
@@ -769,7 +771,7 @@ public sealed class RescueService(
                     Status = request.Status,
                     TriggeredAt = ToDateTimeOffset(request.TriggeredAt),
                     AcceptedSupporterCount = request.RescueRequests.Count(rescue =>
-                        rescue.Status is "accepted" or "en_route" or "arrived" or "pending_review" or "completed")
+                        rescue.Status is "accepted" or "en_route" or "arrived" or "reserved" or "pending_review" or "completed")
                 };
             })
             .ToArray();
@@ -835,7 +837,8 @@ public sealed class RescueService(
             ToNullableDateTimeOffset(rescue.ReviewedAt),
             rescue.ReviewNote,
             rescue.CancelReason,
-            ToNullableDateTimeOffset(rescue.CancelledAt));
+            ToNullableDateTimeOffset(rescue.CancelledAt),
+            rescue.AdditionalRescueRequestId);
     }
 
     private static RescueCompletionReviewItemResponse ToReviewItem(

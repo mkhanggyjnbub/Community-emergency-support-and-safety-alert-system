@@ -1,7 +1,7 @@
 import { sosService } from "../services/sosService.js";
 
 const REFRESH_INTERVAL_MS = 15000;
-const ACTIVE_SUPPORT_STATUSES = new Set(["accepted", "en_route", "arrived"]);
+const ACTIVE_SUPPORT_STATUSES = new Set(["accepted", "en_route", "arrived", "reserved"]);
 const PROGRESS_STAGES = Object.freeze([
   ["SOS triggered", "triggered"],
   ["Supporter on the way", "on_the_way"],
@@ -12,9 +12,11 @@ const PROGRESS_STAGES = Object.freeze([
 const STATUS_LABELS = Object.freeze({
   pending: "Waiting for support",
   active: "Support in progress",
+  pending_confirmation: "Waiting for Customer confirmation",
   accepted: "On the way",
   en_route: "On the way",
   arrived: "Arrived",
+  reserved: "Reserved",
   pending_review: "Pending review",
   completed: "Completed",
   rejected: "Rejected",
@@ -81,6 +83,17 @@ function formatRelativeTime(value) {
 
 function statusLabel(value) {
   return STATUS_LABELS[String(value || "").toLowerCase()] || "Unknown";
+}
+
+function readableReason(value) {
+  const labels = {
+    support_incomplete: "Support is not complete",
+    condition_worsened: "The situation became worse",
+    supporter_left: "The Supporter left too early",
+    other: "Other",
+  };
+  const normalized = String(value || "").trim();
+  return labels[normalized] || normalized.replaceAll("_", " ") || "Not provided";
 }
 
 function statusTag(value) {
@@ -194,10 +207,48 @@ function progressBar(stage, className) {
 
 function supporterProgressStage(status) {
   const normalized = String(status || "").toLowerCase();
-  if (["completed", "pending_review"].includes(normalized)) return "resolved";
-  if (normalized === "arrived") return "assisting";
+  if (normalized === "completed") return "resolved";
+  if (["arrived", "reserved", "pending_review"].includes(normalized)) return "assisting";
   if (["accepted", "en_route"].includes(normalized)) return "on_the_way";
   return "triggered";
+}
+
+function completionConfirmationPanel(confirmation) {
+  if (!confirmation) return null;
+  const status = String(confirmation.status || "").toLowerCase();
+  if (!["pending", "continued"].includes(status)) return null;
+  const panel = element("section", "sos-completion-confirmation");
+  if (status === "pending") {
+    const remainingSeconds = Math.max(0, Math.ceil(
+      (Date.parse(confirmation.expiresAt) - Date.now()) / 1000,
+    ));
+    const minutes = String(Math.floor(remainingSeconds / 60)).padStart(2, "0");
+    const seconds = String(remainingSeconds % 60).padStart(2, "0");
+    panel.append(
+      element("h3", "", "Waiting for Customer confirmation"),
+      element("p", "", `The Supporter submitted completion evidence. Server deadline remaining: ${minutes}:${seconds}.`),
+    );
+    return panel;
+  }
+
+  panel.append(
+    element("h3", "", "Customer requested continued support"),
+    element("p", "", `Reason: ${readableReason(confirmation.continueReason)}`),
+  );
+  if (confirmation.continueDescription) {
+    panel.append(element("p", "", confirmation.continueDescription));
+  }
+  const evidenceUrl = safeImageUrl(confirmation.continueEvidenceUrl);
+  if (evidenceUrl) {
+    const evidence = document.createElement("a");
+    evidence.className = "sos-completion-confirmation__evidence";
+    evidence.href = evidenceUrl;
+    evidence.target = "_blank";
+    evidence.rel = "noopener noreferrer";
+    evidence.textContent = "View Customer evidence";
+    panel.append(evidence);
+  }
+  return panel;
 }
 
 function fact(label, value) {
@@ -386,7 +437,14 @@ function renderTracking(detailRoot, tracking, onChooseSupporter) {
     supportSection.append(empty);
   }
 
-  detailRoot.replaceChildren(header, location, facts, supportSection);
+  const confirmationPanel = completionConfirmationPanel(tracking.completionConfirmation);
+  detailRoot.replaceChildren(
+    header,
+    location,
+    facts,
+    ...(confirmationPanel ? [confirmationPanel] : []),
+    supportSection,
+  );
 }
 
 export function mountSosMonitoringPage(root, services = sosService) {
@@ -424,7 +482,9 @@ export function mountSosMonitoringPage(root, services = sosService) {
 
   const inFilter = (item, filter) => {
     if (filter === "waiting") return String(item.status).toLowerCase() === "pending";
-    if (filter === "progress") return String(item.status).toLowerCase() === "active";
+    if (filter === "progress") {
+      return ["active", "pending_confirmation"].includes(String(item.status).toLowerCase());
+    }
     if (filter === "danger") return ["high", "critical"].includes(String(item.dangerLevel).toLowerCase());
     return true;
   };

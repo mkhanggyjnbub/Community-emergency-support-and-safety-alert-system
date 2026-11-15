@@ -1,5 +1,5 @@
-const popupRecipientRoles = new Set(["Customer", "Supporter"]);
-const popupNotificationTypes = new Set(["emergency", "sos_alert", "rescue_accepted", "rescue_cancelled", "additional_rescue_support", "additional_rescue_accepted", "sos_cancelled", "sos_safe"]);
+const popupRecipientRoles = new Set(["Customer", "Supporter", "Dispatcher"]);
+const popupNotificationTypes = new Set(["emergency", "sos_alert", "rescue_accepted", "rescue_cancelled", "additional_rescue_support", "additional_rescue_accepted", "sos_cancelled", "sos_safe", "sos_support_continued"]);
 const supporterOnlyPopupTypes = new Set(["sos_alert", "additional_rescue_support"]);
 const invitationPopupMaxAgeMs = 15 * 60 * 1000;
 
@@ -12,13 +12,16 @@ function isCurrentInvitation(notification, now = Date.now()) {
 }
 
 export function shouldShowManagedNotificationPopup(notification, role, alreadyShown = false) {
+  const roleCanReceive = role === "Dispatcher"
+    ? notification?.notificationType === "sos_support_continued"
+    : popupRecipientRoles.has(role);
   return Boolean(
     notification?.notificationId &&
     popupNotificationTypes.has(notification.notificationType) &&
     (!supporterOnlyPopupTypes.has(notification.notificationType) || role === "Supporter") &&
     isCurrentInvitation(notification) &&
     notification.isRead !== true &&
-    popupRecipientRoles.has(role) &&
+    roleCanReceive &&
     !alreadyShown
   );
 }

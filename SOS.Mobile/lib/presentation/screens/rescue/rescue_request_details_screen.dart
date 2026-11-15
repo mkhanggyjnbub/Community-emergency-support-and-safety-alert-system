@@ -105,7 +105,7 @@ class _RescueRequestDetailsScreenState
                 if (_hasCompletionState(rescue) || _completionSubmitted) ...[
                   _CompletionStateCard(
                     status: _completionSubmitted
-                        ? 'pending_review'
+                        ? 'reserved'
                         : rescue.supportStatus,
                     note: rescue.reviewNote,
                   ),
@@ -300,7 +300,7 @@ class _RescueRequestDetailsScreenState
             ),
             const SizedBox(height: 12),
             const Text(
-              'This photo will be sent to a Dispatcher for review. Points are awarded only after approval.',
+              'The Customer will have 5 minutes to confirm the result. You remain reserved for this SOS until it is confirmed or automatically closed.',
             ),
           ],
         ),
@@ -329,7 +329,7 @@ class _RescueRequestDetailsScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Completion submitted and waiting for Dispatcher review.',
+            'Completion submitted. Waiting up to 5 minutes for Customer confirmation.',
           ),
         ),
       );
@@ -576,8 +576,8 @@ class _CompletionStateCard extends StatelessWidget {
     final (icon, title, message) = switch (normalized) {
       'completed' => (
         Icons.check_circle_outline,
-        'Completion approved',
-        'Your rescue was verified and support points were awarded.',
+        'Rescue completed',
+        'The Customer confirmed the result or the confirmation window ended.',
       ),
       'rejected' => (
         Icons.error_outline,
@@ -588,8 +588,8 @@ class _CompletionStateCard extends StatelessWidget {
       ),
       _ => (
         Icons.hourglass_top,
-        'Waiting for review',
-        'A Dispatcher will verify the photo, time, location, and rescue history.',
+        'Waiting for Customer confirmation',
+        'You are reserved for this SOS and cannot accept another request during the 5-minute confirmation window.',
       ),
     };
     return Card(
@@ -847,7 +847,8 @@ bool _canRequestAdditionalSupport(RescueDetail detail) {
 
 bool _canSubmitCompletion(RescueDetail detail) {
   final status = detail.supportStatus.toLowerCase();
-  return status == 'accepted' || status == 'en_route' || status == 'arrived';
+  return detail.additionalRescueRequestId == null &&
+      (status == 'accepted' || status == 'en_route' || status == 'arrived');
 }
 
 bool _canCancelRescue(RescueDetail detail) =>
@@ -855,7 +856,8 @@ bool _canCancelRescue(RescueDetail detail) =>
 
 bool _hasCompletionState(RescueDetail detail) {
   final status = detail.supportStatus.toLowerCase();
-  return status == 'pending_review' ||
+  return status == 'reserved' ||
+      status == 'pending_review' ||
       status == 'completed' ||
       status == 'rejected';
 }

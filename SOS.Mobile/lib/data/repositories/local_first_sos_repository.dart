@@ -51,8 +51,29 @@ class LocalFirstSosRepository implements SosRepository, SosTrackingRepository {
   Future<List<ActiveSosMapItem>> getVisibleActiveRequests() => _api.getActive();
 
   @override
+  Future<void> markCompletedByServer(String sosId) =>
+      _dao.markCompletedByServer(sosId);
+
+  @override
   Future<SosTrackingSnapshot> getTracking(String sosRequestId) =>
       _api.getTracking(sosRequestId);
+
+  @override
+  Future<SosCompletionDecision> confirmCompletion(String sosRequestId) =>
+      _api.confirmCompletion(sosRequestId);
+
+  @override
+  Future<SosCompletionDecision> continueSupport(
+    String sosRequestId, {
+    required String reason,
+    String? description,
+    String? imagePath,
+  }) => _api.continueSupport(
+    sosRequestId,
+    reason: reason,
+    description: description,
+    imagePath: imagePath,
+  );
 
   @override
   Future<bool> hasPermanentFailure(String sosId) =>

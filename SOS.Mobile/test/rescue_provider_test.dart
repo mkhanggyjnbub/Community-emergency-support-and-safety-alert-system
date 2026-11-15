@@ -137,7 +137,7 @@ void main() {
     final result = await provider.submitCompletion('rescue-1', 'proof.jpg');
 
     expect(repository.completionImagePath, 'proof.jpg');
-    expect(result.status, 'pending_review');
+    expect(result.status, 'reserved');
     expect(provider.completionBusy, isFalse);
     expect(provider.completionError, isNull);
     provider.dispose();
@@ -246,7 +246,7 @@ class _FakeRescueRepository implements RescueRepository {
     completionImagePath = imagePath;
     return RescueCompletionSubmission(
       rescueRequestId: rescueRequestId,
-      status: 'pending_review',
+      status: 'reserved',
       completionImageUrl: 'https://example.test/proof.jpg',
       submittedAt: DateTime.utc(2026, 11, 11, 8),
     );

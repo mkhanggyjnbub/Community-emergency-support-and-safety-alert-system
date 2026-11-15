@@ -914,6 +914,7 @@ String _historyDate(DateTime value) {
 String _statusText(String status) => switch (status) {
   'en_route' => 'En route',
   'arrived' => 'Arrived',
+  'reserved' => 'Waiting for Customer confirmation',
   'completed' => 'Completed',
   'cancelled' => 'Cancelled',
   'accepted' => 'Accepted',

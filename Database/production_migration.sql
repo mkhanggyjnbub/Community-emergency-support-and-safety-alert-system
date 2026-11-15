@@ -283,7 +283,7 @@ CREATE TABLE sos_request (
     location_captured_at timestamptz NOT NULL,
     location_accuracy_m numeric(10,2) CHECK (location_accuracy_m IS NULL OR location_accuracy_m >= 0),
     danger_level varchar(30) NOT NULL CHECK (danger_level IN ('low', 'medium', 'high', 'critical')),
-    status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'resolved', 'cancelled', 'false_alarm')),
+    status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'pending_confirmation', 'resolved', 'cancelled', 'false_alarm')),
     triggered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     closed_at timestamptz,
     close_reason_code varchar(30) CHECK (close_reason_code IS NULL OR close_reason_code IN ('safe', 'accidental', 'other')),
@@ -298,7 +298,7 @@ CREATE TABLE rescue_request (
     supporter_user_id uuid NOT NULL,
     dispatcher_staff_id uuid,
     additional_rescue_request_id uuid,
-    status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'en_route', 'arrived', 'pending_review', 'completed', 'rejected', 'declined', 'cancelled')),
+    status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'en_route', 'arrived', 'reserved', 'pending_review', 'completed', 'rejected', 'declined', 'cancelled')),
     assigned_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     responded_at timestamptz,
     completed_at timestamptz,
@@ -351,6 +351,29 @@ ALTER TABLE rescue_request
     FOREIGN KEY (additional_rescue_request_id)
     REFERENCES additional_rescue_request(additional_rescue_request_id)
     ON DELETE SET NULL;
+
+CREATE TABLE sos_completion_confirmation (
+    confirmation_id uuid PRIMARY KEY DEFAULT uuidv7(),
+    sos_request_id uuid NOT NULL REFERENCES sos_request(sos_request_id) ON DELETE CASCADE,
+    initiated_by_rescue_request_id uuid NOT NULL REFERENCES rescue_request(rescue_request_id) ON DELETE RESTRICT,
+    attempt_number integer NOT NULL CHECK (attempt_number > 0),
+    status varchar(30) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'customer_confirmed', 'continued', 'auto_closed')),
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL,
+    responded_at timestamptz,
+    continue_reason varchar(100),
+    continue_description varchar(1000),
+    continue_evidence_url varchar(2048),
+    CONSTRAINT ck_sos_completion_expiry CHECK (expires_at > started_at),
+    CONSTRAINT ck_sos_completion_response CHECK (
+        (status = 'pending' AND responded_at IS NULL)
+        OR (status <> 'pending' AND responded_at IS NOT NULL)
+    ),
+    CONSTRAINT ck_sos_completion_continue_reason CHECK (
+        status <> 'continued' OR NULLIF(btrim(continue_reason), '') IS NOT NULL
+    )
+);
 
 -- 4. Evidence
 CREATE TABLE evidence_password (
@@ -773,7 +796,7 @@ CREATE INDEX ix_circle_member_user_status ON safety_circle_member (member_user_i
 CREATE INDEX ix_contact_owner_priority ON contact (owner_user_id, priority_order);
 CREATE INDEX ix_shortcut_user_enabled ON sos_shortcut (user_id) WHERE is_enabled;
 CREATE INDEX ix_sos_requester_status ON sos_request (requester_user_id, status);
-CREATE INDEX ix_sos_active ON sos_request (status, triggered_at) WHERE status IN ('pending', 'active');
+CREATE INDEX ix_sos_active ON sos_request (status, triggered_at) WHERE status IN ('pending', 'active', 'pending_confirmation');
 CREATE INDEX ix_sos_location ON sos_request USING gist (location);
 CREATE INDEX ix_sos_last_location ON sos_request USING gist (last_location);
 CREATE INDEX ix_app_user_available_support_location ON app_user USING gist (support_location)
@@ -787,6 +810,12 @@ CREATE INDEX ix_additional_rescue_sos ON additional_rescue_request (sos_request_
 CREATE UNIQUE INDEX ux_additional_rescue_active_request
     ON additional_rescue_request (requesting_rescue_request_id)
     WHERE status = 'active';
+CREATE UNIQUE INDEX ux_sos_completion_attempt
+    ON sos_completion_confirmation (sos_request_id, attempt_number);
+CREATE UNIQUE INDEX ux_sos_completion_pending
+    ON sos_completion_confirmation (sos_request_id) WHERE status = 'pending';
+CREATE INDEX ix_sos_completion_expiry
+    ON sos_completion_confirmation (status, expires_at) WHERE status = 'pending';
 CREATE INDEX ix_evidence_owner ON evidence (owner_user_id, created_at DESC);
 CREATE INDEX ix_evidence_sos ON evidence (sos_request_id);
 CREATE UNIQUE INDEX uq_evidence_one_active_version ON evidence (evidence_group_id) WHERE version_status = 'ACTIVE';
@@ -834,17 +863,16 @@ CREATE INDEX ix_activity_created_at ON system_activity_log (created_at DESC);
 -- One active rescue assignment per SOS/supporter pair; historical reassignment remains allowed.
 CREATE UNIQUE INDEX ux_open_rescue_assignment
 ON rescue_request (sos_request_id, supporter_user_id)
-WHERE status IN ('pending', 'accepted', 'en_route', 'arrived', 'pending_review');
+WHERE status IN ('pending', 'accepted', 'en_route', 'arrived', 'reserved', 'pending_review');
 
 -- Exactly one primary Supporter may own an active SOS. Additional Supporters
 -- are linked through additional_rescue_request_id and are not limited by this index.
 CREATE UNIQUE INDEX ux_active_primary_rescue_per_sos
 ON rescue_request (sos_request_id)
 WHERE additional_rescue_request_id IS NULL
-  AND status IN ('pending', 'accepted', 'en_route', 'arrived', 'pending_review');
+  AND status IN ('pending', 'accepted', 'en_route', 'arrived', 'reserved', 'pending_review');
 
--- A Supporter can work on only one rescue at a time. Pending review no longer
--- occupies the Supporter because the on-site assistance has already ended.
+-- A Supporter remains reserved while the Customer has not confirmed completion.
 UPDATE rescue_request AS rescue
 SET status = 'cancelled',
     cancel_reason = COALESCE(
@@ -857,12 +885,12 @@ SET status = 'cancelled',
         rescue.assigned_at)
 FROM sos_request AS sos
 WHERE sos.sos_request_id = rescue.sos_request_id
-  AND rescue.status IN ('pending', 'accepted', 'en_route', 'arrived')
-  AND sos.status NOT IN ('pending', 'active');
+  AND rescue.status IN ('pending', 'accepted', 'en_route', 'arrived', 'reserved')
+  AND sos.status NOT IN ('pending', 'active', 'pending_confirmation');
 
 CREATE UNIQUE INDEX ux_active_rescue_per_supporter
 ON rescue_request (supporter_user_id)
-WHERE status IN ('pending', 'accepted', 'en_route', 'arrived');
+WHERE status IN ('pending', 'accepted', 'en_route', 'arrived', 'reserved');
 
 -- Update timestamps for mutable tables.
 CREATE TRIGGER trg_app_user_updated_at BEFORE UPDATE ON app_user FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();

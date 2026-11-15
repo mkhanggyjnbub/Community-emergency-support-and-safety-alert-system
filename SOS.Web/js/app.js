@@ -49,6 +49,10 @@ const reinforcementInvitationAudioUrl = new URL(
   "assets/audio/reinforcement_invitation.mp3",
   webRoot,
 ).href;
+const supportContinuedAudioUrl = new URL(
+  "assets/audio/support_continued.mp3",
+  webRoot,
+).href;
 
 function playNotificationSound(notification) {
   const supportedTypes = [
@@ -56,16 +60,21 @@ function playNotificationSound(notification) {
     "sos_safe",
     "sos_cancelled",
     "additional_rescue_support",
+    "sos_support_continued",
   ];
-  if (activeSession?.role !== "Supporter" ||
-      !supportedTypes.includes(notification?.notificationType)) return;
+  const roleCanHear = notification?.notificationType === "sos_support_continued"
+    ? ["Supporter", "Dispatcher"].includes(activeSession?.role)
+    : activeSession?.role === "Supporter";
+  if (!roleCanHear || !supportedTypes.includes(notification?.notificationType)) return;
   const notificationId = notification.notificationId;
   if (!notificationId || playedNotificationSoundIds.has(notificationId) || typeof Audio === "undefined") return;
   playedNotificationSoundIds.add(notificationId);
   const ended = ["sos_safe", "sos_cancelled"].includes(notification.notificationType);
   const audioUrl = notification.notificationType === "additional_rescue_support"
     ? reinforcementInvitationAudioUrl
-    : ended ? sosSafeAudioUrl : sosAlertAudioUrl;
+    : notification.notificationType === "sos_support_continued"
+      ? supportContinuedAudioUrl
+      : ended ? sosSafeAudioUrl : sosAlertAudioUrl;
   const audio = new Audio(audioUrl);
   audio.play().catch((error) => {
     console.warn("Could not play the notification sound. Check browser autoplay permission and the audio asset.", error);
@@ -142,7 +151,7 @@ function publishReceivedNotification(notification) {
 }
 
 function syncManagedNotifications() {
-  if (!["Customer", "Supporter"].includes(activeSession?.role)) return Promise.resolve();
+  if (!["Customer", "Supporter", "Dispatcher"].includes(activeSession?.role)) return Promise.resolve();
   if (managedNotificationSyncPromise) return managedNotificationSyncPromise;
   managedNotificationSyncPromise = notificationService.listNotifications()
     .then((notifications) => {
@@ -162,7 +171,7 @@ function syncManagedNotifications() {
 }
 
 function startManagedNotificationSync() {
-  if (!["Customer", "Supporter"].includes(activeSession?.role) || managedNotificationSyncTimer !== null) return;
+  if (!["Customer", "Supporter", "Dispatcher"].includes(activeSession?.role) || managedNotificationSyncTimer !== null) return;
   void syncManagedNotifications();
   managedNotificationSyncTimer = window.setInterval(() => void syncManagedNotifications(), 15000);
 }

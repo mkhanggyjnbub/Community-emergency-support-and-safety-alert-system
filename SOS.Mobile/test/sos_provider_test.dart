@@ -593,6 +593,7 @@ class _FakeSosRepository implements SosRepository, SosTrackingRepository {
   String? closedSosId;
   String? closeReasonCode;
   String? closeReasonDetail;
+  String? serverCompletedSosId;
   int synchronizeCalls = 0;
   int activeRequestCalls = 0;
   bool authenticated = true;
@@ -654,6 +655,37 @@ class _FakeSosRepository implements SosRepository, SosTrackingRepository {
   @override
   Future<SosTrackingSnapshot> getTracking(String sosRequestId) async =>
       tracking ?? (throw StateError('Tracking unavailable'));
+
+  @override
+  Future<SosCompletionDecision> confirmCompletion(String sosRequestId) async =>
+      SosCompletionDecision(
+        confirmationId: 'confirmation-1',
+        sosRequestId: sosRequestId,
+        sosStatus: 'resolved',
+        outcome: 'customer_confirmed',
+        respondedAt: DateTime.utc(2026, 11, 15),
+        autoClosed: false,
+      );
+
+  @override
+  Future<SosCompletionDecision> continueSupport(
+    String sosRequestId, {
+    required String reason,
+    String? description,
+    String? imagePath,
+  }) async => SosCompletionDecision(
+    confirmationId: 'confirmation-1',
+    sosRequestId: sosRequestId,
+    sosStatus: 'active',
+    outcome: 'continued',
+    respondedAt: DateTime.utc(2026, 11, 15),
+    autoClosed: false,
+  );
+
+  @override
+  Future<void> markCompletedByServer(String sosId) async {
+    serverCompletedSosId = sosId;
+  }
 
   @override
   Future<String?> getLastSyncError(String sosId) async => null;

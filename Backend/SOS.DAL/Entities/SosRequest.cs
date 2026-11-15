@@ -51,5 +51,8 @@ public partial class SosRequest
 
     public virtual ICollection<RescueRequest> RescueRequests { get; set; } = new List<RescueRequest>();
 
+    public virtual ICollection<SosCompletionConfirmation> CompletionConfirmations { get; set; } =
+        new List<SosCompletionConfirmation>();
+
     public virtual SosShortcut? Shortcut { get; set; }
 }

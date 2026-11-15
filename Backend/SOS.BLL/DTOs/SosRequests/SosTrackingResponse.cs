@@ -19,7 +19,38 @@ public sealed class SosTrackingResponse
     public int AcceptedSupporterCount { get; init; }
     public required IReadOnlyList<SosTrackingSupporterResponse> Supporters { get; init; }
     public required IReadOnlyList<SosTrackingAdditionalRescueResponse> AdditionalRescueRequests { get; init; }
+    public SosCompletionConfirmationResponse? CompletionConfirmation { get; init; }
 }
+
+public sealed record SosCompletionConfirmationResponse(
+    Guid ConfirmationId,
+    Guid InitiatedByRescueRequestId,
+    int AttemptNumber,
+    string Status,
+    DateTimeOffset StartedAt,
+    DateTimeOffset ExpiresAt,
+    DateTimeOffset? RespondedAt,
+    string? ContinueReason,
+    string? ContinueDescription,
+    string? ContinueEvidenceUrl);
+
+public sealed class ContinueSosSupportRequest
+{
+    public required string Reason { get; init; }
+    public string? Description { get; init; }
+    public Stream? Image { get; init; }
+    public string? ImageFileName { get; init; }
+    public string? ImageContentType { get; init; }
+    public long? ImageSizeBytes { get; init; }
+}
+
+public sealed record SosCompletionDecisionResponse(
+    Guid ConfirmationId,
+    Guid SosRequestId,
+    string SosStatus,
+    string Outcome,
+    DateTimeOffset RespondedAt,
+    bool AutoClosed);
 
 public sealed class SosTrackingSupporterResponse
 {

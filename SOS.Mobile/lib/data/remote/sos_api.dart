@@ -33,6 +33,44 @@ class SosApi {
     return SosTrackingSnapshot.fromApiJson(Map<String, Object?>.from(response));
   }
 
+  Future<SosCompletionDecision> confirmCompletion(String sosRequestId) async {
+    final response = await _client.post(
+      '${ApiConstants.sosRequests}/${Uri.encodeComponent(sosRequestId)}/completion-confirmation/confirm',
+    );
+    if (response is! Map) {
+      throw const FormatException('SOS completion decision must be an object.');
+    }
+    return SosCompletionDecision.fromApiJson(
+      Map<String, Object?>.from(response),
+    );
+  }
+
+  Future<SosCompletionDecision> continueSupport(
+    String sosRequestId, {
+    required String reason,
+    String? description,
+    String? imagePath,
+  }) async {
+    final response = await _client.postMultipart(
+      '${ApiConstants.sosRequests}/${Uri.encodeComponent(sosRequestId)}/completion-confirmation/continue',
+      fields: {
+        'reason': reason,
+        if (description?.trim().isNotEmpty == true)
+          'description': description!.trim(),
+      },
+      filePath: imagePath,
+      fileField: 'image',
+    );
+    if (response is! Map) {
+      throw const FormatException(
+        'SOS continuation decision must be an object.',
+      );
+    }
+    return SosCompletionDecision.fromApiJson(
+      Map<String, Object?>.from(response),
+    );
+  }
+
   Future<String> create(SosModel request) async {
     final response = await _client.post(
       ApiConstants.sosRequests,

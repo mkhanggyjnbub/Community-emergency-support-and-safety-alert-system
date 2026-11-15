@@ -78,7 +78,7 @@ public sealed class SosRequestService : ISosRequestService
                 (isUser && request.RequesterUserId == actorId) ||
                 ((isDispatcher || (supporterAccountIsActive && request.RescueRequests.Any(rescue =>
                     rescue.SupporterUserId == actorId &&
-                    rescue.Status is "accepted" or "en_route" or "arrived"))) && ReadAudienceSetting(
+                    rescue.Status is "accepted" or "en_route" or "arrived" or "reserved"))) && ReadAudienceSetting(
                     request.SettingsSnapshot,
                     "notifyContacts",
                     request.RequesterUser.NotifyContacts)) ||
@@ -105,7 +105,7 @@ public sealed class SosRequestService : ISosRequestService
         var request = await _sosRequestRepository.GetTrackingAsync(
             sosRequestId,
             cancellationToken) ?? throw new KeyNotFoundException();
-        if (request.Status is not ("pending" or "active") || !ReadAudienceSetting(
+        if (request.Status is not ("pending" or "active" or "pending_confirmation") || !ReadAudienceSetting(
                 request.SettingsSnapshot,
                 "notifyContacts",
                 request.RequesterUser.NotifyContacts))
@@ -127,7 +127,7 @@ public sealed class SosRequestService : ISosRequestService
             sosRequestId,
             cancellationToken) ?? throw new KeyNotFoundException();
         if (request.RequesterUserId != requesterUserId ||
-            request.Status is not ("pending" or "active"))
+            request.Status is not ("pending" or "active" or "pending_confirmation"))
             throw new KeyNotFoundException();
 
         return ToTrackingResponse(request);
@@ -139,7 +139,7 @@ public sealed class SosRequestService : ISosRequestService
         var capturedAt = request.LastLocationCapturedAt ?? request.LocationCapturedAt;
         var trackedStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "accepted", "en_route", "arrived"
+            "accepted", "en_route", "arrived", "reserved"
         };
         var supporters = request.RescueRequests
             .OrderBy(rescue => rescue.AssignedAt)
@@ -195,7 +195,7 @@ public sealed class SosRequestService : ISosRequestService
             ClosedAt = ToOffset(request.ClosedAt),
             AcceptedSupporterCount = supporters.Count(item =>
                 item.Status is "accepted" or "en_route" or "arrived" or
-                    "pending_review" or "completed"),
+                    "reserved" or "pending_review" or "completed"),
             Supporters = supporters,
             AdditionalRescueRequests = request.AdditionalRescueRequests
                 .OrderBy(item => item.CreatedAt)
@@ -213,7 +213,22 @@ public sealed class SosRequestService : ISosRequestService
                     ExpiresAt = ToOffset(item.ExpiresAt),
                     FulfilledAt = ToOffset(item.FulfilledAt)
                 })
-                .ToList()
+                .ToList(),
+            CompletionConfirmation = request.CompletionConfirmations
+                .OrderByDescending(item => item.StartedAt)
+                .ThenByDescending(item => item.ConfirmationId)
+                .Select(item => new SosCompletionConfirmationResponse(
+                    item.ConfirmationId,
+                    item.InitiatedByRescueRequestId,
+                    item.AttemptNumber,
+                    item.Status,
+                    ToOffset(item.StartedAt),
+                    ToOffset(item.ExpiresAt),
+                    ToOffset(item.RespondedAt),
+                    item.ContinueReason,
+                    item.ContinueDescription,
+                    item.ContinueEvidenceUrl))
+                .FirstOrDefault()
         };
     }
 
@@ -491,7 +506,8 @@ public sealed class SosRequestService : ISosRequestService
             ProgressStage = RescueProgressStage(request),
             AcceptedSupporterCount = request.RescueRequests.Count(rescue =>
                 rescue.Status == "accepted" || rescue.Status == "en_route" ||
-                rescue.Status == "arrived" || rescue.Status == "completed"),
+                rescue.Status == "arrived" || rescue.Status == "reserved" ||
+                rescue.Status == "completed"),
             TriggeredAt = new DateTimeOffset(
                 DateTime.SpecifyKind(request.TriggeredAt, DateTimeKind.Utc))
         };
@@ -504,7 +520,7 @@ public sealed class SosRequestService : ISosRequestService
         var primaryAssignments = request.RescueRequests
             .Where(rescue => rescue.AdditionalRescueRequestId == null);
         if (primaryAssignments.Any(rescue =>
-                rescue.Status is "arrived" or "pending_review" or "completed"))
+                rescue.Status is "arrived" or "reserved" or "pending_review" or "completed"))
             return "assisting";
         if (primaryAssignments.Any(rescue =>
                 rescue.Status is "accepted" or "en_route"))

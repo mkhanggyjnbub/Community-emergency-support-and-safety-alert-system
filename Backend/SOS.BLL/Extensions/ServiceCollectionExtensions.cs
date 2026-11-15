@@ -38,6 +38,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILiveLocationService, LiveLocationService>();
         services.AddScoped<IContactService, ContactService>();
         services.AddScoped<IRescueService, RescueService>();
+        services.AddScoped<ISosCompletionService, SosCompletionService>();
+        services.AddHostedService<SosCompletionConfirmationWorker>();
         services.AddScoped<IRescueArrivalService, RescueArrivalService>();
         services.AddScoped<IMapService, MapService>();
         services.AddScoped<NotificationService>();

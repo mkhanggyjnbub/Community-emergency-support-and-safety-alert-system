@@ -43,5 +43,8 @@ public partial class RescueRequest
 
     public virtual ICollection<SupportPointHistory> SupportPointHistories { get; set; } = new List<SupportPointHistory>();
 
+    public virtual ICollection<SosCompletionConfirmation> InitiatedCompletionConfirmations { get; set; } =
+        new List<SosCompletionConfirmation>();
+
     public virtual AppUser SupporterUser { get; set; } = null!;
 }

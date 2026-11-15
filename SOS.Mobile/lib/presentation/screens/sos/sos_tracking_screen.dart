@@ -719,6 +719,7 @@ String _initials(String value) {
 String _supporterStatusLabel(String status) => switch (status) {
   'en_route' => 'On the way',
   'arrived' => 'Arrived',
+  'reserved' => 'Waiting for your confirmation',
   'pending_review' => 'Support completed',
   _ => 'Accepted',
 };

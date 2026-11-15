@@ -8,6 +8,7 @@ bool shouldShowManagedNotificationPopup(NotificationModel notification) =>
       'rescue_accepted',
       'rescue_cancelled',
       'additional_rescue_accepted',
+      'sos_support_continued',
       'sos_cancelled',
       'sos_safe',
     }.contains(notification.type) &&

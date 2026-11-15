@@ -19,7 +19,8 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
             .AsNoTracking()
             .Include(request => request.RequesterUser)
             .Include(request => request.RescueRequests)
-            .Where(request => request.Status == "pending" || request.Status == "active")
+            .Where(request => request.Status == "pending" || request.Status == "active" ||
+                request.Status == "pending_confirmation")
             .OrderByDescending(request => request.TriggeredAt)
             .ToListAsync(cancellationToken);
 
@@ -41,6 +42,7 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
         Entities.AsNoTracking()
             .Include(request => request.RequesterUser)
             .Include(request => request.AdditionalRescueRequests)
+            .Include(request => request.CompletionConfirmations)
             .Include(request => request.RescueRequests)
                 .ThenInclude(rescue => rescue.SupporterUser)
             .SingleOrDefaultAsync(

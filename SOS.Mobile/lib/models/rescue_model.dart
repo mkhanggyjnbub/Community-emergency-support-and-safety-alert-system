@@ -72,6 +72,7 @@ class RescueDetail {
     this.reviewNote,
     this.cancelReason,
     this.cancelledAt,
+    this.additionalRescueRequestId,
   });
 
   final String rescueRequestId;
@@ -97,6 +98,7 @@ class RescueDetail {
   final String? reviewNote;
   final String? cancelReason;
   final DateTime? cancelledAt;
+  final String? additionalRescueRequestId;
 
   factory RescueDetail.fromJson(Map<String, Object?> json) => RescueDetail(
     rescueRequestId: json['rescueRequestId']! as String,
@@ -124,6 +126,7 @@ class RescueDetail {
     reviewNote: json['reviewNote'] as String?,
     cancelReason: json['cancelReason'] as String?,
     cancelledAt: _optionalUtcDate(json['cancelledAt']),
+    additionalRescueRequestId: json['additionalRescueRequestId'] as String?,
   );
 
   factory RescueDetail.fromHistory(RescueHistoryItem item) => RescueDetail(

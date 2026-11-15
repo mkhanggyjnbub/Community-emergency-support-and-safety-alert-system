@@ -129,18 +129,84 @@ class SosTrackingAdditionalRescueRequest {
   );
 }
 
+class SosCompletionConfirmation {
+  const SosCompletionConfirmation({
+    required this.id,
+    required this.initiatedByRescueRequestId,
+    required this.attemptNumber,
+    required this.status,
+    required this.startedAt,
+    required this.expiresAt,
+    this.respondedAt,
+  });
+
+  final String id;
+  final String initiatedByRescueRequestId;
+  final int attemptNumber;
+  final String status;
+  final DateTime startedAt;
+  final DateTime expiresAt;
+  final DateTime? respondedAt;
+
+  bool get isPending => status == 'pending';
+
+  factory SosCompletionConfirmation.fromApiJson(Map<String, Object?> json) =>
+      SosCompletionConfirmation(
+        id: json['confirmationId']! as String,
+        initiatedByRescueRequestId:
+            json['initiatedByRescueRequestId']! as String,
+        attemptNumber: (json['attemptNumber']! as num).toInt(),
+        status: json['status']! as String,
+        startedAt: DateTime.parse(json['startedAt']! as String).toUtc(),
+        expiresAt: DateTime.parse(json['expiresAt']! as String).toUtc(),
+        respondedAt: json['respondedAt'] is String
+            ? DateTime.parse(json['respondedAt']! as String).toUtc()
+            : null,
+      );
+}
+
+class SosCompletionDecision {
+  const SosCompletionDecision({
+    required this.confirmationId,
+    required this.sosRequestId,
+    required this.sosStatus,
+    required this.outcome,
+    required this.respondedAt,
+    required this.autoClosed,
+  });
+
+  final String confirmationId;
+  final String sosRequestId;
+  final String sosStatus;
+  final String outcome;
+  final DateTime respondedAt;
+  final bool autoClosed;
+
+  factory SosCompletionDecision.fromApiJson(Map<String, Object?> json) =>
+      SosCompletionDecision(
+        confirmationId: json['confirmationId']! as String,
+        sosRequestId: json['sosRequestId']! as String,
+        sosStatus: json['sosStatus']! as String,
+        outcome: json['outcome']! as String,
+        respondedAt: DateTime.parse(json['respondedAt']! as String).toUtc(),
+        autoClosed: json['autoClosed'] == true,
+      );
+}
+
 class SosTrackingSnapshot {
   const SosTrackingSnapshot({
     required this.sosRequestId,
     required this.supporters,
     this.acceptedSupporterCount = 0,
     this.additionalRescueRequests = const [],
+    this.completionConfirmation,
   });
 
   final String sosRequestId;
   final List<SosTrackingSupporter> supporters;
   final int acceptedSupporterCount;
   final List<SosTrackingAdditionalRescueRequest> additionalRescueRequests;
+  final SosCompletionConfirmation? completionConfirmation;
 
   factory SosTrackingSnapshot.fromApiJson(Map<String, Object?> json) {
     final supporters = json['supporters'];
@@ -171,6 +237,11 @@ class SosTrackingSnapshot {
             ),
           )
           .toList(growable: false),
+      completionConfirmation: json['completionConfirmation'] is Map
+          ? SosCompletionConfirmation.fromApiJson(
+              Map<String, Object?>.from(json['completionConfirmation']! as Map),
+            )
+          : null,
     );
   }
 }

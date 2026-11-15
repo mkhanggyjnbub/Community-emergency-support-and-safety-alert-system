@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using SOS.API.Controllers;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.DTOs.SosRequests;
@@ -27,7 +28,9 @@ public sealed class SosRequestControllerTests
     {
         var authenticatedUserId = Guid.NewGuid();
         var service = new SosRequestServiceStub();
-        var controller = new SosRequestController(service)
+        var controller = new SosRequestController(
+            service,
+            Mock.Of<ISosCompletionService>())
         {
             ControllerContext = new ControllerContext
             {

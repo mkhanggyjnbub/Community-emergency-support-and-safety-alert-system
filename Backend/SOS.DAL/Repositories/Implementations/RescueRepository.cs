@@ -8,7 +8,7 @@ namespace SOS.DAL.Repositories.Implementations;
 
 public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescueRepository
 {
-    private static readonly string[] BusyStatuses = ["pending", "accepted", "en_route", "arrived"];
+    private static readonly string[] BusyStatuses = ["pending", "accepted", "en_route", "arrived", "reserved"];
 
     public RescueRepository(SosDbContext dbContext)
         : base(dbContext)
@@ -22,7 +22,7 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
             .Where(rescue => rescue.SosRequestId == sosRequestId &&
                 (rescue.Status == "pending" || rescue.Status == "accepted" ||
                  rescue.Status == "en_route" || rescue.Status == "arrived" ||
-                 rescue.Status == "pending_review"))
+                 rescue.Status == "reserved" || rescue.Status == "pending_review"))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlySet<Guid>> GetBusySupporterIdsAsync(
@@ -35,7 +35,8 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
             .Where(rescue => ids.Contains(rescue.SupporterUserId) &&
                 BusyStatuses.Contains(rescue.Status) &&
                 (rescue.SosRequest.Status == "pending" ||
-                 rescue.SosRequest.Status == "active"))
+                 rescue.SosRequest.Status == "active" ||
+                 rescue.SosRequest.Status == "pending_confirmation"))
             .Select(rescue => rescue.SupporterUserId)
             .Distinct()
             .ToHashSetAsync(cancellationToken);
@@ -64,7 +65,8 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
                 rescue => rescue.RescueRequestId == rescueRequestId &&
                     rescue.SupporterUserId == supporterUserId &&
                     (rescue.Status == "accepted" || rescue.Status == "en_route" ||
-                     rescue.Status == "arrived" || rescue.Status == "pending_review" ||
+                     rescue.Status == "arrived" || rescue.Status == "reserved" ||
+                     rescue.Status == "pending_review" ||
                      rescue.Status == "completed" || rescue.Status == "rejected" ||
                      rescue.Status == "cancelled"),
                 cancellationToken);

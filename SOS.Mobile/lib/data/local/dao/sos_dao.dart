@@ -146,6 +146,18 @@ class SosDao {
     });
   }
 
+  Future<void> markCompletedByServer(String sosId) async {
+    final db = await database.instance;
+    await db.update(
+      LocalSosRequestTable.name,
+      {LocalSosRequestTable.lifecycleState: 'CLOSED'},
+      where:
+          '${LocalSosRequestTable.localSosId} = ? OR '
+          '${LocalSosRequestTable.serverSosId} = ?',
+      whereArgs: [sosId, sosId],
+    );
+  }
+
   Future<void> updateLocation({
     required String sosId,
     required double latitude,

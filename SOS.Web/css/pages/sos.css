@@ -28,8 +28,10 @@
 .sos-status-tag[data-status="active"],
 .sos-status-tag[data-status="accepted"],
 .sos-status-tag[data-status="en_route"],
-.sos-status-tag[data-status="arrived"] { background:#eef4df; color:#3d5721; }
+.sos-status-tag[data-status="arrived"],
+.sos-status-tag[data-status="reserved"] { background:#eef4df; color:#3d5721; }
 .sos-status-tag[data-status="pending"],
+.sos-status-tag[data-status="pending_confirmation"],
 .sos-status-tag[data-status="pending_review"] { background:var(--surface-soft); color:var(--brand-muted); }
 .sos-status-tag[data-status="completed"] { background:var(--positive-soft); color:var(--positive); }
 .sos-status-tag[data-status="rejected"],
@@ -237,4 +239,27 @@
   .supporter-candidate { grid-template-columns:auto minmax(0, 1fr); }
   .supporter-candidate__status { grid-column:2; max-width:none; justify-content:flex-start; text-align:left; }
   .supporter-picker__footer { padding:14px 18px; }
+}
+.sos-completion-confirmation {
+  margin: 0 1.25rem 1.25rem;
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--border-color, #d9e2cf);
+  border-radius: 0.875rem;
+  background: #f6f8ef;
+}
+
+.sos-completion-confirmation h3,
+.sos-completion-confirmation p {
+  margin: 0;
+}
+
+.sos-completion-confirmation p + p,
+.sos-completion-confirmation__evidence {
+  display: block;
+  margin-top: 0.5rem;
+}
+
+.sos-completion-confirmation__evidence {
+  color: #314b1d;
+  font-weight: 700;
 }

@@ -70,6 +70,7 @@ import '../providers/safety_circle_provider.dart';
 import '../providers/user_provider.dart';
 import '../providers/violation_behavior_provider.dart';
 import '../presentation/components/managed_notification_popup.dart';
+import '../presentation/components/sos_completion_confirmation_popup.dart';
 import '../presentation/screens/auth/auth_gate.dart';
 import '../services/location_service.dart';
 import '../services/live_location_sharing_service.dart';
@@ -196,6 +197,7 @@ class _SosAppState extends State<SosApp> {
       RemoteNotificationRepository(_notificationApi),
       realtime: _notificationRealtime,
       onRealtimeNotification: (notification) {
+        final currentRole = _sessionProvider.currentUser?.userType;
         if (notification.type.startsWith('safety_circle_')) {
           unawaited(_safetyCircleProvider.refreshFromRealtime());
         }
@@ -213,12 +215,36 @@ class _SosAppState extends State<SosApp> {
           );
         }
         if (SosAlertSoundService.isSosEndedNotification(notification.type) &&
-            _sessionProvider.currentUser?.userType == 'Supporter') {
+            currentRole == 'Supporter') {
           unawaited(
             _sosAlertSound.play(
               notification.id,
               assetPath: SosAlertSoundService.safeAssetPath,
             ),
+          );
+        }
+        if (notification.type == 'sos_completion_confirmation' &&
+            currentRole == 'Customer') {
+          _showSosCompletionConfirmation(notification);
+        }
+        if (notification.type == 'sos_support_continued' &&
+            currentRole == 'Supporter') {
+          unawaited(_rescueProvider.load());
+          unawaited(
+            _sosAlertSound.play(
+              notification.id,
+              assetPath: SosAlertSoundService.supportContinuedAssetPath,
+            ),
+          );
+        }
+        if (const {
+              'sos_completion_confirmed',
+              'sos_completion_auto_closed',
+            }.contains(notification.type) &&
+            currentRole == 'Customer' &&
+            notification.targetId != null) {
+          unawaited(
+            _sosProvider.receiveCompletionClosed(notification.targetId!),
           );
         }
         if (shouldShowManagedNotificationPopup(notification)) {
@@ -396,6 +422,53 @@ class _SosAppState extends State<SosApp> {
           },
         ),
       );
+    });
+  }
+
+  void _showSosCompletionConfirmation(NotificationModel notification) {
+    if (!_shownManagedNotificationIds.add(notification.id)) return;
+    final sosRequestId = notification.targetId;
+    if (sosRequestId == null || sosRequestId.isEmpty) {
+      _shownManagedNotificationIds.remove(notification.id);
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final context = _navigatorKey.currentContext;
+      if (!mounted || context == null) {
+        _shownManagedNotificationIds.remove(notification.id);
+        return;
+      }
+      try {
+        final confirmation = await _sosProvider.loadCompletionConfirmation(
+          sosRequestId,
+        );
+        if (!mounted ||
+            !context.mounted ||
+            confirmation == null ||
+            !confirmation.isPending) {
+          return;
+        }
+        await showSosCompletionConfirmationPopup(
+          context,
+          confirmation,
+          onConfirmed: () async {
+            await _sosProvider.confirmCompletion(sosRequestId);
+            await _notificationProvider.open(notification.id);
+          },
+          onNeedsMoreSupport: (reason, description, imagePath) async {
+            await _sosProvider.continueSupport(
+              sosRequestId,
+              reason: reason,
+              description: description,
+              imagePath: imagePath,
+            );
+            await _notificationProvider.open(notification.id);
+          },
+        );
+      } catch (error) {
+        debugPrint('Unable to open SOS completion confirmation: $error');
+        _shownManagedNotificationIds.remove(notification.id);
+      }
     });
   }
 

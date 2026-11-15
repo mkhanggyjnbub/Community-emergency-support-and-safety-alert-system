@@ -7,6 +7,7 @@ class SosAlertSoundService {
 
   static const alertAssetPath = 'audio/sos_alert.mp3';
   static const safeAssetPath = 'audio/sos_safe.mp3';
+  static const supportContinuedAssetPath = 'audio/support_continued.mp3';
 
   static bool isSosEndedNotification(String notificationType) =>
       notificationType == 'sos_safe' || notificationType == 'sos_cancelled';

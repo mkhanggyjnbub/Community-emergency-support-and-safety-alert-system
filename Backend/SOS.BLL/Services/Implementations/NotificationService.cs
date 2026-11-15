@@ -1316,7 +1316,9 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
                         notification.Title, notification.Content,
                         notification.CreatedByStaff?.FullName ?? "Community SOS",
                         notification.CreatedByStaff?.Position ?? "System",
-                        notification.CreatedAt, cancellationToken);
+                        notification.CreatedAt,
+                        NotificationConstants.EmergencyType,
+                        cancellationToken);
                     if (push.FailedCount > 0)
                         _logger.LogWarning("Emergency notification {NotificationId}: {AcceptedCount} push requests accepted and {FailedCount} failed. FCM acceptance does not confirm device receipt.",
                             notification.NotificationId, push.AcceptedCount, push.FailedCount);

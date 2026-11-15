@@ -894,7 +894,7 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task SubmitCompletionAsync_UploadsValidatedImageAndMovesRescueToPendingReview()
+    public async Task SubmitCompletionAsync_UploadsValidatedImageAndStartsCustomerConfirmation()
     {
         var supporterId = Guid.CreateVersion7();
         var rescueId = Guid.CreateVersion7();
@@ -909,6 +909,26 @@ public sealed class RescueServiceTests
                 rescueId, supporterId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(rescue);
         var storage = new CompletionImageStorageStub();
+        var confirmationId = Guid.CreateVersion7();
+        var confirmationStartedAt = DateTimeOffset.UtcNow;
+        var confirmationExpiresAt = confirmationStartedAt.AddMinutes(5);
+        var completionWorkflow = new Mock<ISosCompletionService>();
+        completionWorkflow.Setup(service => service.StartAsync(
+                rescueId,
+                supporterId,
+                storage.Url,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SosCompletionConfirmationResponse(
+                confirmationId,
+                rescueId,
+                1,
+                "pending",
+                confirmationStartedAt,
+                confirmationExpiresAt,
+                null,
+                null,
+                null,
+                null));
         var bytes = new byte[] { 255, 216, 255, 0, 255, 217 };
         var service = new RescueService(
             rescues.Object,
@@ -916,7 +936,8 @@ public sealed class RescueServiceTests
             Mock.Of<IUserRepository>(),
             Mock.Of<INotificationRepository>(),
             TimeProvider.System,
-            completionImages: storage);
+            completionImages: storage,
+            completionWorkflow: completionWorkflow.Object);
 
         var result = await service.SubmitCompletionAsync(
             supporterId,
@@ -929,13 +950,15 @@ public sealed class RescueServiceTests
                 ImageSizeBytes = bytes.Length
             });
 
-        Assert.AreEqual("pending_review", result.Status);
-        Assert.AreEqual("pending_review", rescue.Status);
-        Assert.AreEqual(storage.Url, rescue.CompletionImageUrl);
-        Assert.IsNotNull(rescue.CompletionSubmittedAt);
+        Assert.AreEqual("reserved", result.Status);
+        Assert.AreEqual("reserved", rescue.Status);
+        Assert.AreEqual(confirmationId, result.ConfirmationId);
+        Assert.AreEqual(confirmationExpiresAt, result.ConfirmationExpiresAt);
         Assert.AreEqual(1, storage.UploadCount);
-        rescues.Verify(repository => repository.Update(rescue), Times.Once);
-        rescues.Verify(repository => repository.SaveChangesAsync(
+        completionWorkflow.Verify(service => service.StartAsync(
+            rescueId,
+            supporterId,
+            storage.Url,
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

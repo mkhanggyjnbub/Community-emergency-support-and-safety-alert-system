@@ -32,7 +32,8 @@ public sealed record RescueDetailResponse(
     DateTimeOffset? ReviewedAt,
     string? ReviewNote,
     string? CancelReason,
-    DateTimeOffset? CancelledAt);
+    DateTimeOffset? CancelledAt,
+    Guid? AdditionalRescueRequestId = null);
 
 public sealed record AcceptRescueResponse(
     Guid RescueRequestId,
@@ -106,7 +107,9 @@ public sealed record SubmitRescueCompletionResponse(
     Guid RescueRequestId,
     string Status,
     string CompletionImageUrl,
-    DateTimeOffset SubmittedAt);
+    DateTimeOffset SubmittedAt,
+    Guid? ConfirmationId = null,
+    DateTimeOffset? ConfirmationExpiresAt = null);
 
 public sealed record RescueCompletionReviewItemResponse(
     Guid RescueRequestId,

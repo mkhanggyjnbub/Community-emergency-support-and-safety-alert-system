@@ -15,6 +15,10 @@ public static class NotificationConstants
     public const string AdditionalRescueAcceptedType = "additional_rescue_accepted";
     public const string SosCancelledType = "sos_cancelled";
     public const string SosSafeType = "sos_safe";
+    public const string SosCompletionConfirmationType = "sos_completion_confirmation";
+    public const string SosSupportContinuedType = "sos_support_continued";
+    public const string SosCompletionAutoClosedType = "sos_completion_auto_closed";
+    public const string SosCompletionConfirmedType = "sos_completion_confirmed";
     public const string MapModerationRequestType = "map_moderation_request";
     public const string MapModerationResultType = "map_moderation_result";
     public const string CheckpointTarget = "checkpoint";

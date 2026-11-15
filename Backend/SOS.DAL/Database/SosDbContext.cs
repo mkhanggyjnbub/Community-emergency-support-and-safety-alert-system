@@ -16,6 +16,8 @@ public partial class SosDbContext : DbContext
 
     public virtual DbSet<AdditionalRescueRequest> AdditionalRescueRequests { get; set; }
 
+    public virtual DbSet<SosCompletionConfirmation> SosCompletionConfirmations { get; set; }
+
     public virtual DbSet<AiChatLog> AiChatLogs { get; set; }
 
     public virtual DbSet<AppUser> AppUsers { get; set; }
@@ -1324,15 +1326,15 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.SosRequestId, e.SupporterUserId }, "ux_open_rescue_assignment")
                 .IsUnique()
-                .HasFilter("((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying, 'pending_review'::character varying])::text[]))");
+                .HasFilter("((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying, 'reserved'::character varying, 'pending_review'::character varying])::text[]))");
 
             entity.HasIndex(e => e.SosRequestId, "ux_active_primary_rescue_per_sos")
                 .IsUnique()
-                .HasFilter("additional_rescue_request_id IS NULL AND ((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying, 'pending_review'::character varying])::text[]))");
+                .HasFilter("additional_rescue_request_id IS NULL AND ((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying, 'reserved'::character varying, 'pending_review'::character varying])::text[]))");
 
             entity.HasIndex(e => e.SupporterUserId, "ux_active_rescue_per_supporter")
                 .IsUnique()
-                .HasFilter("((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying])::text[]))");
+                .HasFilter("((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'en_route'::character varying, 'arrived'::character varying, 'reserved'::character varying])::text[]))");
 
             entity.Property(e => e.RescueRequestId)
                 .HasDefaultValueSql("uuidv7()")
@@ -1405,6 +1407,38 @@ public partial class SosDbContext : DbContext
             entity.HasOne(d => d.OwnerUser).WithMany(p => p.SafetyCircles)
                 .HasForeignKey(d => d.OwnerUserId)
                 .HasConstraintName("fk_circle_owner");
+        });
+
+        modelBuilder.Entity<SosCompletionConfirmation>(entity =>
+        {
+            entity.HasKey(e => e.ConfirmationId).HasName("sos_completion_confirmation_pkey");
+            entity.ToTable("sos_completion_confirmation");
+            entity.HasIndex(e => new { e.SosRequestId, e.AttemptNumber }, "ux_sos_completion_attempt")
+                .IsUnique();
+            entity.HasIndex(e => e.SosRequestId, "ux_sos_completion_pending")
+                .IsUnique()
+                .HasFilter("status = 'pending'");
+            entity.HasIndex(e => new { e.Status, e.ExpiresAt }, "ix_sos_completion_expiry")
+                .HasFilter("status = 'pending'");
+            entity.Property(e => e.ConfirmationId).HasColumnName("confirmation_id");
+            entity.Property(e => e.SosRequestId).HasColumnName("sos_request_id");
+            entity.Property(e => e.InitiatedByRescueRequestId).HasColumnName("initiated_by_rescue_request_id");
+            entity.Property(e => e.AttemptNumber).HasColumnName("attempt_number");
+            entity.Property(e => e.Status).HasMaxLength(30).HasColumnName("status");
+            entity.Property(e => e.StartedAt).HasColumnName("started_at");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.RespondedAt).HasColumnName("responded_at");
+            entity.Property(e => e.ContinueReason).HasMaxLength(100).HasColumnName("continue_reason");
+            entity.Property(e => e.ContinueDescription).HasMaxLength(1000).HasColumnName("continue_description");
+            entity.Property(e => e.ContinueEvidenceUrl).HasMaxLength(2048).HasColumnName("continue_evidence_url");
+            entity.HasOne(e => e.SosRequest).WithMany(e => e.CompletionConfirmations)
+                .HasForeignKey(e => e.SosRequestId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_sos_completion_sos");
+            entity.HasOne(e => e.InitiatedByRescueRequest).WithMany(e => e.InitiatedCompletionConfirmations)
+                .HasForeignKey(e => e.InitiatedByRescueRequestId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_sos_completion_rescue");
         });
 
         modelBuilder.Entity<SafetyCircleMember>(entity =>
