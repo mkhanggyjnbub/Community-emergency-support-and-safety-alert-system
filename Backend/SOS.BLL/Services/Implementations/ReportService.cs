@@ -21,6 +21,7 @@ public sealed class ReportService : IReportService
             "SUPPORTER_ABANDON_MISSION"
         };
 
+    private readonly IReportAccessContext? _access;
     private readonly IReportRepository _reportRepository;
     private readonly ICommentRepository _commentRepository;
     private readonly TimeProvider _timeProvider;
@@ -34,9 +35,9 @@ public sealed class ReportService : IReportService
         IReportRepository reportRepository,
         ICommentRepository commentRepository,
         TimeProvider timeProvider,
-        IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null, IViolationBehaviorRepository? behaviors = null)
+        IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null, IViolationBehaviorRepository? behaviors = null, IReportAccessContext? access = null)
     {
-        _reportRepository = reportRepository;
+        _reportRepository = reportRepository; _access = access;
         _commentRepository = commentRepository;
         _timeProvider = timeProvider;
         _users = users; _sos = sos; _images = images; _logger = logger; _behaviors = behaviors;
@@ -104,7 +105,7 @@ public sealed class ReportService : IReportService
         return new(new(report.ReportId, target.Type, target.Id, report.Reason, report.Status,
             report.ReporterUserId, report.ReporterUser.FullName, report.CreatedAt,
             report.ReviewedByStaffId, report.ReviewNote, report.ReviewedAt), target,
-            report.ReviewedByStaff?.FullName ?? (report.ReviewedAt.HasValue && report.ReviewedByStaffId is null ? "System" : null), NextStatuses(report.Status),
+            report.ReviewedByStaff?.FullName ?? (report.ReviewedAt.HasValue && report.ReviewedByStaffId is null ? "System" : null), CanReview(report) ? NextStatuses(report.Status) : [],
             history.Select(ToHistory).ToArray(), report.ImageUrl, context?.CanDeductCredibility ?? false, context?.BehaviorId, ToPenalty(context?.Penalty));
     }
 
@@ -114,6 +115,12 @@ public sealed class ReportService : IReportService
         if (reportId == Guid.Empty || reviewerStaffId == Guid.Empty)
             throw new ArgumentException("Report and reviewer identifiers are required.");
         ArgumentNullException.ThrowIfNull(request);
+        if (_access is not null)
+        {
+            var reviewTarget = await _reportRepository.GetDetailAsync(reportId, cancellationToken)
+                ?? throw new KeyNotFoundException("Report not found.");
+            if (!CanReview(reviewTarget)) throw new ForbiddenException("Your role cannot process this report type.");
+        }
         var status = NormalizeReportStatus(request.Status, allowPending: true);
         var expected = NormalizeReportStatus(request.ExpectedStatus, allowPending: true);
         if (request.ExpectedReviewedAt is DateTime timestamp && timestamp.Kind != DateTimeKind.Utc)
@@ -142,6 +149,14 @@ public sealed class ReportService : IReportService
             report.ReviewNote, report.ReviewedAt!.Value, ToPenalty(result.Penalty));
     }
 
+    private bool CanReview(Report report) => _access?.StaffRole switch
+    {
+        "Administrator" => report.CommentId != null || report.ReportedAppUserId != null || report.ReportedStaffId != null,
+        "MapModerator" => report.CommentId == null && report.SosRequestId == null && (report.CheckpointId != null || report.RouteId != null || report.ZoneId != null),
+        "Dispatcher" => report.SosRequestId != null && report.CommentId == null,
+        null => _access is null,
+        _ => false
+    };
     private static ReportPenaltySummary? ToPenalty(ReportPenaltyData? data) => data is null ? null
         : new(data.ViolationRecordId, data.DeductedPoints, data.BalanceAfter, data.AlreadyApplied, data.SkippedReason);
 

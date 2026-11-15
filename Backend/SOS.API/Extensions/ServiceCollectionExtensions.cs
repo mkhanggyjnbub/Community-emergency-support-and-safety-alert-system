@@ -21,6 +21,7 @@ public static class ServiceCollectionExtensions
         IConfiguration configuration)
     {
         services.AddHttpContextAccessor();
+        services.AddScoped<SOS.DAL.Repositories.Interfaces.IReportAccessContext, HttpReportAccessContext>();
         services.AddScoped<SOS.DAL.Repositories.Interfaces.IActivityContextAccessor, HttpActivityContextAccessor>();
         services.AddControllers()
             .ConfigureApiBehaviorOptions(ApiBehaviorConfiguration.Configure)

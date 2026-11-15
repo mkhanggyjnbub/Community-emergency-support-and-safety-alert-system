@@ -15,7 +15,7 @@ export async function mountSidebar(element, session = null) {
   if (!isStaff || session?.role !== "Administrator") element.querySelectorAll("[data-credibility-rule-management]").forEach(link => link.remove());
   if (!isStaff || session?.role !== 'Administrator') element.querySelectorAll('[data-system-log]').forEach(link => link.remove());
   if (!isStaff || session?.role !== 'Administrator') element.querySelectorAll('[data-statistics-management]').forEach(link => link.remove());
-  if (!isStaff || !['Administrator','Dispatcher'].includes(session?.role)) element.querySelectorAll('[data-supporter-registration-management]').forEach(link => link.remove());
+  if (!isStaff || session?.role !== 'Dispatcher') element.querySelectorAll('[data-supporter-registration-management]').forEach(link => link.remove());
   if (isStaff) {
     if (session?.role !== "MapModerator") {
       element.querySelectorAll("[data-map-moderator-only]").forEach((link) => link.remove());

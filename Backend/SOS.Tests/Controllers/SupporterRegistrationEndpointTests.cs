@@ -24,10 +24,10 @@ public sealed class SupporterRegistrationEndpointTests
         builder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions,EkycEndpointTests.TestAuth>("Test",_=>{});builder.Services.AddAuthorization();
         await using var app=builder.Build();app.UseAuthentication();app.UseAuthorization();app.MapControllers();await app.StartAsync();
         try { using var client=new HttpClient { BaseAddress=new Uri(app.Urls.Single()) };
-            client.DefaultRequestHeaders.Add("X-Owner",actor.ToString());client.DefaultRequestHeaders.Add("X-Role","Dispatcher");client.DefaultRequestHeaders.Add("X-Login","STAFF");
-            using var list=await client.GetAsync("/api/supporter-registrations");Assert.AreEqual(HttpStatusCode.OK,list.StatusCode);
+            client.DefaultRequestHeaders.Add("X-Owner",actor.ToString());client.DefaultRequestHeaders.Add("X-Role","Administrator");client.DefaultRequestHeaders.Add("X-Login","STAFF");
+            using var list=await client.GetAsync("/api/supporter-registrations");Assert.AreEqual(HttpStatusCode.Forbidden,list.StatusCode);
             using var denied=await client.PostAsJsonAsync($"/api/supporter-registrations/{id}/approve",new {});Assert.AreEqual(HttpStatusCode.Forbidden,denied.StatusCode);
-            client.DefaultRequestHeaders.Remove("X-Role");client.DefaultRequestHeaders.Add("X-Role","Administrator");
+            client.DefaultRequestHeaders.Remove("X-Role");client.DefaultRequestHeaders.Add("X-Role","Dispatcher");
             using var approved=await client.PostAsJsonAsync($"/api/supporter-registrations/{id}/approve",new {});Assert.AreEqual(HttpStatusCode.OK,approved.StatusCode);
             client.DefaultRequestHeaders.Remove("X-Role");client.DefaultRequestHeaders.Add("X-Role","Customer");client.DefaultRequestHeaders.Remove("X-Login");client.DefaultRequestHeaders.Add("X-Login","USER");
             using var user=await client.GetAsync("/api/supporter-registrations");Assert.AreEqual(HttpStatusCode.Forbidden,user.StatusCode);

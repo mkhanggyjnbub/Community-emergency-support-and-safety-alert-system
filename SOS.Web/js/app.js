@@ -369,7 +369,7 @@ async function bootstrap() {
       if (supporterCoordinationPage && (session.loginType !== 'STAFF' || session.role !== 'Dispatcher')) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
-      if (supporterRegistrationPage && (session.loginType !== 'STAFF' || !['Administrator','Dispatcher'].includes(session.role))) {
+      if (supporterRegistrationPage && (session.loginType !== 'STAFF' || session.role !== 'Dispatcher')) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       if (accountPage && (session.loginType !== "STAFF" || session.role !== "Administrator"

@@ -59,7 +59,7 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
         var discovered = await registrations.FindAsync(id, false, ct) ?? throw new KeyNotFoundException("Supporter application not found.");
         return await work.ExecuteAsync($"auth:owner:{discovered.AppUserId:N}", async token => {
             var actor = await staff.FirstOrDefaultAsync(s => s.StaffId == admin, token);
-            if (actor?.Position != "Administrator" || actor.Status != "active") throw new ForbiddenException("Only an active Administrator can review applications.");
+            if (actor?.Position != "Dispatcher" || actor.Status != "active") throw new ForbiddenException("Only an active Dispatcher can review applications.");
             var row = await registrations.FindAsync(id, true, token) ?? throw new KeyNotFoundException("Supporter application not found.");
             if (row.Status != "pending") throw new ConflictException("This application has already been reviewed. Refresh its details.");
             var now = DateTime.UtcNow;
