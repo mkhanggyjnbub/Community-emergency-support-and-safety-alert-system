@@ -11,13 +11,11 @@ export function mountSupporterRegistration(root = document) {
   const submit = root.getElementById('supporterRegistrationSubmit');
   const verify = root.getElementById('supporterRegistrationVerify');
   const field = root.getElementById('supporterRegistrationField');
-  const refresh = root.getElementById('supporterRegistrationRefresh');
   let loading = false, submitting = false, state = null, generation = 0, disposed = false;
 
   function updateControls() {
     submit.disabled = loading || submitting || !state?.canApply;
     reason.disabled = loading || submitting;
-    refresh.disabled = loading || submitting;
     // Closing the dialog never cancels a submitted backend operation.
     button.disabled = submitting;
   }
@@ -32,14 +30,14 @@ export function mountSupporterRegistration(root = document) {
     status.hidden = true;
     updateControls();
   }
-  async function load() {
+  async function load(background = false) {
     const request = ++generation;
-    state = null;
+    if (!background) state = null;
     loading = true;
-    field.hidden = submit.hidden = verify.hidden = status.hidden = true;
+    if (!background) field.hidden = submit.hidden = verify.hidden = status.hidden = true;
     status.textContent = '';
     updateControls();
-    message.textContent = 'Loading application status...';
+    if (!background) message.textContent = 'Loading application status...';
     try {
       const result = await service.state();
       if (disposed || request !== generation) return;
@@ -73,7 +71,6 @@ export function mountSupporterRegistration(root = document) {
   });
   root.getElementById('supporterRegistrationClose').addEventListener('click', closeDialog);
   dialog.addEventListener('cancel', e => { e.preventDefault(); closeDialog(); });
-  refresh.addEventListener('click', () => { if (!loading && !submitting) void load(); });
   form.addEventListener('submit', async e => {
     e.preventDefault();
     if (loading || submitting || !state?.canApply) return;
@@ -87,13 +84,33 @@ export function mountSupporterRegistration(root = document) {
       reason.value = '';
       await load();
     } catch (e) {
-      if (!disposed && request === generation) message.textContent = `${e.message} Refresh status before retrying.`;
+      if (!disposed && request === generation) message.textContent = `${e.message} Close and reopen this dialog to check the application before retrying.`;
     } finally {
       submitting = false;
       if (!disposed) updateControls();
     }
   });
+  let timer, dirty = false;
+  function queueUpdate() {
+    if (disposed || !dialog.open) return;
+    dirty = true; clearTimeout(timer);
+    timer = setTimeout(async function flush() {
+      if (disposed || !dialog.open) return;
+      if (loading || submitting) { timer = setTimeout(flush, 250); return; }
+      dirty = false;
+      await load(true);
+      if (dirty) queueUpdate();
+    }, 250);
+  }
+  function visible() { if (root.visibilityState === 'visible') queueUpdate(); }
+  root.addEventListener('sos:supporter-registration-changed', queueUpdate);
+  root.addEventListener('sos:supporter-registration-sync', queueUpdate);
+  root.addEventListener('visibilitychange', visible);
   function cleanup() {
+    clearTimeout(timer);
+    root.removeEventListener('sos:supporter-registration-changed', queueUpdate);
+    root.removeEventListener('sos:supporter-registration-sync', queueUpdate);
+    root.removeEventListener('visibilitychange', visible);
     disposed = true;
     closeDialog();
   }

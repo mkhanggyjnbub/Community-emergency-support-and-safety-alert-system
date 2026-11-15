@@ -14,6 +14,22 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class AccountRealtimeTests
 {
+    [TestMethod]
+    public async Task RegistrationChangesNotifyOnlyApplicantAfterCommit()
+    {
+        using var db = Context();
+        var publisher = new Mock<IAccountRealtimePublisher>();
+        var buffer = new AccountChangeBuffer(publisher.Object);
+        var applicant = Guid.NewGuid();
+        db.Set<SupporterRegistration>().Add(new SupporterRegistration { RegistrationId = Guid.NewGuid(), AppUserId = applicant, Status = "pending" });
+        buffer.Capture(db); await buffer.SavedAsync(true);
+        publisher.Verify(p => p.PublishRegistrationChangedAsync(It.IsAny<Guid>()), Times.Never);
+        await buffer.CommittedAsync();
+        publisher.Verify(p => p.PublishRegistrationChangedAsync(applicant), Times.Once);
+        buffer.Capture(db); await buffer.SavedAsync(true); buffer.RolledBack(); await buffer.CommittedAsync();
+        publisher.Verify(p => p.PublishRegistrationChangedAsync(applicant), Times.Once);
+    }
+
     private static SosDbContext Context() => new(new DbContextOptionsBuilder<SosDbContext>()
         .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused", o => o.UseNetTopologySuite()).Options);
 

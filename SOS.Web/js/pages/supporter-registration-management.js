@@ -7,8 +7,8 @@ export async function mountRegistrationManagement(root=document){
  const rows=root.getElementById('registrationRows');if(!rows)return;
  const message=root.getElementById('registrationMessage'),dialog=root.getElementById('registrationDetail'),body=root.getElementById('registrationDetailBody'),detailMessage=root.getElementById('registrationDetailMessage'),review=root.getElementById('registrationReview'),reason=root.getElementById('registrationRejectionReason'),approve=root.getElementById('registrationApprove'),reject=root.getElementById('registrationReject');
  let page=1,total=0,listGeneration=0,detailGeneration=0,selected=null,busy=false,disposed=false,canApprove=false,session;
- try{session=await authService.getSession();if(session?.loginType!=='STAFF'||!['Administrator','Dispatcher'].includes(session.role))throw new Error('You do not have permission to access these applications.');}catch(e){message.textContent=e.message;return;}
- const admin=session.role==='Administrator';
+ try{session=await authService.getSession();if(session?.loginType!=='STAFF'||session.role!=='Dispatcher')throw new Error('You do not have permission to access these applications.');}catch(e){message.textContent=e.message;return;}
+ const canReview=session.role==='Dispatcher';
  const previous=root.getElementById('registrationPrevious'),next=root.getElementById('registrationNext');
  async function list(){const generation=++listGeneration;message.textContent='Loading applications...';previous.disabled=next.disabled=true;
   try{const result=await service.list({status:root.getElementById('registrationStatus').value,search:root.getElementById('registrationSearch').value.trim(),page,pageSize:20});if(disposed||generation!==listGeneration)return;total=result.totalCount;
@@ -24,11 +24,11 @@ export async function mountRegistrationManagement(root=document){
  async function details(){const generation=++detailGeneration,id=selected;review.hidden=true;canApprove=false;body.replaceChildren();detailMessage.textContent='Loading application details...';
   try{const result=await service.detail(id);if(disposed||generation!==detailGeneration)return;const r=result.application,dl=document.createElement('dl');
    for(const [label,value] of [['Applicant',result.applicantName],['Email',result.email],['Phone',result.phone],['Current role',result.role],['Account status',result.accountStatus],['eKYC',result.isEkycVerified?'Verified':'Not verified'],['Submitted',date(r.submittedAt)],['Reason for applying',r.reason],['Reviewed by',result.reviewerName],['Reviewed at',date(r.reviewedAt)],['Rejection reason',r.rejectionReason]])dl.append(text('dt',label),text('dd',value));
-   body.append(badge(r.status),dl);review.hidden=!admin||r.status!=='pending';canApprove=admin&&r.status==='pending'&&result.isEkycVerified&&result.accountStatus==='active';approve.disabled=busy||!canApprove;reject.disabled=busy;detailMessage.textContent=admin?'':'View only. Applications are reviewed by an Administrator.';
+   body.append(badge(r.status),dl);review.hidden=!canReview||r.status!=='pending';canApprove=canReview&&r.status==='pending'&&result.isEkycVerified&&result.accountStatus==='active';approve.disabled=busy||!canApprove;reject.disabled=busy;detailMessage.textContent=canReview?'':'View only. Applications are reviewed by a Dispatcher.';
   }catch(e){if(!disposed&&generation===detailGeneration)detailMessage.textContent=e.message;}
  }
  function open(id){if(busy)return;selected=id;reason.value='';if(!dialog.open)dialog.showModal();void details();}
- async function decide(value){if(busy||!admin||!selected)return;
+ async function decide(value){if(busy||!canReview||!selected)return;
   if(!value&&!reason.value.trim()){detailMessage.textContent='A rejection reason is required.';reason.focus();return;}
   if(!window.confirm(value?'Approve this application and promote the applicant to Supporter?':'Reject this Supporter application?'))return;
   busy=true;approve.disabled=reject.disabled=true;detailMessage.textContent='Saving decision...';

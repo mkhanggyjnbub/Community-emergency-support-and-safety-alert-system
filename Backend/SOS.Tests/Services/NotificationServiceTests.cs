@@ -1099,6 +1099,30 @@ public sealed class NotificationServiceTests
             new UserRepositoryStub(), new StaffRepositoryStub(),
             new RealtimePublisherStub(), NullLogger<NotificationService>.Instance);
 
+    [TestMethod]
+    public async Task PenaltyDetailResolvesOnlyOwnDeductionAndCurrentRequestStatus()
+    {
+        var owner = Guid.NewGuid();
+        var notification = MakeNotification();
+        notification.NotificationType = "report_penalty";
+        notification.TargetType = "violation_record";
+        notification.TargetId = Guid.NewGuid();
+        var history = new CredibilityHistory { HistoryId = Guid.NewGuid(), UserId = owner, PointDelta = -10, Reason = "Penalty" };
+        history.PointRestoreRequests.Add(new PointRestoreRequest { RequesterUserId = owner, Status = "pending" });
+        var repository = new NotificationRepositoryStub {
+            Recipient = new NotificationRecipient { NotificationId = notification.NotificationId, AppUserId = owner, Notification = notification },
+            PenaltyHistory = history
+        };
+        var service = CreateService(repository);
+        var result = await service.GetNotificationDetailAsync(notification.NotificationId, owner, AuthConstants.UserLoginType);
+        Assert.AreEqual(history.HistoryId, result!.RestorationHistory!.HistoryId);
+        Assert.AreEqual("pending", result.RestorationHistory.RestoreRequestStatus);
+        Assert.IsNull(await service.GetNotificationDetailAsync(notification.NotificationId, Guid.NewGuid(), AuthConstants.UserLoginType));
+        history.UserId = Guid.NewGuid();
+        result = await service.GetNotificationDetailAsync(notification.NotificationId, owner, AuthConstants.UserLoginType);
+        Assert.IsNull(result!.RestorationHistory);
+    }
+
     private static Notification MakeNotification() => new()
     {
         NotificationId = Guid.NewGuid(),
@@ -1334,6 +1358,10 @@ public sealed class NotificationServiceTests
 
     private sealed class NotificationRepositoryStub : INotificationRepository
     {
+        public CredibilityHistory? PenaltyHistory { get; set; }
+        public Task<CredibilityHistory?> GetPenaltyHistoryAsync(Guid violationId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(PenaltyHistory);
+
         public Task<(IReadOnlyList<Notification> Items, int TotalCount)> GetPageAsync(
             Expression<Func<Notification, bool>> predicate, Expression<Func<Notification, object>> orderBy,
             int page, int pageSize, CancellationToken cancellationToken = default,

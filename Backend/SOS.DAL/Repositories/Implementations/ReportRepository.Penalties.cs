@@ -128,6 +128,17 @@ public sealed partial class ReportRepository
                     PointDelta = -deduction, BalanceAfter = user.CredibilityScore,
                     Reason = $"{behavior.BehaviorName}: {reviewNote}", IdempotencyKey = key, CreatedAt = reviewedAt
                 });
+                var sender = reviewerStaffId.HasValue
+                    ? await _dbContext.Staff.SingleAsync(s => s.StaffId == reviewerStaffId.Value, cancellationToken) : null;
+                _dbContext.Notifications.Add(new Notification {
+                    NotificationId = Guid.CreateVersion7(), CreatedByStaffId = reviewerStaffId, CreatedByStaff = sender,
+                    NotificationType = "report_penalty", Title = "Community standards violation",
+                    Content = $"Your content violated our community standards: {behavior.BehaviorName}. Penalty: {deduction} credibility points deducted. Current credibility score: {user.CredibilityScore}.",
+                    CreatedAt = reviewedAt, SentAt = reviewedAt, TargetType = "violation_record", TargetId = violation.ViolationRecordId,
+                    NotificationRecipients = [new NotificationRecipient {
+                        RecipientId = Guid.CreateVersion7(), AppUserId = user.AppUserId, DeliveryStatus = "pending"
+                    }]
+                });
                 applied = new(violation.ViolationRecordId, deduction, user.CredibilityScore, false);
             }
         }

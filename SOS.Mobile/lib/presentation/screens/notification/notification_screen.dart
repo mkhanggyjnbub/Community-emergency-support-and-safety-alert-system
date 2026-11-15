@@ -6,8 +6,12 @@ import '../../../models/notification_model.dart';
 import '../../../providers/notification_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../components/sos_user_profile_popup.dart';
+<<<<<<< HEAD
+import '../credibility/credibility_task_screen.dart';
+=======
 import '../credibility/credibility_history_screen.dart';
 import '../credibility/credibility_restore_requests_screen.dart';
+>>>>>>> 77c0679f6cc994bd475b0d5eb49a4ea9badcab19
 
 class NotificationScreen extends StatefulWidget {
   const NotificationScreen({super.key});
@@ -161,12 +165,40 @@ class _NotificationScreenState extends State<NotificationScreen> {
                       ),
                     ),
                     actions: [
+<<<<<<< HEAD
+                      if (detail.restorationHistory case final history?)
+                        FilledButton(
+                          onPressed:
+                              [
+                                'pending',
+                                'approved',
+                              ].contains(history.restoreRequestStatus)
+                              ? null
+                              : () {
+                                  Navigator.pop(dialog);
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => CredibilityTaskScreen(
+                                        history: history,
+                                      ),
+                                    ),
+                                  );
+                                },
+                          child: Text(
+                            history.restoreRequestStatus == 'pending'
+                                ? 'Request pending'
+                                : history.restoreRequestStatus == 'approved'
+                                ? 'Points restored'
+                                : 'Request restoration',
+                          ),
+=======
                       if (_targetActionLabel(detail) case final label?)
                         FilledButton(
                           onPressed: reviewing
                               ? null
                               : () => _openNotificationTarget(dialog, detail),
                           child: Text(label),
+>>>>>>> 77c0679f6cc994bd475b0d5eb49a4ea9badcab19
                         ),
                       if (detail.safetyCircleRequest?.canReview == true) ...[
                         TextButton(

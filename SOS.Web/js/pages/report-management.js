@@ -1,3 +1,4 @@
+import { subscribeReportUpdates } from '../realtime/reportUpdates.js';
 import { openMiniProfile } from "../components/sosUserProfile.js";
 import { reportService } from '../services/reportService.js';
 import { loginPage } from '../services/authService.js';
@@ -199,57 +200,72 @@ export async function mountReportManagement(root = document) {
   let subject = null, subjectsPage = 1, reportsPage = 1, subjectTotal = 0, reportTotal = 0, subjectSequence = 0, reportSequence = 0;
   let subjectsController, reportsController, reportView = 'active';
   const pageSize = 20;
+  let appliedSearch = '', appliedRole = '', appliedStatus = 'active';
+  const stopRealtime = subscribeReportUpdates(async () => {
+    await Promise.all([loadSubjects(true), loadReports(true)]);
+  }, root);
+  root.addEventListener?.('sos:logout', dispose, { once: true });
+  function dispose() {
+    stopRealtime(); subjectSequence++; reportSequence++; subjectsController?.abort(); reportsController?.abort();
+  }
   function paginate(prefix, page, total) {
     get(prefix + 'Previous').disabled = page <= 1; get(prefix + 'Next').disabled = page * pageSize >= total;
     get(prefix + 'Info').textContent = `Page ${page} / ${Math.max(1, Math.ceil(total / pageSize))} · ${total} ${prefix === 'subjects' ? 'accounts' : 'reports'}`;
   }
-  async function loadSubjects() {
+  async function loadSubjects(background = false) {
     const current = ++subjectSequence; subjectsController?.abort(); subjectsController = new AbortController();
     message(get('reportSubjectsBody'), 'Loading report counts…', 5); alert.textContent = '';
     get('subjectsPrevious').disabled = true; get('subjectsNext').disabled = true;
     try {
-      const result = await reportService.getSubjects({ search: get('reportSearch').value.trim(), role: get('reportRole').value, page: subjectsPage, pageSize, view: reportView }, { signal: subjectsController.signal });
+      const result = await reportService.getSubjects({ search: appliedSearch, role: appliedRole, page: subjectsPage, pageSize, view: reportView }, { signal: subjectsController.signal });
       if (current !== subjectSequence) return; subjectTotal = result.totalCount;
-      if (subjectsPage > 1 && !result.items.length) { subjectsPage = Math.max(1, Math.ceil(subjectTotal / pageSize)); return loadSubjects(); }
+      if (subjectsPage > 1 && !result.items.length) { subjectsPage = Math.max(1, Math.ceil(subjectTotal / pageSize)); return loadSubjects(background); }
       renderReportSubjects(get('reportSubjectsBody'), result.items, openSubject); paginate('subjects', subjectsPage, subjectTotal);
-    } catch (e) { if (current !== subjectSequence || e.name === 'AbortError') return; message(get('reportSubjectsBody'), e.message || 'Could not load reports. Press Search to retry.', 5); }
+    } catch (e) { if (current !== subjectSequence || e.name === 'AbortError') return; if (e.status === 401 || e.status === 403) dispose(); message(get('reportSubjectsBody'), e.message || 'Could not load reports. Press Search to retry.', 5); }
   }
-  async function loadReports() {
+  async function loadReports(background = false) {
     if (!subject) return;
     const current = ++reportSequence, selected = subject; reportsController?.abort(); reportsController = new AbortController();
     message(get('subjectReportsBody'), 'Loading reports…', 6); get('reportsPrevious').disabled = true; get('reportsNext').disabled = true;
     try {
-      const result = await reportService.getSubjectReports(selected.accountType, selected.subjectId, { status: get('subjectReportStatus').value, page: reportsPage, pageSize }, { signal: reportsController.signal });
+      const result = await reportService.getSubjectReports(selected.accountType, selected.subjectId, { status: appliedStatus, page: reportsPage, pageSize }, { signal: reportsController.signal });
       if (current !== reportSequence) return; reportTotal = result.totalCount;
-      if (reportsPage > 1 && !result.items.length) { reportsPage = Math.max(1, Math.ceil(reportTotal / pageSize)); return loadReports(); }
+      if (reportsPage > 1 && !result.items.length) { reportsPage = Math.max(1, Math.ceil(reportTotal / pageSize)); return loadReports(background); }
       renderSubjectReports(get('subjectReportsBody'), result.items, id => openReportDetail(id, async () => { await Promise.all([loadSubjects(), loadReports()]); })); paginate('reports', reportsPage, reportTotal);
-    } catch (e) { if (current !== reportSequence || e.name === 'AbortError') return; message(get('subjectReportsBody'), e.message || 'Could not load reports. Press Refresh to retry.', 6); }
+    } catch (e) { if (current !== reportSequence || e.name === 'AbortError') return; if (e.status === 401 || e.status === 403) dispose(); message(get('subjectReportsBody'), e.message || 'Could not load reports. Press Refresh to retry.', 6); }
   }
   function openSubject(item) {
-    subject = item; reportsPage = 1; get('subjectReportStatus').value = reportView;
+    subject = item; reportsPage = 1; get('subjectReportStatus').value = reportView; appliedStatus = reportView;
     get('reportSubjects').hidden = true; get('subjectReports').hidden = false; get('subjectHeading').textContent = `${item.fullName} · ${item.role}`; void loadReports();
   }
   get('backToSubjects').addEventListener('click', () => { subject = null; reportSequence++; reportsController?.abort(); get('subjectReports').hidden = true; get('reportSubjects').hidden = false; void loadSubjects(); });
-  get('reportFilters').addEventListener('submit', e => { e.preventDefault(); subjectsPage = 1; void loadSubjects(); });
+  get('reportFilters').addEventListener('submit', e => { e.preventDefault(); appliedSearch = get('reportSearch').value.trim(); appliedRole = get('reportRole').value; subjectsPage = 1; void loadSubjects(); });
   for (const [id, view] of [['activeReportsTab', 'active'], ['validReportsTab', 'valid']]) {
     get(id).addEventListener('click', () => {
       if (reportView === view) return;
       reportView = view; subjectsPage = 1;
+      get('reportViewTabs').setAttribute('data-active-tab', view === 'valid' ? 'staff' : 'user');
       for (const [tabId, tabView] of [['activeReportsTab', 'active'], ['validReportsTab', 'valid']]) {
-        get(tabId).classList.toggle('active', tabView === view); get(tabId).setAttribute('aria-selected', String(tabView === view));
+        get(tabId).classList.toggle('active', tabView === view); get(tabId).setAttribute('aria-selected', String(tabView === view)); get(tabId).tabIndex = tabView === view ? 0 : -1;
       }
       get('reportViewHint').textContent = view === 'active'
-        ? 'Accounts appear when they have at least 5 Pending or Reviewing reports. Counts are ranked from highest to lowest.'
+        ? 'Accounts appear when they have at least 10 Pending or Reviewing reports. Counts are ranked from highest to lowest.'
         : 'Approved reports are grouped by the reported account, including automatic approvals. No minimum report count applies.';
       void loadSubjects();
     });
   }
-  get('subjectReportFilters').addEventListener('submit', e => { e.preventDefault(); reportsPage = 1; void loadReports(); });
+  get('reportViewTabs').addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const tab = get(event.key === 'ArrowLeft' || event.key === 'Home' ? 'activeReportsTab' : 'validReportsTab');
+    tab.focus(); tab.click();
+  });
+  get('subjectReportFilters').addEventListener('submit', e => { e.preventDefault(); appliedStatus = get('subjectReportStatus').value; reportsPage = 1; void loadReports(); });
   for (const [prefix, load] of [['subjects', loadSubjects], ['reports', loadReports]]) {
     get(prefix + 'Previous').addEventListener('click', () => { if (prefix === 'subjects') { if (subjectsPage <= 1) return; subjectsPage--; } else { if (reportsPage <= 1) return; reportsPage--; } void load(); });
     get(prefix + 'Next').addEventListener('click', () => { if (prefix === 'subjects') { if (subjectsPage * pageSize >= subjectTotal) return; subjectsPage++; } else { if (reportsPage * pageSize >= reportTotal) return; reportsPage++; } void load(); });
   }
-  window.addEventListener('pagehide', () => { subjectSequence++; reportSequence++; subjectsController?.abort(); reportsController?.abort(); }, { once: true });
+  window.addEventListener('pagehide', dispose, { once: true });
   await loadSubjects();
 }
 if (document.getElementById('reportManagement')) void mountReportManagement();

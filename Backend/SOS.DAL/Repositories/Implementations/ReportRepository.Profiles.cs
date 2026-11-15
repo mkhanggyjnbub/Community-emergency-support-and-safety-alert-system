@@ -5,7 +5,7 @@ public sealed partial class ReportRepository
 {
     public Task<ReportParticipantData?> GetParticipantAsync(Guid reportId, string participant, CancellationToken cancellationToken)
     {
-        var query = _dbContext.Reports.AsNoTracking().Where(r => r.ReportId == reportId);
+        var query = VisibleReports().AsNoTracking().Where(r => r.ReportId == reportId);
         // Scope profiles to a participant in this report, rather than accepting arbitrary account IDs.
         if (participant == "reporter")
             return query.Select(r => new ReportParticipantData(r.ReporterUserId, "user", r.ReporterUser.FullName,

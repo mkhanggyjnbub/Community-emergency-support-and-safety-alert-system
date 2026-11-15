@@ -21,7 +21,7 @@ public sealed class SupporterRegistrationController(ISupporterRegistrationServic
         if (Owner() is not Guid owner) return Forbid();
         return Ok(ApiResponse<SupporterRegistrationState>.Ok(await service.GetStateAsync(owner, ct)));
     }
-    [Authorize(Roles = "Customer,Supporter")]
+    [Authorize(Roles = "Customer")]
     [HttpPost]
     [EnableRateLimiting("ekyc")]
     public async Task<IActionResult> Create(CreateSupporterRegistrationRequest request, CancellationToken ct) {
@@ -31,28 +31,28 @@ public sealed class SupporterRegistrationController(ISupporterRegistrationServic
     }
 
     private Guid? StaffId() => User.FindFirstValue(AuthConstants.LoginTypeClaim) == "STAFF" &&
-        (User.IsInRole("Administrator") || User.IsInRole("Dispatcher")) && Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id != Guid.Empty ? id : null;
+        User.IsInRole("Dispatcher") && Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id != Guid.Empty ? id : null;
     [HttpGet]
-    [Authorize(Roles = "Administrator,Dispatcher")]
+    [Authorize(Roles = "Dispatcher")]
     public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) {
         if (StaffId() == null) return Forbid();
         return Ok(ApiResponse<SupporterRegistrationList>.Ok(await service.ListAsync(status, search, page, pageSize, ct)));
     }
     [HttpGet("{id:guid}")]
-    [Authorize(Roles = "Customer,Supporter,Administrator,Dispatcher")]
+    [Authorize(Roles = "Customer,Supporter,Dispatcher")]
     public async Task<IActionResult> Detail(Guid id, CancellationToken ct) {
         if (StaffId() != null) return Ok(ApiResponse<SupporterRegistrationDetail>.Ok(await service.DetailAsync(id, null, ct)));
         if (Owner() is not Guid owner) return Forbid();
         return Ok(ApiResponse<SupporterRegistrationDetail>.Ok(await service.DetailAsync(id, owner, ct)));
     }
     [HttpPost("{id:guid}/approve")]
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Dispatcher")]
     public Task<IActionResult> Approve(Guid id, CancellationToken ct) => Review(id, true, null, ct);
     [HttpPost("{id:guid}/reject")]
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Dispatcher")]
     public Task<IActionResult> Reject(Guid id, ReviewSupporterRegistrationRequest request, CancellationToken ct) => Review(id, false, request.Reason, ct);
     private async Task<IActionResult> Review(Guid id, bool approve, string? reason, CancellationToken ct) {
-        if (StaffId() is not Guid admin || !User.IsInRole("Administrator")) return Forbid();
-        return Ok(ApiResponse<SupporterRegistrationResponse>.Ok(await service.ReviewAsync(id, admin, approve, reason, ct), approve ? "Application approved. The applicant is now a Supporter." : "Application rejected."));
+        if (StaffId() is not Guid dispatcher || !User.IsInRole("Dispatcher")) return Forbid();
+        return Ok(ApiResponse<SupporterRegistrationResponse>.Ok(await service.ReviewAsync(id, dispatcher, approve, reason, ct), approve ? "Application approved. The applicant is now a Supporter." : "Application rejected."));
     }
 }

@@ -64,10 +64,10 @@ public sealed class SupporterRegistrationServiceTests
     }
 
     [TestMethod]
-    public async Task AdministratorApprovalPromotesAndRevokesOldRoleSessionsOnlyOnce()
+    public async Task DispatcherApprovalPromotesAndRevokesOldRoleSessionsOnlyOnce()
     {
         var service=Service(); var admin=Guid.NewGuid();
-        staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=admin,Position="Administrator",Status="active" });
+        staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=admin,Position="Dispatcher",Status="active" });
         var row=new SupporterRegistration { RegistrationId=Guid.NewGuid(),AppUserId=user.AppUserId,Status="pending" };
         registrations.Setup(r=>r.FindAsync(row.RegistrationId,It.IsAny<bool>(),It.IsAny<CancellationToken>())).ReturnsAsync(row);
         var result=await service.ReviewAsync(row.RegistrationId,admin,true,null,default);
@@ -77,15 +77,15 @@ public sealed class SupporterRegistrationServiceTests
         devices.Verify(r=>r.RevokeAllAsync(user.AppUserId,false,It.IsAny<DateTime>(),It.IsAny<CancellationToken>()),Times.Once);
     }
     [TestMethod]
-    public async Task DispatcherCannotReviewAndRejectionRequiresReason()
+    public async Task AdministratorCannotReviewAndRejectionRequiresReason()
     {
         var service=Service();var actor=Guid.NewGuid();
         var row=new SupporterRegistration { RegistrationId=Guid.NewGuid(),AppUserId=user.AppUserId,Status="pending" };
         registrations.Setup(r=>r.FindAsync(row.RegistrationId,It.IsAny<bool>(),It.IsAny<CancellationToken>())).ReturnsAsync(row);
-        staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=actor,Position="Dispatcher",Status="active" });
+        staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=actor,Position="Administrator",Status="active" });
         await Assert.ThrowsExactlyAsync<ForbiddenException>(()=>service.ReviewAsync(row.RegistrationId,actor,true,null,default));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(()=>service.ReviewAsync(row.RegistrationId,actor,false," ",default));
-        staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=actor,Position="Administrator",Status="active" });
+        staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=actor,Position="Dispatcher",Status="active" });
         var result=await service.ReviewAsync(row.RegistrationId,actor,false," Need more information ",default);
         Assert.AreEqual("rejected",result.Status);Assert.AreEqual("Need more information",result.RejectionReason);Assert.AreEqual("Customer",user.UserType);
         devices.Verify(r=>r.RevokeAllAsync(It.IsAny<Guid>(),It.IsAny<bool>(),It.IsAny<DateTime>(),It.IsAny<CancellationToken>()),Times.Never);
