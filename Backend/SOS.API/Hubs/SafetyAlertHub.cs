@@ -26,6 +26,9 @@ public sealed class SafetyAlertHub : Hub
     public const string MapManagersGroup = "map:managers";
     public const string CheckpointViewersGroup = MapViewersGroup;
     public const string CheckpointManagersGroup = MapManagersGroup;
+    public const string AdministratorsGroup = "staff:administrators";
+    public const string AccountViewersGroup = "staff:account-viewers";
+    public const string CredibilityCatalogViewersGroup = "credibility:catalog:viewers";
 
     public static string UserGroup(Guid userId) => $"user:{userId:D}";
 
@@ -90,8 +93,28 @@ public sealed class SafetyAlertHub : Hub
         {
             await Groups.AddToGroupAsync(Context.ConnectionId, MapManagersGroup);
         }
+        if (Context.User?.IsInRole("Administrator") == true ||
+            Context.User?.IsInRole("Admin") == true)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, AdministratorsGroup);
+        }
+        if (Context.User?.IsInRole("Administrator") == true ||
+            Context.User?.IsInRole("Admin") == true ||
+            Context.User?.IsInRole("Dispatcher") == true)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, AccountViewersGroup);
+        }
+        if (Context.User?.IsInRole("Customer") == true ||
+            Context.User?.IsInRole("Supporter") == true ||
+            Context.User?.IsInRole("Administrator") == true ||
+            Context.User?.IsInRole("Admin") == true)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, CredibilityCatalogViewersGroup);
+        }
         if (CanViewAccounts(Context.User))
+        {
             await Groups.AddToGroupAsync(Context.ConnectionId, AccountManagersGroup);
+        }
         await base.OnConnectedAsync();
     }
 }

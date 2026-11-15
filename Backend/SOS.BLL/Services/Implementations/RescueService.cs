@@ -1,4 +1,5 @@
 using SOS.BLL.DTOs.Rescue;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.DTOs.SosRequests;
 using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
@@ -17,7 +18,8 @@ public sealed class RescueService(
     ISosRequestService sosRequestService,
     TimeProvider timeProvider,
     ISupporterCoordinationRepository coordination,
-    IAuthUnitOfWork work) : IRescueService
+    IAuthUnitOfWork work,
+    ICredibilitySupportRealtimePublisher? performanceRealtime = null) : IRescueService
 {
     private static readonly string[] ActiveStatuses =
         ["pending", "accepted", "en_route", "arrived"];
@@ -109,10 +111,29 @@ public sealed class RescueService(
             totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / pageSize));
     }
 
-    public Task<AcceptRescueResponse> AcceptAsync(Guid supporterUserId, Guid sosRequestId,
-        CancellationToken cancellationToken = default) =>
-        work.ExecuteAsync($"coordination:supporter:{supporterUserId:N}",
+    public async Task<AcceptRescueResponse> AcceptAsync(Guid supporterUserId, Guid sosRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await work.ExecuteAsync($"coordination:supporter:{supporterUserId:N}",
             ct => AcceptCoreAsync(supporterUserId, sosRequestId, ct), cancellationToken);
+        if (performanceRealtime is not null)
+        {
+            await RealtimePublishHelper.TryPublishAsync(
+                () => performanceRealtime.PublishSupporterPerformanceChangedAsync(
+                    new AccountMetricChangedDto(
+                        Guid.NewGuid(),
+                        supporterUserId,
+                        "assignment_accepted",
+                        result.RescueRequestId,
+                        timeProvider.GetUtcNow().UtcDateTime),
+                    cancellationToken),
+                null,
+                CredibilityRealtimeConstants.SupporterPerformanceChangedEvent,
+                result.RescueRequestId,
+                cancellationToken);
+        }
+        return result;
+    }
 
     private async Task<AcceptRescueResponse> AcceptCoreAsync(
         Guid supporterUserId,

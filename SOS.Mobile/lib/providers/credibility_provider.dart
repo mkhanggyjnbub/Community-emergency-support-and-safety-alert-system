@@ -3,16 +3,34 @@ import 'package:flutter/foundation.dart';
 import '../data/repositories/credibility_repository.dart';
 import '../models/app_failure.dart';
 import '../models/credibility_model.dart';
+import '../services/signalr_service.dart';
 
 class CredibilityProvider extends ChangeNotifier {
-  CredibilityProvider(this._repository);
+  CredibilityProvider(this._repository, {SignalRService? realtime}) {
+    if (realtime != null) {
+      _realtimeSubscriptions.add(
+        realtime.onCredibilityChanged((_) => _refreshLoadedData()),
+      );
+      _realtimeSubscriptions.add(
+        realtime.onRestoreRequestChanged((arguments) {
+          if (_pointType(arguments) == 'credibility') _refreshLoadedData();
+        }),
+      );
+      _realtimeSubscriptions.add(
+        realtime.onDomainReconnected(_refreshLoadedData),
+      );
+    }
+  }
 
   final CredibilityRepository _repository;
+  final List<RealtimeSubscription> _realtimeSubscriptions = [];
   int _currentRequestId = 0;
   int _historyRequestId = 0;
   bool _disposed = false;
   bool _isLoading = false;
   bool _isHistoryLoading = false;
+  bool _hasLoadedCurrent = false;
+  bool _hasLoadedHistory = false;
   bool _isSubmittingRestore = false;
   bool _isCheckInLoading = false;
   String? _currentErrorMessage;
@@ -41,6 +59,7 @@ class CredibilityProvider extends ChangeNotifier {
   int get historyTotalPages => _historyTotalPages;
 
   Future<void> fetchCurrentCredibility({String? targetUserId}) async {
+    _hasLoadedCurrent = true;
     final requestId = ++_currentRequestId;
     _isLoading = true;
     _currentErrorMessage = null;
@@ -104,6 +123,7 @@ class CredibilityProvider extends ChangeNotifier {
     int pageSize = 10,
     String? searchReason,
   }) async {
+    _hasLoadedHistory = true;
     final requestId = ++_historyRequestId;
     _isHistoryLoading = true;
     _historyErrorMessage = null;
@@ -177,6 +197,22 @@ class CredibilityProvider extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  void _refreshLoadedData() {
+    if (_disposed) return;
+    if (_hasLoadedCurrent) {
+      fetchCurrentCredibility();
+      fetchCheckInStatus();
+    }
+    if (_hasLoadedHistory) {
+      fetchCredibilityHistory(pageNumber: _historyPageNumber);
+    }
+  }
+
+  static String? _pointType(List<Object?>? arguments) {
+    final payload = arguments?.isNotEmpty == true ? arguments!.first : null;
+    return payload is Map ? payload['pointType']?.toString() : null;
+  }
+
   static String _message(Object error) {
     if (error is AppFailure) return error.message;
     return 'An error occurred. Please try again.';
@@ -187,6 +223,10 @@ class CredibilityProvider extends ChangeNotifier {
     _disposed = true;
     _currentRequestId++;
     _historyRequestId++;
+    for (final unsubscribe in _realtimeSubscriptions) {
+      unsubscribe();
+    }
+    _realtimeSubscriptions.clear();
     super.dispose();
   }
 }

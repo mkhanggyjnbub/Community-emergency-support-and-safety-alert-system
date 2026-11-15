@@ -3,6 +3,7 @@ import 'package:signalr_netcore/signalr_client.dart';
 import '../config/api_config.dart';
 
 typedef RealtimeHandler = void Function(List<Object?>? arguments);
+typedef RealtimeSubscription = void Function();
 
 class SignalRService {
   SignalRService({Future<String?> Function()? accessTokenProvider})
@@ -11,6 +12,10 @@ class SignalRService {
   final Future<String?> Function()? _accessTokenProvider;
   HubConnection? _connection;
   Future<void>? _connectFuture;
+  final Map<String, Set<RealtimeHandler>> _domainHandlers = {};
+  final Set<String> _boundDomainEvents = {};
+  final Set<void Function()> _domainReconnectHandlers = {};
+  bool _domainReconnectBound = false;
 
   HubConnection get connection => _connection ??= HubConnectionBuilder()
       .withUrl(
@@ -62,6 +67,39 @@ class SignalRService {
   void onCommentDeleted(RealtimeHandler handler) =>
       connection.on('CommentDeleted', handler);
 
+  RealtimeSubscription onCredibilityChanged(RealtimeHandler handler) =>
+      _subscribeDomainEvent('CredibilityChanged', handler);
+
+  RealtimeSubscription onSupportPointsChanged(RealtimeHandler handler) =>
+      _subscribeDomainEvent('SupportPointsChanged', handler);
+
+  RealtimeSubscription onSupporterPerformanceChanged(
+    RealtimeHandler handler,
+  ) => _subscribeDomainEvent('SupporterPerformanceChanged', handler);
+
+  RealtimeSubscription onRestoreRequestChanged(RealtimeHandler handler) =>
+      _subscribeDomainEvent('RestoreRequestChanged', handler);
+
+  RealtimeSubscription onViolationCatalogChanged(RealtimeHandler handler) =>
+      _subscribeDomainEvent('ViolationCatalogChanged', handler);
+
+  RealtimeSubscription onPenaltyCatalogChanged(RealtimeHandler handler) =>
+      _subscribeDomainEvent('PenaltyCatalogChanged', handler);
+
+  RealtimeSubscription onDomainReconnected(void Function() handler) {
+    _domainReconnectHandlers.add(handler);
+    if (!_domainReconnectBound) {
+      _domainReconnectBound = true;
+      connection.onreconnected(({connectionId}) {
+        final listeners = List<void Function()>.of(_domainReconnectHandlers);
+        for (final listener in listeners) {
+          listener();
+        }
+      });
+    }
+    return () => _domainReconnectHandlers.remove(handler);
+  }
+
   void onReconnected(void Function() handler) =>
       connection.onreconnected(({connectionId}) => handler());
 
@@ -109,5 +147,27 @@ class SignalRService {
 
   Future<void> disconnect() async {
     await _connection?.stop();
+  }
+
+  RealtimeSubscription _subscribeDomainEvent(
+    String eventName,
+    RealtimeHandler handler,
+  ) {
+    final handlers = _domainHandlers.putIfAbsent(
+      eventName,
+      () => <RealtimeHandler>{},
+    );
+    handlers.add(handler);
+    if (_boundDomainEvents.add(eventName)) {
+      connection.on(eventName, (arguments) {
+        final listeners = List<RealtimeHandler>.of(
+          _domainHandlers[eventName] ?? const <RealtimeHandler>{},
+        );
+        for (final listener in listeners) {
+          listener(arguments);
+        }
+      });
+    }
+    return () => _domainHandlers[eventName]?.remove(handler);
   }
 }

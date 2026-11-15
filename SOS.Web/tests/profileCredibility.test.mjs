@@ -205,23 +205,26 @@ test("loads active violation behaviors for the profile", async () => {
   assert.equal(requestedUrl.searchParams.get("audience"), "customer");
 });
 
-test("credibility screen separates performance and both point histories", async () => {
+test("profile links open separate credibility and Support Point pages", async () => {
   const profile = await readFile(new URL("../pages/profile/profile.html", import.meta.url), "utf8");
   const credibilityPage = await readFile(new URL("../pages/profile/credibility_management.html", import.meta.url), "utf8");
+  const supportPage = await readFile(new URL("../pages/profile/support_point_management.html", import.meta.url), "utf8");
   const navbar = await readFile(new URL("../components/layout/navbar.html", import.meta.url), "utf8");
   const screen = credibilityPage.slice(
     credibilityPage.indexOf('id="userCredibilityPanel"'),
     credibilityPage.indexOf('id="credibilityRestoreDialog"'),
   );
 
-  assert.match(profile, /href="\.\/credibility_management\.html\?tab=current"/);
-  assert.match(profile, /href="\.\/credibility_management\.html\?tab=history&amp;history=support"/);
+  assert.match(profile, /href="\.\/credibility_management\.html"/);
+  assert.match(profile, /href="\.\/support_point_management\.html"/);
   assert.match(profile, /class="profile-info-action__arrow"/);
-  assert.match(profile, /title="View Community Credibility"/);
-  assert.match(profile, /title="View Support Point history"/);
+  assert.match(profile, /title="View credibility details"/);
+  assert.match(profile, /title="View Support Points and performance"/);
   assert.ok(profile.indexOf('id="itemCredibilityScore"') < profile.indexOf('id="profileEmail"'));
   assert.ok(profile.indexOf('id="itemSupportPoints"') < profile.indexOf('id="profileEmail"'));
-  assert.equal((screen.match(/role="tab"/g) ?? []).length, 6);
+  assert.equal((screen.match(/role="tab"/g) ?? []).length, 5);
+  assert.match(screen, /data-credibility-tab="currentCredibility">Current score</);
+  assert.doesNotMatch(screen, /supporterPerformance|supportPointHistory|supportPointRestore/);
   assert.equal((screen.match(/data-violation-audience=/g) ?? []).length, 3);
   assert.equal((screen.match(/data-penalty-audience=/g) ?? []).length, 3);
   assert.match(screen, /data-violation-audience="general">General</);
@@ -229,7 +232,6 @@ test("credibility screen separates performance and both point histories", async 
   for (const panelId of [
     "currentCredibility",
     "credibilityHistory",
-    "supporterPerformance",
     "violationBehaviors",
     "penalties",
     "credibilityRestoreRequests",
@@ -237,13 +239,17 @@ test("credibility screen separates performance and both point histories", async 
     assert.match(screen, new RegExp(`aria-controls="${panelId}"`));
     assert.match(screen, new RegExp(`id="${panelId}"[^>]*role="tabpanel"`));
   }
-  assert.equal((screen.match(/data-point-history=/g) ?? []).length, 2);
-  assert.match(screen, /id="supportPointHistoryPanel"/);
-  assert.equal((screen.match(/data-restore-type=/g) ?? []).length, 2);
+  assert.equal((screen.match(/data-point-history=/g) ?? []).length, 0);
+  assert.equal((screen.match(/data-restore-type=/g) ?? []).length, 0);
   assert.match(screen, /id="credibilityRestoreOptionsPanel"/);
-  assert.match(screen, /id="supportPointRestoreOptionsPanel"/);
-  assert.match(screen, /id="supportPointRestoreTab"[^>]*hidden/);
-  assert.match(screen, /Cumulative points &middot; No maximum/);
+  assert.match(supportPage, /id="currentSupportPoints"/);
+  assert.match(supportPage, /id="supportPointHistory"/);
+  assert.match(supportPage, /id="supporterPerformance"/);
+  assert.match(supportPage, /id="supportPointRestoreRequests"/);
+  assert.equal((supportPage.match(/data-violation-audience=/g) ?? []).length, 3);
+  assert.equal((supportPage.match(/data-penalty-audience=/g) ?? []).length, 3);
+  assert.match(supportPage, /data-violation-audience="general">General</);
+  assert.match(supportPage, /data-penalty-audience="general">General</);
   assert.doesNotMatch(screen, /Search|Filters|data-filter-form/);
   assert.doesNotMatch(navbar, /violation-behaviors\.html/);
 });
@@ -254,6 +260,7 @@ test("credibility pages do not interpolate API data into innerHTML", async () =>
     "../pages/dashboard/credibility.html",
     "../pages/dashboard/credibility_history.html",
     "../pages/profile/credibility_management.html",
+    "../pages/profile/support_point_management.html",
   ].map((path) => readFile(new URL(path, import.meta.url), "utf8")));
 
   for (const page of pages) {
