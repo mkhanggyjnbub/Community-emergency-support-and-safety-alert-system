@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/location_repository.dart';
+import '../data/repositories/danger_alert_state_repository.dart';
 import '../data/repositories/map_repository.dart';
 import '../data/repositories/safety_circle_repository.dart';
 import '../data/repositories/sos_repository.dart';
@@ -11,6 +12,7 @@ import '../models/app_failure.dart';
 import '../models/checkpoint_model.dart';
 import '../models/dangerous_route_model.dart';
 import '../models/danger_zone_model.dart';
+import '../models/danger_alert_acknowledgement.dart';
 import '../models/device_location.dart';
 import '../models/location_model.dart';
 import '../models/map_directions_model.dart';
@@ -19,7 +21,6 @@ import '../models/safety_circle_model.dart';
 import '../models/sos_model.dart';
 import '../models/safety_verification_model.dart';
 import '../services/checkpoint_photo_service.dart';
-import '../services/mapbox_directions_service.dart';
 import '../services/signalr_service.dart';
 import '../services/location_service.dart';
 import '../utils/uuid_v7.dart';
@@ -58,6 +59,8 @@ class MapProvider extends ChangeNotifier {
   static const double _directionsRerouteDistanceMeters = 20;
   static const Duration _directionsRerouteInterval = Duration(seconds: 5);
   static const double dangerAlertRadiusMeters = 50;
+  static const double dangerAlertExitRadiusMeters = 80;
+  static const int _dangerAlertExitSampleCount = 2;
 
   MapProvider(
     MapRepository repository, {
@@ -69,8 +72,8 @@ class MapProvider extends ChangeNotifier {
     DangerousRouteRepository? dangerousRouteRepository,
     DangerZoneRepository? dangerZoneRepository,
     SafetyVerificationRepository? safetyVerificationRepository,
-    MapboxDirectionsService? directionsService,
     DirectionsRepository? directionsRepository,
+    DangerAlertStateRepository? dangerAlertStateRepository,
   }) : _repository = repository,
        _locationRepository = locationRepository ?? DeviceLocationRepository(),
        _photoService = photoService ?? CheckpointPhotoService(),
@@ -92,12 +95,12 @@ class MapProvider extends ChangeNotifier {
            (repository is SafetyVerificationRepository
                ? repository as SafetyVerificationRepository
                : null),
-       _directionsService = directionsService ?? MapboxDirectionsService(),
        _directionsRepository =
            directionsRepository ??
            (repository is DirectionsRepository
                ? repository as DirectionsRepository
-               : null);
+               : null),
+       _dangerAlertStateRepository = dangerAlertStateRepository;
 
   final MapRepository _repository;
   final LocationRepository _locationRepository;
@@ -108,8 +111,8 @@ class MapProvider extends ChangeNotifier {
   final DangerousRouteRepository? _dangerousRouteRepository;
   final DangerZoneRepository? _dangerZoneRepository;
   final SafetyVerificationRepository? _safetyVerificationRepository;
-  final MapboxDirectionsService _directionsService;
   final DirectionsRepository? _directionsRepository;
+  final DangerAlertStateRepository? _dangerAlertStateRepository;
   MapViewport? lastViewport;
 
   Timer? _sosRefresh;
@@ -362,7 +365,13 @@ class MapProvider extends ChangeNotifier {
   String? _directionsOriginSearchError;
   int _directionsOriginSearchRequestId = 0;
   NearbyDangerAlert? _nearbyDangerAlert;
-  Set<String> _dangerAlertInsideTargetKeys = const {};
+  final Map<String, DangerAlertAcknowledgement> _dangerAlertAcknowledgements =
+      {};
+  final Map<String, int> _dangerAlertOutsideSamples = {};
+  String? _dangerAlertOwnerUserId;
+  bool _dangerAlertStateLoaded = true;
+  int _dangerAlertStateRevision = 0;
+  String? _dangerAlertStateError;
   bool _disposed = false;
 
   MapViewStatus get viewStatus => _viewStatus;
@@ -407,11 +416,40 @@ class MapProvider extends ChangeNotifier {
       _directionsOriginSuggestions;
   String? get directionsOriginSearchError => _directionsOriginSearchError;
   NearbyDangerAlert? get nearbyDangerAlert => _nearbyDangerAlert;
+  String? get dangerAlertStateError => _dangerAlertStateError;
 
-  void acknowledgeNearbyDangerAlert(String key) {
+  Future<void> acknowledgeNearbyDangerAlert(String key) async {
     if (_nearbyDangerAlert?.key != key || _disposed) return;
+    final alert = _nearbyDangerAlert!;
+    final acknowledgement = DangerAlertAcknowledgement(
+      targetType: alert.targetType,
+      targetId: alert.targetId,
+      riskLevel: alert.riskLevel,
+      acknowledgedAt: DateTime.now().toUtc(),
+    );
+    _dangerAlertAcknowledgements[key] = acknowledgement;
+    _dangerAlertOutsideSamples.remove(key);
     _nearbyDangerAlert = null;
+    if (_currentMapLocation case final location?) {
+      _evaluateNearbyDanger(location);
+    }
     _notify();
+
+    final repository = _dangerAlertStateRepository;
+    final ownerUserId = _dangerAlertOwnerUserId;
+    if (repository == null || ownerUserId == null) return;
+    try {
+      await repository.saveAcknowledgement(ownerUserId, acknowledgement);
+      if (_dangerAlertOwnerUserId == ownerUserId) {
+        _dangerAlertStateError = null;
+      }
+    } catch (_) {
+      if (_dangerAlertOwnerUserId == ownerUserId && !_disposed) {
+        _dangerAlertStateError =
+            'Unable to save this acknowledgement on the device.';
+        _notify();
+      }
+    }
   }
 
   Future<DeviceLocation?> locateCurrentPosition({
@@ -674,7 +712,14 @@ class MapProvider extends ChangeNotifier {
     await _realtime?.disconnect();
   }
 
-  Future<void> resetForAccount() async {
+  Future<void> resetForAccount({String? userId}) async {
+    final dangerAlertRevision = ++_dangerAlertStateRevision;
+    _dangerAlertOwnerUserId = userId;
+    _dangerAlertAcknowledgements.clear();
+    _dangerAlertOutsideSamples.clear();
+    _dangerAlertStateError = null;
+    _dangerAlertStateLoaded =
+        userId == null || _dangerAlertStateRepository == null;
     _circleRefreshRevision++;
     _visibleCircleIds.clear();
     _circleRefresh?.cancel();
@@ -693,9 +738,39 @@ class MapProvider extends ChangeNotifier {
     _submittedSafetyVerificationTargets = const {};
     _submittedSafetyVerificationsLoaded = false;
     _nearbyDangerAlert = null;
-    _dangerAlertInsideTargetKeys = const {};
     _notify();
     await stopRealtime();
+    final repository = _dangerAlertStateRepository;
+    if (userId == null || repository == null) return;
+    try {
+      final acknowledgements = await repository.getAcknowledgements(userId);
+      if (_disposed ||
+          dangerAlertRevision != _dangerAlertStateRevision ||
+          _dangerAlertOwnerUserId != userId) {
+        return;
+      }
+      for (final acknowledgement in acknowledgements) {
+        _dangerAlertAcknowledgements[acknowledgement.key] = acknowledgement;
+      }
+      _dangerAlertStateLoaded = true;
+      if (_currentMapLocation case final location?) {
+        _evaluateNearbyDanger(location);
+      }
+      _notify();
+    } catch (_) {
+      if (_disposed ||
+          dangerAlertRevision != _dangerAlertStateRevision ||
+          _dangerAlertOwnerUserId != userId) {
+        return;
+      }
+      _dangerAlertStateLoaded = true;
+      _dangerAlertStateError =
+          'Unable to restore saved danger alert acknowledgements.';
+      if (_currentMapLocation case final location?) {
+        _evaluateNearbyDanger(location);
+      }
+      _notify();
+    }
   }
 
   Future<void> refreshCheckpoints() async {
@@ -1361,16 +1436,27 @@ class MapProvider extends ChangeNotifier {
     required double endLatitude,
     required double endLongitude,
   }) async {
-    final apiKey = _configuration?.apiKey;
-    if (apiKey == null || apiKey.isEmpty) return null;
     try {
-      return await _directionsService.getDrivingPath(
-        accessToken: apiKey,
-        startLatitude: startLatitude,
-        startLongitude: startLongitude,
-        endLatitude: endLatitude,
-        endLongitude: endLongitude,
+      final repository = _directionsRepository;
+      if (repository == null) return null;
+      final route = await repository.getDirections(
+        origin: RouteCoordinate(
+          latitude: startLatitude,
+          longitude: startLongitude,
+        ),
+        destination: RouteCoordinate(
+          latitude: endLatitude,
+          longitude: endLongitude,
+        ),
       );
+      return route.coordinates
+          .map(
+            (point) => DangerousRoutePoint(
+              latitude: point.latitude,
+              longitude: point.longitude,
+            ),
+          )
+          .toList(growable: false);
     } catch (_) {
       _viewError =
           'Unable to follow roads between these points. Choose two points connected by a road.';
@@ -1760,6 +1846,7 @@ class MapProvider extends ChangeNotifier {
   }
 
   void _evaluateNearbyDanger(DeviceLocation location) {
+    if (!_dangerAlertStateLoaded) return;
     final now = DateTime.now().toUtc();
     final candidates = <NearbyDangerAlert>[];
 
@@ -1780,18 +1867,16 @@ class MapProvider extends ChangeNotifier {
         checkpoint.latitude,
         checkpoint.longitude,
       );
-      if (distance <= dangerAlertRadiusMeters) {
-        candidates.add(
-          NearbyDangerAlert(
-            targetType: 'checkpoint',
-            targetId: checkpoint.id,
-            name: checkpoint.name,
-            description: checkpoint.description,
-            riskLevel: checkpoint.riskLevel,
-            distanceMeters: distance,
-          ),
-        );
-      }
+      candidates.add(
+        NearbyDangerAlert(
+          targetType: 'checkpoint',
+          targetId: checkpoint.id,
+          name: checkpoint.name,
+          description: checkpoint.description,
+          riskLevel: checkpoint.riskLevel,
+          distanceMeters: distance,
+        ),
+      );
     }
 
     for (final route in _dangerousRoutes) {
@@ -1802,18 +1887,16 @@ class MapProvider extends ChangeNotifier {
         continue;
       }
       final distance = route.distanceTo(location.latitude, location.longitude);
-      if (distance <= dangerAlertRadiusMeters) {
-        candidates.add(
-          NearbyDangerAlert(
-            targetType: 'dangerous_route',
-            targetId: route.id,
-            name: route.name,
-            description: route.description,
-            riskLevel: route.riskLevel,
-            distanceMeters: distance,
-          ),
-        );
-      }
+      candidates.add(
+        NearbyDangerAlert(
+          targetType: 'dangerous_route',
+          targetId: route.id,
+          name: route.name,
+          description: route.description,
+          riskLevel: route.riskLevel,
+          distanceMeters: distance,
+        ),
+      );
     }
 
     for (final zone in _dangerZones) {
@@ -1823,37 +1906,87 @@ class MapProvider extends ChangeNotifier {
         continue;
       }
       final distance = zone.distanceTo(location.latitude, location.longitude);
-      if (distance <= dangerAlertRadiusMeters) {
-        candidates.add(
-          NearbyDangerAlert(
-            targetType: 'danger_zone',
-            targetId: zone.id,
-            name: zone.name,
-            description: zone.description,
-            riskLevel: zone.riskLevel,
-            distanceMeters: distance,
-          ),
-        );
+      candidates.add(
+        NearbyDangerAlert(
+          targetType: 'danger_zone',
+          targetId: zone.id,
+          name: zone.name,
+          description: zone.description,
+          riskLevel: zone.riskLevel,
+          distanceMeters: distance,
+        ),
+      );
+    }
+
+    final candidatesByKey = {for (final item in candidates) item.key: item};
+    final exitDistance =
+        dangerAlertExitRadiusMeters +
+        (location.accuracy.isFinite && location.accuracy > 0
+            ? location.accuracy
+            : 0);
+    for (final key in _dangerAlertAcknowledgements.keys.toList()) {
+      final candidate = candidatesByKey[key];
+      if (candidate == null) continue;
+      if (candidate.distanceMeters < exitDistance) {
+        _dangerAlertOutsideSamples.remove(key);
+        continue;
       }
+      final samples = (_dangerAlertOutsideSamples[key] ?? 0) + 1;
+      if (samples < _dangerAlertExitSampleCount) {
+        _dangerAlertOutsideSamples[key] = samples;
+        continue;
+      }
+      _dangerAlertOutsideSamples.remove(key);
+      _dangerAlertAcknowledgements.remove(key);
+      _removePersistedDangerAlertAcknowledgement(key);
     }
 
-    final previouslyInside = _dangerAlertInsideTargetKeys;
-    _dangerAlertInsideTargetKeys = candidates.map((item) => item.key).toSet();
-    if (_nearbyDangerAlert != null &&
-        !_dangerAlertInsideTargetKeys.contains(_nearbyDangerAlert!.key)) {
-      _nearbyDangerAlert = null;
-    }
-    if (_nearbyDangerAlert != null) return;
-
-    final newlyEntered =
+    final alerts =
         candidates
-            .where((candidate) => !previouslyInside.contains(candidate.key))
+            .where((candidate) {
+              if (candidate.distanceMeters > dangerAlertRadiusMeters) {
+                return false;
+              }
+              final acknowledgement =
+                  _dangerAlertAcknowledgements[candidate.key];
+              return acknowledgement == null ||
+                  _riskPriority(candidate.riskLevel) >
+                      _riskPriority(acknowledgement.riskLevel);
+            })
             .toList(growable: false)
-          ..sort(
-            (first, second) =>
-                first.distanceMeters.compareTo(second.distanceMeters),
-          );
-    if (newlyEntered.isNotEmpty) _nearbyDangerAlert = newlyEntered.first;
+          ..sort((first, second) {
+            final riskComparison = _riskPriority(
+              second.riskLevel,
+            ).compareTo(_riskPriority(first.riskLevel));
+            if (riskComparison != 0) {
+              return riskComparison;
+            }
+            return first.distanceMeters.compareTo(second.distanceMeters);
+          });
+    _nearbyDangerAlert = alerts.firstOrNull;
+  }
+
+  int _riskPriority(String riskLevel) => switch (riskLevel.toLowerCase()) {
+    'critical' => 4,
+    'high' => 3,
+    'medium' => 2,
+    'low' => 1,
+    _ => 0,
+  };
+
+  void _removePersistedDangerAlertAcknowledgement(String key) {
+    final repository = _dangerAlertStateRepository;
+    final ownerUserId = _dangerAlertOwnerUserId;
+    if (repository == null || ownerUserId == null) return;
+    unawaited(
+      repository.removeAcknowledgement(ownerUserId, key).catchError((_) {
+        if (_dangerAlertOwnerUserId == ownerUserId && !_disposed) {
+          _dangerAlertStateError =
+              'Unable to update saved danger alert acknowledgements.';
+          _notify();
+        }
+      }),
+    );
   }
 
   void _notify() {

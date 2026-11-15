@@ -16,6 +16,7 @@ import '../data/repositories/cached_safety_circle_repository.dart';
 import '../data/local/dao/sos_shortcut_dao.dart';
 import '../data/local/dao/evidence_dao.dart';
 import '../data/local/dao/contact_dao.dart';
+import '../data/local/dao/danger_alert_state_dao.dart';
 import '../data/local/database.dart';
 import '../data/local/evidence_file_outbox.dart';
 import '../data/local/evidence_access_cache.dart';
@@ -248,6 +249,7 @@ class _SosAppState extends State<SosApp> {
       safetyCircles: _safetyCircleRepository,
       sosRepository: _sosRepository,
       realtime: _mapRealtime,
+      dangerAlertStateRepository: DangerAlertStateDao(LocalDatabase.shared),
     );
     _profileRepository = RemoteProfileRepository(ProfileApi(_apiClient));
     _rescueProvider = RescueProvider(
@@ -294,7 +296,7 @@ class _SosAppState extends State<SosApp> {
         );
       }
       _mapProvider.clearViewport();
-      unawaited(_mapProvider.resetForAccount());
+      unawaited(_mapProvider.resetForAccount(userId: boundUserId));
       _commentProvider.reset();
       unawaited(_mapProvider.setCircleLocationsEnabled(false));
       _mapProvider.clearActiveSos();

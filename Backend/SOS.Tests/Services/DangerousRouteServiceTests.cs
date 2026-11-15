@@ -243,6 +243,24 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
+    public async Task CreateManagedDangerousRouteAsync_WithoutImage_IsRejectedBeforePersistence()
+    {
+        var repository = new DangerousRouteRepositoryStub();
+        var storage = new FileStorageStub();
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(repository, storage: storage).CreateManagedDangerousRouteAsync(
+                ModeratorId,
+                new CreateManagedDangerousRouteRequest(
+                    "Managed route", null, 10, 106, 10.1, 106.1, "high", "approved"),
+                null, null, null, 0));
+
+        StringAssert.Contains(exception.Message, "dangerous route photo");
+        Assert.AreEqual(0, storage.UploadCount);
+        Assert.IsEmpty(repository.Items);
+    }
+
+    [TestMethod]
     public async Task UpdateDangerousRouteAsync_WithImage_ReplacesPreviousPhoto()
     {
         var oldOwnerId = Guid.NewGuid();
@@ -893,6 +911,11 @@ public sealed class DangerousRouteServiceTests
         public Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(string query, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<MapPlaceSuggestionData>>([]);
         public Task<MapPlaceDetailData?> GetDetailAsync(string placeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<MapPlaceDetailData?>(null);
+        public Task<MapPlaceDetailData?> ReverseGeocodeAsync(
+            double latitude,
+            double longitude,
+            CancellationToken cancellationToken = default) =>
             Task.FromResult<MapPlaceDetailData?>(null);
     }
 }

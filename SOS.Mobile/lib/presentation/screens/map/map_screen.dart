@@ -409,8 +409,10 @@ class _MapScreenState extends State<MapScreen> {
         ],
       ),
     );
-    provider?.acknowledgeNearbyDangerAlert(alert.key);
     _dangerAlertDialogOpen = false;
+    if (provider != null) {
+      await provider.acknowledgeNearbyDangerAlert(alert.key);
+    }
   }
 
   Future<void> _promptForNearbySafetyVerification(
