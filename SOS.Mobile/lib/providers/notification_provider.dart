@@ -102,6 +102,15 @@ class NotificationProvider extends ChangeNotifier {
           newlyDiscovered = loaded
               .where((item) => !_knownNotificationIds.contains(item.id))
               .toList(growable: false);
+        } else {
+          // A pending completion confirmation must still open when the
+          // Customer launches the app after receiving the push notification.
+          newlyDiscovered = loaded
+              .where(
+                (item) =>
+                    item.type == 'sos_completion_confirmation' && !item.isRead,
+              )
+              .toList(growable: false);
         }
         _knownNotificationIds.addAll(loaded.map((item) => item.id));
         _notificationBaselineLoaded = true;

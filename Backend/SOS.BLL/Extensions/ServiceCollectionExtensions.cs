@@ -59,11 +59,15 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISupporterSearchService, SupporterSearchService>();
         services.AddScoped<ISupporterCoordinationService, SupporterCoordinationService>();
         services.AddScoped<ISosDispatchService, SosDispatchService>();
+        services.AddScoped<IDispatcherRescueService, DispatcherRescueService>();
         services.AddHostedService<SosDispatchWorker>();
         services.AddScoped<ISafetyCircleService, SafetyCircleService>();
         services.AddScoped<ILiveLocationService, LiveLocationService>();
         services.AddScoped<IContactService, ContactService>();
         services.AddScoped<IRescueService, RescueService>();
+        services.AddScoped<ISosCompletionService, SosCompletionService>();
+        services.AddHostedService<SosCompletionConfirmationWorker>();
+        services.AddScoped<IRescueArrivalService, RescueArrivalService>();
         services.AddScoped<IRouteRiskAnalysisService, RouteRiskAnalysisService>();
         services.AddScoped<ISafeRouteRecommendationService, SafeRouteRecommendationService>();
         services.AddScoped<IMapAiAnalysisService, MapAiAnalysisService>();
@@ -90,6 +94,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IStatisticsService, StatisticsService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
+        services.AddScoped<EvidencePinRecoveryService>();
         services.AddHostedService<EvidenceRetentionWorker>();
         services.AddHostedService<ScheduledNotificationWorker>();
         services.AddScoped<ISystemHealthService, SystemHealthService>();

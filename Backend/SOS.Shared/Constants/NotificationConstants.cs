@@ -9,6 +9,16 @@ public static class NotificationConstants
     public const string SafetyCircleMemberTarget = "safety_circle_member";
     public const string SafetyCircleMembershipTarget = "safety_circle_membership";
     public const string SosAlertType = "sos_alert";
+    public const string RescueAcceptedType = "rescue_accepted";
+    public const string RescueCancelledType = "rescue_cancelled";
+    public const string AdditionalRescueSupportType = "additional_rescue_support";
+    public const string AdditionalRescueAcceptedType = "additional_rescue_accepted";
+    public const string SosCancelledType = "sos_cancelled";
+    public const string SosSafeType = "sos_safe";
+    public const string SosCompletionConfirmationType = "sos_completion_confirmation";
+    public const string SosSupportContinuedType = "sos_support_continued";
+    public const string SosCompletionAutoClosedType = "sos_completion_auto_closed";
+    public const string SosCompletionConfirmedType = "sos_completion_confirmed";
     public const string MapModerationRequestType = "map_moderation_request";
     public const string MapModerationResultType = "map_moderation_result";
     public const string CredibilityPointChangedType = "credibility_point_changed";

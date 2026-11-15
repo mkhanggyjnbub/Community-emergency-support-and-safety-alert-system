@@ -22,4 +22,13 @@ export const profileService = {
   async updateProfile(formData) {
     return requireProfile(await profileApi.update(formData));
   },
+  async updateSupportAvailability(isAvailableForSupport) {
+    return requireProfile(await profileApi.updateSupportAvailability(isAvailableForSupport));
+  },
+  async updateSupportLocation(location) {
+    const response = await profileApi.updateSupportLocation(location);
+    if (response?.success !== true) {
+      throw new Error(response?.message || "Support location could not be updated.");
+    }
+  },
 };

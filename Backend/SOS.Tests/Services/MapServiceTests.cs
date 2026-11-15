@@ -132,6 +132,33 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    public async Task ReverseGeocodeAsync_ValidatesAndUsesPlaceProvider()
+    {
+        var placesClient = new MapPlacesClientStub
+        {
+            Detail = new MapPlaceDetailData
+            {
+                Display = "Can Tho, Vietnam",
+                Name = "Can Tho",
+                Address = "Can Tho, Vietnam",
+                Street = string.Empty,
+                Ward = string.Empty,
+                District = "Ninh Kieu",
+                City = "Can Tho",
+                Latitude = 10.03,
+                Longitude = 105.78
+            }
+        };
+
+        var result = await CreateService(placesClient).ReverseGeocodeAsync(10.03, 105.78);
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual((10.03, 105.78), placesClient.LastReverseLocation);
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(placesClient).ReverseGeocodeAsync(91, 105.78));
+    }
+
+    [TestMethod]
     public async Task GetDirectionsAsync_MapsRouteGeometryStepsAndEta()
     {
         var directions = new MapDirectionsClientStub
@@ -258,10 +285,12 @@ public sealed class MapServiceTests
     public async Task CreateDangerZoneAsync_OpenBoundary_IsClosedAndDefaultsToPending()
     {
         var repository = new DangerZoneRepositoryStub();
+        var images = new DangerZoneImageStorageStub();
         var service = new MapService(
             new MapProviderConfigurationStub(),
             new MapPlacesClientStub(),
-            dangerZoneRepository: repository);
+            dangerZoneRepository: repository,
+            dangerZoneImageStorage: images);
 
         var result = await service.CreateDangerZoneAsync(
             Guid.NewGuid(),
@@ -270,10 +299,10 @@ public sealed class MapServiceTests
                 "Frequently flooded road",
                 [new(10.0, 106.0), new(10.0, 106.1), new(10.1, 106.0)],
                 "high"),
-            null,
-            null,
-            null,
-            0);
+            new MemoryStream(new byte[32]),
+            "zone.jpg",
+            "image/jpeg",
+            32);
 
         Assert.AreEqual("pending", result.Status);
         Assert.HasCount(4, result.Boundary);
@@ -286,10 +315,12 @@ public sealed class MapServiceTests
     public async Task CreateDangerZoneAsync_FutureExpiration_IsReturned()
     {
         var repository = new DangerZoneRepositoryStub();
+        var images = new DangerZoneImageStorageStub();
         var service = new MapService(
             new MapProviderConfigurationStub(),
             new MapPlacesClientStub(),
-            dangerZoneRepository: repository);
+            dangerZoneRepository: repository,
+            dangerZoneImageStorage: images);
         var expiresAt = DateTime.UtcNow.AddHours(6);
 
         var result = await service.CreateDangerZoneAsync(
@@ -298,7 +329,7 @@ public sealed class MapServiceTests
                 "Flood area", null,
                 [new(10.0, 106.0), new(10.0, 106.1), new(10.1, 106.0)],
                 "high", "approved", expiresAt),
-            null, null, null, 0);
+            new MemoryStream(new byte[32]), "zone.jpg", "image/jpeg", 32);
 
         Assert.AreEqual(expiresAt, result.ExpiresAt);
         Assert.AreEqual(
@@ -356,11 +387,13 @@ public sealed class MapServiceTests
     public async Task CreateDangerZoneAsync_PublishesRealtimeChangeAfterPersistence()
     {
         var repository = new DangerZoneRepositoryStub();
+        var images = new DangerZoneImageStorageStub();
         var realtime = new DangerZoneRealtimePublisherStub();
         var service = new MapService(
             new MapProviderConfigurationStub(),
             new MapPlacesClientStub(),
             dangerZoneRepository: repository,
+            dangerZoneImageStorage: images,
             dangerZoneRealtimePublisher: realtime);
 
         var result = await service.CreateDangerZoneAsync(
@@ -371,13 +404,34 @@ public sealed class MapServiceTests
                 [new(10.0, 106.0), new(10.0, 106.1), new(10.1, 106.0)],
                 "high",
                 "approved"),
-            null,
-            null,
-            null,
-            0);
+            new MemoryStream(new byte[32]),
+            "zone.jpg",
+            "image/jpeg",
+            32);
 
         Assert.AreSame(result, realtime.LastChanged);
         Assert.IsFalse(realtime.LastWasPublic);
+    }
+
+    [TestMethod]
+    public async Task CreateDangerZoneAsync_WithoutImage_IsRejectedBeforePersistence()
+    {
+        var repository = new DangerZoneRepositoryStub();
+        var service = new MapService(
+            new MapProviderConfigurationStub(),
+            new MapPlacesClientStub(),
+            dangerZoneRepository: repository);
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.CreateDangerZoneAsync(
+                Guid.NewGuid(),
+                new CreateDangerZoneRequest(
+                    "Flood area", null,
+                    [new(10.0, 106.0), new(10.0, 106.1), new(10.1, 106.0)],
+                    "high"),
+                null, null, null, 0));
+
+        StringAssert.Contains(exception.Message, "danger zone image");
     }
 
     private static MapService CreateService(IMapPlacesClient? placesClient = null) =>
@@ -413,6 +467,7 @@ public sealed class MapServiceTests
         public Exception? Failure { get; init; }
         public string? LastQuery { get; private set; }
         public string? LastRefId { get; private set; }
+        public (double Latitude, double Longitude)? LastReverseLocation { get; private set; }
 
         public Task<IReadOnlyList<MapPlaceSuggestionData>> SearchAsync(
             string query,
@@ -428,6 +483,16 @@ public sealed class MapServiceTests
             CancellationToken cancellationToken = default)
         {
             LastRefId = placeId;
+            if (Failure is not null) throw Failure;
+            return Task.FromResult(Detail);
+        }
+
+        public Task<MapPlaceDetailData?> ReverseGeocodeAsync(
+            double latitude,
+            double longitude,
+            CancellationToken cancellationToken = default)
+        {
+            LastReverseLocation = (latitude, longitude);
             if (Failure is not null) throw Failure;
             return Task.FromResult(Detail);
         }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../components/logout_action_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -35,6 +37,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late Future<_ProfileData> _profileData;
   bool _changingEvidenceAccess = false;
   bool _changingEvidencePin = false;
+  bool _recoveringEvidencePin = false;
   late Future<PasswordStatus> _passwordStatus;
 
   @override
@@ -211,6 +214,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) setState(() => _changingEvidencePin = false);
     }
   }
+
+  Future<void> _recoverEvidencePin(UserModel user) async {
+    if (_recoveringEvidencePin) return;
+    if (!context.read<ConnectivityProvider>().isOnline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Connect to the internet to recover the Evidence PIN.'),
+        ),
+      );
+      return;
+    }
+
+    final provider = context.read<EvidenceProvider>();
+    setState(() => _recoveringEvidencePin = true);
+    try {
+      final expiresInSeconds = await provider.requestPinRecovery(user.id);
+      if (!mounted) return;
+      final recoveryToken = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _EvidenceRecoveryOtpDialog(
+          email: user.email,
+          initialSeconds: expiresInSeconds,
+          onVerify: (otp) => provider.verifyPinRecoveryOtp(user.id, otp),
+          onResend: () => provider.requestPinRecovery(user.id),
+        ),
+      );
+      if (recoveryToken == null || !mounted) return;
+
+      final pins = await showDialog<(String, String)>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const _ResetEvidencePinDialog(),
+      );
+      if (pins == null || !mounted) return;
+      await provider.resetPin(user.id, recoveryToken, pins.$1, pins.$2);
+      if (!mounted) return;
+      setState(() => _profileData = _loadProfile());
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('A new Evidence PIN has been created.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_evidenceRecoveryError(error))));
+    } finally {
+      if (mounted) setState(() => _recoveringEvidencePin = false);
+    }
+  }
+
+  String _evidenceRecoveryError(Object error) => error is AppFailure
+      ? error.message
+      : 'Unable to recover the Evidence PIN. Please try again.';
 
   Future<(String, String?)?> _showPinDialog({required bool confirm}) async {
     return showDialog<(String, String?)>(
@@ -432,6 +489,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       subtitle:
                           'Enter the current PIN and confirm a new 6-digit PIN',
                       onTap: () => _changeEvidencePin(user),
+                    ),
+                    const SizedBox(height: 10),
+                    ProfileActionTile(
+                      key: const ValueKey('forgot-evidence-pin-tile'),
+                      icon: Icons.mark_email_unread_outlined,
+                      title: _recoveringEvidencePin
+                          ? 'Sending recovery OTP...'
+                          : 'Forgot Evidence PIN',
+                      subtitle:
+                          'Verify a 60-second email OTP, then create a new PIN',
+                      onTap: () => _recoverEvidencePin(user),
                     ),
                   ],
                   const SizedBox(height: 10),
@@ -782,6 +850,275 @@ class _ChangeEvidencePinDialogState extends State<_ChangeEvidencePinDialog> {
         ),
       ),
     ),
+  );
+}
+
+class _EvidenceRecoveryOtpDialog extends StatefulWidget {
+  const _EvidenceRecoveryOtpDialog({
+    required this.email,
+    required this.initialSeconds,
+    required this.onVerify,
+    required this.onResend,
+  });
+
+  final String email;
+  final int initialSeconds;
+  final Future<String> Function(String otp) onVerify;
+  final Future<int> Function() onResend;
+
+  @override
+  State<_EvidenceRecoveryOtpDialog> createState() =>
+      _EvidenceRecoveryOtpDialogState();
+}
+
+class _EvidenceRecoveryOtpDialogState
+    extends State<_EvidenceRecoveryOtpDialog> {
+  final _otpController = TextEditingController();
+  Timer? _timer;
+  late int _secondsLeft;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _startCountdown(widget.initialSeconds);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _otpController.dispose();
+    super.dispose();
+  }
+
+  void _startCountdown(int seconds) {
+    _timer?.cancel();
+    _secondsLeft = seconds.clamp(1, 60);
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return;
+      if (_secondsLeft <= 1) {
+        timer.cancel();
+        setState(() => _secondsLeft = 0);
+      } else {
+        setState(() => _secondsLeft--);
+      }
+    });
+  }
+
+  Future<void> _verify() async {
+    if (_submitting) return;
+    final otp = _otpController.text.trim();
+    if (_secondsLeft == 0) {
+      setState(() => _error = 'This OTP has expired. Send a new code.');
+      return;
+    }
+    if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
+      setState(() => _error = 'OTP must contain exactly 6 digits.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final recoveryToken = await widget.onVerify(otp);
+      if (mounted) Navigator.pop(context, recoveryToken);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error is AppFailure
+              ? error.message
+              : 'Unable to verify the OTP.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _resend() async {
+    if (_submitting || _secondsLeft > 0) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final seconds = await widget.onResend();
+      if (!mounted) return;
+      _otpController.clear();
+      setState(() => _startCountdown(seconds));
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error is AppFailure
+              ? error.message
+              : 'Unable to send a new OTP.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    key: const ValueKey('evidence-recovery-otp-dialog'),
+    icon: const Icon(Icons.mark_email_read_outlined, size: 36),
+    title: const Text('Verify your email'),
+    content: SizedBox(
+      width: 360,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Enter the 6-digit OTP sent to ${widget.email}. The code expires in 60 seconds.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 18),
+          TextField(
+            key: const ValueKey('evidence-recovery-otp-field'),
+            controller: _otpController,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 6,
+            textAlign: TextAlign.center,
+            onChanged: (_) => setState(() => _error = null),
+            onSubmitted: (_) => _verify(),
+            decoration: InputDecoration(
+              labelText: 'Email OTP',
+              counterText: '',
+              helperText: _secondsLeft > 0
+                  ? 'Expires in ${_secondsLeft}s'
+                  : 'OTP expired',
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              key: const ValueKey('evidence-recovery-otp-error'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _submitting ? null : () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      TextButton(
+        key: const ValueKey('resend-evidence-recovery-otp-button'),
+        onPressed: _submitting || _secondsLeft > 0 ? null : _resend,
+        child: const Text('Send new OTP'),
+      ),
+      FilledButton(
+        key: const ValueKey('verify-evidence-recovery-otp-button'),
+        onPressed: _submitting || _secondsLeft == 0 ? null : _verify,
+        child: Text(_submitting ? 'Verifying…' : 'Verify OTP'),
+      ),
+    ],
+  );
+}
+
+class _ResetEvidencePinDialog extends StatefulWidget {
+  const _ResetEvidencePinDialog();
+
+  @override
+  State<_ResetEvidencePinDialog> createState() =>
+      _ResetEvidencePinDialogState();
+}
+
+class _ResetEvidencePinDialogState extends State<_ResetEvidencePinDialog> {
+  final _pinController = TextEditingController();
+  final _confirmationController = TextEditingController();
+  bool _hidePin = true;
+  bool _hideConfirmation = true;
+  String? _error;
+
+  @override
+  void dispose() {
+    _pinController.dispose();
+    _confirmationController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final pin = _pinController.text;
+    final confirmation = _confirmationController.text;
+    if (!RegExp(r'^\d{6}$').hasMatch(pin)) {
+      setState(() => _error = 'PIN must contain exactly 6 digits.');
+      return;
+    }
+    if (pin != confirmation) {
+      setState(() => _error = 'The two new PIN values do not match.');
+      return;
+    }
+    Navigator.pop(context, (pin, confirmation));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    key: const ValueKey('reset-evidence-pin-dialog'),
+    icon: const Icon(Icons.lock_reset_outlined, size: 36),
+    title: const Text('Create a new Evidence PIN'),
+    content: SizedBox(
+      width: 360,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Enter the same 6-digit PIN twice.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 18),
+          _EvidencePinField(
+            controller: _pinController,
+            label: 'New PIN',
+            autofocus: true,
+            obscureText: _hidePin,
+            textInputAction: TextInputAction.next,
+            onVisibilityPressed: () => setState(() => _hidePin = !_hidePin),
+            onChanged: (_) => setState(() => _error = null),
+          ),
+          const SizedBox(height: 14),
+          _EvidencePinField(
+            controller: _confirmationController,
+            label: 'Confirm new PIN',
+            obscureText: _hideConfirmation,
+            textInputAction: TextInputAction.done,
+            onVisibilityPressed: () =>
+                setState(() => _hideConfirmation = !_hideConfirmation),
+            onChanged: (_) => setState(() => _error = null),
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              key: const ValueKey('reset-evidence-pin-error'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: const ValueKey('confirm-reset-evidence-pin-button'),
+        onPressed: _submit,
+        child: const Text('Create new PIN'),
+      ),
+    ],
   );
 }
 

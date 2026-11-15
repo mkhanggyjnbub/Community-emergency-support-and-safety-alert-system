@@ -44,6 +44,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IDangerZoneImageStorage, CloudinaryDangerZoneImageStorage>();
         services.AddSingleton<IAvatarStorage, CloudinaryAvatarStorage>();
         services.AddSingleton<IReportImageStorage, CloudinaryReportImageStorage>();
+        services.AddSingleton<IRescueCompletionImageStorage, CloudinaryRescueCompletionImageStorage>();
         services.AddHttpClient("CloudinaryEvidence");
         services.AddHttpClient("CloudinaryDangerZone");
         services.AddSingleton(TimeProvider.System);
@@ -128,6 +129,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISafetyCircleRepository, SafetyCircleRepository>();
         services.AddScoped<IContactRepository, ContactRepository>();
         services.AddScoped<IRescueRepository, RescueRepository>();
+        services.AddScoped<ISosCompletionRepository, SosCompletionRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();
         services.AddScoped<ISupporterPerformanceRepository, SupporterPerformanceRepository>();

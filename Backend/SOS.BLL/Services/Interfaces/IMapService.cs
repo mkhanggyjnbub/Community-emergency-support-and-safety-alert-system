@@ -19,6 +19,11 @@ public interface IMapService
         string? refId,
         CancellationToken cancellationToken = default);
 
+    Task<MapPlaceDetailResponse?> ReverseGeocodeAsync(
+        double latitude,
+        double longitude,
+        CancellationToken cancellationToken = default);
+
     Task<MapDirectionsResponse?> GetDirectionsAsync(
         MapDirectionsRequest request,
         CancellationToken cancellationToken = default);

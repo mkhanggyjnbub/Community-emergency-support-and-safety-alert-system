@@ -263,7 +263,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                       disabledIcon: Icons.contact_phone_outlined,
                       title: 'Use contact settings',
                       subtitle:
-                          'When enabled, SOS sends SMS messages and makes calls using the configured channels for each emergency contact.',
+                          'When enabled, SOS sends messages with your current location and makes calls using each emergency contact\'s configured channels. When disabled, emergency contacts are not notified.',
                       onChanged: _saving
                           ? null
                           : (value) =>

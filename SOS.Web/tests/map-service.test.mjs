@@ -72,6 +72,29 @@ describe("mapService.getDirections", () => {
   });
 });
 
+describe("mapService.reverseGeocode", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test("uses the feature API and returns its address", async () => {
+    const request = vi.spyOn(mapApi, "reverseGeocode")
+      .mockResolvedValue({ address: "Can Tho, Vietnam" });
+    const controller = new AbortController();
+
+    await expect(mapService.reverseGeocode(10.03, 105.78, controller.signal))
+      .resolves.toBe("Can Tho, Vietnam");
+    expect(request).toHaveBeenCalledWith(10.03, 105.78, {
+      signal: controller.signal,
+    });
+  });
+
+  test("rejects invalid coordinates before calling the API", async () => {
+    const request = vi.spyOn(mapApi, "reverseGeocode");
+
+    await expect(mapService.reverseGeocode(91, 105.78)).rejects.toBeInstanceOf(TypeError);
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
 describe("mapService.loadMapAiAnalysis", () => {
   afterEach(() => vi.restoreAllMocks());
 

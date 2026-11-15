@@ -416,6 +416,23 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    public async Task CreateManagedCheckpointAsync_WithoutImage_IsRejectedBeforePersistence()
+    {
+        var repository = new CheckpointRepositoryStub();
+        var storage = new FileStorageStub();
+        var request = new CreateManagedCheckpointRequest(
+            "Police assistance point", null, 10.7772, 106.7015, "low", "approved");
+
+        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            CreateService(repository, storage).CreateManagedCheckpointAsync(
+                ModeratorId, request, null, null, null, 0));
+
+        StringAssert.Contains(exception.Message, "checkpoint photo");
+        Assert.AreEqual(0, storage.UploadCount);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
     public async Task UpdateCheckpointAsync_ValidRequest_UpdatesAllManagedFields()
     {
         var checkpoint = CreateEntity(status: "pending");
@@ -564,7 +581,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateCheckpointAsync_MissingCheckpointAfterUpload_DeletesReplacementAndDoesNotPublish()
+    public async Task UpdateCheckpointAsync_MissingCheckpoint_RejectsBeforeUploadAndDoesNotPublish()
     {
         var repository = new CheckpointRepositoryStub();
         var storage = new FileStorageStub();
@@ -577,10 +594,9 @@ public sealed class CheckpointServiceTests
                     "Missing checkpoint", null, 10.77, 106.70, "low", "approved"),
                 CreateImage(), "replacement.jpg", "image/jpeg", 32));
 
-        Assert.AreEqual(1, storage.UploadCount);
-        Assert.AreEqual(1, storage.DeleteCount);
-        Assert.AreEqual("stored-image.jpg", storage.LastDeletedFileName);
-        Assert.IsFalse(storage.LastDeleteCancellationToken.CanBeCanceled);
+        Assert.AreEqual(0, storage.UploadCount);
+        Assert.AreEqual(0, storage.DeleteCount);
+        Assert.IsNull(storage.LastDeletedFileName);
         Assert.IsNull(realtime.LastChanged);
     }
 
@@ -688,7 +704,11 @@ public sealed class CheckpointServiceTests
     [TestMethod]
     public async Task CreateCheckpointChangeRequestAsync_OwnerUpdate_CreatesPendingRequestWithoutChangingPublicCheckpoint()
     {
-        var checkpoint = CreateEntity(status: "approved") with { CreatedByAppUserId = UserId };
+        var checkpoint = CreateEntity(status: "approved") with
+        {
+            CreatedByAppUserId = UserId,
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
+        };
         var repository = new CheckpointRepositoryStub(checkpoint);
         var realtime = new CheckpointRealtimePublisherStub();
         var service = CreateService(repository, new FileStorageStub(), realtime);
@@ -1219,6 +1239,12 @@ public sealed class CheckpointServiceTests
 
         public Task<MapPlaceDetailData?> GetDetailAsync(
             string placeId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<MapPlaceDetailData?>(null);
+
+        public Task<MapPlaceDetailData?> ReverseGeocodeAsync(
+            double latitude,
+            double longitude,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<MapPlaceDetailData?>(null);
     }

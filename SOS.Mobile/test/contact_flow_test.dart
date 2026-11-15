@@ -1,3 +1,4 @@
+import 'package:community_emergency_sos/data/local/dao/app_user_cache_dao.dart';
 import 'package:community_emergency_sos/data/local/dao/contact_dao.dart';
 import 'package:community_emergency_sos/data/local/database.dart';
 import 'package:community_emergency_sos/data/repositories/cached_contact_repository.dart';
@@ -18,12 +19,14 @@ void main() {
     id: '018f47a0-7b7c-7000-8000-000000000001',
     fullName: 'Alice',
     email: 'alice@example.test',
+    contentTemplate: 'Alice SOS',
   );
   const bob = UserModel(
     id: '018f47a0-7b7c-7000-8000-000000000002',
     fullName: 'Bob',
     email: 'bob@example.test',
     userType: 'Supporter',
+    contentTemplate: 'Bob SOS',
   );
   final aliceContact = ContactModel(
     contactId: '018f47a0-7b7c-7000-8000-000000000011',
@@ -160,10 +163,16 @@ void main() {
           'shareLocation': true,
           'priorityOrder': 1,
         },
-      ], 'Please help');
+      ]);
       final id = provider.contacts.single.contactId;
       expect(provider.settingsUpdatedAt, isNotNull);
-      expect(session.currentUser!.contentTemplate, 'Please help');
+      expect(session.currentUser!.contentTemplate, 'Alice SOS');
+      expect(
+        (await AppUserCacheDao(
+          LocalDatabase.shared,
+        ).getById(alice.id))!.contentTemplate,
+        'Alice SOS',
+      );
 
       await provider.save([
         {
@@ -171,7 +180,7 @@ void main() {
           'contactName': 'Family edited',
           'phoneNumber': '0912345678',
         },
-      ], 'Updated SMS');
+      ]);
       await LocalDatabase.shared.close();
       await provider.load(alice);
       final saved = provider.contacts.single;
@@ -181,23 +190,21 @@ void main() {
       expect(saved.smsEnabled, isTrue);
       expect(saved.callEnabled, isTrue);
       expect(saved.shareLocation, isTrue);
-      expect(provider.smsContent, 'Updated SMS');
-
       session.setUser(bob);
       await provider.load(bob);
       expect(provider.contacts, isEmpty);
-      await provider.save([], 'Bob SMS');
-      expect((await dao.getSettings(alice)).smsContent, 'Updated SMS');
+      await provider.save([]);
+      expect((await dao.getSettings(alice)).smsContent, 'Alice SOS');
 
       session.setUser(alice);
       await provider.load(alice);
-      await provider.save([], provider.smsContent);
+      await provider.save([]);
       await LocalDatabase.shared.close();
       expect(await dao.getByOwner(alice.id), isEmpty);
-      expect((await dao.getSettings(bob)).smsContent, 'Bob SMS');
+      expect((await dao.getSettings(bob)).smsContent, 'Bob SOS');
       final db = await LocalDatabase.shared.instance;
       final states = await db.query('contact_cache_state');
-      expect(states.every((row) => row['pending_sync'] == 0), isTrue);
+      expect(states.every((row) => row['pending_sync'] == 1), isTrue);
     },
   );
 
@@ -284,7 +291,6 @@ void main() {
     ];
     await provider.save(
       draft,
-      'mine',
       conflictResolution: ContactConflictResolution.keepLocal,
     );
 
@@ -299,7 +305,6 @@ void main() {
         'priorityOrder': 0,
       },
     ]);
-    expect(provider.smsContent, 'mine');
     expect(provider.settingsUpdatedAt, savedRevision);
     provider.dispose();
     session.dispose();
@@ -317,7 +322,7 @@ void main() {
     await provider.load(alice);
 
     await expectLater(
-      provider.save(const [], 'mine'),
+      provider.save(const []),
       throwsA(
         isA<AppFailure>().having(
           (error) => error.kind,

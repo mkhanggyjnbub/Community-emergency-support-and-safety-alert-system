@@ -45,6 +45,45 @@ class EvidenceApi {
     );
   }
 
+  Future<int> requestPinRecovery(String userId) async {
+    final response = _map(
+      await _client.post(
+        '${ApiConstants.evidence}/pin/recovery/request',
+        body: {'userId': userId},
+      ),
+    );
+    return response['expiresInSeconds'] as int? ?? 60;
+  }
+
+  Future<String> verifyPinRecoveryOtp(String userId, String otp) async {
+    final response = _map(
+      await _client.post(
+        '${ApiConstants.evidence}/pin/recovery/verify',
+        body: {'userId': userId, 'otp': otp},
+      ),
+    );
+    return response['recoveryToken']! as String;
+  }
+
+  Future<EvidenceAccessStatus> resetPin(
+    String userId,
+    String recoveryToken,
+    String newPin,
+    String confirmation,
+  ) async => EvidenceAccessStatus.fromJson(
+    _map(
+      await _client.post(
+        '${ApiConstants.evidence}/pin/recovery/reset',
+        body: {
+          'userId': userId,
+          'recoveryToken': recoveryToken,
+          'newPin': newPin,
+          'confirmNewPin': confirmation,
+        },
+      ),
+    ),
+  );
+
   Future<void> setAccess(String userId, bool enabled, {String? pin}) async {
     await _client.put(
       '${ApiConstants.evidence}/access',

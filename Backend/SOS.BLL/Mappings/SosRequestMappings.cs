@@ -18,6 +18,8 @@ internal static class SosRequestMappings
     {
         SosRequestId = entity.SosRequestId,
         Status = entity.Status,
-        ClosedAt = new DateTimeOffset(entity.ClosedAt ?? DateTime.UtcNow)
+        ClosedAt = new DateTimeOffset(entity.ClosedAt ?? DateTime.UtcNow),
+        ReasonCode = entity.CloseReasonCode ?? "safe",
+        ReasonDetail = entity.CloseReasonDetail
     };
 }

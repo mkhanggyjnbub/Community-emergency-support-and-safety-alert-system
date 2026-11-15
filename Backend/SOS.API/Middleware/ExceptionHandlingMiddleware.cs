@@ -39,6 +39,7 @@ public sealed class ExceptionHandlingMiddleware(
             {
                 AuthRateLimitException rateLimit => rateLimit.RetryAfterSeconds,
                 RegistrationEmailUnavailableException delivery => delivery.RetryAfterSeconds,
+                EvidenceRecoveryEmailUnavailableException delivery => delivery.RetryAfterSeconds,
                 EvidenceRateLimitException rateLimit => rateLimit.RetryAfterSeconds,
                 MapSubmissionLimitException rateLimit => rateLimit.RetryAfterSeconds,
                 _ => (int?)null
@@ -54,6 +55,9 @@ public sealed class ExceptionHandlingMiddleware(
         exception switch
         {
             RegistrationEmailUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
+            EvidenceRecoveryEmailUnavailableException => (
                 StatusCodes.Status503ServiceUnavailable,
                 ApiResponse<object>.Fail(exception.Message)),
             AuthRateLimitException => (

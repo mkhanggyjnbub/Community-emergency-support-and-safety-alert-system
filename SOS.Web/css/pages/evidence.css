@@ -6,8 +6,10 @@
 .button { min-height: 2.4rem; padding: .55rem .9rem; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font-weight: 600; }
 .button--primary { border-color: var(--primary); background: var(--primary); color: #fff; }
 .button--secondary:hover { border-color: var(--primary); }
-.button--text { min-height: 2rem; margin-left: auto; border: 0; background: transparent; }
+.button--text { min-height: 2rem; border: 0; background: transparent; }
 .evidence__access { display: flex; align-items: center; gap: .8rem; min-height: 4.5rem; padding: .85rem 1rem; border-radius: var(--radius-card); background: var(--surface-selected); }
+.evidence__access > div:not(.evidence__access-actions) { min-width: 0; }
+.evidence__access-actions { display: flex; align-items: center; gap: .45rem; margin-left: auto; }
 .evidence__access-mark { width: .7rem; height: .7rem; flex: 0 0 auto; border-radius: 50%; background: var(--positive); }
 .evidence__access[data-state="locked"] .evidence__access-mark { background: #9a6700; }
 .evidence__access[data-state="disabled"] .evidence__access-mark { background: var(--muted); }
@@ -46,6 +48,7 @@
 .evidence-dialog__close { width: 2.4rem; height: 2.4rem; flex: 0 0 auto; border: 0; border-radius: 50%; background: var(--surface-soft); color: var(--text); font-size: 1.35rem; }
 .evidence-dialog label { display: grid; gap: .4rem; margin: 1rem 0; font-weight: 600; }
 .evidence-dialog input { width: 100%; padding: .7rem .8rem; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: #fff; }
+.evidence-dialog__hint { margin: -.25rem 0 0; color: var(--muted); font-size: .82rem; }
 .evidence-dialog footer { margin-top: 1.25rem; }
 .evidence-dialog__error { color: var(--danger); }
 .evidence-detail__media { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; }
@@ -60,6 +63,8 @@
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 700px) {
   .evidence__title-row { display: grid; }
+  .evidence__access { align-items: flex-start; flex-wrap: wrap; }
+  .evidence__access-actions { width: 100%; margin-left: 1.5rem; }
   .evidence__toolbar { align-items: stretch; flex-direction: column; }
   .evidence__search { width: 100%; }
   .evidence__table, .evidence__table tbody { display: block; }

@@ -1046,6 +1046,54 @@ public sealed class NotificationServiceTests
             () => service.GetMembershipsAsync(Guid.Empty));
     }
 
+    [TestMethod]
+    public async Task QueueSosClosedAsync_ExcludesSupportersWhoDidNotAcceptTheSos()
+    {
+        var requesterId = Guid.NewGuid();
+        var activeSupporterId = Guid.NewGuid();
+        var declinedSupporterId = Guid.NewGuid();
+        var safetyCircleMemberId = Guid.NewGuid();
+        var sosRequestId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub
+        {
+            AppUserRecipientIds =
+                [activeSupporterId, declinedSupporterId, safetyCircleMemberId]
+        };
+        var safetyCircles = new SafetyCircleRepositoryStub
+        {
+            AcceptedParticipantUserIds = new HashSet<Guid>
+                { requesterId, safetyCircleMemberId }
+        };
+        var realtime = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository,
+            safetyCircles,
+            new UserRepositoryStub(),
+            new StaffRepositoryStub(),
+            realtime,
+            NullLogger<NotificationService>.Instance);
+
+        await service.QueueSosClosedAsync(
+            requesterId,
+            sosRequestId,
+            "accidental",
+            "The SOS was activated accidentally.",
+            [activeSupporterId]);
+
+        Assert.IsNotNull(repository.Added);
+        var recipientIds = repository.Added.NotificationRecipients
+            .Where(item => item.AppUserId.HasValue)
+            .Select(item => item.AppUserId!.Value)
+            .ToArray();
+        CollectionAssert.AreEquivalent(
+            new[] { activeSupporterId, safetyCircleMemberId },
+            recipientIds);
+        CollectionAssert.DoesNotContain(recipientIds, declinedSupporterId);
+        CollectionAssert.AreEquivalent(
+            new[] { activeSupporterId, safetyCircleMemberId },
+            realtime.PublishedRecipientIds);
+    }
+
     private static NotificationService CreateService(NotificationRepositoryStub repository) =>
         new(repository, new SafetyCircleRepositoryStub(),
             new UserRepositoryStub(), new StaffRepositoryStub(),
@@ -1124,6 +1172,8 @@ public sealed class NotificationServiceTests
         public SafetyCircle? Overview { get; init; }
         public Guid LastOverviewOwnerId { get; private set; }
         public IReadOnlyList<SafetyCircleMember> Memberships { get; init; } = [];
+        public IReadOnlySet<Guid> AcceptedParticipantUserIds { get; init; } =
+            new HashSet<Guid>();
         public Guid LastMembershipUserId { get; private set; }
 
         public Task<AppUser?> GetActiveUserByConnectionCodeAsync(
@@ -1180,7 +1230,7 @@ public sealed class NotificationServiceTests
         }
         public Task<IReadOnlyList<SafetyCircleMember>> GetMembersByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SafetyCircleMember>>([]);
         public Task<IReadOnlySet<Guid>> GetAcceptedParticipantUserIdsAsync(Guid userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+            Task.FromResult(AcceptedParticipantUserIds);
         public Task<SafetyCircleMember?> GetMemberAsync(Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
         public Task<SafetyCircleMember?> GetPendingRequestAsync(Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
         public Task<SafetyCircleMember?> GetByIdAsync(object[] keyValues, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
@@ -1302,6 +1352,12 @@ public sealed class NotificationServiceTests
         public IReadOnlyList<Guid> TargetAppUserIds { get; init; } = [];
         public IReadOnlyList<Guid> TargetStaffIds { get; init; } = [];
         public IReadOnlyList<Notification> ClaimedNotifications { get; init; } = [];
+        public IReadOnlyList<Guid> AppUserRecipientIds { get; init; } = [];
+
+        public Task<IReadOnlyList<Guid>> GetAppUserRecipientIdsAsync(
+            Guid notificationId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(AppUserRecipientIds);
 
         public Task<IReadOnlyList<NotificationRecipient>> GetNotificationsByRecipientAsync(
             Guid actorId, bool isStaff, CancellationToken cancellationToken = default)

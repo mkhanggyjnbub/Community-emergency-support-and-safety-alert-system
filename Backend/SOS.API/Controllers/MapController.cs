@@ -148,6 +148,36 @@ public sealed class MapController : ControllerBase
         }
     }
 
+    [HttpGet("places/reverse")]
+    [ProducesResponseType<MapPlaceDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<MapPlaceDetailResponse>> ReverseGeocode(
+        [FromQuery] double latitude,
+        [FromQuery] double longitude,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var place = await _mapService.ReverseGeocodeAsync(
+                latitude,
+                longitude,
+                cancellationToken);
+            return place is null ? NotFound() : Ok(place);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (ExternalServiceUnavailableException exception)
+        {
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
     [HttpGet("directions")]
     [ProducesResponseType<MapDirectionsResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]

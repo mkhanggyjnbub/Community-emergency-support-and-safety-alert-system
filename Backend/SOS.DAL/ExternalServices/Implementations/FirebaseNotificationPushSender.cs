@@ -30,6 +30,7 @@ public sealed class FirebaseNotificationPushSender : INotificationPushSender
     public async Task<PushSendResult> SendEmergencyAsync(
         IReadOnlyCollection<string> tokens, Guid notificationId,
         string title, string content, string senderName, string senderRole, DateTime createdAt,
+        string notificationType = "emergency",
         CancellationToken cancellationToken = default)
     {
         if (tokens.Count == 0) return new PushSendResult(0, 0, null);
@@ -56,7 +57,7 @@ public sealed class FirebaseNotificationPushSender : INotificationPushSender
                     data = new Dictionary<string, string>
                     {
                         ["notificationId"] = notificationId.ToString(),
-                        ["notificationType"] = "emergency",
+                        ["notificationType"] = notificationType,
                         ["title"] = title,
                         ["content"] = content,
                         ["senderName"] = senderName,

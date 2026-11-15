@@ -15,7 +15,7 @@ void main() {
     senderRole: 'Administrator',
   );
 
-  test('managed popup accepts only emergency notifications', () {
+  test('managed popup accepts emergency and SOS lifecycle notifications', () {
     expect(shouldShowManagedNotificationPopup(notification('normal')), isFalse);
     expect(
       shouldShowManagedNotificationPopup(notification('emergency')),
@@ -24,6 +24,28 @@ void main() {
     expect(
       shouldShowManagedNotificationPopup(notification('safety_circle_request')),
       isFalse,
+    );
+    expect(
+      shouldShowManagedNotificationPopup(notification('rescue_accepted')),
+      isTrue,
+    );
+    expect(
+      shouldShowManagedNotificationPopup(notification('rescue_cancelled')),
+      isTrue,
+    );
+    expect(
+      shouldShowManagedNotificationPopup(
+        notification('additional_rescue_accepted'),
+      ),
+      isTrue,
+    );
+    expect(
+      shouldShowManagedNotificationPopup(notification('sos_cancelled')),
+      isTrue,
+    );
+    expect(
+      shouldShowManagedNotificationPopup(notification('sos_safe')),
+      isTrue,
     );
   });
 

@@ -32,17 +32,27 @@ public partial class SosRequest
 
     public DateTime? ClosedAt { get; set; }
 
+    public string? CloseReasonCode { get; set; }
+
+    public string? CloseReasonDetail { get; set; }
+
     public Point? LastLocation { get; set; }
 
     public DateTime? LastLocationCapturedAt { get; set; }
 
     public virtual ICollection<Evidence> Evidences { get; set; } = new List<Evidence>();
 
+    public virtual ICollection<AdditionalRescueRequest> AdditionalRescueRequests { get; set; } =
+        new List<AdditionalRescueRequest>();
+
     public virtual SosExtensionDevice? ExtensionDevice { get; set; }
 
     public virtual AppUser RequesterUser { get; set; } = null!;
 
     public virtual ICollection<RescueRequest> RescueRequests { get; set; } = new List<RescueRequest>();
+
+    public virtual ICollection<SosCompletionConfirmation> CompletionConfirmations { get; set; } =
+        new List<SosCompletionConfirmation>();
 
     public virtual SosShortcut? Shortcut { get; set; }
 }

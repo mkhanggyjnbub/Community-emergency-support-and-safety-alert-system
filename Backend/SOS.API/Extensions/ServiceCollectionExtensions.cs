@@ -36,6 +36,7 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<AccountSaveInterceptor>(),
             provider.GetRequiredService<AccountTransactionInterceptor>()));
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
+        services.AddSingleton<ISosRealtimePublisher, SosRealtimePublisher>();
         services.AddSingleton<ICredibilitySupportRealtimePublisher, CredibilitySupportRealtimePublisher>();
         services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
         services.AddSingleton<ICheckpointRealtimePublisher, CheckpointRealtimePublisher>();

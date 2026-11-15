@@ -145,6 +145,15 @@ abstract final class NotificationCacheTable {
   static const cacheFetchedAt = 'cache_fetched_at';
 }
 
+abstract final class DangerAlertStateTable {
+  static const name = 'danger_alert_state';
+  static const ownerUserId = 'owner_user_id';
+  static const targetType = 'target_type';
+  static const targetId = 'target_id';
+  static const riskLevel = 'risk_level';
+  static const acknowledgedAt = 'acknowledged_at';
+}
+
 abstract final class LocalLocationQueueTable {
   static const name = 'local_location_queue';
   static const locationId = 'location_id';
@@ -247,6 +256,7 @@ abstract final class LocalTableNames {
     DangerZoneCacheTable.name,
     RouteCacheTable.name,
     NotificationCacheTable.name,
+    DangerAlertStateTable.name,
     LocalSosRequestTable.name,
     LocalLocationQueueTable.name,
     LocalEvidenceTable.name,

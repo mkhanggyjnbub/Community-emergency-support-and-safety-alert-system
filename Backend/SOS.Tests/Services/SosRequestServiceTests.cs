@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
@@ -29,23 +30,84 @@ public sealed class SosRequestServiceTests
                 TriggeredAt = DateTime.UtcNow.AddMinutes(-5)
             }
         };
+        var realtime = new Mock<ISosRealtimePublisher>();
         var service = new SosRequestService(
             repository, new UserRepositoryStub(), new NotificationServiceStub(),
-            new SafetyCircleRepositoryStub());
+            new SafetyCircleRepositoryStub(), realtime: realtime.Object);
         var closedAt = DateTimeOffset.UtcNow;
 
         var first = await service.CloseAsync(
             ownerUserId,
             sosRequestId,
-            new CloseSosRequest { ClosedAt = closedAt });
+            new CloseSosRequest { ClosedAt = closedAt, ReasonCode = "safe" });
         var repeated = await service.CloseAsync(
             ownerUserId,
             sosRequestId,
-            new CloseSosRequest { ClosedAt = closedAt.AddMinutes(1) });
+            new CloseSosRequest { ClosedAt = closedAt.AddMinutes(1), ReasonCode = "safe" });
 
         Assert.AreEqual("resolved", first.Status);
+        Assert.AreEqual("safe", first.ReasonCode);
+        Assert.AreEqual("safe", repository.Entity.CloseReasonCode);
         Assert.AreEqual(first.ClosedAt, repeated.ClosedAt);
         Assert.AreEqual(1, repository.SaveChangesCallCount);
+        realtime.Verify(publisher => publisher.PublishSosUpdatedAsync(
+            sosRequestId,
+            "resolved",
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task CloseAsync_OtherReasonCancelsActiveRescueAssignments()
+    {
+        var ownerUserId = Guid.NewGuid();
+        var sosRequestId = Guid.NewGuid();
+        var repository = new SosRequestRepositoryStub
+        {
+            Entity = new SosRequest
+            {
+                SosRequestId = sosRequestId,
+                RequesterUserId = ownerUserId,
+                Status = "active",
+                TriggeredAt = DateTime.UtcNow.AddMinutes(-5)
+            }
+        };
+        var rescue = new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = sosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            Status = "accepted"
+        };
+        var rescues = new Mock<IRescueRepository>();
+        rescues.Setup(item => item.GetActiveBySosAsync(
+                sosRequestId,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([rescue]);
+        var notifications = new NotificationServiceStub();
+        var service = new SosRequestService(
+            repository,
+            new UserRepositoryStub(),
+            notifications,
+            new SafetyCircleRepositoryStub(),
+            rescueRepository: rescues.Object);
+
+        var response = await service.CloseAsync(
+            ownerUserId,
+            sosRequestId,
+            new CloseSosRequest
+            {
+                ReasonCode = "other",
+                ReasonDetail = "A family member arrived."
+            });
+
+        Assert.AreEqual("cancelled", response.Status);
+        Assert.AreEqual("other", response.ReasonCode);
+        Assert.AreEqual("A family member arrived.", response.ReasonDetail);
+        Assert.AreEqual("cancelled", rescue.Status);
+        Assert.AreEqual("A family member arrived.", rescue.CancelReason);
+        CollectionAssert.AreEqual(
+            new[] { rescue.SupporterUserId },
+            notifications.ClosedSosActiveSupporterIds.ToArray());
     }
 
     [TestMethod]
@@ -124,12 +186,20 @@ public sealed class SosRequestServiceTests
     {
         var viewerId = Guid.NewGuid();
         var supporterRequest = CreateActiveRequest(notifyContacts: true);
+        var unacceptedSupporterRequest = CreateActiveRequest(notifyContacts: true);
+        supporterRequest.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = supporterRequest.SosRequestId,
+            SupporterUserId = viewerId,
+            Status = "accepted"
+        });
         var circleRequest = CreateActiveRequest(notifySafetyCircle: true);
         var privateRequest = CreateActiveRequest();
         var repository = new SosRequestRepositoryStub
         {
             Entity = privateRequest,
-            ActiveRequests = [supporterRequest, circleRequest, privateRequest]
+            ActiveRequests = [supporterRequest, unacceptedSupporterRequest, circleRequest, privateRequest]
         };
         var circles = new SafetyCircleRepositoryStub
         {
@@ -162,8 +232,33 @@ public sealed class SosRequestServiceTests
             new[] { supporterRequest.SosRequestId, circleRequest.SosRequestId },
             supporterVisible.Select(item => item.SosRequestId).ToArray());
         CollectionAssert.AreEquivalent(
-            new[] { supporterRequest.SosRequestId },
+            new[] { supporterRequest.SosRequestId, unacceptedSupporterRequest.SosRequestId },
             dispatcherVisible.Select(item => item.SosRequestId).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetForDispatcherMonitoringAsync_IncludesResolvedRequests()
+    {
+        var active = CreateActiveRequest(notifyContacts: true);
+        var resolved = CreateActiveRequest(notifyContacts: true);
+        resolved.Status = "resolved";
+        var repository = new SosRequestRepositoryStub
+        {
+            Entity = active,
+            MonitoringRequests = [active, resolved]
+        };
+        var service = CreateService(repository);
+
+        var result = await service.GetForDispatcherMonitoringAsync(
+            Guid.NewGuid(), AuthConstants.StaffLoginType, "Dispatcher");
+
+        CollectionAssert.AreEquivalent(
+            new[] { active.SosRequestId, resolved.SosRequestId },
+            result.Select(item => item.SosRequestId).ToArray());
+        Assert.AreEqual(
+            "resolved",
+            result.Single(item => item.SosRequestId == resolved.SosRequestId).ProgressStage);
+        Assert.AreEqual(1, repository.GetMonitoringCallCount);
     }
 
     [TestMethod]
@@ -204,6 +299,28 @@ public sealed class SosRequestServiceTests
         var own = CreateActiveRequest();
         own.RequesterUserId = actorId;
         own.RequesterUser.AppUserId = actorId;
+        own.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = own.SosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            Status = "accepted"
+        });
+        own.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = own.SosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            Status = "cancelled"
+        });
+        own.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = own.SosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            AdditionalRescueRequestId = Guid.NewGuid(),
+            Status = "arrived"
+        });
         var repository = new SosRequestRepositoryStub { Entity = own, ActiveRequests = [own] };
         var service = CreateService(repository);
 
@@ -211,6 +328,32 @@ public sealed class SosRequestServiceTests
 
         Assert.HasCount(1, result);
         Assert.AreEqual(own.SosRequestId, result[0].SosRequestId);
+        Assert.AreEqual(2, result[0].AcceptedSupporterCount);
+        Assert.AreEqual("on_the_way", result[0].ProgressStage);
+    }
+
+    [TestMethod]
+    public async Task GetActiveForMapAsync_ReportsAssistingWhenSupporterHasArrived()
+    {
+        var actorId = Guid.NewGuid();
+        var own = CreateActiveRequest();
+        own.RequesterUserId = actorId;
+        own.RequesterUser.AppUserId = actorId;
+        own.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = own.SosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            Status = "arrived"
+        });
+        var repository = new SosRequestRepositoryStub { Entity = own, ActiveRequests = [own] };
+        var service = CreateService(repository);
+
+        var result = await service.GetActiveForMapAsync(
+            actorId, AuthConstants.UserLoginType, "Customer");
+
+        Assert.HasCount(1, result);
+        Assert.AreEqual("assisting", result[0].ProgressStage);
     }
 
     [TestMethod]
@@ -264,6 +407,161 @@ public sealed class SosRequestServiceTests
         Assert.HasCount(0, result);
         Assert.AreEqual(0, circles.ParticipantLookupCallCount);
         Assert.AreEqual(1, repository.GetActiveCallCount);
+    }
+
+    [TestMethod]
+    public async Task GetTrackingForDispatcherAsync_ReturnsRequesterAndSupporterProgress()
+    {
+        var request = CreateActiveRequest(notifyContacts: true);
+        request.MessageSnapshot = "Need medical assistance";
+        request.LastLocation = new Point(106.72, 10.78) { SRID = 4326 };
+        request.LastLocationCapturedAt = DateTime.SpecifyKind(
+            new DateTime(2026, 11, 11, 8, 30, 0), DateTimeKind.Utc);
+        var supporterLocationCapturedAt = DateTime.SpecifyKind(
+            new DateTime(2026, 11, 11, 8, 31, 0), DateTimeKind.Utc);
+        var additionalRequestId = Guid.NewGuid();
+        var requestingRescueRequestId = Guid.NewGuid();
+        request.AdditionalRescueRequests.Add(new AdditionalRescueRequest
+        {
+            AdditionalRescueRequestId = additionalRequestId,
+            SosRequestId = request.SosRequestId,
+            RequestingRescueRequestId = requestingRescueRequestId,
+            RequestingSupporterUserId = Guid.NewGuid(),
+            Reason = "Need lifting assistance",
+            RequestedSupporterCount = 2,
+            AcceptedSupporterCount = 1,
+            Status = "active",
+            CreatedAt = DateTime.UtcNow.AddMinutes(-4),
+            ExpiresAt = DateTime.UtcNow.AddMinutes(11)
+        });
+        request.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = request.SosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            AdditionalRescueRequestId = additionalRequestId,
+            Status = "en_route",
+            AssignedAt = DateTime.UtcNow.AddMinutes(-3),
+            RespondedAt = DateTime.UtcNow.AddMinutes(-2),
+            SupporterUser = new AppUser
+            {
+                AppUserId = Guid.NewGuid(),
+                FullName = "Tran Minh",
+                AvatarUrl = "https://example.test/supporter.jpg",
+                PhoneNumber = "0909123456",
+                SupportLocation = new Point(106.71, 10.77) { SRID = 4326 },
+                SupportLocationCapturedAt = supporterLocationCapturedAt
+            }
+        });
+        var repository = new SosRequestRepositoryStub { Entity = request };
+        var service = CreateService(repository);
+
+        var result = await service.GetTrackingForDispatcherAsync(
+            request.SosRequestId,
+            AuthConstants.StaffLoginType,
+            "Dispatcher");
+
+        Assert.AreEqual(request.SosRequestId, result.SosRequestId);
+        Assert.AreEqual("Requester", result.RequesterName);
+        Assert.AreEqual(10.78, result.Latitude);
+        Assert.AreEqual(106.72, result.Longitude);
+        Assert.HasCount(1, result.Supporters);
+        Assert.AreEqual("en_route", result.Supporters[0].Status);
+        Assert.AreEqual(additionalRequestId, result.Supporters[0].AdditionalRescueRequestId);
+        Assert.AreEqual("https://example.test/supporter.jpg", result.Supporters[0].SupporterAvatarUrl);
+        Assert.AreEqual("0909123456", result.Supporters[0].SupporterPhoneNumber);
+        Assert.AreEqual(10.77, result.Supporters[0].Latitude);
+        Assert.AreEqual(106.71, result.Supporters[0].Longitude);
+        Assert.HasCount(1, result.AdditionalRescueRequests);
+        Assert.AreEqual(additionalRequestId,
+            result.AdditionalRescueRequests[0].AdditionalRescueRequestId);
+        Assert.AreEqual(requestingRescueRequestId,
+            result.AdditionalRescueRequests[0].RequestingRescueRequestId);
+        Assert.AreEqual("Need lifting assistance", result.AdditionalRescueRequests[0].Reason);
+        Assert.AreEqual(1, result.AdditionalRescueRequests[0].AcceptedSupporterCount);
+        Assert.AreEqual(2, result.AdditionalRescueRequests[0].RequestedSupporterCount);
+    }
+
+    [TestMethod]
+    public async Task GetTrackingForRequesterAsync_ReturnsOnlyOwnedActiveRequest()
+    {
+        var request = CreateActiveRequest(notifyContacts: false);
+        var repository = new SosRequestRepositoryStub { Entity = request };
+        var service = CreateService(repository);
+
+        var result = await service.GetTrackingForRequesterAsync(
+            request.SosRequestId,
+            request.RequesterUserId);
+
+        Assert.AreEqual(request.SosRequestId, result.SosRequestId);
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.GetTrackingForRequesterAsync(
+                request.SosRequestId,
+                Guid.NewGuid()));
+    }
+
+    [TestMethod]
+    public async Task GetTrackingForDispatcherAsync_DoesNotExposeLocationAfterAssignmentEnds()
+    {
+        var request = CreateActiveRequest(notifyContacts: true);
+        request.RescueRequests.Add(new RescueRequest
+        {
+            RescueRequestId = Guid.NewGuid(),
+            SosRequestId = request.SosRequestId,
+            SupporterUserId = Guid.NewGuid(),
+            Status = "completed",
+            AssignedAt = DateTime.UtcNow.AddMinutes(-10),
+            CompletedAt = DateTime.UtcNow,
+            SupporterUser = new AppUser
+            {
+                AppUserId = Guid.NewGuid(),
+                FullName = "Le Anh",
+                SupportLocation = new Point(106.8, 10.8) { SRID = 4326 },
+                SupportLocationCapturedAt = DateTime.UtcNow
+            }
+        });
+        var service = CreateService(new SosRequestRepositoryStub { Entity = request });
+
+        var result = await service.GetTrackingForDispatcherAsync(
+            request.SosRequestId,
+            AuthConstants.StaffLoginType,
+            "Dispatcher");
+
+        Assert.IsNull(result.Supporters[0].Latitude);
+        Assert.IsNull(result.Supporters[0].Longitude);
+        Assert.IsNull(result.Supporters[0].LocationCapturedAt);
+    }
+
+    [TestMethod]
+    public async Task GetTrackingForDispatcherAsync_RejectsNonDispatcher()
+    {
+        var request = CreateActiveRequest();
+        var repository = new SosRequestRepositoryStub { Entity = request };
+        var service = CreateService(repository);
+
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+            service.GetTrackingForDispatcherAsync(
+                request.SosRequestId,
+                AuthConstants.UserLoginType,
+                "Supporter"));
+
+        Assert.AreEqual(0, repository.GetTrackingCallCount);
+    }
+
+    [TestMethod]
+    public async Task GetTrackingForDispatcherAsync_HidesRequestOutsideDispatcherAudience()
+    {
+        var request = CreateActiveRequest(notifyContacts: false);
+        var repository = new SosRequestRepositoryStub { Entity = request };
+        var service = CreateService(repository);
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.GetTrackingForDispatcherAsync(
+                request.SosRequestId,
+                AuthConstants.StaffLoginType,
+                "Dispatcher"));
+
+        Assert.AreEqual(1, repository.GetTrackingCallCount);
     }
 
     [TestMethod]
@@ -355,6 +653,7 @@ public sealed class SosRequestServiceTests
             ReturnExistingByRequestId = false
         };
         var notifications = new NotificationServiceStub();
+        var realtime = new Mock<ISosRealtimePublisher>();
         var service = new SosRequestService(repository, new UserRepositoryStub
         {
             User = new AppUser
@@ -362,7 +661,7 @@ public sealed class SosRequestServiceTests
                 AppUserId = actorId, FullName = "Actor",
                 NotifyContacts = false, NotifySafetyCircle = false
             }
-        }, notifications, new SafetyCircleRepositoryStub());
+        }, notifications, new SafetyCircleRepositoryStub(), realtime: realtime.Object);
         var request = ValidCreateRequest(Guid.NewGuid());
 
         var result = await service.CreateAsync(actorId, request);
@@ -371,6 +670,10 @@ public sealed class SosRequestServiceTests
         Assert.AreEqual(request.ClientRequestId, result.SosRequestId);
         Assert.AreEqual(1, repository.AddIdempotentCallCount);
         Assert.AreEqual(0, notifications.SosNotificationCount);
+        realtime.Verify(publisher => publisher.PublishSosUpdatedAsync(
+            request.ClientRequestId,
+            "pending",
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]
@@ -511,10 +814,13 @@ public sealed class SosRequestServiceTests
     {
         public required SosRequest Entity { get; init; }
         public IReadOnlyList<SosRequest> ActiveRequests { get; init; } = [];
+        public IReadOnlyList<SosRequest> MonitoringRequests { get; init; } = [];
         public int SaveChangesCallCount { get; private set; }
         public int GetForUpdateCallCount { get; private set; }
         public int GetActiveCallCount { get; private set; }
+        public int GetMonitoringCallCount { get; private set; }
         public int GetByRequestIdCallCount { get; private set; }
+        public int GetTrackingCallCount { get; private set; }
         public int AddIdempotentCallCount { get; private set; }
         public bool ReturnExistingByRequestId { get; init; } = true;
 
@@ -526,11 +832,27 @@ public sealed class SosRequestServiceTests
             return Task.FromResult<SosRequest?>(ReturnExistingByRequestId ? Entity : null);
         }
 
+        public Task<SosRequest?> GetTrackingAsync(
+            Guid sosRequestId,
+            CancellationToken cancellationToken = default)
+        {
+            GetTrackingCallCount++;
+            return Task.FromResult<SosRequest?>(
+                Entity.SosRequestId == sosRequestId ? Entity : null);
+        }
+
         public Task<IReadOnlyList<SosRequest>> GetActiveAsync(
             CancellationToken cancellationToken = default)
         {
             GetActiveCallCount++;
             return Task.FromResult(ActiveRequests);
+        }
+
+        public Task<IReadOnlyList<SosRequest>> GetMonitoringAsync(
+            CancellationToken cancellationToken = default)
+        {
+            GetMonitoringCallCount++;
+            return Task.FromResult(MonitoringRequests);
         }
 
         public Task<SosRequest?> GetForUpdateAsync(
@@ -612,6 +934,19 @@ public sealed class SosRequestServiceTests
         public string? SosContent { get; private set; }
         public bool NotifySupportersAndDispatchers { get; private set; }
         public bool NotifySafetyCircle { get; private set; }
+        public IReadOnlyCollection<Guid> ClosedSosActiveSupporterIds { get; private set; } = [];
+
+        public Task QueueSosClosedAsync(
+            Guid requesterId,
+            Guid sosRequestId,
+            string reasonCode,
+            string reason,
+            IReadOnlyCollection<Guid>? activeSupporterIds = null,
+            CancellationToken cancellationToken = default)
+        {
+            ClosedSosActiveSupporterIds = activeSupporterIds ?? [];
+            return Task.CompletedTask;
+        }
 
         public Task<IReadOnlyList<NotificationResponse>> GetUserNotificationsAsync(
             Guid actorId, string loginType, CancellationToken cancellationToken = default) =>
