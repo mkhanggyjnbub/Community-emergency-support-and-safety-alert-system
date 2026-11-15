@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dispatcher_requests_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +14,8 @@ import '../../../providers/session_provider.dart';
 import '../../../services/location_service.dart';
 import '../../components/notification_bell.dart';
 
+enum _RescueView { requests, history }
+
 class RescueScreen extends StatefulWidget {
   const RescueScreen({super.key});
 
@@ -20,6 +24,8 @@ class RescueScreen extends StatefulWidget {
 }
 
 class _RescueScreenState extends State<RescueScreen> {
+  _RescueView _selectedView = _RescueView.requests;
+
   @override
   void initState() {
     super.initState();
@@ -31,9 +37,24 @@ class _RescueScreenState extends State<RescueScreen> {
     await context.read<ProfileProvider>().fetchProfile(force: true);
     if (!mounted) return;
     final user = context.read<SessionProvider>().currentUser;
-    if (user?.userType.toLowerCase() == 'supporter' &&
-        user?.isAvailableForSupport == true) {
-      await context.read<RescueProvider>().load();
+    if (user?.userType.toLowerCase() == 'supporter') {
+      final rescue = context.read<RescueProvider>();
+      if (_selectedView == _RescueView.history) {
+        await rescue.loadHistory();
+      } else if (user?.isAvailableForSupport == true) {
+        await rescue.load();
+      }
+    }
+  }
+
+  void _selectView(_RescueView view) {
+    if (_selectedView == view) return;
+    setState(() => _selectedView = view);
+    if (view == _RescueView.history) {
+      final provider = context.read<RescueProvider>();
+      if (provider.history.isEmpty && !provider.historyLoading) {
+        unawaited(provider.loadHistory());
+      }
     }
   }
 
@@ -159,14 +180,31 @@ class _RescueScreenState extends State<RescueScreen> {
                 onChanged: canChange ? _setAvailability : null,
               ),
             if (isSupporter) const DispatcherRequestsPanel(),
-            if (isSupporter && isAvailable) ...[
+            if (isSupporter) ...[
               const SizedBox(height: 28),
-              _RescueRequestSection(
-                provider: rescue,
-                onRefresh: rescue.load,
-                onAccept: _acceptRequest,
-                onOpenMap: () => Navigator.pushNamed(context, AppRoutes.map),
-              ),
+              _RescueViewTabs(selected: _selectedView, onSelected: _selectView),
+              const SizedBox(height: 20),
+              if (_selectedView == _RescueView.history)
+                _RescueHistorySection(
+                  provider: rescue,
+                  onRefresh: rescue.loadHistory,
+                  onLoadMore: rescue.loadMoreHistory,
+                  onViewDetails: _viewHistoryDetails,
+                )
+              else if (isAvailable)
+                _RescueRequestSection(
+                  provider: rescue,
+                  onRefresh: rescue.load,
+                  onAccept: _acceptRequest,
+                  onViewRequestDetails: _viewRequestDetails,
+                )
+              else
+                const _InformationPanel(
+                  icon: Icons.pause_circle_outline,
+                  title: 'Requests are paused',
+                  message:
+                      'Turn on Ready to help to view and receive active SOS requests.',
+                ),
             ],
             if (profile.isLoading && !profile.isSaving) ...[
               const SizedBox(height: 16),
@@ -189,11 +227,28 @@ class _RescueScreenState extends State<RescueScreen> {
 
   Future<void> _acceptRequest(RescueModel request) async {
     try {
-      await context.read<RescueProvider>().accept(request.sosRequestId);
+      final provider = context.read<RescueProvider>();
+      await provider.accept(request.sosRequestId);
       if (!mounted) return;
-      _showMessage(
-        'You are now supporting ${request.requesterName}. Open the map for their SOS location.',
+      unawaited(provider.loadHistory());
+      final detailsAvailable = provider.requests.any(
+        (item) =>
+            item.sosRequestId == request.sosRequestId && item.detail != null,
       );
+      if (detailsAvailable) {
+        final accepted = provider.requests.firstWhere(
+          (item) => item.sosRequestId == request.sosRequestId,
+        );
+        await Navigator.pushNamed(
+          context,
+          AppRoutes.rescueRequestDetails,
+          arguments: accepted.detail,
+        );
+      } else {
+        _showMessage(
+          'Support accepted. Refresh to load the protected details.',
+        );
+      }
     } catch (_) {
       if (!mounted) return;
       _showMessage(
@@ -202,6 +257,364 @@ class _RescueScreenState extends State<RescueScreen> {
       );
     }
   }
+
+  Future<void> _viewRequestDetails(RescueModel request) async {
+    var detail = request.detail;
+    if (detail == null) {
+      await context.read<RescueProvider>().load();
+      if (!mounted) return;
+      for (final item in context.read<RescueProvider>().requests) {
+        if (item.sosRequestId == request.sosRequestId) {
+          detail = item.detail;
+          break;
+        }
+      }
+    }
+    if (!mounted) return;
+    if (detail == null) {
+      _showMessage('Could not load the protected rescue details.');
+      return;
+    }
+    await Navigator.pushNamed(
+      context,
+      AppRoutes.rescueRequestDetails,
+      arguments: detail,
+    );
+  }
+
+  Future<void> _viewHistoryDetails(RescueHistoryItem item) async {
+    var detail = RescueDetail.fromHistory(item);
+    try {
+      detail = await context.read<RescueProvider>().getDetail(
+        item.rescueRequestId,
+      );
+    } catch (_) {
+      // The history snapshot remains usable if the protected detail refresh fails.
+    }
+    if (!mounted) return;
+    await Navigator.pushNamed(
+      context,
+      AppRoutes.rescueRequestDetails,
+      arguments: detail,
+    );
+  }
+}
+
+class _RescueViewTabs extends StatelessWidget {
+  const _RescueViewTabs({required this.selected, required this.onSelected});
+
+  final _RescueView selected;
+  final ValueChanged<_RescueView> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      label: 'Rescue views',
+      child: Row(
+        children: [
+          for (final view in _RescueView.values)
+            Expanded(
+              child: InkWell(
+                key: ValueKey('rescue-view-${view.name}'),
+                onTap: () => onSelected(view),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        width: 2,
+                        color: selected == view
+                            ? colors.primary
+                            : colors.outlineVariant,
+                      ),
+                    ),
+                  ),
+                  child: Text(
+                    view == _RescueView.requests ? 'Requests' : 'History',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: selected == view
+                          ? colors.onSurface
+                          : colors.onSurfaceVariant,
+                      fontWeight: selected == view
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RescueHistorySection extends StatelessWidget {
+  const _RescueHistorySection({
+    required this.provider,
+    required this.onRefresh,
+    required this.onLoadMore,
+    required this.onViewDetails,
+  });
+
+  final RescueProvider provider;
+  final Future<void> Function() onRefresh;
+  final Future<void> Function() onLoadMore;
+  final Future<void> Function(RescueHistoryItem item) onViewDetails;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = provider.history;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Rescue history',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    provider.historyTotalCount == 0
+                        ? 'Your accepted rescue requests appear here.'
+                        : '${provider.historyTotalCount} rescue ${provider.historyTotalCount == 1 ? 'request' : 'requests'}',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Refresh rescue history',
+              onPressed: provider.historyLoading ? null : onRefresh,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (provider.historyLoading && items.isEmpty)
+          const _RescueLoadingPanel()
+        else if (provider.historyError != null && items.isEmpty)
+          _RescueErrorPanel(message: provider.historyError!, onRetry: onRefresh)
+        else if (items.isEmpty)
+          const _EmptyRescueHistoryPanel()
+        else ...[
+          if (provider.historyError != null) ...[
+            _RescueErrorPanel(
+              message: provider.historyError!,
+              onRetry: provider.hasMoreHistory ? onLoadMore : onRefresh,
+            ),
+            const SizedBox(height: 10),
+          ],
+          for (var index = 0; index < items.length; index++) ...[
+            _RescueHistoryRow(
+              item: items[index],
+              onViewDetails: () => onViewDetails(items[index]),
+            ),
+            if (index != items.length - 1) const SizedBox(height: 10),
+          ],
+          if (provider.hasMoreHistory) ...[
+            const SizedBox(height: 14),
+            OutlinedButton(
+              key: const ValueKey('load-more-rescue-history'),
+              onPressed: provider.historyLoadingMore ? null : onLoadMore,
+              child: provider.historyLoadingMore
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Load more'),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+}
+
+class _RescueHistoryRow extends StatelessWidget {
+  const _RescueHistoryRow({required this.item, required this.onViewDetails});
+
+  final RescueHistoryItem item;
+  final VoidCallback onViewDetails;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final initial = item.requesterName.trim().isEmpty
+        ? '?'
+        : item.requesterName.trim().characters.first.toUpperCase();
+    return DecoratedBox(
+      key: ValueKey('rescue-history-${item.rescueRequestId}'),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 18,
+                  backgroundColor: colors.surfaceContainerHighest,
+                  foregroundColor: colors.onSurfaceVariant,
+                  child: Text(initial),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    item.requesterName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _RescueStatusLabel(status: item.rescueStatus),
+              ],
+            ),
+            if (item.message.trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                item.message.trim(),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              children: [
+                _HistoryMeta(
+                  icon: Icons.schedule_outlined,
+                  text: _historyDate(item.assignedAt),
+                ),
+                _HistoryMeta(
+                  icon: Icons.warning_amber_rounded,
+                  text: _dangerText(item.dangerLevel),
+                ),
+              ],
+            ),
+            if (item.cancelReason?.trim().isNotEmpty == true) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Cancelled: ${item.cancelReason!.trim()}',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: colors.error),
+              ),
+            ],
+            const SizedBox(height: 14),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                key: ValueKey('view-rescue-history-${item.rescueRequestId}'),
+                onPressed: onViewDetails,
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('View details'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HistoryMeta extends StatelessWidget {
+  const _HistoryMeta({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(
+        icon,
+        size: 15,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+      const SizedBox(width: 5),
+      Text(
+        text,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    ],
+  );
+}
+
+class _RescueStatusLabel extends StatelessWidget {
+  const _RescueStatusLabel({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = status.toLowerCase();
+    final (background, foreground) = switch (normalized) {
+      'completed' => (const Color(0xFFDCF4E4), const Color(0xFF205C35)),
+      'cancelled' => (const Color(0xFFFFE8E6), const Color(0xFF8D2520)),
+      'arrived' ||
+      'en_route' => (const Color(0xFFE7F0FF), const Color(0xFF274F82)),
+      _ => (const Color(0xFFF0F1ED), const Color(0xFF4C5148)),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        _statusText(normalized),
+        style: TextStyle(
+          color: foreground,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyRescueHistoryPanel extends StatelessWidget {
+  const _EmptyRescueHistoryPanel();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('empty-rescue-history'),
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: const Text(
+      'No rescue history yet. Requests you accept will be recorded here.',
+      style: TextStyle(height: 1.45),
+    ),
+  );
 }
 
 class _RescueRequestSection extends StatelessWidget {
@@ -209,13 +622,13 @@ class _RescueRequestSection extends StatelessWidget {
     required this.provider,
     required this.onRefresh,
     required this.onAccept,
-    required this.onOpenMap,
+    required this.onViewRequestDetails,
   });
 
   final RescueProvider provider;
   final Future<void> Function() onRefresh;
   final Future<void> Function(RescueModel request) onAccept;
-  final VoidCallback onOpenMap;
+  final Future<void> Function(RescueModel request) onViewRequestDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -265,7 +678,7 @@ class _RescueRequestSection extends StatelessWidget {
               request: requests[index],
               accepting: provider.isAccepting(requests[index].sosRequestId),
               onAccept: () => onAccept(requests[index]),
-              onOpenMap: onOpenMap,
+              onViewRequestDetails: () => onViewRequestDetails(requests[index]),
             ),
             if (index != requests.length - 1) const SizedBox(height: 10),
           ],
@@ -280,17 +693,18 @@ class _RescueRequestRow extends StatelessWidget {
     required this.request,
     required this.accepting,
     required this.onAccept,
-    required this.onOpenMap,
+    required this.onViewRequestDetails,
   });
 
   final RescueModel request;
   final bool accepting;
   final VoidCallback onAccept;
-  final VoidCallback onOpenMap;
+  final VoidCallback onViewRequestDetails;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final detail = request.detail;
     return DecoratedBox(
       key: ValueKey('rescue-request-${request.sosRequestId}'),
       decoration: BoxDecoration(
@@ -311,7 +725,7 @@ class _RescueRequestRow extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          request.requesterName,
+                          detail?.requesterName ?? 'Nearby SOS request',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleMedium
@@ -324,7 +738,7 @@ class _RescueRequestRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 7),
                   Text(
-                    '${_relativeTime(request.triggeredAt)} · ${_dangerText(request.dangerLevel)}',
+                    '${_relativeTime(request.triggeredAt)} · ${request.distanceBand}',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                       height: 1.35,
@@ -332,14 +746,30 @@ class _RescueRequestRow extends StatelessWidget {
                   ),
                   if (request.isSupporting) ...[
                     const SizedBox(height: 6),
-                    const Text(
-                      'You accepted this request.',
-                      style: TextStyle(
-                        color: Color(0xFF2E641F),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                    if (detail == null)
+                      const Text(
+                        'Support accepted. Loading protected details…',
+                        style: TextStyle(
+                          color: Color(0xFF2E641F),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      )
+                    else ...[
+                      if (detail.message.trim().isNotEmpty)
+                        Text(
+                          detail.message,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      const SizedBox(height: 5),
+                      Text(
+                        'Location updated ${_relativeTime(detail.locationCapturedAt)}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          height: 1.35,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ],
               ),
@@ -350,8 +780,8 @@ class _RescueRequestRow extends StatelessWidget {
               child: request.isSupporting
                   ? OutlinedButton(
                       key: ValueKey('open-rescue-${request.sosRequestId}'),
-                      onPressed: onOpenMap,
-                      child: const Text('Open map'),
+                      onPressed: onViewRequestDetails,
+                      child: const Text('View request details'),
                     )
                   : FilledButton(
                       key: ValueKey('accept-rescue-${request.sosRequestId}'),
@@ -473,6 +903,25 @@ String _relativeTime(DateTime value) {
   if (elapsed.inMinutes < 60) return '${elapsed.inMinutes} min ago';
   return '${elapsed.inHours} h ago';
 }
+
+String _historyDate(DateTime value) {
+  final local = value.toLocal();
+  final day = local.day.toString().padLeft(2, '0');
+  final month = local.month.toString().padLeft(2, '0');
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '$day/$month/${local.year} $hour:$minute';
+}
+
+String _statusText(String status) => switch (status) {
+  'en_route' => 'En route',
+  'arrived' => 'Arrived',
+  'reserved' => 'Waiting for Customer confirmation',
+  'completed' => 'Completed',
+  'cancelled' => 'Cancelled',
+  'accepted' => 'Accepted',
+  _ => status.isEmpty ? 'Unknown' : status,
+};
 
 class _AvailabilityPanel extends StatelessWidget {
   const _AvailabilityPanel({

@@ -8,6 +8,7 @@ import '../../app/theme.dart';
 import '../../models/sos_shortcut_model.dart';
 import '../../providers/sos_provider.dart';
 import '../screens/sos/sos_shortcut_management_screen.dart';
+import 'sos_close_dialog.dart';
 
 /// Shared SOS action used by every main navigation tab.
 ///
@@ -166,7 +167,9 @@ class _MainSosButtonState extends State<MainSosButton> {
       return null;
     }
     if (provider.canCancel) return provider.cancelCountdown;
-    if (provider.isSosActive) return provider.stopActiveSos;
+    if (provider.isSosActive) {
+      return () => unawaited(confirmAndStopActiveSos(context, provider));
+    }
     return null;
   }
 

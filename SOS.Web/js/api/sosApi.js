@@ -1,6 +1,19 @@
 import { apiClient } from "./apiClient.js";
 
 export const sosApi = {
-  getActive: () => apiClient.get("/sosrequest/active"),
-  getById: (id) => apiClient.get(`/sosrequest/${id}`),
+  getActive: (options) => apiClient.get("/sosrequest/active", options),
+  getMonitoring: (options) => apiClient.get("/sosrequest/monitoring", options),
+  getTracking: (id, options) => apiClient.get(
+    `/sosrequest/${encodeURIComponent(id)}/tracking`,
+    options,
+  ),
+  getSupporterCandidates: (id, options) => apiClient.get(
+    `/dispatcher/rescue-requests/${encodeURIComponent(id)}/supporters`,
+    options,
+  ),
+  inviteSupporter: (id, supporterUserId, options) => apiClient.post(
+    `/dispatcher/rescue-requests/${encodeURIComponent(id)}/supporter-invitations`,
+    { supporterUserId },
+    options,
+  ),
 };

@@ -108,12 +108,6 @@ class ContactDao {
             settings.settingsUpdatedAt?.millisecondsSinceEpoch,
         ContactCacheStateTable.pendingSync: settings.pendingSync ? 1 : 0,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await transaction.update(
-        AppUserCacheTable.name,
-        {AppUserCacheTable.contentTemplate: settings.smsContent},
-        where: 'user_id = ?',
-        whereArgs: [user.id],
-      );
     });
   }
 
@@ -224,12 +218,6 @@ class ContactDao {
         ContactCacheStateTable.settingsUpdatedAt: now,
         ContactCacheStateTable.pendingSync: 1,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await txn.update(
-        AppUserCacheTable.name,
-        {AppUserCacheTable.contentTemplate: next.smsContent},
-        where: 'user_id = ?',
-        whereArgs: [user.id],
-      );
       final saved = await _readSettings(txn, user);
       checkSession();
       return saved;

@@ -26,8 +26,20 @@ void main() {
     );
     final names = rows.map((row) => row['name']).whereType<String>().toSet();
 
-    expect(LocalTableNames.all, hasLength(16));
+    expect(LocalTableNames.all, hasLength(17));
     expect(names, containsAll(LocalTableNames.all));
+  });
+
+  test('version 18 adds per-account danger alert state', () async {
+    await database.execute('DROP TABLE ${DangerAlertStateTable.name}');
+
+    await LocalDatabaseSchema.migrate(database, 17, 18);
+
+    final tables = await database.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      [DangerAlertStateTable.name],
+    );
+    expect(tables, hasLength(1));
   });
 
   test('version 14 adds shortcut type and slot columns', () async {

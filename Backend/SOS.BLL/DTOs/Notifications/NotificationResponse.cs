@@ -8,6 +8,8 @@ public sealed class NotificationResponse
     public required string Summary { get; init; }
     public string SenderName { get; init; } = "Community SOS";
     public string SenderRole { get; init; } = "System";
+    public string? TargetType { get; init; }
+    public Guid? TargetId { get; init; }
     public required DateTime CreatedAt { get; init; }
     public DateTime? ReceivedAt { get; init; }
     public required bool IsRead { get; init; }
@@ -37,6 +39,8 @@ public sealed class NotificationDetailResponse
     public required string Content { get; init; }
     public string SenderName { get; init; } = "Community SOS";
     public string SenderRole { get; init; } = "System";
+    public Guid? SenderActorId { get; init; }
+    public string? SenderActorCode { get; init; }
     public required DateTime CreatedAt { get; init; }
     public DateTime? ReceivedAt { get; init; }
     public required bool IsRead { get; init; }

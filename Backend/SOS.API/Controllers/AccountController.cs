@@ -9,7 +9,7 @@ namespace SOS.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+[Authorize(Roles = "Administrator")]
 [Authorize(Policy = "StaffAccountManagement")]
 public sealed class AccountController : ControllerBase
 {

@@ -20,5 +20,9 @@ public sealed class ActiveSosMapResponse
 
     public required string Status { get; init; }
 
+    public string ProgressStage { get; init; } = "triggered";
+
+    public int AcceptedSupporterCount { get; init; }
+
     public required DateTimeOffset TriggeredAt { get; init; }
 }

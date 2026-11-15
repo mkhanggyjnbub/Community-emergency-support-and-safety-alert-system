@@ -20,7 +20,7 @@ export async function mountSidebar(element, session = null) {
     if (session?.role !== "MapModerator") {
       element.querySelectorAll("[data-map-moderator-only]").forEach((link) => link.remove());
     }
-    if (!["Administrator", "Dispatcher", "MapModerator"].includes(session?.role)) {
+    if (session?.role !== "Administrator") {
       element.querySelectorAll("[data-account-management]").forEach((link) => link.remove());
     }
   } else if (!["Customer", "Supporter"].includes(session?.role)) {

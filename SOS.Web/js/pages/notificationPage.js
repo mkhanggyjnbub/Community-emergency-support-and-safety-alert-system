@@ -5,7 +5,7 @@ import { formatter } from "../utils/formatter.js";
 import { canEditScheduledNotification } from "../utils/notificationSchedule.js";
 import { createSosProfileTrigger } from '../components/sosUserProfile.js';
 
-const MANAGED_NOTIFICATION_PAGE_SIZE = 10;
+const NOTIFICATION_PAGE_SIZE = 10;
 
 function makeElement(tag, className, text) {
   const element = document.createElement(tag);
@@ -16,6 +16,56 @@ function makeElement(tag, className, text) {
 
 function safetyCircleUrl() {
   return new URL("../../pages/safety-circle/safety-circle.html", import.meta.url).href;
+}
+
+function credibilityUrl(parameters = {}) {
+  const url = new URL("../../pages/profile/credibility_management.html", import.meta.url);
+  for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
+  return url.href;
+}
+
+function supportPointUrl(parameters = {}) {
+  const url = new URL("../../pages/profile/support_point_management.html", import.meta.url);
+  for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
+  return url.href;
+}
+
+function restoreReviewUrl(detail, restoreType) {
+  if (!detail.senderActorCode) return null;
+  const url = new URL("../../pages/user/user-detail.html", import.meta.url);
+  url.hash = new URLSearchParams({
+    id: detail.senderActorCode,
+    type: "user",
+    section: "restore",
+    restore: restoreType,
+    request: detail.targetId ?? "",
+  }).toString();
+  return url.href;
+}
+
+function notificationAction(detail) {
+  switch (detail.notificationType) {
+    case "credibility_point_changed":
+      return { label: "View credibility history", href: credibilityUrl({ tab: "history" }) };
+    case "support_point_changed":
+      return { label: "View Support Point history", href: supportPointUrl({ tab: "history" }) };
+    case "credibility_restore_reviewed":
+      return { label: "View restore request", href: credibilityUrl({ tab: "restore" }) };
+    case "support_restore_reviewed":
+      return { label: "View restore request", href: supportPointUrl({ tab: "restore" }) };
+    case "violation_penalty_applied":
+      return { label: "View point history", href: credibilityUrl({ tab: "history" }) };
+    case "credibility_restore_requested": {
+      const href = restoreReviewUrl(detail, "credibility");
+      return href ? { label: "Review request", href } : null;
+    }
+    case "support_restore_requested": {
+      const href = restoreReviewUrl(detail, "support");
+      return href ? { label: "Review request", href } : null;
+    }
+    default:
+      return null;
+  }
 }
 
 function displayValue(value) {
@@ -40,12 +90,14 @@ export function mountNotificationPage(root, loginUrl, session) {
   const previousPage = root.querySelector("[data-page-previous]");
   const nextPage = root.querySelector("[data-page-next]");
   const pageSummary = root.querySelector("[data-page-summary]");
+  const notificationTabs = root.querySelector(".notification-tabs");
   const tabs = [...root.querySelectorAll("[data-tab]")];
   const createdTab = root.querySelector('[data-tab="created"]');
   const createButton = root.querySelector("[data-create]");
   const compose = document.querySelector("[data-compose]");
   const composeForm = compose?.querySelector("[data-compose-form]");
-  const canCreate = session?.loginType === "STAFF" && ["Administrator", "Dispatcher"].includes(session?.role);
+  const isStaff = session?.loginType === "STAFF";
+  const canCreate = isStaff && ["Administrator", "Dispatcher"].includes(session?.role);
   let currentView = "received";
   let editingId = null;
   let addressOptions = null;
@@ -57,6 +109,8 @@ export function mountNotificationPage(root, loginUrl, session) {
     received: { notifications: [], page: 1, totalPages: 0, totalCount: 0 },
     created: { notifications: [], page: 1, totalPages: 0, totalCount: 0 },
   };
+
+  notificationTabs.hidden = !isStaff;
 
   if (canCreate) {
     listPanel.classList.add("notification-list-panel--managed");
@@ -87,26 +141,34 @@ export function mountNotificationPage(root, loginUrl, session) {
       const button = makeElement("button", "notification-item");
       button.type = "button";
       if (currentView === "received") {
-        if (!notification.isRead) button.classList.add("notification-item--unread");
+        button.classList.add("notification-item--received");
+        if (!notification.isRead) {
+          button.classList.add("notification-item--unread");
+          item.classList.add("notification-list__item--unread");
+        }
         button.append(
           makeElement("span", "notification-item__title", notification.title),
           makeElement("span", "notification-item__sender", `From: ${notification.senderName} (${notification.senderRole})`),
-          makeElement("span", "notification-item__meta",
-            `${notification.notificationType} · Received: ${formatter.dateTime(notification.receivedAt ?? notification.createdAt)} · ${notification.isRead ? "Read" : "Unread"}`),
-          makeElement("span", "notification-item__summary", notification.summary),
+          makeElement("span", "notification-item__type", notification.notificationType),
+          makeElement("span", "notification-item__received", receivedTimeSummary(notification)),
+          makeElement("span", `notification-item__read-state notification-item__read-state--${notification.isRead ? "read" : "unread"}`,
+            notification.isRead ? "Read" : "Unread"),
         );
         button.addEventListener("click", () => openDetail(notification, button));
         item.append(button);
       } else {
+        button.classList.add("notification-item--created");
         button.append(
           makeElement("span", "notification-item__title", notification.title),
-          makeElement("span", "notification-item__sender", `Created by: ${notification.senderName} (${notification.senderRole})`),
-          makeElement("span", `notification-status notification-status--${notification.lifecycleStatus}`, notification.lifecycleStatus),
-          makeElement("span", "notification-item__meta",
+          makeElement("span", "notification-item__meta notification-item__meta--delivery",
             `${notification.sendingType === "scheduled" ? "Scheduled" : "Immediate"} · ${notification.notificationType} · ${notification.targetAudiences.join(", ")} · ${notification.recipientCount} recipients`),
-          makeElement("span", "notification-item__summary", notification.content),
-          makeElement("span", "notification-item__meta", createdTimeSummary(notification)),
+          makeElement("span", "notification-item__sender", `Created by: ${notification.senderName} (${notification.senderRole})`),
         );
+        const timeSummary = createdTimeSummary(notification);
+        if (timeSummary) {
+          button.append(makeElement("span", "notification-item__meta notification-item__meta--time", timeSummary));
+        }
+        button.append(makeElement("span", `notification-status notification-status--${notification.lifecycleStatus}`, notification.lifecycleStatus));
         button.addEventListener("click", () => openCreatedDetail(notification, button));
         item.append(button);
       }
@@ -137,7 +199,7 @@ export function mountNotificationPage(root, loginUrl, session) {
       : "No notifications yet.";
     empty.hidden = result.totalCount > 0;
     listPanel.hidden = result.items.length === 0;
-    pagination.hidden = !canCreate || result.totalPages <= 1;
+    pagination.hidden = result.totalPages <= 1;
     previousPage.disabled = result.page <= 1;
     nextPage.disabled = result.page >= result.totalPages;
     pageSummary.textContent = result.totalPages > 0
@@ -155,7 +217,7 @@ export function mountNotificationPage(root, loginUrl, session) {
     values.fromDate = dateBoundary(values.fromDate);
     values.toDate = dateBoundary(values.toDate, true);
     values.page = viewState[currentView].page;
-    values.pageSize = MANAGED_NOTIFICATION_PAGE_SIZE;
+    values.pageSize = NOTIFICATION_PAGE_SIZE;
     return values;
   }
 
@@ -175,11 +237,16 @@ export function mountNotificationPage(root, loginUrl, session) {
           : await notificationService.searchReceivedNotifications(currentQuery());
       } else {
         const notifications = await notificationService.listNotifications();
+        if (!Array.isArray(notifications)) throw new Error("Invalid notification response.");
+        const totalCount = notifications.length;
+        const totalPages = totalCount ? Math.ceil(totalCount / NOTIFICATION_PAGE_SIZE) : 0;
+        const page = totalPages ? Math.min(viewState.received.page, totalPages) : 1;
+        const startIndex = (page - 1) * NOTIFICATION_PAGE_SIZE;
         result = {
-          items: notifications,
-          page: 1,
-          totalPages: notifications?.length ? 1 : 0,
-          totalCount: notifications?.length ?? 0,
+          items: notifications.slice(startIndex, startIndex + NOTIFICATION_PAGE_SIZE),
+          page,
+          totalPages,
+          totalCount,
         };
       }
       if (sequence !== loadSequence) return;
@@ -211,23 +278,16 @@ export function mountNotificationPage(root, loginUrl, session) {
   }
 
   function createdTimeSummary(notification) {
-    if (notification.sendingType === "immediate") {
-      const values = [`Created: ${formatVietnam(notification.createdAt)}`];
-      if (notification.sentAt) values.push(`Sent: ${formatVietnam(notification.sentAt)}`);
-      if (notification.failedAt) values.push(`Failed: ${formatVietnam(notification.failedAt)}`);
-      return values.join(" · ");
-    }
-    if (notification.lifecycleStatus === "sent" && notification.sentAt)
-      return `Sent: ${formatVietnam(notification.sentAt)}`;
-    if (notification.lifecycleStatus === "failed") {
-      const failed = notification.failedAt ? `Failed: ${formatVietnam(notification.failedAt)}` : "Failed";
-      return notification.scheduledAt
-        ? `${failed} · Scheduled: ${formatVietnam(notification.scheduledAt)}`
-        : failed;
-    }
-    return notification.scheduledAt
-      ? `Scheduled: ${formatVietnam(notification.scheduledAt)}`
-      : `Created: ${formatVietnam(notification.createdAt)}`;
+    const values = [];
+    if (notification.createdAt) values.push(`Created: ${formatVietnam(notification.createdAt)}`);
+    if (notification.sentAt) values.push(`Sent: ${formatVietnam(notification.sentAt)}`);
+    return values.join(" · ");
+  }
+
+  function receivedTimeSummary(notification) {
+    return notification.receivedAt
+      ? `Received: ${formatter.dateTime(notification.receivedAt)}`
+      : "Received: —";
   }
 
   function createdTimeDetails(notification) {
@@ -482,7 +542,7 @@ export function mountNotificationPage(root, loginUrl, session) {
     content.append(
       makeElement("p", "notification-item__sender", `From: ${notification.senderName} (${notification.senderRole})`),
       makeElement("p", "notification-item__meta",
-        `${notification.notificationType} · ${formatter.dateTime(notification.createdAt)}`),
+        `${notification.notificationType} · ${receivedTimeSummary(notification)}`),
     );
     const close = makeElement("button", "btn-outline", "Close");
     close.type = "button";
@@ -502,7 +562,7 @@ export function mountNotificationPage(root, loginUrl, session) {
       content.replaceChildren(
         makeElement("p", "notification-item__sender", `From: ${detail.senderName} (${detail.senderRole})`),
         makeElement("p", "notification-item__meta",
-          `${detail.notificationType} · ${formatter.dateTime(detail.createdAt)}${detail.isExpired ? " · Expired" : ""}`),
+          `${detail.notificationType} · ${receivedTimeSummary(detail)}${detail.isExpired ? " · Expired" : ""}`),
         makeElement("p", "notification-detail__content", detail.content),
       );
       if (detail.notificationType === 'sos_alert' && detail.targetType === 'sos_request' && detail.targetId && !detail.isExpired) {
@@ -615,6 +675,14 @@ export function mountNotificationPage(root, loginUrl, session) {
         const actions = makeElement("div", "notification-detail__actions");
         const link = makeElement("a", "", "Go to Safety Circle");
         link.href = safetyCircleUrl();
+        actions.append(link);
+        content.append(actions);
+      }
+      const targetAction = notificationAction(detail);
+      if (targetAction) {
+        const actions = makeElement("div", "notification-detail__actions");
+        const link = makeElement("a", "btn-primary", targetAction.label);
+        link.href = targetAction.href;
         actions.append(link);
         content.append(actions);
       }

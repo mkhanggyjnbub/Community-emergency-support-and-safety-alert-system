@@ -1,18 +1,28 @@
+using Microsoft.Extensions.Logging;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.DTOs.Penalties;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class PenaltyService : IPenaltyService
 {
     private readonly IPenaltyRepository _repository;
+    private readonly ICredibilitySupportRealtimePublisher? _realtimePublisher;
+    private readonly ILogger<PenaltyService>? _logger;
 
-    public PenaltyService(IPenaltyRepository repository)
+    public PenaltyService(
+        IPenaltyRepository repository,
+        ICredibilitySupportRealtimePublisher? realtimePublisher = null,
+        ILogger<PenaltyService>? logger = null)
     {
         _repository = repository;
+        _realtimePublisher = realtimePublisher;
+        _logger = logger;
     }
 
     public async Task<PenaltyListDto> GetAsync(
@@ -89,7 +99,9 @@ public sealed class PenaltyService : IPenaltyService
 
         await _repository.AddAsync(penalty, cancellationToken);
         await _repository.SaveWithExclusiveActivationAsync(penalty, cancellationToken);
-        return await GetByIdAsync(penalty.PenaltyId, includeInactive: true, cancellationToken);
+        var created = await GetByIdAsync(penalty.PenaltyId, includeInactive: true, cancellationToken);
+        await PublishCatalogChangedAsync(created, "created", cancellationToken);
+        return created;
     }
 
     public async Task<PenaltyDto> UpdateAsync(
@@ -147,7 +159,9 @@ public sealed class PenaltyService : IPenaltyService
             };
             await _repository.AddAsync(replacement, cancellationToken);
             await _repository.SaveWithExclusiveActivationAsync(replacement, cancellationToken);
-            return await GetByIdAsync(replacement.PenaltyId, includeInactive: true, cancellationToken);
+            var replaced = await GetByIdAsync(replacement.PenaltyId, includeInactive: true, cancellationToken);
+            await PublishCatalogChangedAsync(replaced, "versioned", cancellationToken);
+            return replaced;
         }
 
         penalty.BehaviorId = values.BehaviorId;
@@ -160,7 +174,9 @@ public sealed class PenaltyService : IPenaltyService
         penalty.UpdatedAt = now;
 
         await _repository.SaveWithExclusiveActivationAsync(penalty, cancellationToken);
-        return await GetByIdAsync(penaltyId, includeInactive: true, cancellationToken);
+        var updated = await GetByIdAsync(penaltyId, includeInactive: true, cancellationToken);
+        await PublishCatalogChangedAsync(updated, "updated", cancellationToken);
+        return updated;
     }
 
     public async Task<DeletePenaltyResultDto> DeleteAsync(
@@ -168,6 +184,7 @@ public sealed class PenaltyService : IPenaltyService
         CancellationToken cancellationToken = default)
     {
         EnsureValidId(penaltyId, nameof(penaltyId));
+        var existing = await GetByIdAsync(penaltyId, includeInactive: true, cancellationToken);
         var outcome = await _repository.DeleteOrDeactivateAsync(
             penaltyId,
             DateTime.UtcNow,
@@ -176,6 +193,11 @@ public sealed class PenaltyService : IPenaltyService
         {
             throw new KeyNotFoundException($"Penalty with ID '{penaltyId}' was not found.");
         }
+
+        await PublishCatalogChangedAsync(
+            existing,
+            outcome == PenaltyDeleteOutcome.Deleted ? "deleted" : "deactivated",
+            cancellationToken);
 
         return outcome == PenaltyDeleteOutcome.Deleted
             ? new DeletePenaltyResultDto(
@@ -309,4 +331,22 @@ public sealed class PenaltyService : IPenaltyService
         penalty.IsActive,
         penalty.CreatedByStaffId,
         penalty.UpdatedAt);
+
+    private Task PublishCatalogChangedAsync(
+        PenaltyDto penalty,
+        string operation,
+        CancellationToken cancellationToken)
+    {
+        if (_realtimePublisher is null) return Task.CompletedTask;
+        return RealtimePublishHelper.TryPublishAsync(
+            () => _realtimePublisher.PublishPenaltyCatalogChangedAsync(
+                new CatalogChangedDto(
+                    Guid.NewGuid(), penalty.PenaltyId, penalty.BehaviorId,
+                    operation, penalty.TargetActorType, DateTime.UtcNow),
+                cancellationToken),
+            _logger,
+            CredibilityRealtimeConstants.PenaltyCatalogChangedEvent,
+            penalty.PenaltyId,
+            cancellationToken);
+    }
 }

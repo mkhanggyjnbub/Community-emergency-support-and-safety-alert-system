@@ -2,14 +2,45 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
 import '../../../models/sos_model.dart';
 import '../../../providers/sos_provider.dart';
+import '../../components/sos_close_dialog.dart';
 
-class SosTrackingScreen extends StatelessWidget {
+class SosTrackingScreen extends StatefulWidget {
   const SosTrackingScreen({super.key});
+
+  @override
+  State<SosTrackingScreen> createState() => _SosTrackingScreenState();
+}
+
+class _SosTrackingScreenState extends State<SosTrackingScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshTracking());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshTracking();
+  }
+
+  void _refreshTracking() {
+    if (!mounted) return;
+    unawaited(context.read<SosProvider>().refreshSupportStatus());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,12 +72,9 @@ class _ActiveSosSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sos = provider.activeSos;
-    final accepted =
-        provider.activeSosAccepted ||
-        sos?.serverSosId != null ||
-        provider.syncState == SosSyncState.success;
-    final status = _TrackingStatus.from(provider, accepted: accepted);
-
+    final delivered =
+        sos?.serverSosId != null || provider.syncState == SosSyncState.success;
+    final supporterAccepted = provider.activeSupporterCount > 0;
     return DecoratedBox(
       key: const ValueKey('active-sos-tracking-sheet'),
       decoration: BoxDecoration(
@@ -59,46 +87,19 @@ class _ActiveSosSheet extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Active SOS request',
-                        style: TextStyle(
-                          color: AppPalette.text,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -.3,
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Keep your phone nearby while help is being contacted.',
-                        style: TextStyle(
-                          color: AppPalette.textMuted,
-                          fontSize: 13,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                const _ActiveBadge(),
-              ],
-            ),
-            const SizedBox(height: 22),
-            _CurrentFinding(status: status),
-            const SizedBox(height: 24),
             _TrackingTimeline(
               syncState: provider.syncState,
-              accepted: accepted,
+              delivered: delivered,
+              supporterAccepted: supporterAccepted,
               triggeredAt: sos?.createdAt,
             ),
+            if (provider.activeSupporters.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              _SupporterSection(
+                supporters: provider.activeSupporters,
+                additionalRequests: provider.activeAdditionalRescueRequests,
+              ),
+            ],
             if (provider.syncErrorMessage case final error?) ...[
               const SizedBox(height: 18),
               _InlineNotice(
@@ -109,8 +110,16 @@ class _ActiveSosSheet extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 24),
-            _RequestDetails(sos: sos, syncState: provider.syncState),
+            if (provider.supportTrackingError case final error?) ...[
+              const SizedBox(height: 12),
+              _InlineNotice(
+                message: error,
+                retrying: !provider.supportTrackingBusy,
+                onRetry: () => unawaited(
+                  context.read<SosProvider>().refreshSupportStatus(),
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             Row(
               children: [
@@ -129,7 +138,9 @@ class _ActiveSosSheet extends StatelessWidget {
                     key: const ValueKey('stop-active-sos-from-tracking'),
                     onPressed: provider.isStoppingSos
                         ? null
-                        : () => unawaited(provider.stopActiveSos()),
+                        : () => unawaited(
+                            confirmAndStopActiveSos(context, provider),
+                          ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppPalette.emergency,
                       side: const BorderSide(color: Color(0xFFF2B8B5)),
@@ -154,82 +165,17 @@ class _ActiveSosSheet extends StatelessWidget {
   }
 }
 
-class _ActiveBadge extends StatelessWidget {
-  const _ActiveBadge();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-    decoration: BoxDecoration(
-      color: const Color(0xFFFFECEB),
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: const Text(
-      'Active',
-      style: TextStyle(
-        color: AppPalette.emergency,
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
-  );
-}
-
-class _CurrentFinding extends StatelessWidget {
-  const _CurrentFinding({required this.status});
-
-  final _TrackingStatus status;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: status.background,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(status.icon, color: status.foreground, size: 22),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                status.title,
-                style: TextStyle(
-                  color: status.foreground,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                status.message,
-                style: const TextStyle(
-                  color: AppPalette.text,
-                  fontSize: 13,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 class _TrackingTimeline extends StatelessWidget {
   const _TrackingTimeline({
     required this.syncState,
-    required this.accepted,
+    required this.delivered,
+    required this.supporterAccepted,
     required this.triggeredAt,
   });
 
   final SosSyncState syncState;
-  final bool accepted;
+  final bool delivered;
+  final bool supporterAccepted;
   final DateTime? triggeredAt;
 
   @override
@@ -243,17 +189,17 @@ class _TrackingTimeline extends StatelessWidget {
           state: _TimelineState.done,
           title: 'SOS saved on this device',
           detail: triggeredAt == null
-              ? 'Your request is protected for retry.'
+              ? null
               : 'Created at ${_formatTime(triggeredAt!)}',
           showConnector: true,
         ),
         _TimelineStep(
-          state: accepted
+          state: delivered
               ? _TimelineState.done
               : failed
               ? _TimelineState.error
               : _TimelineState.current,
-          title: accepted
+          title: delivered
               ? 'Emergency system received the request'
               : sending
               ? 'Sending SOS to the emergency system'
@@ -262,17 +208,17 @@ class _TrackingTimeline extends StatelessWidget {
               : failed
               ? 'SOS could not be sent'
               : 'SOS is queued to send',
-          detail: accepted
-              ? 'The request can now be dispatched to eligible responders.'
-              : 'The app keeps the request and will not discard it.',
           showConnector: true,
         ),
         _TimelineStep(
-          state: accepted ? _TimelineState.current : _TimelineState.pending,
-          title: 'Finding nearby community supporters',
-          detail: accepted
-              ? 'Waiting for an eligible supporter to respond.'
-              : 'This begins after the server accepts your SOS.',
+          state: supporterAccepted
+              ? _TimelineState.done
+              : delivered
+              ? _TimelineState.current
+              : _TimelineState.pending,
+          title: supporterAccepted
+              ? 'A community supporter accepted your SOS'
+              : 'Finding nearby community supporters',
           showConnector: false,
         ),
       ],
@@ -284,13 +230,13 @@ class _TimelineStep extends StatelessWidget {
   const _TimelineStep({
     required this.state,
     required this.title,
-    required this.detail,
     required this.showConnector,
+    this.detail,
   });
 
   final _TimelineState state;
   final String title;
-  final String detail;
+  final String? detail;
   final bool showConnector;
 
   @override
@@ -353,21 +299,343 @@ class _TimelineStep extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    detail,
-                    style: const TextStyle(
-                      color: AppPalette.textMuted,
-                      fontSize: 12,
-                      height: 1.35,
+                  if (detail case final detail?) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      detail,
+                      style: const TextStyle(
+                        color: AppPalette.textMuted,
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SupporterSection extends StatelessWidget {
+  const _SupporterSection({
+    required this.supporters,
+    required this.additionalRequests,
+  });
+
+  final List<SosTrackingSupporter> supporters;
+  final List<SosTrackingAdditionalRescueRequest> additionalRequests;
+
+  @override
+  Widget build(BuildContext context) {
+    final primarySupporters = supporters
+        .where((item) => item.additionalRescueRequestId == null)
+        .toList(growable: false);
+    final requestIds = additionalRequests.map((item) => item.id).toSet();
+    final ungroupedReinforcements = supporters
+        .where(
+          (item) =>
+              item.additionalRescueRequestId != null &&
+              !requestIds.contains(item.additionalRescueRequestId),
+        )
+        .toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Supporters responding',
+              style: TextStyle(
+                color: AppPalette.text,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              '${supporters.length} responding',
+              key: const ValueKey('active-supporter-count'),
+              style: const TextStyle(
+                color: AppPalette.textMuted,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        if (primarySupporters.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _SupporterGroupLabel(
+            title: 'Primary support',
+            detail: '${primarySupporters.length} assigned',
+          ),
+          const SizedBox(height: 8),
+          ..._supporterCards(primarySupporters),
+        ],
+        for (final request in additionalRequests)
+          ..._reinforcementGroup(request),
+        if (ungroupedReinforcements.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _SupporterGroupLabel(
+            title: 'Additional support',
+            detail: '${ungroupedReinforcements.length} assigned',
+          ),
+          const SizedBox(height: 8),
+          ..._supporterCards(ungroupedReinforcements),
+        ],
+      ],
+    );
+  }
+
+  static List<Widget> _supporterCards(List<SosTrackingSupporter> group) => [
+    for (var index = 0; index < group.length; index++) ...[
+      _SupporterCard(supporter: group[index]),
+      if (index != group.length - 1) const SizedBox(height: 10),
+    ],
+  ];
+
+  List<Widget> _reinforcementGroup(SosTrackingAdditionalRescueRequest request) {
+    final requestSupporters = supporters
+        .where((item) => item.additionalRescueRequestId == request.id)
+        .toList(growable: false);
+    return [
+      const SizedBox(height: 16),
+      _ReinforcementSummary(request: request),
+      if (requestSupporters.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        ..._supporterCards(requestSupporters),
+      ],
+    ];
+  }
+}
+
+class _SupporterGroupLabel extends StatelessWidget {
+  const _SupporterGroupLabel({required this.title, required this.detail});
+
+  final String title;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: [
+      Text(
+        title,
+        style: const TextStyle(
+          color: AppPalette.text,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      Text(
+        detail,
+        style: const TextStyle(color: AppPalette.textMuted, fontSize: 12),
+      ),
+    ],
+  );
+}
+
+class _ReinforcementSummary extends StatelessWidget {
+  const _ReinforcementSummary({required this.request});
+
+  final SosTrackingAdditionalRescueRequest request;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: ValueKey('reinforcement-progress-${request.id}'),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: AppPalette.surfaceMuted,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Reinforcement',
+              style: TextStyle(
+                color: AppPalette.text,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              '${request.acceptedSupporterCount}/${request.requestedSupporterCount} assigned',
+              style: const TextStyle(
+                color: AppPalette.text,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        Text(
+          request.reason,
+          style: const TextStyle(
+            color: AppPalette.textMuted,
+            fontSize: 12,
+            height: 1.35,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _SupporterCard extends StatelessWidget {
+  const _SupporterCard({required this.supporter});
+
+  final SosTrackingSupporter supporter;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = supporter.supporterPhoneNumber?.trim();
+    return Container(
+      key: ValueKey('tracking-supporter-${supporter.rescueRequestId}'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppPalette.surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          _SupporterAvatar(supporter: supporter),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  supporter.supporterName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppPalette.text,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  phone?.isNotEmpty == true ? phone! : 'Phone unavailable',
+                  style: const TextStyle(
+                    color: AppPalette.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                _SupporterStatus(status: supporter.status),
+              ],
+            ),
+          ),
+          if (phone?.isNotEmpty == true) ...[
+            const SizedBox(width: 10),
+            OutlinedButton(
+              key: ValueKey('call-supporter-${supporter.rescueRequestId}'),
+              onPressed: () => _callSupporter(context, phone!),
+              child: const Text('Call'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SupporterAvatar extends StatelessWidget {
+  const _SupporterAvatar({required this.supporter});
+
+  final SosTrackingSupporter supporter;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = Uri.tryParse(supporter.supporterAvatarUrl?.trim() ?? '');
+    final validSource =
+        source != null && (source.scheme == 'http' || source.scheme == 'https');
+    final fallback = _initials(supporter.supporterName);
+    Widget fallbackWidget() => ColoredBox(
+      color: Theme.of(context).colorScheme.primaryContainer,
+      child: Center(
+        child: Text(
+          fallback,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onPrimaryContainer,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+
+    return ClipOval(
+      child: SizedBox.square(
+        dimension: 50,
+        child: validSource
+            ? Image.network(
+                source.toString(),
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => fallbackWidget(),
+              )
+            : fallbackWidget(),
+      ),
+    );
+  }
+}
+
+class _SupporterStatus extends StatelessWidget {
+  const _SupporterStatus({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = status.toLowerCase();
+    final (background, foreground) = switch (normalized) {
+      'arrived' => (const Color(0xFFDFF3E3), const Color(0xFF1F642F)),
+      'en_route' => (const Color(0xFFE7F0FF), const Color(0xFF274F82)),
+      _ => (const Color(0xFFFFF3D8), const Color(0xFF795B22)),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        _supporterStatusLabel(normalized),
+        style: TextStyle(
+          color: foreground,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _callSupporter(BuildContext context, String phone) async {
+  try {
+    final opened = await launchUrl(
+      Uri(scheme: 'tel', path: phone),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to open the phone app.')),
+      );
+    }
+  } catch (_) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Unable to open the phone app.')),
     );
   }
 }
@@ -412,89 +680,6 @@ class _InlineNotice extends StatelessWidget {
         TextButton(
           onPressed: retrying ? onRetry : null,
           child: const Text('Retry'),
-        ),
-      ],
-    ),
-  );
-}
-
-class _RequestDetails extends StatelessWidget {
-  const _RequestDetails({required this.sos, required this.syncState});
-
-  final SosModel? sos;
-  final SosSyncState syncState;
-
-  @override
-  Widget build(BuildContext context) {
-    final shortcut = sos?.settingsSnapshot['shortcut'] as String?;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Request details',
-          style: TextStyle(
-            color: AppPalette.text,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 10),
-        _DetailRow(label: 'Delivery', value: _syncLabel(syncState)),
-        _DetailRow(
-          label: 'Location captured',
-          value: sos == null ? '—' : _formatTime(sos!.locationCapturedAt),
-        ),
-        if (shortcut != null && shortcut.trim().isNotEmpty)
-          _DetailRow(label: 'Shortcut', value: shortcut),
-        _DetailRow(
-          label: 'Request ID',
-          value: sos == null ? '—' : _shortId(sos!.id),
-          isLast: true,
-        ),
-      ],
-    );
-  }
-}
-
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({
-    required this.label,
-    required this.value,
-    this.isLast = false,
-  });
-
-  final String label;
-  final String value;
-  final bool isLast;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(vertical: 10),
-    decoration: BoxDecoration(
-      border: isLast
-          ? null
-          : const Border(bottom: BorderSide(color: AppPalette.border)),
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(color: AppPalette.textMuted, fontSize: 13),
-          ),
-        ),
-        const SizedBox(width: 16),
-        Flexible(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: AppPalette.text,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
         ),
       ],
     ),
@@ -554,63 +739,6 @@ class _NoActiveSosSheet extends StatelessWidget {
 
 enum _TimelineState { done, current, pending, error }
 
-class _TrackingStatus {
-  const _TrackingStatus({
-    required this.title,
-    required this.message,
-    required this.icon,
-    required this.foreground,
-    required this.background,
-  });
-
-  final String title;
-  final String message;
-  final IconData icon;
-  final Color foreground;
-  final Color background;
-
-  factory _TrackingStatus.from(SosProvider provider, {required bool accepted}) {
-    if (provider.syncState == SosSyncState.permanentFailure) {
-      return const _TrackingStatus(
-        title: 'Action required',
-        message:
-            'The SOS is safe on this device but the server rejected it. Review the error below.',
-        icon: Icons.error_outline_rounded,
-        foreground: AppPalette.emergency,
-        background: Color(0xFFFFECEB),
-      );
-    }
-    if (provider.syncState == SosSyncState.retryPending) {
-      return const _TrackingStatus(
-        title: 'Waiting for connection',
-        message:
-            'The app will retry automatically and keep the SOS stored on this device.',
-        icon: Icons.cloud_off_outlined,
-        foreground: Color(0xFF795B22),
-        background: Color(0xFFFFF7E6),
-      );
-    }
-    if (!accepted) {
-      return const _TrackingStatus(
-        title: 'Sending your SOS',
-        message:
-            'Keep the app connected while the request is delivered to the emergency system.',
-        icon: Icons.cloud_upload_outlined,
-        foreground: AppPalette.primaryDark,
-        background: AppPalette.surfaceMuted,
-      );
-    }
-    return const _TrackingStatus(
-      title: 'Finding nearby help',
-      message:
-          'The emergency system received your SOS and is notifying eligible supporters.',
-      icon: Icons.radar_rounded,
-      foreground: Color(0xFF2E641F),
-      background: AppPalette.surfaceMuted,
-    );
-  }
-}
-
 String _formatTime(DateTime value) {
   final local = value.toLocal();
   final hour = local.hour.toString().padLeft(2, '0');
@@ -618,13 +746,19 @@ String _formatTime(DateTime value) {
   return '$hour:$minute';
 }
 
-String _shortId(String id) => id.length <= 8 ? id : id.substring(id.length - 8);
+String _initials(String value) {
+  final parts = value
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((part) => part.isNotEmpty);
+  final letters = parts.take(2).map((part) => part[0].toUpperCase()).join();
+  return letters.isEmpty ? 'S' : letters;
+}
 
-String _syncLabel(SosSyncState state) => switch (state) {
-  SosSyncState.idle => 'Saved',
-  SosSyncState.pending => 'Queued',
-  SosSyncState.syncing => 'Sending',
-  SosSyncState.success => 'Delivered',
-  SosSyncState.retryPending => 'Retry pending',
-  SosSyncState.permanentFailure => 'Failed',
+String _supporterStatusLabel(String status) => switch (status) {
+  'en_route' => 'On the way',
+  'arrived' => 'Arrived',
+  'reserved' => 'Waiting for your confirmation',
+  'pending_review' => 'Support completed',
+  _ => 'Accepted',
 };

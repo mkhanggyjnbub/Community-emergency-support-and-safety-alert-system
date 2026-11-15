@@ -12,7 +12,7 @@ using SOS.BLL.DTOs.Notifications;
 
 namespace SOS.BLL.Services.Implementations;
 
-public sealed class NotificationService : INotificationService, IMapModerationNotifier
+public sealed class NotificationService : INotificationService, IMapModerationNotifier, ICredibilitySupportNotifier
 {
     private readonly INotificationRepository _notificationRepository;
     private readonly ISafetyCircleRepository _safetyCircleRepository;
@@ -563,6 +563,160 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         }
     }
 
+    public Task NotifyCredibilityPointChangedAsync(
+        Guid administratorId,
+        Guid recipientUserId,
+        int pointDelta,
+        int balanceAfter,
+        string reason,
+        CancellationToken cancellationToken = default) =>
+        QueueUserDomainNotificationAsync(
+            recipientUserId,
+            administratorId,
+            null,
+            NotificationConstants.CredibilityPointChangedType,
+            "Credibility score updated",
+            $"Your credibility changed by {FormatSignedPoints(pointDelta)}. " +
+            $"Your new score is {balanceAfter}/100. Reason: {NormalizeNotificationReason(reason)}",
+            NotificationConstants.CredibilityTarget,
+            recipientUserId,
+            cancellationToken);
+
+    public Task NotifyCredibilityRestoreRequestedAsync(
+        Guid requesterUserId,
+        Guid restoreRequestId,
+        CancellationToken cancellationToken = default) =>
+        QueueAdministratorDomainNotificationAsync(
+            requesterUserId,
+            NotificationConstants.CredibilityRestoreRequestedType,
+            "New credibility restore request",
+            "A user submitted a credibility restore request. Review the pending request.",
+            NotificationConstants.PointRestoreRequestTarget,
+            restoreRequestId,
+            cancellationToken);
+
+    public Task NotifyCredibilityRestoreReviewedAsync(
+        Guid reviewerStaffId,
+        Guid requesterUserId,
+        Guid restoreRequestId,
+        string decision,
+        int? restoredPoints,
+        string reviewNote,
+        CancellationToken cancellationToken = default)
+    {
+        var approved = string.Equals(decision, "approved", StringComparison.OrdinalIgnoreCase);
+        var result = approved
+            ? $"approved and {restoredPoints ?? 0} credibility point(s) were restored"
+            : "rejected";
+        return QueueUserDomainNotificationAsync(
+            requesterUserId,
+            reviewerStaffId,
+            null,
+            NotificationConstants.CredibilityRestoreReviewedType,
+            $"Credibility restore request {(approved ? "approved" : "rejected")}",
+            $"Your credibility restore request was {result}. " +
+            $"Reviewer note: {NormalizeNotificationReason(reviewNote)}",
+            NotificationConstants.PointRestoreRequestTarget,
+            restoreRequestId,
+            cancellationToken);
+    }
+
+    public Task NotifyViolationAppliedAsync(
+        Guid? handledByStaffId,
+        Guid recipientUserId,
+        Guid violationRecordId,
+        int credibilityDeduction,
+        int supportPointDeduction,
+        int credibilityBalance,
+        int suspensionMinutes,
+        bool permanentSuspension,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        var consequences = new List<string>();
+        if (credibilityDeduction > 0)
+            consequences.Add($"{credibilityDeduction} credibility point(s) deducted (new score: {credibilityBalance}/100)");
+        if (supportPointDeduction > 0)
+            consequences.Add($"{supportPointDeduction} Support Point(s) deducted");
+        if (permanentSuspension)
+            consequences.Add("account permanently suspended");
+        else if (suspensionMinutes > 0)
+            consequences.Add($"account suspended for {FormatDuration(suspensionMinutes)}");
+        if (consequences.Count == 0)
+            consequences.Add("violation recorded with no additional point deduction");
+
+        return QueueUserDomainNotificationAsync(
+            recipientUserId,
+            handledByStaffId,
+            null,
+            NotificationConstants.ViolationPenaltyAppliedType,
+            "A violation penalty was applied",
+            $"Consequences: {string.Join("; ", consequences)}. " +
+            $"Reason: {NormalizeNotificationReason(reason)}",
+            NotificationConstants.ViolationRecordTarget,
+            violationRecordId,
+            cancellationToken);
+    }
+
+    public Task NotifySupportPointChangedAsync(
+        Guid administratorId,
+        Guid recipientUserId,
+        Guid supportPointHistoryId,
+        int pointDelta,
+        int balanceAfter,
+        string reason,
+        CancellationToken cancellationToken = default) =>
+        QueueUserDomainNotificationAsync(
+            recipientUserId,
+            administratorId,
+            null,
+            NotificationConstants.SupportPointChangedType,
+            "Support Points updated",
+            $"Your Support Points changed by {FormatSignedPoints(pointDelta)}. " +
+            $"Your new balance is {balanceAfter}. Reason: {NormalizeNotificationReason(reason)}",
+            NotificationConstants.SupportPointHistoryTarget,
+            supportPointHistoryId,
+            cancellationToken);
+
+    public Task NotifySupportRestoreRequestedAsync(
+        Guid requesterUserId,
+        Guid restoreRequestId,
+        CancellationToken cancellationToken = default) =>
+        QueueAdministratorDomainNotificationAsync(
+            requesterUserId,
+            NotificationConstants.SupportRestoreRequestedType,
+            "New Support Point restore request",
+            "A Supporter submitted a Support Point restore request. Review the pending request.",
+            NotificationConstants.PointRestoreRequestTarget,
+            restoreRequestId,
+            cancellationToken);
+
+    public Task NotifySupportRestoreReviewedAsync(
+        Guid reviewerStaffId,
+        Guid requesterUserId,
+        Guid restoreRequestId,
+        string decision,
+        int? restoredPoints,
+        string reviewNote,
+        CancellationToken cancellationToken = default)
+    {
+        var approved = string.Equals(decision, "approved", StringComparison.OrdinalIgnoreCase);
+        var result = approved
+            ? $"approved and {restoredPoints ?? 0} Support Point(s) were restored"
+            : "rejected";
+        return QueueUserDomainNotificationAsync(
+            requesterUserId,
+            reviewerStaffId,
+            null,
+            NotificationConstants.SupportRestoreReviewedType,
+            $"Support Point restore request {(approved ? "approved" : "rejected")}",
+            $"Your Support Point restore request was {result}. " +
+            $"Reviewer note: {NormalizeNotificationReason(reviewNote)}",
+            NotificationConstants.PointRestoreRequestTarget,
+            restoreRequestId,
+            cancellationToken);
+    }
+
     public async Task<NotificationResponse> QueueSafetyCircleRequestResultAsync(
         Guid ownerUserId, Guid requesterId, Guid circleMemberId, bool approved,
         CancellationToken cancellationToken = default)
@@ -729,6 +883,216 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         }
     }
 
+    public async Task QueueRescueAcceptedAsync(
+        Guid requesterId,
+        Guid supporterId,
+        string supporterName,
+        Guid sosRequestId,
+        Guid rescueRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        if (requesterId == Guid.Empty || supporterId == Guid.Empty ||
+            sosRequestId == Guid.Empty || rescueRequestId == Guid.Empty)
+        {
+            throw new ArgumentException("Rescue notification context is invalid.");
+        }
+        if (await _notificationRepository.ExistsAsync(
+                item => item.NotificationId == rescueRequestId,
+                cancellationToken))
+        {
+            return;
+        }
+
+        var displayName = string.IsNullOrWhiteSpace(supporterName)
+            ? "A Supporter"
+            : supporterName.Trim();
+        var notification = CreateLifecycleNotification(
+            rescueRequestId,
+            supporterId,
+            NotificationConstants.RescueAcceptedType,
+            "Your SOS has been accepted",
+            $"{displayName} is responding to your SOS request.",
+            sosRequestId,
+            [requesterId]);
+        await SaveAndPublishLifecycleAsync(
+            notification,
+            [requesterId],
+            displayName,
+            "Supporter",
+            cancellationToken);
+    }
+
+    public async Task QueueRescueCancelledAsync(
+        Guid requesterId,
+        Guid supporterId,
+        string supporterName,
+        Guid sosRequestId,
+        Guid rescueRequestId,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        if (requesterId == Guid.Empty || supporterId == Guid.Empty ||
+            sosRequestId == Guid.Empty || rescueRequestId == Guid.Empty)
+            throw new ArgumentException("Rescue cancellation notification context is invalid.");
+
+        var displayName = string.IsNullOrWhiteSpace(supporterName)
+            ? "A Supporter"
+            : supporterName.Trim();
+        var normalizedReason = reason.Trim();
+        var notification = CreateLifecycleNotification(
+            Guid.CreateVersion7(),
+            supporterId,
+            NotificationConstants.RescueCancelledType,
+            "A Supporter cannot continue",
+            $"{displayName} cancelled their response: {normalizedReason}. The system is finding another Supporter.",
+            sosRequestId,
+            [requesterId]);
+        await SaveAndPublishLifecycleAsync(
+            notification,
+            [requesterId],
+            displayName,
+            "Supporter",
+            cancellationToken);
+    }
+
+    public async Task QueueAdditionalRescueAcceptedAsync(
+        Guid requestingSupporterId,
+        Guid acceptedSupporterId,
+        string acceptedSupporterName,
+        Guid sosRequestId,
+        Guid rescueRequestId,
+        Guid additionalRescueRequestId,
+        int acceptedCount,
+        int requestedCount,
+        CancellationToken cancellationToken = default)
+    {
+        if (requestingSupporterId == Guid.Empty || acceptedSupporterId == Guid.Empty ||
+            sosRequestId == Guid.Empty || rescueRequestId == Guid.Empty ||
+            additionalRescueRequestId == Guid.Empty)
+            throw new ArgumentException("Additional rescue acceptance context is invalid.");
+
+        var dispatcherIds = (await _staffRepository.GetStaffsAsync(
+                "Dispatcher", "active", null, cancellationToken))
+            .Select(staff => staff.StaffId)
+            .Distinct()
+            .ToArray();
+        var notificationId = Guid.CreateVersion7();
+        var displayName = string.IsNullOrWhiteSpace(acceptedSupporterName)
+            ? "A Supporter"
+            : acceptedSupporterName.Trim();
+        var fulfilled = acceptedCount >= requestedCount;
+        var notification = new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByAppUserId = acceptedSupporterId,
+            NotificationType = NotificationConstants.AdditionalRescueAcceptedType,
+            Title = fulfilled
+                ? "Reinforcement request fulfilled"
+                : "A Supporter accepted reinforcement",
+            Content = $"{displayName} accepted the reinforcement request " +
+                $"({acceptedCount}/{requestedCount} assigned).",
+            TargetType = NotificationConstants.SosRequestTarget,
+            TargetId = sosRequestId,
+            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
+            TargetAudiences = ["supporter", "dispatcher"],
+            RecipientScope = "rescue",
+            LifecycleStatus = NotificationConstants.SentStatus,
+            NotificationRecipients =
+            [
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    AppUserId = requestingSupporterId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                },
+                .. dispatcherIds.Select(dispatcherId => new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    StaffId = dispatcherId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                })
+            ]
+        };
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+        var response = notification.ToQueuedResponse();
+        await PublishUserNotificationAsync(requestingSupporterId, response, cancellationToken);
+        foreach (var dispatcherId in dispatcherIds)
+        {
+            try
+            {
+                await _realtimePublisher.PublishToStaffAsync(
+                    dispatcherId, response, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Additional rescue acceptance {NotificationId} could not be delivered to Dispatcher {DispatcherId}.",
+                    notificationId,
+                    dispatcherId);
+            }
+        }
+    }
+
+    public async Task QueueSosClosedAsync(
+        Guid requesterId,
+        Guid sosRequestId,
+        string reasonCode,
+        string reason,
+        IReadOnlyCollection<Guid>? activeSupporterIds = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (requesterId == Guid.Empty || sosRequestId == Guid.Empty)
+            throw new ArgumentException("SOS cancellation notification context is invalid.");
+        if (await _notificationRepository.ExistsAsync(
+                item => (item.NotificationType == NotificationConstants.SosCancelledType ||
+                         item.NotificationType == NotificationConstants.SosSafeType) &&
+                    item.TargetType == NotificationConstants.SosRequestTarget &&
+                    item.TargetId == sosRequestId,
+                cancellationToken))
+        {
+            return;
+        }
+
+        var originalRecipientIds = await _notificationRepository.GetAppUserRecipientIdsAsync(
+                sosRequestId,
+                cancellationToken);
+        var eligibleRecipientIds = activeSupporterIds?.ToHashSet() ?? [];
+        var safetyCircleParticipantIds = await _safetyCircleRepository
+            .GetAcceptedParticipantUserIdsAsync(requesterId, cancellationToken);
+        eligibleRecipientIds.UnionWith(safetyCircleParticipantIds);
+        var recipientIds = originalRecipientIds
+            .Where(id => id != requesterId)
+            .Where(eligibleRecipientIds.Contains)
+            .Distinct()
+            .ToArray();
+        if (recipientIds.Length == 0) return;
+
+        var notification = CreateLifecycleNotification(
+            Guid.CreateVersion7(),
+            requesterId,
+            string.Equals(reasonCode, "safe", StringComparison.OrdinalIgnoreCase)
+                ? NotificationConstants.SosSafeType
+                : NotificationConstants.SosCancelledType,
+            "SOS request ended",
+            string.IsNullOrWhiteSpace(reason)
+                ? "The requester ended this SOS request."
+                : $"The requester ended this SOS request: {reason.Trim()}",
+            sosRequestId,
+            recipientIds);
+        await SaveAndPublishLifecycleAsync(
+            notification,
+            recipientIds,
+            "Community member",
+            "Customer",
+            cancellationToken);
+    }
+
     public async Task NotifySosAsync(
         Guid requesterId, string requesterName, string? requesterPhoneNumber,
         string sosContent, Guid sosRequestId,
@@ -869,6 +1233,76 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
                 _logger.LogWarning(exception,
                     "SOS notification {NotificationId} could not be delivered to staff {RecipientId}.",
                     notification.NotificationId, recipientId);
+            }
+        }
+    }
+
+    private static Notification CreateLifecycleNotification(
+        Guid notificationId,
+        Guid createdByUserId,
+        string type,
+        string title,
+        string content,
+        Guid sosRequestId,
+        IReadOnlyCollection<Guid> recipientIds) => new()
+    {
+        NotificationId = notificationId,
+        CreatedByAppUserId = createdByUserId,
+        NotificationType = type,
+        Title = title,
+        Content = content,
+        TargetType = NotificationConstants.SosRequestTarget,
+        TargetId = sosRequestId,
+        CreatedAt = DateTime.UtcNow,
+        NotificationRecipients = recipientIds.Select(recipientId =>
+            new NotificationRecipient
+            {
+                RecipientId = Guid.CreateVersion7(),
+                NotificationId = notificationId,
+                AppUserId = recipientId,
+                DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                IsHidden = false
+            }).ToList()
+    };
+
+    private async Task SaveAndPublishLifecycleAsync(
+        Notification notification,
+        IReadOnlyCollection<Guid> recipientIds,
+        string senderName,
+        string senderRole,
+        CancellationToken cancellationToken)
+    {
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+        var response = new NotificationResponse
+        {
+            NotificationId = notification.NotificationId,
+            NotificationType = notification.NotificationType,
+            Title = notification.Title,
+            Summary = notification.Content,
+            SenderName = senderName,
+            SenderRole = senderRole,
+            TargetType = notification.TargetType,
+            TargetId = notification.TargetId,
+            CreatedAt = notification.CreatedAt,
+            IsRead = false
+        };
+        foreach (var recipientId in recipientIds)
+        {
+            try
+            {
+                await _realtimePublisher.PublishToUserAsync(
+                    recipientId,
+                    response,
+                    cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Lifecycle notification {NotificationId} could not be delivered to {RecipientId}.",
+                    notification.NotificationId,
+                    recipientId);
             }
         }
     }
@@ -1050,7 +1484,9 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
                         notification.Title, notification.Content,
                         notification.CreatedByStaff?.FullName ?? "Community SOS",
                         notification.CreatedByStaff?.Position ?? "System",
-                        notification.CreatedAt, cancellationToken);
+                        notification.CreatedAt,
+                        NotificationConstants.EmergencyType,
+                        cancellationToken);
                     if (push.FailedCount > 0)
                         _logger.LogWarning("Emergency notification {NotificationId}: {AcceptedCount} push requests accepted and {FailedCount} failed. FCM acceptance does not confirm device receipt.",
                             notification.NotificationId, push.AcceptedCount, push.FailedCount);
@@ -1069,6 +1505,161 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         notification.FailedAt = null;
         notification.FailureReason = null;
         await _notificationRepository.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task QueueUserDomainNotificationAsync(
+        Guid recipientUserId,
+        Guid? createdByStaffId,
+        Guid? createdByAppUserId,
+        string notificationType,
+        string title,
+        string content,
+        string targetType,
+        Guid targetId,
+        CancellationToken cancellationToken)
+    {
+        if (recipientUserId == Guid.Empty || targetId == Guid.Empty)
+            throw new ArgumentException("Domain notification context is invalid.");
+
+        var notificationId = Guid.CreateVersion7();
+        var notification = new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByStaffId = createdByStaffId,
+            CreatedByAppUserId = createdByAppUserId,
+            NotificationType = notificationType,
+            Title = title,
+            Content = content,
+            TargetType = targetType,
+            TargetId = targetId,
+            CreatedAt = UtcNow,
+            LifecycleStatus = NotificationConstants.SentStatus,
+            SentAt = UtcNow,
+            NotificationRecipients =
+            [
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    AppUserId = recipientUserId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                }
+            ]
+        };
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+        await PublishUserNotificationAsync(
+            recipientUserId,
+            notification.ToQueuedResponse(),
+            cancellationToken);
+    }
+
+    private async Task QueueAdministratorDomainNotificationAsync(
+        Guid requesterUserId,
+        string notificationType,
+        string title,
+        string content,
+        string targetType,
+        Guid targetId,
+        CancellationToken cancellationToken)
+    {
+        if (requesterUserId == Guid.Empty || targetId == Guid.Empty)
+            throw new ArgumentException("Domain notification context is invalid.");
+
+        var administrators = await _staffRepository.GetStaffsAsync(
+            "Administrator",
+            "active",
+            null,
+            cancellationToken);
+        var administratorIds = administrators
+            .Where(staff =>
+                string.Equals(staff.Position, "Administrator", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(staff.Status, "active", StringComparison.OrdinalIgnoreCase))
+            .Select(staff => staff.StaffId)
+            .Distinct()
+            .ToArray();
+        if (administratorIds.Length == 0)
+        {
+            _logger.LogWarning(
+                "No active Administrator could receive {NotificationType} for target {TargetId}.",
+                notificationType,
+                targetId);
+            return;
+        }
+
+        var requester = await _userRepository.FirstOrDefaultAsync(
+            user => user.AppUserId == requesterUserId,
+            cancellationToken);
+        var notificationId = Guid.CreateVersion7();
+        var notification = new Notification
+        {
+            NotificationId = notificationId,
+            CreatedByAppUserId = requesterUserId,
+            CreatedByAppUser = requester,
+            NotificationType = notificationType,
+            Title = title,
+            Content = content,
+            TargetType = targetType,
+            TargetId = targetId,
+            TargetAudiences = ["administrator"],
+            CreatedAt = UtcNow,
+            LifecycleStatus = NotificationConstants.SentStatus,
+            SentAt = UtcNow,
+            NotificationRecipients = administratorIds.Select(administratorId =>
+                new NotificationRecipient
+                {
+                    RecipientId = Guid.CreateVersion7(),
+                    NotificationId = notificationId,
+                    StaffId = administratorId,
+                    DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
+                    IsHidden = false
+                }).ToList()
+        };
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        await _notificationRepository.SaveChangesAsync(cancellationToken);
+
+        var response = notification.ToQueuedResponse();
+        foreach (var administratorId in administratorIds)
+        {
+            try
+            {
+                await _realtimePublisher.PublishToStaffAsync(
+                    administratorId,
+                    response,
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Notification {NotificationId} could not be delivered to Administrator {RecipientId}.",
+                    notificationId,
+                    administratorId);
+            }
+        }
+    }
+
+    private static string FormatSignedPoints(int value) => value > 0 ? $"+{value}" : value.ToString();
+
+    private static string NormalizeNotificationReason(string value)
+    {
+        var normalized = value.Trim();
+        const int maximumLength = 500;
+        return normalized.Length <= maximumLength
+            ? normalized
+            : normalized[..maximumLength].TrimEnd() + "...";
+    }
+
+    private static string FormatDuration(int minutes)
+    {
+        if (minutes % 1440 == 0) return $"{minutes / 1440} day(s)";
+        if (minutes % 60 == 0) return $"{minutes / 60} hour(s)";
+        return $"{minutes} minute(s)";
     }
 
     private string? ResolveCanonicalAddress(Notification notification) =>

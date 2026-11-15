@@ -1,16 +1,29 @@
+using Microsoft.Extensions.Logging;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.DTOs.Violations;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class ViolationEnforcementService : IViolationEnforcementService
 {
     private readonly IViolationEnforcementRepository _repository;
+    private readonly ICredibilitySupportNotifier? _notifier;
+    private readonly ILogger<ViolationEnforcementService>? _logger;
+    private readonly ICredibilitySupportRealtimePublisher? _realtimePublisher;
 
-    public ViolationEnforcementService(IViolationEnforcementRepository repository)
+    public ViolationEnforcementService(
+        IViolationEnforcementRepository repository,
+        ICredibilitySupportNotifier? notifier = null,
+        ILogger<ViolationEnforcementService>? logger = null,
+        ICredibilitySupportRealtimePublisher? realtimePublisher = null)
     {
         _repository = repository;
+        _notifier = notifier;
+        _logger = logger;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task<ViolationRecordResponseDto> ApplyAsync(
@@ -56,6 +69,13 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
             reason,
             $"violation:{requestKey}",
             cancellationToken);
+
+        await TryNotifyAsync(
+            handledByStaffId,
+            record,
+            user,
+            cancellationToken);
+        await PublishAppliedChangesAsync(record, cancellationToken);
 
         return ToResponse(record, user);
     }
@@ -107,12 +127,49 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
                 normalizedReason,
                 $"automatic:{normalizedKey}",
                 cancellationToken);
+            await TryNotifyAsync(null, record, user, cancellationToken);
+            await PublishAppliedChangesAsync(record, cancellationToken);
             return ToResponse(record, user);
         }
         catch (InvalidOperationException exception)
             when (exception.Message == "This violation has already been applied.")
         {
             return null;
+        }
+    }
+
+    private async Task TryNotifyAsync(
+        Guid? handledByStaffId,
+        SOS.DAL.Entities.ViolationRecord record,
+        SOS.DAL.Entities.AppUser user,
+        CancellationToken cancellationToken)
+    {
+        if (_notifier is null) return;
+        try
+        {
+            await _notifier.NotifyViolationAppliedAsync(
+                handledByStaffId,
+                record.UserId,
+                record.ViolationRecordId,
+                record.AppliedCredibilityDeduction,
+                record.AppliedSupportPointDeduction,
+                user.CredibilityScore,
+                record.AppliedSuspensionMinutes,
+                record.AppliedPermanentSuspension,
+                record.Reason,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(
+                exception,
+                "Notification {NotificationType} for violation {ViolationRecordId} could not be queued.",
+                NotificationConstants.ViolationPenaltyAppliedType,
+                record.ViolationRecordId);
         }
     }
 
@@ -132,4 +189,38 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
             record.Status,
             record.Reason,
             record.CreatedAt);
+
+    private async Task PublishAppliedChangesAsync(
+        SOS.DAL.Entities.ViolationRecord record,
+        CancellationToken cancellationToken)
+    {
+        if (_realtimePublisher is null) return;
+        if (record.AppliedCredibilityDeduction > 0)
+        {
+            await RealtimePublishHelper.TryPublishAsync(
+                () => _realtimePublisher.PublishCredibilityChangedAsync(
+                    new AccountMetricChangedDto(
+                        Guid.NewGuid(), record.UserId, "violation_penalty",
+                        record.ViolationRecordId, DateTime.UtcNow),
+                    cancellationToken),
+                _logger,
+                CredibilityRealtimeConstants.CredibilityChangedEvent,
+                record.ViolationRecordId,
+                cancellationToken);
+        }
+
+        if (record.AppliedSupportPointDeduction > 0)
+        {
+            await RealtimePublishHelper.TryPublishAsync(
+                () => _realtimePublisher.PublishSupportPointsChangedAsync(
+                    new AccountMetricChangedDto(
+                        Guid.NewGuid(), record.UserId, "violation_penalty",
+                        record.ViolationRecordId, DateTime.UtcNow),
+                    cancellationToken),
+                _logger,
+                CredibilityRealtimeConstants.SupportPointsChangedEvent,
+                record.ViolationRecordId,
+                cancellationToken);
+        }
+    }
 }

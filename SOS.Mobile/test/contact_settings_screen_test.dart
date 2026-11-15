@@ -21,12 +21,12 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetViewInsets);
     final session = SessionProvider(LocalSessionRepository())
       ..currentUser = const UserModel(
         id: '018f47a0-7b7c-7000-8000-000000000001',
         fullName: 'Test',
         email: 'test@example.test',
+        contentTemplate: 'SOS settings content',
       )
       ..state = SessionState.authenticated;
     final repository = _Contacts();
@@ -66,10 +66,8 @@ void main() {
       isA<FilledButton>(),
     );
 
-    await tester.enterText(
-      find.byKey(const Key('sms-content-field')),
-      'Unsaved SMS content',
-    );
+    expect(find.byKey(const Key('sms-content-field')), findsNothing);
+    expect(find.text('SMS content'), findsNothing);
     await tester.enterText(
       find.byKey(const Key('contact-name-field')),
       'Family',
@@ -80,41 +78,10 @@ void main() {
     );
     await tester.tap(find.text('+ Add number'));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Location Sharing for Emergency Contacts'),
-      findsOneWidget,
-    );
-    expect(repository.saved.contacts, isEmpty);
-    await tester.tap(find.byKey(const Key('confirm-location-sharing-button')));
-    await tester.pumpAndSettle();
+    expect(find.text('Location Sharing for Emergency Contacts'), findsNothing);
     expect(find.text('Family'), findsOneWidget);
     expect(repository.saved.contacts.single.contactName, 'Family');
-    expect(repository.saved.smsContent, 'Stored SMS content');
-    expect(
-      tester
-          .widget<TextField>(find.byKey(const Key('sms-content-field')))
-          .controller
-          ?.text,
-      'Unsaved SMS content',
-    );
-    expect(find.byType(SnackBar), findsNothing);
-
-    await tester.tap(find.byKey(const Key('cancel-sms-content-button')));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<TextField>(find.byKey(const Key('sms-content-field')))
-          .controller
-          ?.text,
-      'Stored SMS content',
-    );
-    await tester.enterText(
-      find.byKey(const Key('sms-content-field')),
-      'Saved SMS content',
-    );
-    await tester.tap(find.byKey(const Key('save-sms-content-button')));
-    await tester.pumpAndSettle();
-    expect(repository.saved.smsContent, 'Saved SMS content');
+    expect(repository.saved.smsContent, 'SOS settings content');
     expect(find.byType(SnackBar), findsNothing);
 
     await tester.tap(find.byTooltip('Edit contact'));
@@ -141,17 +108,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(repository.saved.contacts, isEmpty);
     expect(find.text('Family edited'), findsNothing);
-
-    await tester.ensureVisible(find.byKey(const Key('sms-content-field')));
-    await tester.showKeyboard(find.byKey(const Key('sms-content-field')));
-    tester.view.viewInsets = const FakeViewPadding(bottom: 500);
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .getBottomRight(find.byKey(const Key('save-sms-content-button')))
-          .dy,
-      lessThanOrEqualTo(tester.view.physicalSize.height - 500),
-    );
   });
 }
 

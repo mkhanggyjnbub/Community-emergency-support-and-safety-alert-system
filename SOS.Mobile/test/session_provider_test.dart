@@ -214,6 +214,45 @@ void main() {
 
     expect(provider.currentUser?.notifySafetyCircle, isTrue);
   });
+  test('token refresh preserves SOS settings saved on this device', () async {
+    final savedAt = DateTime.utc(2026, 11, 13, 9);
+    final localUser = user.copyWith(
+      contentTemplate: 'Saved emergency message',
+      autoRecordEvidence: true,
+      notifyContacts: false,
+      notifySafetyCircle: true,
+      useContactSettings: false,
+      sosSettingsUpdatedAt: savedAt,
+    );
+    final repository = _FakeSessionRepository(
+      user: localUser,
+      token: 'expired',
+      refreshToken: 'refresh',
+    );
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+    await provider.initialize();
+    final auth = _PendingRefreshRepository();
+
+    final pending = provider.attemptRefresh(auth);
+    await auth.started.future;
+    auth.result.complete(
+      LoginResult(
+        user: user,
+        accessToken: _jwt(user.id),
+        refreshToken: 'rotated',
+      ),
+    );
+
+    expect(await pending, isTrue);
+    expect(provider.currentUser?.contentTemplate, 'Saved emergency message');
+    expect(provider.currentUser?.autoRecordEvidence, isTrue);
+    expect(provider.currentUser?.notifyContacts, isFalse);
+    expect(provider.currentUser?.notifySafetyCircle, isTrue);
+    expect(provider.currentUser?.useContactSettings, isFalse);
+    expect(provider.currentUser?.sosSettingsUpdatedAt, savedAt);
+    expect(repository.user, provider.currentUser);
+  });
   test('refresh completing after logout cannot restore credentials', () async {
     final repository = _FakeSessionRepository(
       user: user,

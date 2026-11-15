@@ -72,6 +72,9 @@ public partial class AppUser
 
     public virtual ICollection<AiAnalysisResult> AiAnalysisResults { get; set; } = new List<AiAnalysisResult>();
 
+    public virtual ICollection<AdditionalRescueRequest> AdditionalRescueRequests { get; set; } =
+        new List<AdditionalRescueRequest>();
+
     public virtual ICollection<AiChatLog> AiChatLogs { get; set; } = new List<AiChatLog>();
 
     public virtual ICollection<AuthToken> AuthTokens { get; set; } = new List<AuthToken>();

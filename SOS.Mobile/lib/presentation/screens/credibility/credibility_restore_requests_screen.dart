@@ -11,9 +11,11 @@ class CredibilityRestoreRequestsScreen extends StatefulWidget {
   const CredibilityRestoreRequestsScreen({
     super.key,
     required this.includeSupportPoints,
+    this.initialSupportPoints = false,
   });
 
   final bool includeSupportPoints;
+  final bool initialSupportPoints;
 
   @override
   State<CredibilityRestoreRequestsScreen> createState() =>
@@ -134,6 +136,9 @@ class _CredibilityRestoreRequestsScreenState
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: widget.includeSupportPoints ? 2 : 1,
+      initialIndex: widget.includeSupportPoints && widget.initialSupportPoints
+          ? 1
+          : 0,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Restore requests'),

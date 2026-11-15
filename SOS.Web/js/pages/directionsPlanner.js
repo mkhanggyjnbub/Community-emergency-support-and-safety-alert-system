@@ -260,7 +260,11 @@ export function mountDirectionsPlanner(root, map, options = {}) {
     refreshMarkers();
   }
 
-  function setDestination(point, label = "Selected destination") {
+  function setDestination(
+    point,
+    label = "Selected destination",
+    { useCurrentLocation: autoLocate = false } = {},
+  ) {
     if (pickingPoint) stopMapPicking();
     destination = { latitude: Number(point.latitude), longitude: Number(point.longitude) };
     destinationLabel = label;
@@ -273,6 +277,7 @@ export function mountDirectionsPlanner(root, map, options = {}) {
       : "Choose your current location or search for a starting point.";
     open();
     if (origin) void calculate();
+    else if (autoLocate) useCurrentLocation();
   }
 
   function renderOriginResults(results) {

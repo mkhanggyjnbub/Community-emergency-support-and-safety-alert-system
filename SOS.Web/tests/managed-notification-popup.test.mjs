@@ -17,9 +17,22 @@ const notification = {
   createdAt: '2026-11-03T05:30:00Z',
 };
 
-test('managed popup accepts only dispatcher emergency notifications for app users', () => {
+test('managed popup accepts emergency and SOS lifecycle notifications for app users', () => {
   assert.equal(shouldShowManagedNotificationPopup(notification, 'Customer'), false);
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'emergency' }, 'Supporter'), true);
+  const currentSos = { ...notification, notificationType: 'sos_alert', createdAt: new Date().toISOString() };
+  assert.equal(shouldShowManagedNotificationPopup(currentSos, 'Supporter'), true);
+  assert.equal(shouldShowManagedNotificationPopup(currentSos, 'Customer'), false);
+  assert.equal(shouldShowManagedNotificationPopup({ ...currentSos, createdAt: '2026-11-05T04:06:00Z' }, 'Supporter'), false);
+  assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'rescue_accepted' }, 'Customer'), true);
+  assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'rescue_cancelled' }, 'Customer'), true);
+  const reinforcement = { ...notification, notificationType: 'additional_rescue_support', createdAt: new Date().toISOString() };
+  assert.equal(shouldShowManagedNotificationPopup(reinforcement, 'Supporter'), true);
+  assert.equal(shouldShowManagedNotificationPopup({ ...reinforcement, createdAt: '2026-11-05T04:06:00Z' }, 'Supporter'), false);
+  assert.equal(shouldShowManagedNotificationPopup(reinforcement, 'Customer'), false);
+  assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'additional_rescue_accepted' }, 'Supporter'), true);
+  assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'sos_cancelled' }, 'Supporter'), true);
+  assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'sos_safe' }, 'Supporter'), true);
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'safety_circle_request' }, 'Customer'), false);
   assert.equal(shouldShowManagedNotificationPopup(notification, 'Administrator'), false);
   assert.equal(shouldShowManagedNotificationPopup(notification, 'Customer', true), false);

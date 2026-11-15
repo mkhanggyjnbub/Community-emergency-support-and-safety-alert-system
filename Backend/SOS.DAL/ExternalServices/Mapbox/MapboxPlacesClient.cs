@@ -112,6 +112,38 @@ public sealed class MapboxPlacesClient : IMapPlacesClient
         }
     }
 
+    public async Task<MapPlaceDetailData?> ReverseGeocodeAsync(
+        double latitude,
+        double longitude,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var token = GetAccessToken();
+            var requestUri =
+                "search/geocode/v6/reverse" +
+                $"?longitude={longitude.ToString(System.Globalization.CultureInfo.InvariantCulture)}" +
+                $"&latitude={latitude.ToString(System.Globalization.CultureInfo.InvariantCulture)}" +
+                $"&access_token={Uri.EscapeDataString(token)}" +
+                "&language=vi&limit=1";
+            var response = await _httpClient.GetFromJsonAsync<MapboxGeocodingResponse>(
+                requestUri,
+                cancellationToken);
+            var feature = response?.Features.FirstOrDefault();
+            return feature is null ? null : ToPlaceDetail(feature, latitude, longitude);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            throw new ExternalServiceUnavailableException(
+                "Mapbox reverse geocoding is unavailable.",
+                exception);
+        }
+    }
+
     private async Task<MapboxGeocodingResponse?> GetGeocodingResponseAsync(
         string query,
         int limit,
@@ -149,11 +181,26 @@ public sealed class MapboxPlacesClient : IMapPlacesClient
             return null;
         }
 
-        var coordinates = feature.Properties.Coordinates;
-        var longitude = coordinates?.Longitude ?? feature.Geometry.Coordinates.ElementAtOrDefault(0);
-        var latitude = coordinates?.Latitude ?? feature.Geometry.Coordinates.ElementAtOrDefault(1);
-        var context = feature.Properties.Context;
+        return ToPlaceDetail(feature);
+    }
 
+    private static MapPlaceDetailData ToPlaceDetail(
+        MapboxFeature feature,
+        double fallbackLatitude = 0,
+        double fallbackLongitude = 0)
+    {
+        var coordinates = feature.Properties.Coordinates;
+        var longitude = coordinates?.Longitude
+            ?? feature.Geometry.Coordinates.ElementAtOrDefault(0);
+        var latitude = coordinates?.Latitude
+            ?? feature.Geometry.Coordinates.ElementAtOrDefault(1);
+        if (feature.Geometry.Coordinates.Length < 2 && coordinates is null)
+        {
+            latitude = fallbackLatitude;
+            longitude = fallbackLongitude;
+        }
+
+        var context = feature.Properties.Context;
         return new MapPlaceDetailData
         {
             Display = GetDisplay(feature),

@@ -32,6 +32,7 @@ public sealed class MapController : ControllerBase
 
     [Authorize(Roles = CheckpointManagerRole)]
     [HttpGet("ai-analysis/{targetType}/{targetId:guid}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType<MapAiAnalysisResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -133,6 +134,36 @@ public sealed class MapController : ControllerBase
         try
         {
             var place = await _mapService.GetPlaceDetailAsync(refId, cancellationToken);
+            return place is null ? NotFound() : Ok(place);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (ExternalServiceUnavailableException exception)
+        {
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [HttpGet("places/reverse")]
+    [ProducesResponseType<MapPlaceDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<MapPlaceDetailResponse>> ReverseGeocode(
+        [FromQuery] double latitude,
+        [FromQuery] double longitude,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var place = await _mapService.ReverseGeocodeAsync(
+                latitude,
+                longitude,
+                cancellationToken);
             return place is null ? NotFound() : Ok(place);
         }
         catch (ArgumentException exception)

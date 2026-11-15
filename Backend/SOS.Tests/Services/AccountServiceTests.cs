@@ -1088,7 +1088,7 @@ public sealed class AccountServiceTests
     public void Controller_RequiresStaffIdentityAndAdminOnlyForCreation()
     {
         var attributes = typeof(AccountController).GetCustomAttributes<AuthorizeAttribute>().ToArray();
-        Assert.IsTrue(attributes.Any(a => a.Roles == "Administrator,Dispatcher,MapModerator"));
+        Assert.IsTrue(attributes.Any(a => a.Roles == "Administrator"));
         Assert.IsTrue(attributes.Any(a => a.Policy == "StaffAccountManagement"));
         Assert.AreEqual("Administrator", typeof(AccountController).GetMethod("CreateAccount")!.GetCustomAttribute<AuthorizeAttribute>()!.Roles);
     }
@@ -1113,7 +1113,7 @@ public sealed class AccountServiceTests
         var create = await AuthorizationPolicy.CombineAsync(policies, attributes.Concat(typeof(AccountController).GetMethod("CreateAccount")!.GetCustomAttributes<AuthorizeAttribute>()));
         foreach (var (role, type, manage, provision) in new[]
         {
-            ("Administrator", "STAFF", true, true), ("Dispatcher", "STAFF", true, false), ("MapModerator", "STAFF", true, false),
+            ("Administrator", "STAFF", true, true), ("Dispatcher", "STAFF", false, false), ("MapModerator", "STAFF", false, false),
             ("Customer", "USER", false, false), ("Supporter", "USER", false, false), ("Administrator", "USER", false, false)
         })
         {

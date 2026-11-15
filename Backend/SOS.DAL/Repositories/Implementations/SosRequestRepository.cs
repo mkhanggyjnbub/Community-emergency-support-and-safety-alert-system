@@ -18,7 +18,22 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
         await Entities
             .AsNoTracking()
             .Include(request => request.RequesterUser)
-            .Where(request => request.Status == "pending" || request.Status == "active")
+            .Include(request => request.RescueRequests)
+            .Where(request => request.Status == "pending" || request.Status == "active" ||
+                request.Status == "pending_confirmation")
+            .OrderByDescending(request => request.TriggeredAt)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<SosRequest>> GetMonitoringAsync(
+        CancellationToken cancellationToken = default) =>
+        await Entities
+            .AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.RescueRequests)
+            .Where(request => request.Status == "pending" || request.Status == "active" ||
+                request.Status == "pending_confirmation" || request.Status == "resolved" ||
+                request.Status == "completed" || request.Status == "closed" ||
+                request.Status == "cancelled")
             .OrderByDescending(request => request.TriggeredAt)
             .ToListAsync(cancellationToken);
 
@@ -33,6 +48,19 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
                 request => request.SosRequestId == sosRequestId,
                 cancellationToken);
     }
+
+    public Task<SosRequest?> GetTrackingAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken = default) =>
+        Entities.AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.AdditionalRescueRequests)
+            .Include(request => request.CompletionConfirmations)
+            .Include(request => request.RescueRequests)
+                .ThenInclude(rescue => rescue.SupporterUser)
+            .SingleOrDefaultAsync(
+                request => request.SosRequestId == sosRequestId,
+                cancellationToken);
 
     public Task<SosRequest?> GetForUpdateAsync(
         Guid sosRequestId,

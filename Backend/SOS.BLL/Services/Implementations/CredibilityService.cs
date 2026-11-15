@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using SOS.BLL.DTOs.Credibility;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -22,10 +25,20 @@ public sealed class CredibilityService : ICredibilityService
         "Vietnam Standard Time",
         "Vietnam Standard Time");
     private readonly ICredibilityRepository _credibilityRepository;
+    private readonly ICredibilitySupportNotifier? _notifier;
+    private readonly ILogger<CredibilityService>? _logger;
+    private readonly ICredibilitySupportRealtimePublisher? _realtimePublisher;
 
-    public CredibilityService(ICredibilityRepository credibilityRepository)
+    public CredibilityService(
+        ICredibilityRepository credibilityRepository,
+        ICredibilitySupportNotifier? notifier = null,
+        ILogger<CredibilityService>? logger = null,
+        ICredibilitySupportRealtimePublisher? realtimePublisher = null)
     {
         _credibilityRepository = credibilityRepository;
+        _notifier = notifier;
+        _logger = logger;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task<CredibilityResponseDto> GetCurrentCredibilityAsync(
@@ -177,6 +190,29 @@ public sealed class CredibilityService : ICredibilityService
 
         var credibilityStatus = CalculateCredibilityStatus(updatedUser.CredibilityScore);
 
+        var appliedHistory = updatedUser.CredibilityHistories
+            .OrderByDescending(history => history.CreatedAt)
+            .FirstOrDefault();
+        if (appliedHistory is not null)
+        {
+            await TryNotifyAsync(
+                () => _notifier!.NotifyCredibilityPointChangedAsync(
+                    currentUserId,
+                    updatedUser.AppUserId,
+                    appliedHistory.PointDelta,
+                    appliedHistory.BalanceAfter,
+                    appliedHistory.Reason,
+                    cancellationToken),
+                NotificationConstants.CredibilityPointChangedType,
+                updatedUser.AppUserId,
+                cancellationToken);
+        }
+        await PublishCredibilityChangedAsync(
+            updatedUser.AppUserId,
+            "manual_adjustment",
+            appliedHistory?.HistoryId,
+            cancellationToken);
+
         var histories = updatedUser.CredibilityHistories
             .Select(h => MapCredibilityHistory(h, request.TargetUserId))
             .ToList();
@@ -271,6 +307,22 @@ public sealed class CredibilityService : ICredibilityService
 
         var created = await _credibilityRepository.AddRestoreRequestAsync(
             restoreRequest,
+            cancellationToken);
+
+        await TryNotifyAsync(
+            () => _notifier!.NotifyCredibilityRestoreRequestedAsync(
+                currentUserId,
+                created.RestoreRequestId,
+                cancellationToken),
+            NotificationConstants.CredibilityRestoreRequestedType,
+            created.RestoreRequestId,
+            cancellationToken);
+        await PublishRestoreRequestChangedAsync(
+            created.RequesterUserId,
+            created.RestoreRequestId,
+            "credibility",
+            "created",
+            created.Status,
             cancellationToken);
 
         return new CredibilityRestoreRequestResponseDto(
@@ -391,6 +443,34 @@ public sealed class CredibilityService : ICredibilityService
             DateTime.UtcNow,
             cancellationToken);
 
+        await TryNotifyAsync(
+            () => _notifier!.NotifyCredibilityRestoreReviewedAsync(
+                reviewerStaffId,
+                reviewed.RequesterUserId,
+                reviewed.RestoreRequestId,
+                decision,
+                reviewed.RestoredPoints,
+                reviewNote,
+                cancellationToken),
+            NotificationConstants.CredibilityRestoreReviewedType,
+            reviewed.RestoreRequestId,
+            cancellationToken);
+        await PublishRestoreRequestChangedAsync(
+            reviewed.RequesterUserId,
+            reviewed.RestoreRequestId,
+            "credibility",
+            "reviewed",
+            reviewed.Status,
+            cancellationToken);
+        if (string.Equals(reviewed.Status, "approved", StringComparison.OrdinalIgnoreCase))
+        {
+            await PublishCredibilityChangedAsync(
+                reviewed.RequesterUserId,
+                "restoration",
+                reviewed.RestoreRequestId,
+                cancellationToken);
+        }
+
         return MapRestoreRequest(reviewed);
     }
 
@@ -432,6 +512,12 @@ public sealed class CredibilityService : ICredibilityService
             CheckInBaseRewardPoints,
             CheckInMaximumStreakBonusPoints,
             MaximumCredibilityScore,
+            cancellationToken);
+
+        await PublishCredibilityChangedAsync(
+            currentUserId,
+            "daily_check_in",
+            checkIn.CheckInId,
             cancellationToken);
 
         return MapCheckIn(
@@ -530,6 +616,70 @@ public sealed class CredibilityService : ICredibilityService
             RestoreReviewNote: latestRestoreRequest?.ReviewNote,
             RestoreRequestedAt: latestRestoreRequest?.CreatedAt,
             RestoreReviewedAt: latestRestoreRequest?.ReviewedAt);
+    }
+
+    private async Task TryNotifyAsync(
+        Func<Task> notification,
+        string notificationType,
+        Guid targetId,
+        CancellationToken cancellationToken)
+    {
+        if (_notifier is null) return;
+        try
+        {
+            await notification();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(
+                exception,
+                "Notification {NotificationType} for target {TargetId} could not be queued.",
+                notificationType,
+                targetId);
+        }
+    }
+
+    private Task PublishCredibilityChangedAsync(
+        Guid userId,
+        string changeType,
+        Guid? resourceId,
+        CancellationToken cancellationToken)
+    {
+        if (_realtimePublisher is null) return Task.CompletedTask;
+        return RealtimePublishHelper.TryPublishAsync(
+            () => _realtimePublisher.PublishCredibilityChangedAsync(
+                new AccountMetricChangedDto(
+                    Guid.NewGuid(), userId, changeType, resourceId, DateTime.UtcNow),
+                cancellationToken),
+            _logger,
+            CredibilityRealtimeConstants.CredibilityChangedEvent,
+            resourceId ?? userId,
+            cancellationToken);
+    }
+
+    private Task PublishRestoreRequestChangedAsync(
+        Guid requesterUserId,
+        Guid restoreRequestId,
+        string pointType,
+        string operation,
+        string status,
+        CancellationToken cancellationToken)
+    {
+        if (_realtimePublisher is null) return Task.CompletedTask;
+        return RealtimePublishHelper.TryPublishAsync(
+            () => _realtimePublisher.PublishRestoreRequestChangedAsync(
+                new RestoreRequestChangedDto(
+                    Guid.NewGuid(), requesterUserId, restoreRequestId, pointType,
+                    operation, status, DateTime.UtcNow),
+                cancellationToken),
+            _logger,
+            CredibilityRealtimeConstants.RestoreRequestChangedEvent,
+            restoreRequestId,
+            cancellationToken);
     }
 
     private static string CalculateCredibilityStatus(int score)

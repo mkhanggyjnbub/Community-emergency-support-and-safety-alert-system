@@ -9,6 +9,7 @@ export function mountEvidencePage(root, session) {
   const error = $("[data-error]");
   const search = $("[data-search]");
   const pinDialog = $("[data-pin-dialog]", document);
+  const pinManageDialog = $("[data-pin-manage-dialog]", document);
   const detailDialog = $("[data-detail-dialog]", document);
   let access = null;
   let items = [];
@@ -62,14 +63,15 @@ export function mountEvidencePage(root, session) {
     const title = $("[data-access-title]");
     const description = $("[data-access-description]");
     const lock = $("[data-lock]");
+    const managePin = $("[data-pin-manage]");
     if (!access?.hasPin) {
       banner.dataset.state = "disabled";
       title.textContent = "Evidence does not have a protection PIN";
-      description.textContent = "Set a PIN in the mobile app before viewing details on the web.";
+      description.textContent = "Create a PIN to protect and view Evidence details.";
     } else if (!access.isEnabled) {
       banner.dataset.state = "disabled";
       title.textContent = "Evidence is disabled";
-      description.textContent = "Enable Evidence again in the mobile app to view files on the web.";
+      description.textContent = "Evidence must be enabled before files can be viewed.";
     } else if (!currentPin) {
       banner.dataset.state = "locked";
       title.textContent = "The list is in protected mode";
@@ -80,6 +82,64 @@ export function mountEvidencePage(root, session) {
       description.textContent = "The web is view-only; your PIN will be cleared when you reload or leave this page.";
     }
     lock.hidden = !currentPin;
+    managePin.hidden = !access;
+    managePin.textContent = access?.hasPin ? "Change PIN" : "Create PIN";
+  }
+
+  function openPinManager() {
+    const form = $("[data-pin-manage-form]", pinManageDialog);
+    const isChange = Boolean(access?.hasPin);
+    form.reset();
+    form.elements.currentPin.required = isChange;
+    $("[data-current-pin-field]", pinManageDialog).hidden = !isChange;
+    $("[data-pin-manage-title]", pinManageDialog).textContent = isChange ? "Change Evidence PIN" : "Create Evidence PIN";
+    $("[data-pin-manage-description]", pinManageDialog).textContent = isChange
+      ? "Verify your current PIN, then enter the new 6-digit PIN twice."
+      : "Create a 6-digit PIN to protect your Evidence files.";
+    $("[data-new-pin-label]", pinManageDialog).textContent = isChange ? "New PIN" : "PIN";
+    $("[data-confirm-pin-label]", pinManageDialog).textContent = isChange ? "Confirm new PIN" : "Confirm PIN";
+    $("[data-pin-manage-submit]", pinManageDialog).textContent = isChange ? "Change PIN" : "Create PIN";
+    $("[data-pin-manage-error]", pinManageDialog).hidden = true;
+    pinManageDialog.showModal();
+    (isChange ? form.elements.currentPin : form.elements.newPin).focus();
+  }
+
+  async function submitPinManager(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submit = $("[data-pin-manage-submit]", pinManageDialog);
+    const dialogError = $("[data-pin-manage-error]", pinManageDialog);
+    const isChange = Boolean(access?.hasPin);
+    const newPin = form.elements.newPin.value;
+    submit.disabled = true;
+    dialogError.hidden = true;
+    try {
+      if (isChange) {
+        await evidenceService.changePin(
+          session.userId,
+          form.elements.currentPin.value,
+          newPin,
+          form.elements.confirmPin.value,
+        );
+        access = await evidenceService.getAccess(session.userId);
+      } else {
+        access = await evidenceService.setPin(session.userId, newPin, form.elements.confirmPin.value);
+      }
+      currentPin = newPin;
+      renderAccess();
+      closeDialog(pinManageDialog);
+      form.reset();
+    } catch (failure) {
+      dialogError.textContent = isChange && failure?.status === 401
+        ? "The current PIN is incorrect."
+        : dataError(failure, `Could not ${isChange ? "change" : "create"} the PIN. Please try again.`);
+      dialogError.hidden = false;
+      const target = isChange && failure?.status === 401 ? form.elements.currentPin : form.elements.newPin;
+      target.focus();
+      target.select();
+    } finally {
+      submit.disabled = false;
+    }
   }
 
   function renderList() {
@@ -144,8 +204,8 @@ export function mountEvidencePage(root, session) {
   }
 
   function openPin() {
-    if (!access?.hasPin) throw new Error("Evidence does not have a PIN. Set one in the mobile app.");
-    if (!access.isEnabled) throw new Error("Evidence is disabled. Enable it again in the mobile app.");
+    if (!access?.hasPin) throw new Error("Evidence does not have a PIN. Create one before viewing details.");
+    if (!access.isEnabled) throw new Error("Evidence is disabled and files cannot be viewed.");
     if (pinRequest) return pinRequest.promise;
     const form = $("[data-pin-form]", pinDialog);
     form.reset();
@@ -262,7 +322,7 @@ export function mountEvidencePage(root, session) {
     }
   }
 
-  for (const dialog of [pinDialog, detailDialog]) {
+  for (const dialog of [pinDialog, pinManageDialog, detailDialog]) {
     dialog.querySelectorAll("[data-close], [data-cancel]").forEach((button) => button.addEventListener("click", () => {
       if (dialog === pinDialog) cancelPin(); else closeDialog(dialog);
     }));
@@ -273,6 +333,8 @@ export function mountEvidencePage(root, session) {
   pinDialog.addEventListener("close", () => { if (pinRequest) cancelPin(); });
   detailDialog.addEventListener("close", clearMedia);
   $("[data-pin-form]", pinDialog).addEventListener("submit", submitPin);
+  $("[data-pin-manage-form]", pinManageDialog).addEventListener("submit", submitPinManager);
+  $("[data-pin-manage]").addEventListener("click", openPinManager);
   $("[data-lock]").addEventListener("click", () => {
     currentPin = null;
     activeDetail = null;

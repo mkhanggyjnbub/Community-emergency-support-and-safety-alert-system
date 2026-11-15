@@ -42,6 +42,8 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<ReportSaveInterceptor>(),
             provider.GetRequiredService<ReportTransactionInterceptor>()));
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
+        services.AddSingleton<ISosRealtimePublisher, SosRealtimePublisher>();
+        services.AddSingleton<ICredibilitySupportRealtimePublisher, CredibilitySupportRealtimePublisher>();
         services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
         services.AddSingleton<ICheckpointRealtimePublisher, CheckpointRealtimePublisher>();
         services.AddSingleton<IDangerousRouteRealtimePublisher, DangerousRouteRealtimePublisher>();

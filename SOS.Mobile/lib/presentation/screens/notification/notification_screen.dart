@@ -6,7 +6,12 @@ import '../../../models/notification_model.dart';
 import '../../../providers/notification_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../components/sos_user_profile_popup.dart';
+<<<<<<< HEAD
 import '../credibility/credibility_task_screen.dart';
+=======
+import '../credibility/credibility_history_screen.dart';
+import '../credibility/credibility_restore_requests_screen.dart';
+>>>>>>> 77c0679f6cc994bd475b0d5eb49a4ea9badcab19
 
 class NotificationScreen extends StatefulWidget {
   const NotificationScreen({super.key});
@@ -16,6 +21,47 @@ class NotificationScreen extends StatefulWidget {
 }
 
 class _NotificationScreenState extends State<NotificationScreen> {
+  String? _targetActionLabel(NotificationDetail detail) {
+    switch (detail.type) {
+      case 'credibility_point_changed':
+        return 'View credibility history';
+      case 'support_point_changed':
+        return 'View Support Point history';
+      case 'credibility_restore_reviewed':
+      case 'support_restore_reviewed':
+        return 'View restore request';
+      case 'violation_penalty_applied':
+        return 'View point history';
+      default:
+        return null;
+    }
+  }
+
+  void _openNotificationTarget(BuildContext dialog, NotificationDetail detail) {
+    final supportHistory = detail.type == 'support_point_changed';
+    final supportRestore = detail.type == 'support_restore_reviewed';
+    Navigator.pop(dialog);
+    if (detail.type == 'credibility_restore_reviewed' || supportRestore) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => CredibilityRestoreRequestsScreen(
+            includeSupportPoints: supportRestore,
+            initialSupportPoints: supportRestore,
+          ),
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CredibilityHistoryScreen(
+          includeSupportPoints: supportHistory,
+          initialSupportPoints: supportHistory,
+        ),
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -119,6 +165,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                       ),
                     ),
                     actions: [
+<<<<<<< HEAD
                       if (detail.restorationHistory case final history?)
                         FilledButton(
                           onPressed:
@@ -144,6 +191,14 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                 ? 'Points restored'
                                 : 'Request restoration',
                           ),
+=======
+                      if (_targetActionLabel(detail) case final label?)
+                        FilledButton(
+                          onPressed: reviewing
+                              ? null
+                              : () => _openNotificationTarget(dialog, detail),
+                          child: Text(label),
+>>>>>>> 77c0679f6cc994bd475b0d5eb49a4ea9badcab19
                         ),
                       if (detail.safetyCircleRequest?.canReview == true) ...[
                         TextButton(

@@ -112,6 +112,49 @@ class EvidenceProvider extends ChangeNotifier {
     }
   }
 
+  Future<int> requestPinRecovery(String userId) async {
+    final revision = _captureSession(userId);
+    _ensureOnline();
+    final expiresInSeconds = await _repository.requestPinRecovery(userId);
+    if (!_isCurrentSession(userId, revision)) {
+      throw StateError('Session changed.');
+    }
+    failure = null;
+    return expiresInSeconds;
+  }
+
+  Future<String> verifyPinRecoveryOtp(String userId, String otp) async {
+    final revision = _captureSession(userId);
+    _ensureOnline();
+    final token = await _repository.verifyPinRecoveryOtp(userId, otp);
+    if (!_isCurrentSession(userId, revision)) {
+      throw StateError('Session changed.');
+    }
+    failure = null;
+    return token;
+  }
+
+  Future<void> resetPin(
+    String userId,
+    String recoveryToken,
+    String newPin,
+    String confirmation,
+  ) async {
+    final revision = _captureSession(userId);
+    _ensureOnline();
+    final status = await _repository.resetPin(
+      userId,
+      recoveryToken,
+      newPin,
+      confirmation,
+    );
+    if (!_isCurrentSession(userId, revision)) return;
+    lock();
+    accessStatus = status;
+    failure = null;
+    _notify();
+  }
+
   Future<void> setAccess(String userId, bool enabled, {String? pin}) async {
     final revision = _captureSession(userId);
     try {

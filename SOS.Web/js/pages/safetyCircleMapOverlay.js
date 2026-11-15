@@ -113,7 +113,7 @@ function updatePopup(panel, location, realtimeConnected, address, circleLabel, d
   renderAvatar(panel.querySelector("[data-popup-avatar]"), location);
 }
 
-export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken, options = {}) {
+export function mountSafetyCircleMapOverlay(root, map, userId, options = {}) {
   const status = root.querySelector("[data-circle-overlay-status]");
   const indicators = root.querySelector("[data-circle-indicators]");
   const markers = new Map();
@@ -204,7 +204,6 @@ export function mountSafetyCircleMapOverlay(root, map, userId, mapboxAccessToken
         const address = await mapService.reverseGeocode(
           location.latitude,
           location.longitude,
-          mapboxAccessToken,
           controller.signal,
         );
         if (sequence !== item.geocodeSequence

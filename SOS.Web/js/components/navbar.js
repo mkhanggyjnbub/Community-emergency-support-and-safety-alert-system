@@ -33,7 +33,7 @@ export async function mountNavbar(element, session = null) {
   if (!isStaff) element.querySelectorAll("[data-staff-only]").forEach((link) => link.remove());
   if (!isStaff && session?.role !== "Supporter") element.querySelectorAll("[data-rescue-navigation]").forEach((link) => link.remove());
   if (session?.role !== "MapModerator") element.querySelectorAll("[data-map-moderator-only]").forEach((link) => link.remove());
-  if (!isStaff || !["Administrator", "Dispatcher", "MapModerator"].includes(session?.role)) {
+  if (!isStaff || session?.role !== "Administrator") {
     element.querySelectorAll("[data-account-management]").forEach((link) => link.remove());
   }
   const menuToggle = element.querySelector("[data-navigation-toggle]");

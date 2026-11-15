@@ -69,7 +69,28 @@ class CachedContactRepository
     Map<String, dynamic> body, {
     required bool Function() isCurrentSession,
   }) async {
+    final revisionValue = body['settingsUpdatedAt'];
+    final expectedRevision = revisionValue == null
+        ? null
+        : DateTime.tryParse(revisionValue as String)?.toUtc();
+    if (revisionValue != null && expectedRevision == null) {
+      throw const AppFailure(
+        FailureKind.validation,
+        'Settings revision is invalid.',
+      );
+    }
     final local = await _dao.changeSettings(user, (current) {
+      final currentRevision = current.settingsUpdatedAt?.toUtc();
+      final revisionMatches = currentRevision == null
+          ? expectedRevision == null
+          : expectedRevision != null &&
+                currentRevision.isAtSameMomentAs(expectedRevision);
+      if (!revisionMatches) {
+        throw const AppFailure(
+          FailureKind.conflict,
+          'Settings have changed. Please reload before saving.',
+        );
+      }
       final existing = {
         for (final item in current.contacts) item.contactId: item,
       };
@@ -78,28 +99,13 @@ class CachedContactRepository
       final contacts = <ContactModel>[];
       for (final value in drafts) {
         final draft = Map<String, dynamic>.from(value as Map);
-        var id = draft['contactId'] as String?;
-        var old = id == null ? null : existing[id];
+        final id = draft['contactId'] as String?;
+        final old = id == null ? null : existing[id];
         if (id != null && old == null) {
-          final draftPhone = draft['phoneNumber'] as String?;
-          final normalizedDraftPhone = draftPhone == null
-              ? null
-              : DeviceContactsService.normalizePhone(draftPhone);
-          if (normalizedDraftPhone != null) {
-            for (final candidate in current.contacts) {
-              final candidatePhone = candidate.phoneNumber;
-              if (candidatePhone != null &&
-                  DeviceContactsService.normalizePhone(candidatePhone) ==
-                      normalizedDraftPhone) {
-                old = candidate;
-                id = candidate.contactId;
-                break;
-              }
-            }
-          }
-          // A server sync can replace a temporary local ID. If no matching
-          // phone remains, keep the user's draft by recreating the contact.
-          if (old == null) id = null;
+          throw const AppFailure(
+            FailureKind.notFound,
+            'This contact no longer exists.',
+          );
         }
         final contactId = id ?? UuidV7.generate();
         if (!ids.add(contactId)) {
