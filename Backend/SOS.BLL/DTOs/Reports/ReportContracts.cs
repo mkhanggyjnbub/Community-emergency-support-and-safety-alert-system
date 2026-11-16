@@ -42,7 +42,8 @@ public sealed record ReportDetailResponse(
     bool CanDeductCredibility = false, Guid? ReportedBehaviorId = null, ReportPenaltySummary? Penalty = null);
 
 public sealed record ReportPenaltySummary(Guid? ViolationRecordId, int DeductedPoints, int? BalanceAfter,
-    bool AlreadyApplied, string? SkippedReason = null);
+    bool AlreadyApplied, string? SkippedReason = null, int SupportDeductedPoints = 0, int? SupportBalanceAfter = null,
+    int SuspensionMinutes = 0, bool PermanentSuspension = false, DateTime? SuspendedUntil = null);
 
 public sealed record UpdateReportStatusRequest(
     string Status, string ExpectedStatus, DateTime? ExpectedReviewedAt = null, string? ReviewNote = null, Guid? BehaviorId = null, Guid? PenaltyId = null, int? ExpectedCredibilityDeduction = null);

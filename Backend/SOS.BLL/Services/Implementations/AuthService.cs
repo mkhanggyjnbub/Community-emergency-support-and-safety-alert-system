@@ -24,7 +24,8 @@ public sealed class AuthService(
     IRequestValidator<ChangePasswordRequest> changeValidator,
     IRequestValidator<ResetPasswordRequest> resetValidator,
     ILoginDeviceRepository devices, IAuthUnitOfWork unitOfWork, IVerificationTokenHasher hashes,
-    ILogger<AuthService>? logger = null, IGoogleIdentityVerifier? googleIdentity = null) : IAuthService
+    ILogger<AuthService>? logger = null, IGoogleIdentityVerifier? googleIdentity = null,
+    INotificationRepository? notifications = null, INotificationRealtimePublisher? notificationRealtime = null) : IAuthService
 {
     private DateTime Now => time.GetUtcNow().UtcDateTime;
     private static string OwnerKey(Guid id) => $"auth:owner:{id:N}";
@@ -166,6 +167,9 @@ public sealed class AuthService(
         var type = NormalizeLoginType(loginType);
         var attemptKey = $"CHANGE_{type}_{userId}";
         CheckPasswordLock(attemptKey);
+        Notification? passwordNotice = null;
+        string? changedEmail = null;
+        string? noticeContent = null;
         await unitOfWork.ExecuteAsync(OwnerKey(userId), async ct =>
         {
             CheckPasswordLock(attemptKey);
@@ -180,9 +184,44 @@ public sealed class AuthService(
                 throw new RequestValidationException("The current password is invalid.");
             }
             await SetPasswordAsync(owner, type, request.NewPassword, ct);
+            var changedAt = Now;
+            changedEmail = owner.Email;
+            var localTime = new DateTimeOffset(DateTime.SpecifyKind(changedAt, DateTimeKind.Utc)).ToOffset(TimeSpan.FromHours(7));
+            noticeContent = $"Your password was changed on {localTime:dd/MM/yyyy HH:mm:ss} (UTC+07:00). " +
+                "If you did not make this change, reset your password immediately and contact support.";
+            if (notifications is not null)
+            {
+                passwordNotice = new Notification
+                {
+                    NotificationId = Guid.CreateVersion7(), NotificationType = NotificationConstants.PasswordChangedType,
+                    Title = "Password changed", Content = noticeContent, CreatedAt = changedAt, SentAt = changedAt,
+                    LifecycleStatus = "sent",
+                    NotificationRecipients = [new NotificationRecipient
+                    {
+                        RecipientId = Guid.CreateVersion7(), AppUserId = type == AuthConstants.UserLoginType ? userId : null,
+                        StaffId = type == AuthConstants.StaffLoginType ? userId : null, DeliveryStatus = "pending"
+                    }]
+                };
+                // Commit the inbox notice with the password change and session revocation.
+                await notifications.AddAsync(passwordNotice, ct);
+            }
             return true;
         }, cancellationToken);
         cache.Remove(attemptKey);
+        // The password is already committed. Delivery failure must not report a failed password change.
+        if (passwordNotice is not null && notificationRealtime is not null)
+        {
+            try
+            {
+                if (type == AuthConstants.StaffLoginType)
+                    await notificationRealtime.PublishToStaffAsync(userId, passwordNotice.ToQueuedResponse(), cancellationToken);
+                else
+                    await notificationRealtime.PublishToUserAsync(userId, passwordNotice.ToQueuedResponse(), cancellationToken);
+            }
+            catch (Exception exception) { logger?.LogWarning(exception, "Password change notice was saved but realtime delivery failed."); }
+        }
+        try { await emails.SendEmailAsync(changedEmail!, "SOS SAFETY - Password changed", noticeContent!, cancellationToken); }
+        catch (Exception exception) { logger?.LogWarning(exception, "Password changed successfully but its confirmation email could not be delivered."); }
     }
 
     public async Task<LogoutResponse> LogoutAsync(Guid userId, string loginType, Guid sessionId,

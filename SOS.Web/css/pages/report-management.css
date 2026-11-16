@@ -39,3 +39,16 @@
 #reportViewTabs[data-active-tab="staff"] .account-frame-cap--right .account-frame-outline { d:path("M 1 64 L 1 16 Q 1 1 16 1 L 76 1 Q 80 1 84 1 L 124 1 Q 128 1 132 1 L 160 1"); }
 #reportViewTabs[data-active-tab="staff"] .account-frame-cap--right .account-frame-fill { d:path("M 1 64 L 1 16 Q 1 1 16 1 L 76 1 Q 80 1 84 1 L 124 1 Q 128 1 132 1 L 160 1 L 160 64 Z"); }
 @media(max-width:600px) { .report-management-page #reportViewTabs .user-management-tab { padding-inline:.6rem; font-size:.8rem; } }
+
+/* A single outline joins both tab corners without seams between SVG caps. */
+.report-management-page #reportViewTabs { --tab-span:clamp(160px,22vw,240px); }
+.report-frame { position:absolute; inset:0; width:100%; height:64px; z-index:-1; overflow:visible; pointer-events:none; }
+.report-frame-fill { fill:var(--surface); }
+.report-frame-outline { fill:none; stroke:var(--control-border); stroke-width:1; vector-effect:non-scaling-stroke; }
+#reportViewTabs[data-active-tab="staff"] .report-frame { transform:scaleX(-1); }
+.report-management-page #reportSubjects .account-data-panel > .user-table-container { margin-top:-1px; border-color:var(--control-border); border-width:1px; border-top:0; }
+.report-management-page #reportSubjects .user-table thead th:first-child { border-top-left-radius:18px; }
+.report-management-page #reportSubjects .user-table thead th:last-child { border-top-right-radius:18px; }
+.report-role-filter { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.report-role-filter select { border:0; border-radius:8px; padding:6px 20px 6px 6px; background:transparent; color:inherit; font:inherit; cursor:pointer; max-width:130px; }
+.report-role-filter select:focus-visible { outline:2px solid var(--brand-ink); outline-offset:2px; }

@@ -10,30 +10,23 @@
 <p id="reportPageMessage" role="status" aria-live="polite"></p>
 <section id="reportSubjects" aria-label="Reported accounts">
 <form id="reportFilters" class="report-filters"><input id="reportSearch" class="search-input" placeholder="Search by name or email..." aria-label="Search reported accounts" maxlength="200">
-<select id="reportRole" class="filter-select" aria-label="Filter by role"><option value="">All Roles</option><option>Customer</option><option>Supporter</option><option>Administrator</option><option>Dispatcher</option><option>MapModerator</option><option>Unassigned</option></select>
 <button class="btn-primary" type="submit">Search</button></form>
 <div class="account-data-panel">
           <div class="user-management-tabs" id="reportViewTabs" data-active-tab="user" role="tablist" aria-label="Report views">
-            <span class="account-frame-middle" aria-hidden="true"></span>
-            <svg class="account-frame-cap account-frame-cap--left" viewBox="0 0 160 64" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-              <path class="account-frame-fill" d="M 1 64 L 1 16 Q 1 1 16 1 L 76 1 Q 80 1 84 1 L 124 1 Q 128 1 132 1 L 160 1 L 160 64 Z"/>
-              <path class="account-frame-outline" d="M 1 64 L 1 16 Q 1 1 16 1 L 76 1 Q 80 1 84 1 L 124 1 Q 128 1 132 1 L 160 1"/>
-            </svg>
-            <svg class="account-frame-cap account-frame-cap--right" viewBox="0 0 160 64" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-              <path class="account-frame-fill" d="M 1 64 L 1 52 Q 1 51 2 51 L 72 51 Q 77 51 81 47 L 123 5 Q 127 1 133 1 L 160 1 L 160 64 Z"/>
-              <path class="account-frame-outline" d="M 1 64 L 1 52 Q 1 51 2 51 L 72 51 Q 77 51 81 47 L 123 5 Q 127 1 133 1 L 160 1"/>
-            </svg>
-            <button type="button" class="user-management-tab active" id="activeReportsTab" data-tab="user" role="tab" aria-selected="true" aria-controls="reportSubjectsBody">Needs review</button>
-            <button type="button" class="user-management-tab" id="validReportsTab" data-tab="staff" role="tab" aria-selected="false" aria-controls="reportSubjectsBody" tabindex="-1">Approved reports</button>
+            <svg class="report-frame" viewBox="0 0 1000 64" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <path class="report-frame-fill" d="M 1 64 L 1 20 Q 1 1 20 1 L 745 1 Q 757 1 767 9 L 825 49 Q 835 56 850 56 L 980 56 Q 999 56 999 64 Z"/>
+              <path class="report-frame-outline" d="M 1 64 L 1 20 Q 1 1 20 1 L 745 1 Q 757 1 767 9 L 825 49 Q 835 56 850 56 L 980 56 Q 999 56 999 64"/>
+            </svg>            <button type="button" class="user-management-tab active" id="activeReportsTab" data-tab="user" role="tab" aria-selected="true" aria-controls="reportSubjectsBody">Needs review</button>
+            <button type="button" class="user-management-tab" id="validReportsTab" data-tab="staff" role="tab" aria-selected="false" aria-controls="reportSubjectsBody" tabindex="-1">Reviewed</button>
           </div>
 
-<div class="user-table-container"><table class="user-table"><thead><tr><th>Full Name</th><th>Email</th><th>Role</th><th>Report Count ↓</th><th>Actions</th></tr></thead><tbody id="reportSubjectsBody"></tbody></table></div>
+<div class="user-table-container"><table class="user-table"><thead><tr><th>Full Name</th><th>Email</th><th><label class="report-role-filter">Role <select id="reportRole" aria-label="Filter reported account role"><option value="">All</option><option>Customer</option><option>Supporter</option></select></label></th><th>Report Count ↓</th><th>Actions</th></tr></thead><tbody id="reportSubjectsBody"></tbody></table></div>
 </div>
 <nav class="account-pagination" aria-label="Reported account pages"><button id="subjectsPrevious" type="button">Previous</button><span id="subjectsInfo" aria-live="polite"></span><button id="subjectsNext" type="button">Next</button></nav>
-<p class="account-hint" id="reportViewHint">Accounts appear when they have at least 10 Pending or Reviewing reports. Counts are ranked from highest to lowest.</p></section>
+<p class="account-hint" id="reportViewHint">All Pending or Reviewing reports appear here. Counts are ranked from highest to lowest.</p></section>
 <section id="subjectReports" hidden aria-label="Reports for selected account">
 <div class="report-section-heading"><button id="backToSubjects" class="btn-outline" type="button">← Reported accounts</button><h2 id="subjectHeading"></h2></div>
-<form id="subjectReportFilters" class="report-filters"><label for="subjectReportStatus">Report status</label><select id="subjectReportStatus" class="filter-select"><option value="active">Pending &amp; Reviewing</option><option value="pending">Pending</option><option value="reviewing">Reviewing</option><option value="valid">Valid</option><option value="invalid">Invalid</option><option value="all">All statuses</option></select><button type="submit" class="btn-primary">Refresh</button></form>
+<form id="subjectReportFilters" class="report-filters"><label for="subjectReportStatus">Report status</label><select id="subjectReportStatus" class="filter-select"><option value="active">Pending &amp; Reviewing</option><option value="pending">Pending</option><option value="reviewing">Reviewing</option><option value="reviewed">Reviewed (Valid &amp; Invalid)</option><option value="valid">Valid</option><option value="invalid">Invalid</option><option value="all">All statuses</option></select><button type="submit" class="btn-primary">Refresh</button></form>
 <div class="user-table-container"><table class="user-table"><thead><tr><th>Target</th><th>Reason</th><th>Reported By</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody id="subjectReportsBody"></tbody></table></div>
 <nav class="account-pagination" aria-label="Report pages"><button id="reportsPrevious" type="button">Previous</button><span id="reportsInfo" aria-live="polite"></span><button id="reportsNext" type="button">Next</button></nav></section>
 </div></main></div><script type="module" src="../../js/app.js"></script><script type="module" src="../../js/pages/report-management.js"></script></body></html>

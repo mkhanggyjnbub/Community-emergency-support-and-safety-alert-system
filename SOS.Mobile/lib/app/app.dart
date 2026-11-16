@@ -563,6 +563,7 @@ class _SosAppState extends State<SosApp> {
               SupporterRegistrationApi(_apiClient),
             ),
             context.read<SessionProvider>(),
+            realtime: _notificationRealtime,
           ),
         ),
         ChangeNotifierProxyProvider<SessionProvider, ProfileProvider>(

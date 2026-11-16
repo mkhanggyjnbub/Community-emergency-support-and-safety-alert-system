@@ -1,3 +1,4 @@
+import { subscribeSupporterUpdates } from '../realtime/supporterUpdates.js';
 import { supporterRegistrationService as service } from '../services/supporterRegistrationService.js';
 import { authService } from '../services/authService.js';
 const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value??'Not provided';if(cls)e.className=cls;return e;};
@@ -9,9 +10,10 @@ export async function mountRegistrationManagement(root=document){
  let page=1,total=0,listGeneration=0,detailGeneration=0,selected=null,busy=false,disposed=false,canApprove=false,session;
  try{session=await authService.getSession();if(session?.loginType!=='STAFF'||session.role!=='Dispatcher')throw new Error('You do not have permission to access these applications.');}catch(e){message.textContent=e.message;return;}
  const canReview=session.role==='Dispatcher';
+ let appliedStatus=root.getElementById('registrationStatus').value,appliedSearch='';
  const previous=root.getElementById('registrationPrevious'),next=root.getElementById('registrationNext');
  async function list(){const generation=++listGeneration;message.textContent='Loading applications...';previous.disabled=next.disabled=true;
-  try{const result=await service.list({status:root.getElementById('registrationStatus').value,search:root.getElementById('registrationSearch').value.trim(),page,pageSize:20});if(disposed||generation!==listGeneration)return;total=result.totalCount;
+  try{const result=await service.list({status:appliedStatus,search:appliedSearch,page,pageSize:20});if(disposed||generation!==listGeneration)return;total=result.totalCount;
    if(page>1&&!result.items.length){page--;await list();return;}
    rows.replaceChildren();for(const item of result.items){const r=item.application,tr=document.createElement('tr');
     for(const value of [item.applicantName,item.email,item.role,item.isEkycVerified?'Verified':'Not verified'])tr.append(text('td',value));
@@ -36,11 +38,12 @@ export async function mountRegistrationManagement(root=document){
   catch(e){if(!disposed){detailMessage.textContent=`${e.message} Refresh details before trying again.`;review.hidden=true;}}
   finally{busy=false;if(!disposed){approve.disabled=!canApprove;reject.disabled=false;}}
  }
- root.getElementById('registrationFilters').addEventListener('submit',e=>{e.preventDefault();page=1;void list();});
+ root.getElementById('registrationFilters').addEventListener('submit',e=>{e.preventDefault();appliedStatus=root.getElementById('registrationStatus').value;appliedSearch=root.getElementById('registrationSearch').value.trim();page=1;void list();});
  previous.addEventListener('click',()=>{if(page>1){page--;void list();}});next.addEventListener('click',()=>{if(page*20<total){page++;void list();}});
  root.getElementById('registrationClose').addEventListener('click',()=>{if(!busy){detailGeneration++;selected=null;dialog.close();}});
  dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();else{detailGeneration++;selected=null;}});
  root.getElementById('registrationDetailRetry').addEventListener('click',()=>{if(!busy&&selected)void details();});approve.addEventListener('click',()=>void decide(true));reject.addEventListener('click',()=>void decide(false));
- const cleanup=()=>{disposed=true;listGeneration++;detailGeneration++;reason.value='';rows.replaceChildren();body.replaceChildren();dialog.close();};window.addEventListener('pagehide',cleanup,{once:true});root.addEventListener('sos:logout',cleanup,{once:true});await list();
+ const stopUpdates=subscribeSupporterUpdates(async()=>{if(disposed)return;if(busy){return;}await list();if(selected&&dialog.open&&!busy)await details();},root);
+ const cleanup=()=>{stopUpdates();disposed=true;listGeneration++;detailGeneration++;reason.value='';rows.replaceChildren();body.replaceChildren();dialog.close();};window.addEventListener('pagehide',cleanup,{once:true});root.addEventListener('sos:logout',cleanup,{once:true});await list();
 }
 if(document.getElementById('registrationRows'))void mountRegistrationManagement();

@@ -1,3 +1,4 @@
+using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.DTOs.Comments;
 using SOS.DAL.Repositories.Interfaces;
@@ -21,6 +22,8 @@ public sealed class ReportService : IReportService
             "SUPPORTER_ABANDON_MISSION"
         };
 
+    private readonly IEmailSender? _emails;
+    private readonly INotificationRealtimePublisher? _notificationRealtime;
     private readonly IReportAccessContext? _access;
     private readonly IReportRepository _reportRepository;
     private readonly ICommentRepository _commentRepository;
@@ -35,9 +38,9 @@ public sealed class ReportService : IReportService
         IReportRepository reportRepository,
         ICommentRepository commentRepository,
         TimeProvider timeProvider,
-        IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null, IViolationBehaviorRepository? behaviors = null, IReportAccessContext? access = null)
+        IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null, IViolationBehaviorRepository? behaviors = null, IReportAccessContext? access = null, IEmailSender? emails = null, INotificationRealtimePublisher? notificationRealtime = null)
     {
-        _reportRepository = reportRepository; _access = access;
+        _reportRepository = reportRepository; _access = access; _emails = emails; _notificationRealtime = notificationRealtime;
         _commentRepository = commentRepository;
         _timeProvider = timeProvider;
         _users = users; _sos = sos; _images = images; _logger = logger; _behaviors = behaviors;
@@ -52,7 +55,7 @@ public sealed class ReportService : IReportService
         if (role is not null && !new[] { "Customer", "Supporter", "Administrator", "Dispatcher", "MapModerator", "Unassigned" }.Contains(role))
             throw new ArgumentException("Report subject role is invalid.");
         var view = request.View?.Trim().ToLowerInvariant();
-        if (view is not ("active" or "valid")) throw new ArgumentException("Report view must be active or valid.");
+        if (view is not ("active" or "valid" or "reviewed")) throw new ArgumentException("Report view must be active, reviewed or valid.");
         var (items, total) = await _reportRepository.GetSubjectsAsync(search, role, request.Page, request.PageSize, cancellationToken, view);
         return new(items.Select(r => new ReportSubjectResponse(r.SubjectId, r.AccountType, r.Code, r.FullName,
             r.Email, r.Role, r.ReportCount, r.PendingCount, r.ReviewingCount, r.LastReportedAt)).ToArray(), total,
@@ -65,7 +68,7 @@ public sealed class ReportService : IReportService
         if (accountType is not ("user" or "staff" or "unassigned") || (accountType == "unassigned" ? subjectId != Guid.Empty : subjectId == Guid.Empty))
             throw new ArgumentException("Report subject is invalid.");
         var status = string.IsNullOrWhiteSpace(request.Status) || request.Status == "all" ? null
-            : request.Status == "active" ? "active" : NormalizeReportStatus(request.Status, true);
+            : request.Status is "active" or "reviewed" ? request.Status : NormalizeReportStatus(request.Status, true);
         var (items, count) = await _reportRepository.GetSubjectReportsAsync(accountType, subjectId, status, request.Page, request.PageSize, cancellationToken);
         return MapList(items, count, request.Page, request.PageSize);
     }
@@ -145,6 +148,20 @@ public sealed class ReportService : IReportService
         if (result.Outcome == ReportStatusWriteOutcome.Conflict)
             throw new ConflictException("This report has already been updated by another reviewer. Refresh before continuing.");
         var report = result.Report ?? throw new InvalidOperationException("Report update did not return a result.");
+        // The report and all penalty effects have committed. Delivery failures cannot undo that decision.
+        if (result.Penalty is { AlreadyApplied: false } applied)
+        {
+            if (applied.Notice is { } notice && _notificationRealtime is not null)
+            {
+                try { await _notificationRealtime.PublishToUserAsync(notice.NotificationRecipients.Single().AppUserId!.Value, notice.ToQueuedResponse(), cancellationToken); }
+                catch (Exception) { _logger?.LogWarning("Report penalty was saved but its realtime notification could not be delivered."); }
+            }
+            if (applied.BanEmail is { } ban && _emails is not null)
+            {
+                try { await _emails.SendEmailAsync(ban.Email, "Community SOS - Account suspended", AccountSuspensionEmail.Format(ban), cancellationToken); }
+                catch (Exception) { _logger?.LogWarning("Account suspension was saved but its email could not be delivered."); }
+            }
+        }
         return new(report.ReportId, report.Status, report.ReviewedByStaffId!.Value,
             report.ReviewNote, report.ReviewedAt!.Value, ToPenalty(result.Penalty));
     }
@@ -158,7 +175,8 @@ public sealed class ReportService : IReportService
         _ => false
     };
     private static ReportPenaltySummary? ToPenalty(ReportPenaltyData? data) => data is null ? null
-        : new(data.ViolationRecordId, data.DeductedPoints, data.BalanceAfter, data.AlreadyApplied, data.SkippedReason);
+        : new(data.ViolationRecordId, data.DeductedPoints, data.BalanceAfter, data.AlreadyApplied, data.SkippedReason, data.SupportDeductedPoints, data.SupportBalanceAfter,
+            data.SuspensionMinutes, data.PermanentSuspension, data.SuspendedUntil);
 
     private static IReadOnlyList<string> NextStatuses(string status) => status switch
     {
