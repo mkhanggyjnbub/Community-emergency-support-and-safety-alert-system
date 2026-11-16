@@ -8,7 +8,7 @@ public sealed class AccountRealtimePublisher(IHubContext<SafetyAlertHub> hub,
 {
     public async Task PublishRegistrationChangedAsync(Guid userId)
     {
-        try { await hub.Clients.Group(SafetyAlertHub.UserGroup(userId)).SendAsync("SupporterRegistrationChanged", new { }); }
+        try { await hub.Clients.Groups(SafetyAlertHub.UserGroup(userId), SafetyAlertHub.SupporterDispatchersGroup).SendAsync("SupporterRegistrationChanged", new { }); }
         catch (Exception) { logger.LogWarning("Supporter registration was saved but realtime delivery failed."); }
     }
 

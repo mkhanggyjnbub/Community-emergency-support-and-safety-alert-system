@@ -11,7 +11,7 @@ public sealed class AccountChangeBuffer(IAccountRealtimePublisher publisher)
     private readonly HashSet<string> saving = [];
     private readonly HashSet<string> pending = [];
     private static readonly HashSet<string> UserFields =
-        ["FullName", "Email", "UserType", "Status", "ConnectionCode", "PhoneNumber", "AvatarUrl"];
+        ["FullName", "Email", "UserType", "Status", "ConnectionCode", "PhoneNumber", "AvatarUrl", "SupporterStatus", "IsAvailableForSupport"];
     private static readonly HashSet<string> StaffFields =
         ["FullName", "Email", "Position", "Status", "StaffCode", "PhoneNumber", "AvatarUrl"];
 

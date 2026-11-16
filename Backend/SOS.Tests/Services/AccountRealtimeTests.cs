@@ -51,6 +51,21 @@ public sealed class AccountRealtimeTests
     }
 
     [TestMethod]
+    public async Task RegistrationInvalidationTargetsApplicantAndDispatcherGroupWithoutPersonalData()
+    {
+        var applicant = Guid.NewGuid();
+        var hub = new Mock<IHubContext<SafetyAlertHub>>(); var clients = new Mock<IHubClients>();
+        var proxy = new Mock<IClientProxy>(); hub.SetupGet(h => h.Clients).Returns(clients.Object);
+        clients.Setup(c => c.Groups(It.Is<IReadOnlyList<string>>(g => g.Count == 2 && g.Contains(SafetyAlertHub.UserGroup(applicant)) && g.Contains(SafetyAlertHub.SupporterDispatchersGroup)))).Returns(proxy.Object);
+        object[]? sent = null;
+        proxy.Setup(p => p.SendCoreAsync("SupporterRegistrationChanged", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) => sent = args).Returns(Task.CompletedTask);
+        await new AccountRealtimePublisher(hub.Object, NullLogger<AccountRealtimePublisher>.Instance).PublishRegistrationChangedAsync(applicant);
+        Assert.IsNotNull(sent); Assert.AreEqual("{}", System.Text.Json.JsonSerializer.Serialize(sent.Single()));
+        clients.Verify(c => c.All, Times.Never);
+    }
+
+    [TestMethod]
     public async Task DeliveryFailureDoesNotFailTheCommittedOperation()
     {
         var hub = new Mock<IHubContext<SafetyAlertHub>>();
