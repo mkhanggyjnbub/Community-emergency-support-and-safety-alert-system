@@ -185,6 +185,8 @@ test("public layout keeps sign-in and hides protected account actions", async ()
   assert.equal(root.querySelector('[data-personal-qr]').hidden, true);
   assert.equal(root.querySelector("[data-auth-link]").textContent, "Log in");
   assert.equal(root.querySelector("[data-staff-only]"), null);
+  assert.equal(Boolean(root.querySelector("[data-user-only]")), false);
+  assert.ok(root.querySelector('[data-nav-path="/pages/map/map.html"]'));
 });
 
 test("template failures surface an error", async () => {

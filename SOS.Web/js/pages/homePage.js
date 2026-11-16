@@ -123,4 +123,8 @@ async function personalizeHome() {
   }
 }
 document.querySelector("[data-session-retry]").addEventListener("click", personalizeHome);
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted) return;
+  void mountLayout().then(personalizeHome);
+});
 void personalizeHome().finally(() => import("../app.js"));
