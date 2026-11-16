@@ -24,7 +24,10 @@ public sealed partial class ReportRepository
                 int? balance = root.TryGetProperty("balanceAfter", out var b) && b.ValueKind == JsonValueKind.Number && b.TryGetInt32(out var value) ? value : null;
                 var already = root.TryGetProperty("alreadyApplied", out var a) && a.ValueKind == JsonValueKind.True;
                 var skipped = root.TryGetProperty("skippedReason", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
-                penalty = new(ReadGuid(root, "violationRecordId"), deducted, balance, already, skipped);
+                penalty = new(ReadGuid(root, "violationRecordId"), deducted, balance, already, skipped,
+                    ReadInt(root, "supportDeductedPoints") ?? 0, ReadInt(root, "supportBalanceAfter"), ReadInt(root, "suspensionMinutes") ?? 0,
+                    root.TryGetProperty("permanentSuspension", out var permanent) && permanent.ValueKind == JsonValueKind.True,
+                    root.TryGetProperty("suspendedUntil", out var until) && until.ValueKind == JsonValueKind.String && until.TryGetDateTime(out var end) ? end : null);
             }
         }
         return new(subject.AccountType == "user", behavior, penalty);
@@ -39,6 +42,7 @@ public sealed partial class ReportRepository
         using var json = JsonDocument.Parse(metadata);
         return json.RootElement.ValueKind == JsonValueKind.Object ? ReadGuid(json.RootElement, "behaviorId") : null;
     }
+    private static int? ReadInt(JsonElement root, string name) => root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) ? number : null;
     private static Guid? ReadGuid(JsonElement root, string name) => root.TryGetProperty(name, out var id)
         && id.ValueKind == JsonValueKind.String && id.TryGetGuid(out var value) ? value : null;
 
@@ -67,6 +71,8 @@ public sealed partial class ReportRepository
             EntityType = "report", EntityId = reportId, Result = "success", CreatedAt = reviewedAt,
             Metadata = JsonSerializer.Serialize(new { previousStatus, status = "valid", reviewNote, selectedBehaviorId = behaviorId, selectedPenaltyId = penaltyId,
                 violationRecordId = applied.ViolationRecordId, deductedPoints = applied.DeductedPoints,
+                supportDeductedPoints = applied.SupportDeductedPoints, supportBalanceAfter = applied.SupportBalanceAfter,
+                suspensionMinutes = applied.SuspensionMinutes, permanentSuspension = applied.PermanentSuspension, suspendedUntil = applied.SuspendedUntil,
                 balanceAfter = applied.BalanceAfter, alreadyApplied = applied.AlreadyApplied, skippedReason = applied.SkippedReason })
         });
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -113,33 +119,36 @@ public sealed partial class ReportRepository
             {
                 var user = (await _dbContext.AppUsers.FromSqlInterpolated($"SELECT * FROM app_user WHERE app_user_id = {subject.SubjectId} FOR UPDATE")
                     .ToListAsync(cancellationToken)).SingleOrDefault() ?? throw new KeyNotFoundException("The reported user is unavailable.");
-                var deduction = Math.Min(Math.Max(user.CredibilityScore, 0), penalty.CredibilityDeduction);
-                if (deduction < 0) throw new ArgumentException("The selected penalty has an invalid credibility deduction.");
-                user.CredibilityScore -= deduction; user.UpdatedAt = reviewedAt;
-                var violation = new ViolationRecord {
-                    ViolationRecordId = Guid.CreateVersion7(), UserId = user.AppUserId,
-                    BehaviorId = behavior.BehaviorId, PenaltyId = penalty.PenaltyId, SourceReportId = reportId,
-                    HandledByStaffId = reviewerStaffId, Status = "valid", AppliedCredibilityDeduction = deduction,
-                    AppliedSuspensionMinutes = 0, Reason = reviewNote, CreatedAt = reviewedAt, ResolvedAt = reviewedAt
-                };
-                _dbContext.ViolationRecords.Add(violation);
-                _dbContext.CredibilityHistories.Add(new CredibilityHistory {
-                    HistoryId = Guid.CreateVersion7(), UserId = user.AppUserId, ViolationRecordId = violation.ViolationRecordId,
-                    PointDelta = -deduction, BalanceAfter = user.CredibilityScore,
-                    Reason = $"{behavior.BehaviorName}: {reviewNote}", IdempotencyKey = key, CreatedAt = reviewedAt
-                });
+                penalty.Behavior = behavior;
+                var violation = await PenaltyApplication.ApplyAsync(_dbContext, user, penalty, reviewerStaffId, reportId,
+                    $"{behavior.BehaviorName}: {reviewNote}", key, reviewedAt, cancellationToken);
+                var deduction = violation.AppliedCredibilityDeduction;
+                int? supportBalance = null;
+                if (penalty.SupportPointDeduction > 0)
+                    supportBalance = (await _dbContext.SupporterPerformances.SingleAsync(p => p.SupporterUserId == user.AppUserId, cancellationToken)).CurrentSupportPoints;
+                var consequences = new List<string>();
+                if (penalty.CredibilityDeduction > 0) consequences.Add($"{deduction} credibility points deducted; balance: {user.CredibilityScore}");
+                if (penalty.SupportPointDeduction > 0) consequences.Add($"{violation.AppliedSupportPointDeduction} Supporter points deducted; balance: {supportBalance}");
+                var banned = penalty.SuspensionMinutes > 0 || penalty.IsPermanentSuspension;
+                if (banned) consequences.Add(user.SuspensionIsPermanent ? "account permanently suspended" : $"account suspended until {user.SuspendedUntil:O}");
                 var sender = reviewerStaffId.HasValue
                     ? await _dbContext.Staff.SingleAsync(s => s.StaffId == reviewerStaffId.Value, cancellationToken) : null;
-                _dbContext.Notifications.Add(new Notification {
+                var notice = new Notification {
                     NotificationId = Guid.CreateVersion7(), CreatedByStaffId = reviewerStaffId, CreatedByStaff = sender,
                     NotificationType = "report_penalty", Title = "Community standards violation",
-                    Content = $"Your content violated our community standards: {behavior.BehaviorName}. Penalty: {deduction} credibility points deducted. Current credibility score: {user.CredibilityScore}.",
+                    Content = $"A reviewed report confirmed a violation: {behavior.BehaviorName}. Consequences: {string.Join("; ", consequences)}. Reason: {reviewNote}",
                     CreatedAt = reviewedAt, SentAt = reviewedAt, TargetType = "violation_record", TargetId = violation.ViolationRecordId,
                     NotificationRecipients = [new NotificationRecipient {
                         RecipientId = Guid.CreateVersion7(), AppUserId = user.AppUserId, DeliveryStatus = "pending"
                     }]
-                });
-                applied = new(violation.ViolationRecordId, deduction, user.CredibilityScore, false);
+                };
+                _dbContext.Notifications.Add(notice);
+                applied = new(violation.ViolationRecordId, deduction, user.CredibilityScore, false,
+                    SupportDeductedPoints: violation.AppliedSupportPointDeduction, SupportBalanceAfter: supportBalance,
+                    SuspensionMinutes: penalty.SuspensionMinutes, PermanentSuspension: user.SuspensionIsPermanent,
+                    SuspendedUntil: user.SuspendedUntil,
+                    BanEmail: banned ? new(user.Email, behavior.BehaviorName, reviewNote, reportId, reviewedAt, user.SuspendedUntil, user.SuspensionIsPermanent) : null,
+                    Notice: notice);
             }
         }
         return applied;

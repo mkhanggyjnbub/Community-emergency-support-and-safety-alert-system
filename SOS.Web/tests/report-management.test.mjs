@@ -3,13 +3,20 @@ import { reportContextId } from '../js/utils/reportNavigation.js';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 vi.mock('../js/services/reportService.js', () => ({ reportService: { getBehaviors: vi.fn(), getPenalties: vi.fn(), getDetail: vi.fn(), getParticipantProfile: vi.fn(), updateStatus: vi.fn(), requireAccess: vi.fn() } }));
 import { reportService } from '../js/services/reportService.js';
-import { renderReportSubjects, renderSubjectReports, openReportDetail, reportTargetUrl } from '../js/pages/report-management.js';
+import { renderReportSubjects, renderSubjectReports, openReportDetail, reportTargetUrl, penaltyDescription } from '../js/pages/report-management.js';
 beforeEach(() => {
   vi.clearAllMocks(); HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.dispatchEvent(new Event('close')); };
 });
 afterEach(() => document.body.replaceChildren());
 const detail = { report: { reportId: 'r1', status: 'reviewing', reviewedAt: '2026-11-02T00:00:00Z', reason: '<img onerror=bad>', reporterName: 'Reporter', targetType: 'comment' }, target: { type: 'comment', id: 'c1', parentType: 'checkpoint', parentId: 'cp1', isAvailable: true, content: 'Text' }, allowedNextStatuses: ['valid', 'invalid'], history: [] };
+
+test('configured penalty descriptions distinguish point types and account bans', () => {
+  expect(penaltyDescription({ credibilityDeduction: 10 })).toContain('10 credibility points');
+  expect(penaltyDescription({ supportPointDeduction: 5 })).toContain('5 Supporter points');
+  expect(penaltyDescription({ suspensionMinutes: 1440 })).toContain('1440 minutes account suspension');
+  expect(penaltyDescription({ isPermanentSuspension: true })).toBe('permanent account suspension');
+});
 test('subject list displays role, active report counts and preserves descending API order', () => {
   const body = document.createElement('tbody');
   renderReportSubjects(body, [{ subjectId: '1', code: 'U1', fullName: 'Tên từ DB', role: 'Supporter', reportCount: 8, pendingCount: 5, reviewingCount: 3 }, { subjectId: '2', code: 'U2', role: 'Customer', reportCount: 2, pendingCount: 1, reviewingCount: 1 }], vi.fn());
@@ -93,5 +100,5 @@ test('penalty dropdown explains dependency and enables after selecting a behavio
   expect(reportService.getPenalties).toHaveBeenCalledWith('b1');
   penalty.value = 'p1'; penalty.dispatchEvent(new Event('change'));
   expect(penalty.value).toBe('p1');
-  expect(dialog.textContent).toContain('up to 10 points');
+  expect(dialog.textContent).toContain('up to 10 credibility points');
 });

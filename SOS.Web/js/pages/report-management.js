@@ -1,4 +1,12 @@
 import { subscribeReportUpdates } from '../realtime/reportUpdates.js';
+export function penaltyDescription(p) {
+  const parts = [];
+  if (p.credibilityDeduction) parts.push(`up to ${p.credibilityDeduction} credibility points`);
+  if (p.supportPointDeduction) parts.push(`up to ${p.supportPointDeduction} Supporter points`);
+  if (p.isPermanentSuspension) parts.push('permanent account suspension');
+  else if (p.suspensionMinutes) parts.push(`${p.suspensionMinutes} minutes account suspension`);
+  return parts.join('; ') || 'No configured penalty';
+}
 import { openMiniProfile } from "../components/sosUserProfile.js";
 import { reportService } from '../services/reportService.js';
 import { loginPage } from '../services/authService.js';
@@ -88,7 +96,9 @@ export function openReportDetail(id, onSaved = () => {}) {
       if (detail.penalty) {
         const p = detail.penalty;
         const text = p.skippedReason || (p.alreadyApplied ? 'This incident was already penalized. No additional points were deducted.'
-          : `Credibility deducted: ${p.deductedPoints} points.${p.balanceAfter != null ? ' Balance after deduction: ' + p.balanceAfter + '.' : ''}`);
+          : `Credibility deducted: ${p.deductedPoints} points.${p.balanceAfter != null ? ' Balance after deduction: ' + p.balanceAfter + '.' : ''}` +
+            (p.supportDeductedPoints ? ` Supporter points deducted: ${p.supportDeductedPoints}. Balance: ${p.supportBalanceAfter}.` : '') +
+            (p.permanentSuspension ? ' Account permanently suspended.' : p.suspensionMinutes ? ` Account suspended until ${date(p.suspendedUntil)}.` : ''));
         content.append(node('p', text, 'report-penalty-summary'));
       }
       if (r.reviewNote) content.append(node('h3', 'Review note'), node('p', r.reviewNote, 'report-detail-text'));
@@ -112,7 +122,7 @@ export function openReportDetail(id, onSaved = () => {}) {
               const items = await reportService.getPenalties(selected);
               if (!dialog.isConnected || selected !== behaviorSelect.value) return;
               penalties = items; penaltySelect.replaceChildren(new Option('Select a penalty', ''));
-              for (const item of items) penaltySelect.append(new Option(`${item.penaltyName} (−${item.credibilityDeduction} points)`, item.penaltyId));
+              for (const item of items) penaltySelect.append(new Option(`${item.penaltyName} (${penaltyDescription(item)})`, item.penaltyId));
               if (!items.length) penaltySelect.replaceChildren(new Option('No active penalties for this behavior', ''));
               penaltySelect.disabled = !items.length; penaltyInfo.textContent = items.length ? 'Select the configured penalty. Points cannot be entered manually.' : 'No active penalty is available for this behavior.';
             } catch (e) { if (selected === behaviorSelect.value) penaltyInfo.textContent = e.message || 'Could not load penalties.'; }
@@ -134,7 +144,7 @@ export function openReportDetail(id, onSaved = () => {}) {
           behaviorSelect.addEventListener('change', () => { if (behaviorSelect.value) void loadPenalties(); else { penalties = []; penaltySelect.disabled = true; penaltySelect.replaceChildren(new Option('Select a violation behavior first', '')); penaltyInfo.textContent = 'Select a violation behavior above to enable the Penalty dropdown.'; } });
           penaltySelect.addEventListener('change', () => {
             const p = penalties.find(p => p.penaltyId === penaltySelect.value);
-            penaltyInfo.textContent = p ? `Credibility deduction: up to ${p.credibilityDeduction} points. The balance will not go below zero.` : 'Select a penalty.';
+            penaltyInfo.textContent = p ? penaltyDescription(p) : 'Select a penalty.';
           });
           form.append(behaviorLabel, penaltyLabel, penaltyInfo, retryPenalty); void loadBehaviors();
         } else if (detail.allowedNextStatuses.includes('valid')) form.append(node('p', 'This target has no user credibility score. No points will be deducted.', 'account-hint'));
@@ -155,7 +165,7 @@ export function openReportDetail(id, onSaved = () => {}) {
             try {
               const selected = penalties.find(p => p.penaltyId === penaltySelect?.value);
               const enforcement = next === 'valid' && needsPenalty ? { behaviorId: behaviorSelect.value, penaltyId: penaltySelect.value, expectedCredibilityDeduction: selected.credibilityDeduction } : undefined;
-              const notice = next === 'valid' && selected ? `This action deducts up to ${selected.credibilityDeduction} credibility points once for this incident.` : undefined;
+              const notice = next === 'valid' && selected ? `This action applies the configured penalty once for this incident: ${penaltyDescription(selected)}.` : undefined;
               if (!await confirmReportStatus(r.status, next, notice)) return;
               if (next === 'valid' && needsPenalty) await reportService.updateStatus(r, next, note.value, enforcement);
               else await reportService.updateStatus(r, next, note.value);
