@@ -41,9 +41,13 @@ for (const [id, role] of [
   ['UT078-02', 'Dispatcher'],
   ['UT078-03', 'MapModerator'],
 ]) {
-  test(`${id} requireAccess allows ${role} to manage accounts`, async () => {
+  test(`${id} requireAccess enforces Administrator-only access for ${role}`, async () => {
     vi.spyOn(authService, 'getSession').mockResolvedValue({ role, loginType: 'STAFF' });
-    assert.deepEqual(await accountService.requireAccess(), { role, loginType: 'STAFF' });
+    if (role === 'Administrator') {
+      assert.deepEqual(await accountService.requireAccess(), { role, loginType: 'STAFF' });
+    } else {
+      await assert.rejects(accountService.requireAccess(), error => error.status === 403);
+    }
   });
 }
 

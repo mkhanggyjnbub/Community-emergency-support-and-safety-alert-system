@@ -138,6 +138,9 @@
 .sos-request-row:last-child { border-bottom:1px solid var(--border); } /* taste-skill-ignore: selected record needs a visible boundary */
 .sos-request-row:hover { border-color:var(--control-border); background:var(--surface); }
 .sos-request-row[data-selected="true"] { border-color:var(--brand-ink); background:var(--surface); }
+.sos-request-row .sos-status-tag[data-overdue="true"] { color:#b42318; background:#fff0ee; }
+.sos-monitoring__filters button[data-overdue="true"] { color:#b42318; border-color:#b42318; }
+.sos-monitoring__filters button[data-overdue="true"][aria-pressed="true"] { background:#b42318; color:#fff; }
 .sos-request-progress { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); margin:2px 0 0; padding:0; list-style:none; }
 .sos-request-progress li { position:relative; min-width:0; padding:18px 3px 0; color:var(--muted); font-size:9px; font-weight:600; line-height:1.2; text-align:center; }
 .sos-request-progress li::before { content:""; position:absolute; top:2px; left:50%; z-index:1; width:10px; height:10px; border:2px solid var(--control-border); border-radius:50%; background:var(--surface); transform:translateX(-50%); }

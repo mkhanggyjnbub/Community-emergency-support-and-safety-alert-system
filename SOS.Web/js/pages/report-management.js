@@ -1,3 +1,12 @@
+import { subscribeReportUpdates } from '../realtime/reportUpdates.js';
+export function penaltyDescription(p) {
+  const parts = [];
+  if (p.credibilityDeduction) parts.push(`up to ${p.credibilityDeduction} credibility points`);
+  if (p.supportPointDeduction) parts.push(`up to ${p.supportPointDeduction} Supporter points`);
+  if (p.isPermanentSuspension) parts.push('permanent account suspension');
+  else if (p.suspensionMinutes) parts.push(`${p.suspensionMinutes} minutes account suspension`);
+  return parts.join('; ') || 'No configured penalty';
+}
 import { openMiniProfile } from "../components/sosUserProfile.js";
 import { reportService } from '../services/reportService.js';
 import { loginPage } from '../services/authService.js';
@@ -87,7 +96,9 @@ export function openReportDetail(id, onSaved = () => {}) {
       if (detail.penalty) {
         const p = detail.penalty;
         const text = p.skippedReason || (p.alreadyApplied ? 'This incident was already penalized. No additional points were deducted.'
-          : `Credibility deducted: ${p.deductedPoints} points.${p.balanceAfter != null ? ' Balance after deduction: ' + p.balanceAfter + '.' : ''}`);
+          : `Credibility deducted: ${p.deductedPoints} points.${p.balanceAfter != null ? ' Balance after deduction: ' + p.balanceAfter + '.' : ''}` +
+            (p.supportDeductedPoints ? ` Supporter points deducted: ${p.supportDeductedPoints}. Balance: ${p.supportBalanceAfter}.` : '') +
+            (p.permanentSuspension ? ' Account permanently suspended.' : p.suspensionMinutes ? ` Account suspended until ${date(p.suspendedUntil)}.` : ''));
         content.append(node('p', text, 'report-penalty-summary'));
       }
       if (r.reviewNote) content.append(node('h3', 'Review note'), node('p', r.reviewNote, 'report-detail-text'));
@@ -111,7 +122,7 @@ export function openReportDetail(id, onSaved = () => {}) {
               const items = await reportService.getPenalties(selected);
               if (!dialog.isConnected || selected !== behaviorSelect.value) return;
               penalties = items; penaltySelect.replaceChildren(new Option('Select a penalty', ''));
-              for (const item of items) penaltySelect.append(new Option(`${item.penaltyName} (−${item.credibilityDeduction} points)`, item.penaltyId));
+              for (const item of items) penaltySelect.append(new Option(`${item.penaltyName} (${penaltyDescription(item)})`, item.penaltyId));
               if (!items.length) penaltySelect.replaceChildren(new Option('No active penalties for this behavior', ''));
               penaltySelect.disabled = !items.length; penaltyInfo.textContent = items.length ? 'Select the configured penalty. Points cannot be entered manually.' : 'No active penalty is available for this behavior.';
             } catch (e) { if (selected === behaviorSelect.value) penaltyInfo.textContent = e.message || 'Could not load penalties.'; }
@@ -133,7 +144,7 @@ export function openReportDetail(id, onSaved = () => {}) {
           behaviorSelect.addEventListener('change', () => { if (behaviorSelect.value) void loadPenalties(); else { penalties = []; penaltySelect.disabled = true; penaltySelect.replaceChildren(new Option('Select a violation behavior first', '')); penaltyInfo.textContent = 'Select a violation behavior above to enable the Penalty dropdown.'; } });
           penaltySelect.addEventListener('change', () => {
             const p = penalties.find(p => p.penaltyId === penaltySelect.value);
-            penaltyInfo.textContent = p ? `Credibility deduction: up to ${p.credibilityDeduction} points. The balance will not go below zero.` : 'Select a penalty.';
+            penaltyInfo.textContent = p ? penaltyDescription(p) : 'Select a penalty.';
           });
           form.append(behaviorLabel, penaltyLabel, penaltyInfo, retryPenalty); void loadBehaviors();
         } else if (detail.allowedNextStatuses.includes('valid')) form.append(node('p', 'This target has no user credibility score. No points will be deducted.', 'account-hint'));
@@ -154,7 +165,7 @@ export function openReportDetail(id, onSaved = () => {}) {
             try {
               const selected = penalties.find(p => p.penaltyId === penaltySelect?.value);
               const enforcement = next === 'valid' && needsPenalty ? { behaviorId: behaviorSelect.value, penaltyId: penaltySelect.value, expectedCredibilityDeduction: selected.credibilityDeduction } : undefined;
-              const notice = next === 'valid' && selected ? `This action deducts up to ${selected.credibilityDeduction} credibility points once for this incident.` : undefined;
+              const notice = next === 'valid' && selected ? `This action applies the configured penalty once for this incident: ${penaltyDescription(selected)}.` : undefined;
               if (!await confirmReportStatus(r.status, next, notice)) return;
               if (next === 'valid' && needsPenalty) await reportService.updateStatus(r, next, note.value, enforcement);
               else await reportService.updateStatus(r, next, note.value);
@@ -173,7 +184,7 @@ export function openReportDetail(id, onSaved = () => {}) {
         note.addEventListener('input', () => note.setCustomValidity(''));
         form.addEventListener('submit', event => event.preventDefault());
         form.append(noteLabel, hint, actions); content.append(form);
-      } else content.append(node('p', ['valid', 'invalid'].includes(r.status) ? 'This report has been concluded.' : 'Report decisions are handled by Map Moderators and Dispatchers.', 'account-hint'));
+      } else content.append(node('p', ['valid', 'invalid'].includes(r.status) ? 'This report has been concluded.' : 'Your role cannot process this report type.', 'account-hint'));
       const targetUrl = reportTargetUrl(id, target);
       if (targetUrl) {
         const link = node('a', `View ${LABELS[r.targetType]?.toLowerCase() || 'reported target'}`, 'report-target-link');
@@ -199,57 +210,73 @@ export async function mountReportManagement(root = document) {
   let subject = null, subjectsPage = 1, reportsPage = 1, subjectTotal = 0, reportTotal = 0, subjectSequence = 0, reportSequence = 0;
   let subjectsController, reportsController, reportView = 'active';
   const pageSize = 20;
+  let appliedSearch = '', appliedRole = '', appliedStatus = 'active';
+  const stopRealtime = subscribeReportUpdates(async () => {
+    await Promise.all([loadSubjects(true), loadReports(true)]);
+  }, root);
+  root.addEventListener?.('sos:logout', dispose, { once: true });
+  function dispose() {
+    stopRealtime(); subjectSequence++; reportSequence++; subjectsController?.abort(); reportsController?.abort();
+  }
   function paginate(prefix, page, total) {
     get(prefix + 'Previous').disabled = page <= 1; get(prefix + 'Next').disabled = page * pageSize >= total;
     get(prefix + 'Info').textContent = `Page ${page} / ${Math.max(1, Math.ceil(total / pageSize))} · ${total} ${prefix === 'subjects' ? 'accounts' : 'reports'}`;
   }
-  async function loadSubjects() {
+  async function loadSubjects(background = false) {
     const current = ++subjectSequence; subjectsController?.abort(); subjectsController = new AbortController();
     message(get('reportSubjectsBody'), 'Loading report counts…', 5); alert.textContent = '';
     get('subjectsPrevious').disabled = true; get('subjectsNext').disabled = true;
     try {
-      const result = await reportService.getSubjects({ search: get('reportSearch').value.trim(), role: get('reportRole').value, page: subjectsPage, pageSize, view: reportView }, { signal: subjectsController.signal });
+      const result = await reportService.getSubjects({ search: appliedSearch, role: appliedRole, page: subjectsPage, pageSize, view: reportView }, { signal: subjectsController.signal });
       if (current !== subjectSequence) return; subjectTotal = result.totalCount;
-      if (subjectsPage > 1 && !result.items.length) { subjectsPage = Math.max(1, Math.ceil(subjectTotal / pageSize)); return loadSubjects(); }
+      if (subjectsPage > 1 && !result.items.length) { subjectsPage = Math.max(1, Math.ceil(subjectTotal / pageSize)); return loadSubjects(background); }
       renderReportSubjects(get('reportSubjectsBody'), result.items, openSubject); paginate('subjects', subjectsPage, subjectTotal);
-    } catch (e) { if (current !== subjectSequence || e.name === 'AbortError') return; message(get('reportSubjectsBody'), e.message || 'Could not load reports. Press Search to retry.', 5); }
+    } catch (e) { if (current !== subjectSequence || e.name === 'AbortError') return; if (e.status === 401 || e.status === 403) dispose(); message(get('reportSubjectsBody'), e.message || 'Could not load reports. Press Search to retry.', 5); }
   }
-  async function loadReports() {
+  async function loadReports(background = false) {
     if (!subject) return;
     const current = ++reportSequence, selected = subject; reportsController?.abort(); reportsController = new AbortController();
     message(get('subjectReportsBody'), 'Loading reports…', 6); get('reportsPrevious').disabled = true; get('reportsNext').disabled = true;
     try {
-      const result = await reportService.getSubjectReports(selected.accountType, selected.subjectId, { status: get('subjectReportStatus').value, page: reportsPage, pageSize }, { signal: reportsController.signal });
+      const result = await reportService.getSubjectReports(selected.accountType, selected.subjectId, { status: appliedStatus, page: reportsPage, pageSize }, { signal: reportsController.signal });
       if (current !== reportSequence) return; reportTotal = result.totalCount;
-      if (reportsPage > 1 && !result.items.length) { reportsPage = Math.max(1, Math.ceil(reportTotal / pageSize)); return loadReports(); }
+      if (reportsPage > 1 && !result.items.length) { reportsPage = Math.max(1, Math.ceil(reportTotal / pageSize)); return loadReports(background); }
       renderSubjectReports(get('subjectReportsBody'), result.items, id => openReportDetail(id, async () => { await Promise.all([loadSubjects(), loadReports()]); })); paginate('reports', reportsPage, reportTotal);
-    } catch (e) { if (current !== reportSequence || e.name === 'AbortError') return; message(get('subjectReportsBody'), e.message || 'Could not load reports. Press Refresh to retry.', 6); }
+    } catch (e) { if (current !== reportSequence || e.name === 'AbortError') return; if (e.status === 401 || e.status === 403) dispose(); message(get('subjectReportsBody'), e.message || 'Could not load reports. Press Refresh to retry.', 6); }
   }
   function openSubject(item) {
-    subject = item; reportsPage = 1; get('subjectReportStatus').value = reportView;
+    subject = item; reportsPage = 1; get('subjectReportStatus').value = reportView; appliedStatus = reportView;
     get('reportSubjects').hidden = true; get('subjectReports').hidden = false; get('subjectHeading').textContent = `${item.fullName} · ${item.role}`; void loadReports();
   }
   get('backToSubjects').addEventListener('click', () => { subject = null; reportSequence++; reportsController?.abort(); get('subjectReports').hidden = true; get('reportSubjects').hidden = false; void loadSubjects(); });
-  get('reportFilters').addEventListener('submit', e => { e.preventDefault(); subjectsPage = 1; void loadSubjects(); });
-  for (const [id, view] of [['activeReportsTab', 'active'], ['validReportsTab', 'valid']]) {
+  get('reportFilters').addEventListener('submit', e => { e.preventDefault(); appliedSearch = get('reportSearch').value.trim(); appliedRole = get('reportRole').value; subjectsPage = 1; void loadSubjects(); });
+  get('reportRole').addEventListener('change', () => { appliedRole = get('reportRole').value; subjectsPage = 1; void loadSubjects(); });
+  for (const [id, view] of [['activeReportsTab', 'active'], ['validReportsTab', 'reviewed']]) {
     get(id).addEventListener('click', () => {
       if (reportView === view) return;
       reportView = view; subjectsPage = 1;
-      for (const [tabId, tabView] of [['activeReportsTab', 'active'], ['validReportsTab', 'valid']]) {
-        get(tabId).classList.toggle('active', tabView === view); get(tabId).setAttribute('aria-selected', String(tabView === view));
+      get('reportViewTabs').setAttribute('data-active-tab', view === 'reviewed' ? 'staff' : 'user');
+      for (const [tabId, tabView] of [['activeReportsTab', 'active'], ['validReportsTab', 'reviewed']]) {
+        get(tabId).classList.toggle('active', tabView === view); get(tabId).setAttribute('aria-selected', String(tabView === view)); get(tabId).tabIndex = tabView === view ? 0 : -1;
       }
       get('reportViewHint').textContent = view === 'active'
-        ? 'Accounts appear when they have at least 5 Pending or Reviewing reports. Counts are ranked from highest to lowest.'
-        : 'Approved reports are grouped by the reported account, including automatic approvals. No minimum report count applies.';
+        ? 'All Pending or Reviewing reports appear here. Counts are ranked from highest to lowest.'
+        : 'Reviewed reports include both Valid and Invalid decisions, grouped by the reported account.';
       void loadSubjects();
     });
   }
-  get('subjectReportFilters').addEventListener('submit', e => { e.preventDefault(); reportsPage = 1; void loadReports(); });
+  get('reportViewTabs').addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const tab = get(event.key === 'ArrowLeft' || event.key === 'Home' ? 'activeReportsTab' : 'validReportsTab');
+    tab.focus(); tab.click();
+  });
+  get('subjectReportFilters').addEventListener('submit', e => { e.preventDefault(); appliedStatus = get('subjectReportStatus').value; reportsPage = 1; void loadReports(); });
   for (const [prefix, load] of [['subjects', loadSubjects], ['reports', loadReports]]) {
     get(prefix + 'Previous').addEventListener('click', () => { if (prefix === 'subjects') { if (subjectsPage <= 1) return; subjectsPage--; } else { if (reportsPage <= 1) return; reportsPage--; } void load(); });
     get(prefix + 'Next').addEventListener('click', () => { if (prefix === 'subjects') { if (subjectsPage * pageSize >= subjectTotal) return; subjectsPage++; } else { if (reportsPage * pageSize >= reportTotal) return; reportsPage++; } void load(); });
   }
-  window.addEventListener('pagehide', () => { subjectSequence++; reportSequence++; subjectsController?.abort(); reportsController?.abort(); }, { once: true });
+  window.addEventListener('pagehide', dispose, { once: true });
   await loadSubjects();
 }
 if (document.getElementById('reportManagement')) void mountReportManagement();

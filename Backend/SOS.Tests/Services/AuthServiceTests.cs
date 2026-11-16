@@ -2435,7 +2435,7 @@ public sealed class AuthServiceTests
         EmailSenderStub? emailSender = null,
         TestTimeProvider? timeProvider = null,
         LoginDeviceRepositoryStub? devices = null, IGoogleIdentityVerifier? google = null,
-        ILogger<AuthService>? logger = null) =>
+        ILogger<AuthService>? logger = null, INotificationRepository? notifications = null) =>
         new(
             userRepository,
             staffRepository,
@@ -2450,7 +2450,7 @@ public sealed class AuthServiceTests
             new VerifyOtpRequestValidator(),
             new ChangePasswordRequestValidator(),
             new ResetPasswordRequestValidator(),
-            devices ?? new LoginDeviceRepositoryStub(), new AuthUnitOfWorkStub(), CreateHasher(), logger, google);
+            devices ?? new LoginDeviceRepositoryStub(), new AuthUnitOfWorkStub(), CreateHasher(), logger, google, notifications);
 
     private sealed class GoogleVerifierStub(GoogleIdentity identity) : IGoogleIdentityVerifier
     {
@@ -2926,6 +2926,53 @@ public sealed class AuthServiceTests
             public static EmptyScope Instance { get; } = new();
             public void Dispose() { }
         }
+    }
+
+    [TestMethod]
+    [DataRow("USER", false)]
+    [DataRow("STAFF", false)]
+    [DataRow("USER", true)]
+    public async Task ChangePassword_CreatesPrivateNoticeAndSendsTimestampEmail(string loginType, bool failEmail)
+    {
+        var user = EnabledUser();
+        var staff = new Staff { StaffId = user.AppUserId, Email = "staff@example.test", FullName = "Staff",
+            Position = "Dispatcher", Status = "active", PasswordHash = "old-hash" };
+        var notices = new Moq.Mock<INotificationRepository>();
+        Notification? saved = null;
+        notices.Setup(r => r.AddAsync(Moq.It.IsAny<Notification>(), Moq.It.IsAny<CancellationToken>()))
+            .Callback<Notification, CancellationToken>((notice, _) => saved = notice).Returns(Task.CompletedTask);
+        var email = new EmailSenderStub { FailDelivery = failEmail };
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            emailSender: email, notifications: notices.Object);
+        await service.ChangePasswordAsync(user.AppUserId, loginType, new ChangePasswordRequest {
+            OldPassword = "old-password", NewPassword = "Str0ng! NewPassword", ConfirmPassword = "Str0ng! NewPassword" });
+        Assert.IsNotNull(saved);
+        Assert.AreEqual(NotificationConstants.PasswordChangedType, saved.NotificationType);
+        Assert.AreEqual(Now.UtcDateTime, saved.CreatedAt);
+        StringAssert.Contains(saved.Content, "29/09/2026 08:00:00 (UTC+07:00)");
+        var recipient = saved.NotificationRecipients.Single();
+        Assert.AreEqual(loginType == "USER" ? user.AppUserId : (Guid?)null, recipient.AppUserId);
+        Assert.AreEqual(loginType == "STAFF" ? user.AppUserId : (Guid?)null, recipient.StaffId);
+        Assert.AreEqual(1, email.SendAttemptCount);
+        if (!failEmail) {
+            Assert.AreEqual(loginType == "USER" ? user.Email : staff.Email, email.LastTo);
+            Assert.AreEqual(saved.Content, email.LastBody);
+        }
+        Assert.IsFalse(saved.Content.Contains("Str0ng! NewPassword"));
+    }
+
+    [TestMethod]
+    public async Task ChangePassword_InvalidCurrentPasswordDoesNotNotify()
+    {
+        var user = EnabledUser(); var email = new EmailSenderStub();
+        var notices = new Moq.Mock<INotificationRepository>();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), emailSender: email, notifications: notices.Object);
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ChangePasswordAsync(user.AppUserId, "USER",
+            new ChangePasswordRequest { OldPassword = "wrong", NewPassword = "Str0ng! NewPassword", ConfirmPassword = "Str0ng! NewPassword" }));
+        Assert.AreEqual(0, email.SendAttemptCount);
+        notices.Verify(r => r.AddAsync(Moq.It.IsAny<Notification>(), Moq.It.IsAny<CancellationToken>()), Moq.Times.Never);
     }
 
     private sealed class EmailSenderStub : IEmailSender

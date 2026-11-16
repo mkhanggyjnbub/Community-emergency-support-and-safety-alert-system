@@ -14,6 +14,22 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class AccountRealtimeTests
 {
+    [TestMethod]
+    public async Task RegistrationChangesNotifyOnlyApplicantAfterCommit()
+    {
+        using var db = Context();
+        var publisher = new Mock<IAccountRealtimePublisher>();
+        var buffer = new AccountChangeBuffer(publisher.Object);
+        var applicant = Guid.NewGuid();
+        db.Set<SupporterRegistration>().Add(new SupporterRegistration { RegistrationId = Guid.NewGuid(), AppUserId = applicant, Status = "pending" });
+        buffer.Capture(db); await buffer.SavedAsync(true);
+        publisher.Verify(p => p.PublishRegistrationChangedAsync(It.IsAny<Guid>()), Times.Never);
+        await buffer.CommittedAsync();
+        publisher.Verify(p => p.PublishRegistrationChangedAsync(applicant), Times.Once);
+        buffer.Capture(db); await buffer.SavedAsync(true); buffer.RolledBack(); await buffer.CommittedAsync();
+        publisher.Verify(p => p.PublishRegistrationChangedAsync(applicant), Times.Once);
+    }
+
     private static SosDbContext Context() => new(new DbContextOptionsBuilder<SosDbContext>()
         .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused", o => o.UseNetTopologySuite()).Options);
 
@@ -32,6 +48,21 @@ public sealed class AccountRealtimeTests
         Assert.IsNotNull(sent);
         Assert.AreEqual("{\"accountType\":\"user\"}", System.Text.Json.JsonSerializer.Serialize(sent.Single()));
         clients.Verify(c => c.Group(SafetyAlertHub.AccountManagersGroup), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task RegistrationInvalidationTargetsApplicantAndDispatcherGroupWithoutPersonalData()
+    {
+        var applicant = Guid.NewGuid();
+        var hub = new Mock<IHubContext<SafetyAlertHub>>(); var clients = new Mock<IHubClients>();
+        var proxy = new Mock<IClientProxy>(); hub.SetupGet(h => h.Clients).Returns(clients.Object);
+        clients.Setup(c => c.Groups(It.Is<IReadOnlyList<string>>(g => g.Count == 2 && g.Contains(SafetyAlertHub.UserGroup(applicant)) && g.Contains(SafetyAlertHub.SupporterDispatchersGroup)))).Returns(proxy.Object);
+        object[]? sent = null;
+        proxy.Setup(p => p.SendCoreAsync("SupporterRegistrationChanged", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) => sent = args).Returns(Task.CompletedTask);
+        await new AccountRealtimePublisher(hub.Object, NullLogger<AccountRealtimePublisher>.Instance).PublishRegistrationChangedAsync(applicant);
+        Assert.IsNotNull(sent); Assert.AreEqual("{}", System.Text.Json.JsonSerializer.Serialize(sent.Single()));
+        clients.Verify(c => c.All, Times.Never);
     }
 
     [TestMethod]

@@ -31,6 +31,40 @@ public sealed class SupporterPerformanceServiceTests
     }
 
     [TestMethod]
+    public async Task GetPerformance_ForRelatedCustomer_ReturnsPublicMetricsWithoutSupportPoints()
+    {
+        var repository = new Stub { HasCustomerSupportRelationship = true };
+        var service = new SupporterPerformanceService(repository, TimeProvider.System);
+
+        var result = await service.GetPerformanceAsync(
+            Guid.NewGuid(), "Customer", repository.User.AppUserId);
+
+        Assert.IsNull(result.SupportPoints);
+        Assert.AreEqual(5, result.AssignedTasks);
+    }
+
+    [TestMethod]
+    public async Task GetPerformance_ForUnrelatedCustomer_IsForbidden()
+    {
+        var repository = new Stub();
+        var service = new SupporterPerformanceService(repository, TimeProvider.System);
+
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+            service.GetPerformanceAsync(Guid.NewGuid(), "Customer", repository.User.AppUserId));
+    }
+
+    [TestMethod]
+    public async Task GetPerformance_ForNonSupporterTarget_IsRejected()
+    {
+        var repository = new Stub();
+        repository.User.UserType = "Customer";
+        var service = new SupporterPerformanceService(repository, TimeProvider.System);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.GetPerformanceAsync(repository.User.AppUserId, "Customer", null));
+    }
+
+    [TestMethod]
     public async Task UpdatePoints_ForNonAdministrator_IsForbidden()
     {
         var repository = new Stub();
@@ -153,6 +187,7 @@ public sealed class SupporterPerformanceServiceTests
         public SupportPointHistory History { get; }
         public PointRestoreRequest RestoreRequest { get; }
         public PointRestoreRequest? CreatedRequest { get; private set; }
+        public bool HasCustomerSupportRelationship { get; init; }
 
         public Stub()
         {
@@ -176,6 +211,8 @@ public sealed class SupporterPerformanceServiceTests
         }
 
         public Task<AppUser?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<AppUser?>(User);
+        public Task<bool> HasCustomerSupportRelationshipAsync(Guid customerUserId, Guid supporterUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(HasCustomerSupportRelationship);
         public Task<(int Assigned, int Completed, int Cancelled, int Declined, decimal? AverageResponseSeconds)> GetTaskMetricsAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult((5, 3, 1, 0, (decimal?)90));
         public Task<(List<SupportPointHistory> Items, int TotalCount)> GetHistoryAsync(Guid userId, int pageNumber, int pageSize, CancellationToken cancellationToken = default) => Task.FromResult((new List<SupportPointHistory> { History }, 1));
         public Task<SupportPointHistory?> GetHistoryByIdAsync(Guid historyId, CancellationToken cancellationToken = default) => Task.FromResult<SupportPointHistory?>(History);

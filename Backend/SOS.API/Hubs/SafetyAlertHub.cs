@@ -17,6 +17,7 @@ public sealed class SafetyAlertHub : Hub
     }
 
     public const string AccountManagersGroup = "accounts:managers";
+    public const string SupporterDispatchersGroup = "supporters:dispatchers";
     public static bool CanViewAccounts(ClaimsPrincipal? user) =>
         user?.Identity?.IsAuthenticated == true
         && user.FindFirstValue(AuthConstants.LoginTypeClaim) == AuthConstants.StaffLoginType
@@ -115,6 +116,8 @@ public sealed class SafetyAlertHub : Hub
         {
             await Groups.AddToGroupAsync(Context.ConnectionId, AccountManagersGroup);
         }
+        if (loginType == AuthConstants.StaffLoginType && Context.User?.IsInRole("Dispatcher") == true)
+            await Groups.AddToGroupAsync(Context.ConnectionId, SupporterDispatchersGroup);
         await base.OnConnectedAsync();
     }
 }

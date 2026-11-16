@@ -8,7 +8,7 @@ public sealed partial class ReportRepository
     // Missing/automatic authors are grouped as Unassigned rather than blaming a reviewer.
     private IQueryable<SubjectRow> SubjectRows()
     {
-        var owners = _dbContext.Reports.AsNoTracking().Select(r => new
+        var owners = VisibleReports().AsNoTracking().Select(r => new
         {
             r.ReportId, r.Status, r.CreatedAt,
             UserId = r.ReportedAppUserId ?? (r.CheckpointId != null ? r.Checkpoint!.CreatedByAppUserId
@@ -35,7 +35,8 @@ public sealed partial class ReportRepository
     }
     private IQueryable<ReportSubjectData> SubjectSummaryQuery(string? search, string? role, string view)
     {
-        var rows = view == "valid" ? SubjectRows().Where(r => r.Status == "valid")
+        var rows = view == "reviewed" ? SubjectRows().Where(r => r.Status == "valid" || r.Status == "invalid")
+            : view == "valid" ? SubjectRows().Where(r => r.Status == "valid")
             : SubjectRows().Where(r => r.Status == "pending" || r.Status == "reviewing");
         if (role is not null) rows = rows.Where(r => r.Role == role);
         if (search is not null)
@@ -49,7 +50,7 @@ public sealed partial class ReportRepository
                 ReportCount = g.Count(), PendingCount = g.Count(r => r.Status == "pending"),
                 ReviewingCount = g.Count(r => r.Status == "reviewing"), LastReportedAt = g.Max(r => r.CreatedAt)
             });
-        return view == "valid" ? summaries : summaries.Where(r => r.ReportCount >= 5);
+        return summaries;
     }
     public async Task<(IReadOnlyList<ReportSubjectData> Items, int TotalCount)> GetSubjectsAsync(
         string? search, string? role, int page, int pageSize, CancellationToken cancellationToken, string view = "active")
@@ -77,8 +78,9 @@ public sealed partial class ReportRepository
     private IQueryable<SOS.DAL.Entities.Report> SubjectReportsQuery(string accountType, Guid subjectId, string? status)
     {
         var ids = SubjectRows().Where(r => r.AccountType == accountType && r.SubjectId == subjectId).Select(r => r.ReportId);
-        var query = _dbContext.Reports.AsNoTracking().Where(r => ids.Contains(r.ReportId));
+        var query = VisibleReports().AsNoTracking().Where(r => ids.Contains(r.ReportId));
         if (status == "active") query = query.Where(r => r.Status == "pending" || r.Status == "reviewing");
+        else if (status == "reviewed") query = query.Where(r => r.Status == "valid" || r.Status == "invalid");
         else if (status is not null) query = query.Where(r => r.Status == status);
         return query;
     }

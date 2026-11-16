@@ -1,14 +1,40 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
+import '../services/signalr_service.dart';
 import '../data/repositories/supporter_registration_repository.dart';
 import '../models/supporter_registration.dart';
 import '../models/app_failure.dart';
 import 'session_provider.dart';
 
 class SupporterRegistrationProvider extends ChangeNotifier {
-  SupporterRegistrationProvider(this.repository, this.session) {
+  SupporterRegistrationProvider(
+    this.repository,
+    this.session, {
+    SignalRService? realtime,
+  }) {
     version = session.sessionVersion;
     session.addListener(_changed);
+    if (realtime != null) {
+      _subscriptions.add(
+        realtime.onSupporterRegistrationChanged((_) => _queueRefresh()),
+      );
+      _subscriptions.add(realtime.onDomainReconnected(_queueRefresh));
+    }
   }
+  final List<void Function()> _subscriptions = [];
+  Timer? _refreshTimer;
+  bool _refreshPending = false;
+  void _queueRefresh() {
+    if (disposed || !session.canUseRemoteServices) return;
+    _refreshPending = true;
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer(const Duration(milliseconds: 250), () {
+      if (disposed || busy || !session.canUseRemoteServices) return;
+      _refreshPending = false;
+      unawaited(load());
+    });
+  }
+
   final SupporterRegistrationRepository repository;
   final SessionProvider session;
   SupporterRegistrationState? state;
@@ -22,6 +48,8 @@ class SupporterRegistrationProvider extends ChangeNotifier {
   void _changed() {
     if (version == session.sessionVersion) return;
     version = session.sessionVersion;
+    _refreshTimer?.cancel();
+    _refreshPending = false;
     generation++;
     state = null;
     error = null;
@@ -72,6 +100,7 @@ class SupporterRegistrationProvider extends ChangeNotifier {
       if (current()) {
         busy = false;
         _notify();
+        if (_refreshPending) _queueRefresh();
       }
     }
   }
@@ -79,6 +108,10 @@ class SupporterRegistrationProvider extends ChangeNotifier {
   @override
   void dispose() {
     disposed = true;
+    _refreshTimer?.cancel();
+    for (final unsubscribe in _subscriptions) {
+      unsubscribe();
+    }
     generation++;
     session.removeListener(_changed);
     super.dispose();

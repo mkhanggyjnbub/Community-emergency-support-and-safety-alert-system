@@ -313,7 +313,7 @@ A transaction advisory lock plus unique history idempotency key prevents multipl
 This workflow deducts credibility only; it does not apply suspension fields from the penalty. Automatic decisions require nullable violation_record.handled_by_staff_id. Web comment review opens Report Management to select the penalty before concluding Valid.
 ## Account queue views
 
-`GET /api/report/subjects?view=active` (default) only returns accounts with at least five Pending/Reviewing reports. Counts and ordering are computed in PostgreSQL before paging. `view=valid` returns accounts with Valid reports, without the five-report minimum. The Web Needs review / Approved reports tabs use these respective views and open the matching status in account drilldown.
+`GET /api/report/subjects?view=active` (default) only returns accounts with at least ten Pending/Reviewing reports. Counts and ordering are computed in PostgreSQL before paging. `view=valid` returns accounts with Valid reports, without the ten-report minimum. The Web Needs review / Approved reports tabs use these respective views and open the matching status in account drilldown.
 
 ## Automatic decisions at report creation
 
@@ -326,3 +326,7 @@ Checkpoint, dangerous_route and danger_zone are archived; comments are hidden. E
 SOS is a separate immediate path: an active Supporter with an accepted/en_route/arrived/completed rescue request for that SOS may report it once it is resolved or at least 15 minutes after TriggeredAt. This automatically concludes matching reports and applies the unique behavior penalty without waiting for three reporters. Both service validation and transactional persistence recheck eligibility. Merely being assigned pending, or declining, is insufficient.
 
 `Database/migrations/20261103_report_automation_prerequisites.sql` only makes violation_record.handled_by_staff_id nullable for system decisions. The user ran this script and read-only verification confirmed nullable=YES. No SOS column or penalty index was added. Admin retains manual review permissions.
+
+### Realtime report lists
+
+The existing safety-alerts SignalR hub sends `ReportChanged` invalidations to the authorized staff account-management group (Administrator, Dispatcher, MapModerator) after report transactions commit. No report content or personal data is broadcast. Web reloads the current list through the authorized REST endpoints, retaining applied filters, tab and pagination; reconnect and visibility restoration resynchronize the list. Open review forms are not replaced by background updates.

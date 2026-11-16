@@ -11,14 +11,24 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
 {
     private readonly SosDbContext _dbContext;
 
-    public ReportRepository(SosDbContext dbContext)
+    private readonly IReportAccessContext? _access;
+
+    public ReportRepository(SosDbContext dbContext, IReportAccessContext? access = null)
         : base(dbContext)
     {
-        _dbContext = dbContext;
+        _dbContext = dbContext; _access = access;
     }
 
+    // Apply authorization before counting and paging, including subject aggregates.
+    private IQueryable<Report> VisibleReports() => _access?.StaffRole switch
+    {
+        "Administrator" => _dbContext.Reports.Where(r => r.CommentId != null || r.ReportedAppUserId != null || r.ReportedStaffId != null),
+        "MapModerator" => _dbContext.Reports.Where(r => r.CommentId == null && r.SosRequestId == null && (r.CheckpointId != null || r.RouteId != null || r.ZoneId != null)),
+        "Dispatcher" => _dbContext.Reports.Where(r => r.SosRequestId != null && r.CommentId == null),
+        _ => _dbContext.Reports
+    };
     public Task<Report?> GetDetailAsync(Guid reportId, CancellationToken cancellationToken) =>
-        _dbContext.Reports.AsNoTracking()
+        VisibleReports().AsNoTracking()
             .Include(r => r.ReporterUser).Include(r => r.ReviewedByStaff)
             .Include(r => r.Checkpoint).Include(r => r.Route).Include(r => r.Zone)
             .Include(r => r.Comment).ThenInclude(c => c!.AuthorUser)
@@ -161,7 +171,7 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
                 Metadata = JsonSerializer.Serialize(new { behaviorId })
             });
         await _dbContext.SaveChangesAsync(cancellationToken);
-        if (behaviorId.HasValue) await AutoConcludeAsync(report, targetType, targetId, behaviorId.Value, createdAt, cancellationToken);
+        // All submissions require manual review until automated moderation is integrated.
         await transaction.CommitAsync(cancellationToken);
         return report;
     }
@@ -170,7 +180,7 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
         string? targetType, Guid? targetId, string? status, int page, int pageSize,
         CancellationToken cancellationToken)
     {
-        var query = targetType is null ? _dbContext.Reports.AsNoTracking() : TargetReports(targetType, targetId);
+        var query = targetType is null ? VisibleReports().AsNoTracking() : TargetReports(targetType, targetId);
         if (status is not null) query = query.Where(r => r.Status == status);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.ReportId)
@@ -184,13 +194,13 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
 
     private IQueryable<Report> TargetReports(string type, Guid? id) => type switch
     {
-        "sos" => _dbContext.Reports.AsNoTracking().Where(r => r.SosRequestId != null && (!id.HasValue || r.SosRequestId == id)),
-        "checkpoint" => _dbContext.Reports.AsNoTracking().Where(r => r.CheckpointId != null && (!id.HasValue || r.CheckpointId == id)),
-        "dangerous_route" => _dbContext.Reports.AsNoTracking().Where(r => r.RouteId != null && (!id.HasValue || r.RouteId == id)),
-        "danger_zone" => _dbContext.Reports.AsNoTracking().Where(r => r.ZoneId != null && (!id.HasValue || r.ZoneId == id)),
-        "comment" => _dbContext.Reports.AsNoTracking().Where(r => r.CommentId != null && (!id.HasValue || r.CommentId == id)),
-        "app_user" => _dbContext.Reports.AsNoTracking().Where(r => r.ReportedAppUserId != null && (!id.HasValue || r.ReportedAppUserId == id)),
-        "staff" => _dbContext.Reports.AsNoTracking().Where(r => r.ReportedStaffId != null && (!id.HasValue || r.ReportedStaffId == id)),
+        "sos" => VisibleReports().AsNoTracking().Where(r => r.SosRequestId != null && (!id.HasValue || r.SosRequestId == id)),
+        "checkpoint" => VisibleReports().AsNoTracking().Where(r => r.CheckpointId != null && (!id.HasValue || r.CheckpointId == id)),
+        "dangerous_route" => VisibleReports().AsNoTracking().Where(r => r.RouteId != null && (!id.HasValue || r.RouteId == id)),
+        "danger_zone" => VisibleReports().AsNoTracking().Where(r => r.ZoneId != null && (!id.HasValue || r.ZoneId == id)),
+        "comment" => VisibleReports().AsNoTracking().Where(r => r.CommentId != null && (!id.HasValue || r.CommentId == id)),
+        "app_user" => VisibleReports().AsNoTracking().Where(r => r.ReportedAppUserId != null && (!id.HasValue || r.ReportedAppUserId == id)),
+        "staff" => VisibleReports().AsNoTracking().Where(r => r.ReportedStaffId != null && (!id.HasValue || r.ReportedStaffId == id)),
         _ => throw new ArgumentException("Report target type is invalid.")
     };
 
@@ -198,7 +208,7 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
         Guid reporterUserId,
         Guid commentId,
         CancellationToken cancellationToken) =>
-        _dbContext.Reports.AsNoTracking().AnyAsync(
+        VisibleReports().AsNoTracking().AnyAsync(
             item => item.ReporterUserId == reporterUserId
                 && item.CommentId == commentId
                 && (item.Status == "pending" || item.Status == "reviewing"),
@@ -223,7 +233,7 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
         int pageSize,
         CancellationToken cancellationToken)
     {
-        var query = _dbContext.Reports.AsNoTracking()
+        var query = VisibleReports().AsNoTracking()
             .Where(item => item.CommentId != null && item.Status == status);
         if (commentId.HasValue) query = query.Where(item => item.CommentId == commentId.Value);
         var totalCount = await query.CountAsync(cancellationToken);

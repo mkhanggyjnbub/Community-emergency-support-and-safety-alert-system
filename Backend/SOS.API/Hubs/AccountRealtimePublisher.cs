@@ -6,6 +6,12 @@ namespace SOS.API.Hubs;
 public sealed class AccountRealtimePublisher(IHubContext<SafetyAlertHub> hub,
     ILogger<AccountRealtimePublisher> logger) : IAccountRealtimePublisher
 {
+    public async Task PublishRegistrationChangedAsync(Guid userId)
+    {
+        try { await hub.Clients.Groups(SafetyAlertHub.UserGroup(userId), SafetyAlertHub.SupporterDispatchersGroup).SendAsync("SupporterRegistrationChanged", new { }); }
+        catch (Exception) { logger.LogWarning("Supporter registration was saved but realtime delivery failed."); }
+    }
+
     public async Task PublishChangedAsync(string accountType)
     {
         try

@@ -6,6 +6,7 @@ import '../../../models/notification_model.dart';
 import '../../../providers/notification_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../components/sos_user_profile_popup.dart';
+import '../credibility/credibility_task_screen.dart';
 import '../credibility/credibility_history_screen.dart';
 import '../credibility/credibility_restore_requests_screen.dart';
 
@@ -161,7 +162,33 @@ class _NotificationScreenState extends State<NotificationScreen> {
                       ),
                     ),
                     actions: [
-                      if (_targetActionLabel(detail) case final label?)
+                      if (detail.restorationHistory case final history?)
+                        FilledButton(
+                          onPressed:
+                              [
+                                'pending',
+                                'approved',
+                              ].contains(history.restoreRequestStatus)
+                              ? null
+                              : () {
+                                  Navigator.pop(dialog);
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => CredibilityTaskScreen(
+                                        history: history,
+                                      ),
+                                    ),
+                                  );
+                                },
+                          child: Text(
+                            history.restoreRequestStatus == 'pending'
+                                ? 'Request pending'
+                                : history.restoreRequestStatus == 'approved'
+                                ? 'Points restored'
+                                : 'Request restoration',
+                          ),
+                        )
+                      else if (_targetActionLabel(detail) case final label?)
                         FilledButton(
                           onPressed: reviewing
                               ? null

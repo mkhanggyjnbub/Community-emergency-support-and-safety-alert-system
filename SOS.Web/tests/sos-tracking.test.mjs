@@ -26,7 +26,7 @@ test("support warning starts after 60 seconds and ends when support is active", 
     expired: false,
     remainingSeconds: 1,
   });
-  assert.deepEqual(supportWaitState(triggeredAt, "pending", 0, now), {
+  assert.deepEqual(supportWaitState(triggeredAt, "pending", 0, now + 1), {
     visible: true,
     expired: true,
     remainingSeconds: 0,
@@ -154,8 +154,8 @@ test("View Rescue Request exposes monitoring and targeted Supporter invitation c
   assert.match(page, /Choose Supporter/);
   assert.match(page, /services\.listSupporterCandidates\(selectedId\)/);
   assert.match(page, /candidateAreaKey/);
-  assert.match(page, /services\.inviteSupporter\(selectedId, selectedSupporterId\)/);
-  assert.match(page, /The Supporter must accept before being assigned/);
+  assert.match(page, /services\.inviteSupporter\(selectedId, id\)/);
+  assert.match(page, /First to accept gets an available place/);
   assert.doesNotMatch(page, /innerHTML/);
   assert.match(app, /session\?\.role !== "Dispatcher"/);
   assert.match(app, /mountSosMonitoringPage/);

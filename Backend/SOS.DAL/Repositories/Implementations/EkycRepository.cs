@@ -5,9 +5,29 @@ using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Ekyc;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
+using SOS.Shared.Constants;
 namespace SOS.DAL.Repositories.Implementations;
 public sealed class EkycRepository(SosDbContext db) : IEkycRepository
 {
+    public async Task<Notification?> RecordSubmissionNoticeAsync(Guid userId, Guid id, DateTime now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct); await Lock(userId, ct);
+        if (!await Owned(userId).AnyAsync(v => v.VerificationId == id, ct))
+            throw new KeyNotFoundException("Verification not found.");
+        if (await db.Notifications.AnyAsync(n => n.TargetId == id && n.NotificationType == NotificationConstants.IdentitySubmittedType, ct)) return null;
+        var notice = IdentityNotice(userId, id, now, false);
+        db.Notifications.Add(notice); await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return notice;
+    }
+
+    private static Notification IdentityNotice(Guid userId, Guid id, DateTime now, bool approved) => new()
+    {
+        NotificationId = Guid.CreateVersion7(),
+        NotificationType = approved ? NotificationConstants.IdentityApprovedType : NotificationConstants.IdentitySubmittedType,
+        Title = approved ? "Identity verification successful" : "Identity verification request submitted",
+        Content = approved ? "Congratulations! Your identity has been successfully verified." : "You have successfully submitted your identity verification request.",
+        TargetType = "identity_verification", TargetId = id, CreatedAt = now, SentAt = now,
+        NotificationRecipients = [new NotificationRecipient { RecipientId = Guid.CreateVersion7(), AppUserId = userId, DeliveryStatus = "pending" }]
+    };
     public Task<bool> IsReadyAsync(CancellationToken ct) => Task.FromResult(true);
     public Task<bool> IsVerifiedAsync(Guid userId, CancellationToken ct) => db.EkycVerifications.AnyAsync(e => e.AppUserId == userId && e.Status == "approved", ct);
     private IQueryable<EkycVerification> Owned(Guid userId) => db.EkycVerifications.AsNoTracking().Where(e => e.AppUserId == userId);
@@ -83,6 +103,8 @@ public sealed class EkycRepository(SosDbContext db) : IEkycRepository
         latest.CompletedAt = now; latest.LeaseExpiresAt = null;
         // No staff review and no image, OCR text or biometric templates are retained.
         latest.ReviewedAt = null; latest.ReviewedByStaffId = null;
+        // CanComplete accepts this processing session only once; save approval and its notice together.
+        if (verified) db.Notifications.Add(IdentityNotice(userId, id, now, true));
         EkycStoredSummary.Save(latest); db.EkycVerifications.Update(latest); await db.SaveChangesAsync(ct); db.Entry(latest).State = EntityState.Detached; await tx.CommitAsync(ct); return true;
     }
     internal static string? SafeCode(string? code) => code == null ? null : System.Text.RegularExpressions.Regex.IsMatch(code, "\\A[A-Z_]{3,48}\\z") ? code : "PROVIDER_RESPONSE_UNKNOWN";

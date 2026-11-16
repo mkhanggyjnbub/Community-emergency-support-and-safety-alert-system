@@ -1,3 +1,5 @@
+import 'credibility_model.dart';
+
 class NotificationModel {
   const NotificationModel({
     required this.id,
@@ -60,6 +62,7 @@ class NotificationDetail {
     required this.isExpired,
     this.targetId,
     this.targetType,
+    this.restorationHistory,
     this.senderActorId,
     this.safetyCircleRequest,
     this.safetyCircleRemoval,
@@ -73,6 +76,7 @@ class NotificationDetail {
   final String type;
   final bool isExpired;
   final String? targetId, targetType;
+  final CredibilityHistoryModel? restorationHistory;
   final String? senderActorId;
   final SafetyCircleJoinRequestDetail? safetyCircleRequest;
   final SafetyCircleRemovalDetail? safetyCircleRemoval;
@@ -90,6 +94,11 @@ class NotificationDetail {
         senderRole: (json['senderRole'] ?? 'System').toString(),
         targetId: json['targetId'] as String?,
         targetType: json['targetType'] as String?,
+        restorationHistory: json['restorationHistory'] is Map
+            ? CredibilityHistoryModel.fromJson(
+                Map<String, dynamic>.from(json['restorationHistory'] as Map),
+              )
+            : null,
         senderActorId: json['senderActorId']?.toString(),
         safetyCircleRequest: json['safetyCircleRequest'] is Map
             ? SafetyCircleJoinRequestDetail.fromJson(

@@ -4,7 +4,7 @@ import { authService } from './authService.js';
 export const accountService = {
   async requireAccess({ create = false } = {}) {
     const session = await authService.getSession();
-    if (!session || session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role)
+    if (!session || session.loginType !== 'STAFF' || session.role !== 'Administrator'
         || (create && session.role !== 'Administrator')) {
       const error = new Error('You do not have permission to manage these accounts.');
       error.status = session ? 403 : 401;

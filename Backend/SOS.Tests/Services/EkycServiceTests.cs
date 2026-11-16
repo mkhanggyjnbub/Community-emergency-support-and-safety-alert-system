@@ -14,6 +14,41 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class EkycServiceTests
 {
+    [TestMethod]
+    public async Task AcceptedSubmissionNotifiesOwnerOnlyOnce()
+    {
+        var user = Guid.NewGuid(); var id = Guid.NewGuid(); var queue = new EkycJobQueue();
+        var realtime = new Mock<SOS.BLL.Services.Interfaces.INotificationRealtimePublisher>();
+        repository.Setup(r => r.IsReadyAsync(default)).ReturnsAsync(true);
+        repository.Setup(r => r.GetAsync(user, id, It.IsAny<DateTime>(), default)).ReturnsAsync(new EkycVerification { ProviderMode = "Mock" });
+        repository.SetupSequence(r => r.ClaimAsync(user, id, It.IsAny<DateTime>(), default)).ReturnsAsync(true).ReturnsAsync(false);
+        repository.Setup(r => r.RecordSubmissionNoticeAsync(user, id, It.IsAny<DateTime>(), default)).ReturnsAsync(new Notification {
+            NotificationId = Guid.NewGuid(), NotificationType = "identity_submitted", Title = "Identity verification request submitted",
+            Content = "You have successfully submitted your identity verification request.", TargetId = id });
+        var service = new EkycService(repository.Object, new MockEkycProvider(), queue, Options.Create(new EkycOptions()), TimeProvider.System, realtime: realtime.Object);
+        using var images = new EkycImages(new([1], "front.jpg", "image/jpeg"), new([2], "back.jpg", "image/jpeg"), new([3], "selfie.jpg", "image/jpeg"));
+        Assert.IsTrue(await service.SubmitAsync(user, id, images, default));
+        Assert.IsFalse(await service.SubmitAsync(user, id, images, default));
+        repository.Verify(r => r.RecordSubmissionNoticeAsync(user, id, It.IsAny<DateTime>(), default), Times.Once);
+        realtime.Verify(r => r.PublishToUserAsync(user, It.Is<SOS.BLL.DTOs.Notifications.NotificationResponse>(n => n.NotificationType == "identity_submitted"), default), Times.Once);
+        queue.Clear();
+    }
+
+    [TestMethod]
+    public async Task FullQueueDoesNotSendSuccessfulSubmissionNotice()
+    {
+        var user = Guid.NewGuid(); var id = Guid.NewGuid(); var queue = new EkycJobQueue();
+        using var images = new EkycImages(new([1], "front.jpg", "image/jpeg"), new([2], "back.jpg", "image/jpeg"), new([3], "selfie.jpg", "image/jpeg"));
+        queue.TryEnqueue(new EkycJob(user, Guid.NewGuid(), images));
+        repository.Setup(r => r.IsReadyAsync(default)).ReturnsAsync(true);
+        repository.Setup(r => r.GetAsync(user, id, It.IsAny<DateTime>(), default)).ReturnsAsync(new EkycVerification { ProviderMode = "Mock" });
+        repository.Setup(r => r.ClaimAsync(user, id, It.IsAny<DateTime>(), default)).ReturnsAsync(true);
+        var service = new EkycService(repository.Object, new MockEkycProvider(), queue, Options.Create(new EkycOptions()), TimeProvider.System);
+        await Assert.ThrowsExactlyAsync<EkycStateException>(() => service.SubmitAsync(user, id, images, default));
+        repository.Verify(r => r.RecordSubmissionNoticeAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        queue.Clear();
+    }
+
     private readonly Mock<IEkycRepository> repository = new();
     private EkycService Service() => new(repository.Object,new MockEkycProvider(),new EkycJobQueue(),Options.Create(new EkycOptions()),TimeProvider.System);
     [TestMethod]

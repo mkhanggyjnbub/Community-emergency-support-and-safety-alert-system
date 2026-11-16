@@ -104,113 +104,7 @@ public sealed class ViolationEnforcementRepository : IViolationEnforcementReposi
                 throw new KeyNotFoundException($"Report with ID '{sourceReportId.Value}' was not found.");
             }
 
-            var now = DateTime.UtcNow;
-            var appliedCredibilityDeduction = CalculateAppliedDeduction(
-                penalty.CredibilityDeduction,
-                user.CredibilityScore);
-            var appliedSupportPointDeduction = 0;
-            SupporterPerformance? supporterPerformance = null;
-
-            if (penalty.SupportPointDeduction > 0 && IsSupporter(user))
-            {
-                supporterPerformance = await _dbContext.SupporterPerformances
-                    .FirstOrDefaultAsync(
-                        item => item.SupporterUserId == userId,
-                        cancellationToken)
-                    ?? throw new InvalidOperationException(
-                        $"Supporter performance for user '{userId}' was not found.");
-
-                appliedSupportPointDeduction = CalculateAppliedDeduction(
-                    penalty.SupportPointDeduction,
-                    supporterPerformance.CurrentSupportPoints);
-            }
-
-            var record = new ViolationRecord
-            {
-                ViolationRecordId = Guid.NewGuid(),
-                UserId = userId,
-                BehaviorId = penalty.BehaviorId,
-                PenaltyId = penaltyId,
-                SourceReportId = sourceReportId,
-                HandledByStaffId = handledByStaffId,
-                Status = "valid",
-                AppliedCredibilityDeduction = appliedCredibilityDeduction,
-                AppliedSupportPointDeduction = appliedSupportPointDeduction,
-                AppliedSuspensionMinutes = penalty.SuspensionMinutes,
-                AppliedPermanentSuspension = penalty.IsPermanentSuspension,
-                Reason = reason,
-                CreatedAt = now,
-                ResolvedAt = now
-            };
-            await _dbContext.ViolationRecords.AddAsync(record, cancellationToken);
-
-            if (appliedCredibilityDeduction > 0)
-            {
-                user.CredibilityScore -= appliedCredibilityDeduction;
-            }
-
-            // Keep one credibility history row as the idempotency anchor even for
-            // support-point-only or suspension-only penalties.
-            await _dbContext.CredibilityHistories.AddAsync(new CredibilityHistory
-            {
-                HistoryId = Guid.NewGuid(),
-                UserId = userId,
-                ViolationRecordId = record.ViolationRecordId,
-                PointDelta = -appliedCredibilityDeduction,
-                BalanceAfter = user.CredibilityScore,
-                Reason = reason,
-                IdempotencyKey = idempotencyKey,
-                CreatedAt = now
-            }, cancellationToken);
-
-            if (supporterPerformance is not null && appliedSupportPointDeduction > 0)
-            {
-                supporterPerformance.CurrentSupportPoints -= appliedSupportPointDeduction;
-                supporterPerformance.UpdatedAt = now;
-                await _dbContext.SupportPointHistories.AddAsync(new SupportPointHistory
-                {
-                    SupportPointHistoryId = Guid.NewGuid(),
-                    SupporterUserId = userId,
-                    ViolationRecordId = record.ViolationRecordId,
-                    PointDelta = -appliedSupportPointDeduction,
-                    BalanceAfter = supporterPerformance.CurrentSupportPoints,
-                    EventType = "violation_penalty",
-                    Reason = reason,
-                    PerformedByStaffId = handledByStaffId,
-                    IdempotencyKey = $"violation:{record.ViolationRecordId}:support-point",
-                    CreatedAt = now
-                }, cancellationToken);
-            }
-
-            user.UpdatedAt = now;
-
-            if (penalty.IsPermanentSuspension)
-            {
-                user.Status = "suspended";
-                user.SuspensionIsPermanent = true;
-                user.SuspendedUntil = null;
-            }
-            else if (penalty.SuspensionMinutes > 0)
-            {
-                var newSuspensionEnd = now.AddMinutes(penalty.SuspensionMinutes);
-                user.Status = "suspended";
-                user.SuspensionIsPermanent = false;
-                user.SuspendedUntil = user.SuspendedUntil is { } currentEnd && currentEnd > newSuspensionEnd
-                    ? currentEnd
-                    : newSuspensionEnd;
-            }
-
-            if (penalty.IsPermanentSuspension || penalty.SuspensionMinutes > 0)
-            {
-                var activeDevices = await _dbContext.LoginDevices
-                    .Where(item => item.AppUserId == userId && item.RevokedAt == null)
-                    .ToListAsync(cancellationToken);
-                foreach (var device in activeDevices)
-                {
-                    device.RevokedAt = now;
-                }
-            }
-
+            var record = await PenaltyApplication.ApplyAsync(_dbContext, user, penalty, handledByStaffId, sourceReportId, reason, idempotencyKey, DateTime.UtcNow, cancellationToken);
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return (record, user);
@@ -245,7 +139,7 @@ public sealed class ViolationEnforcementRepository : IViolationEnforcementReposi
     }
 
     internal static int CalculateAppliedDeduction(int configuredDeduction, int currentBalance) =>
-        Math.Min(configuredDeduction, currentBalance);
+        Math.Min(Math.Max(configuredDeduction, 0), Math.Max(currentBalance, 0));
 
     private static bool IsSupporter(AppUser user) =>
         string.Equals(user.UserType?.Trim(), "Supporter", StringComparison.OrdinalIgnoreCase);

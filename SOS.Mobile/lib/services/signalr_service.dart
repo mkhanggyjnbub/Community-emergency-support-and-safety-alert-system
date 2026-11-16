@@ -70,12 +70,15 @@ class SignalRService {
   RealtimeSubscription onCredibilityChanged(RealtimeHandler handler) =>
       _subscribeDomainEvent('CredibilityChanged', handler);
 
+  RealtimeSubscription onSupporterRegistrationChanged(
+    RealtimeHandler handler,
+  ) => _subscribeDomainEvent('SupporterRegistrationChanged', handler);
+
   RealtimeSubscription onSupportPointsChanged(RealtimeHandler handler) =>
       _subscribeDomainEvent('SupportPointsChanged', handler);
 
-  RealtimeSubscription onSupporterPerformanceChanged(
-    RealtimeHandler handler,
-  ) => _subscribeDomainEvent('SupporterPerformanceChanged', handler);
+  RealtimeSubscription onSupporterPerformanceChanged(RealtimeHandler handler) =>
+      _subscribeDomainEvent('SupporterPerformanceChanged', handler);
 
   RealtimeSubscription onRestoreRequestChanged(RealtimeHandler handler) =>
       _subscribeDomainEvent('RestoreRequestChanged', handler);

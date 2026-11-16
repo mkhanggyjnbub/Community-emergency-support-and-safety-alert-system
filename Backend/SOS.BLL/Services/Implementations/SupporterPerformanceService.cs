@@ -38,10 +38,17 @@ public sealed class SupporterPerformanceService(
         Guid? targetUserId,
         CancellationToken cancellationToken = default)
     {
-        var target = ResolveTarget(actorId, actorRole, targetUserId, allowMapModerator: true);
+        var target = await ResolvePerformanceTargetAsync(
+            actorId,
+            actorRole,
+            targetUserId,
+            cancellationToken);
         var user = await repository.GetUserAsync(target, cancellationToken)
             ?? throw new KeyNotFoundException($"User with ID '{target}' was not found.");
+        if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Performance is only available for Supporter accounts.");
         var metrics = await repository.GetTaskMetricsAsync(target, cancellationToken);
+        // Active assignments have no final outcome yet, so they must not lower the success rate.
         var completedDecisions = metrics.Completed + metrics.Cancelled + metrics.Declined;
         var successRate = completedDecisions == 0
             ? 0
@@ -60,6 +67,24 @@ public sealed class SupporterPerformanceService(
             metrics.Declined,
             successRate,
             metrics.AverageResponseSeconds);
+    }
+
+    private async Task<Guid> ResolvePerformanceTargetAsync(
+        Guid actorId,
+        string actorRole,
+        Guid? requested,
+        CancellationToken cancellationToken)
+    {
+        var target = requested is { } id && id != Guid.Empty ? id : actorId;
+        if (target == actorId) return target;
+        if (IsRole(actorRole, "Administrator") ||
+            IsRole(actorRole, "Dispatcher") ||
+            IsRole(actorRole, "MapModerator"))
+            return target;
+        if (IsRole(actorRole, "Customer") &&
+            await repository.HasCustomerSupportRelationshipAsync(actorId, target, cancellationToken))
+            return target;
+        throw new UnauthorizedAccessException("You cannot view another user's supporter performance.");
     }
 
     public async Task<SupportPointHistoryListDto> GetHistoryAsync(
