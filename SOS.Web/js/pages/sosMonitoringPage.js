@@ -1,6 +1,12 @@
 import { sosService } from "../services/sosService.js";
 
 const REFRESH_INTERVAL_MS = 15000;
+export function isOverdueWaitingSos(item, now = Date.now()) {
+  const triggeredAt = Date.parse(item.triggeredAt);
+  return String(item.status).toLowerCase() === "pending" &&
+    Number(item.acceptedSupporterCount || 0) === 0 &&
+    Number.isFinite(triggeredAt) && now - triggeredAt > 60000;
+}
 const ACTIVE_SUPPORT_STATUSES = new Set(["accepted", "en_route", "arrived", "reserved"]);
 const PROGRESS_STAGES = Object.freeze([
   ["SOS triggered", "triggered"],
@@ -123,12 +129,12 @@ function supporterCandidateRow(candidate, selected, onSelect) {
   const label = element("label", "supporter-candidate");
   label.dataset.available = String(candidate.canInvite);
   const input = document.createElement("input");
-  input.type = "radio";
+  input.type = "checkbox";
   input.name = "supporterCandidate";
   input.value = candidate.supporterUserId;
   input.checked = selected;
   input.disabled = !candidate.canInvite;
-  input.addEventListener("change", () => onSelect(candidate.supporterUserId));
+  input.addEventListener("change", () => onSelect(candidate.supporterUserId, input.checked));
 
   const identity = element("span", "supporter-candidate__identity");
   const avatar = supporterAvatar(candidate.fullName, candidate.avatarUrl, "supporter-candidate__avatar");
@@ -180,6 +186,7 @@ function requestButton(item, selected, onSelect) {
   const button = element("button", "sos-request-row");
   button.type = "button";
   button.dataset.selected = selected ? "true" : "false";
+  button.dataset.sosRequestId = item.sosRequestId;
   button.setAttribute("aria-pressed", String(selected));
   const top = element("span", "sos-request-row__top");
   top.append(element("strong", "", item.requesterName || "Community member"), statusTag(item.status));
@@ -297,7 +304,7 @@ function supporterRow(supporter) {
   row.append(heading, progress, timeline);
 
   if (ACTIVE_SUPPORT_STATUSES.has(String(supporter.status).toLowerCase()) &&
-      Number.isFinite(supporter.latitude) && Number.isFinite(supporter.longitude)) {
+    Number.isFinite(supporter.latitude) && Number.isFinite(supporter.longitude)) {
     const location = element("div", "sos-supporter-row__location");
     location.append(
       element("span", "", `Latest location · ${formatDate(supporter.locationCapturedAt)}`),
@@ -476,7 +483,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
   let listGeneration = 0;
   let detailGeneration = 0;
   let supporterCandidates = [];
-  let selectedSupporterId = null;
+  const selectedSupporterIds = new Set();
   let pickerTrigger = null;
   let supporterGeneration = 0;
   let invitationPending = false;
@@ -511,11 +518,32 @@ export function mountSosMonitoringPage(root, services = sosService) {
     });
   };
 
+  const updateWaitingAlerts = () => {
+    const now = Date.now();
+    const overdueIds = new Set(requests.filter(item => isOverdueWaitingSos(item, now)).map(item => item.sosRequestId));
+    filterButtons.forEach(button => {
+      if (button.dataset.sosFilter !== "waiting") return;
+      button.dataset.overdue = String(overdueIds.size > 0);
+      button.title = overdueIds.size ? `${overdueIds.size} SOS requests have waited over 60 seconds without a Supporter. Coordination needed.` : "Waiting for support";
+    });
+    list.querySelectorAll(".sos-request-row").forEach(row => {
+      const overdue = overdueIds.has(row.dataset.sosRequestId);
+      row.dataset.overdue = String(overdue);
+      const badge = row.querySelector(".sos-status-tag");
+      if (badge) {
+        badge.dataset.overdue = String(overdue);
+        badge.title = overdue ? "Waiting over 60 seconds without a Supporter. Coordination needed." : "";
+        badge.setAttribute("aria-label", overdue ? "Waiting for support. Over 60 seconds; coordination needed." : badge.textContent);
+      }
+    });
+  };
+
   const renderList = () => {
     list.replaceChildren();
     const visible = requests.filter((item) => inFilter(item, activeFilter));
     count.textContent = String(visible.length);
     updateSummary();
+    updateWaitingAlerts();
     const filterLabel = activeFilter === "waiting" ? "waiting" : activeFilter === "progress" ? "in progress" : "resolved";
     summary.textContent = `${visible.length} ${filterLabel} SOS request${visible.length === 1 ? "" : "s"}. Locations refresh every 15 seconds.`;
     if (!visible.length) {
@@ -523,6 +551,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
       return;
     }
     visible.forEach((item) => list.append(requestButton(item, item.sosRequestId === selectedId, selectRequest)));
+    updateWaitingAlerts();
   };
 
   const candidateMatchesFilter = (candidate) => {
@@ -531,7 +560,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
     const text = `${candidate.fullName || ""} ${candidate.phoneNumber || ""}`.toLowerCase();
     if (query && !text.includes(query)) return false;
     if (supporterAreaFilter.value !== "all" &&
-        supporterAreaFilter.value !== candidateAreaKey(candidate)) return false;
+      supporterAreaFilter.value !== candidateAreaKey(candidate)) return false;
     if (filter === "ready") return candidate.isReadyToHelp;
     if (filter === "not-ready") return !candidate.isReadyToHelp;
     if (filter === "busy") return candidate.isBusy;
@@ -570,10 +599,10 @@ export function mountSosMonitoringPage(root, services = sosService) {
     } else {
       visible.forEach((candidate) => supporterPickerList.append(supporterCandidateRow(
         candidate,
-        candidate.supporterUserId === selectedSupporterId,
-        (id) => {
-          selectedSupporterId = id;
-          supporterSubmit.disabled = invitationPending || !selectedSupporterId;
+        selectedSupporterIds.has(candidate.supporterUserId),
+        (id, checked) => {
+          if (checked) selectedSupporterIds.add(id); else selectedSupporterIds.delete(id);
+          supporterSubmit.disabled = invitationPending || !selectedSupporterIds.size;
         },
       )));
     }
@@ -581,12 +610,12 @@ export function mountSosMonitoringPage(root, services = sosService) {
     supporterPickerStatus.textContent = supporterCandidates.length
       ? `${supporterCandidates.length} Supporter${supporterCandidates.length === 1 ? "" : "s"} · ${readyCount} available to invite`
       : "";
-    supporterSubmit.disabled = invitationPending || !selectedSupporterId;
+    supporterSubmit.disabled = invitationPending || !selectedSupporterIds.size;
   };
 
   const loadSupporterCandidates = async () => {
     const generation = ++supporterGeneration;
-    selectedSupporterId = null;
+    selectedSupporterIds.clear();
     supporterSubmit.disabled = true;
     supporterPickerStatus.textContent = "Loading all Supporters...";
     supporterPickerList.replaceChildren(statePanel("Loading Supporters", "Checking Ready to help and current rescue status."));
@@ -677,28 +706,28 @@ export function mountSosMonitoringPage(root, services = sosService) {
   supporterFilter.addEventListener("change", renderSupporterCandidates);
   supporterPickerForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!selectedId || !selectedSupporterId || invitationPending) return;
+    if (!selectedId || !selectedSupporterIds.size || invitationPending) return;
     invitationPending = true;
     supporterSubmit.disabled = true;
     supporterPickerStatus.textContent = "Sending invitation...";
     try {
-      const result = await services.inviteSupporter(selectedId, selectedSupporterId);
-      supporterCandidates = supporterCandidates.map((candidate) =>
-        candidate.supporterUserId === selectedSupporterId
-          ? { ...candidate, canInvite: false, isAlreadyInvited: true, unavailableReason: "Invitation already sent" }
-          : candidate);
-      selectedSupporterId = null;
+      const ids = [...selectedSupporterIds];
+      const results = await Promise.allSettled(ids.map(id => services.inviteSupporter(selectedId, id)));
+      const succeeded = new Set(ids.filter((id, index) => results[index].status === "fulfilled"));
+      supporterCandidates = supporterCandidates.map(candidate => succeeded.has(candidate.supporterUserId)
+        ? { ...candidate, canInvite: false, isAlreadyInvited: true, unavailableReason: "Invitation already sent" } : candidate);
+      succeeded.forEach(id => selectedSupporterIds.delete(id));
       renderSupporterCandidates();
-      supporterPickerStatus.textContent = result.alreadyInvited
-        ? "This Supporter had already received the invitation."
-        : "Invitation sent. The Supporter must accept before being assigned.";
+      const failed = results.filter(result => result.status === "rejected");
+      supporterPickerStatus.textContent = `${succeeded.size} invitation(s) sent or already delivered. First to accept gets an available place.` +
+        (failed.length ? ` ${failed.length} failed: ${failed[0].reason?.message || "Please retry."}` : "");
       void loadDetail({ quiet: true });
     } catch (error) {
       supporterPickerStatus.textContent = error?.message || "Could not send the invitation.";
       if ([403, 409].includes(error?.status)) void loadSupporterCandidates();
     } finally {
       invitationPending = false;
-      supporterSubmit.disabled = !selectedSupporterId;
+      supporterSubmit.disabled = !selectedSupporterIds.size;
     }
   });
 
@@ -739,9 +768,11 @@ export function mountSosMonitoringPage(root, services = sosService) {
   document.addEventListener("sos:location-updated", synchronize);
   document.addEventListener("sos:notification-sync", synchronize);
   const timer = window.setInterval(synchronize, REFRESH_INTERVAL_MS);
+  const waitingAlertTimer = window.setInterval(updateWaitingAlerts, 1000);
   const dispose = () => {
     disposed = true;
     window.clearInterval(timer);
+    window.clearInterval(waitingAlertTimer);
     document.removeEventListener("sos:sos-updated", synchronize);
     document.removeEventListener("sos:rescue-status-changed", synchronize);
     document.removeEventListener("sos:location-updated", synchronize);

@@ -133,8 +133,8 @@ test("View Rescue Request exposes monitoring and targeted Supporter invitation c
   assert.match(page, /Choose Supporter/);
   assert.match(page, /services\.listSupporterCandidates\(selectedId\)/);
   assert.match(page, /candidateAreaKey/);
-  assert.match(page, /services\.inviteSupporter\(selectedId, selectedSupporterId\)/);
-  assert.match(page, /The Supporter must accept before being assigned/);
+  assert.match(page, /services\.inviteSupporter\(selectedId, id\)/);
+  assert.match(page, /First to accept gets an available place/);
   assert.doesNotMatch(page, /innerHTML/);
   assert.match(app, /session\?\.role !== "Dispatcher"/);
   assert.match(app, /mountSosMonitoringPage/);

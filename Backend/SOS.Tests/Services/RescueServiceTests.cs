@@ -495,14 +495,16 @@ public sealed class RescueServiceTests
             service.AcceptAsync(supporterId, sosId));
 
         Assert.AreEqual(
-            "Another Supporter has already accepted this SOS request.",
+            "This SOS has already been assigned. All available support places have been filled.",
             exception.Message);
         rescues.Verify(repository => repository.AddAsync(
             It.IsAny<RescueRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [TestMethod]
-    public async Task AcceptAsync_ReinforcementAcceptanceFulfillsRequestAndNotifiesCoordination()
+    [DataRow(1)]
+    [DataRow(2)]
+    public async Task AcceptAsync_ReinforcementAcceptanceFulfillsRequestAndNotifiesCoordination(int places)
     {
         var supporterId = Guid.CreateVersion7();
         var requestingSupporterId = Guid.CreateVersion7();
@@ -523,7 +525,8 @@ public sealed class RescueServiceTests
             RequestingRescueRequestId = Guid.CreateVersion7(),
             RequestingSupporterUserId = requestingSupporterId,
             Reason = "Need help moving the Customer",
-            RequestedSupporterCount = 1,
+            RequestedSupporterCount = places,
+            AcceptedSupporterCount = places - 1,
             Status = "active",
             CreatedAt = DateTime.UtcNow.AddMinutes(-1),
             ExpiresAt = DateTime.UtcNow.AddMinutes(14)
@@ -604,7 +607,7 @@ public sealed class RescueServiceTests
         var response = await service.AcceptAsync(supporterId, sosId);
 
         Assert.AreEqual("fulfilled", additionalRequest.Status);
-        Assert.AreEqual(1, additionalRequest.AcceptedSupporterCount);
+        Assert.AreEqual(places, additionalRequest.AcceptedSupporterCount);
         Assert.IsNotNull(additionalRequest.FulfilledAt);
         rescues.Verify(repository => repository.AddAsync(
             It.Is<RescueRequest>(rescue =>
@@ -617,9 +620,26 @@ public sealed class RescueServiceTests
             sosId,
             response.RescueRequestId,
             additionalId,
-            1,
-            1,
+            places,
+            places,
             It.IsAny<CancellationToken>()), Times.Once);
+        // A later invitee must get an explicit full-capacity response, not a hidden-request error.
+        var lateId = Guid.NewGuid();
+        notifications.Setup(r => r.GetNotificationsByRecipientAsync(lateId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new NotificationRecipient { NotificationId = additionalId, AppUserId = lateId,
+                Notification = new Notification { NotificationType = NotificationConstants.AdditionalRescueSupportType,
+                    TargetType = NotificationConstants.SosRequestTarget, TargetId = sosId } }]);
+        additionalRequests.Setup(r => r.FirstOrDefaultAsync(
+            It.IsAny<System.Linq.Expressions.Expression<Func<AdditionalRescueRequest, bool>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((AdditionalRescueRequest?)null);
+        rescues.SetupSequence(r => r.FirstOrDefaultAsync(
+            It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, bool>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((RescueRequest?)null).ReturnsAsync((RescueRequest?)null)
+            .ReturnsAsync(new RescueRequest { SupporterUserId = requestingSupporterId, SosRequestId = sosId, Status = "accepted" });
+        var conflict = await Assert.ThrowsExactlyAsync<ConflictException>(() => service.AcceptAsync(lateId, sosId));
+        StringAssert.Contains(conflict.Message, "All available support places have been filled");
+        Assert.AreEqual(places, additionalRequest.AcceptedSupporterCount);
+        rescues.Verify(r => r.AddAsync(It.IsAny<RescueRequest>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]

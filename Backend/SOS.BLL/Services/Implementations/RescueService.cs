@@ -265,7 +265,7 @@ public sealed class RescueService(
                 cancellationToken);
             if (primaryAssignment is not null)
                 throw new ConflictException(
-                    "Another Supporter has already accepted this SOS request.");
+                    "This SOS has already been assigned. All available support places have been filled.");
         }
         var rescue = new RescueRequest
         {
@@ -372,7 +372,7 @@ public sealed class RescueService(
                     "Another rescue was accepted first. Finish it before accepting a new SOS request.");
             if (await FindActivePrimaryAssignmentAsync(sosRequestId, cancellationToken) is not null)
                 throw new ConflictException(
-                    "Another Supporter has already accepted this SOS request.");
+                    "This SOS has already been assigned. All available support places have been filled.");
             throw new ConflictException("This SOS response could not be recorded.");
         }
     }
@@ -748,7 +748,7 @@ public sealed class RescueService(
             false,
             cancellationToken);
         HashSet<Guid>? activeAdditionalRequestIds = null;
-        if (additionalRequests is not null)
+        if (additionalRequests is not null && !includeClaimedPrimaryInvitations)
         {
             var now = timeProvider.GetUtcNow().UtcDateTime;
             var (activeReinforcementRequests, _) = await additionalRequests.GetPageAsync(
