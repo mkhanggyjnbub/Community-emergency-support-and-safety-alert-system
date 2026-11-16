@@ -174,7 +174,7 @@ export function openReportDetail(id, onSaved = () => {}) {
         note.addEventListener('input', () => note.setCustomValidity(''));
         form.addEventListener('submit', event => event.preventDefault());
         form.append(noteLabel, hint, actions); content.append(form);
-      } else content.append(node('p', ['valid', 'invalid'].includes(r.status) ? 'This report has been concluded.' : 'Report decisions are handled by Map Moderators and Dispatchers.', 'account-hint'));
+      } else content.append(node('p', ['valid', 'invalid'].includes(r.status) ? 'This report has been concluded.' : 'Your role cannot process this report type.', 'account-hint'));
       const targetUrl = reportTargetUrl(id, target);
       if (targetUrl) {
         const link = node('a', `View ${LABELS[r.targetType]?.toLowerCase() || 'reported target'}`, 'report-target-link');
@@ -240,17 +240,18 @@ export async function mountReportManagement(root = document) {
   }
   get('backToSubjects').addEventListener('click', () => { subject = null; reportSequence++; reportsController?.abort(); get('subjectReports').hidden = true; get('reportSubjects').hidden = false; void loadSubjects(); });
   get('reportFilters').addEventListener('submit', e => { e.preventDefault(); appliedSearch = get('reportSearch').value.trim(); appliedRole = get('reportRole').value; subjectsPage = 1; void loadSubjects(); });
-  for (const [id, view] of [['activeReportsTab', 'active'], ['validReportsTab', 'valid']]) {
+  get('reportRole').addEventListener('change', () => { appliedRole = get('reportRole').value; subjectsPage = 1; void loadSubjects(); });
+  for (const [id, view] of [['activeReportsTab', 'active'], ['validReportsTab', 'reviewed']]) {
     get(id).addEventListener('click', () => {
       if (reportView === view) return;
       reportView = view; subjectsPage = 1;
-      get('reportViewTabs').setAttribute('data-active-tab', view === 'valid' ? 'staff' : 'user');
-      for (const [tabId, tabView] of [['activeReportsTab', 'active'], ['validReportsTab', 'valid']]) {
+      get('reportViewTabs').setAttribute('data-active-tab', view === 'reviewed' ? 'staff' : 'user');
+      for (const [tabId, tabView] of [['activeReportsTab', 'active'], ['validReportsTab', 'reviewed']]) {
         get(tabId).classList.toggle('active', tabView === view); get(tabId).setAttribute('aria-selected', String(tabView === view)); get(tabId).tabIndex = tabView === view ? 0 : -1;
       }
       get('reportViewHint').textContent = view === 'active'
-        ? 'Accounts appear when they have at least 10 Pending or Reviewing reports. Counts are ranked from highest to lowest.'
-        : 'Approved reports are grouped by the reported account, including automatic approvals. No minimum report count applies.';
+        ? 'All Pending or Reviewing reports appear here. Counts are ranked from highest to lowest.'
+        : 'Reviewed reports include both Valid and Invalid decisions, grouped by the reported account.';
       void loadSubjects();
     });
   }

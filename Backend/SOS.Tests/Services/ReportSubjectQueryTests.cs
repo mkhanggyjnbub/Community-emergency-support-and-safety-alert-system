@@ -17,7 +17,7 @@ public sealed class ReportSubjectQueryTests
         var query = (IQueryable<ReportSubjectData>)method.Invoke(repository, new object?[] { "test", "Customer", "active" })!;
         var sql = query.OrderByDescending(r => r.ReportCount).ThenByDescending(r => r.LastReportedAt)
             .ThenBy(r => r.AccountType).ThenBy(r => r.SubjectId).Skip(20).Take(20).ToQueryString();
-        StringAssert.Contains(sql, "HAVING"); StringAssert.Contains(sql, ">= 10");
+        Assert.IsFalse(sql.Contains(">= 10"));
         StringAssert.Contains(sql, "GROUP BY"); StringAssert.Contains(sql, "ORDER BY");
         StringAssert.Contains(sql, "pending"); StringAssert.Contains(sql, "reviewing");
         StringAssert.Contains(sql, "LIMIT"); StringAssert.Contains(sql, "OFFSET");

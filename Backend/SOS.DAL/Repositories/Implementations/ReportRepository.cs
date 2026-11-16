@@ -22,6 +22,7 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
     // Apply authorization before counting and paging, including subject aggregates.
     private IQueryable<Report> VisibleReports() => _access?.StaffRole switch
     {
+        "Administrator" => _dbContext.Reports.Where(r => r.CommentId != null || r.ReportedAppUserId != null || r.ReportedStaffId != null),
         "MapModerator" => _dbContext.Reports.Where(r => r.CommentId == null && r.SosRequestId == null && (r.CheckpointId != null || r.RouteId != null || r.ZoneId != null)),
         "Dispatcher" => _dbContext.Reports.Where(r => r.SosRequestId != null && r.CommentId == null),
         _ => _dbContext.Reports
@@ -170,7 +171,7 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
                 Metadata = JsonSerializer.Serialize(new { behaviorId })
             });
         await _dbContext.SaveChangesAsync(cancellationToken);
-        if (behaviorId.HasValue) await AutoConcludeAsync(report, targetType, targetId, behaviorId.Value, createdAt, cancellationToken);
+        // All submissions require manual review until automated moderation is integrated.
         await transaction.CommitAsync(cancellationToken);
         return report;
     }

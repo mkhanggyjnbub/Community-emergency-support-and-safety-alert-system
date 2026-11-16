@@ -7,9 +7,13 @@ using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Ekyc;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
+using SOS.BLL.Mappings;
+using SOS.Shared.Constants;
+using Microsoft.Extensions.Logging;
 namespace SOS.BLL.Services.Implementations;
 public sealed class EkycService(IEkycRepository repository, IEkycProvider provider, EkycJobQueue queue,
-    IOptions<EkycOptions> options, TimeProvider clock) : IEkycService
+    IOptions<EkycOptions> options, TimeProvider clock, INotificationRepository? notifications = null,
+    INotificationRealtimePublisher? realtime = null, ILogger<EkycService>? logger = null) : IEkycService
 {
     public const string ConsentVersion = "2026-11-04-v1";
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
@@ -38,7 +42,11 @@ public sealed class EkycService(IEkycRepository repository, IEkycProvider provid
         var owned = await repository.GetAsync(userId, id, Now, ct) ?? throw new KeyNotFoundException("Verification not found.");
         if (owned.ProviderMode != provider.Mode) throw new EkycStateException("The verification provider changed. Start a new session.");
         if (!await repository.ClaimAsync(userId, id, Now, ct)) return false;
-        if (queue.TryEnqueue(new EkycJob(userId, id, images))) return true;
+        if (queue.TryEnqueue(new EkycJob(userId, id, images))) {
+            try { await PublishNoticeAsync(userId, await repository.RecordSubmissionNoticeAsync(userId, id, Now, ct), ct); }
+            catch (Exception) { logger?.LogWarning("Identity request was submitted but its notification could not be delivered."); }
+            return true;
+        }
         await repository.CompleteAsync(userId, id, Error("QUEUE_BUSY"), Now, ct);
         throw new EkycStateException("Verification is busy. Wait one minute and try a new session.");
     }
@@ -50,8 +58,15 @@ public sealed class EkycService(IEkycRepository repository, IEkycProvider provid
         catch (OperationCanceledException) { result = Error("PROCESSING_EXPIRED"); }
         catch (Exception) { result = Error("PROVIDER_RESPONSE_UNKNOWN"); } // Never log provider bodies or image data.
         using var finish = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await repository.CompleteAsync(userId, id, result, Now, finish.Token);
+        if (await repository.CompleteAsync(userId, id, result, Now, finish.Token) && notifications is not null) {
+            try {
+                var notice = await notifications.FirstOrDefaultAsync(n => n.TargetId == id && n.NotificationType == NotificationConstants.IdentityApprovedType, finish.Token);
+                await PublishNoticeAsync(userId, notice, finish.Token);
+            } catch (Exception) { logger?.LogWarning("Identity verification finished but its realtime notification could not be delivered."); }
+        }
     }
+    private Task PublishNoticeAsync(Guid userId, Notification? notice, CancellationToken ct) => notice is null || realtime is null
+        ? Task.CompletedTask : realtime.PublishToUserAsync(userId, notice.ToQueuedResponse(), ct);
     private static EkycProviderResult Error(string code) => new(false, EkycVerdicts.StepNames.Select(n => new EkycStepResult(n, "Inconclusive", code)).ToArray(), code);
     private EkycSessionResponse Map(EkycVerification row, bool verified) {
         var steps = JsonSerializer.Deserialize<EkycStepResult[]>(row.StepResults) ?? [];

@@ -16,6 +16,23 @@ namespace SOS.Tests.Services;
 public sealed class ReportRoleAccessTests
 {
     [TestMethod]
+    public void AdministratorReviewedQueryIncludesOnlyOwnReportTypesAndBothDecisions()
+    {
+        using var db = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
+            .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused", o => o.UseNetTopologySuite()).Options);
+        var access = new Mock<IReportAccessContext>(); access.SetupGet(a => a.StaffRole).Returns("Administrator");
+        var repository = new ReportRepository(db, access.Object);
+        var method = typeof(ReportRepository).GetMethod("SubjectSummaryQuery", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var query = (IQueryable<ReportSubjectData>)method.Invoke(repository, new object?[] { null, null, "reviewed" })!;
+        var sql = query.ToQueryString();
+        StringAssert.Contains(sql, "comment_id IS NOT NULL");
+        StringAssert.Contains(sql, "reported_app_user_id IS NOT NULL");
+        StringAssert.Contains(sql, "'valid'");
+        StringAssert.Contains(sql, "'invalid'");
+        Assert.IsFalse(sql.Contains(">= 10"));
+    }
+
+    [TestMethod]
     [DataRow("Dispatcher", "sos_request_id")]
     [DataRow("MapModerator", "checkpoint_id")]
     public void SubjectCountsAreScopedInSqlBeforeGrouping(string role, string column)

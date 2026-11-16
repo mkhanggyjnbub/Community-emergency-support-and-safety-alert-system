@@ -52,7 +52,7 @@ public sealed class ReportService : IReportService
         if (role is not null && !new[] { "Customer", "Supporter", "Administrator", "Dispatcher", "MapModerator", "Unassigned" }.Contains(role))
             throw new ArgumentException("Report subject role is invalid.");
         var view = request.View?.Trim().ToLowerInvariant();
-        if (view is not ("active" or "valid")) throw new ArgumentException("Report view must be active or valid.");
+        if (view is not ("active" or "valid" or "reviewed")) throw new ArgumentException("Report view must be active, reviewed or valid.");
         var (items, total) = await _reportRepository.GetSubjectsAsync(search, role, request.Page, request.PageSize, cancellationToken, view);
         return new(items.Select(r => new ReportSubjectResponse(r.SubjectId, r.AccountType, r.Code, r.FullName,
             r.Email, r.Role, r.ReportCount, r.PendingCount, r.ReviewingCount, r.LastReportedAt)).ToArray(), total,
@@ -65,7 +65,7 @@ public sealed class ReportService : IReportService
         if (accountType is not ("user" or "staff" or "unassigned") || (accountType == "unassigned" ? subjectId != Guid.Empty : subjectId == Guid.Empty))
             throw new ArgumentException("Report subject is invalid.");
         var status = string.IsNullOrWhiteSpace(request.Status) || request.Status == "all" ? null
-            : request.Status == "active" ? "active" : NormalizeReportStatus(request.Status, true);
+            : request.Status is "active" or "reviewed" ? request.Status : NormalizeReportStatus(request.Status, true);
         var (items, count) = await _reportRepository.GetSubjectReportsAsync(accountType, subjectId, status, request.Page, request.PageSize, cancellationToken);
         return MapList(items, count, request.Page, request.PageSize);
     }

@@ -2,6 +2,9 @@ namespace SOS.Shared.Constants;
 
 public static class NotificationConstants
 {
+    public const string PasswordChangedType = "password_changed";
+    public const string IdentitySubmittedType = "identity_submitted";
+    public const string IdentityApprovedType = "identity_approved";
     public const string SafetyCircleRequestType = "safety_circle_request";
     public const string SafetyCircleRequestResultType = "safety_circle_request_result";
     public const string SafetyCircleMemberJoinedType = "safety_circle_member_joined";
