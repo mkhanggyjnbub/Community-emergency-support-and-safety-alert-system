@@ -18,7 +18,7 @@ public sealed class DispatcherRescueService(
     IGenericRepository<NotificationRecipient> recipients,
     INotificationRealtimePublisher realtime,
     TimeProvider timeProvider,
-    ILogger<DispatcherRescueService> logger) : IDispatcherRescueService
+    ILogger<DispatcherRescueService> logger, IGenericRepository<AdditionalRescueRequest>? additionalRequests = null, IAuthUnitOfWork? work = null) : IDispatcherRescueService
 {
     public async Task<IReadOnlyList<DispatcherSupporterCandidateResponse>> GetSupportersAsync(
         Guid sosRequestId,
@@ -34,8 +34,9 @@ public sealed class DispatcherRescueService(
                 sosRequestId, cancellationToken))
             .Select(item => item.SupporterUserId)
             .ToHashSet();
+        var invitationId = (await OpenReinforcementAsync(sosRequestId, cancellationToken))?.AdditionalRescueRequestId ?? sosRequestId;
         var invitedIds = (await notifications.GetAppUserRecipientIdsAsync(
-                sosRequestId, cancellationToken))
+                invitationId, cancellationToken))
             .ToHashSet();
         var requestLocation = request.LastLocation ?? request.Location;
 
@@ -53,11 +54,25 @@ public sealed class DispatcherRescueService(
             .ToArray();
     }
 
-    public async Task<InviteSupporterResponse> InviteSupporterAsync(
+    public async Task<InviteSupporterResponse> InviteSupporterAsync(Guid dispatcherStaffId, Guid sosRequestId,
+        Guid supporterUserId, CancellationToken cancellationToken = default)
+    {
+        Notification? queued = null;
+        var result = work is null
+            ? await InviteCoreAsync(dispatcherStaffId, sosRequestId, supporterUserId, cancellationToken, n => queued = n)
+            : await work.ExecuteAsync($"dispatcher:invitations:{sosRequestId:N}",
+                ct => InviteCoreAsync(dispatcherStaffId, sosRequestId, supporterUserId, ct, n => queued = n), cancellationToken);
+        if (queued is not null) {
+            try { await realtime.PublishToUserAsync(supporterUserId, queued.ToQueuedResponse(), cancellationToken); }
+            catch (Exception exception) { logger.LogWarning(exception, "Invitation for SOS {SosRequestId} was saved but realtime delivery failed.", sosRequestId); }
+        }
+        return result;
+    }
+    private async Task<InviteSupporterResponse> InviteCoreAsync(
         Guid dispatcherStaffId,
         Guid sosRequestId,
         Guid supporterUserId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken, Action<Notification> onQueued)
     {
         if (dispatcherStaffId == Guid.Empty)
             throw new ArgumentException("A Dispatcher account is required.", nameof(dispatcherStaffId));
@@ -80,18 +95,22 @@ public sealed class DispatcherRescueService(
         if (busyIds.Contains(supporterUserId))
             throw new ConflictException("This Supporter is currently helping another SOS request.");
 
+        var reinforcement = await OpenReinforcementAsync(sosRequestId, cancellationToken);
+        if (reinforcement is null && assigned.Any(item => item.AdditionalRescueRequestId == null))
+            throw new ConflictException("This SOS already has a primary Supporter. Request reinforcement before inviting more Supporters.");
+        var invitationId = reinforcement?.AdditionalRescueRequestId ?? sosRequestId;
         var now = timeProvider.GetUtcNow();
         var existingRecipientIds = await notifications.GetAppUserRecipientIdsAsync(
-            sosRequestId, cancellationToken);
+            invitationId, cancellationToken);
         if (existingRecipientIds.Contains(supporterUserId))
             return new InviteSupporterResponse(sosRequestId, supporterUserId, true, now);
 
         var notification = await notifications.GetByIdAsync(
-            [sosRequestId], cancellationToken);
+            [invitationId], cancellationToken);
         var recipient = new NotificationRecipient
         {
             RecipientId = Guid.CreateVersion7(),
-            NotificationId = sosRequestId,
+            NotificationId = invitationId,
             AppUserId = supporterUserId,
             DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
             IsHidden = false
@@ -103,6 +122,13 @@ public sealed class DispatcherRescueService(
             {
                 notification = CreateNotification(
                     request, dispatcherStaffId, now.UtcDateTime);
+                if (reinforcement is not null) {
+                    notification.NotificationId = invitationId;
+                    notification.NotificationType = NotificationConstants.AdditionalRescueSupportType;
+                    notification.Title = "Dispatcher invited you to reinforce an SOS";
+                    notification.Content = reinforcement.Reason;
+                    notification.ExpiresAt = reinforcement.ExpiresAt;
+                }
                 notification.NotificationRecipients = [recipient];
                 await notifications.AddAsync(notification, cancellationToken);
                 await notifications.SaveChangesAsync(cancellationToken);
@@ -118,25 +144,15 @@ public sealed class DispatcherRescueService(
             return new InviteSupporterResponse(sosRequestId, supporterUserId, true, now);
         }
 
-        try
-        {
-            await realtime.PublishToUserAsync(
-                supporterUserId,
-                notification.ToQueuedResponse(),
-                cancellationToken);
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(
-                exception,
-                "Dispatcher invitation for SOS {SosRequestId} could not be delivered in realtime to Supporter {SupporterUserId}.",
-                sosRequestId,
-                supporterUserId);
-        }
+        onQueued(notification);
 
         return new InviteSupporterResponse(sosRequestId, supporterUserId, false, now);
     }
 
+    private Task<AdditionalRescueRequest?> OpenReinforcementAsync(Guid sosId, CancellationToken ct) =>
+        additionalRequests is null ? Task.FromResult<AdditionalRescueRequest?>(null) : additionalRequests.FirstOrDefaultAsync(
+            r => r.SosRequestId == sosId && r.Status == "active" && r.ExpiresAt > timeProvider.GetUtcNow().UtcDateTime
+                && r.AcceptedSupporterCount < r.RequestedSupporterCount, ct);
     private async Task<SosRequest> GetActiveRequestAsync(
         Guid sosRequestId,
         CancellationToken cancellationToken)

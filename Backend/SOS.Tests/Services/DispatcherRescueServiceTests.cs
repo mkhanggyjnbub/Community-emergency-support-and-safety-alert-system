@@ -15,6 +15,36 @@ namespace SOS.Tests.Services;
 public sealed class DispatcherRescueServiceTests
 {
     [TestMethod]
+    public async Task ReinforcementWithTwoPlacesCanInviteFivePeopleWithoutAssigningThem()
+    {
+        var sosId = Guid.NewGuid(); var additionalId = Guid.NewGuid();
+        var sos = new Mock<ISosRequestRepository>(); var users = new Mock<IUserRepository>();
+        var rescues = new Mock<IRescueRepository>(); var notifications = new Mock<INotificationRepository>();
+        var recipients = new Mock<IGenericRepository<NotificationRecipient>>();
+        var additional = new Mock<IGenericRepository<AdditionalRescueRequest>>();
+        sos.Setup(r => r.GetByRequestIdAsync(sosId, It.IsAny<CancellationToken>())).ReturnsAsync(NewSos(sosId));
+        users.Setup(r => r.GetByIdAsync(It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((object[] keys, CancellationToken _) => NewSupporter((Guid)keys[0], true));
+        rescues.Setup(r => r.GetActiveBySosAsync(sosId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new RescueRequest { SupporterUserId = Guid.NewGuid(), Status = "accepted" }]);
+        rescues.Setup(r => r.GetBusySupporterIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid>());
+        var request = new AdditionalRescueRequest { AdditionalRescueRequestId = additionalId, SosRequestId = sosId,
+            Status = "active", RequestedSupporterCount = 2, ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
+        additional.Setup(r => r.FirstOrDefaultAsync(It.IsAny<System.Linq.Expressions.Expression<Func<AdditionalRescueRequest, bool>>>(), It.IsAny<CancellationToken>())).ReturnsAsync(request);
+        notifications.Setup(r => r.GetAppUserRecipientIdsAsync(additionalId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        notifications.Setup(r => r.GetByIdAsync(It.IsAny<object[]>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Notification {
+            NotificationId = additionalId, NotificationType = NotificationConstants.AdditionalRescueSupportType,
+            Title = "Reinforcement", Content = "Need two people", TargetId = sosId });
+        var service = new DispatcherRescueService(sos.Object, users.Object, rescues.Object, notifications.Object,
+            recipients.Object, Mock.Of<INotificationRealtimePublisher>(), TimeProvider.System,
+            Mock.Of<ILogger<DispatcherRescueService>>(), additional.Object);
+        for (var i = 0; i < 5; i++) await service.InviteSupporterAsync(Guid.NewGuid(), sosId, Guid.NewGuid());
+        recipients.Verify(r => r.AddAsync(It.Is<NotificationRecipient>(n => n.NotificationId == additionalId), It.IsAny<CancellationToken>()), Times.Exactly(5));
+        Assert.AreEqual(0, request.AcceptedSupporterCount);
+        rescues.Verify(r => r.AddAsync(It.IsAny<RescueRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task GetSupportersAsync_ReturnsReadyAndNotReadySupporters()
     {
         var sosId = Guid.CreateVersion7();
