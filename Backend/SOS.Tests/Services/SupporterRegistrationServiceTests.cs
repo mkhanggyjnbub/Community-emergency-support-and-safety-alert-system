@@ -10,13 +10,60 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class SupporterRegistrationServiceTests
 {
+    [TestMethod]
+    public async Task SubmissionNotifiesOnlyActiveDispatchersAndDuplicateDoesNotNotify()
+    {
+        var dispatcher = Guid.NewGuid(); var notices = new Mock<INotificationRepository>();
+        var realtime = new Mock<SOS.BLL.Services.Interfaces.INotificationRealtimePublisher>();
+        staff.Setup(s => s.GetStaffsAsync("Dispatcher", "active", null, It.IsAny<CancellationToken>())).ReturnsAsync([
+            new Staff { StaffId = dispatcher, Position = "Dispatcher", Status = "active" },
+            new Staff { StaffId = Guid.NewGuid(), Position = "Administrator", Status = "active" },
+            new Staff { StaffId = Guid.NewGuid(), Position = "Dispatcher", Status = "inactive" }]);
+        Notification? saved = null;
+        notices.Setup(n => n.AddAsync(It.IsAny<Notification>(), It.IsAny<CancellationToken>()))
+            .Callback<Notification, CancellationToken>((n, _) => saved = n).Returns(Task.CompletedTask);
+        var service = Service(notices: notices.Object, realtime: realtime.Object);
+        var result = await service.CreateAsync(user.AppUserId, new("I want to help"), default);
+        Assert.IsNotNull(saved); Assert.AreEqual(result.RegistrationId, saved.TargetId);
+        Assert.IsTrue(saved.NotificationType.Length <= 30, "Notification type must fit the database column.");
+        Assert.AreEqual(dispatcher, saved.NotificationRecipients.Single().StaffId);
+        realtime.Verify(r => r.PublishToStaffAsync(dispatcher, It.IsAny<SOS.BLL.DTOs.Notifications.NotificationResponse>(), It.IsAny<CancellationToken>()), Times.Once);
+        registrations.Setup(r => r.HasPendingAsync(user.AppUserId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.CreateAsync(user.AppUserId, new("Again"), default));
+        notices.Verify(n => n.AddAsync(It.IsAny<Notification>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ReviewNotifiesApplicantWithCongratulationsOrRejectionReason(bool approve)
+    {
+        var actor = Guid.NewGuid(); var notices = new Mock<INotificationRepository>();
+        var realtime = new Mock<SOS.BLL.Services.Interfaces.INotificationRealtimePublisher>();
+        Notification? saved = null;
+        notices.Setup(n => n.AddAsync(It.IsAny<Notification>(), It.IsAny<CancellationToken>()))
+            .Callback<Notification, CancellationToken>((n, _) => saved = n).Returns(Task.CompletedTask);
+        var row = new SupporterRegistration { RegistrationId = Guid.NewGuid(), AppUserId = user.AppUserId, Status = "pending" };
+        registrations.Setup(r => r.FindAsync(row.RegistrationId, It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(row);
+        staff.Setup(r => r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff, bool>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Staff { StaffId = actor, Position = "Dispatcher", Status = "active" });
+        var service = Service(notices: notices.Object, realtime: realtime.Object);
+        await service.ReviewAsync(row.RegistrationId, actor, approve, "Please provide more information", default);
+        Assert.IsNotNull(saved); Assert.AreEqual(user.AppUserId, saved.NotificationRecipients.Single().AppUserId);
+        Assert.IsTrue(saved.NotificationType.Length <= 30);
+        StringAssert.Contains(saved.Content, approve ? "Congratulations!" : "Reason: Please provide more information");
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.ReviewAsync(row.RegistrationId, actor, approve, "Please provide more information", default));
+        notices.Verify(n => n.AddAsync(It.IsAny<Notification>(), It.IsAny<CancellationToken>()), Times.Once);
+        realtime.Verify(r => r.PublishToUserAsync(user.AppUserId, It.IsAny<SOS.BLL.DTOs.Notifications.NotificationResponse>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private readonly Mock<IUserRepository> users = new();
     private readonly Mock<ISupporterRegistrationRepository> registrations = new();
     private readonly Mock<IStaffRepository> staff = new();
     private readonly Mock<ILoginDeviceRepository> devices = new();
     private readonly Mock<IAuthTokenRepository> tokens = new();
     private readonly AppUser user = new() { AppUserId = Guid.NewGuid(), UserType = "Customer", Status = "active" };
-    private SupporterRegistrationService Service(bool verified = true, bool pending = false)
+    private SupporterRegistrationService Service(bool verified = true, bool pending = false, INotificationRepository? notices = null, SOS.BLL.Services.Interfaces.INotificationRealtimePublisher? realtime = null)
     {
         users.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(user);
         users.Setup(r=>r.ExistsAsync(It.IsAny<Expression<Func<AppUser,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(verified);
@@ -24,7 +71,7 @@ public sealed class SupporterRegistrationServiceTests
         var work = new Mock<IAuthUnitOfWork>();
         work.Setup(w=>w.ExecuteAsync(It.IsAny<string>(),It.IsAny<Func<CancellationToken,Task<SupporterRegistrationResponse>>>(),It.IsAny<CancellationToken>()))
             .Returns((string key, Func<CancellationToken,Task<SupporterRegistrationResponse>> action, CancellationToken ct)=>action(ct));
-        return new(users.Object, registrations.Object, work.Object, staff.Object, devices.Object, tokens.Object);
+        return new(users.Object, registrations.Object, work.Object, staff.Object, devices.Object, tokens.Object, notices, realtime);
     }
     [TestMethod]
     public async Task VerifiedCustomerCreatesPendingApplicationWithoutChangingRole()

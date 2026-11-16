@@ -5,8 +5,12 @@ using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Models;
 using SOS.DAL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.BLL.Mappings;
+using SOS.Shared.Constants;
+using Microsoft.Extensions.Logging;
 namespace SOS.BLL.Services.Implementations;
-public sealed class SupporterRegistrationService(IUserRepository users, ISupporterRegistrationRepository registrations, IAuthUnitOfWork work, IStaffRepository staff, ILoginDeviceRepository devices, IAuthTokenRepository tokens) : ISupporterRegistrationService
+public sealed class SupporterRegistrationService(IUserRepository users, ISupporterRegistrationRepository registrations, IAuthUnitOfWork work, IStaffRepository staff, ILoginDeviceRepository devices, IAuthTokenRepository tokens,
+    INotificationRepository? notifications = null, INotificationRealtimePublisher? realtime = null, ILogger<SupporterRegistrationService>? logger = null) : ISupporterRegistrationService
 {
     private async Task<AppUser> ActiveUser(Guid id, CancellationToken ct)
     {
@@ -27,8 +31,9 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
     {
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
         if (reason?.Length > 1000) throw new RequestValidationException("Your reason must be no longer than 1000 characters.");
+        Notification? notice = null;
         try {
-            return await work.ExecuteAsync($"auth:owner:{userId:N}", async token => {
+            var result = await work.ExecuteAsync($"auth:owner:{userId:N}", async token => {
                 var user = await ActiveUser(userId, token);
                 if (user.UserType != "Customer") throw new ConflictException("Only Customer accounts can apply to become a Supporter.");
                 if (!await Verified(userId, token)) throw new ForbiddenException("Verify your identity through eKYC before applying to become a Supporter.");
@@ -36,8 +41,26 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
                 if ((await registrations.LatestAsync(userId, token))?.Status == "approved") throw new ConflictException("Your Supporter application has already been approved.");
                 var row = new SupporterRegistration { RegistrationId = Guid.CreateVersion7(), AppUserId = userId, Reason = reason, SubmittedAt = DateTime.UtcNow, Status = "pending" };
                 registrations.Add(row);
+                if (notifications is not null) {
+                    var reviewers = await staff.GetStaffsAsync("Dispatcher", "active", null, token);
+                    notice = new Notification {
+                        NotificationId = Guid.CreateVersion7(), CreatedByAppUserId = userId,
+                        NotificationType = NotificationConstants.SupporterApplicationSubmittedType,
+                        Title = "New Supporter application",
+                        Content = $"{user.FullName} submitted a Supporter application. Please review the application.",
+                        TargetType = "supporter_registration", TargetId = row.RegistrationId,
+                        CreatedAt = row.SubmittedAt, SentAt = row.SubmittedAt,
+                        NotificationRecipients = reviewers.Where(s => s.Position == "Dispatcher" && s.Status == "active")
+                            .Select(s => s.StaffId).Distinct().Select(id => new NotificationRecipient {
+                                RecipientId = Guid.CreateVersion7(), StaffId = id, DeliveryStatus = "pending"
+                            }).ToList()
+                    };
+                    if (notice.NotificationRecipients.Count > 0) await notifications.AddAsync(notice, token);
+                }
                 return Map(row);
             }, ct);
+            await PublishNoticeAsync(notice, ct);
+            return result;
         } catch (PersistenceConflictException) { throw new ConflictException("You already have a pending Supporter application."); }
     }
 
@@ -57,7 +80,8 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
         reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         if (!approve && (reason == null || reason.Length > 1000)) throw new RequestValidationException("Provide a rejection reason of up to 1000 characters.");
         var discovered = await registrations.FindAsync(id, false, ct) ?? throw new KeyNotFoundException("Supporter application not found.");
-        return await work.ExecuteAsync($"auth:owner:{discovered.AppUserId:N}", async token => {
+        Notification? notice = null;
+        var result = await work.ExecuteAsync($"auth:owner:{discovered.AppUserId:N}", async token => {
             var actor = await staff.FirstOrDefaultAsync(s => s.StaffId == admin, token);
             if (actor?.Position != "Dispatcher" || actor.Status != "active") throw new ForbiddenException("Only an active Dispatcher can review applications.");
             var row = await registrations.FindAsync(id, true, token) ?? throw new KeyNotFoundException("Supporter application not found.");
@@ -77,8 +101,32 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
             }
             row.Status = approve ? "approved" : "rejected"; row.ReviewedAt = now; row.ReviewedByStaffId = admin;
             row.RejectionReason = approve ? null : reason;
+            if (notifications is not null) {
+                notice = new Notification {
+                    NotificationId = Guid.CreateVersion7(), CreatedByStaffId = admin,
+                    NotificationType = NotificationConstants.SupporterApplicationResultType,
+                    Title = approve ? "Supporter application approved" : "Supporter application not approved",
+                    Content = approve ? "Congratulations! Your Supporter application has been approved. Sign in again to access your Supporter features."
+                        : $"We are sorry, your Supporter application was not approved. Reason: {row.RejectionReason}",
+                    TargetType = "supporter_registration", TargetId = row.RegistrationId, CreatedAt = now, SentAt = now,
+                    NotificationRecipients = [new NotificationRecipient { RecipientId = Guid.CreateVersion7(), AppUserId = row.AppUserId, DeliveryStatus = "pending" }]
+                };
+                await notifications.AddAsync(notice, token);
+            }
             return Map(row);
         }, ct);
+        await PublishNoticeAsync(notice, ct);
+        return result;
+    }
+    private async Task PublishNoticeAsync(Notification? notice, CancellationToken ct)
+    {
+        if (notice is null || realtime is null) return;
+        foreach (var recipient in notice.NotificationRecipients) {
+            try {
+                if (recipient.AppUserId is Guid user) await realtime.PublishToUserAsync(user, notice.ToQueuedResponse(), ct);
+                else if (recipient.StaffId is Guid reviewer) await realtime.PublishToStaffAsync(reviewer, notice.ToQueuedResponse(), ct);
+            } catch (Exception) { logger?.LogWarning("Supporter application was saved but its realtime notification could not be delivered."); }
+        }
     }
     private static SupporterRegistrationDetail Detail(SupporterRegistrationInfo r) => new(Map(r.Registration), r.Registration.AppUserId,
         r.ApplicantName, r.Email, r.Phone, r.Role, r.AccountStatus, r.IsEkycVerified, r.ReviewerName);
