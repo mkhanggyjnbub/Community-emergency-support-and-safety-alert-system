@@ -40,4 +40,3 @@ test('live refresh retains approved tab, page and applied filters', async () => 
   window.dispatchEvent(new Event('pagehide'));
   document.body.replaceChildren();
 });
-

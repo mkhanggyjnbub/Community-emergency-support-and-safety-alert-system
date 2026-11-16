@@ -8,6 +8,7 @@ import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/services/storage_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:mocktail/mocktail.dart';
 
 void main() {
@@ -80,11 +81,38 @@ void main() {
     final timeout = TimeoutException('Timed out.');
     when(() => harness.api.create(any())).thenThrow(timeout);
     when(
-      () => harness.dao.markSyncRetry('sos-1', timeout),
+      () => harness.dao.markSyncRetry('sos-1', any()),
     ).thenAnswer((_) async {});
 
     expect(await harness.repository.trySyncRequest('sos-1'), isFalse);
-    verify(() => harness.dao.markSyncRetry('sos-1', timeout)).called(1);
+    verify(
+      () => harness.dao.markSyncRetry(
+        'sos-1',
+        'The server did not respond in time. Check your network connection.',
+      ),
+    ).called(1);
+  });
+
+  test('UT062-05b trySyncRequest hides raw connection details', () async {
+    final harness = _Harness(sos: _sos(), user: _user());
+    harness.stubCreateClaim();
+    final connectionError = http.ClientException(
+      'Connection refused at http://127.0.0.1:5080/api/sosrequest',
+    );
+    when(() => harness.api.create(any())).thenThrow(connectionError);
+    when(
+      () => harness.dao.markSyncRetry('sos-1', any()),
+    ).thenAnswer((_) async {});
+
+    expect(await harness.repository.trySyncRequest('sos-1'), isFalse);
+    final captured =
+        verify(
+              () => harness.dao.markSyncRetry('sos-1', captureAny()),
+            ).captured.single
+            as String;
+    expect(captured, contains('backend is running'));
+    expect(captured, isNot(contains('127.0.0.1')));
+    expect(captured, isNot(contains('ClientException')));
   });
 
   test(
@@ -256,11 +284,16 @@ void main() {
       ),
     ).thenThrow(timeout);
     when(
-      () => harness.dao.markCloseSyncRetry('sos-1', timeout),
+      () => harness.dao.markCloseSyncRetry('sos-1', any()),
     ).thenAnswer((_) async {});
 
     expect(await harness.repository.trySyncClose('sos-1'), isFalse);
-    verify(() => harness.dao.markCloseSyncRetry('sos-1', timeout)).called(1);
+    verify(
+      () => harness.dao.markCloseSyncRetry(
+        'sos-1',
+        'The server did not respond in time. Check your network connection.',
+      ),
+    ).called(1);
   });
 
   test(

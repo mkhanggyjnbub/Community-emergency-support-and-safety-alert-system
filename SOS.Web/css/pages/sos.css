@@ -24,6 +24,10 @@
 .sos-request-row__meta { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .sos-request-row__top strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; }
 .sos-request-row__meta { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.sos-support-wait { display:inline-flex; width:max-content; max-width:100%; align-items:center; gap:6px; color:var(--brand-muted); font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; }
+.sos-support-wait[hidden] { display:none; }
+.sos-support-wait[data-expired="true"] { color:var(--danger); }
+.sos-support-wait__icon { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .sos-status-tag { display:inline-flex; flex:none; align-items:center; min-height:22px; padding:2px 8px; border-radius:999px; background:var(--surface-soft); color:var(--muted); font-size:11px; font-weight:600; white-space:nowrap; }
 .sos-status-tag[data-status="active"],
 .sos-status-tag[data-status="accepted"],
@@ -173,6 +177,7 @@
 .sos-supporter-progress li[data-state="current"] { color:var(--brand-ink); }
 .sos-supporter-progress li[data-state="current"]::before { border-color:var(--brand-ink); outline:3px solid var(--accent); outline-offset:2px; background:var(--surface); }
 .sos-empty-assignment { padding:18px; border:1px solid var(--control-border); border-radius:10px; background:var(--surface-soft); } /* taste-skill-ignore: operational empty-state notice */
+.sos-empty-assignment .sos-support-wait { display:flex; margin-bottom:10px; }
 .sos-empty-assignment strong { color:var(--brand-ink); }
 .sos-empty-assignment p { margin:5px 0 0; color:var(--muted); font-size:13px; line-height:1.5; }
 .sos-tracking__support-actions { display:flex; align-items:center; gap:10px; }

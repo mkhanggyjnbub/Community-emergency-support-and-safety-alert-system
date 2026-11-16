@@ -32,6 +32,17 @@
 
         <p class="rescue-feedback" data-rescue-mode-feedback data-supporter-rescue role="status" aria-live="polite"></p>
 
+        <section class="rescue-panel rescue-assignments" data-supporter-rescue aria-labelledby="dispatcherRequestsTitle">
+          <header class="rescue-panel__heading">
+            <div>
+              <h2 id="dispatcherRequestsTitle">Dispatcher requests</h2>
+              <p data-support-assignment-summary>Loading requests assigned to you...</p>
+            </div>
+            <button type="button" class="rescue-refresh" data-support-assignment-refresh>Refresh</button>
+          </header>
+          <div class="rescue-list" data-support-assignment-list aria-live="polite"></div>
+        </section>
+
         <nav class="rescue-tabs" aria-label="Rescue information" data-supporter-rescue>
           <button type="button" data-rescue-tab="requests" aria-selected="true">Current requests</button>
           <button type="button" data-rescue-tab="history" aria-selected="false">Rescue history</button>

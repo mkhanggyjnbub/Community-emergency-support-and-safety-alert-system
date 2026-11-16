@@ -62,11 +62,8 @@ class NotificationDetail {
     required this.isExpired,
     this.targetId,
     this.targetType,
-<<<<<<< HEAD
     this.restorationHistory,
-=======
     this.senderActorId,
->>>>>>> 77c0679f6cc994bd475b0d5eb49a4ea9badcab19
     this.safetyCircleRequest,
     this.safetyCircleRemoval,
     this.senderName = 'Community SOS',
@@ -79,11 +76,8 @@ class NotificationDetail {
   final String type;
   final bool isExpired;
   final String? targetId, targetType;
-<<<<<<< HEAD
   final CredibilityHistoryModel? restorationHistory;
-=======
   final String? senderActorId;
->>>>>>> 77c0679f6cc994bd475b0d5eb49a4ea9badcab19
   final SafetyCircleJoinRequestDetail? safetyCircleRequest;
   final SafetyCircleRemovalDetail? safetyCircleRemoval;
   final String senderName;
@@ -100,15 +94,12 @@ class NotificationDetail {
         senderRole: (json['senderRole'] ?? 'System').toString(),
         targetId: json['targetId'] as String?,
         targetType: json['targetType'] as String?,
-<<<<<<< HEAD
         restorationHistory: json['restorationHistory'] is Map
             ? CredibilityHistoryModel.fromJson(
                 Map<String, dynamic>.from(json['restorationHistory'] as Map),
               )
             : null,
-=======
         senderActorId: json['senderActorId']?.toString(),
->>>>>>> 77c0679f6cc994bd475b0d5eb49a4ea9badcab19
         safetyCircleRequest: json['safetyCircleRequest'] is Map
             ? SafetyCircleJoinRequestDetail.fromJson(
                 Map<String, dynamic>.from(json['safetyCircleRequest'] as Map),

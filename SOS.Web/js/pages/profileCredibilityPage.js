@@ -595,7 +595,6 @@ export async function mountProfileCredibility(root = document) {
   } catch (error) {
     summaryFeedback.textContent = error.message || "Unable to identify the account type.";
   }
-<<<<<<< HEAD
   activateTab(initialTab);
   if (initialTab === 'credibilityRestoreRequests' && params.get('notification')) {
     try {
@@ -616,8 +615,4 @@ export async function mountProfileCredibility(root = document) {
     const supportTab = restoreTypeTabs.find((tab) => tab.dataset.restoreType === "support");
     if (supportTab && !supportTab.hidden) supportTab.click();
   }
-=======
-  const resolvedInitialTab = initialTab;
-  activateTab(resolvedInitialTab);
->>>>>>> 77c0679f6cc994bd475b0d5eb49a4ea9badcab19
 }

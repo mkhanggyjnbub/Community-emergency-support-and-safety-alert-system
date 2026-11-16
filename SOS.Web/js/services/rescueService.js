@@ -4,9 +4,13 @@ export const rescueService = {
   async listRescues() {
     const result = await rescueApi.getAll();
     if (!Array.isArray(result)) throw new Error("Rescue requests are unavailable.");
-    return result.filter((item) => ["pending", "active"].includes(
-      String(item?.sosStatus || "").toLowerCase(),
-    ));
+    return result.filter((item) => {
+      const sosStatus = String(item?.sosStatus || "").toLowerCase();
+      const supportStatus = String(item?.supportStatus || "").toLowerCase();
+      const isPendingDispatcherAssignment = Boolean(item?.rescueRequestId)
+        && supportStatus === "pending";
+      return ["pending", "active"].includes(sosStatus) && !isPendingDispatcherAssignment;
+    });
   },
   async acceptRescue(sosRequestId) {
     if (!sosRequestId) throw new Error("An SOS request is required.");

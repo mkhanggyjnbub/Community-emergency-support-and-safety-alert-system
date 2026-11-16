@@ -744,6 +744,10 @@ class _RescueRequestRow extends StatelessWidget {
                       height: 1.35,
                     ),
                   ),
+                  if (request.isWaitingForSupport) ...[
+                    const SizedBox(height: 7),
+                    _SupportWaitIndicator(request: request),
+                  ],
                   if (request.isSupporting) ...[
                     const SizedBox(height: 6),
                     if (detail == null)
@@ -803,6 +807,66 @@ class _RescueRequestRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SupportWaitIndicator extends StatefulWidget {
+  const _SupportWaitIndicator({required this.request});
+
+  final RescueModel request;
+
+  @override
+  State<_SupportWaitIndicator> createState() => _SupportWaitIndicatorState();
+}
+
+class _SupportWaitIndicatorState extends State<_SupportWaitIndicator> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final remaining = widget.request.supportWaitRemainingSeconds();
+    if (remaining > 0) {
+      return Text(
+        'Waiting for Supporter · 00:${remaining.toString().padLeft(2, '0')}',
+        key: ValueKey('support-wait-countdown-${widget.request.sosRequestId}'),
+        style: const TextStyle(
+          color: Color(0xFF6B7438),
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      );
+    }
+    return Row(
+      key: ValueKey('support-wait-warning-${widget.request.sosRequestId}'),
+      children: const [
+        Icon(Icons.warning_amber_rounded, size: 19, color: Color(0xFFB42318)),
+        SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            'No Supporter after 60 seconds',
+            style: TextStyle(
+              color: Color(0xFFB42318),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
