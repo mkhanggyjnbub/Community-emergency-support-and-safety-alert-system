@@ -172,7 +172,7 @@ export async function mountMap(root, session) {
     });
     openRequestedDirections(state);
     await initializeCheckpoints(elements, state);
-    await initializeDangerZones(elements, state);
+    if (session) await initializeDangerZones(elements, state);
     await initializeDangerousRoutes(elements, state);
     if (["Customer", "Supporter"].includes(session?.role)) {
       state.safetyVerification = await mountMapSafetyVerification(root, {

@@ -344,12 +344,14 @@ async function bootstrap() {
   const reportPage = window.location.pathname.includes("/pages/report/");
   const systemLogPage = window.location.pathname.includes('/pages/system-log/');
   const statisticsPage = window.location.pathname.includes('/pages/statistics/');
+  const mapPage = document.querySelector('[data-feature="map"]');
+  const reportMapPage = Boolean(mapPage) && /(?:[?#&])reportId=/.test(window.location.href);
+  const publicMapPage = Boolean(mapPage) && !reportMapPage
+    && /\/pages\/map\/map(?:\.html)?$/.test(window.location.pathname);
   if (shell) {
-    const reportMapPage = document.querySelector('[data-feature="map"]') && /(?:[?#&])reportId=/.test(window.location.href);
     const staffPage = systemLogPage || supporterCoordinationPage || supporterRegistrationPage || accountPage || reportPage || statisticsPage || reportMapPage || [
       routes.dashboard,
       routes.sos,
-      routes.map,
       routes.mapModeration,
       routes.dangerousRouteModeration,
       routes.violationBehaviors,
@@ -360,7 +362,7 @@ async function bootstrap() {
     shell.hidden = true;
     try {
       session = await authService.getSession();
-      if (!session) {
+      if (!session && !publicMapPage) {
         window.location.replace(loginPage(activeLoginType));
         return;
       }
@@ -381,18 +383,25 @@ async function bootstrap() {
       if ((systemLogPage || statisticsPage) && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
-      activeLoginType = session.loginType;
-      activeSession = session;
+      if (session) {
+        activeLoginType = session.loginType;
+        activeSession = session;
+      }
     } catch (error) {
       if (error.status === 401 || error.status === 403) {
-        window.location.replace(loginPage(activeLoginType));
+        if (!publicMapPage) {
+          window.location.replace(loginPage(activeLoginType));
+          return;
+        }
+        session = null;
+        activeSession = null;
+      } else {
+        const message = document.createElement("p");
+        message.textContent = "Could not verify your session. Please refresh to try again.";
+        message.setAttribute("role", "alert");
+        document.body.append(message);
         return;
       }
-      const message = document.createElement("p");
-      message.textContent = "Could not verify your session. Please refresh to try again.";
-      message.setAttribute("role", "alert");
-      document.body.append(message);
-      return;
     }
     shell.hidden = false;
   } else if (homePage) {
@@ -493,9 +502,8 @@ async function bootstrap() {
     const { mountSafetyCircle } = await import("./pages/safetyCirclePage.js");
     mountSafetyCircle(safetyCirclePage, session);
   }
-  const mapPage = document.querySelector('[data-feature="map"]');
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261113.1");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261116.1");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
