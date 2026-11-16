@@ -69,7 +69,13 @@ class RescueProvider extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      final loaded = await repository.getRescues();
+      final loaded = (await repository.getRescues())
+          .where(
+            (item) =>
+                item.rescueRequestId == null ||
+                item.supportStatus?.toLowerCase() != 'pending',
+          )
+          .toList(growable: false);
       if (revision == _revision) {
         final enriched = await Future.wait(
           loaded.map((item) async {

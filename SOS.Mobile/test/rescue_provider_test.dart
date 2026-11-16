@@ -5,6 +5,36 @@ import 'package:community_emergency_sos/services/signalr_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('support warning expires at 60 seconds and ends after acceptance', () {
+    final triggeredAt = DateTime.utc(2026, 11, 16, 2);
+    final waiting = RescueModel(
+      sosRequestId: 'sos-waiting',
+      dangerLevel: 'high',
+      sosStatus: 'pending',
+      triggeredAt: triggeredAt,
+      distanceBand: 'Nearby',
+    );
+
+    expect(
+      waiting.supportWaitRemainingSeconds(
+        triggeredAt.add(const Duration(seconds: 59)),
+      ),
+      1,
+    );
+    expect(
+      waiting.supportWaitRemainingSeconds(
+        triggeredAt.add(const Duration(seconds: 60)),
+      ),
+      0,
+    );
+    expect(
+      waiting
+          .copyWith(rescueRequestId: 'rescue-1', supportStatus: 'accepted')
+          .isWaitingForSupport,
+      isFalse,
+    );
+  });
+
   test('loads requests and records an accepted rescue', () async {
     final repository = _FakeRescueRepository();
     final provider = RescueProvider(repository);
@@ -21,6 +51,41 @@ void main() {
     expect(provider.requests.single.detail?.requesterName, 'Nguyen An');
     provider.dispose();
   });
+
+  test(
+    'keeps pending Dispatcher assignments out of the general rescue list',
+    () async {
+      final repository = _FakeRescueRepository()
+        ..activeRequests = [
+          RescueModel(
+            sosRequestId: 'sos-dispatcher',
+            dangerLevel: 'high',
+            sosStatus: 'active',
+            triggeredAt: DateTime.utc(2026, 11, 16, 8),
+            distanceBand: 'Nearby',
+            rescueRequestId: 'assignment-1',
+            supportStatus: 'pending',
+          ),
+          RescueModel(
+            sosRequestId: 'sos-accepted',
+            dangerLevel: 'high',
+            sosStatus: 'active',
+            triggeredAt: DateTime.utc(2026, 11, 16, 8),
+            distanceBand: 'Nearby',
+            rescueRequestId: 'rescue-accepted',
+            supportStatus: 'accepted',
+          ),
+        ];
+      final provider = RescueProvider(repository);
+
+      await provider.load();
+
+      expect(provider.requests.map((item) => item.sosRequestId), [
+        'sos-accepted',
+      ]);
+      provider.dispose();
+    },
+  );
 
   test('loads paginated rescue history without duplicate rows', () async {
     final repository = _FakeRescueRepository();

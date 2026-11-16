@@ -15,6 +15,7 @@ globalThis.window = {
 };
 
 const { rescueService } = await import("../js/services/rescueService.js");
+const { supportAssignmentService } = await import("../js/services/supportAssignmentService.js");
 
 test("current rescue requests use the supporter rescue endpoint", async () => {
   let request;
@@ -36,6 +37,48 @@ test("current rescue requests use the supporter rescue endpoint", async () => {
   assert.equal(request.url, "http://localhost:5080/api/rescue");
   assert.equal(request.options.method, "GET");
   assert.equal(request.options.headers.Authorization, "Bearer test-token");
+});
+
+test("pending Dispatcher assignments stay in the review queue instead of the general rescue list", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify([
+    { sosRequestId: "sos-1", sosStatus: "active", rescueRequestId: "assignment-1", supportStatus: "pending" },
+    { sosRequestId: "sos-2", sosStatus: "active", rescueRequestId: "rescue-2", supportStatus: "accepted" },
+  ]), { status: 200 });
+
+  const result = await rescueService.listRescues();
+
+  assert.deepEqual(result.map((item) => item.sosRequestId), ["sos-2"]);
+});
+
+test("Supporter reviews and responds to Dispatcher assignments", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    if (options.method === "GET") {
+      return new Response(JSON.stringify({
+        success: true,
+        data: [{
+          assignmentId: "assignment-1",
+          sosRequestId: "sos-1",
+          requesterName: "Requester",
+          status: "pending",
+          assignedAt: "2026-11-16T08:00:00Z",
+        }],
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({
+      success: true,
+      data: { assignmentId: "assignment-1", status: "accepted" },
+    }), { status: 200 });
+  };
+
+  const assignments = await supportAssignmentService.listPending();
+  const response = await supportAssignmentService.respond("assignment-1", true);
+
+  assert.equal(response.status, "accepted");
+  assert.equal(requests[0].url, "http://localhost:5080/api/support-assignments/me");
+  assert.equal(requests[1].url, "http://localhost:5080/api/support-assignments/assignment-1/respond");
+  assert.deepEqual(JSON.parse(requests[1].options.body), { accept: true });
 });
 
 test("rescue history sends pagination and normalizes its response", async () => {
@@ -249,6 +292,7 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.match(html, /data-rescue-panel="requests"/);
   assert.match(html, /data-rescue-panel="history"/);
   assert.match(html, /data-rescue-review-panel/);
+  assert.match(html, /data-support-assignment-list/);
   assert.match(page, /rescues\.listRescues\(\)/);
   assert.match(page, /rescues\.acceptRescue\(item\.sosRequestId\)/);
   assert.match(page, /rescues\.getDetail\(accepted\.rescueRequestId\)/);
@@ -262,6 +306,10 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.doesNotMatch(page, /Identity and exact location appear after you accept/);
   assert.doesNotMatch(page, /Support accepted/);
   assert.match(page, /rescues\.getHistory\(nextPage, HISTORY_PAGE_SIZE\)/);
+  assert.match(page, /assignments\.listPending\(\)/);
+  assert.match(page, /assignments\.respond\(item\.assignmentId, accept\)/);
+  assert.doesNotMatch(page, /ASSIGNMENT_RESPONSE_SECONDS/);
+  assert.doesNotMatch(page, /No Supporter after 60 seconds/);
   assert.match(page, /sos:notification-received/);
   assert.match(page, /sos:sos-updated/);
   assert.match(page, /sos:rescue-status-changed/);

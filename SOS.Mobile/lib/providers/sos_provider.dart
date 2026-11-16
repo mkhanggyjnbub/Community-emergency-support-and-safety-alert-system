@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import '../constants/storage_constants.dart';
 import '../data/repositories/sos_repository.dart';
 import '../data/repositories/sos_shortcut_repository.dart';
+import '../data/repositories/remote_failure.dart';
 import '../models/sos_shortcut_model.dart';
 import '../models/sos_model.dart';
 import '../services/location_service.dart';
@@ -773,8 +774,7 @@ class SosProvider extends ChangeNotifier {
     }
   }
 
-  String _message(Object error) =>
-      error.toString().replaceFirst('Bad state: ', '');
+  String _message(Object error) => remoteFailureMessage(error);
 
   Future<void> _scheduleRetryIfNeeded(String ownerUserId) async {
     _syncService.cancelRetry();

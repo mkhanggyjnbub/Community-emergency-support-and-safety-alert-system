@@ -9,6 +9,7 @@ import '../../services/storage_service.dart';
 import '../local/dao/sos_dao.dart';
 import '../remote/api_client.dart';
 import '../remote/sos_api.dart';
+import 'remote_failure.dart';
 import 'sos_repository.dart';
 
 class LocalFirstSosRepository implements SosRepository, SosTrackingRepository {
@@ -195,10 +196,11 @@ class LocalFirstSosRepository implements SosRepository, SosTrackingRepository {
                 error.statusCode == 429 ||
                 error.statusCode >= 500));
     if (retryable) {
+      final displayError = remoteFailureMessage(error);
       if (operation == 'CREATE') {
-        await _dao.markSyncRetry(sosId, error);
+        await _dao.markSyncRetry(sosId, displayError);
       } else {
-        await _dao.markCloseSyncRetry(sosId, error);
+        await _dao.markCloseSyncRetry(sosId, displayError);
       }
       return false;
     }

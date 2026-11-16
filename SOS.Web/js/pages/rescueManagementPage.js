@@ -1,5 +1,6 @@
 import { rescueService } from "../services/rescueService.js";
 import { supportAvailabilityService } from "../services/supportAvailabilityService.js";
+import { supportAssignmentService } from "../services/supportAssignmentService.js";
 
 const HISTORY_PAGE_SIZE = 20;
 const RESCUE_DETAIL_PAGE = new URL("../../pages/rescue/rescue-detail.html", import.meta.url);
@@ -35,6 +36,34 @@ function badge(value) {
   const node = element("span", "rescue-badge", readable(value));
   node.dataset.status = String(value || "unknown").toLowerCase();
   return node;
+}
+
+function assignmentRow(item, onRespond) {
+  const article = element("article", "rescue-item rescue-assignment");
+  article.dataset.assignmentId = String(item.assignmentId || "");
+  const heading = element("div", "rescue-item__heading");
+  const copy = element("div");
+  copy.append(
+    element("p", "rescue-item__eyebrow", `Requested ${formatDate(item.assignedAt)}`),
+    element("h3", "", item.requesterName || "Community member"),
+  );
+  heading.append(copy, badge(item.status));
+  article.append(
+    heading,
+    element("p", "rescue-item__message", "Review this request from the Dispatcher and choose whether you can help."),
+  );
+  const actions = element("div", "rescue-item__actions");
+  const accept = element("button", "rescue-accept", "Accept");
+  accept.type = "button";
+  accept.dataset.assignmentResponse = "accept";
+  accept.addEventListener("click", () => onRespond(item, true));
+  const decline = element("button", "rescue-detail-action", "Decline");
+  decline.type = "button";
+  decline.dataset.assignmentResponse = "decline";
+  decline.addEventListener("click", () => onRespond(item, false));
+  actions.append(accept, decline);
+  article.append(actions);
+  return article;
 }
 
 function metadata(entries) {
@@ -198,6 +227,7 @@ function historyRow(item, onViewDetail) {
 export async function mountRescueManagementPage(root, {
   availability = supportAvailabilityService,
   rescues = rescueService,
+  assignments = supportAssignmentService,
 } = {}) {
   const controls = {
     toggle: root.querySelector("[data-rescue-mode-toggle]"), title: root.querySelector("[data-rescue-mode-title]"),
@@ -206,6 +236,9 @@ export async function mountRescueManagementPage(root, {
     requestRefresh: root.querySelector("[data-rescue-requests-refresh]"), historyList: root.querySelector("[data-rescue-history-list]"),
     historySummary: root.querySelector("[data-rescue-history-summary]"), historyRefresh: root.querySelector("[data-rescue-history-refresh]"),
     historyMore: root.querySelector("[data-rescue-history-more]"),
+    assignmentList: root.querySelector("[data-support-assignment-list]"),
+    assignmentSummary: root.querySelector("[data-support-assignment-summary]"),
+    assignmentRefresh: root.querySelector("[data-support-assignment-refresh]"),
   };
   if (Object.values(controls).some((control) => !control)) throw new Error("Rescue controls are unavailable.");
   const additionalDialog = createAdditionalRequestDialog();
@@ -216,6 +249,67 @@ export async function mountRescueManagementPage(root, {
   const requestActions = new Map();
   let requestReloadPending = false;
   let additionalRequestItem = null, additionalRequestBusy = false;
+  let assignmentItems = [], assignmentBusy = false, assignmentRefreshTimer;
+
+  function renderAssignments() {
+    controls.assignmentList.replaceChildren();
+    controls.assignmentSummary.textContent = assignmentItems.length === 1
+      ? "1 request is waiting for your response."
+      : `${assignmentItems.length} requests are waiting for your response.`;
+    if (!assignmentItems.length) {
+      controls.assignmentList.append(statePanel("No Dispatcher requests", "New requests assigned directly to you will appear here."));
+    } else {
+      assignmentItems.forEach((item) => controls.assignmentList.append(assignmentRow(item, respondToAssignment)));
+    }
+  }
+
+  async function loadAssignments({ silent = false } = {}) {
+    if (assignmentBusy || disposed) return;
+    assignmentBusy = true;
+    controls.assignmentRefresh.disabled = true;
+    if (!silent) controls.assignmentSummary.textContent = "Loading Dispatcher requests...";
+    try {
+      assignmentItems = await assignments.listPending();
+      if (!disposed) renderAssignments();
+    } catch (error) {
+      if (!disposed && !silent) {
+        controls.assignmentSummary.textContent = "Dispatcher requests could not be loaded.";
+        controls.assignmentList.replaceChildren(statePanel("Could not load requests", error?.message || "Please try again.", loadAssignments));
+      }
+    } finally {
+      assignmentBusy = false;
+      if (!disposed) controls.assignmentRefresh.disabled = false;
+    }
+  }
+
+  async function respondToAssignment(item, accept) {
+    if (assignmentBusy || disposed) return;
+    const action = accept ? "accept" : "decline";
+    if (!window.confirm(`${accept ? "Accept" : "Decline"} this support request?`)) return;
+    assignmentBusy = true;
+    controls.assignmentList.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+    try {
+      await assignments.respond(item.assignmentId, accept);
+      if (disposed) return;
+      assignmentItems = assignmentItems.filter((candidate) => candidate.assignmentId !== item.assignmentId);
+      renderAssignments();
+      await loadRequests({ silent: true });
+      if (accept) await loadHistory();
+    } catch (error) {
+      if (!disposed) window.alert(error?.message || `Could not ${action} this request.`);
+    } finally {
+      assignmentBusy = false;
+      if (!disposed) controls.assignmentRefresh.disabled = false;
+    }
+  }
+
+  function scheduleAssignmentRefresh() {
+    if (disposed) return;
+    assignmentRefreshTimer = window.setTimeout(() => {
+      void loadAssignments({ silent: true });
+      scheduleAssignmentRefresh();
+    }, 15000);
+  }
 
   function renderMode(message = "", tone = "") {
     controls.toggle.checked = enabled;
@@ -455,6 +549,7 @@ export async function mountRescueManagementPage(root, {
 
   function realtimeStateRefresh() {
     void loadRequests({ silent: true });
+    void loadAssignments({ silent: true });
     if (historyLoaded) void loadHistory();
   }
 
@@ -463,6 +558,7 @@ export async function mountRescueManagementPage(root, {
   controls.requestRefresh.addEventListener("click", loadRequests);
   controls.historyRefresh.addEventListener("click", () => loadHistory());
   controls.historyMore.addEventListener("click", () => loadHistory({ append: true }));
+  controls.assignmentRefresh.addEventListener("click", loadAssignments);
   additionalDialog.form.addEventListener("submit", submitAdditionalRequest);
   additionalDialog.cancel.addEventListener("click", () => additionalDialog.dialog.close());
   additionalDialog.dialog.addEventListener("cancel", (event) => {
@@ -489,12 +585,16 @@ export async function mountRescueManagementPage(root, {
       renderRequests([]);
     }
   }
+  await loadAssignments();
+  scheduleAssignmentRefresh();
 
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     controls.toggle.removeEventListener("change", updateMode);
     controls.requestRefresh.removeEventListener("click", loadRequests);
+    controls.assignmentRefresh.removeEventListener("click", loadAssignments);
+    window.clearTimeout(assignmentRefreshTimer);
     additionalDialog.form.removeEventListener("submit", submitAdditionalRequest);
     additionalDialog.dialog.remove();
     document.removeEventListener("sos:notification-received", realtimeRefresh);

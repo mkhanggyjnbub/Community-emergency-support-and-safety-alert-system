@@ -6,12 +6,28 @@ param(
     [ValidateRange(1, 65535)]
     [int]$Port = 5080,
     [switch]$DryRun,
+    [switch]$NoBackendStart,
     [string]$AdbPath,
     [string]$FlutterPath
 )
 
 $ErrorActionPreference = 'Stop'
 $mobileRoot = Split-Path -Parent $PSScriptRoot
+$repositoryRoot = Split-Path -Parent $mobileRoot
+
+function Test-LocalTcpPort([int]$TargetPort, [int]$TimeoutMilliseconds = 1000) {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        $pending = $client.BeginConnect('127.0.0.1', $TargetPort, $null, $null)
+        if (!$pending.AsyncWaitHandle.WaitOne($TimeoutMilliseconds)) { return $false }
+        $client.EndConnect($pending)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $client.Dispose()
+    }
+}
 
 if (!$AdbPath) {
     $adbCommand = Get-Command adb -ErrorAction SilentlyContinue
@@ -110,9 +126,39 @@ if ($DryRun) {
     Write-Output 'Dry run: no port forwarding or Flutter launch performed.'
     return
 }
+
+if (!(Test-LocalTcpPort $Port)) {
+    if ($NoBackendStart) {
+        throw "Backend is not listening on port $Port. Start Backend/SOS.API first or omit -NoBackendStart."
+    }
+    $dotnetCommand = Get-Command dotnet -ErrorAction SilentlyContinue
+    if (!$dotnetCommand) { throw 'dotnet was not found. Install the .NET SDK or start the backend manually.' }
+    Write-Output "Backend is not running on port $Port. Starting SOS.API..."
+    $backendProcess = Start-Process `
+        -FilePath $dotnetCommand.Source `
+        -ArgumentList @('run', '--project', 'Backend/SOS.API') `
+        -WorkingDirectory $repositoryRoot `
+        -WindowStyle Hidden `
+        -PassThru
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    while (!(Test-LocalTcpPort $Port) -and [DateTime]::UtcNow -lt $deadline -and !$backendProcess.HasExited) {
+        Start-Sleep -Milliseconds 500
+        $backendProcess.Refresh()
+    }
+    if (!(Test-LocalTcpPort $Port)) {
+        if (!$backendProcess.HasExited) { Stop-Process -Id $backendProcess.Id -ErrorAction SilentlyContinue }
+        throw 'SOS.API did not become ready within 30 seconds. Run dotnet run --project Backend/SOS.API to inspect its startup error.'
+    }
+    Write-Output "SOS.API is ready (process $($backendProcess.Id))."
+}
 if ($Connection -eq 'USB') {
     & $AdbPath -s $DeviceId reverse "tcp:$Port" "tcp:$Port"
     if ($LASTEXITCODE -ne 0) { throw 'USB backend port forwarding failed. Reconnect the phone and try again.' }
+    $reverseRules = @(& $AdbPath -s $DeviceId reverse --list)
+    if ($LASTEXITCODE -ne 0 -or !($reverseRules -match "tcp:$Port\s+tcp:$Port")) {
+        throw "ADB did not retain reverse forwarding for port $Port. Reconnect the phone and authorize USB debugging."
+    }
+    Write-Output "USB backend forwarding is ready on port $Port."
 }
 Push-Location -LiteralPath $mobileRoot
 try {

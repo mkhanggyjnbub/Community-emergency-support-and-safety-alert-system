@@ -1,6 +1,7 @@
 import { sosService } from "../services/sosService.js";
 
 const REFRESH_INTERVAL_MS = 15000;
+const SUPPORT_WAIT_SECONDS = 60;
 const ACTIVE_SUPPORT_STATUSES = new Set(["accepted", "en_route", "arrived", "reserved"]);
 const PROGRESS_STAGES = Object.freeze([
   ["SOS triggered", "triggered"],
@@ -81,6 +82,76 @@ function formatRelativeTime(value) {
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
   return hours < 24 ? `${hours} hr ago` : `${Math.floor(hours / 24)} day${hours < 48 ? "" : "s"} ago`;
+}
+
+export function supportWaitState(
+  triggeredAt,
+  status,
+  acceptedSupporterCount = 0,
+  now = Date.now(),
+) {
+  const triggeredAtMs = Date.parse(triggeredAt);
+  const waiting = String(status || "").toLowerCase() === "pending"
+    && Number(acceptedSupporterCount || 0) === 0;
+  if (!waiting || !Number.isFinite(triggeredAtMs)) {
+    return { visible: false, expired: false, remainingSeconds: 0 };
+  }
+  const elapsedSeconds = Math.max(0, Math.floor((now - triggeredAtMs) / 1000));
+  const remainingSeconds = Math.max(0, SUPPORT_WAIT_SECONDS - elapsedSeconds);
+  return { visible: true, expired: remainingSeconds === 0, remainingSeconds };
+}
+
+function warningIcon() {
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(namespace, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("sos-support-wait__icon");
+  const path = document.createElementNS(namespace, "path");
+  path.setAttribute("d", "M12 3 2.8 20h18.4L12 3Zm0 5.5v5.7m0 3.1v.2");
+  svg.append(path);
+  return svg;
+}
+
+function updateSupportWaitIndicator(output, now = Date.now()) {
+  const state = supportWaitState(
+    output.dataset.triggeredAt,
+    output.dataset.sosStatus,
+    output.dataset.acceptedSupporterCount,
+    now,
+  );
+  if (state.expired && output.dataset.expired === "true") return;
+  output.replaceChildren();
+  output.removeAttribute("role");
+  output.hidden = !state.visible;
+  output.dataset.expired = String(state.expired);
+  if (!state.visible) return;
+  if (state.expired) {
+    output.setAttribute("role", "status");
+    output.append(warningIcon(), element("span", "", "No Supporter after 60 seconds"));
+    return;
+  }
+  output.append(element(
+    "span",
+    "",
+    `Waiting for Supporter · 00:${String(state.remainingSeconds).padStart(2, "0")}`,
+  ));
+}
+
+function supportWaitIndicator(item, modifier = "") {
+  const output = element("span", `sos-support-wait ${modifier}`.trim());
+  output.dataset.supportWait = "";
+  output.dataset.triggeredAt = String(item.triggeredAt || "");
+  output.dataset.sosStatus = String(item.status || "");
+  output.dataset.acceptedSupporterCount = String(item.acceptedSupporterCount || 0);
+  updateSupportWaitIndicator(output);
+  return output;
+}
+
+function updateSupportWaitIndicators(root) {
+  const now = Date.now();
+  root.querySelectorAll("[data-support-wait]")
+    .forEach((output) => updateSupportWaitIndicator(output, now));
 }
 
 function statusLabel(value) {
@@ -190,7 +261,13 @@ function requestButton(item, selected, onSelect) {
   );
   const signals = element("span", "sos-request-row__signals");
   signals.append(dangerTag(item.dangerLevel), element("span", "", formatRelativeTime(item.triggeredAt)));
-  button.append(top, meta, progressBar(item.progressStage, "sos-request-progress"), signals);
+  button.append(
+    top,
+    meta,
+    supportWaitIndicator(item, "sos-support-wait--list"),
+    progressBar(item.progressStage, "sos-request-progress"),
+    signals,
+  );
   button.addEventListener("click", () => onSelect(item.sosRequestId));
   return button;
 }
@@ -432,6 +509,7 @@ function renderTracking(detailRoot, tracking, onChooseSupporter) {
   if (!supporters.length && !additionalRequests.length) {
     const empty = element("div", "sos-empty-assignment");
     empty.append(
+      supportWaitIndicator(tracking, "sos-support-wait--detail"),
       element("strong", "", "No Supporter assigned"),
       element("p", "", "Nearby eligible Supporters have been invited automatically. The system is waiting for one to accept."),
     );
@@ -739,9 +817,11 @@ export function mountSosMonitoringPage(root, services = sosService) {
   document.addEventListener("sos:location-updated", synchronize);
   document.addEventListener("sos:notification-sync", synchronize);
   const timer = window.setInterval(synchronize, REFRESH_INTERVAL_MS);
+  const supportWaitTimer = window.setInterval(() => updateSupportWaitIndicators(root), 1000);
   const dispose = () => {
     disposed = true;
     window.clearInterval(timer);
+    window.clearInterval(supportWaitTimer);
     document.removeEventListener("sos:sos-updated", synchronize);
     document.removeEventListener("sos:rescue-status-changed", synchronize);
     document.removeEventListener("sos:location-updated", synchronize);

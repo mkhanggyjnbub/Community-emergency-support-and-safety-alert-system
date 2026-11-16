@@ -15,6 +15,24 @@ globalThis.window = {
 };
 
 const { sosService } = await import("../js/services/sosService.js");
+const { supportWaitState } = await import("../js/pages/sosMonitoringPage.js");
+
+test("support warning starts after 60 seconds and ends when support is active", () => {
+  const triggeredAt = "2026-11-16T02:00:00Z";
+  const now = Date.parse("2026-11-16T02:01:00Z");
+
+  assert.deepEqual(supportWaitState(triggeredAt, "pending", 0, now - 1000), {
+    visible: true,
+    expired: false,
+    remainingSeconds: 1,
+  });
+  assert.deepEqual(supportWaitState(triggeredAt, "pending", 0, now), {
+    visible: true,
+    expired: true,
+    remainingSeconds: 0,
+  });
+  assert.equal(supportWaitState(triggeredAt, "active", 1, now).visible, false);
+});
 
 test("dispatcher monitoring includes the closed-request endpoint", async () => {
   let requestUrl;
@@ -130,6 +148,9 @@ test("View Rescue Request exposes monitoring and targeted Supporter invitation c
   assert.doesNotMatch(page, /sos-tracking__coordinates/);
   assert.doesNotMatch(page, /sos-request-row__location/);
   assert.match(page, /Nearby eligible Supporters have been invited automatically/);
+  assert.match(page, /SUPPORT_WAIT_SECONDS = 60/);
+  assert.match(page, /No Supporter after 60 seconds/);
+  assert.match(page, /supportWaitIndicator\(tracking/);
   assert.match(page, /Choose Supporter/);
   assert.match(page, /services\.listSupporterCandidates\(selectedId\)/);
   assert.match(page, /candidateAreaKey/);

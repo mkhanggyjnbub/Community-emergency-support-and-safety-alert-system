@@ -1,4 +1,6 @@
 class RescueModel {
+  static const supportResponseWindow = Duration(seconds: 60);
+
   const RescueModel({
     required this.sosRequestId,
     required this.dangerLevel,
@@ -20,6 +22,19 @@ class RescueModel {
   final RescueDetail? detail;
 
   bool get isSupporting => rescueRequestId != null;
+
+  bool get isWaitingForSupport =>
+      !isSupporting && sosStatus.toLowerCase() == 'pending';
+
+  int supportWaitRemainingSeconds([DateTime? now]) {
+    if (!isWaitingForSupport) return 0;
+    final elapsedSeconds = (now ?? DateTime.now().toUtc())
+        .toUtc()
+        .difference(triggeredAt.toUtc())
+        .inSeconds
+        .clamp(0, supportResponseWindow.inSeconds);
+    return supportResponseWindow.inSeconds - elapsedSeconds;
+  }
 
   RescueModel copyWith({
     String? rescueRequestId,
