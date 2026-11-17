@@ -9,6 +9,10 @@ public interface ICommentRateLimitStore
     Task ReleaseAsync(
         CommentRateLimitReservation reservation,
         CancellationToken cancellationToken = default);
+
+    Task<bool> RenewAsync(CommentRateLimitReservation reservation, CancellationToken cancellationToken = default);
+
+    Task CompleteAsync(CommentRateLimitReservation reservation, CancellationToken cancellationToken = default);
 }
 
 public sealed record CommentRateLimitRequest(
@@ -19,17 +23,16 @@ public sealed record CommentRateLimitRequest(
     int CooldownSeconds,
     int ShortTermLimit,
     int ShortTermWindowSeconds,
-    int DailyLimit,
-    int DailyWindowSeconds,
-    int LocationLimit,
-    int LocationWindowSeconds,
-    int DuplicateWindowSeconds);
+    int DuplicateWindowSeconds,
+    int MaxRetryAfterSeconds);
 
 public sealed record CommentRateLimitReservation(
     string UserKey,
-    string LocationKey,
+    string PendingKey,
     string DuplicateKey,
-    string ReservationId);
+    string ReservationId,
+    int WindowSeconds = 60,
+    int DuplicateWindowSeconds = 600);
 
 public enum CommentRateLimitOutcome
 {

@@ -42,7 +42,8 @@ public sealed record CommentResponse(
     bool CanDelete,
     bool CanReport,
     int PendingReportCount,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CooldownSeconds = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CooldownSeconds = null,
+    string Status = "published");
 
 public sealed record CommentListResponse(
     IReadOnlyList<CommentResponse> Items,

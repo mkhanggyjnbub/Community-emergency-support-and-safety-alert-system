@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Models;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
 
@@ -25,19 +26,19 @@ public sealed class CommentRepository : ICommentRepository
         {
             return await _dbContext.Checkpoints.AsNoTracking()
                 .Where(item => item.CheckpointId == targetId)
-                .Select(item => new CommentTargetData(targetType, targetId, item.Status))
+                .Select(item => new CommentTargetData(targetType, targetId, item.Status, item.CheckpointName, item.Description))
                 .SingleOrDefaultAsync(cancellationToken);
         }
         if (targetType == "dangerous_route")
         {
             return await _dbContext.DangerousRoutes.AsNoTracking()
                 .Where(item => item.RouteId == targetId)
-                .Select(item => new CommentTargetData(targetType, targetId, item.Status))
+                .Select(item => new CommentTargetData(targetType, targetId, item.Status, item.RouteName, item.Description))
                 .SingleOrDefaultAsync(cancellationToken);
         }
         return await _dbContext.DangerZones.AsNoTracking()
             .Where(item => item.ZoneId == targetId)
-            .Select(item => new CommentTargetData(targetType, targetId, item.Status))
+            .Select(item => new CommentTargetData(targetType, targetId, item.Status, item.ZoneName, item.Description))
             .SingleOrDefaultAsync(cancellationToken);
     }
 
@@ -84,7 +85,7 @@ public sealed class CommentRepository : ICommentRepository
         CancellationToken cancellationToken) =>
         await TargetQuery(targetType, targetId)
             .Where(item => item.AuthorUserId == authorUserId
-                && item.Status == "published"
+                && item.Status != "deleted"
                 && item.CreatedAt >= since)
             .Select(item => item.Content)
             .ToListAsync(cancellationToken);
@@ -96,6 +97,7 @@ public sealed class CommentRepository : ICommentRepository
         Guid? parentCommentId,
         string content,
         DateTime createdAt,
+        CommentModerationAnalysis moderation,
         CancellationToken cancellationToken)
     {
         var comment = new Comment
@@ -107,11 +109,23 @@ public sealed class CommentRepository : ICommentRepository
             ZoneId = targetType == "danger_zone" ? targetId : null,
             ParentCommentId = parentCommentId,
             Content = content,
-            Status = "published",
+            Status = moderation.Decision.Action == "ALLOW" ? "published" : "hidden",
             CreatedAt = createdAt,
             UpdatedAt = createdAt
         };
         _dbContext.Comments.Add(comment);
+        _dbContext.AiAnalysisResults.Add(new AiAnalysisResult
+        {
+            AnalysisId = Guid.CreateVersion7(),
+            Comment = comment,
+            AnalysisType = "content_moderation",
+            ResultPayload = JsonSerializer.Serialize(moderation.Decision),
+            ConfidenceScore = moderation.Decision.Confidence,
+            ModelVersion = moderation.ModelVersion,
+            ReviewStatus = "unreviewed",
+            CreatedAt = moderation.ModeratedAt
+        });
+        // EF commits both rows in the same SaveChanges transaction.
         await _dbContext.SaveChangesAsync(cancellationToken);
         return await Project(_dbContext.Comments.AsNoTracking()
                 .Where(item => item.CommentId == comment.CommentId))

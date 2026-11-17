@@ -32,6 +32,7 @@ class MapComment {
     required this.canReport,
     this.parentCommentId,
     this.cooldownSeconds,
+    this.status = 'published',
   });
 
   final String id;
@@ -45,6 +46,7 @@ class MapComment {
   final bool canDelete;
   final bool canReport;
   final int? cooldownSeconds;
+  final String status;
 
   factory MapComment.fromJson(Map<String, dynamic> json) => MapComment(
     id: (json['commentId'] ?? '').toString(),
@@ -60,6 +62,7 @@ class MapComment {
     canDelete: json['canDelete'] == true,
     canReport: json['canReport'] == true,
     cooldownSeconds: (json['cooldownSeconds'] as num?)?.toInt(),
+    status: (json['status'] ?? 'published').toString(),
   );
 }
 

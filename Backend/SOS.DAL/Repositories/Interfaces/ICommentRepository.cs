@@ -1,4 +1,5 @@
 using SOS.DAL.Repositories.Models;
+using SOS.DAL.ExternalServices.Models;
 
 namespace SOS.DAL.Repositories.Interfaces;
 
@@ -39,6 +40,7 @@ public interface ICommentRepository
         Guid? parentCommentId,
         string content,
         DateTime createdAt,
+        CommentModerationAnalysis moderation,
         CancellationToken cancellationToken);
 
     Task<CommentDeleteData?> GetDeleteDataAsync(Guid commentId, CancellationToken cancellationToken);

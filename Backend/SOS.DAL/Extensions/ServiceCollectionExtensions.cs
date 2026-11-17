@@ -92,6 +92,20 @@ public static class ServiceCollectionExtensions
             client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
         });
 
+        services.AddOptions<GeminiCommentModerationOptions>()
+            .Bind(configuration.GetSection(GeminiCommentModerationOptions.SectionName))
+            .Validate(options => options.RequestTimeoutSeconds is >= 1 and <= 60,
+                "GeminiCommentModeration:RequestTimeoutSeconds must be between 1 and 60.")
+            .Validate(options => !string.IsNullOrWhiteSpace(options.Model) && options.Model.Length <= 100
+                && System.Text.RegularExpressions.Regex.IsMatch(options.Model, @"^gemini-[a-zA-Z0-9.\-]+$"),
+                "GeminiCommentModeration:Model must be a Gemini model ID supporting structured JSON output.")
+            .ValidateOnStart();
+        services.AddHttpClient<ICommentModerationClient, GeminiCommentModerationClient>(client =>
+        {
+            client.BaseAddress = new Uri("https://generativelanguage.googleapis.com/v1beta/");
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        }).RedactLoggedHeaders(["x-goog-api-key"]);
+
         services
             .AddOptions<RedisOptions>()
             .Bind(configuration.GetSection(RedisOptions.SectionName))
