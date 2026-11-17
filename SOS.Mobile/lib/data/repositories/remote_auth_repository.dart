@@ -186,6 +186,11 @@ class RemoteAuthRepository
       return _parseLogin(await request(), fallbackEmail);
     } on ApiException catch (error) {
       throw _mapApiError(error);
+    } on TlsException {
+      throw const AppFailure(
+        FailureKind.network,
+        'Unable to establish a secure connection. Check the backend HTTPS certificate.',
+      );
     } on TimeoutException {
       throw const AppFailure(
         FailureKind.network,

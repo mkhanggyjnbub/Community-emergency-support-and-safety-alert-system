@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:async';
+import 'dart:io';
 
 import 'package:community_emergency_sos/data/remote/api_client.dart';
 import 'package:community_emergency_sos/data/remote/auth_api.dart';
@@ -9,6 +11,81 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  for (final status in [401, 403, 500]) {
+    test('Google login classifies backend HTTP $status', () async {
+      final client = ApiClient(
+        client: MockClient((_) async => http.Response('{}', status)),
+      );
+      addTearDown(client.close);
+      final repository = RemoteAuthRepository(
+        AuthApi(client),
+        googleTokenProvider: () async => 'test-id-token',
+      );
+      await expectLater(
+        repository.loginWithGoogle(),
+        throwsA(
+          isA<AppFailure>().having(
+            (e) => e.kind,
+            'kind',
+            status == 500 ? FailureKind.server : FailureKind.unauthorized,
+          ),
+        ),
+      );
+    });
+  }
+  for (final error in [
+    const HandshakeException('certificate rejected'),
+    const SocketException('offline'),
+    TimeoutException('timeout'),
+    http.ClientException('disconnected'),
+  ]) {
+    test('Google login classifies network ${error.runtimeType}', () async {
+      final client = ApiClient(client: MockClient((_) async => throw error));
+      addTearDown(client.close);
+      final repository = RemoteAuthRepository(
+        AuthApi(client),
+        googleTokenProvider: () async => 'test-id-token',
+      );
+      await expectLater(
+        repository.loginWithGoogle(),
+        throwsA(
+          isA<AppFailure>().having((e) => e.kind, 'kind', FailureKind.network),
+        ),
+      );
+    });
+  }
+  test('refresh exchanges the SOS refresh token after Google login', () async {
+    final client = ApiClient(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/refresh')) {
+          expect(jsonDecode(request.body)['refreshToken'], 'refresh');
+        } else {
+          expect(jsonDecode(request.body)['idToken'], 'google-id');
+        }
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'token': 'access',
+              'refreshToken': 'refresh',
+              'userId': 'user',
+              'fullName': 'User',
+              'role': 'Customer',
+            },
+          }),
+          200,
+        );
+      }),
+    );
+    addTearDown(client.close);
+    final repository = RemoteAuthRepository(
+      AuthApi(client),
+      googleTokenProvider: () async => 'google-id',
+    );
+    final login = await repository.loginWithGoogle();
+    final refreshed = await repository.refreshToken(login!.refreshToken);
+    expect(refreshed.accessToken, 'access');
+  });
   test(
     'an unexpected STAFF success response is rejected before a Mobile session is created',
     () async {

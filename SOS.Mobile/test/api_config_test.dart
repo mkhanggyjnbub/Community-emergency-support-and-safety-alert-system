@@ -23,4 +23,63 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+  test('WAN requires explicit HTTPS API and hub endpoints', () {
+    expect(
+      () => ApiConfig.validateValues(
+        'wan',
+        'https://api.example.com/api',
+        'https://api.example.com/hubs/safety-alerts',
+      ),
+      returnsNormally,
+    );
+    for (final api in [
+      '',
+      'http://api.example.com/api',
+      'https://127.0.0.1/api',
+      'https://api.example.com/wrong',
+      'https://user:password@api.example.com/api',
+      'https://api.example.com/api?x=1',
+    ]) {
+      expect(
+        () => ApiConfig.validateValues(
+          'wan',
+          api,
+          'https://api.example.com/hubs/safety-alerts',
+        ),
+        throwsStateError,
+      );
+    }
+    expect(
+      () => ApiConfig.validateValues('wan', 'https://api.example.com/api', ''),
+      throwsStateError,
+    );
+    expect(
+      () => ApiConfig.validateValues(
+        'auto',
+        'https://api.example.com/api',
+        'http://api.example.com/hubs/safety-alerts',
+      ),
+      throwsStateError,
+    );
+  });
+  test('USB and LAN HTTP configurations remain supported', () {
+    expect(
+      () => ApiConfig.validateValues(
+        'usb',
+        'http://127.0.0.1:5080/api',
+        'http://127.0.0.1:5080/hubs/safety-alerts',
+      ),
+      returnsNormally,
+    );
+    expect(
+      () => ApiConfig.validateValues(
+        'lan',
+        'http://192.168.1.10:5080/api',
+        'http://192.168.1.10:5080/hubs/safety-alerts',
+      ),
+      returnsNormally,
+    );
+    expect(() => ApiConfig.validateValues('auto', '', ''), returnsNormally);
+    expect(() => ApiConfig.validateValues('invalid', '', ''), throwsStateError);
+  });
 }
