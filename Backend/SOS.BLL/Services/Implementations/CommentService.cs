@@ -1,12 +1,15 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 using SOS.BLL.DTOs.Comments;
 using SOS.BLL.Exceptions;
 using SOS.BLL.Options;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.ExternalServices.Models;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
 
@@ -15,23 +18,29 @@ namespace SOS.BLL.Services.Implementations;
 public sealed class CommentService : ICommentService
 {
     private readonly ICommentRepository _repository;
+    private readonly ICommentModerationClient _moderationClient;
     private readonly ICommentRateLimitStore _rateLimitStore;
     private readonly CommentRateLimitOptions _rateLimitOptions;
     private readonly ICommentRealtimePublisher? _realtimePublisher;
     private readonly TimeProvider _timeProvider;
+    private readonly ILogger<CommentService>? _logger;
 
     public CommentService(
         ICommentRepository repository,
         ICommentRateLimitStore rateLimitStore,
         IOptions<CommentRateLimitOptions> rateLimitOptions,
+        ICommentModerationClient moderationClient,
         TimeProvider? timeProvider = null,
-        ICommentRealtimePublisher? realtimePublisher = null)
+        ICommentRealtimePublisher? realtimePublisher = null,
+        ILogger<CommentService>? logger = null)
     {
         _repository = repository;
+        _moderationClient = moderationClient;
         _rateLimitStore = rateLimitStore;
         _rateLimitOptions = rateLimitOptions.Value;
         _realtimePublisher = realtimePublisher;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _logger = logger;
     }
 
     public async Task<CommentListResponse> GetAsync(
@@ -78,7 +87,7 @@ public sealed class CommentService : ICommentService
         var targetType = NormalizeTargetType(request.TargetType);
         ValidateTargetId(request.TargetId);
         var content = NormalizeContent(request.Content);
-        await RequirePublicTargetAsync(targetType, request.TargetId, cancellationToken);
+        var target = await RequirePublicTargetAsync(targetType, request.TargetId, cancellationToken);
         if (request.ParentCommentId is Guid parentId &&
             !await _repository.ParentBelongsToTargetAsync(parentId, targetType, request.TargetId, cancellationToken))
         {
@@ -106,11 +115,8 @@ public sealed class CommentService : ICommentService
                 _rateLimitOptions.CooldownSeconds,
                 _rateLimitOptions.ShortTermLimit,
                 _rateLimitOptions.ShortTermWindowSeconds,
-                _rateLimitOptions.DailyLimit,
-                _rateLimitOptions.DailyWindowSeconds,
-                _rateLimitOptions.LocationLimit,
-                _rateLimitOptions.LocationWindowSeconds,
-                _rateLimitOptions.DuplicateWindowSeconds),
+                _rateLimitOptions.DuplicateWindowSeconds,
+                _rateLimitOptions.MaxRetryAfterSeconds),
             cancellationToken);
         if (rateLimit.Outcome == CommentRateLimitOutcome.Unavailable)
             throw new CommentRateLimitUnavailableException();
@@ -121,24 +127,60 @@ public sealed class CommentService : ICommentService
         var reservation = rateLimit.Reservation
             ?? throw new CommentRateLimitUnavailableException();
 
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var stopRenewal = new CancellationTokenSource();
+        var renewal = RenewReservationAsync(reservation, operation, stopRenewal.Token);
+        var persisted = false;
         CommentData created;
         try
         {
+            CommentModerationAnalysis moderation;
+            try
+            {
+                moderation = await _moderationClient.AnalyzeAsync(
+                    new CommentModerationRequest(content, targetType, target.Name, target.Description), operation.Token);
+            }
+            catch (OperationCanceledException) when (!operation.IsCancellationRequested)
+            {
+                _logger?.LogWarning("Comment moderation timed out.");
+                throw new CommentModerationUnavailableException();
+            }
+            catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException or IOException)
+            {
+                _logger?.LogError(exception, "Comment moderation failed.");
+                throw new CommentModerationUnavailableException();
+            }
+            operation.Token.ThrowIfCancellationRequested();
+            if (!await _rateLimitStore.RenewAsync(reservation, operation.Token))
+                throw new CommentRateLimitUnavailableException();
             created = await _repository.CreateAsync(
                 authorUserId,
                 targetType,
                 request.TargetId,
                 request.ParentCommentId,
                 content,
-                now.UtcDateTime,
-                cancellationToken);
+                _timeProvider.GetUtcNow().UtcDateTime,
+                moderation,
+                operation.Token);
+            persisted = true;
+            await _rateLimitStore.CompleteAsync(reservation, CancellationToken.None);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && operation.IsCancellationRequested)
+        {
+            if (!persisted) await _rateLimitStore.ReleaseAsync(reservation, CancellationToken.None);
+            throw new CommentRateLimitUnavailableException();
         }
         catch
         {
-            await _rateLimitStore.ReleaseAsync(reservation, CancellationToken.None);
+            if (!persisted) await _rateLimitStore.ReleaseAsync(reservation, CancellationToken.None);
             throw;
         }
-        if (_realtimePublisher is not null)
+        finally
+        {
+            await stopRenewal.CancelAsync();
+            await renewal;
+        }
+        if (_realtimePublisher is not null && created.Status == "published")
         {
             await _realtimePublisher.PublishCreatedAsync(
                 new CommentCreatedRealtimeEvent(
@@ -155,6 +197,23 @@ public sealed class CommentService : ICommentService
             canModerate: false,
             canReport: true,
             cooldownSeconds: _rateLimitOptions.CooldownSeconds);
+    }
+
+    private async Task RenewReservationAsync(
+        CommentRateLimitReservation reservation, CancellationTokenSource operation, CancellationToken stopToken)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10), _timeProvider, stopToken);
+                if (await _rateLimitStore.RenewAsync(reservation, stopToken)) continue;
+                _logger?.LogWarning("Comment reservation lease was lost; cancelling creation.");
+                await operation.CancelAsync();
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (stopToken.IsCancellationRequested) { }
     }
 
     public async Task<string> RequireRealtimeAccessAsync(
@@ -219,12 +278,13 @@ public sealed class CommentService : ICommentService
         }
     }
 
-    private async Task RequirePublicTargetAsync(string targetType, Guid targetId, CancellationToken cancellationToken)
+    private async Task<CommentTargetData> RequirePublicTargetAsync(string targetType, Guid targetId, CancellationToken cancellationToken)
     {
         var target = await _repository.FindTargetAsync(targetType, targetId, cancellationToken)
             ?? throw new KeyNotFoundException("Map item not found.");
         if (!string.Equals(target.Status, "approved", StringComparison.OrdinalIgnoreCase))
             throw new KeyNotFoundException("Map item not found.");
+        return target;
     }
 
     private async Task RequireVisibleTargetAsync(
@@ -260,17 +320,18 @@ public sealed class CommentService : ICommentService
             new CommentAuthorResponse(item.AuthorUserId, item.AuthorName, item.AuthorAvatarUrl, item.AuthorUserType),
             item.CreatedAt,
             item.UpdatedAt,
-            canModerate || (canReport && isOwner),
-            canReport && actorId.HasValue && !isOwner && !canModerate,
+            item.Status == "published" && (canModerate || (canReport && isOwner)),
+            item.Status == "published" && canReport && actorId.HasValue && !isOwner && !canModerate,
             canReviewReports ? item.PendingReportCount : 0,
-            cooldownSeconds);
+            cooldownSeconds,
+            item.Status);
     }
 
     private static string NormalizeContent(string? value)
     {
         var content = value?.Normalize(NormalizationForm.FormC).Trim() ?? string.Empty;
         if (content.Length is < 1 or > 1000)
-            throw new ArgumentException("Comment content must contain between 1 and 1000 characters.");
+            throw new InvalidCommentInputException();
         return content;
     }
 
