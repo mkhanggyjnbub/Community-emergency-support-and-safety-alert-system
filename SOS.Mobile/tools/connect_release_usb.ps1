@@ -4,7 +4,9 @@ param(
     [int]$Port = 5080,
     [string]$ApkPath,
     [string]$AdbPath,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [ValidateSet('USB', 'WAN')]
+    [string]$Connection = 'USB'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,7 +25,7 @@ if ($ApkPath) {
     if ([IO.Path]::GetExtension($ApkPath) -ne '.apk') { throw 'ApkPath must be an APK file.' }
 }
 if ($DryRun) {
-    Write-Output "Dry run: adb -s <selected-device> reverse tcp:$Port tcp:$Port"
+    if ($Connection -eq 'USB') { Write-Output "Dry run: adb -s <selected-device> reverse tcp:$Port tcp:$Port" }
     if ($ApkPath) { Write-Output "Dry run: adb install -r $ApkPath (preserve existing app data; no automatic uninstall)." }
     return
 }
@@ -44,6 +46,11 @@ if ($ApkPath) {
     if ($LASTEXITCODE -ne 0) {
         throw 'APK installation failed. A debug build with a different certificate cannot be updated in place. Preserve any pending SOS/evidence before deciding how to replace that installation; this script never uninstalls it.'
     }
+}
+if ($Connection -eq 'WAN') {
+    Write-Output 'WAN release installed. Open the app on the phone. Keep Backend and its HTTPS tunnel running.'
+    Write-Output 'No ADB reverse or flutter run is needed. USB can be disconnected.'
+    return
 }
 & $AdbPath -s $DeviceId reverse "tcp:$Port" "tcp:$Port"
 if ($LASTEXITCODE -ne 0) { throw 'USB backend forwarding failed.' }
