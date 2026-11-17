@@ -1,5 +1,8 @@
 # Direct Google sign-in
 
+Android WAN deployment, HTTPS reverse proxy and release build instructions:
+[WAN_GOOGLE_LOGIN.md](WAN_GOOGLE_LOGIN.md).
+
 Google proves identity; SOS.API continues to issue its existing access and refresh tokens.
 No Firebase Authentication or new database migration is required: `app_user.google_sub`
 is already unique and `password_hash` / `phone_number` are nullable.
