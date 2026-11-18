@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/routes.dart';
+import '../../../app/theme.dart';
 import '../../../models/app_failure.dart';
 import '../../../models/rescue_model.dart';
 import '../../../providers/connectivity_provider.dart';
@@ -140,9 +141,19 @@ class _RescueScreenState extends State<RescueScreen> {
     final canChange = connectivity.isOnline && !profile.isSaving;
 
     return Scaffold(
+      backgroundColor: AppPalette.ground,
       appBar: AppBar(
         title: const Text('Rescue'),
         actions: const [NotificationBell()],
+        flexibleSpace: const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [AppPalette.headerStart, AppPalette.headerEnd],
+            ),
+          ),
+        ),
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,
@@ -150,20 +161,7 @@ class _RescueScreenState extends State<RescueScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
           children: [
-            Text(
-              'Support availability',
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Choose whether you are ready to receive community SOS requests.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                height: 1.45,
-              ),
-            ),
+            const _RescueIntro(),
             const SizedBox(height: 24),
             if (!isSupporter)
               const _InformationPanel(
@@ -298,6 +296,58 @@ class _RescueScreenState extends State<RescueScreen> {
       arguments: detail,
     );
   }
+}
+
+class _RescueIntro extends StatelessWidget {
+  const _RescueIntro();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [AppPalette.primaryGradientStart, AppPalette.primarySoft],
+      ),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: AppPalette.border),
+    ),
+    child: Row(
+      children: [
+        Container(
+          width: 50,
+          height: 50,
+          decoration: BoxDecoration(
+            color: AppPalette.primary,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: const Icon(
+            Icons.volunteer_activism_rounded,
+            color: AppPalette.primaryInk,
+            size: 28,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Support availability',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Choose whether you are ready to receive community SOS requests.',
+                style: TextStyle(color: AppPalette.textMuted, height: 1.4),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _RescueViewTabs extends StatelessWidget {

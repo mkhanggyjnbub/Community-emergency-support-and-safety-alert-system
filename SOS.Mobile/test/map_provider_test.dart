@@ -462,6 +462,75 @@ void main() {
     expect(directions.callCount, 2);
   });
 
+  test('prefers safe directions and exposes route risk warnings', () async {
+    final current = DeviceLocation(
+      latitude: 21.0,
+      longitude: 105.7,
+      accuracy: 5,
+      timestamp: DateTime.utc(2026, 11, 1, 9),
+    );
+    final locationRepository = _FakeLocationRepository(current);
+    final fallback = _FakeDirectionsRepository(
+      MapDirectionsPlan(
+        coordinates: const [
+          RouteCoordinate(latitude: 21.0, longitude: 105.7),
+          RouteCoordinate(latitude: 21.0285, longitude: 105.7827),
+        ],
+        distanceMeters: 1500,
+        durationSeconds: 600,
+        estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 30),
+        steps: const [],
+      ),
+    );
+    final safe = _FakeSafeDirectionsRepository(
+      MapDirectionsPlan(
+        coordinates: const [
+          RouteCoordinate(latitude: 21.0, longitude: 105.7),
+          RouteCoordinate(latitude: 21.0285, longitude: 105.7827),
+        ],
+        distanceMeters: 1700,
+        durationSeconds: 660,
+        estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 31),
+        steps: const [],
+        riskAssessment: const MapRouteRiskAssessment(
+          score: 42,
+          level: 'high',
+          warnings: [
+            MapRouteRiskWarning(
+              type: 'danger_zone',
+              targetId: 'zone-1',
+              name: 'Flooded area',
+              severity: 'high',
+              message: 'The route overlaps this danger zone.',
+            ),
+          ],
+        ),
+      ),
+    );
+    final provider = MapProvider(
+      _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+      ),
+      locationRepository: locationRepository,
+      directionsRepository: fallback,
+      safeDirectionsRepository: safe,
+    );
+    addTearDown(provider.dispose);
+
+    provider.startDirectionsTo(detail);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    expect(safe.callCount, 1);
+    expect(fallback.callCount, 0);
+    expect(provider.directionsPlan?.riskAssessment?.score, 42);
+    expect(
+      provider.directionsPlan?.riskAssessment?.warnings.single.type,
+      'danger_zone',
+    );
+  });
+
   test(
     'resolves a dangerous route path through the directions repository',
     () async {
@@ -1403,6 +1472,22 @@ class _FakeDirectionsRepository implements DirectionsRepository {
     callCount++;
     lastOrigin = origin;
     lastDestination = destination;
+    return route;
+  }
+}
+
+class _FakeSafeDirectionsRepository implements SafeDirectionsRepository {
+  _FakeSafeDirectionsRepository(this.route);
+
+  final MapDirectionsPlan route;
+  int callCount = 0;
+
+  @override
+  Future<MapDirectionsPlan> getSafeDirections({
+    required RouteCoordinate origin,
+    required RouteCoordinate destination,
+  }) async {
+    callCount++;
     return route;
   }
 }

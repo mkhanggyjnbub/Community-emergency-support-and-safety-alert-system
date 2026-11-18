@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../providers/auth_provider.dart';
+import '../../components/app_page_chrome.dart';
 
 enum _ForgotPasswordStep { email, otp, newPassword }
 
@@ -179,10 +181,28 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final isLoading = context.watch<AuthProvider>().isLoading;
 
     return Scaffold(
+      backgroundColor: AppPalette.ground,
       appBar: AppBar(title: const Text('Forgot Password')),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: _buildBody(isLoading),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const AppPageIntro(
+                  icon: Icons.lock_reset_rounded,
+                  title: 'Recover your account',
+                  subtitle:
+                      'Verify your email securely, then create a new password.',
+                ),
+                const SizedBox(height: 18),
+                AppSurfacePanel(child: _buildBody(isLoading)),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -27,8 +27,8 @@ import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
 import '../../../utils/live_location_presentation.dart';
 import '../../components/main_bottom_navigation.dart';
-import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
+import '../../components/notification_bell.dart';
 import '../../components/safety_verification_dialog.dart';
 import 'checkpoint_form_sheet.dart';
 import 'dangerous_route_form_sheet.dart';
@@ -2063,8 +2063,8 @@ class _MapScreenState extends State<MapScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      appBar: MainPageHeader(
-        title: 'Map',
+      appBar: AppBar(
+        title: const Text('Map'),
         leading: BackButton(
           onPressed: () {
             final tabs = MainTabScope.maybeOf(context);
@@ -2075,6 +2075,7 @@ class _MapScreenState extends State<MapScreen> {
             }
           },
         ),
+        actions: const [NotificationBell(), SizedBox(width: 6)],
       ),
       body: Consumer2<MapProvider, SafetyCircleProvider>(
         builder: (context, provider, circles, _) {
@@ -2460,10 +2461,19 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Widget _buildSearch(MapProvider provider) {
-    return Material(
-      elevation: 4,
-      borderRadius: BorderRadius.circular(16),
-      color: Colors.white,
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppPalette.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2407502E),
+            blurRadius: 18,
+            offset: Offset(0, 7),
+          ),
+        ],
+      ),
       child: TextField(
         key: const ValueKey('map-search-field'),
         controller: _searchController,
@@ -2471,8 +2481,8 @@ class _MapScreenState extends State<MapScreen> {
         textInputAction: TextInputAction.search,
         onSubmitted: _search,
         decoration: InputDecoration(
-          hintText: 'Search locations in Vietnam',
-          prefixIcon: const Icon(Icons.search),
+          hintText: 'Search location or checkpoint',
+          prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: provider.isSearching
               ? const Padding(
                   padding: EdgeInsets.all(14),
@@ -2488,17 +2498,20 @@ class _MapScreenState extends State<MapScreen> {
                       IconButton(
                         tooltip: 'Clear',
                         onPressed: _clearSearch,
-                        icon: const Icon(Icons.close),
+                        icon: const Icon(Icons.close_rounded),
                       ),
                     IconButton(
                       tooltip: 'Search',
                       onPressed: _search,
-                      icon: const Icon(Icons.search),
+                      icon: const Icon(Icons.search_rounded),
                     ),
                   ],
                 ),
+          filled: false,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 16),
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(vertical: 15),
         ),
         onChanged: _onSearchChanged,
       ),
@@ -3839,22 +3852,54 @@ class _LocationPopup extends StatelessWidget {
       ),
     ].where((row) => row.$2.trim().isNotEmpty);
 
-    return Card(
-      elevation: 7,
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return Container(
+      key: const ValueKey('location-detail-popup'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppPalette.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x3807502E),
+            blurRadius: 26,
+            offset: Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 15, 8, 15),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [AppPalette.headerStart, AppPalette.headerEnd],
+              ),
+            ),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Padding(
-                  padding: EdgeInsets.only(top: 3, right: 10),
-                  child: Icon(Icons.location_on, color: Color(0xFF8A2D1D)),
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.24),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.location_on_rounded,
+                    color: Colors.white,
+                    size: 27,
+                  ),
                 ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -3863,15 +3908,25 @@ class _LocationPopup extends StatelessWidget {
                         location.name.isEmpty
                             ? 'Selected location'
                             : location.name,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                       if (location.display.isNotEmpty) ...[
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Text(
                           location.display,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.82),
+                            fontSize: 12,
+                            height: 1.3,
+                          ),
                         ),
                       ],
                     ],
@@ -3880,36 +3935,95 @@ class _LocationPopup extends StatelessWidget {
                 IconButton(
                   tooltip: 'Close location details',
                   onPressed: onClose,
-                  icon: const Icon(Icons.close),
+                  style: IconButton.styleFrom(foregroundColor: Colors.white),
+                  icon: const Icon(Icons.close_rounded),
                 ),
               ],
             ),
-            const Divider(),
-            ...rows.map(
-              (row) => Padding(
-                padding: const EdgeInsets.only(top: 4, right: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 108,
-                      child: Text(
-                        row.$1,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(15, 14, 15, 15),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final row in rows)
+                  _LocationDetailLine(label: row.$1, value: row.$2),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: onDirections,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const ui.Size.fromHeight(50),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(15),
                       ),
                     ),
-                    Expanded(child: Text(row.$2)),
-                  ],
+                    icon: const Icon(Icons.directions_rounded),
+                    label: const Text('Directions'),
+                  ),
                 ),
-              ),
+              ],
             ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: onDirections,
-                icon: const Icon(Icons.directions),
-                label: const Text('Directions'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LocationDetailLine extends StatelessWidget {
+  const _LocationDetailLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = switch (label) {
+      'Street' => Icons.signpost_outlined,
+      'Ward' => Icons.location_city_outlined,
+      'District' => Icons.apartment_rounded,
+      'City / Province' => Icons.map_outlined,
+      _ => Icons.my_location_rounded,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+        decoration: BoxDecoration(
+          color: AppPalette.ground,
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: AppPalette.primaryDark),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      color: AppPalette.textMuted,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    value,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppPalette.text,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -4234,6 +4348,13 @@ class _DirectionsPanel extends StatelessWidget {
               'Estimated arrival: '
               '${TimeOfDay.fromDateTime(plan.estimatedArrivalAt.toLocal()).format(context)}',
             ),
+            if (plan.riskAssessment case final assessment?) ...[
+              const SizedBox(height: 14),
+              _RouteRiskCard(
+                assessment: assessment,
+                recommendationReason: plan.recommendationReason,
+              ),
+            ],
             const SizedBox(height: 12),
             const Text(
               'Turn-by-turn directions',
@@ -4250,6 +4371,181 @@ class _DirectionsPanel extends StatelessWidget {
                 ),
               ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RouteRiskCard extends StatelessWidget {
+  const _RouteRiskCard({
+    required this.assessment,
+    required this.recommendationReason,
+  });
+
+  final MapRouteRiskAssessment assessment;
+  final String? recommendationReason;
+
+  @override
+  Widget build(BuildContext context) {
+    final level = assessment.level.toLowerCase();
+    final color = switch (level) {
+      'critical' => const Color(0xFFB4232B),
+      'high' => const Color(0xFFE5484D),
+      'medium' => const Color(0xFFE18A00),
+      _ => AppPalette.primaryDark,
+    };
+    final warningCount = assessment.warnings.length;
+    return Container(
+      key: const ValueKey('directions-risk-assessment'),
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(
+                  warningCount == 0
+                      ? Icons.shield_rounded
+                      : Icons.warning_amber_rounded,
+                  color: color,
+                ),
+              ),
+              const SizedBox(width: 11),
+              const Expanded(
+                child: Text(
+                  'Route risk',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  '${assessment.score.round()}/100 · ${level.toUpperCase()}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            warningCount == 0
+                ? 'No active public hazards were detected along this route.'
+                : '$warningCount active hazard${warningCount == 1 ? '' : 's'} detected along this route.',
+            style: const TextStyle(fontWeight: FontWeight.w600, height: 1.35),
+          ),
+          if (recommendationReason?.trim().isNotEmpty == true) ...[
+            const SizedBox(height: 5),
+            Text(
+              recommendationReason!.trim(),
+              style: const TextStyle(
+                color: AppPalette.textMuted,
+                fontSize: 12,
+                height: 1.35,
+              ),
+            ),
+          ],
+          for (final warning in assessment.warnings) ...[
+            const SizedBox(height: 10),
+            _RouteRiskWarningTile(warning: warning, color: color),
+          ],
+          const SizedBox(height: 9),
+          const Text(
+            'Estimated from active public reports. This does not guarantee that a route is safe.',
+            style: TextStyle(
+              color: AppPalette.textMuted,
+              fontSize: 10,
+              height: 1.3,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RouteRiskWarningTile extends StatelessWidget {
+  const _RouteRiskWarningTile({required this.warning, required this.color});
+
+  final MapRouteRiskWarning warning;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = switch (warning.type) {
+      'checkpoint' => Icons.shield_outlined,
+      'dangerous_route' => Icons.route_outlined,
+      'danger_zone' => Icons.crisis_alert_rounded,
+      _ => Icons.warning_amber_rounded,
+    };
+    return Container(
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 21),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        warning.name,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    Text(
+                      warning.severity.toUpperCase(),
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  warning.message,
+                  style: const TextStyle(
+                    color: AppPalette.textMuted,
+                    fontSize: 11,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

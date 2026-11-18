@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../providers/profile_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../components/notification_bell.dart';
@@ -191,7 +192,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               child: Container(
                                 padding: const EdgeInsets.all(4),
                                 decoration: const BoxDecoration(
-                                  color: Color(0xFF0FAD7E),
+                                  color: AppPalette.primaryDark,
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(
