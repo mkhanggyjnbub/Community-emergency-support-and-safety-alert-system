@@ -9,7 +9,8 @@ param(
     [string]$Connection = 'USB',
     [string]$ApiBaseUrl,
     [string]$SignalRHubUrl,
-    [string]$GoogleServerClientId
+    [string]$GoogleServerClientId,
+    [string]$FlutterPath = 'flutter'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,8 +28,18 @@ if ($Connection -eq 'WAN') {
     }
 }
 $mobileRoot = Split-Path -Parent $PSScriptRoot
-$flutterCommand = Get-Command flutter -ErrorAction SilentlyContinue
+$flutterCommand = Get-Command $FlutterPath -ErrorAction SilentlyContinue
 if (!$flutterCommand) { throw 'Flutter was not found. Add Flutter/bin to PATH.' }
+$wanEnvironment = $null
+if ($Connection -eq 'WAN') {
+    . (Join-Path $PSScriptRoot 'wan_build_environment.ps1')
+    $wanEnvironment = Get-WanBuildEnvironment -MobileRoot $mobileRoot -FlutterPath $flutterCommand.Source
+    if (!$GoogleServerClientId) { $GoogleServerClientId = $wanEnvironment.GoogleServerClientId }
+    $wanEnvironment.GoogleServerClientId = $GoogleServerClientId
+    Write-Output "WAN toolchain: Flutter $($wanEnvironment.FlutterVersion) | $($wanEnvironment.JavaVersion)"
+    Write-Output "Flutter executable: $($flutterCommand.Source)"
+    Write-Output "Dependency lock SHA-256: $($wanEnvironment.LockSha256)"
+}
 if (!(Test-Path -LiteralPath (Join-Path $mobileRoot 'android/key.properties'))) {
     throw 'Configure android/key.properties on the build computer. Do not distribute signing keys with the APK.'
 }
@@ -39,12 +50,13 @@ $hubUrl = "http://127.0.0.1:$Port/hubs/safety-alerts"
 if ($Connection -eq 'WAN') { $apiUrl = $ApiBaseUrl; $hubUrl = $SignalRHubUrl }
 $arguments = @('build', 'apk', '--release', "--build-number=$BuildNumber",
     "--dart-define=API_BASE_URL=$apiUrl", "--dart-define=SIGNALR_HUB_URL=$hubUrl")
-if ($Connection -eq 'WAN') { $arguments += '--dart-define=API_CONNECTION=wan' }
+if ($Connection -eq 'WAN') { $arguments += @('--no-pub', '--dart-define=API_CONNECTION=wan') }
 if ($GoogleServerClientId) { $arguments += "--dart-define=GOOGLE_SERVER_CLIENT_ID=$GoogleServerClientId" }
 Write-Output "Release APK for $Connection | Build: $BuildNumber"
 Write-Output "API: $apiUrl"
 Write-Output "SignalR: $hubUrl"
 Write-Output "Expected signing certificate SHA-1: $ExpectedSigningSha1"
+if ($GoogleServerClientId) { Write-Output "Google Web client ID: $GoogleServerClientId" }
 if ($DryRun) {
     Write-Output ('Flutter arguments: ' + ($arguments -join ' '))
     Write-Output 'Dry run: no build, installation, or USB configuration performed.'
@@ -63,18 +75,23 @@ foreach ($sdkRoot in $sdkRoots) {
     if ($buildTools) { break }
 }
 if (!$buildTools) { throw 'Android SDK Build-Tools were not found. Set ANDROID_HOME.' }
-$javaExe = $null
+$javaExe = if ($wanEnvironment) { $wanEnvironment.JavaExe } else { $null }
 $javaHomes = @((Join-Path $env:ProgramFiles 'Android/Android Studio/jbr'), $env:JAVA_HOME)
 foreach ($javaHome in $javaHomes) {
-    if ($javaHome -and (Test-Path -LiteralPath (Join-Path $javaHome 'bin/java.exe'))) {
+    if (!$javaExe -and $javaHome -and (Test-Path -LiteralPath (Join-Path $javaHome 'bin/java.exe'))) {
         $javaExe = Join-Path $javaHome 'bin/java.exe'
         break
     }
 }
 if (!$javaExe) { throw 'A Java 17+ runtime is required. Set JAVA_HOME or install Android Studio.' }
 
+$originalJavaHome = $env:JAVA_HOME
 Push-Location $mobileRoot
 try {
+    if ($wanEnvironment) {
+        $env:JAVA_HOME = $wanEnvironment.JavaHome
+        Restore-WanBuildDependencies -MobileRoot $mobileRoot -FlutterPath $flutterCommand.Source -ExpectedLockSha256 $wanEnvironment.LockSha256
+    }
     & $flutterCommand.Source @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Flutter release build failed.' }
     $apk = Join-Path $mobileRoot 'build/app/outputs/flutter-apk/app-release.apk'
@@ -107,6 +124,8 @@ try {
         buildNumber = $BuildNumber
         connection = $Connection
         googleServerClientIdOverride = $GoogleServerClientId
+        googleServerClientId = $GoogleServerClientId
+        buildEnvironment = $wanEnvironment
         apiBaseUrl = $apiUrl
         signalRHubUrl = $hubUrl
         signingCertificateSha1 = $ExpectedSigningSha1
@@ -145,5 +164,6 @@ The connection script never automatically uninstalls an existing app.
     Write-Output "APK SHA-256: $hash"
     Write-Output 'Distribute the APK only. The recipient does not need Flutter or the signing keystore.'
 } finally {
+    $env:JAVA_HOME = $originalJavaHome
     Pop-Location
 }

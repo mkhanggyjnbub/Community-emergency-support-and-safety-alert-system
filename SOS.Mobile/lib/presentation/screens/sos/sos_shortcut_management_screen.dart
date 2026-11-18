@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/sos_shortcut_model.dart';
 import '../../../providers/sos_provider.dart';
+import '../../components/app_page_chrome.dart';
 
 class SosShortcutManagementScreen extends StatefulWidget {
   const SosShortcutManagementScreen({
@@ -84,9 +86,10 @@ class _SosShortcutManagementScreenState
   Widget build(BuildContext context) {
     final editingSlot = _editingSlot;
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F9F8),
+      backgroundColor: AppPalette.ground,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF6F9F8),
+        backgroundColor: AppPalette.headerStart,
+        foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
           tooltip: editingSlot == null ? 'Back' : 'Cancel editing',
@@ -146,62 +149,18 @@ class _ShortcutSlotsView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
       children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: const Color(0xFFEFFAF6),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFB9E8D8)),
-          ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.grid_view_rounded,
-                color: Color(0xFF0FAD7E),
-                size: 32,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '$usedCount/4 slots in use',
-                      style: const TextStyle(
-                        color: Color(0xFF172033),
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'You can create up to 4 shortcuts. Delete or replace a slot to use another type.',
-                      style: TextStyle(
-                        color: Color(0xFF64748B),
-                        fontSize: 13,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        AppPageIntro(
+          icon: Icons.grid_view_rounded,
+          title: '$usedCount/4 slots in use',
+          subtitle:
+              'Create up to 4 shortcuts. Delete or replace a slot to use another type.',
         ),
         const SizedBox(height: 20),
         if (createMode && usedCount == 4) ...[
           const Text('Select a slot to replace with a new shortcut.'),
           const SizedBox(height: 12),
         ],
-        const Text(
-          '4 SHORTCUT SLOTS',
-          style: TextStyle(
-            color: Color(0xFF475569),
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.1,
-          ),
-        ),
+        const AppSectionHeader(title: '4 shortcut slots'),
         const SizedBox(height: 10),
         GridView.builder(
           shrinkWrap: true,
@@ -229,7 +188,7 @@ class _ShortcutSlotsView extends StatelessWidget {
           icon: const Icon(Icons.check_rounded),
           label: const Text('Save 4 slots'),
           style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF0FAD7E),
+            backgroundColor: AppPalette.primaryDark,
             minimumSize: const Size.fromHeight(52),
           ),
         ),
@@ -284,7 +243,7 @@ class _ShortcutSlotCard extends StatelessWidget {
                 ),
                 child: const Icon(
                   Icons.add_rounded,
-                  color: Color(0xFF0FAD7E),
+                  color: AppPalette.primaryDark,
                   size: 30,
                 ),
               ),
@@ -693,7 +652,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
               widget.initialValue == null ? 'Create shortcut' : 'Save changes',
             ),
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF0FAD7E),
+              backgroundColor: AppPalette.primaryDark,
               minimumSize: const Size.fromHeight(52),
             ),
           ),
