@@ -8,7 +8,7 @@ import 'package:community_emergency_sos/presentation/screens/sos/sos_tracking_sc
 import 'package:community_emergency_sos/services/location_service.dart';
 import 'package:community_emergency_sos/services/emergency_contact_dispatcher.dart';
 import 'package:community_emergency_sos/services/sos_evidence_recorder.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';

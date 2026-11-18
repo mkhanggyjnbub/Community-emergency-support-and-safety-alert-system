@@ -5,7 +5,7 @@ import 'package:community_emergency_sos/presentation/screens/rescue/rescue_reque
 import 'package:community_emergency_sos/data/repositories/rescue_repository.dart';
 import 'package:community_emergency_sos/providers/rescue_provider.dart';
 import 'package:community_emergency_sos/services/rescue_completion_photo_service.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';

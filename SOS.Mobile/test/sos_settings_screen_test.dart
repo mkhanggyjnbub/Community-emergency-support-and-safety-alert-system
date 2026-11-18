@@ -9,8 +9,8 @@ import 'package:community_emergency_sos/providers/notification_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 void main() {
@@ -148,6 +148,9 @@ class _FakeSessionRepository implements SessionRepository {
 }
 
 class _UnusedSosRepository implements SosRepository {
+  @override
+  Future<void> markCompletedByServer(String sosId) async {}
+
   @override
   Future<void> enqueueClose(
     String sosId,
