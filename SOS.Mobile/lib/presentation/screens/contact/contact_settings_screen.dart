@@ -433,7 +433,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                 label: const Text('Open device contacts'),
                               ),
                               const SizedBox(height: 8),
-                              FilledButton.tonalIcon(
+                              OutlinedButton.icon(
                                 key: const Key('suggest-family-button'),
                                 onPressed: _saving ? null : _autoAddFamily,
                                 icon: const Icon(Icons.family_restroom),

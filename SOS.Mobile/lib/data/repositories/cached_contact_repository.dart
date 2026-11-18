@@ -47,9 +47,7 @@ class CachedContactRepository
           (local.contacts.isNotEmpty && remote.contacts.isEmpty)) {
         return await _pushLocalWithRetry(user, local, remote, isCurrentSession);
       }
-      await _dao.replaceSettings(user, remote);
-      _checkSession(isCurrentSession);
-      return remote;
+      return await _persistRemoteSettings(user, remote, isCurrentSession);
     } on AppFailure catch (failure) {
       if (!_canDeferSync(failure)) rethrow;
       return local;
@@ -201,9 +199,21 @@ class CachedContactRepository
       ),
     );
     _checkSession(isCurrentSession);
-    await _dao.replaceSettings(user, saved);
+    return _persistRemoteSettings(user, saved, isCurrentSession);
+  }
+
+  Future<ContactSettings> _persistRemoteSettings(
+    UserModel user,
+    ContactSettings remote,
+    bool Function() isCurrentSession,
+  ) async {
+    await _dao.replaceSettings(user, remote);
     _checkSession(isCurrentSession);
-    return saved;
+    // SQLite stores timestamps in milliseconds. Return the persisted snapshot
+    // so the next local optimistic-concurrency check uses the same precision.
+    final persisted = await _dao.getSettings(user);
+    _checkSession(isCurrentSession);
+    return persisted;
   }
 
   Future<ContactSettings> _pushLocalWithRetry(

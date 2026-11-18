@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -18,6 +20,139 @@ class NotificationScreen extends StatefulWidget {
 }
 
 class _NotificationScreenState extends State<NotificationScreen> {
+  static const int _initialNotificationCount = 10;
+  static const int _loadMoreNotificationCount = 5;
+
+  final ScrollController _scrollController = ScrollController();
+  int _visibleNotificationCount = _initialNotificationCount;
+  bool _loadedMoreForCurrentGesture = false;
+  bool _loadingMore = false;
+  int _loadMoreRevision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<NotificationProvider>().load();
+    });
+  }
+
+  @override
+  void dispose() {
+    _loadMoreRevision++;
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  bool _handleScroll(ScrollNotification notification) {
+    if (notification is ScrollStartNotification) {
+      _loadedMoreForCurrentGesture = false;
+    }
+
+    final scrollingTowardEnd =
+        notification is ScrollUpdateNotification &&
+            (notification.scrollDelta ?? 0) > 0 ||
+        notification is OverscrollNotification && notification.overscroll > 0;
+    if (!_loadedMoreForCurrentGesture &&
+        scrollingTowardEnd &&
+        notification.metrics.extentAfter <= 200) {
+      _loadedMoreForCurrentGesture = true;
+      unawaited(_loadMore());
+    }
+    return false;
+  }
+
+  Future<void> _loadMore() async {
+    final total = context.read<NotificationProvider>().notifications.length;
+    if (_loadingMore || _visibleNotificationCount >= total) return;
+    final revision = ++_loadMoreRevision;
+    setState(() => _loadingMore = true);
+
+    // Keep the progress state visible long enough for the user to notice it.
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted || revision != _loadMoreRevision) return;
+
+    final currentTotal = context
+        .read<NotificationProvider>()
+        .notifications
+        .length;
+    setState(() {
+      _visibleNotificationCount =
+          (_visibleNotificationCount + _loadMoreNotificationCount).clamp(
+            0,
+            currentTotal,
+          );
+      _loadingMore = false;
+    });
+  }
+
+  Future<void> _refresh() async {
+    _loadMoreRevision++;
+    setState(() {
+      _visibleNotificationCount = _initialNotificationCount;
+      _loadingMore = false;
+    });
+    await context.read<NotificationProvider>().load();
+  }
+
+  Widget _loadMoreFooter(int total) {
+    if (total == 0) return const SizedBox.shrink();
+
+    final hasMore = _visibleNotificationCount < total;
+    final Widget status;
+    if (_loadingMore) {
+      status = const Row(
+        key: ValueKey('loading-more'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          SizedBox(width: 10),
+          Text('Loading more notifications...'),
+        ],
+      );
+    } else if (hasMore) {
+      status = const Row(
+        key: ValueKey('has-more'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.keyboard_arrow_down),
+          SizedBox(width: 6),
+          Text('Scroll down to load more'),
+        ],
+      );
+    } else {
+      status = const Row(
+        key: ValueKey('all-loaded'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.check_circle_outline),
+          SizedBox(width: 6),
+          Text('All notifications loaded'),
+        ],
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+      child: Center(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 250),
+          child: status,
+        ),
+      ),
+    );
+  }
+
+  String _receivedAt(DateTime value) {
+    final local = value.toLocal();
+    String twoDigits(int number) => number.toString().padLeft(2, '0');
+    return '${twoDigits(local.day)}/${twoDigits(local.month)}/${local.year} '
+        '${twoDigits(local.hour)}:${twoDigits(local.minute)}';
+  }
+
   String? _targetActionLabel(NotificationDetail detail) {
     switch (detail.type) {
       case 'credibility_point_changed':
@@ -57,14 +192,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
         ),
       ),
     );
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<NotificationProvider>().load();
-    });
   }
 
   Future<void> _open(NotificationModel notification) async {
@@ -427,51 +554,61 @@ class _NotificationScreenState extends State<NotificationScreen> {
             ),
           );
         }
-        return RefreshIndicator(
-          onRefresh: provider.load,
-          child: ListView(
-            children: [
-              if (provider.notifications.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('No notifications yet.'),
-                ),
-              for (final item in provider.notifications)
-                ListTile(
-                  leading: Icon(
-                    item.isRead
-                        ? Icons.notifications_none
-                        : Icons.notifications_active,
+        final visibleNotifications = provider.notifications.take(
+          _visibleNotificationCount,
+        );
+        return NotificationListener<ScrollNotification>(
+          onNotification: _handleScroll,
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              key: const Key('notification-list'),
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                if (provider.notifications.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('No notifications yet.'),
                   ),
-                  title: Text(
-                    item.title,
-                    style: TextStyle(
-                      fontWeight: item.isRead
-                          ? FontWeight.normal
-                          : FontWeight.bold,
+                for (final item in visibleNotifications)
+                  ListTile(
+                    key: Key('notification-${item.id}'),
+                    leading: Icon(
+                      item.isRead
+                          ? Icons.notifications_none
+                          : Icons.notifications_active,
+                    ),
+                    title: Text(
+                      item.title,
+                      style: TextStyle(
+                        fontWeight: item.isRead
+                            ? FontWeight.normal
+                            : FontWeight.bold,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'From: ${item.senderName} (${item.senderRole})\n'
+                      '${_receivedAt(item.createdAt)}',
+                    ),
+                    isThreeLine: true,
+                    onTap: provider.busy ? null : () => _open(item),
+                    trailing: IconButton(
+                      tooltip: 'Delete notification',
+                      onPressed: provider.deletingIds.contains(item.id)
+                          ? null
+                          : () => _delete(item),
+                      icon: provider.deletingIds.contains(item.id)
+                          ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.delete_outline),
                     ),
                   ),
-                  subtitle: Text(
-                    item.type == 'sos_alert'
-                        ? '${item.summary}\nFrom: ${item.senderName} (${item.senderRole})'
-                        : '${item.summary}\nFrom: ${item.senderName} (${item.senderRole})\n${item.createdAt.toLocal()}',
-                  ),
-                  isThreeLine: true,
-                  onTap: provider.busy ? null : () => _open(item),
-                  trailing: IconButton(
-                    tooltip: 'Delete notification',
-                    onPressed: provider.deletingIds.contains(item.id)
-                        ? null
-                        : () => _delete(item),
-                    icon: provider.deletingIds.contains(item.id)
-                        ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.delete_outline),
-                  ),
-                ),
-            ],
+                _loadMoreFooter(provider.notifications.length),
+              ],
+            ),
           ),
         );
       },

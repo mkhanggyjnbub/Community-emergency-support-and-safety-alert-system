@@ -63,7 +63,7 @@ void main() {
     );
     expect(
       tester.widget(find.byKey(const Key('suggest-family-button'))),
-      isA<FilledButton>(),
+      isA<OutlinedButton>(),
     );
 
     expect(find.byKey(const Key('sms-content-field')), findsNothing);

@@ -1,4 +1,5 @@
 import 'package:community_emergency_sos/data/local/dao/contact_dao.dart';
+import 'package:community_emergency_sos/data/remote/contact_api.dart';
 import 'package:community_emergency_sos/data/repositories/cached_contact_repository.dart';
 import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/contact_model.dart';
@@ -71,6 +72,45 @@ void main() {
         ),
       );
       expect(harness.committed, isFalse);
+    },
+  );
+
+  test(
+    'getSettings returns the SQLite-precision revision after remote refresh',
+    () async {
+      final dao = _ContactDaoMock();
+      final api = _ContactApiMock();
+      final remoteRevision = DateTime.parse('2026-10-28T01:02:03.123456Z');
+      final persistedRevision = DateTime.fromMillisecondsSinceEpoch(
+        remoteRevision.millisecondsSinceEpoch,
+        isUtc: true,
+      );
+      final local = ContactSettings(const [], 'local', persistedRevision);
+      final persisted = ContactSettings(const [], 'remote', persistedRevision);
+      var readCount = 0;
+      when(() => dao.getSettings(user)).thenAnswer((_) async {
+        readCount++;
+        return readCount == 1 ? local : persisted;
+      });
+      when(() => dao.replaceSettings(user, any())).thenAnswer((_) async {});
+      when(() => api.getSettings()).thenAnswer(
+        (_) async => {
+          'contacts': <Object?>[],
+          'smsContent': 'remote',
+          'settingsUpdatedAt': remoteRevision.toIso8601String(),
+        },
+      );
+      final repository = CachedContactRepository(dao, api);
+
+      final loaded = await repository.getSettings(
+        user,
+        isCurrentSession: () => true,
+      );
+
+      expect(loaded.settingsUpdatedAt, persistedRevision);
+      expect(loaded.settingsUpdatedAt, isNot(remoteRevision));
+      verify(() => dao.getSettings(user)).called(2);
+      verify(() => dao.replaceSettings(user, any())).called(1);
     },
   );
 
@@ -288,3 +328,5 @@ class _Harness {
 }
 
 class _ContactDaoMock extends Mock implements ContactDao {}
+
+class _ContactApiMock extends Mock implements ContactApi {}
