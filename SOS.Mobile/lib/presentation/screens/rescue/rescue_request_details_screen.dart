@@ -46,7 +46,10 @@ class _RescueRequestDetailsScreenState
   Widget build(BuildContext context) {
     final rescue = widget.detail;
     return Scaffold(
-      appBar: AppBar(title: const Text('View Rescue Request Details')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('View Rescue Request Details'),
+      ),
       body: rescue == null
           ? const _UnavailableDetail()
           : ListView(

@@ -102,7 +102,10 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
     return Scaffold(
       backgroundColor: AppPalette.ground,
-      appBar: AppBar(title: const Text('Change Password')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Change Password'),
+      ),
       body: _hasPassword == null
           ? Center(
               child: _statusError == null

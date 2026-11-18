@@ -46,7 +46,10 @@ class _SosTrackingScreenState extends State<SosTrackingScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('SOS Tracking')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('SOS Tracking'),
+      ),
       body: SafeArea(
         top: false,
         child: Consumer<SosProvider>(

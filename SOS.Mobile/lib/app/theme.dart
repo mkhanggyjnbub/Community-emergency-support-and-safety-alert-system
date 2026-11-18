@@ -36,6 +36,37 @@ abstract final class HomePalette {
   static const primarySoft = Color(0xFFEFF8DF);
 }
 
+class AppHeaderBackground extends StatelessWidget {
+  const AppHeaderBackground({super.key});
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      Image.asset(
+        'assets/images/app_header_background.png',
+        fit: BoxFit.cover,
+        alignment: Alignment.centerRight,
+        filterQuality: FilterQuality.high,
+      ),
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              Color(0xE6006F62),
+              Color(0xB308783F),
+              Color(0x7024B95F),
+            ],
+            stops: [0, 0.58, 1],
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
 abstract final class AppTheme {
   static final ThemeData light = ThemeData(
     colorScheme: ColorScheme.fromSeed(

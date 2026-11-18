@@ -194,7 +194,10 @@ class _EvidenceDetailScreenState extends State<_EvidenceDetailView> {
       child: connectivity.isOnline
           ? _buildOnline()
           : Scaffold(
-              appBar: AppBar(title: const Text('Evidence Details')),
+              appBar: AppBar(
+                flexibleSpace: const AppHeaderBackground(),
+                title: const Text('Evidence Details'),
+              ),
               body: const Center(
                 child: Padding(
                   padding: EdgeInsets.all(32),
@@ -221,7 +224,10 @@ class _EvidenceDetailScreenState extends State<_EvidenceDetailView> {
 
   Widget _buildOnline() => Scaffold(
     backgroundColor: AppPalette.ground,
-    appBar: AppBar(title: const Text('Evidence Details')),
+    appBar: AppBar(
+      flexibleSpace: const AppHeaderBackground(),
+      title: const Text('Evidence Details'),
+    ),
     body: FutureBuilder<EvidenceDetailModel>(
       future: _detail,
       builder: (context, snapshot) {

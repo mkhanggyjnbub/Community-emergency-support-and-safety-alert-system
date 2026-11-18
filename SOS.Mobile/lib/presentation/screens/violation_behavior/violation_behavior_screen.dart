@@ -35,7 +35,10 @@ class _ViolationBehaviorScreenState extends State<ViolationBehaviorScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppPalette.ground,
-      appBar: AppBar(title: const Text('Violations')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Violations'),
+      ),
       body: Column(
         children: [
           Padding(

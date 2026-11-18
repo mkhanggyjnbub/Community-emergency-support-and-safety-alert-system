@@ -87,6 +87,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
     return Scaffold(
       backgroundColor: AppPalette.ground,
       appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
         title: const Text('Community Credibility'),
         centerTitle: true,
         backgroundColor: AppPalette.headerStart,
