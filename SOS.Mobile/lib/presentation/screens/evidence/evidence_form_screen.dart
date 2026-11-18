@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path_util;
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/app_failure.dart';
 import '../../../models/evidence_draft.dart';
 import '../../../models/evidence_model.dart';
@@ -215,7 +216,7 @@ class _EvidenceFormScreenState extends State<_EvidenceFormView> {
     return Theme(
       data: evidenceTheme(context),
       child: Scaffold(
-        backgroundColor: const Color(0xFFF7FAF9),
+        backgroundColor: AppPalette.ground,
         appBar: AppBar(
           title: Text(_editing ? 'Edit Evidence' : 'Create Evidence'),
         ),
@@ -274,7 +275,7 @@ class _EvidenceFormScreenState extends State<_EvidenceFormView> {
                       children: [
                         const Icon(
                           Icons.attach_file_rounded,
-                          color: Color(0xFF07966C),
+                          color: AppPalette.primaryDark,
                         ),
                         const SizedBox(width: 8),
                         Text(
@@ -467,7 +468,7 @@ class _FieldLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      Icon(icon, color: const Color(0xFF07966C), size: 23),
+      Icon(icon, color: AppPalette.primaryDark, size: 23),
       const SizedBox(width: 10),
       Text(
         label,
@@ -742,7 +743,7 @@ class _OfflineNotice extends StatelessWidget {
 Widget _imageFallback() => Container(
   color: const Color(0xFFE7F5F0),
   alignment: Alignment.center,
-  child: const Icon(Icons.broken_image_outlined, color: Color(0xFF0FAD7E)),
+  child: const Icon(Icons.broken_image_outlined, color: AppPalette.primaryDark),
 );
 
 String _extension(String filePath) {

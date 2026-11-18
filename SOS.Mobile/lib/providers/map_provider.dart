@@ -73,6 +73,7 @@ class MapProvider extends ChangeNotifier {
     DangerZoneRepository? dangerZoneRepository,
     SafetyVerificationRepository? safetyVerificationRepository,
     DirectionsRepository? directionsRepository,
+    SafeDirectionsRepository? safeDirectionsRepository,
     DangerAlertStateRepository? dangerAlertStateRepository,
   }) : _repository = repository,
        _locationRepository = locationRepository ?? DeviceLocationRepository(),
@@ -100,6 +101,11 @@ class MapProvider extends ChangeNotifier {
            (repository is DirectionsRepository
                ? repository as DirectionsRepository
                : null),
+       _safeDirectionsRepository =
+           safeDirectionsRepository ??
+           (repository is SafeDirectionsRepository
+               ? repository as SafeDirectionsRepository
+               : null),
        _dangerAlertStateRepository = dangerAlertStateRepository;
 
   final MapRepository _repository;
@@ -112,6 +118,7 @@ class MapProvider extends ChangeNotifier {
   final DangerZoneRepository? _dangerZoneRepository;
   final SafetyVerificationRepository? _safetyVerificationRepository;
   final DirectionsRepository? _directionsRepository;
+  final SafeDirectionsRepository? _safeDirectionsRepository;
   final DangerAlertStateRepository? _dangerAlertStateRepository;
   MapViewport? lastViewport;
 
@@ -1282,10 +1289,16 @@ class MapProvider extends ChangeNotifier {
           'Map directions is not configured.',
         );
       }
-      final result = await repository.getDirections(
-        origin: origin,
-        destination: destination,
-      );
+      final safeRepository = _safeDirectionsRepository;
+      final result = safeRepository == null
+          ? await repository.getDirections(
+              origin: origin,
+              destination: destination,
+            )
+          : await safeRepository.getSafeDirections(
+              origin: origin,
+              destination: destination,
+            );
       if (_disposed || !_directionsOpen || revision != _directionsRevision) {
         return;
       }
