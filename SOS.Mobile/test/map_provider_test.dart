@@ -716,6 +716,36 @@ void main() {
     },
   );
 
+  test('uses the last known position for fast map focus', () async {
+    final location = DeviceLocation(
+      latitude: 10.7769,
+      longitude: 106.7009,
+      accuracy: 12,
+      timestamp: DateTime.utc(2026, 10, 8),
+    );
+    final locationRepository = _FakeLocationRepository(location);
+    final provider = MapProvider(
+      _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+      ),
+      locationRepository: locationRepository,
+    );
+    addTearDown(provider.dispose);
+    addTearDown(locationRepository.close);
+
+    final result = await provider.locateCurrentPosition(
+      requestPermissionIfDenied: true,
+      preferLastKnownPosition: true,
+    );
+
+    expect(result, same(location));
+    expect(locationRepository.lastKnownCallCount, 1);
+    expect(locationRepository.permissionRequestCallCount, 0);
+    expect(locationRepository.authorizedCallCount, 0);
+  });
+
   test(
     'refreshes approved checkpoints when SignalR reports a change',
     () async {
@@ -1269,6 +1299,7 @@ class _FakeLocationRepository implements LocationRepository {
       StreamController<DeviceLocation>.broadcast();
   int authorizedCallCount = 0;
   int permissionRequestCallCount = 0;
+  int lastKnownCallCount = 0;
 
   @override
   Future<DeviceLocation> getCurrentPosition() async => location;
@@ -1290,7 +1321,10 @@ class _FakeLocationRepository implements LocationRepository {
   }
 
   @override
-  Future<DeviceLocation?> getLastKnownPositionOrNull() async => location;
+  Future<DeviceLocation?> getLastKnownPositionOrNull() async {
+    lastKnownCallCount++;
+    return location;
+  }
 
   @override
   Stream<DeviceLocation> watchPosition() => _positions.stream;

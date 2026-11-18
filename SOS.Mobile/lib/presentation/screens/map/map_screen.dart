@@ -622,6 +622,7 @@ class _MapScreenState extends State<MapScreen> {
     if (provider == null) return;
     final location = await provider.startCurrentLocationTracking(
       requestPermissionIfDenied: true,
+      preferLastKnownPosition: true,
     );
     if (!mounted || location == null) return;
     await _showCurrentLocation(location);
@@ -1246,6 +1247,7 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _locateCurrentUser(MapProvider provider) async {
     final location = await provider.startCurrentLocationTracking(
       requestPermissionIfDenied: true,
+      preferLastKnownPosition: true,
     );
     if (!mounted) return;
     if (location == null) {
@@ -2064,6 +2066,7 @@ class _MapScreenState extends State<MapScreen> {
     return Scaffold(
       resizeToAvoidBottomInset: true,
       appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
         title: const Text('Map'),
         leading: BackButton(
           onPressed: () {
@@ -2229,7 +2232,7 @@ class _MapScreenState extends State<MapScreen> {
                     Positioned(
                       top: 76,
                       left: 12,
-                      right: 12,
+                      right: 68,
                       child: _MessageCard(message: error, isError: true),
                     )
                   else if (provider.searchStatus == MapSearchStatus.success &&
@@ -2238,7 +2241,7 @@ class _MapScreenState extends State<MapScreen> {
                     const Positioned(
                       top: 76,
                       left: 12,
-                      right: 12,
+                      right: 68,
                       child: _MessageCard(message: 'No matching places found.'),
                     ),
                   if (provider.directionsOpen)
@@ -4165,6 +4168,7 @@ class _DirectionsOriginPickerState extends State<_DirectionsOriginPicker> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      flexibleSpace: const AppHeaderBackground(),
       titleSpacing: 0,
       title: TextField(
         key: const ValueKey('directions-origin-search-field'),

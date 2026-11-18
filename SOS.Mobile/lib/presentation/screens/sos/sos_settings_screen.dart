@@ -153,6 +153,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
     return Scaffold(
       backgroundColor: AppPalette.ground,
       appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
         backgroundColor: AppPalette.headerStart,
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,

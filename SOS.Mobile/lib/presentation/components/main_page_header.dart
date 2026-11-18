@@ -38,17 +38,7 @@ class MainPageHeader extends StatelessWidget implements PreferredSizeWidget {
       leading: leading,
       backgroundColor: backgroundColor,
       foregroundColor: Colors.white,
-      flexibleSpace: backgroundColor == AppPalette.ground
-          ? const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [AppPalette.headerStart, AppPalette.headerEnd],
-                ),
-              ),
-            )
-          : null,
+      flexibleSpace: const AppHeaderBackground(),
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       actions: [...actions, const NotificationBell(), const SizedBox(width: 6)],

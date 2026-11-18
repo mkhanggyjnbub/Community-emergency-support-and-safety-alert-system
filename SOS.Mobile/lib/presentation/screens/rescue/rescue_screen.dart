@@ -145,15 +145,7 @@ class _RescueScreenState extends State<RescueScreen> {
       appBar: AppBar(
         title: const Text('Rescue'),
         actions: const [NotificationBell()],
-        flexibleSpace: const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [AppPalette.headerStart, AppPalette.headerEnd],
-            ),
-          ),
-        ),
+        flexibleSpace: const AppHeaderBackground(),
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,

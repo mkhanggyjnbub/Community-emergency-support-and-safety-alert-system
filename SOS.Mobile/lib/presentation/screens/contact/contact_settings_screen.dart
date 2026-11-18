@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/app_failure.dart';
 import '../../../providers/contact_provider.dart';
 import '../../../providers/session_provider.dart';
@@ -359,6 +360,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     return Scaffold(
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
         title: const Text('Setting Contact'),
         actions: const [NotificationBell()],
       ),

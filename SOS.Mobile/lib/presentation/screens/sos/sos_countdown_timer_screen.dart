@@ -155,6 +155,7 @@ class _SosCountdownTimerScreenState extends State<SosCountdownTimerScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
         leading: IconButton(
           tooltip: 'Close timer',
           onPressed: _close,
