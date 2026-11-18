@@ -6,12 +6,36 @@ using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.BLL.DTOs.Notifications;
+using Moq;
+using SOS.BLL.Policies.Credibility;
 
 namespace SOS.Tests.Services;
 
 [TestClass]
 public sealed class SafetyCircleServiceTests
 {
+    [TestMethod]
+    public async Task ReadOperationsRemainAvailableWhileManagementUsesCredibilityPolicy()
+    {
+        var repository = new CircleRepositoryStub();
+        var access = new Mock<ICredibilityAccessService>();
+        access.Setup(service => service.EnsureAllowedAsync(
+                repository.OwnerId,
+                CredibilityFeatureCodes.SafetyCircleManage,
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("read-only"));
+        var service = new SafetyCircleService(repository, new NotificationStub(), credibilityAccess: access.Object);
+
+        await service.GetMembersAsync(repository.OwnerId);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.UpdateEvocativeNameAsync(repository.OwnerId, Guid.NewGuid(), "Family"));
+
+        access.Verify(item => item.EnsureAllowedAsync(
+            repository.OwnerId,
+            CredibilityFeatureCodes.SafetyCircleManage,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [TestMethod]
     public async Task ProfileCodePreviewAndJoinResolveTheSameAccount()
     {

@@ -5,6 +5,8 @@ using Moq;
 using SOS.API.Controllers;
 using SOS.BLL.DTOs.Comments;
 using SOS.BLL.Exceptions;
+using SOS.BLL.DTOs.Credibility;
+using SOS.BLL.Policies.Credibility;
 using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Constants;
 
@@ -16,6 +18,72 @@ public sealed class CommentRateLimitControllerTests
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _targetId = Guid.NewGuid();
     private readonly Mock<ICommentService> _comments = new();
+    private readonly Mock<ICredibilityAccessService> _access = new();
+
+    [TestInitialize]
+    public void Initialize()
+    {
+        _access
+            .Setup(item => item.EnsureAllowedAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+    }
+
+    [TestMethod]
+    public async Task Create_ChecksCurrentCredibilityBeforeCreatingComment()
+    {
+        _comments
+            .Setup(item => item.CreateAsync(
+                _userId,
+                It.IsAny<CreateCommentRequest>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentResponse(
+                Guid.NewGuid(), "checkpoint", _targetId, null, "Comment",
+                new CommentAuthorResponse(_userId, "Customer", null, "Customer"),
+                DateTime.UtcNow, DateTime.UtcNow, false, true, 0, 10));
+
+        await Controller().Create(
+            new CreateCommentRequest("checkpoint", _targetId, "Comment"),
+            default);
+
+        _access.Verify(item => item.EnsureAllowedAsync(
+            _userId,
+            CredibilityFeatureCodes.CommentCreate,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Create_WhenCredibilityDenied_DoesNotCreateComment()
+    {
+        var decision = new CredibilityAccessDecision(
+            CredibilityFeatureCodes.CommentCreate,
+            false,
+            CredibilityAccessModes.Deny,
+            49,
+            50,
+            CredibilityLevel.Restricted,
+            "This feature requires a credibility score of at least 50.");
+        _access
+            .Setup(item => item.EnsureAllowedAsync(
+                _userId,
+                CredibilityFeatureCodes.CommentCreate,
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CredibilityAccessException(
+                CredibilityAccessErrorCodes.FeatureRestricted,
+                decision));
+
+        await Assert.ThrowsExactlyAsync<CredibilityAccessException>(() =>
+            Controller().Create(
+                new CreateCommentRequest("checkpoint", _targetId, "Comment"),
+                default));
+
+        _comments.Verify(item => item.CreateAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<CreateCommentRequest>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
 
     [TestMethod]
     public async Task Create_RateLimited_ReturnsStableBodyAndRetryAfterHeader()
@@ -73,7 +141,10 @@ public sealed class CommentRateLimitControllerTests
                 new Claim(AuthConstants.LoginTypeClaim, AuthConstants.UserLoginType)
             ],
             "Test");
-        return new CommentsController(_comments.Object, Mock.Of<IReportService>())
+        return new CommentsController(
+            _comments.Object,
+            Mock.Of<IReportService>(),
+            _access.Object)
         {
             ControllerContext = new ControllerContext
             {

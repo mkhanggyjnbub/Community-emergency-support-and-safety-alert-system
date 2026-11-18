@@ -1,8 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace SOS.Shared.Responses;
 
 public sealed class ApiResponse<T>
 {
     public required bool Success { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Code { get; init; }
     public string? Message { get; init; }
     public T? Data { get; init; }
     public IReadOnlyList<string> Errors { get; init; } = [];
@@ -22,5 +26,14 @@ public sealed class ApiResponse<T>
             Success = false,
             Message = message,
             Errors = errors
+        };
+
+    public static ApiResponse<T> Fail(string code, string message, T? data) =>
+        new()
+        {
+            Success = false,
+            Code = code,
+            Message = message,
+            Data = data
         };
 }

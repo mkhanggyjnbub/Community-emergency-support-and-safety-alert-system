@@ -8,8 +8,9 @@ using SOS.DAL.Entities;
 using SOS.DAL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
+using SOS.BLL.Policies.Credibility;
 namespace SOS.BLL.Services.Implementations;
-public sealed class SupporterCoordinationService(ISupporterCoordinationRepository repository, ISupporterSearchService search, IUserRepository users, IStaffRepository staff, IAuthUnitOfWork work, TimeProvider clock, INotificationRealtimePublisher realtime, ILogger<SupporterCoordinationService> logger, ICredibilitySupportRealtimePublisher? performanceRealtime = null) : ISupporterCoordinationService
+public sealed class SupporterCoordinationService(ISupporterCoordinationRepository repository, ISupporterSearchService search, IUserRepository users, IStaffRepository staff, IAuthUnitOfWork work, TimeProvider clock, INotificationRealtimePublisher realtime, ILogger<SupporterCoordinationService> logger, ICredibilitySupportRealtimePublisher? performanceRealtime = null, CredibilityAccessPolicy? credibilityPolicy = null) : ISupporterCoordinationService
 {
     public async Task<SupporterList> ListAsync(string? text, string? status, bool? available, int page, int pageSize, CancellationToken ct)
     {
@@ -39,11 +40,13 @@ public sealed class SupporterCoordinationService(ISupporterCoordinationRepositor
             var result = await work.ExecuteAsync($"coordination:supporter:{request.SupporterId:N}", async token => {
                 var actor = await staff.FirstOrDefaultAsync(s => s.StaffId == dispatcher, token);
                 if (actor?.Position != "Dispatcher" || actor.Status != "active") throw new ForbiddenException("Only an active Dispatcher can assign Supporters.");
+                await repository.LockSupporterAsync(request.SupporterId, token);
                 await repository.LockSosAsync(request.SosRequestId, token);
                 var sos = await ActiveSos(request.SosRequestId, token);
                 var user = await users.FirstOrDefaultAsync(u => u.AppUserId == request.SupporterId, token) ?? throw new KeyNotFoundException("Supporter not found.");
                 var existing = await repository.ExistingAsync(request.SosRequestId, request.SupporterId, token);
                 if (existing != null) { existing.SosRequest = sos; existing.SupporterUser = user; return Map(existing); }
+                EnsureCredibility(user);
                 EnsureAvailable(user);
                 var now = clock.GetUtcNow().UtcDateTime;
                 if (user.AppUserId == sos.RequesterUserId || user.SupportLocation == null || user.SupportLocationCapturedAt == null || user.SupportLocationCapturedAt < now.AddMinutes(-6)) throw new ConflictException("The Supporter no longer has an eligible recent location. Refresh candidates.");
@@ -74,11 +77,16 @@ public sealed class SupporterCoordinationService(ISupporterCoordinationRepositor
             if (row == null || row.SupporterUserId != owner || row.DispatcherStaffId == null) throw new KeyNotFoundException("Assignment not found.");
             var desired = accept ? "accepted" : "declined";
             if (row.Status == desired) return Map(row);
+            if (accept)
+                await repository.LockSupporterAsync(owner, token);
             await repository.LockSosAsync(row.SosRequestId, token);
             if (row.Status != "pending") throw new ConflictException("This request has already been answered. Refresh requests.");
             if (row.SosRequest.Status is not ("pending" or "active")) throw new ConflictException("This SOS is no longer active.");
             if (accept) {
-                EnsureAvailable(row.SupporterUser);
+                var supporter = await users.FirstOrDefaultAsync(u => u.AppUserId == owner, token)
+                    ?? throw new KeyNotFoundException("Supporter not found.");
+                EnsureCredibility(supporter);
+                EnsureAvailable(supporter);
                 if (owner == row.SosRequest.RequesterUserId || await repository.BusyAsync(owner, row.SosRequestId, token)) throw new ConflictException("You are already supporting another active SOS.");
                 if (row.SosRequest.Status == "pending") row.SosRequest.Status = "active";
             }
@@ -92,6 +100,13 @@ public sealed class SupporterCoordinationService(ISupporterCoordinationRepositor
             ct);
         return result;
     }
+
+    private void EnsureCredibility(AppUser user) => credibilityPolicy?.EnsureAllowed(
+        CredibilityFeatureCodes.SupporterAcceptRescue,
+        user.CredibilityScore,
+        user.SuspensionIsPermanent || user.SuspendedUntil > clock.GetUtcNow().UtcDateTime ||
+            string.Equals(user.Status, "suspended", StringComparison.OrdinalIgnoreCase),
+        string.Equals(user.Status, "active", StringComparison.OrdinalIgnoreCase));
 
     private Task PublishPerformanceChangedAsync(
         Guid supporterUserId,

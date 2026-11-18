@@ -1,5 +1,6 @@
 import { openReportForm } from "./reportForm.js";
 import { commentService } from "../services/commentService.js";
+import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
 
 const PAGE_SIZE = 10;
 
@@ -178,7 +179,10 @@ export function createMapComments(targetType, targetId, session) {
         await syncLoadedPages();
         status.textContent = "Comment posted.";
       } catch (error) {
-        if (error.status === 429) {
+        const credibilityMessage = credibilityAccessErrorMessage(error);
+        if (credibilityMessage) {
+          status.textContent = credibilityMessage;
+        } else if (error.status === 429) {
           startCooldown(error.retryAfter || 1);
           status.textContent = `Bạn đã gửi bình luận quá nhanh. Vui lòng thử lại sau ${error.retryAfter || 1} giây.`;
         } else if (error.status === 409 && error.code === "DUPLICATE_COMMENT") {

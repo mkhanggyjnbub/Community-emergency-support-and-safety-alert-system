@@ -5,6 +5,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
+using SOS.BLL.Policies.Credibility;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -195,6 +196,7 @@ public sealed class SosDispatchService(
         var supporters = await users.GetUsersAsync("Supporter", "active", null, null, cancellationToken);
         var candidates = supporters.Where(supporter =>
                 supporter.IsAvailableForSupport &&
+                supporter.CredibilityScore >= CredibilityLevels.WarningMinimumScore &&
                 string.Equals(supporter.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase) &&
                 supporter.SupportLocation is not null &&
                 supporter.SupportLocationCapturedAt >= now.AddMinutes(-6))
@@ -233,6 +235,7 @@ public sealed class SosDispatchService(
         var candidates = supporters
             .Where(supporter =>
                 supporter.IsAvailableForSupport &&
+                supporter.CredibilityScore >= CredibilityLevels.WarningMinimumScore &&
                 string.Equals(
                     supporter.SupporterStatus,
                     "active",

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SOS.BLL.DTOs.Credibility;
 using SOS.BLL.DTOs.Realtime;
+using SOS.BLL.Policies.Credibility;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
@@ -18,7 +19,6 @@ public sealed class CredibilityService : ICredibilityService
     private const int CheckInRewardIntervalDays = 7;
     private const int CheckInBaseRewardPoints = 7;
     private const int CheckInMaximumStreakBonusPoints = 3;
-    private const int MaximumCredibilityScore = 100;
     private static readonly TimeZoneInfo VietnamTimeZone = TimeZoneInfo.CreateCustomTimeZone(
         "Asia/Ho_Chi_Minh",
         TimeSpan.FromHours(7),
@@ -28,17 +28,20 @@ public sealed class CredibilityService : ICredibilityService
     private readonly ICredibilitySupportNotifier? _notifier;
     private readonly ILogger<CredibilityService>? _logger;
     private readonly ICredibilitySupportRealtimePublisher? _realtimePublisher;
+    private readonly ICredibilityLevelChangeService? _levelChangeService;
 
     public CredibilityService(
         ICredibilityRepository credibilityRepository,
         ICredibilitySupportNotifier? notifier = null,
         ILogger<CredibilityService>? logger = null,
-        ICredibilitySupportRealtimePublisher? realtimePublisher = null)
+        ICredibilitySupportRealtimePublisher? realtimePublisher = null,
+        ICredibilityLevelChangeService? levelChangeService = null)
     {
         _credibilityRepository = credibilityRepository;
         _notifier = notifier;
         _logger = logger;
         _realtimePublisher = realtimePublisher;
+        _levelChangeService = levelChangeService;
     }
 
     public async Task<CredibilityResponseDto> GetCurrentCredibilityAsync(
@@ -68,7 +71,7 @@ public sealed class CredibilityService : ICredibilityService
             throw new KeyNotFoundException($"User with ID '{targetUserId}' was not found.");
         }
 
-        var credibilityStatus = CalculateCredibilityStatus(user.CredibilityScore);
+        var credibilityStatus = CredibilityLevels.GetLevel(user.CredibilityScore).ToString();
 
         var histories = user.CredibilityHistories
             .Select(h => MapCredibilityHistory(h, targetUserId))
@@ -188,7 +191,7 @@ public sealed class CredibilityService : ICredibilityService
             throw new KeyNotFoundException($"User with ID '{request.TargetUserId}' was not found.");
         }
 
-        var credibilityStatus = CalculateCredibilityStatus(updatedUser.CredibilityScore);
+        var credibilityStatus = CredibilityLevels.GetLevel(updatedUser.CredibilityScore).ToString();
 
         var appliedHistory = updatedUser.CredibilityHistories
             .OrderByDescending(history => history.CreatedAt)
@@ -205,6 +208,11 @@ public sealed class CredibilityService : ICredibilityService
                     cancellationToken),
                 NotificationConstants.CredibilityPointChangedType,
                 updatedUser.AppUserId,
+                cancellationToken);
+            await NotifyLevelChangeAsync(
+                updatedUser.AppUserId,
+                appliedHistory.BalanceAfter - appliedHistory.PointDelta,
+                appliedHistory.BalanceAfter,
                 cancellationToken);
         }
         await PublishCredibilityChangedAsync(
@@ -443,6 +451,19 @@ public sealed class CredibilityService : ICredibilityService
             DateTime.UtcNow,
             cancellationToken);
 
+        if (string.Equals(reviewed.Status, "approved", StringComparison.OrdinalIgnoreCase) &&
+            reviewed.RestoredPoints is > 0)
+        {
+            var newScore = Math.Min(
+                CredibilityLevels.MaximumScore,
+                restoreRequest.RequesterUser.CredibilityScore + reviewed.RestoredPoints.Value);
+            await NotifyLevelChangeAsync(
+                reviewed.RequesterUserId,
+                newScore - reviewed.RestoredPoints.Value,
+                newScore,
+                cancellationToken);
+        }
+
         await TryNotifyAsync(
             () => _notifier!.NotifyCredibilityRestoreReviewedAsync(
                 reviewerStaffId,
@@ -511,8 +532,17 @@ public sealed class CredibilityService : ICredibilityService
             CheckInRewardIntervalDays,
             CheckInBaseRewardPoints,
             CheckInMaximumStreakBonusPoints,
-            MaximumCredibilityScore,
+            CredibilityLevels.MaximumScore,
             cancellationToken);
+
+        if (checkIn.RewardPoints > 0)
+        {
+            await NotifyLevelChangeAsync(
+                currentUserId,
+                credibilityScore - checkIn.RewardPoints,
+                credibilityScore,
+                cancellationToken);
+        }
 
         await PublishCredibilityChangedAsync(
             currentUserId,
@@ -567,7 +597,7 @@ public sealed class CredibilityService : ICredibilityService
             nextRewardPoints,
             rewardPoints,
             credibilityScore,
-            CalculateCredibilityStatus(credibilityScore),
+            CredibilityLevels.GetLevel(credibilityScore).ToString(),
             checkedInAt);
     }
 
@@ -661,6 +691,17 @@ public sealed class CredibilityService : ICredibilityService
             cancellationToken);
     }
 
+    private Task NotifyLevelChangeAsync(
+        Guid userId,
+        int previousScore,
+        int newScore,
+        CancellationToken cancellationToken) =>
+        _levelChangeService?.NotifyIfLevelChangedAsync(
+            userId,
+            previousScore,
+            newScore,
+            cancellationToken) ?? Task.CompletedTask;
+
     private Task PublishRestoreRequestChangedAsync(
         Guid requesterUserId,
         Guid restoreRequestId,
@@ -682,15 +723,4 @@ public sealed class CredibilityService : ICredibilityService
             cancellationToken);
     }
 
-    private static string CalculateCredibilityStatus(int score)
-    {
-        return score switch
-        {
-            >= 90 => "Excellent",
-            >= 80 => "Good",
-            >= 50 => "Warning",
-            >= 20 => "Restricted",
-            _ => "Critical"
-        };
-    }
 }

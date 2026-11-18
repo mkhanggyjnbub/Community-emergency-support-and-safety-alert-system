@@ -5,6 +5,8 @@ namespace SOS.DAL.Repositories.Interfaces;
 
 public interface IReportRepository : IGenericRepository<Report>
 {
+    Task<int> CountCreatedByReporterSinceAsync(Guid reporterUserId, DateTime since,
+        CancellationToken cancellationToken);
     Task<(IReadOnlyList<ReportSubjectData> Items, int TotalCount)> GetSubjectsAsync(string? search, string? role,
         int page, int pageSize, CancellationToken cancellationToken, string view = "active");
     Task<(IReadOnlyList<ReportListData> Items, int TotalCount)> GetSubjectReportsAsync(string accountType, Guid subjectId,

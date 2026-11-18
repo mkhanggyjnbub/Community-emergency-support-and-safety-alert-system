@@ -13,17 +13,20 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
     private readonly ICredibilitySupportNotifier? _notifier;
     private readonly ILogger<ViolationEnforcementService>? _logger;
     private readonly ICredibilitySupportRealtimePublisher? _realtimePublisher;
+    private readonly ICredibilityLevelChangeService? _levelChangeService;
 
     public ViolationEnforcementService(
         IViolationEnforcementRepository repository,
         ICredibilitySupportNotifier? notifier = null,
         ILogger<ViolationEnforcementService>? logger = null,
-        ICredibilitySupportRealtimePublisher? realtimePublisher = null)
+        ICredibilitySupportRealtimePublisher? realtimePublisher = null,
+        ICredibilityLevelChangeService? levelChangeService = null)
     {
         _repository = repository;
         _notifier = notifier;
         _logger = logger;
         _realtimePublisher = realtimePublisher;
+        _levelChangeService = levelChangeService;
     }
 
     public async Task<ViolationRecordResponseDto> ApplyAsync(
@@ -75,6 +78,7 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
             record,
             user,
             cancellationToken);
+        await NotifyLevelChangeAsync(record, user.CredibilityScore, cancellationToken);
         await PublishAppliedChangesAsync(record, cancellationToken);
 
         return ToResponse(record, user);
@@ -128,6 +132,7 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
                 $"automatic:{normalizedKey}",
                 cancellationToken);
             await TryNotifyAsync(null, record, user, cancellationToken);
+            await NotifyLevelChangeAsync(record, user.CredibilityScore, cancellationToken);
             await PublishAppliedChangesAsync(record, cancellationToken);
             return ToResponse(record, user);
         }
@@ -222,5 +227,20 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
                 record.ViolationRecordId,
                 cancellationToken);
         }
+    }
+
+    private Task NotifyLevelChangeAsync(
+        SOS.DAL.Entities.ViolationRecord record,
+        int newScore,
+        CancellationToken cancellationToken)
+    {
+        if (_levelChangeService is null || record.AppliedCredibilityDeduction <= 0)
+            return Task.CompletedTask;
+
+        return _levelChangeService.NotifyIfLevelChangedAsync(
+            record.UserId,
+            newScore + record.AppliedCredibilityDeduction,
+            newScore,
+            cancellationToken);
     }
 }

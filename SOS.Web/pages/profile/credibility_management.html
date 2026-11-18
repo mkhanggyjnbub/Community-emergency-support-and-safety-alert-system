@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/profile.css?v=5">
+  <link rel="stylesheet" href="../../css/pages/profile.css?v=6">
   <link rel="stylesheet" href="../../css/components/ui.css">
 </head>
 <body class="profile-page credibility-page">
@@ -34,6 +34,7 @@
           <nav class="profile-credibility__features" role="tablist" aria-label="Credibility features">
             <button type="button" id="credibilityTabCurrent" role="tab" aria-selected="true" aria-controls="currentCredibility" data-credibility-tab="currentCredibility">Current score</button>
             <button type="button" id="credibilityTabHistory" role="tab" aria-selected="false" aria-controls="credibilityHistory" data-credibility-tab="credibilityHistory">History</button>
+            <button type="button" id="credibilityTabAccess" role="tab" aria-selected="false" aria-controls="credibilityAccessStatus" data-credibility-tab="credibilityAccessStatus">Access status</button>
             <button type="button" id="credibilityTabViolations" role="tab" aria-selected="false" aria-controls="violationBehaviors" data-credibility-tab="violationBehaviors">Violations</button>
             <button type="button" id="credibilityTabPenalties" role="tab" aria-selected="false" aria-controls="penalties" data-credibility-tab="penalties">Penalties</button>
             <button type="button" id="credibilityTabRestore" role="tab" aria-selected="false" aria-controls="credibilityRestoreRequests" data-credibility-tab="credibilityRestoreRequests">Restore requests</button>
@@ -79,6 +80,17 @@
               </div>
               <button type="button" class="btn btn-primary" id="credibilityCheckInButton">Check in</button>
             </section>
+          </section>
+
+          <section class="profile-credibility__section" id="credibilityAccessStatus" role="tabpanel" aria-labelledby="credibilityTabAccess" data-credibility-panel hidden>
+            <div class="profile-credibility__section-heading"><div><h3>Access status</h3><p>Features currently available for your credibility level.</p></div></div>
+            <div class="credibility-access-summary" aria-live="polite">
+              <div><span>Current score</span><strong id="credibilityAccessScore">-</strong></div>
+              <div><span>Current level</span><strong id="credibilityAccessLevel">-</strong></div>
+              <div><span>Full access at</span><strong id="credibilityAccessRequired">-</strong></div>
+            </div>
+            <p id="credibilityAccessFeedback" class="profile-credibility__feedback" role="status"></p>
+            <div id="credibilityAccessFeatures" class="credibility-access-list"></div>
           </section>
 
           <section class="profile-credibility__section" id="credibilityHistory" role="tabpanel" aria-labelledby="credibilityTabHistory" data-credibility-panel hidden>
@@ -128,7 +140,7 @@
 
   <script type="module" src="../../js/app.js?v=20261006.4"></script>
   <script type="module">
-    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=11";
+    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=12";
     await mountProfileCredibility(document);
   </script>
 </body>

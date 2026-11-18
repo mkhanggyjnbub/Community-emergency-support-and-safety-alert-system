@@ -88,6 +88,10 @@ void _useNarrowPhone(WidgetTester tester) {
 }
 
 class _RestoreCredibilityRepository implements CredibilityRepository {
+  @override
+  Future<CredibilityAccessStatusModel> getAccessStatus({String? targetUserId}) =>
+      throw UnimplementedError();
+
   final List<int> pages = [];
   final List<int> pageSizes = [];
 

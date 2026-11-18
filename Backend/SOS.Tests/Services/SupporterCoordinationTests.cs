@@ -7,6 +7,7 @@ using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using System.Linq.Expressions;
+using SOS.BLL.Policies.Credibility;
 namespace SOS.Tests.Services;
 [TestClass]
 public sealed class SupporterCoordinationTests
@@ -14,21 +15,21 @@ public sealed class SupporterCoordinationTests
     private readonly Mock<ISupporterCoordinationRepository> repo = new();
     private readonly Mock<IUserRepository> users = new();
     private readonly Mock<IStaffRepository> staff = new();
-    private readonly AppUser supporter = new() { AppUserId=Guid.NewGuid(),FullName="Supporter",Email="test@example.test",Status="active",UserType="Supporter",SupporterStatus="active",IsAvailableForSupport=true,SupportLocation=new Point(106,10),SupportLocationCapturedAt=DateTime.UtcNow };
+    private readonly AppUser supporter = new() { AppUserId=Guid.NewGuid(),FullName="Supporter",Email="test@example.test",Status="active",UserType="Supporter",SupporterStatus="active",CredibilityScore=100,IsAvailableForSupport=true,SupportLocation=new Point(106,10),SupportLocationCapturedAt=DateTime.UtcNow };
     private readonly SosRequest sos = new() { SosRequestId=Guid.NewGuid(),RequesterUserId=Guid.NewGuid(),Status="pending",Location=new Point(106,10),RequesterUser=new AppUser { FullName="Requester" } };
-    private SupporterCoordinationService Service()
+    private SupporterCoordinationService Service(CredibilityAccessPolicy? policy = null)
     {
         var work = new Mock<IAuthUnitOfWork>();
         work.Setup(w=>w.ExecuteAsync(It.IsAny<string>(),It.IsAny<Func<CancellationToken,Task<SupportAssignment>>>(),It.IsAny<CancellationToken>())).Returns((string _,Func<CancellationToken,Task<SupportAssignment>> f,CancellationToken ct)=>f(ct));
         repo.Setup(r=>r.SosAsync(sos.SosRequestId,It.IsAny<CancellationToken>())).ReturnsAsync(sos);
         users.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(supporter);
         staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { Position="Dispatcher",Status="active" });
-        return new(repo.Object,new Mock<ISupporterSearchService>().Object,users.Object,staff.Object,work.Object,TimeProvider.System,new Mock<INotificationRealtimePublisher>().Object,Microsoft.Extensions.Logging.Abstractions.NullLogger<SupporterCoordinationService>.Instance);
+        return new(repo.Object,new Mock<ISupporterSearchService>().Object,users.Object,staff.Object,work.Object,TimeProvider.System,new Mock<INotificationRealtimePublisher>().Object,Microsoft.Extensions.Logging.Abstractions.NullLogger<SupporterCoordinationService>.Instance, credibilityPolicy: policy);
     }
     [TestMethod]
     public async Task SearchFiltersRadiusExcludesOwnerAndOrdersNearestFirst()
     {
-        var other = new AppUser { AppUserId=Guid.NewGuid(),FullName="Farther",Email="far@example.test",SupportLocation=new Point(106.02,10),SupportLocationCapturedAt=DateTime.UtcNow };
+        var other = new AppUser { AppUserId=Guid.NewGuid(),FullName="Farther",Email="far@example.test",CredibilityScore=100,SupportLocation=new Point(106.02,10),SupportLocationCapturedAt=DateTime.UtcNow };
         var outside = new AppUser { AppUserId=Guid.NewGuid(),FullName="Outside",SupportLocation=new Point(107,10) };
         repo.Setup(r=>r.CandidatesAsync(It.IsAny<DateTime>(),It.IsAny<CancellationToken>())).ReturnsAsync([other,outside,supporter]);
         var service = new SupporterSearchService(repo.Object,TimeProvider.System);
@@ -60,6 +61,24 @@ public sealed class SupporterCoordinationTests
         supporter.IsAvailableForSupport=true;repo.Setup(r=>r.BusyAsync(supporter.AppUserId,null,It.IsAny<CancellationToken>())).ReturnsAsync(true);
         await Assert.ThrowsExactlyAsync<ConflictException>(()=>service.AssignAsync(Guid.NewGuid(),request,default));
         repo.Verify(r=>r.Add(It.IsAny<RescueRequest>()),Times.Never);
+    }
+
+    [TestMethod]
+    public async Task AssignAndAccept_WhenCredibilityIsBelowFifty_AreRejectedBeforeWrite()
+    {
+        supporter.CredibilityScore = 49;
+        var service = Service(new CredibilityAccessPolicy());
+        var request = new AssignSupporterRequest(sos.SosRequestId, supporter.AppUserId, 5);
+
+        await Assert.ThrowsExactlyAsync<CredibilityAccessException>(() =>
+            service.AssignAsync(Guid.NewGuid(), request, default));
+
+        var row = Row();
+        repo.Setup(r => r.FindAsync(row.RescueRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(row);
+        await Assert.ThrowsExactlyAsync<CredibilityAccessException>(() =>
+            service.RespondAsync(supporter.AppUserId, row.RescueRequestId, true, default));
+        repo.Verify(r => r.Add(It.IsAny<RescueRequest>()), Times.Never);
+        repo.Verify(r => r.LockSupporterAsync(supporter.AppUserId, It.IsAny<CancellationToken>()), Times.AtLeast(2));
     }
     [TestMethod]
     public async Task PendingAssignmentBlocksAnotherAssignmentUntilReleased()

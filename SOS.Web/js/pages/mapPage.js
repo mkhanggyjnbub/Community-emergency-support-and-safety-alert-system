@@ -8,6 +8,7 @@ import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlan
 import { createMapComments } from "../components/mapComments.js?v=20261101.2";
 import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261105.1";
 import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261113.1";
+import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -861,7 +862,7 @@ function bindCheckpointManagement(elements, state) {
       closeDetailPanel(elements, state);
       renderCheckpointMarkers(elements, state, state.checkpoints);
     } catch (error) {
-      elements.checkpointFormStatus.textContent = error.message
+      elements.checkpointFormStatus.textContent = credibilityAccessErrorMessage(error) || error.message
         || `Unable to save checkpoint (HTTP ${error.status || "error"}).`;
     } finally {
       setCheckpointFormDisabled(elements, false);
@@ -1654,7 +1655,9 @@ function bindDangerousRouteManagement(elements, state) {
         ? "Your dangerous route update was sent for moderator approval."
         : !state.canManageCheckpoints ? "Your dangerous route was sent for moderator approval." : "Dangerous route saved.");
     } catch (error) {
-      elements.dangerousRouteFormStatus.textContent = error.message || `Unable to save dangerous route (HTTP ${error.status || "error"}).`;
+      elements.dangerousRouteFormStatus.textContent = credibilityAccessErrorMessage(error)
+        || error.message
+        || `Unable to save dangerous route (HTTP ${error.status || "error"}).`;
     } finally { setDangerousRouteFormDisabled(elements, false); }
   });
 }
@@ -1771,7 +1774,11 @@ async function deleteDangerousRoute(elements, state, route) {
       window.alert("Your dangerous route deletion was sent for moderator approval.");
     }
     closeDetailPanel(elements, state); renderDangerousRoutes(elements, state);
-  } catch (error) { window.alert(error.message || "Unable to delete dangerous route."); }
+  } catch (error) {
+    window.alert(credibilityAccessErrorMessage(error)
+      || error.message
+      || "Unable to delete dangerous route.");
+  }
 }
 
 function mergeDangerousRoutes(publicRoutes, ownedRoutes) {
@@ -1983,7 +1990,9 @@ async function deleteCheckpoint(elements, state, checkpoint) {
     }
   } catch (error) {
     if (!state.canManageCheckpoints) {
-      window.alert(error.message || `Unable to request checkpoint deletion (HTTP ${error.status || "error"}).`);
+      window.alert(credibilityAccessErrorMessage(error)
+        || error.message
+        || `Unable to request checkpoint deletion (HTTP ${error.status || "error"}).`);
     } else if (elements.checkpointStatus) {
       elements.checkpointStatus.textContent = `Unable to delete checkpoint (HTTP ${error.status || "error"}).`;
     }

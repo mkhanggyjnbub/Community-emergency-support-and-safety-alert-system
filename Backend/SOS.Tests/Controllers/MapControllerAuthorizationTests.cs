@@ -58,9 +58,31 @@ public sealed class MapControllerAuthorizationTests
     }
 
     [TestMethod]
+    [DataRow(nameof(MapController.CreateCheckpoint), "Customer", "Supporter")]
+    [DataRow(nameof(MapController.CreateDangerousRoute), "Customer", "Supporter")]
+    [DataRow(nameof(MapController.UpdateCheckpoint), "Customer", "Supporter", "MapModerator")]
+    [DataRow(nameof(MapController.DeleteCheckpoint), "Customer", "Supporter", "MapModerator")]
+    [DataRow(nameof(MapController.UpdateDangerousRoute), "Customer", "Supporter", "MapModerator")]
+    [DataRow(nameof(MapController.DeleteDangerousRoute), "Customer", "Supporter", "MapModerator")]
+    public void CommunityMapMutationEndpoints_AllowOnlyUsersAndMapModerator(
+        string methodName,
+        params string[] expectedRoles)
+    {
+        var method = typeof(MapController).GetMethod(methodName)
+            ?? throw new InvalidOperationException($"Method {methodName} was not found.");
+        var authorize = method.GetCustomAttribute<AuthorizeAttribute>();
+
+        Assert.IsNotNull(authorize);
+        CollectionAssert.AreEquivalent(
+            expectedRoles,
+            authorize.Roles?.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                ?? Array.Empty<string>());
+    }
+
+    [TestMethod]
     [DataRow(nameof(MapController.UpdateCheckpoint))]
     [DataRow(nameof(MapController.DeleteCheckpoint))]
-    public void SharedCheckpointMutationEndpoints_RequireAuthenticationAndResolveRoleInController(
+    public void SharedCheckpointMutationEndpoints_DeclareAllowedRoles(
         string methodName)
     {
         var method = typeof(MapController).GetMethod(methodName)
@@ -68,6 +90,9 @@ public sealed class MapControllerAuthorizationTests
         var authorize = method.GetCustomAttribute<AuthorizeAttribute>();
 
         Assert.IsNotNull(authorize);
-        Assert.IsTrue(string.IsNullOrEmpty(authorize.Roles));
+        CollectionAssert.AreEquivalent(
+            new[] { "Customer", "Supporter", "MapModerator" },
+            authorize.Roles?.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                ?? Array.Empty<string>());
     }
 }

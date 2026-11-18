@@ -96,6 +96,10 @@ void main() {
 }
 
 class _FakeCredibilityRepo implements CredibilityRepository {
+  @override
+  Future<CredibilityAccessStatusModel> getAccessStatus({String? targetUserId}) =>
+      throw UnimplementedError();
+
   _FakeCredibilityRepo({required this.data});
   final CredibilityModel data;
 

@@ -7,6 +7,7 @@ import '../../../providers/notification_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../components/sos_user_profile_popup.dart';
 import '../credibility/credibility_task_screen.dart';
+import '../credibility/credibility_access_screen.dart';
 import '../credibility/credibility_history_screen.dart';
 import '../credibility/credibility_restore_requests_screen.dart';
 
@@ -22,6 +23,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
     switch (detail.type) {
       case 'credibility_point_changed':
         return 'View credibility history';
+      case 'credibility_access_changed':
+        return 'View access status';
       case 'support_point_changed':
         return 'View Support Point history';
       case 'credibility_restore_reviewed':
@@ -38,6 +41,14 @@ class _NotificationScreenState extends State<NotificationScreen> {
     final supportHistory = detail.type == 'support_point_changed';
     final supportRestore = detail.type == 'support_restore_reviewed';
     Navigator.pop(dialog);
+    if (detail.type == 'credibility_access_changed') {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const CredibilityAccessScreen(),
+        ),
+      );
+      return;
+    }
     if (detail.type == 'credibility_restore_reviewed' || supportRestore) {
       Navigator.of(context).push(
         MaterialPageRoute<void>(

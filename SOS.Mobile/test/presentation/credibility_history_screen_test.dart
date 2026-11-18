@@ -34,6 +34,10 @@ void main() {
 
 class _EmptyCredibilityRepository implements CredibilityRepository {
   @override
+  Future<CredibilityAccessStatusModel> getAccessStatus({String? targetUserId}) =>
+      throw UnimplementedError();
+
+  @override
   Future<CredibilityHistoryPageModel> getCredibilityHistory({
     String? targetUserId,
     int pageNumber = 1,

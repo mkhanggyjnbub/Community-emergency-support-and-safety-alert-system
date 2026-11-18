@@ -19,6 +19,11 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
         _dbContext = dbContext; _access = access;
     }
 
+    public Task<int> CountCreatedByReporterSinceAsync(Guid reporterUserId, DateTime since,
+        CancellationToken cancellationToken) => _dbContext.Reports.AsNoTracking()
+        .CountAsync(report => report.ReporterUserId == reporterUserId && report.CreatedAt >= since,
+            cancellationToken);
+
     // Apply authorization before counting and paging, including subject aggregates.
     private IQueryable<Report> VisibleReports() => _access?.StaffRole switch
     {

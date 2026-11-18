@@ -6,6 +6,7 @@ using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.BLL.Policies.Credibility;
 namespace SOS.Tests.Services;
 [TestClass]
 public sealed class SupporterRegistrationServiceTests
@@ -63,7 +64,7 @@ public sealed class SupporterRegistrationServiceTests
     private readonly Mock<ILoginDeviceRepository> devices = new();
     private readonly Mock<IAuthTokenRepository> tokens = new();
     private readonly AppUser user = new() { AppUserId = Guid.NewGuid(), UserType = "Customer", Status = "active" };
-    private SupporterRegistrationService Service(bool verified = true, bool pending = false, INotificationRepository? notices = null, SOS.BLL.Services.Interfaces.INotificationRealtimePublisher? realtime = null)
+    private SupporterRegistrationService Service(bool verified = true, bool pending = false, INotificationRepository? notices = null, SOS.BLL.Services.Interfaces.INotificationRealtimePublisher? realtime = null, CredibilityAccessPolicy? policy = null)
     {
         users.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(user);
         users.Setup(r=>r.ExistsAsync(It.IsAny<Expression<Func<AppUser,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(verified);
@@ -71,7 +72,7 @@ public sealed class SupporterRegistrationServiceTests
         var work = new Mock<IAuthUnitOfWork>();
         work.Setup(w=>w.ExecuteAsync(It.IsAny<string>(),It.IsAny<Func<CancellationToken,Task<SupporterRegistrationResponse>>>(),It.IsAny<CancellationToken>()))
             .Returns((string key, Func<CancellationToken,Task<SupporterRegistrationResponse>> action, CancellationToken ct)=>action(ct));
-        return new(users.Object, registrations.Object, work.Object, staff.Object, devices.Object, tokens.Object, notices, realtime);
+        return new(users.Object, registrations.Object, work.Object, staff.Object, devices.Object, tokens.Object, notices, realtime, credibilityPolicy: policy);
     }
     [TestMethod]
     public async Task VerifiedCustomerCreatesPendingApplicationWithoutChangingRole()
@@ -85,6 +86,17 @@ public sealed class SupporterRegistrationServiceTests
     {
         await Assert.ThrowsExactlyAsync<ForbiddenException>(()=>Service(false).CreateAsync(user.AppUserId,new(null),default));
         registrations.Verify(r=>r.Add(It.IsAny<SupporterRegistration>()),Times.Never);
+    }
+    [TestMethod]
+    public async Task CustomerBelowFiftyCannotApplyAndStateDisablesApplication()
+    {
+        user.CredibilityScore = 49;
+        var service = Service(policy: new CredibilityAccessPolicy());
+
+        Assert.IsFalse((await service.GetStateAsync(user.AppUserId, default)).CanApply);
+        await Assert.ThrowsExactlyAsync<CredibilityAccessException>(() =>
+            service.CreateAsync(user.AppUserId, new(null), default));
+        registrations.Verify(r => r.Add(It.IsAny<SupporterRegistration>()), Times.Never);
     }
     [TestMethod]
     public async Task PendingAndSupporterAccountsCannotCreateAnotherApplication()

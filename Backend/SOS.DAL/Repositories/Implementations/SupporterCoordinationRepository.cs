@@ -19,6 +19,13 @@ public sealed class SupporterCoordinationRepository(SosDbContext db) : ISupporte
     private IQueryable<AppUser> CandidatesQuery(DateTime freshSince) =>
         db.AppUsers.AsNoTracking().Where(u => u.UserType == "Supporter" && u.Status == "active" && u.SupporterStatus == "active" && u.IsAvailableForSupport && u.SupportLocation != null && u.SupportLocationCapturedAt >= freshSince && !db.RescueRequests.Any(a => a.SupporterUserId == u.AppUserId && (a.Status == "pending" || a.Status == "accepted" || a.Status == "en_route" || a.Status == "arrived") && (a.SosRequest.Status == "active" || a.SosRequest.Status == "pending")));
     public Task<bool> BusyAsync(Guid supporter, Guid? exceptSos, CancellationToken ct) => db.RescueRequests.AnyAsync(a => a.SupporterUserId == supporter && (!exceptSos.HasValue || a.SosRequestId != exceptSos.Value) && (a.Status == "pending" || a.Status == "accepted" || a.Status == "en_route" || a.Status == "arrived") && (a.SosRequest.Status == "active" || a.SosRequest.Status == "pending"), ct);
+    public async Task LockSupporterAsync(Guid id, CancellationToken ct)
+    {
+        // Serialize eligibility checks with credibility updates that lock the same account row.
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM public.app_user WHERE app_user_id = {id} FOR UPDATE", ct);
+        var tracked = db.ChangeTracker.Entries<AppUser>().FirstOrDefault(e => e.Entity.AppUserId == id);
+        if (tracked != null) await tracked.ReloadAsync(ct);
+    }
     public async Task LockSosAsync(Guid id, CancellationToken ct)
     {
         // Coordinate with ordinary SOS updates too: do not reopen a concurrently closed SOS.

@@ -15,6 +15,14 @@ public interface ICredibilitySupportNotifier
         string reason,
         CancellationToken cancellationToken = default);
 
+    Task NotifyCredibilityLevelChangedAsync(
+        Guid recipientUserId,
+        int previousScore,
+        int newScore,
+        string previousLevel,
+        string newLevel,
+        CancellationToken cancellationToken = default);
+
     Task NotifyCredibilityRestoreRequestedAsync(
         Guid requesterUserId,
         Guid restoreRequestId,

@@ -74,6 +74,61 @@ public sealed class ViolationEnforcementServiceTests
     }
 
     [TestMethod]
+    public async Task ApplyAutomaticAsync_WhenCredibilityWasDeducted_PassesPreviousAndNewScoresToLevelChangeService()
+    {
+        var userId = Guid.NewGuid();
+        var behaviorId = Guid.NewGuid();
+        var penalty = new Penalty
+        {
+            PenaltyId = Guid.NewGuid(),
+            BehaviorId = behaviorId,
+            Behavior = new ViolationBehavior
+            {
+                BehaviorId = behaviorId,
+                BehaviorCode = "CUSTOMER_SPAM_SOS",
+                IsActive = true
+            },
+            IsActive = true
+        };
+        var user = new AppUser { AppUserId = userId, CredibilityScore = 49 };
+        var record = new ViolationRecord
+        {
+            ViolationRecordId = Guid.NewGuid(),
+            UserId = userId,
+            BehaviorId = behaviorId,
+            PenaltyId = penalty.PenaltyId,
+            Status = "valid",
+            AppliedCredibilityDeduction = 2,
+            Reason = "Detected SOS spam.",
+            CreatedAt = DateTime.UtcNow
+        };
+        var repository = new Mock<IViolationEnforcementRepository>();
+        repository.Setup(item => item.GetActivePenaltyByBehaviorCodeAsync(
+                "CUSTOMER_SPAM_SOS", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(penalty);
+        repository.Setup(item => item.ApplyAsync(
+                null, userId, penalty.PenaltyId, behaviorId, null, "Detected SOS spam.",
+                "automatic:spam-key", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((record, user));
+        var levelChanges = new Mock<ICredibilityLevelChangeService>();
+        var service = new ViolationEnforcementService(
+            repository.Object,
+            levelChangeService: levelChanges.Object);
+
+        await service.ApplyAutomaticAsync(
+            userId,
+            "CUSTOMER_SPAM_SOS",
+            "Detected SOS spam.",
+            "spam-key");
+
+        levelChanges.Verify(service => service.NotifyIfLevelChangedAsync(
+            userId,
+            51,
+            49,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
     public void ValidateTargetActor_AllowsMatchingSupporter()
     {
         var behavior = new ViolationBehavior

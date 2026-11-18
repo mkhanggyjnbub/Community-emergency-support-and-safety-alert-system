@@ -57,7 +57,6 @@ public sealed class ReportController : ControllerBase
     }
 
     [Authorize(Roles = "Customer,Supporter")]
-    [EnableRateLimiting("reports")]
     [HttpPost("submit")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(6 * 1024 * 1024)]
@@ -73,7 +72,6 @@ public sealed class ReportController : ControllerBase
     }
 
     [Authorize(Roles = "Customer,Supporter")]
-    [EnableRateLimiting("reports")]
     [HttpPost]
     [ProducesResponseType<ApiResponse<CreatedReportResponse>>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Create([FromBody] CreateReportRequest request, CancellationToken cancellationToken)

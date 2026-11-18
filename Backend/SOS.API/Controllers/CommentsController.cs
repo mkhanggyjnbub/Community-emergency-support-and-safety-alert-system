@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using SOS.BLL.DTOs.Comments;
 using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Policies.Credibility;
 using SOS.Shared.Constants;
 using SOS.Shared.Responses;
 
@@ -19,11 +20,16 @@ public sealed class CommentsController : ControllerBase
     private const string CommentDeleters = "Customer,Supporter,MapModerator";
     private readonly ICommentService _commentService;
     private readonly IReportService _reportService;
+    private readonly ICredibilityAccessService _credibilityAccessService;
 
-    public CommentsController(ICommentService commentService, IReportService reportService)
+    public CommentsController(
+        ICommentService commentService,
+        IReportService reportService,
+        ICredibilityAccessService credibilityAccessService)
     {
         _commentService = commentService;
         _reportService = reportService;
+        _credibilityAccessService = credibilityAccessService;
     }
 
     [AllowAnonymous]
@@ -71,6 +77,10 @@ public sealed class CommentsController : ControllerBase
     {
         var userId = ResolveSubjectId(AuthConstants.UserLoginType);
         if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        await _credibilityAccessService.EnsureAllowedAsync(
+            userId.Value,
+            CredibilityFeatureCodes.CommentCreate,
+            cancellationToken);
         try
         {
             var created = await _commentService.CreateAsync(userId.Value, request, cancellationToken);
@@ -147,7 +157,6 @@ public sealed class CommentsController : ControllerBase
     }
 
     [Authorize(Roles = CommentAuthors)]
-    [EnableRateLimiting("reports")]
     [HttpPost("{commentId:guid}/reports")]
     [ProducesResponseType<CommentReportResponse>(StatusCodes.Status201Created)]
     public async Task<ActionResult<CommentReportResponse>> Report(
