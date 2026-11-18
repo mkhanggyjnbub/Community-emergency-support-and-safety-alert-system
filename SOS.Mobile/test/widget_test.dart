@@ -2,7 +2,7 @@ import 'package:community_emergency_sos/app/app.dart';
 import 'package:community_emergency_sos/app/theme.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 

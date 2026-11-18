@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../models/sos_close_reason.dart';
 import '../../providers/sos_provider.dart';

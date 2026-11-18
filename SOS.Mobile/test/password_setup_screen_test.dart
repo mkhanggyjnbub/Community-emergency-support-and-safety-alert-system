@@ -4,7 +4,7 @@ import 'package:community_emergency_sos/models/password_status.dart';
 import 'package:community_emergency_sos/providers/auth_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:community_emergency_sos/presentation/screens/auth/change_password_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 

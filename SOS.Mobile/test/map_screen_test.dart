@@ -19,7 +19,7 @@ import 'package:community_emergency_sos/providers/safety_circle_provider.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
 import 'package:community_emergency_sos/services/live_location_sharing_service.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
@@ -411,6 +411,9 @@ class _FailingMapRepository implements MapRepository {
 
 class _MapSosRepository implements SosRepository {
   final List<SosModel> requests = [];
+
+  @override
+  Future<void> markCompletedByServer(String sosId) async {}
 
   @override
   Future<UserModel?> getCurrentUser() async => const UserModel(

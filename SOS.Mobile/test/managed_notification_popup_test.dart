@@ -1,6 +1,6 @@
 import 'package:community_emergency_sos/models/notification_model.dart';
 import 'package:community_emergency_sos/presentation/components/managed_notification_popup.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

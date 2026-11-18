@@ -2,7 +2,7 @@ import 'package:community_emergency_sos/data/repositories/violation_behavior_rep
 import 'package:community_emergency_sos/models/violation_behavior_model.dart';
 import 'package:community_emergency_sos/presentation/screens/violation_behavior/violation_behavior_screen.dart';
 import 'package:community_emergency_sos/providers/violation_behavior_provider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 

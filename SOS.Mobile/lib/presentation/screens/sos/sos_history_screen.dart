@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
