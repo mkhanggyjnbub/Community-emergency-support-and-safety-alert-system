@@ -55,6 +55,25 @@ class MapApi {
     return MapDirectionsPlan.fromJson(_asJsonObject(response));
   }
 
+  Future<MapDirectionsPlan> getSafeDirections({
+    required RouteCoordinate origin,
+    required RouteCoordinate destination,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'originLatitude': origin.latitude.toString(),
+        'originLongitude': origin.longitude.toString(),
+        'destinationLatitude': destination.latitude.toString(),
+        'destinationLongitude': destination.longitude.toString(),
+        'profile': 'driving',
+      },
+    ).query;
+    final response = await _client.get(
+      '${ApiConstants.map}/safe-directions?$query',
+    );
+    return MapDirectionsPlan.fromSafeDirectionsJson(_asJsonObject(response));
+  }
+
   Future<List<CheckpointModel>> getCheckpoints() async {
     final response = await _client.get('${ApiConstants.map}/checkpoints');
     return _asJsonList(response)

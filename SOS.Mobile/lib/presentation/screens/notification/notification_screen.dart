@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/routes.dart';
+import '../../../app/theme.dart';
 import '../../../models/notification_model.dart';
 import '../../../providers/notification_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
+import '../../components/app_page_chrome.dart';
 import '../../components/sos_user_profile_popup.dart';
 import '../credibility/credibility_task_screen.dart';
 import '../credibility/credibility_history_screen.dart';
@@ -407,7 +409,21 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Notifications')),
+    backgroundColor: AppPalette.ground,
+    appBar: AppBar(
+      backgroundColor: AppPalette.headerStart,
+      foregroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+      title: const Text(
+        'Notification Center',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    ),
     body: Consumer<NotificationProvider>(
       builder: (context, provider, _) {
         if (provider.loading && provider.notifications.isEmpty) {
@@ -430,45 +446,108 @@ class _NotificationScreenState extends State<NotificationScreen> {
         return RefreshIndicator(
           onRefresh: provider.load,
           child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
             children: [
-              if (provider.notifications.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('No notifications yet.'),
+              const AppPageIntro(
+                icon: Icons.notifications_active_rounded,
+                title: 'Notification center',
+                subtitle:
+                    'Safety alerts, SOS updates and community activity in one place.',
+              ),
+              const SizedBox(height: 20),
+              if (provider.notifications.isNotEmpty) ...[
+                Row(
+                  children: [
+                    Container(
+                      width: 4,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        color: AppPalette.headerEnd,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Text(
+                      'Recent updates',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ],
                 ),
-              for (final item in provider.notifications)
-                ListTile(
-                  leading: Icon(
-                    item.isRead
-                        ? Icons.notifications_none
-                        : Icons.notifications_active,
-                  ),
-                  title: Text(
-                    item.title,
-                    style: TextStyle(
-                      fontWeight: item.isRead
-                          ? FontWeight.normal
-                          : FontWeight.bold,
+                const SizedBox(height: 12),
+              ],
+              if (provider.notifications.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(28),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.notifications_none_rounded,
+                          size: 44,
+                          color: AppPalette.textMuted,
+                        ),
+                        SizedBox(height: 12),
+                        Text('No notifications yet.'),
+                      ],
                     ),
                   ),
-                  subtitle: Text(
-                    item.type == 'sos_alert'
-                        ? '${item.summary}\nFrom: ${item.senderName} (${item.senderRole})'
-                        : '${item.summary}\nFrom: ${item.senderName} (${item.senderRole})\n${item.createdAt.toLocal()}',
-                  ),
-                  isThreeLine: true,
-                  onTap: provider.busy ? null : () => _open(item),
-                  trailing: IconButton(
-                    tooltip: 'Delete notification',
-                    onPressed: provider.deletingIds.contains(item.id)
-                        ? null
-                        : () => _delete(item),
-                    icon: provider.deletingIds.contains(item.id)
-                        ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.delete_outline),
+                ),
+              for (final item in provider.notifications)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Card(
+                    color: item.isRead ? Colors.white : AppPalette.primarySoft,
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                      leading: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: _notificationColor(
+                            item,
+                          ).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(
+                          _notificationIcon(item),
+                          color: _notificationColor(item),
+                        ),
+                      ),
+                      title: Text(
+                        item.title,
+                        style: TextStyle(
+                          fontWeight: item.isRead
+                              ? FontWeight.w600
+                              : FontWeight.w800,
+                        ),
+                      ),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          item.type == 'sos_alert'
+                              ? '${item.summary}\nFrom: ${item.senderName} (${item.senderRole})'
+                              : '${item.summary}\nFrom: ${item.senderName} (${item.senderRole})\n${item.createdAt.toLocal()}',
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      isThreeLine: true,
+                      onTap: provider.busy ? null : () => _open(item),
+                      trailing: IconButton(
+                        tooltip: 'Delete notification',
+                        onPressed: provider.deletingIds.contains(item.id)
+                            ? null
+                            : () => _delete(item),
+                        icon: provider.deletingIds.contains(item.id)
+                            ? const SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.delete_outline_rounded),
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -477,4 +556,24 @@ class _NotificationScreenState extends State<NotificationScreen> {
       },
     ),
   );
+
+  Color _notificationColor(NotificationModel item) {
+    if (item.type == 'sos_alert') return AppPalette.emergency;
+    if (item.type.startsWith('safety_circle')) return AppPalette.headerEnd;
+    if (item.type.contains('credibility') || item.type.contains('support')) {
+      return AppPalette.primaryDark;
+    }
+    return const Color(0xFF3974B8);
+  }
+
+  IconData _notificationIcon(NotificationModel item) {
+    if (item.type == 'sos_alert') return Icons.warning_amber_rounded;
+    if (item.type.startsWith('safety_circle')) return Icons.groups_rounded;
+    if (item.type.contains('credibility') || item.type.contains('support')) {
+      return Icons.verified_user_rounded;
+    }
+    return item.isRead
+        ? Icons.notifications_none_rounded
+        : Icons.notifications_active_rounded;
+  }
 }

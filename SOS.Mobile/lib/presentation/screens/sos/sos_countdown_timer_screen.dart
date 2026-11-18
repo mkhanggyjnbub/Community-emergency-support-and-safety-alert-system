@@ -259,14 +259,91 @@ class _CreateTimerArea extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: const SizedBox(
-            height: 220,
-            child: Center(
-              child: Icon(
-                Icons.add_rounded,
-                key: Key('create-countdown-timer-icon'),
-                size: 52,
-                color: AppPalette.primaryDark,
+          child: SizedBox(
+            height: 300,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 158,
+                    height: 158,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          AppPalette.primaryGradientStart,
+                          AppPalette.primarySoft,
+                        ],
+                      ),
+                      border: Border.all(
+                        color: AppPalette.primaryDark,
+                        width: 5,
+                      ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x3008783F),
+                          blurRadius: 22,
+                          offset: Offset(0, 9),
+                        ),
+                      ],
+                    ),
+                    child: const Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.timer_outlined,
+                          color: AppPalette.primaryDark,
+                          size: 34,
+                        ),
+                        SizedBox(height: 8),
+                        Text(
+                          '00:00:00',
+                          style: TextStyle(
+                            color: AppPalette.primaryInk,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.add_circle_rounded,
+                        key: Key('create-countdown-timer-icon'),
+                        size: 27,
+                        color: AppPalette.primaryDark,
+                      ),
+                      SizedBox(width: 8),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'Add countdown',
+                            style: TextStyle(
+                              color: AppPalette.primaryDark,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'Tap to choose a duration',
+                    style: TextStyle(color: AppPalette.textMuted, fontSize: 12),
+                  ),
+                ],
               ),
             ),
           ),

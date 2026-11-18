@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/violation_behavior_model.dart';
 import '../../../providers/violation_behavior_provider.dart';
 
@@ -33,6 +34,7 @@ class _ViolationBehaviorScreenState extends State<ViolationBehaviorScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppPalette.ground,
       appBar: AppBar(title: const Text('Violations')),
       body: Column(
         children: [
@@ -40,6 +42,8 @@ class _ViolationBehaviorScreenState extends State<ViolationBehaviorScreen> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Column(
               children: [
+                const _PageIntro(),
+                const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
                   child: SegmentedButton<String>(
@@ -114,6 +118,75 @@ class _ViolationBehaviorScreenState extends State<ViolationBehaviorScreen> {
   }
 }
 
+class _PageIntro extends StatelessWidget {
+  const _PageIntro();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [AppPalette.headerStart, AppPalette.headerEnd],
+      ),
+      borderRadius: BorderRadius.circular(20),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x26315A2A),
+          blurRadius: 18,
+          offset: Offset(0, 8),
+        ),
+      ],
+    ),
+    child: const Row(
+      children: [
+        _IntroIcon(icon: Icons.policy_rounded),
+        SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Community safety rules',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              SizedBox(height: 4),
+              Text(
+                'Understand unsafe behavior and its severity level.',
+                style: TextStyle(color: Color(0xFFEAF7E2), height: 1.35),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _IntroIcon extends StatelessWidget {
+  const _IntroIcon({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 48,
+    height: 48,
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.16),
+      borderRadius: BorderRadius.circular(15),
+      border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+    ),
+    child: Icon(icon, color: Colors.white, size: 26),
+  );
+}
+
 class _AudienceLabel extends StatelessWidget {
   const _AudienceLabel(this.label);
 
@@ -149,11 +222,6 @@ class _BehaviorCard extends StatelessWidget {
     };
 
     return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFFDDE9E5)),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

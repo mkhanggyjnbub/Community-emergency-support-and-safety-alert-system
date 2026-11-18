@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/routes.dart';
+import '../../../app/theme.dart';
 import '../../../models/user_model.dart';
 import 'package:provider/provider.dart';
 import '../../../providers/session_provider.dart';
@@ -37,10 +38,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     final profile = context.watch<ProfileProvider>();
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F9F8),
+      backgroundColor: AppPalette.ground,
       appBar: AppBar(
         title: const Text('Profile'),
-        backgroundColor: const Color(0xFFF6F9F8),
+        backgroundColor: AppPalette.headerStart,
+        foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
       ),
       body: RefreshIndicator(
@@ -84,7 +86,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   child: const Icon(
                     Icons.emergency_share_outlined,
-                    color: Color(0xFF0FAD7E),
+                    color: AppPalette.primaryDark,
                   ),
                 ),
                 title: const Text(
@@ -247,7 +249,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       child: const Icon(
                         Icons.verified_user_outlined,
-                        color: Color(0xFF0FAD7E),
+                        color: AppPalette.primaryDark,
                       ),
                     ),
                     title: Row(
@@ -302,32 +304,75 @@ class _ProfileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = user?.fullName ?? 'SOS user';
     final initial = name.trim().isEmpty ? 'S' : name.trim()[0].toUpperCase();
-    return Column(
-      children: [
-        CircleAvatar(
-          radius: 42,
-          backgroundColor: const Color(0xFF0FAD7E),
-          child: Text(
-            initial,
-            style: const TextStyle(
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppPalette.headerStart, AppPalette.headerEnd],
+        ),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x30006F62),
+            blurRadius: 22,
+            offset: Offset(0, 9),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: const BoxDecoration(
               color: Colors.white,
-              fontSize: 32,
-              fontWeight: FontWeight.w800,
+              shape: BoxShape.circle,
+            ),
+            child: CircleAvatar(
+              radius: 34,
+              backgroundColor: AppPalette.primarySoft,
+              child: Text(
+                initial,
+                style: const TextStyle(
+                  color: AppPalette.primaryDark,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          name,
-          style: Theme.of(
-            context,
-          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        if (user?.phoneNumber case final phone?) ...[
-          const SizedBox(height: 4),
-          Text(phone, style: const TextStyle(color: Color(0xFF64748B))),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (user?.phoneNumber case final phone?) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    phone,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.82),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded, color: Colors.white),
         ],
-      ],
+      ),
     );
   }
 }

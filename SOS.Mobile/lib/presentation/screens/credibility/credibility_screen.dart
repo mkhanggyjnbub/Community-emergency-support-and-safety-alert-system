@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/credibility_model.dart';
 import '../../../providers/credibility_provider.dart';
 import '../penalty/penalty_screen.dart';
@@ -49,7 +50,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
       case 'banned':
         return const Color(0xFFB91C1C);
       default:
-        return const Color(0xFF0FAD7E);
+        return AppPalette.primaryDark;
     }
   }
 
@@ -84,11 +85,12 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F9F8),
+      backgroundColor: AppPalette.ground,
       appBar: AppBar(
         title: const Text('Community Credibility'),
         centerTitle: true,
-        backgroundColor: const Color(0xFFF6F9F8),
+        backgroundColor: AppPalette.headerStart,
+        foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
       ),
       body: Consumer<CredibilityProvider>(
@@ -126,7 +128,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                       icon: const Icon(Icons.refresh),
                       label: const Text('Try again'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0FAD7E),
+                        backgroundColor: AppPalette.primaryDark,
                         foregroundColor: Colors.white,
                       ),
                     ),
@@ -179,7 +181,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                 _buildActionCard(
                   icon: Icons.history,
                   iconBg: const Color(0xFFD9FAED),
-                  iconColor: const Color(0xFF0FAD7E),
+                  iconColor: AppPalette.primaryDark,
                   title: 'History',
                   subtitle: 'Point changes and restore requests',
                   onTap: () {

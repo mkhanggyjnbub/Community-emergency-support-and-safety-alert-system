@@ -5,6 +5,7 @@ import '../../../models/ekyc_model.dart';
 import '../../../models/app_failure.dart';
 import '../../../providers/ekyc_provider.dart';
 import '../../../services/ekyc_camera_service.dart';
+import '../../components/app_page_chrome.dart';
 
 class EkycScreen extends StatefulWidget {
   const EkycScreen({super.key});
@@ -80,11 +81,13 @@ class _EkycScreenState extends State<EkycScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Text(
-            'Verify your identity',
-            style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
+          const AppPageIntro(
+            icon: Icons.verified_user_rounded,
+            title: 'Verify your identity',
+            subtitle:
+                'Complete secure document and face checks for community features.',
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
           if (p.loading) const LinearProgressIndicator(),
           if (p.error != null)
             Padding(

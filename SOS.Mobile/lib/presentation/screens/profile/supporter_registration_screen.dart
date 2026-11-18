@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
 import '../../../providers/supporter_registration_provider.dart';
+import '../../components/app_page_chrome.dart';
 
 class SupporterRegistrationScreen extends StatefulWidget {
   const SupporterRegistrationScreen({super.key});
@@ -37,15 +38,13 @@ class _SupporterRegistrationScreenState
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Text(
-            'Help your community',
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+          const AppPageIntro(
+            icon: Icons.volunteer_activism_rounded,
+            title: 'Help your community',
+            subtitle:
+                'Apply to respond to nearby SOS requests as a verified Supporter.',
           ),
-          const SizedBox(height: 12),
-          const Text(
-            'Apply to become a Supporter. Your account remains a Customer until your application is approved.',
-          ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
           if (p.busy) const LinearProgressIndicator(),
           if (p.error != null)
             Padding(

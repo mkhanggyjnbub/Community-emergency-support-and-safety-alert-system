@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
 import '../../../models/user_model.dart';
+import '../../components/app_page_chrome.dart';
 
 class PersonalInformationScreen extends StatelessWidget {
   const PersonalInformationScreen({required this.user, super.key});
@@ -69,6 +70,13 @@ class PersonalInformationScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         children: [
+          const AppPageIntro(
+            icon: Icons.badge_rounded,
+            title: 'Personal information',
+            subtitle:
+                'Review the identity and contact details linked to your account.',
+          ),
+          const SizedBox(height: 18),
           Material(
             color: AppPalette.surface,
             shape: RoundedRectangleBorder(

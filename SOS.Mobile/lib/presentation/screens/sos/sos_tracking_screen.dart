@@ -8,6 +8,7 @@ import '../../../app/routes.dart';
 import '../../../app/theme.dart';
 import '../../../models/sos_model.dart';
 import '../../../providers/sos_provider.dart';
+import '../../components/app_page_chrome.dart';
 import '../../components/sos_close_dialog.dart';
 
 class SosTrackingScreen extends StatefulWidget {
@@ -52,6 +53,14 @@ class _SosTrackingScreenState extends State<SosTrackingScreen>
           builder: (context, provider, _) => ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
+              const AppPageIntro(
+                icon: Icons.emergency_share_rounded,
+                title: 'Live SOS status',
+                subtitle:
+                    'Track delivery, supporter responses and rescue progress in real time.',
+                emergency: true,
+              ),
+              const SizedBox(height: 18),
               if (provider.isSosActive)
                 _ActiveSosSheet(provider: provider)
               else

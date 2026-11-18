@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/evidence_model.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/evidence_media_provider.dart';
@@ -219,7 +220,7 @@ class _EvidenceDetailScreenState extends State<_EvidenceDetailView> {
   );
 
   Widget _buildOnline() => Scaffold(
-    backgroundColor: const Color(0xFFF6F9F8),
+    backgroundColor: AppPalette.ground,
     appBar: AppBar(title: const Text('Evidence Details')),
     body: FutureBuilder<EvidenceDetailModel>(
       future: _detail,
@@ -466,7 +467,7 @@ class _EvidencePreview extends StatelessWidget {
 
   Widget _placeholder() => Container(
     color: const Color(0xFFE7F5F0),
-    child: Icon(Icons.image_outlined, size: 72, color: const Color(0xFF0FAD7E)),
+    child: Icon(Icons.image_outlined, size: 72, color: AppPalette.primaryDark),
   );
 }
 

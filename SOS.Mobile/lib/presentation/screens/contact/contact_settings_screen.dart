@@ -5,6 +5,7 @@ import '../../../models/app_failure.dart';
 import '../../../providers/contact_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../services/device_contacts_service.dart';
+import '../../components/app_page_chrome.dart';
 import '../../components/notification_bell.dart';
 
 class ContactSettingsScreen extends StatefulWidget {
@@ -385,6 +386,13 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                       child: ListView(
                         padding: const EdgeInsets.all(16),
                         children: [
+                          const AppPageIntro(
+                            icon: Icons.contact_phone_rounded,
+                            title: 'Emergency contacts',
+                            subtitle:
+                                'Choose who receives calls or messages when you activate SOS.',
+                          ),
+                          const SizedBox(height: 18),
                           Row(
                             children: [
                               Expanded(

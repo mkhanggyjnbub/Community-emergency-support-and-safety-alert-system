@@ -450,6 +450,9 @@ class _MapSosRepository implements SosRepository {
   Future<bool> hasRetryablePendingRequests() async => false;
 
   @override
+  Future<void> markCompletedByServer(String sosId) async {}
+
+  @override
   Future<int> synchronizePendingRequests() async => requests.length;
 
   @override

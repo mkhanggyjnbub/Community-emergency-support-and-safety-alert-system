@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/app_failure.dart';
 import '../../../models/evidence_model.dart';
 import '../../../providers/connectivity_provider.dart';
 import '../../../providers/evidence_provider.dart';
 import '../../../providers/session_provider.dart';
+import '../../components/app_page_chrome.dart';
 import '../../components/notification_bell.dart';
 import 'evidence_detail_screen.dart';
 import 'evidence_form_screen.dart';
@@ -111,38 +113,54 @@ class _EvidenceManagementScreenState extends State<EvidenceManagementScreen> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      Consumer2<EvidenceProvider, ConnectivityProvider>(
-        builder: (context, evidence, connectivity, _) => Theme(
-          data: evidenceTheme(context),
-          child: Scaffold(
-            backgroundColor: const Color(0xFFF6F9F8),
-            appBar: AppBar(
-              title: const Text('Evidence Management'),
-              actions: [
-                const NotificationBell(),
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: IconButton.filled(
-                    tooltip: connectivity.isOnline
-                        ? 'Create Evidence'
-                        : 'Create Evidence offline',
-                    onPressed: _create,
-                    style: IconButton.styleFrom(
-                      backgroundColor: const Color(0xFF0FAD7E),
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: const Icon(Icons.add_rounded),
-                  ),
+  Widget build(
+    BuildContext context,
+  ) => Consumer2<EvidenceProvider, ConnectivityProvider>(
+    builder: (context, evidence, connectivity, _) => Theme(
+      data: evidenceTheme(context),
+      child: Scaffold(
+        backgroundColor: AppPalette.ground,
+        appBar: AppBar(
+          title: const Text('Evidence Management'),
+          actions: [
+            const NotificationBell(),
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: IconButton.filled(
+                tooltip: connectivity.isOnline
+                    ? 'Create Evidence'
+                    : 'Create Evidence offline',
+                onPressed: _create,
+                style: IconButton.styleFrom(
+                  backgroundColor: AppPalette.primaryDark,
+                  foregroundColor: Colors.white,
                 ),
-              ],
+                icon: const Icon(Icons.add_rounded),
+              ),
             ),
-            body: !connectivity.isOnline
-                ? _buildOfflineList(evidence)
-                : _buildEvidenceList(evidence),
-          ),
+          ],
         ),
-      );
+        body: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
+              child: AppPageIntro(
+                icon: Icons.photo_library_rounded,
+                title: 'Evidence vault',
+                subtitle:
+                    'Secure storage for incident photos, videos and audio evidence.',
+              ),
+            ),
+            Expanded(
+              child: !connectivity.isOnline
+                  ? _buildOfflineList(evidence)
+                  : _buildEvidenceList(evidence),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _buildOfflineList(EvidenceProvider provider) => Column(
     children: [
@@ -200,7 +218,7 @@ class _EvidenceManagementScreenState extends State<EvidenceManagementScreen> {
               Icon(
                 Icons.add_photo_alternate_outlined,
                 size: 68,
-                color: Color(0xFF73A99A),
+                color: AppPalette.textMuted,
               ),
               SizedBox(height: 14),
               Text(
@@ -331,7 +349,7 @@ class _EvidencePinSheetState extends State<_EvidencePinSheet> {
                 ),
                 child: const Icon(
                   Icons.lock_outline_rounded,
-                  color: Color(0xFF07966C),
+                  color: AppPalette.primaryDark,
                   size: 28,
                 ),
               ),
@@ -386,7 +404,7 @@ class _EvidencePinSheetState extends State<_EvidencePinSheet> {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: index == _pin.length
-                              ? const Color(0xFF0FAD7E)
+                              ? AppPalette.primaryDark
                               : const Color(0xFFD8E4E0),
                           width: index == _pin.length ? 1.6 : 1,
                         ),
@@ -462,7 +480,7 @@ class _EvidencePinSheetState extends State<_EvidencePinSheet> {
                 child: FilledButton.icon(
                   onPressed: _checking ? null : _verify,
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF0FAD7E),
+                    backgroundColor: AppPalette.primaryDark,
                     foregroundColor: Colors.white,
                     disabledBackgroundColor: const Color(0xFF9BDDC8),
                     disabledForegroundColor: Colors.white,
@@ -616,7 +634,7 @@ class _EvidenceCard extends StatelessWidget {
     child: Icon(
       _iconFor(evidence.mediaType),
       size: 42,
-      color: const Color(0xFF0FAD7E),
+      color: AppPalette.primaryDark,
     ),
   );
 
