@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../providers/supporter_performance_provider.dart';
+import '../../components/app_page_chrome.dart';
 
 class SupporterPerformanceScreen extends StatefulWidget {
   const SupporterPerformanceScreen({super.key});
@@ -57,9 +59,11 @@ class _SupporterPerformanceScreenState
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                const Text(
-                  'Metrics from your rescue tasks.',
-                  style: TextStyle(color: Color(0xFF64748B), height: 1.4),
+                const AppPageIntro(
+                  icon: Icons.insights_rounded,
+                  title: 'Support performance',
+                  subtitle:
+                      'Review rescue volume, completion rate and average response time.',
                 ),
                 const SizedBox(height: 18),
                 GridView.count(
@@ -129,7 +133,7 @@ class _Metric extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: const Color(0xFF0FAD7E)),
+        Icon(icon, color: AppPalette.primaryDark),
         const Spacer(),
         Text(
           label,

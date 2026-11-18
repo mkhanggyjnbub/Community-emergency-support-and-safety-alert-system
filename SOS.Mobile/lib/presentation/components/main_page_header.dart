@@ -25,12 +25,33 @@ class MainPageHeader extends StatelessWidget implements PreferredSizeWidget {
     return AppBar(
       key: const ValueKey('main-page-header'),
       titleSpacing: leading == null ? 20 : 0,
-      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
       leading: leading,
       backgroundColor: backgroundColor,
+      foregroundColor: Colors.white,
+      flexibleSpace: backgroundColor == AppPalette.ground
+          ? const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [AppPalette.headerStart, AppPalette.headerEnd],
+                ),
+              ),
+            )
+          : null,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
-      actions: [...actions, const NotificationBell()],
+      actions: [...actions, const NotificationBell(), const SizedBox(width: 6)],
     );
   }
 }
