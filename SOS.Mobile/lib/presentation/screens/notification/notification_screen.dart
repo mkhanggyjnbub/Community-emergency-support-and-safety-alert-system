@@ -8,7 +8,6 @@ import '../../../app/theme.dart';
 import '../../../models/notification_model.dart';
 import '../../../providers/notification_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
-import '../../components/app_page_chrome.dart';
 import '../../components/sos_user_profile_popup.dart';
 import '../credibility/credibility_task_screen.dart';
 import '../credibility/credibility_history_screen.dart';
@@ -630,24 +629,4 @@ class _NotificationScreenState extends State<NotificationScreen> {
       },
     ),
   );
-
-  Color _notificationColor(NotificationModel item) {
-    if (item.type == 'sos_alert') return AppPalette.emergency;
-    if (item.type.startsWith('safety_circle')) return AppPalette.headerEnd;
-    if (item.type.contains('credibility') || item.type.contains('support')) {
-      return AppPalette.primaryDark;
-    }
-    return const Color(0xFF3974B8);
-  }
-
-  IconData _notificationIcon(NotificationModel item) {
-    if (item.type == 'sos_alert') return Icons.warning_amber_rounded;
-    if (item.type.startsWith('safety_circle')) return Icons.groups_rounded;
-    if (item.type.contains('credibility') || item.type.contains('support')) {
-      return Icons.verified_user_rounded;
-    }
-    return item.isRead
-        ? Icons.notifications_none_rounded
-        : Icons.notifications_active_rounded;
-  }
 }
