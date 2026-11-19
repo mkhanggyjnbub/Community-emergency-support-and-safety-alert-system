@@ -3,12 +3,14 @@ import 'package:provider/provider.dart';
 
 import '../../../models/safety_circle_model.dart';
 import '../../../providers/map_provider.dart';
+import '../../../providers/credibility_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../services/live_location_sharing_service.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
 import '../../components/display_skeleton.dart';
+import '../../components/credibility_access_guard.dart';
 import 'safety_circle_detail_screen.dart';
 import 'safety_circle_join_screen.dart';
 
@@ -24,11 +26,22 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<SafetyCircleProvider>().load();
+      if (mounted) {
+        context.read<SafetyCircleProvider>().load();
+        context.read<CredibilityProvider?>()?.fetchAccessStatus();
+      }
     });
   }
 
   Future<void> _chooseDuration(LiveLocationSharingService sharing) async {
+    if (!await ensureCredibilityFeatureAccess(
+      context,
+      'SAFETY_CIRCLE_MANAGE',
+      action: 'enable Safety Circle location sharing',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final duration = await showModalBottomSheet<String>(
       context: context,
       builder: (context) => SafeArea(
@@ -92,12 +105,22 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                 padding: const EdgeInsets.all(16),
                 children: [
                   FilledButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SafetyCircleJoinScreen(),
-                      ),
-                    ),
+                    onPressed: () async {
+                      if (!await ensureCredibilityFeatureAccess(
+                        context,
+                        'SAFETY_CIRCLE_MANAGE',
+                        action: 'request to join a Safety Circle',
+                      )) {
+                        return;
+                      }
+                      if (!context.mounted) return;
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SafetyCircleJoinScreen(),
+                        ),
+                      );
+                    },
                     icon: const Icon(Icons.qr_code_scanner),
                     label: const Text('Join a Circle by QR or code'),
                   ),
@@ -223,13 +246,23 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        const SafetyCircleJoinScreen(addMember: true),
-                  ),
-                ),
+                onPressed: () async {
+                  if (!await ensureCredibilityFeatureAccess(
+                    context,
+                    'SAFETY_CIRCLE_MANAGE',
+                    action: 'add Safety Circle members',
+                  )) {
+                    return;
+                  }
+                  if (!mounted) return;
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          const SafetyCircleJoinScreen(addMember: true),
+                    ),
+                  );
+                },
                 icon: const Icon(Icons.person_add_alt),
                 label: const Text('Add member'),
               ),
@@ -273,8 +306,18 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                             circles.busy ||
                             circles.consentPending(membership.id)
                         ? null
-                        : (value) =>
-                              circles.changeConsent(membership.id, value),
+                        : (value) async {
+                            if (value &&
+                                !await ensureCredibilityFeatureAccess(
+                                  context,
+                                  'SAFETY_CIRCLE_MANAGE',
+                                  action:
+                                      'enable location sharing with this Safety Circle',
+                                )) {
+                              return;
+                            }
+                            await circles.changeConsent(membership.id, value);
+                          },
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,

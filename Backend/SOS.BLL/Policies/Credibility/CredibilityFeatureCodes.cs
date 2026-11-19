@@ -5,7 +5,6 @@ public static class CredibilityFeatureCodes
     public const string CommentCreate = "COMMENT_CREATE";
     public const string CheckpointWrite = "CHECKPOINT_WRITE";
     public const string DangerousRouteWrite = "DANGEROUS_ROUTE_WRITE";
-    public const string DangerZoneWrite = "DANGER_ZONE_WRITE";
     public const string ReportCreate = "REPORT_CREATE";
     public const string PublicEvidenceCreate = "PUBLIC_EVIDENCE_CREATE";
     public const string PublicEvidenceUpdate = "PUBLIC_EVIDENCE_UPDATE";
@@ -30,19 +29,15 @@ public static class CredibilityFeatureCodes
     public const string MapRead = "MAP_READ";
     public const string ActiveRescueUpdate = "ACTIVE_RESCUE_UPDATE";
 
-    public static IReadOnlyList<string> All { get; } =
+    public static IReadOnlyList<string> Common { get; } =
     [
         CommentCreate,
         CheckpointWrite,
         DangerousRouteWrite,
-        DangerZoneWrite,
         ReportCreate,
         PublicEvidenceCreate,
         PublicEvidenceUpdate,
         SafetyCircleManage,
-        SupporterRegister,
-        SupporterAvailability,
-        SupporterAcceptRescue,
         SosTrigger,
         SosCancel,
         SosShortcutManage,
@@ -56,11 +51,73 @@ public static class CredibilityFeatureCodes
         ViolationBehaviorView,
         PenaltyView,
         NotificationView,
-        MapRead,
+        MapRead
+    ];
+
+    public static IReadOnlyList<string> CustomerOnly { get; } =
+    [
+        SupporterRegister
+    ];
+
+    public static IReadOnlyList<string> SupporterOnly { get; } =
+    [
+        SupporterAvailability,
+        SupporterAcceptRescue,
         ActiveRescueUpdate
     ];
 
+    public static IReadOnlyList<string> RestrictionAwareCommon { get; } =
+    [
+        CommentCreate,
+        CheckpointWrite,
+        DangerousRouteWrite,
+        ReportCreate,
+        SafetyCircleManage
+    ];
+
+    public static IReadOnlyList<string> RestrictionAwareCustomerOnly { get; } =
+    [
+        SupporterRegister
+    ];
+
+    public static IReadOnlyList<string> RestrictionAwareSupporterOnly { get; } =
+    [
+        SupporterAvailability,
+        SupporterAcceptRescue
+    ];
+
+    public static IReadOnlyList<string> All { get; } = Common
+        .Concat(CustomerOnly)
+        .Concat(SupporterOnly)
+        .ToArray();
+
     private static readonly HashSet<string> KnownCodes = new(All, StringComparer.Ordinal);
+
+    public static IReadOnlyList<string> GetForActorType(string? actorType) =>
+        actorType?.Trim().ToUpperInvariant() switch
+        {
+            "CUSTOMER" => Common.Concat(CustomerOnly).ToArray(),
+            "SUPPORTER" => Common.Concat(SupporterOnly).ToArray(),
+            _ => []
+        };
+
+    public static IReadOnlyList<string> GetRestrictionAwareForActorType(string? actorType) =>
+        actorType?.Trim().ToUpperInvariant() switch
+        {
+            "CUSTOMER" => RestrictionAwareCommon
+                .Concat(RestrictionAwareCustomerOnly)
+                .ToArray(),
+            "SUPPORTER" => RestrictionAwareCommon
+                .Concat(RestrictionAwareSupporterOnly)
+                .ToArray(),
+            _ => []
+        };
+
+    public static bool IsApplicableToActorType(string featureCode, string? actorType)
+    {
+        var normalized = Normalize(featureCode);
+        return GetForActorType(actorType).Contains(normalized, StringComparer.Ordinal);
+    }
 
     public static string Normalize(string featureCode)
     {

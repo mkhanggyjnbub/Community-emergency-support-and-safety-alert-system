@@ -457,6 +457,9 @@ class _MapSosRepository implements SosRepository {
 
   @override
   Future<bool> trySyncClose(String sosId) async => true;
+
+  @override
+  Future<void> markCompletedByServer(String sosId) async {}
 }
 
 class _MapLocationService extends LocationService {

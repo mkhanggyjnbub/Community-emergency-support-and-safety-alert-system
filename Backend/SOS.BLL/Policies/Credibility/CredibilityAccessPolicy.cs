@@ -10,7 +10,6 @@ public sealed class CredibilityAccessPolicy
         CredibilityFeatureCodes.CommentCreate,
         CredibilityFeatureCodes.CheckpointWrite,
         CredibilityFeatureCodes.DangerousRouteWrite,
-        CredibilityFeatureCodes.DangerZoneWrite,
         CredibilityFeatureCodes.SupporterRegister,
         CredibilityFeatureCodes.SupporterAvailability,
         CredibilityFeatureCodes.SupporterAcceptRescue
@@ -75,14 +74,14 @@ public sealed class CredibilityAccessPolicy
         if (level is CredibilityLevel.Excellent or CredibilityLevel.Good or CredibilityLevel.Warning)
         {
             return Decision(featureCode, true, CredibilityAccessModes.Allow, currentScore, 0, level,
-                "This feature is available.");
+                GetAvailableMessage(featureCode));
         }
 
         if (RestrictedDeniedFeatures.Contains(featureCode))
         {
             return Decision(featureCode, false, CredibilityAccessModes.Deny, currentScore,
                 CredibilityLevels.WarningMinimumScore, level,
-                $"This feature requires a credibility score of at least {CredibilityLevels.WarningMinimumScore}.");
+                GetMinimumScoreMessage(featureCode, CredibilityLevels.WarningMinimumScore));
         }
 
         if (featureCode == CredibilityFeatureCodes.ReportCreate)
@@ -122,7 +121,9 @@ public sealed class CredibilityAccessPolicy
         {
             return Decision(featureCode, false, CredibilityAccessModes.ReadOnly, currentScore,
                 CredibilityLevels.RestrictedMinimumScore, level,
-                $"Safety Circle settings are read-only until the credibility score reaches {CredibilityLevels.RestrictedMinimumScore}.");
+                $"Adding or removing Safety Circle members, reviewing join requests, renaming members, " +
+                $"and enabling location sharing are unavailable until the credibility score reaches " +
+                $"{CredibilityLevels.RestrictedMinimumScore}. Viewing members and disabling location sharing remain available.");
         }
 
         return Decision(featureCode, true, CredibilityAccessModes.Allow, currentScore, 0, level,
@@ -138,4 +139,41 @@ public sealed class CredibilityAccessPolicy
         CredibilityLevel level,
         string message) =>
         new(featureCode, isAllowed, accessMode, currentScore, requiredScore, level, message);
+
+    private static string GetAvailableMessage(string featureCode) => featureCode switch
+    {
+        CredibilityFeatureCodes.CommentCreate => "Creating comments is available.",
+        CredibilityFeatureCodes.CheckpointWrite =>
+            "Creating, updating, and deleting checkpoint contributions are available.",
+        CredibilityFeatureCodes.DangerousRouteWrite =>
+            "Creating, updating, and deleting dangerous-route contributions are available.",
+        CredibilityFeatureCodes.SupporterRegister => "Submitting a Supporter registration is available.",
+        CredibilityFeatureCodes.SupporterAvailability => "Turning on Ready status is available.",
+        CredibilityFeatureCodes.SupporterAcceptRescue => "Accepting new rescue missions is available.",
+        CredibilityFeatureCodes.ReportCreate => "Submitting reports is available at the standard rate.",
+        CredibilityFeatureCodes.PublicEvidenceCreate =>
+            "Submitting public evidence is available without credibility review.",
+        CredibilityFeatureCodes.PublicEvidenceUpdate =>
+            "Updating public evidence is available without credibility review.",
+        CredibilityFeatureCodes.SafetyCircleManage =>
+            "Managing Safety Circle members, join requests, names, and location-sharing settings is available.",
+        _ => "This feature is available."
+    };
+
+    private static string GetMinimumScoreMessage(string featureCode, int requiredScore) => featureCode switch
+    {
+        CredibilityFeatureCodes.CommentCreate =>
+            $"Creating comments requires a credibility score of at least {requiredScore}.",
+        CredibilityFeatureCodes.CheckpointWrite =>
+            $"Creating, updating, or deleting checkpoint contributions requires a credibility score of at least {requiredScore}.",
+        CredibilityFeatureCodes.DangerousRouteWrite =>
+            $"Creating, updating, or deleting dangerous-route contributions requires a credibility score of at least {requiredScore}.",
+        CredibilityFeatureCodes.SupporterRegister =>
+            $"Registering as a Supporter requires a credibility score of at least {requiredScore}.",
+        CredibilityFeatureCodes.SupporterAvailability =>
+            $"Turning on Ready status requires a credibility score of at least {requiredScore}.",
+        CredibilityFeatureCodes.SupporterAcceptRescue =>
+            $"Accepting a new rescue mission requires a credibility score of at least {requiredScore}.",
+        _ => $"This feature requires a credibility score of at least {requiredScore}."
+    };
 }

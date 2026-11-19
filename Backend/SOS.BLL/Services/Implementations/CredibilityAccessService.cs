@@ -17,6 +17,7 @@ public sealed class CredibilityAccessService(
         CancellationToken cancellationToken = default)
     {
         var user = await GetCurrentUserAsync(userId, cancellationToken);
+        EnsureFeatureAppliesToUser(user, featureCode);
         return Evaluate(user, featureCode);
     }
 
@@ -26,6 +27,7 @@ public sealed class CredibilityAccessService(
         CancellationToken cancellationToken = default)
     {
         var user = await GetCurrentUserAsync(userId, cancellationToken);
+        EnsureFeatureAppliesToUser(user, featureCode);
         var isSuspended = IsSuspended(user);
         accessPolicy.EnsureAllowed(
             featureCode,
@@ -39,7 +41,7 @@ public sealed class CredibilityAccessService(
         CancellationToken cancellationToken = default)
     {
         var user = await GetCurrentUserAsync(userId, cancellationToken);
-        return CredibilityFeatureCodes.All
+        return CredibilityFeatureCodes.GetRestrictionAwareForActorType(user.UserType)
             .Select(featureCode => Evaluate(user, featureCode))
             .ToArray();
     }
@@ -49,7 +51,7 @@ public sealed class CredibilityAccessService(
         CancellationToken cancellationToken = default)
     {
         var user = await GetCurrentUserAsync(userId, cancellationToken);
-        var decisions = CredibilityFeatureCodes.All
+        var decisions = CredibilityFeatureCodes.GetRestrictionAwareForActorType(user.UserType)
             .Select(featureCode => Evaluate(user, featureCode))
             .ToArray();
         var level = CredibilityLevels.GetLevel(user.CredibilityScore);
@@ -86,6 +88,15 @@ public sealed class CredibilityAccessService(
             user.CredibilityScore,
             isSuspended,
             isActive);
+    }
+
+    private static void EnsureFeatureAppliesToUser(AppUser user, string featureCode)
+    {
+        if (!CredibilityFeatureCodes.IsApplicableToActorType(featureCode, user.UserType))
+        {
+            throw new UnauthorizedAccessException(
+                $"Feature '{featureCode}' is not available for {user.UserType} accounts.");
+        }
     }
 
     private static bool IsSuspended(AppUser user) =>

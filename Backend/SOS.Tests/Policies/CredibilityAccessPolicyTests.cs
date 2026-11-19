@@ -95,6 +95,16 @@ public sealed class CredibilityAccessPolicyTests
         var critical = _policy.Evaluate(CredibilityFeatureCodes.SafetyCircleManage, 19);
         Assert.IsFalse(critical.IsAllowed);
         Assert.AreEqual(CredibilityAccessModes.ReadOnly, critical.AccessMode);
+        StringAssert.Contains(critical.Message, "adding or removing Safety Circle members", StringComparison.OrdinalIgnoreCase);
+        StringAssert.Contains(critical.Message, "Viewing members", StringComparison.Ordinal);
+    }
+
+    [TestMethod]
+    public void Evaluate_CheckpointWrite_MessageExplainsRestrictedOperations()
+    {
+        var result = _policy.Evaluate(CredibilityFeatureCodes.CheckpointWrite, 49);
+
+        StringAssert.Contains(result.Message, "Creating, updating, or deleting checkpoint contributions");
     }
 
     [TestMethod]
