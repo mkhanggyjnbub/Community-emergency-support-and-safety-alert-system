@@ -1,5 +1,6 @@
-import { openReportForm } from "./reportForm.js";
+import { openReportForm } from "./reportForm.js?v=20261119.2";
 import { commentService } from "../services/commentService.js";
+import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
 
 const PAGE_SIZE = 10;
 
@@ -58,7 +59,7 @@ function requestCommentRealtime(action, targetType, targetId) {
   });
 }
 
-export function createMapComments(targetType, targetId, session) {
+export function createMapComments(targetType, targetId, session, access = {}) {
   const section = element("section", "map-comments");
   const disclosure = element("details", "map-comments__disclosure");
   const summary = element("summary", "map-comments__summary");
@@ -107,6 +108,12 @@ export function createMapComments(targetType, targetId, session) {
   disclosure.append(controls, status, list, more);
 
   const canCreate = session?.loginType === "USER" && ["Customer", "Supporter"].includes(session?.role);
+  const commentAccess = access.accessDecision;
+  const commentRestricted = commentAccess?.isAllowed === false;
+  const restrictionMessage = commentRestricted
+    ? `Creating comments requires at least ${commentAccess.requiredScore || 50} credibility points.`
+      + (Number.isFinite(Number(access.currentScore)) ? ` Current score: ${Number(access.currentScore)}.` : "")
+    : "";
   const canUseRealtime = ["Customer", "Supporter", "MapModerator"].includes(session?.role);
   let composerForm = null;
   let composerPanel = null;
@@ -122,6 +129,11 @@ export function createMapComments(targetType, targetId, session) {
     input.rows = 2;
     input.placeholder = "Write a comment";
     input.setAttribute("aria-label", "Comment content");
+    input.readOnly = commentRestricted;
+    if (commentRestricted) {
+      input.placeholder = "Comments are locked by your credibility score";
+      input.addEventListener("focus", () => { status.textContent = restrictionMessage; });
+    }
     const remaining = element("small", "map-comments__counter", "0/1000");
     const submit = iconButton("Post comment", ICON_PATHS.send, "map-comments__send");
     submit.type = "submit";
@@ -133,7 +145,7 @@ export function createMapComments(targetType, targetId, session) {
     const updateSubmitState = () => {
       const seconds = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
       const coolingDown = seconds > 0;
-      submit.disabled = posting || loading || coolingDown || !input.value.trim() || input.value.length > 1000;
+      submit.disabled = commentRestricted || posting || loading || coolingDown || !input.value.trim() || input.value.length > 1000;
       submit.classList.toggle("map-comments__send--countdown", coolingDown);
       submit.replaceChildren(coolingDown
         ? document.createTextNode(`Wait ${seconds}s`)
@@ -164,6 +176,7 @@ export function createMapComments(targetType, targetId, session) {
     });
     inputShell.append(input, remaining, submit);
     form.append(inputShell);
+    if (commentRestricted) status.textContent = restrictionMessage;
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (submit.disabled || posting) return;
@@ -180,7 +193,10 @@ export function createMapComments(targetType, targetId, session) {
           ? "Your comment was saved but hidden for violating community guidelines."
           : "Comment posted.";
       } catch (error) {
-        if (error.status === 429) {
+        const credibilityMessage = credibilityAccessErrorMessage(error);
+        if (credibilityMessage) {
+          status.textContent = credibilityMessage;
+        } else if (error.status === 429) {
           const seconds = error.retryAfter || 1;
           startCooldown(seconds);
           status.textContent = `You are posting comments too quickly. Please try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;

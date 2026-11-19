@@ -9,19 +9,13 @@ using SOS.DAL.Repositories.Models;
 using System.Text.Json;
 using SOS.DAL.ExternalServices.Interfaces;
 using Microsoft.Extensions.Logging;
+using SOS.BLL.Policies.Credibility;
+using SOS.BLL.DTOs.Credibility;
 
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class ReportService : IReportService
 {
-    private static readonly HashSet<string> SystemDetectedBehaviorCodes =
-        new(StringComparer.OrdinalIgnoreCase)
-        {
-            "CUSTOMER_SPAM_SOS",
-            "CUSTOMER_NO_CONFIRM",
-            "SUPPORTER_ABANDON_MISSION"
-        };
-
     private readonly IEmailSender? _emails;
     private readonly INotificationRealtimePublisher? _notificationRealtime;
     private readonly IReportAccessContext? _access;
@@ -33,17 +27,20 @@ public sealed class ReportService : IReportService
     private readonly IReportImageStorage? _images;
     private readonly ILogger<ReportService>? _logger;
     private readonly IViolationBehaviorRepository? _behaviors;
+    private readonly CredibilityAccessPolicy? _credibilityPolicy;
 
     public ReportService(
         IReportRepository reportRepository,
         ICommentRepository commentRepository,
         TimeProvider timeProvider,
-        IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null, IViolationBehaviorRepository? behaviors = null, IReportAccessContext? access = null, IEmailSender? emails = null, INotificationRealtimePublisher? notificationRealtime = null)
+        IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null, IViolationBehaviorRepository? behaviors = null, IReportAccessContext? access = null, IEmailSender? emails = null, INotificationRealtimePublisher? notificationRealtime = null,
+        CredibilityAccessPolicy? credibilityPolicy = null)
     {
         _reportRepository = reportRepository; _access = access; _emails = emails; _notificationRealtime = notificationRealtime;
         _commentRepository = commentRepository;
         _timeProvider = timeProvider;
         _users = users; _sos = sos; _images = images; _logger = logger; _behaviors = behaviors;
+        _credibilityPolicy = credibilityPolicy;
     }
 
     public async Task<ReportSubjectsResponse> GetSubjectsAsync(ReportSubjectsRequest request, CancellationToken cancellationToken)
@@ -251,6 +248,8 @@ public sealed class ReportService : IReportService
         if (user is null || user.Status != "active" || user.UserType is not ("Customer" or "Supporter"))
             throw new UnauthorizedAccessException("An active Customer or Supporter account is required.");
 
+        ViolationBehavior? selectedBehaviorEntity = null;
+
         // Legacy mobile comment reporting remains reason-only. New report HTTP endpoints require BehaviorId.
         // Resolve the canonical name on the server; never trust a name submitted by a browser.
         if (request.BehaviorId is Guid behaviorId)
@@ -259,9 +258,7 @@ public sealed class ReportService : IReportService
                 : await _behaviors.GetByIdAsync(behaviorId, cancellationToken: cancellationToken);
             if (behavior is null || !behavior.IsActive)
                 throw new ArgumentException("The selected violation behavior is unavailable. Refresh the list and select again.");
-            if (SystemDetectedBehaviorCodes.Contains(behavior.BehaviorCode))
-                throw new ArgumentException(
-                    "This violation is determined from system activity and cannot be selected in a user report.");
+            selectedBehaviorEntity = behavior;
             reason = $"{behavior.BehaviorName.Trim()} - {reason}";
             if (reason.Length > 1000)
                 throw new ArgumentException("The violation behavior and report reason together cannot exceed 1000 characters. Shorten your description.");
@@ -281,6 +278,11 @@ public sealed class ReportService : IReportService
                 ?? throw new KeyNotFoundException("The report target is unavailable.");
         }
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+        await EnforceReportCredibilityAsync(
+            user,
+            targetType == "sos" || string.Equals(selectedBehaviorEntity?.Severity, "critical", StringComparison.OrdinalIgnoreCase),
+            now,
+            cancellationToken);
         if (targetType == "sos")
         {
             var sos = _sos is null ? null : await _sos.GetByRequestIdAsync(request.TargetId, cancellationToken);
@@ -340,6 +342,112 @@ public sealed class ReportService : IReportService
             }
             throw;
         }
+    }
+
+    public async Task<ReportSubmissionAccessResponse> GetSubmissionAccessAsync(
+        Guid reporterUserId,
+        CancellationToken cancellationToken)
+    {
+        if (reporterUserId == Guid.Empty)
+            throw new UnauthorizedAccessException("A user account is required.");
+
+        var user = await _users.FirstOrDefaultAsync(
+            item => item.AppUserId == reporterUserId,
+            cancellationToken);
+        if (user is null || user.Status != "active" || user.UserType is not ("Customer" or "Supporter"))
+            throw new UnauthorizedAccessException("An active Customer or Supporter account is required.");
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var decision = (_credibilityPolicy ?? new CredibilityAccessPolicy()).Evaluate(
+            CredibilityFeatureCodes.ReportCreate,
+            user.CredibilityScore,
+            user.SuspensionIsPermanent || user.SuspendedUntil > now ||
+                string.Equals(user.Status, "suspended", StringComparison.OrdinalIgnoreCase),
+            string.Equals(user.Status, "active", StringComparison.OrdinalIgnoreCase));
+
+        if (!decision.IsAllowed)
+        {
+            return new ReportSubmissionAccessResponse(
+                user.CredibilityScore,
+                decision.CurrentLevel.ToString(),
+                decision.AccessMode,
+                false,
+                0,
+                0,
+                0,
+                0,
+                false,
+                true,
+                decision.Message);
+        }
+
+        var restricted = decision.AccessMode == CredibilityAccessModes.RateLimit;
+        var limit = restricted
+            ? CredibilityReportLimits.RestrictedLimitPerHour
+            : CredibilityReportLimits.StandardLimitPerMinute;
+        var windowMinutes = restricted
+            ? CredibilityReportLimits.RestrictedWindowMinutes
+            : CredibilityReportLimits.StandardWindowMinutes;
+        var used = await _reportRepository.CountCreatedByReporterSinceAsync(
+            reporterUserId,
+            now.AddMinutes(-windowMinutes),
+            cancellationToken);
+
+        return new ReportSubmissionAccessResponse(
+            user.CredibilityScore,
+            decision.CurrentLevel.ToString(),
+            decision.AccessMode,
+            true,
+            limit,
+            used,
+            Math.Max(0, limit - used),
+            windowMinutes,
+            decision.AccessMode == CredibilityAccessModes.RequireReview,
+            true,
+            decision.Message);
+    }
+
+    private async Task EnforceReportCredibilityAsync(
+        AppUser user,
+        bool isSeriousSafetyReport,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        if (_credibilityPolicy is null || isSeriousSafetyReport) return;
+
+        var decision = _credibilityPolicy.Evaluate(
+            CredibilityFeatureCodes.ReportCreate,
+            user.CredibilityScore,
+            user.SuspensionIsPermanent || user.SuspendedUntil > now ||
+                string.Equals(user.Status, "suspended", StringComparison.OrdinalIgnoreCase),
+            string.Equals(user.Status, "active", StringComparison.OrdinalIgnoreCase));
+        if (!decision.IsAllowed)
+            _credibilityPolicy.EnsureAllowed(
+                CredibilityFeatureCodes.ReportCreate,
+                user.CredibilityScore,
+                user.SuspensionIsPermanent || user.SuspendedUntil > now,
+                true);
+
+        var isRestrictedRate = decision.AccessMode == CredibilityAccessModes.RateLimit;
+        var windowStart = isRestrictedRate ? now.AddHours(-1) : now.AddMinutes(-1);
+        var limit = isRestrictedRate
+            ? CredibilityReportLimits.RestrictedLimitPerHour
+            : CredibilityReportLimits.StandardLimitPerMinute;
+        var recentCount = await _reportRepository.CountCreatedByReporterSinceAsync(
+            user.AppUserId,
+            windowStart,
+            cancellationToken);
+        if (recentCount < limit) return;
+
+        var denied = decision with
+        {
+            IsAllowed = false,
+            AccessMode = CredibilityAccessModes.RateLimit,
+            Message = isRestrictedRate
+                ? $"Accounts at this credibility level can submit at most {limit} reports per hour. Try again later."
+                : $"You can submit at most {limit} reports per minute. Try again later."
+        };
+        throw new CredibilityAccessException(CredibilityAccessErrorCodes.RateLimited, denied);
     }
 
     public async Task<ReportListResponse> GetAsync(ReportListRequest request, CancellationToken cancellationToken)

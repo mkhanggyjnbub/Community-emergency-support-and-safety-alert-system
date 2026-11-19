@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../../../app/theme.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../providers/safety_circle_provider.dart';
+import '../../../providers/credibility_provider.dart';
+import '../../components/credibility_access_guard.dart';
 import '../../components/notification_bell.dart';
 
 class SafetyCircleJoinScreen extends StatefulWidget {
@@ -31,6 +33,9 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    });
     if (widget.scanOnOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scan();
@@ -84,6 +89,16 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
   }
 
   Future<void> _submitAction() async {
+    if (!await ensureCredibilityFeatureAccess(
+      context,
+      'SAFETY_CIRCLE_MANAGE',
+      action: widget.addMember
+          ? 'add Safety Circle members'
+          : 'request to join a Safety Circle',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final code = widget.addMember ? _memberPreview?.code : _joinPreview?.code;
     if (code == null || _busy) return;
     setState(() {

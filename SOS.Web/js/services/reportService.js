@@ -1,5 +1,5 @@
 import { penaltyService } from "./penaltyService.js";
-import { reportApi } from "../api/reportApi.js";
+import { reportApi } from "../api/reportApi.js?v=20261119.2";
 import { violationBehaviorService } from "./violationBehaviorService.js";
 import { authService } from "./authService.js";
 function data(response) {
@@ -12,6 +12,15 @@ function page(response) {
   return result;
 }
 export const reportService = {
+  async getSubmissionAccess() {
+    const result = data(await reportApi.getSubmissionAccess());
+    if (!Number.isFinite(result.score) || !Number.isInteger(result.limit)
+        || !Number.isInteger(result.used) || !Number.isInteger(result.remaining)
+        || !Number.isInteger(result.windowMinutes)) {
+      throw new Error("The report submission access response is invalid.");
+    }
+    return result;
+  },
   async getBehaviors() {
     const items = [];
     let pageNumber = 1, totalPages;

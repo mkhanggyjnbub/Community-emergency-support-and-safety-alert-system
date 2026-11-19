@@ -1,3 +1,4 @@
+using SOS.BLL.Policies.Credibility;
 using Microsoft.Extensions.Configuration;
 using SOS.BLL.DTOs.Rescue;
 using SOS.BLL.DTOs.Realtime;
@@ -30,7 +31,7 @@ public sealed class RescueService(
     IGenericRepository<NotificationRecipient>? notificationRecipients = null,
     ISupporterCoordinationRepository? coordination = null,
     IAuthUnitOfWork? work = null,
-    ICredibilitySupportRealtimePublisher? performanceRealtime = null, IConfiguration? configuration = null) : IRescueService
+    ICredibilitySupportRealtimePublisher? performanceRealtime = null, IConfiguration? configuration = null, CredibilityAccessPolicy? credibilityPolicy = null) : IRescueService
 {
     private const int CompletionRewardPoints = 10;
     private const int DailyRescueRewardPointCap = 50;
@@ -209,12 +210,19 @@ public sealed class RescueService(
             throw new ArgumentException("An SOS request is required.", nameof(sosRequestId));
 
         if (coordination is not null) {
+            await coordination.LockSupporterAsync(supporterUserId, cancellationToken);
             await coordination.LockSosAsync(sosRequestId, cancellationToken);
             await coordination.ExpirePendingAsync(supporterUserId, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
         }
         var supporter = await EnsureEligibleSupporterAsync(
             supporterUserId,
             cancellationToken);
+        credibilityPolicy?.EnsureAllowed(
+            CredibilityFeatureCodes.SupporterAcceptRescue,
+            supporter.CredibilityScore,
+            supporter.SuspensionIsPermanent || supporter.SuspendedUntil > timeProvider.GetUtcNow().UtcDateTime ||
+                string.Equals(supporter.Status, "suspended", StringComparison.OrdinalIgnoreCase),
+            string.Equals(supporter.Status, "active", StringComparison.OrdinalIgnoreCase));
         if (await rescues.ExistsAsync(
                 rescue => rescue.SupporterUserId == supporterUserId &&
                     rescue.SosRequestId == sosRequestId &&

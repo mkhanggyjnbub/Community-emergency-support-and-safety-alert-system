@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SOS.BLL.Exceptions;
+using SOS.BLL.DTOs.Credibility;
 using SOS.Shared.Responses;
 
 namespace SOS.API.Middleware;
@@ -84,6 +85,12 @@ public sealed class ExceptionHandlingMiddleware(
             LoginAccessDeniedException or AccountDisabledException => (
                 StatusCodes.Status403Forbidden,
                 ApiResponse<object>.Fail(exception.Message)),
+            CredibilityAccessException credibility => (
+                StatusCodes.Status403Forbidden,
+                ApiResponse<object>.Fail(
+                    credibility.Code,
+                    credibility.Message,
+                    CredibilityAccessErrorData.FromDecision(credibility.Decision))),
             ForbiddenException => (
                 StatusCodes.Status403Forbidden,
                 ApiResponse<object>.Fail(exception.Message)),

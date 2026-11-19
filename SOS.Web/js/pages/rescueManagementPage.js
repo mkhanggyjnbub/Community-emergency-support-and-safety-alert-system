@@ -1,6 +1,7 @@
 import { rescueService } from "../services/rescueService.js";
 import { supportAvailabilityService } from "../services/supportAvailabilityService.js";
 import { supportAssignmentService } from "../services/supportAssignmentService.js";
+import { credibilityService } from "../services/credibilityService.js";
 
 const HISTORY_PAGE_SIZE = 20;
 const RESCUE_DETAIL_PAGE = new URL("../../pages/rescue/rescue-detail.html", import.meta.url);
@@ -38,7 +39,7 @@ function badge(value) {
   return node;
 }
 
-function assignmentRow(item, onRespond) {
+function assignmentRow(item, onRespond, canAccept = true, restrictionMessage = "") {
   const article = element("article", "rescue-item rescue-assignment");
   article.dataset.assignmentId = String(item.assignmentId || "");
   const heading = element("div", "rescue-item__heading");
@@ -56,6 +57,8 @@ function assignmentRow(item, onRespond) {
   const actions = element("div", "rescue-item__actions");
   const accept = element("button", "rescue-accept", "Accept");
   accept.type = "button";
+  accept.disabled = !canAccept;
+  if (!canAccept) accept.title = restrictionMessage;
   accept.dataset.assignmentResponse = "accept";
   accept.addEventListener("click", () => onRespond(item, true));
   const decline = element("button", "rescue-detail-action", "Decline");
@@ -115,7 +118,8 @@ function requestRow(item, onAccept, onAdditionalRequest, onViewDetail, actionSta
       actionState?.busy ? "Accepting..." : "Accept support",
     );
     button.type = "button";
-    button.disabled = actionState?.busy === true;
+    button.disabled = actionState?.busy === true || actionState?.locked === true;
+    if (actionState?.locked) button.title = actionState.message || "This action is locked.";
     button.setAttribute("aria-label", `Accept support for ${detail?.requesterName || "this SOS request"}`);
     button.addEventListener("click", () => onAccept(item));
     actions.append(button);
@@ -242,6 +246,10 @@ export async function mountRescueManagementPage(root, {
     assignmentRefresh: root.querySelector("[data-support-assignment-refresh]"),
   };
   if (Object.values(controls).some((control) => !control)) throw new Error("Rescue controls are unavailable.");
+  const accessLink = element("a", "rescue-credibility-link", "View credibility access status");
+  accessLink.href = "../profile/credibility_management.html?tab=access";
+  accessLink.hidden = true;
+  controls.feedback.after(accessLink);
   const additionalDialog = createAdditionalRequestDialog();
 
   let enabled = false, modeBusy = true, requestBusy = false, historyBusy = false, historyLoaded = false, disposed = false;
@@ -251,6 +259,30 @@ export async function mountRescueManagementPage(root, {
   let requestReloadPending = false;
   let additionalRequestItem = null, additionalRequestBusy = false;
   let assignmentItems = [], assignmentBusy = false, assignmentRefreshTimer;
+  let availabilityAccess = null, acceptAccess = null, accessScore = null;
+
+  function accessMessage(decision) {
+    if (!decision) return "";
+    if (decision.requiredScore > Number(accessScore)) {
+      return `Requires ${decision.requiredScore} credibility points. Current score: ${accessScore}.`;
+    }
+    return decision.message || "This feature is restricted by your current credibility level.";
+  }
+
+  async function loadCredibilityAccess() {
+    try {
+      const status = await credibilityService.getAccess();
+      if (disposed) return;
+      accessScore = status.score;
+      availabilityAccess = status.features.find((item) => item.featureCode === "SUPPORTER_AVAILABILITY") ?? null;
+      acceptAccess = status.features.find((item) => item.featureCode === "SUPPORTER_ACCEPT_RESCUE") ?? null;
+      renderMode(controls.feedback.textContent, controls.feedback.dataset.tone);
+      renderAssignments();
+      renderRequests(requestItems);
+    } catch {
+      // The API operation remains authoritative when access status cannot be preloaded.
+    }
+  }
 
   function renderAssignments() {
     controls.assignmentList.replaceChildren();
@@ -260,7 +292,12 @@ export async function mountRescueManagementPage(root, {
     if (!assignmentItems.length) {
       controls.assignmentList.append(statePanel("No Dispatcher requests", "New requests assigned directly to you will appear here."));
     } else {
-      assignmentItems.forEach((item) => controls.assignmentList.append(assignmentRow(item, respondToAssignment)));
+      assignmentItems.forEach((item) => controls.assignmentList.append(assignmentRow(
+        item,
+        respondToAssignment,
+        acceptAccess?.isAllowed !== false,
+        accessMessage(acceptAccess),
+      )));
     }
   }
 
@@ -285,6 +322,10 @@ export async function mountRescueManagementPage(root, {
 
   async function respondToAssignment(item, accept) {
     if (assignmentBusy || disposed) return;
+    if (accept && acceptAccess?.isAllowed === false) {
+      window.alert(accessMessage(acceptAccess));
+      return;
+    }
     const action = accept ? "accept" : "decline";
     if (!window.confirm(`${accept ? "Accept" : "Decline"} this support request?`)) return;
     assignmentBusy = true;
@@ -314,10 +355,13 @@ export async function mountRescueManagementPage(root, {
 
   function renderMode(message = "", tone = "") {
     controls.toggle.checked = enabled;
-    controls.toggle.disabled = modeBusy;
+    const locked = !enabled && availabilityAccess?.isAllowed === false;
+    controls.toggle.disabled = modeBusy || locked;
+    controls.toggle.title = locked ? accessMessage(availabilityAccess) : "";
     controls.title.textContent = modeBusy ? "Updating availability..." : describe(enabled);
-    controls.feedback.textContent = message;
-    controls.feedback.dataset.tone = tone;
+    controls.feedback.textContent = locked ? accessMessage(availabilityAccess) : message;
+    controls.feedback.dataset.tone = locked ? "error" : tone;
+    accessLink.hidden = !locked;
     root.setAttribute("aria-busy", String(modeBusy));
   }
 
@@ -337,7 +381,14 @@ export async function mountRescueManagementPage(root, {
         acceptRequest,
         openAdditionalRequest,
         openRescueDetail,
-        requestActions.get(item.sosRequestId),
+        acceptAccess?.isAllowed === false && !item.rescueRequestId
+          ? {
+              ...requestActions.get(item.sosRequestId),
+              locked: true,
+              tone: "error",
+              message: accessMessage(acceptAccess),
+            }
+          : requestActions.get(item.sosRequestId),
       )));
     }
   }
@@ -443,6 +494,11 @@ export async function mountRescueManagementPage(root, {
 
   async function acceptRequest(item) {
     if (disposed || requestActions.get(item.sosRequestId)?.busy || item.rescueRequestId) return;
+    if (acceptAccess?.isAllowed === false) {
+      requestActions.set(item.sosRequestId, { tone: "error", message: accessMessage(acceptAccess) });
+      renderRequests(requestItems);
+      return;
+    }
     requestActions.set(item.sosRequestId, { busy: true, message: "Recording your response..." });
     renderRequests(requestItems);
     try {
@@ -554,6 +610,7 @@ export async function mountRescueManagementPage(root, {
     void loadAssignments({ silent: true });
     if (historyLoaded) void loadHistory();
   }
+  function credibilityRefresh() { void loadCredibilityAccess(); }
 
   root.querySelectorAll("[data-rescue-tab]").forEach((tab) => tab.addEventListener("click", selectTab));
   controls.toggle.addEventListener("change", updateMode);
@@ -570,8 +627,10 @@ export async function mountRescueManagementPage(root, {
   document.addEventListener("sos:notification-sync", realtimeStateRefresh);
   document.addEventListener("sos:sos-updated", realtimeStateRefresh);
   document.addEventListener("sos:rescue-status-changed", realtimeStateRefresh);
+  document.addEventListener("sos:credibility-changed", credibilityRefresh);
 
   renderMode();
+  await loadCredibilityAccess();
   try {
     const profile = await availability.getProfile();
     if (disposed) return () => {};
@@ -599,10 +658,12 @@ export async function mountRescueManagementPage(root, {
     window.clearTimeout(assignmentRefreshTimer);
     additionalDialog.form.removeEventListener("submit", submitAdditionalRequest);
     additionalDialog.dialog.remove();
+    accessLink.remove();
     document.removeEventListener("sos:notification-received", realtimeRefresh);
     document.removeEventListener("sos:notification-sync", realtimeStateRefresh);
     document.removeEventListener("sos:sos-updated", realtimeStateRefresh);
     document.removeEventListener("sos:rescue-status-changed", realtimeStateRefresh);
+    document.removeEventListener("sos:credibility-changed", credibilityRefresh);
     availability.dispose?.();
   };
   window.addEventListener("pagehide", dispose, { once: true });

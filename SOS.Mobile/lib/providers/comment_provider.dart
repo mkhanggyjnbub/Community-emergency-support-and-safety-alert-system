@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/repositories/comment_repository.dart';
 import '../models/app_failure.dart';
+import '../utils/credibility_access_error.dart';
 import '../models/comment_model.dart';
 import '../services/signalr_service.dart';
 
@@ -322,7 +323,10 @@ class CommentProvider extends ChangeNotifier {
       return true;
     } on AppFailure catch (error) {
       if (revision == _revision) {
-        if (error.statusCode == 429) {
+        final credibilityMessage = credibilityAccessMessage(error.code);
+        if (credibilityMessage != null) {
+          errorMessage = credibilityMessage;
+        } else if (error.statusCode == 429) {
           final retryAfter = error.retryAfterSeconds ?? 1;
           _startCommentCooldown(retryAfter);
           errorMessage =

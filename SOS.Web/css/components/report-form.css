@@ -6,6 +6,7 @@
 .report-form__header h2{margin:5px 0 0;font-size:24px;color:#2e391b}.report-form__eyebrow{font-size:11px;font-weight:700;letter-spacing:1.5px;color:#698440}
 .report-form__close{border:0;border-radius:50%;width:36px;height:36px;background:#e6eed8;color:#42542c;font-size:25px;cursor:pointer;flex-shrink:0}
 .report-form__body{padding:20px 28px;overflow-y:auto;min-height:0}.report-form__intro{margin:0 0 16px;color:#6a745e;font-size:14px;line-height:1.6}
+.report-form__access-notice{margin:0 0 16px;padding:12px 14px;border:1px solid #b9d9aa;border-radius:12px;background:#f0f9eb;color:#315d28;font-size:14px;line-height:1.5}.report-form__access-notice[data-mode="limit"]{border-color:#d8c785;background:#fff9df;color:#604f12}.report-form__access-notice[data-mode="review"]{border-color:#c7b5e8;background:#f7f1ff;color:#5b2b83}.report-form__access-notice[data-mode="deny"]{border-color:#e9b4aa;background:#fff1ee;color:#8f2d22}
 .report-form__target{display:grid;gap:5px;padding:12px 16px;border:1px solid #e0e8d2;border-radius:12px;background:#f7f9f1;margin-bottom:20px;overflow-wrap:anywhere}.report-form__target span{font-size:12px;color:#718155}
 .report-form__label{display:grid;gap:9px;font-size:14px;font-weight:600;margin-top:16px}
 .report-form__reason{box-sizing:border-box;width:100%;padding:12px 14px;resize:vertical;min-height:110px;max-height:220px;border:1px solid #cbd7b9;border-radius:12px;font:inherit;font-weight:400;color:inherit;background:#fff}

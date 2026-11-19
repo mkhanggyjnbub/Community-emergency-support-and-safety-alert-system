@@ -46,6 +46,10 @@ CredibilityHistoryModel _history() => CredibilityHistoryModel(
 );
 
 class _FakeCredibilityRepository implements CredibilityRepository {
+  @override
+  Future<CredibilityAccessStatusModel> getAccessStatus({String? targetUserId}) =>
+      throw UnimplementedError();
+
   int createCallCount = 0;
 
   @override

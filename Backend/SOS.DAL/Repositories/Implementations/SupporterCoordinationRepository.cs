@@ -27,6 +27,13 @@ public sealed class SupporterCoordinationRepository(SosDbContext db) : ISupporte
     public Task<bool> BusyAsync(Guid supporter, Guid? exceptSos, CancellationToken ct) =>
         db.RescueRequests.Where(RescueCoordinationRules.Busy(DateTime.UtcNow)).AnyAsync(a => a.SupporterUserId == supporter
             && (!exceptSos.HasValue || a.SosRequestId != exceptSos.Value), ct);
+    public async Task LockSupporterAsync(Guid id, CancellationToken ct)
+    {
+        // Serialize eligibility checks with credibility updates that lock the same account row.
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM public.app_user WHERE app_user_id = {id} FOR UPDATE", ct);
+        var tracked = db.ChangeTracker.Entries<AppUser>().FirstOrDefault(e => e.Entity.AppUserId == id);
+        if (tracked != null) await tracked.ReloadAsync(ct);
+    }
     public async Task LockSosAsync(Guid id, CancellationToken ct)
     {
         // Coordinate with ordinary SOS updates too: do not reopen a concurrently closed SOS.

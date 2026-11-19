@@ -8,6 +8,7 @@ function queryString(filters) {
 export const reportApi = {
   getSubjects: (filters = {}, options = {}) => apiClient.get(`/report/subjects?${queryString(filters)}`, options),
   getSubjectReports: (type, id, filters = {}, options = {}) => apiClient.get(`/report/subjects/${encodeURIComponent(type)}/${encodeURIComponent(id)}?${queryString(filters)}`, options),
+  getSubmissionAccess: () => apiClient.get("/report/submission-access"),
   submit: form => apiClient.post("/report/submit", form),
   getAll: () => apiClient.get("/report"),
   getParticipantProfile: (id, participant) => apiClient.get(`/report/${encodeURIComponent(id)}/profiles/${encodeURIComponent(participant)}`),

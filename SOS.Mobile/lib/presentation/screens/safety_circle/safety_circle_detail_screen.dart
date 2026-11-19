@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../app/theme.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../providers/safety_circle_provider.dart';
+import '../../components/credibility_access_guard.dart';
 import '../../components/notification_bell.dart';
 
 class SafetyCircleDetailScreen extends StatelessWidget {
@@ -264,6 +265,18 @@ class SafetyCircleDetailScreen extends StatelessWidget {
     CirclePerson person,
     String action,
   ) async {
+    if (!await ensureCredibilityFeatureAccess(
+      context,
+      'SAFETY_CIRCLE_MANAGE',
+      action: switch (action) {
+        'name' => 'rename Safety Circle members',
+        'delete' => 'remove Safety Circle members',
+        _ => 'review Safety Circle join requests',
+      },
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
     final memberId = person.memberId!;
     try {
       if (action == 'name') {

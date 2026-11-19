@@ -22,6 +22,7 @@ import '../../../models/safety_circle_model.dart';
 import '../../../models/sos_model.dart';
 import '../../../models/safety_verification_model.dart';
 import '../../../providers/map_provider.dart';
+import '../../../providers/credibility_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
@@ -229,11 +230,23 @@ class _MapScreenState extends State<MapScreen> {
   bool _verificationPromptOpen = false;
   DateTime? _lastVerificationPromptAt;
   bool _dangerAlertDialogOpen = false;
+  bool _credibilityAccessRequested = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final provider = context.read<MapProvider>();
+    if (!_credibilityAccessRequested) {
+      _credibilityAccessRequested = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          final credibility = context.read<CredibilityProvider?>();
+          if (credibility != null) {
+            unawaited(credibility.fetchAccessStatus());
+          }
+        }
+      });
+    }
     if (!identical(provider, _provider)) {
       _provider?.removeListener(_onProviderChanged);
       _checkpointTapListener?.cancel();
@@ -1269,6 +1282,12 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _startCheckpointLocationSelection(MapProvider provider) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_WRITE',
+      action: 'create, update, or delete checkpoints',
+    )) {
+      return;
+    }
     final current = await provider.locateCurrentPosition();
     if (!mounted) return;
     if (current == null) {
@@ -1404,7 +1423,13 @@ class _MapScreenState extends State<MapScreen> {
     ]);
   }
 
-  void _startDangerousRouteSelection() {
+  Future<void> _startDangerousRouteSelection() async {
+    if (!await _ensureCredibilityAccess(
+      'DANGEROUS_ROUTE_WRITE',
+      action: 'create, update, or delete dangerous routes',
+    )) {
+      return;
+    }
     _provider?.clearSelection();
     _dangerousRouteDraftPoints.clear();
     setState(() => _isSelectingDangerousRoute = true);
@@ -1523,7 +1548,7 @@ class _MapScreenState extends State<MapScreen> {
     if (choice == 'checkpoint') {
       await _startCheckpointLocationSelection(provider);
     } else if (choice == 'route') {
-      _startDangerousRouteSelection();
+      await _startDangerousRouteSelection();
     }
   }
 
@@ -1531,6 +1556,13 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     DangerousRouteModel route,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'DANGEROUS_ROUTE_WRITE',
+      action: 'update dangerous routes',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final draft = await showModalBottomSheet<DangerousRouteDraft>(
       context: context,
       isScrollControlled: true,
@@ -1573,6 +1605,13 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     DangerousRouteModel route,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'DANGEROUS_ROUTE_WRITE',
+      action: 'delete dangerous routes',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -2527,6 +2566,13 @@ class _MapScreenState extends State<MapScreen> {
     required double longitude,
     required double distanceMeters,
   }) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_WRITE',
+      action: 'create checkpoints',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final draft = await showModalBottomSheet<CreateCheckpointDraft>(
       context: context,
       isScrollControlled: true,
@@ -2563,6 +2609,13 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     CheckpointModel checkpoint,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_WRITE',
+      action: 'update checkpoints',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final draft = await showModalBottomSheet<UpdateCheckpointDraft>(
       context: context,
       isScrollControlled: true,
@@ -2598,6 +2651,13 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     CheckpointModel checkpoint,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_WRITE',
+      action: 'delete checkpoints',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -2629,6 +2689,47 @@ class _MapScreenState extends State<MapScreen> {
         ),
       ),
     );
+  }
+
+  Future<bool> _ensureCredibilityAccess(
+    String featureCode, {
+    required String action,
+  }) async {
+    final provider = context.read<CredibilityProvider?>();
+    if (provider == null) return true;
+    var decision = provider.accessFor(featureCode);
+    if (decision == null) {
+      await provider.fetchAccessStatus();
+      if (!mounted) return false;
+      decision = provider.accessFor(featureCode);
+    }
+    if (decision?.isAllowed != false) return true;
+
+    final currentScore = provider.accessStatus?.score;
+    final requiredScore = decision!.requiredScore;
+    final scoreText = currentScore == null
+        ? ''
+        : ' Current score: $currentScore.';
+    final requiredText = requiredScore > 0
+        ? ' This action requires at least $requiredScore credibility points.'
+        : '';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Feature unavailable'),
+        content: Text(
+          'You cannot $action at your current credibility level.'
+          '$requiredText$scoreText',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    return false;
   }
 }
 

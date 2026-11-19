@@ -58,7 +58,7 @@ public sealed class DispatcherRescueServiceTests
 
     private static AppUser Supporter(double longitude) => new() {
         AppUserId = Guid.NewGuid(), UserType = "Supporter", Status = "active", SupporterStatus = "active",
-        FullName = "Supporter", IsAvailableForSupport = true, SupportLocation = new Point(longitude,10),
+        FullName = "Supporter", CredibilityScore = 100, IsAvailableForSupport = true, SupportLocation = new Point(longitude,10),
         SupportLocationCapturedAt = DateTime.UtcNow
     };
 }

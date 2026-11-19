@@ -51,7 +51,7 @@ public sealed class ReportBehaviorServiceTests
     }
 
     [TestMethod]
-    public async Task Create_RejectsSystemDetectedBehaviorToPreventDuplicatePunishment()
+    public async Task Create_PreviouslyAutomaticBehavior_CanBeReportedForManualReview()
     {
         behaviors.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ViolationBehavior
@@ -61,14 +61,23 @@ public sealed class ReportBehaviorServiceTests
                 BehaviorName = "Repeated SOS Spamming",
                 IsActive = true
             });
-
-        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
-            Service().CreateAsync(
+        reports.Setup(r => r.CreateWithBehaviorAsync(
                 user,
-                new CreateReportRequest("checkpoint", target, "Reason") { BehaviorId = behaviorId },
-                default));
+                "checkpoint",
+                target,
+                "Repeated SOS Spamming - Reason",
+                It.IsAny<DateTime>(),
+                behaviorId,
+                null,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Report { ReportId = Guid.NewGuid(), Status = "pending" });
 
-        StringAssert.Contains(exception.Message, "system activity");
-        reports.VerifyNoOtherCalls();
+        var result = await Service().CreateAsync(
+            user,
+            new CreateReportRequest("checkpoint", target, "Reason") { BehaviorId = behaviorId },
+            default);
+
+        Assert.AreEqual("pending", result.Status);
+        reports.VerifyAll();
     }
 }

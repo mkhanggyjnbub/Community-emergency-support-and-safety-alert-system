@@ -71,6 +71,18 @@ void main() {
   });
 
   group('CredibilityProvider request lifecycle', () {
+    test('loads access status and exposes feature decisions', () async {
+      final provider = CredibilityProvider(_AccessCredibilityRepository());
+
+      await provider.fetchAccessStatus();
+
+      expect(provider.accessStatus?.score, 35);
+      expect(provider.accessStatus?.level, 'Restricted');
+      expect(provider.accessFor('COMMENT_CREATE')?.isAllowed, isFalse);
+      expect(provider.isAccessLoading, isFalse);
+      expect(provider.accessErrorMessage, isNull);
+    });
+
     test('ignores an older history response', () async {
       final repository = _DeferredCredibilityRepository();
       final provider = CredibilityProvider(repository);
@@ -99,6 +111,49 @@ void main() {
   });
 }
 
+class _AccessCredibilityRepository implements CredibilityRepository {
+  @override
+  Future<CredibilityAccessStatusModel> getAccessStatus({String? targetUserId}) async =>
+      const CredibilityAccessStatusModel(
+        score: 35,
+        level: 'Restricted',
+        requiredScoreForFullAccess: 50,
+        features: [
+          CredibilityFeatureAccessModel(
+            featureCode: 'COMMENT_CREATE',
+            accessMode: 'Deny',
+            isAllowed: false,
+            requiredScore: 50,
+            message: 'This feature requires a credibility score of at least 50.',
+          ),
+        ],
+      );
+
+  @override
+  Future<CredibilityCheckInModel> checkIn() => throw UnimplementedError();
+
+  @override
+  Future<CredibilityRestoreRequestModel> createRestoreRequest({
+    required String credibilityHistoryId,
+    required String requestContent,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<CredibilityCheckInModel> getCheckInStatus() => throw UnimplementedError();
+
+  @override
+  Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CredibilityHistoryPageModel> getCredibilityHistory({
+    String? targetUserId,
+    int pageNumber = 1,
+    int pageSize = 10,
+    String? searchReason,
+  }) => throw UnimplementedError();
+}
+
 CredibilityRestoreRequestModel _request() => CredibilityRestoreRequestModel(
   restoreRequestId: 'restore-1',
   requesterUserId: 'user-1',
@@ -109,6 +164,10 @@ CredibilityRestoreRequestModel _request() => CredibilityRestoreRequestModel(
 );
 
 class _FakeCredibilityRepository implements CredibilityRepository {
+  @override
+  Future<CredibilityAccessStatusModel> getAccessStatus({String? targetUserId}) =>
+      throw UnimplementedError();
+
   _FakeCredibilityRepository({this.completer, this.failure});
 
   final Completer<CredibilityRestoreRequestModel>? completer;
@@ -148,6 +207,10 @@ class _FakeCredibilityRepository implements CredibilityRepository {
 }
 
 class _DeferredCredibilityRepository implements CredibilityRepository {
+  @override
+  Future<CredibilityAccessStatusModel> getAccessStatus({String? targetUserId}) =>
+      throw UnimplementedError();
+
   final Map<int, Completer<CredibilityHistoryPageModel>> _historyRequests = {};
 
   void completeHistory(int pageNumber) {

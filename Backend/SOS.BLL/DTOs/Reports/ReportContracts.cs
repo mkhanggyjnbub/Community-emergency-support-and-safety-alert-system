@@ -20,6 +20,19 @@ public sealed record ReportListRequest(
 public sealed record CreatedReportResponse(
     Guid ReportId, string TargetType, Guid TargetId, string Status, DateTime CreatedAt);
 
+public sealed record ReportSubmissionAccessResponse(
+    int Score,
+    string Level,
+    string AccessMode,
+    bool IsAllowed,
+    int Limit,
+    int Used,
+    int Remaining,
+    int WindowMinutes,
+    bool RequiresReview,
+    bool SeriousSafetyReportsAlwaysAccepted,
+    string Message);
+
 public sealed record ReportListItemResponse(
     Guid ReportId, string TargetType, Guid TargetId, string Reason, string Status,
     Guid ReporterUserId, string ReporterName, DateTime CreatedAt,

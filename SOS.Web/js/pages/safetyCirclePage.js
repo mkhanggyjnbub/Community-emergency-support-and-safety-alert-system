@@ -3,6 +3,7 @@ import { createModal } from "../components/modal.js";
 import { setLoading } from "../components/loading.js";
 import { liveLocationSharingService } from "../services/liveLocationSharingService.js";
 import { isSafetyCircleVisible, setSafetyCircleVisible } from "../utils/safetyCircleMapPreferences.js";
+import { credibilityService } from "../services/credibilityService.js";
 
 function errorMessage(error) {
   if (error?.status === 401) return "Your session is missing or has expired. Please sign in again.";
@@ -89,6 +90,36 @@ export function mountSafetyCircle(root, session) {
   const consentPending = new Set();
   const shareBusy = new Set();
   const compactOrbit = window.matchMedia("(max-width: 22rem)");
+  let manageAccess = null;
+  let credibilityScore = null;
+
+  async function loadManageAccess() {
+    try {
+      const status = await credibilityService.getAccess();
+      credibilityScore = Number(status?.score);
+      manageAccess = status?.features?.find(
+        (item) => item.featureCode === "SAFETY_CIRCLE_MANAGE",
+      ) ?? null;
+    } catch {
+      // The backend remains authoritative if this optional UI pre-check fails.
+    }
+  }
+
+  async function ensureManageAccess(action) {
+    if (!manageAccess) await loadManageAccess();
+    if (manageAccess?.isAllowed !== false) return true;
+    const required = Number(manageAccess.requiredScore);
+    const requiredText = Number.isFinite(required) && required > 0
+      ? ` This action requires at least ${required} credibility points.`
+      : "";
+    const scoreText = Number.isFinite(credibilityScore)
+      ? ` Current score: ${credibilityScore}.`
+      : "";
+    window.alert(`You cannot ${action} at your current credibility level.${requiredText}${scoreText}`);
+    return false;
+  }
+
+  void loadManageAccess();
 
   ownerMapToggle.addEventListener("change", () => {
     if (!ownCircleId) return;
@@ -172,6 +203,7 @@ export function mountSafetyCircle(root, session) {
     button.type = "button";
     button.addEventListener("click", async () => {
       if (!ownLiveStatus.active && !liveLocationSharingService.isWatching()) {
+        if (!await ensureManageAccess("enable Safety Circle location sharing")) return;
         openShareDialog(circleId, button);
         return;
       }
@@ -564,6 +596,7 @@ export function mountSafetyCircle(root, session) {
       const decline = makeElement("button", "safety-circle__button safety-circle__button--danger", "Decline");
       approve.type = decline.type = "button";
       async function review(accept) {
+        if (!await ensureManageAccess("review Safety Circle join requests")) return;
         approve.disabled = decline.disabled = true;
         validation.hidden = true;
         try {
@@ -616,7 +649,11 @@ export function mountSafetyCircle(root, session) {
     save.type = "submit";
     const remove = makeElement("button", "safety-circle__button safety-circle__button--danger", "Remove member");
     remove.type = "button";
-    remove.addEventListener("click", () => { dialog.close(); openRemove(member, trigger); });
+    remove.addEventListener("click", async () => {
+      if (!await ensureManageAccess("remove Safety Circle members")) return;
+      dialog.close();
+      openRemove(member, trigger);
+    });
     actions.append(save, remove);
     form.append(label, helper, validation, actions);
     content.append(form);
@@ -626,6 +663,7 @@ export function mountSafetyCircle(root, session) {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (saving) return;
+      if (!await ensureManageAccess("rename Safety Circle members")) return;
       const newName = input.value.trim();
       if (!newName || newName.length > 50) {
         validation.textContent = "Enter a name between 1 and 50 characters.";
@@ -788,6 +826,10 @@ export function mountSafetyCircle(root, session) {
         consentInput.addEventListener("change", async () => {
           const consent = consentInput.checked;
           const previousConsent = membership.locationSharingConsent === true;
+          if (consent && !await ensureManageAccess("enable Safety Circle location sharing")) {
+            consentInput.checked = previousConsent;
+            return;
+          }
           consentInput.disabled = true;
           consentPending.add(membership.circleId);
           try {
@@ -907,8 +949,16 @@ export function mountSafetyCircle(root, session) {
 
   retry.addEventListener("click", loadOverview);
   membershipsRetry.addEventListener("click", loadMemberships);
-  addMember.addEventListener("click", () => openCircleCodeDialog("add", addMember));
-  joinCircle.addEventListener("click", () => openCircleCodeDialog("join", joinCircle));
+  addMember.addEventListener("click", async () => {
+    if (await ensureManageAccess("add Safety Circle members")) {
+      openCircleCodeDialog("add", addMember);
+    }
+  });
+  joinCircle.addEventListener("click", async () => {
+    if (await ensureManageAccess("request to join a Safety Circle")) {
+      openCircleCodeDialog("join", joinCircle);
+    }
+  });
   compactOrbit.addEventListener("change", () => { if (owner) render(); });
   document.addEventListener("sos:location-sync", syncOwnLocations);
   document.addEventListener("sos:my-location-status", (event) => {
@@ -923,6 +973,9 @@ export function mountSafetyCircle(root, session) {
   });
   document.addEventListener("sos:notification-received", syncSafetyCircleFromNotification);
   document.addEventListener("sos:notification-sync", syncSafetyCircleFromNotification);
+  document.addEventListener("sos:credibility-changed", () => {
+    void loadManageAccess();
+  });
   loadOverview();
   void loadMemberships();
 }

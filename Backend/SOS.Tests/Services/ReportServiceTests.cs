@@ -5,6 +5,8 @@ using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
+using SOS.BLL.Policies.Credibility;
+using SOS.BLL.Exceptions;
 
 namespace SOS.Tests.Services;
 
@@ -20,11 +22,13 @@ public sealed class ReportServiceTests
     private readonly Mock<SOS.DAL.ExternalServices.Interfaces.IReportImageStorage> _images = new();
     private readonly DateTimeOffset _now = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private ReportService Service(string userStatus = "active", string userType = "Customer")
+    private ReportService Service(string userStatus = "active", string userType = "Customer",
+        int credibilityScore = 100, CredibilityAccessPolicy? policy = null)
     {
         _users.Setup(r => r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser, bool>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new AppUser { AppUserId = _userId, Status = userStatus, UserType = userType });
-        return new(_reports.Object, _comments.Object, new FixedTime(_now), _users.Object, _sos.Object, _images.Object);
+            .ReturnsAsync(new AppUser { AppUserId = _userId, Status = userStatus, UserType = userType, CredibilityScore = credibilityScore });
+        return new(_reports.Object, _comments.Object, new FixedTime(_now), _users.Object, _sos.Object, _images.Object,
+            credibilityPolicy: policy);
     }
 
     private void VisibleTarget(string type, string status = "approved") =>
@@ -154,6 +158,98 @@ public sealed class ReportServiceTests
         VisibleTarget("checkpoint");
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Service().CreateAsync(_userId,
             new("checkpoint", _targetId, "Reason"), default));
+    }
+
+    [TestMethod]
+    public async Task Create_RestrictedAccount_IsLimitedToThreeReportsPerHour()
+    {
+        VisibleTarget("checkpoint");
+        _reports.Setup(r => r.CountCreatedByReporterSinceAsync(
+                _userId, _now.UtcDateTime.AddHours(-1), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(3);
+
+        var exception = await Assert.ThrowsExactlyAsync<CredibilityAccessException>(() =>
+            Service(credibilityScore: 49, policy: new CredibilityAccessPolicy()).CreateAsync(
+                _userId, new("checkpoint", _targetId, "Reason"), default));
+
+        Assert.AreEqual(CredibilityAccessErrorCodes.RateLimited, exception.Code);
+        AssertNoCreate();
+    }
+
+    [TestMethod]
+    public async Task SubmissionAccess_RestrictedAccount_ReturnsRemainingHourlyQuota()
+    {
+        _reports.Setup(r => r.CountCreatedByReporterSinceAsync(
+                _userId, _now.UtcDateTime.AddHours(-1), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(2);
+
+        var result = await Service(credibilityScore: 49, policy: new CredibilityAccessPolicy())
+            .GetSubmissionAccessAsync(_userId, default);
+
+        Assert.AreEqual(CredibilityAccessModes.RateLimit, result.AccessMode);
+        Assert.IsTrue(result.IsAllowed);
+        Assert.AreEqual(3, result.Limit);
+        Assert.AreEqual(2, result.Used);
+        Assert.AreEqual(1, result.Remaining);
+        Assert.AreEqual(60, result.WindowMinutes);
+        Assert.IsFalse(result.RequiresReview);
+        Assert.IsTrue(result.SeriousSafetyReportsAlwaysAccepted);
+    }
+
+    [TestMethod]
+    public async Task SubmissionAccess_CriticalAccount_ReturnsReviewAndStandardRemainingQuota()
+    {
+        _reports.Setup(r => r.CountCreatedByReporterSinceAsync(
+                _userId, _now.UtcDateTime.AddMinutes(-1), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(4);
+
+        var result = await Service(credibilityScore: 19, policy: new CredibilityAccessPolicy())
+            .GetSubmissionAccessAsync(_userId, default);
+
+        Assert.AreEqual(CredibilityAccessModes.RequireReview, result.AccessMode);
+        Assert.IsTrue(result.IsAllowed);
+        Assert.AreEqual(10, result.Limit);
+        Assert.AreEqual(4, result.Used);
+        Assert.AreEqual(6, result.Remaining);
+        Assert.AreEqual(1, result.WindowMinutes);
+        Assert.IsTrue(result.RequiresReview);
+        Assert.IsTrue(result.SeriousSafetyReportsAlwaysAccepted);
+    }
+
+    [TestMethod]
+    public async Task Create_CriticalAccount_IsAcceptedForManualReview()
+    {
+        VisibleTarget("checkpoint");
+        AllowCreate("checkpoint");
+
+        var result = await Service(credibilityScore: 19, policy: new CredibilityAccessPolicy())
+            .CreateAsync(_userId, new("checkpoint", _targetId, "Reason"), default);
+
+        Assert.AreEqual("pending", result.Status);
+        _reports.Verify(r => r.CountCreatedByReporterSinceAsync(
+            _userId, _now.UtcDateTime.AddMinutes(-1), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Create_SeriousSosReport_BypassesCredibilityRateLimit()
+    {
+        _sos.Setup(r => r.GetByRequestIdAsync(_targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SosRequest
+            {
+                SosRequestId = _targetId,
+                Status = "resolved",
+                TriggeredAt = _now.UtcDateTime.AddMinutes(-1),
+                RescueRequests = [new RescueRequest { SupporterUserId = _userId, Status = "completed" }]
+            });
+        AllowCreate("sos");
+
+        var result = await Service(userType: "Supporter", credibilityScore: 20,
+                policy: new CredibilityAccessPolicy())
+            .CreateAsync(_userId, new("sos", _targetId, "Reason"), default);
+
+        Assert.AreEqual("pending", result.Status);
+        _reports.Verify(r => r.CountCreatedByReporterSinceAsync(
+            It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [TestMethod]

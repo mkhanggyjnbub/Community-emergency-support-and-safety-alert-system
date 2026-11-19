@@ -1,3 +1,4 @@
+using SOS.BLL.Policies.Credibility;
 using SOS.BLL.DTOs.Supporters;
 using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
@@ -12,7 +13,9 @@ public sealed class SupporterSearchService(ISupporterCoordinationRepository repo
         Validate(latitude, longitude, radiusKm);
         var now = clock.GetUtcNow().UtcDateTime;
         var users = await repository.CandidatesAsync(now - SupporterEligibility.LocationMaxAge, ct);
-        return users.Where(u => u.AppUserId != excludeUserId && SupporterEligibility.Fresh(u, now))
+        return users.Where(u => u.AppUserId != excludeUserId && SupporterEligibility.Fresh(u, now)
+                && u.CredibilityScore >= CredibilityLevels.WarningMinimumScore
+                && !u.SuspensionIsPermanent && !(u.SuspendedUntil > now))
             .Select(u => new NearbySupporter(Summary(u, now), DistanceKm(latitude, longitude, u.SupportLocation!.Y, u.SupportLocation.X)))
             .Where(u => u.DistanceKm <= radiusKm).OrderBy(u => u.DistanceKm).ThenBy(u => u.Supporter.UserId).ToArray();
     }

@@ -24,6 +24,13 @@ export const credibilityApi = {
     return apiClient.post("/credibility/check-in");
   },
 
+  getAccess(targetUserId = null, headers = {}) {
+    const path = targetUserId
+      ? `/credibility/users/${encodeURIComponent(targetUserId)}/access`
+      : "/credibility/access";
+    return apiClient.get(path, { headers });
+  },
+
   updatePoints(request) {
     return this.updateCredibilityPoint(request);
   },

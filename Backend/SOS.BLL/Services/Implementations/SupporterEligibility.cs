@@ -1,3 +1,4 @@
+using SOS.BLL.Policies.Credibility;
 using Microsoft.Extensions.Configuration;
 using NetTopologySuite.Geometries;
 using SOS.DAL.Entities;
@@ -28,6 +29,8 @@ internal static class SupporterEligibility
     {
         if (user.AppUserId == requester) return "Cannot support your own SOS";
         if (user.UserType != "Supporter" || user.Status != "active" || user.SupporterStatus != "active") return "Supporter account is not active";
+        if (user.CredibilityScore < CredibilityLevels.WarningMinimumScore) return $"Credibility score below {CredibilityLevels.WarningMinimumScore}";
+        if (user.SuspensionIsPermanent || user.SuspendedUntil > now) return "Supporter account is suspended";
         if (!user.IsAvailableForSupport) return "Not Ready to help";
         if (!ValidLocation(user.SupportLocation) || user.SupportLocationCapturedAt is null) return "Location unavailable";
         if (!Fresh(user, now)) return "Location outdated or timestamp invalid";
