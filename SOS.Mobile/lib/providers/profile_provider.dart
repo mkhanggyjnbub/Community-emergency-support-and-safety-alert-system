@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:geolocator/geolocator.dart';
 import '../data/repositories/profile_repository.dart';
 import '../models/user_model.dart';
@@ -9,6 +10,14 @@ import '../models/app_failure.dart';
 import '../models/province_address_option.dart';
 import 'session_provider.dart';
 import '../services/location_service.dart';
+
+class ProfileLocalSyncException implements Exception {
+  const ProfileLocalSyncException();
+
+  @override
+  String toString() =>
+      'Your profile was saved on the server, but could not be saved on this device. The latest details are shown for this session. Retry Save to synchronize local storage.';
+}
 
 class ProfileProvider extends ChangeNotifier {
   ProfileProvider(
@@ -199,7 +208,10 @@ class ProfileProvider extends ChangeNotifier {
 
   Future<void> _run(Future<UserModel> Function() action, bool propagate) async {
     final owner = _sessionProvider.currentUser?.id;
-    if (_disposed || owner == null || _saving) {
+    if (_disposed ||
+        owner == null ||
+        _saving ||
+        !_sessionProvider.canUseRemoteServices) {
       if (propagate) {
         throw StateError(
           'Profile is unavailable or another request is in progress.',
@@ -231,19 +243,35 @@ class ProfileProvider extends ChangeNotifier {
         throw StateError('Profile does not belong to the signed-in user.');
       }
       final user = _sessionProvider.currentUser!;
-      await _sessionProvider.updateUserLocally(
-        profile.copyWith(
-          contentTemplate: user.contentTemplate,
-          countdownSeconds: user.countdownSeconds,
-          autoRecordEvidence: user.autoRecordEvidence,
-          notifyContacts: user.notifyContacts,
-          notifySafetyCircle: user.notifySafetyCircle,
-          useContactSettings: user.useContactSettings,
-          sosSettingsUpdatedAt: user.sosSettingsUpdatedAt,
-          isAvailableForSupport: profile.isAvailableForSupport,
-        ),
-        expectedSessionVersion: version,
-      );
+      // Evict only the uploaded avatar URL, including providers with the same URL.
+      // A full application image-cache reset would affect unrelated screens.
+      if (propagate && profile.avatarUrl?.isNotEmpty == true) {
+        await NetworkImage(profile.avatarUrl!).evict();
+        if (!current()) throw StateError('Session changed. Please try again.');
+      }
+      try {
+        await _sessionProvider.updateUserLocally(
+          profile.copyWith(
+            contentTemplate: user.contentTemplate,
+            countdownSeconds: user.countdownSeconds,
+            autoRecordEvidence: user.autoRecordEvidence,
+            notifyContacts: user.notifyContacts,
+            notifySafetyCircle: user.notifySafetyCircle,
+            useContactSettings: user.useContactSettings,
+            sosSettingsUpdatedAt: user.sosSettingsUpdatedAt,
+            isAvailableForSupport: profile.isAvailableForSupport,
+          ),
+          expectedSessionVersion: version,
+          shouldApply: current,
+          publishOnPersistenceFailure: propagate,
+        );
+      } catch (_) {
+        if (propagate && current()) {
+          _fetchedAt = null;
+          throw const ProfileLocalSyncException();
+        }
+        rethrow;
+      }
       if (current()) _fetchedAt = DateTime.now();
       if (!current() && propagate) {
         throw StateError('Session changed. Please try again.');
