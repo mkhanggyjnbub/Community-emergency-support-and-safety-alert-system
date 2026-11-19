@@ -89,52 +89,67 @@ class SafetyCircleDetailScreen extends StatelessWidget {
                   child: Text('No members in this Circle yet.'),
                 ),
               for (final person in members)
-                ListTile(
-                  leading: CircleAvatar(
-                    backgroundImage: person.avatarUrl?.isNotEmpty == true
-                        ? NetworkImage(person.avatarUrl!)
-                        : null,
-                    child: person.avatarUrl?.isNotEmpty == true
-                        ? null
-                        : const Icon(Icons.person_outline),
+                Card(
+                  margin: const EdgeInsets.only(top: 12),
+                  elevation: 0,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
                   ),
-                  title: Text(person.displayName),
-                  subtitle: ownCircle == null
-                      ? null
-                      : Text(
-                          circles.verified
-                              ? '${person.name} · ${person.status} · location ${person.locationSharingConsent ? 'on' : 'off'}'
-                              : '${person.name} · saved membership; sharing unverified',
-                        ),
-                  onTap: () => _showMemberProfile(context, person),
-                  trailing: ownCircle != null && person.memberId != null
-                      ? PopupMenuButton<String>(
-                          enabled: !circles.busy && circles.verified,
-                          onSelected: (action) =>
-                              _memberAction(context, circles, person, action),
-                          itemBuilder: (_) => person.status == 'invited'
-                              ? const [
-                                  PopupMenuItem(
-                                    value: 'approve',
-                                    child: Text('Approve request'),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'decline',
-                                    child: Text('Decline request'),
-                                  ),
-                                ]
-                              : const [
-                                  PopupMenuItem(
-                                    value: 'name',
-                                    child: Text('Edit display name'),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'delete',
-                                    child: Text('Remove member'),
-                                  ),
-                                ],
-                        )
-                      : null,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    leading: CircleAvatar(
+                      backgroundImage: person.avatarUrl?.isNotEmpty == true
+                          ? NetworkImage(person.avatarUrl!)
+                          : null,
+                      child: person.avatarUrl?.isNotEmpty == true
+                          ? null
+                          : const Icon(Icons.person_outline),
+                    ),
+                    title: Text(person.displayName),
+                    subtitle: ownCircle == null
+                        ? null
+                        : Text(
+                            circles.verified
+                                ? '${person.name} · ${person.status} · location ${person.locationSharingConsent ? 'on' : 'off'}'
+                                : '${person.name} · saved membership; sharing unverified',
+                          ),
+                    onTap: () => _showMemberProfile(context, person),
+                    trailing: ownCircle != null && person.memberId != null
+                        ? PopupMenuButton<String>(
+                            enabled: !circles.busy,
+                            onSelected: (action) =>
+                                _memberAction(context, circles, person, action),
+                            itemBuilder: (_) => person.status == 'invited'
+                                ? const [
+                                    PopupMenuItem(
+                                      value: 'approve',
+                                      child: Text('Approve request'),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'decline',
+                                      child: Text('Decline request'),
+                                    ),
+                                  ]
+                                : const [
+                                    PopupMenuItem(
+                                      value: 'name',
+                                      child: Text('Edit name'),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'delete',
+                                      child: Text('Delete'),
+                                    ),
+                                  ],
+                          )
+                        : null,
+                  ),
                 ),
             ],
           ),
