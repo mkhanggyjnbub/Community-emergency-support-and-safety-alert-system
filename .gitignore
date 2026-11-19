@@ -121,8 +121,16 @@ SOS.Mobile/README.md
 
 # Local backend archive
 /[Bb][Aa][Cc][Kk][Ee][Nn][Dd].[Rr][Aa][Rr]
+/[Ss][Oo][Ss].[Ww][Ee][Bb].[Rr][Aa][Rr]
+/[Ss][Oo][Ss].[Mm][Oo][Bb][Ii][Ll][Ee].[Rr][Aa][Rr]
 
 # Local architecture tools
 .agents/skills/
 .archify/
 skills-lock.json
+
+# Local backend verification output
+/Backend/.codex-test-output/
+
+# Local RAR archives (including numbered project snapshots)
+*.[rR][aA][rR]

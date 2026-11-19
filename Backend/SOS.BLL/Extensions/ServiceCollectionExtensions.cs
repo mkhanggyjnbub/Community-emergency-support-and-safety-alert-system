@@ -92,6 +92,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IEkycService, EkycService>();
         services.AddScoped<ISupporterRegistrationService, SupporterRegistrationService>();
         services.AddScoped<IStatisticsService, StatisticsService>();
+        services.AddScoped<IMapStatisticsService, MapStatisticsService>();
         services.AddSingleton<CommentRateLimitCompletionQueue>();
         services.AddSingleton<ICommentRateLimitCompletionQueue>(provider =>
             provider.GetRequiredService<CommentRateLimitCompletionQueue>());

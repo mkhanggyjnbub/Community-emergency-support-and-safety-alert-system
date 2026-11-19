@@ -7,6 +7,9 @@ const values = new Map([
   ["authSessionId", "test-session"],
 ]);
 globalThis.window = {
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent() { return true; },
   localStorage: {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),

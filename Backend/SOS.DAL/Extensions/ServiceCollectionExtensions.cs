@@ -197,6 +197,7 @@ public static class ServiceCollectionExtensions
                 _ => throw new InvalidOperationException("Ekyc:Provider must be Mock or VNPT.") };
         });
         services.AddScoped<IStatisticsRepository, StatisticsRepository>();
+        services.AddScoped<IMapStatisticsRepository, MapStatisticsRepository>();
         services.AddScoped<ICommentRepository, CommentRepository>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();
         services.AddScoped<ICheckpointRepository, CheckpointRepository>();

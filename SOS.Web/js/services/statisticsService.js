@@ -1,6 +1,8 @@
 import { statisticsApi } from '../api/statisticsApi.js';
 import { authService } from './authService.js';
 export const STATISTICS_KINDS = ['sos', 'users', 'rescue', 'false-sos'];
+export const MAP_STATISTICS_KINDS = Object.freeze(['checkpoints', 'dangerous-routes', 'danger-zones']);
+export const DISPATCHER_STATISTICS_KINDS = Object.freeze(['sos', 'rescue', 'false-sos']);
 function data(response) {
   if (response?.success !== true || !response.data) throw new Error(response?.message || 'Statistics are unavailable.');
   return response.data;
@@ -13,6 +15,29 @@ export function validateStatisticsRange(from, to) {
     throw new Error('Select a valid date range of up to 366 days, ending no later than today.');
 }
 export const statisticsService = {
+  async mapOverview(filters, options) {
+    validateStatisticsRange(filters.from, filters.to);
+    const result = data(await statisticsApi.mapOverview(filters, options));
+    if (!Array.isArray(result.sections) || result.sections.length !== MAP_STATISTICS_KINDS.length ||
+        MAP_STATISTICS_KINDS.some(kind => result.sections.filter(section => section.kind === kind).length !== 1)) {
+      throw new Error('Unexpected map statistics response.');
+    }
+    return result;
+  },
+  async mapDetail(kind, filters, options) {
+    if (!MAP_STATISTICS_KINDS.includes(kind)) throw new Error('Map statistics type not found.');
+    validateStatisticsRange(filters.from, filters.to);
+    return data(await statisticsApi.mapDetail(kind, filters, options));
+  },
+  async dispatcherOverview(filters, options) {
+    validateStatisticsRange(filters.from, filters.to);
+    const result = data(await statisticsApi.dispatcherOverview(filters, options));
+    if (!Array.isArray(result.sections) || result.sections.length !== 3 ||
+        DISPATCHER_STATISTICS_KINDS.some(kind => result.sections.filter(section => section.kind === kind).length !== 1)) {
+      throw new Error('Unexpected dispatcher statistics response.');
+    }
+    return result;
+  },
   async requireAccess() {
     const session = await authService.getSession();
     if (session?.loginType !== 'STAFF' || session.role !== 'Administrator') {
@@ -22,6 +47,7 @@ export const statisticsService = {
   },
   async overview(filters, options) { validateStatisticsRange(filters.from, filters.to); return data(await statisticsApi.overview(filters, options)); },
   async detail(kind, filters, options) {
+    if (MAP_STATISTICS_KINDS.includes(kind)) return this.mapDetail(kind, filters, options);
     if (!STATISTICS_KINDS.includes(kind)) throw new Error('Statistics type not found.');
     validateStatisticsRange(filters.from, filters.to); return data(await statisticsApi.detail(kind, filters, options));
   },

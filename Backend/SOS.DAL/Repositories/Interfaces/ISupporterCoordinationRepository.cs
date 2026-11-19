@@ -7,6 +7,7 @@ public interface ISupporterCoordinationRepository
     Task<bool> BusyAsync(Guid supporter, Guid? exceptSos, CancellationToken ct);
     Task LockSupporterAsync(Guid id, CancellationToken ct);
     Task LockSosAsync(Guid id, CancellationToken ct);
+    Task ExpirePendingAsync(Guid supporter, DateTime now, CancellationToken ct);
     Task<SosRequest?> SosAsync(Guid id, CancellationToken ct);
     Task<IReadOnlyList<SosRequest>> ActiveSosAsync(CancellationToken ct);
     Task<RescueRequest?> FindAsync(Guid id, CancellationToken ct);

@@ -107,12 +107,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final latest = context.read<SessionProvider>().currentUser;
     if (latest == null || latest.id != user.id) return;
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PersonalInformationScreen(user: latest),
-      ),
+      MaterialPageRoute(builder: (_) => const PersonalInformationScreen()),
     );
-    if (!mounted) return;
-    await context.read<SessionProvider>().refreshProfile();
   }
 
   Future<void> _changeEvidenceAccess(

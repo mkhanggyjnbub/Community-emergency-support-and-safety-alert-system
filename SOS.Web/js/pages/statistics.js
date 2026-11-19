@@ -1,4 +1,4 @@
-import { statisticsService, vietnamToday, addDays } from '../services/statisticsService.js';
+import { statisticsService, vietnamToday, addDays, MAP_STATISTICS_KINDS } from '../services/statisticsService.js';
 import { loginPage } from '../services/authService.js';
 import { createTrendChart, createDistribution } from '../components/statisticsCharts.js';
 
@@ -29,44 +29,57 @@ function metricTile(metric) {
   if (metric.note) tile.append(el('span', metric.note, 'stats-change'));
   return tile;
 }
-export function renderStatisticsOverview(container, data) {
+export function renderStatisticsOverview(container, data, { allowDetailLinks = true, showHighlights = true, mapWeekly = false } = {}) {
   const range = { from: data.range.from, to: data.range.to };
   const highlights = el('div', null, 'stats-kpis'), cards = el('div', null, 'stats-cards');
-  const icons = { sos: '⌁', users: '♧', rescue: '♡', 'false-sos': '!' };
-  const captions = { sos: 'SOS triggered', users: 'New registrations', rescue: 'Rescue assignments', 'false-sos': 'Confirmed false SOS' };
+  const icons = { checkpoints: '⌖', 'dangerous-routes': '↝', 'danger-zones': '△', sos: '⌁', users: '♧', rescue: '♡', 'false-sos': '!' };
+  const captions = { checkpoints: 'New checkpoints in selected period', 'dangerous-routes': 'New routes in selected period', 'danger-zones': 'New zones in selected period', sos: 'SOS triggered', users: 'New registrations', rescue: 'Rescue assignments', 'false-sos': 'Confirmed false SOS' };
   for (const section of data.sections) {
     const kpi = metricTile({ label: captions[section.kind], value: section.total });
     kpi.append(el('span', comparison(section), 'stats-change')); highlights.append(kpi);
-    const card = el('a', null, `stats-card stats-card--${section.kind}`); card.href = statisticsDetailUrl(section.kind, range);
+    const card = el(allowDetailLinks ? 'a' : 'article', null, `stats-card stats-card--${section.kind}`);
+    if (allowDetailLinks) card.href = statisticsDetailUrl(section.kind, range);
     const header = el('div', null, 'stats-card-head'), icon = el('span', icons[section.kind], 'stats-icon'); icon.setAttribute('aria-hidden', 'true');
-    header.append(icon, el('h2', section.title), el('span', 'View trends', 'stats-tag'));
+    header.append(icon, el('h2', section.title));
+    if (allowDetailLinks) header.append(el('span', 'View trends', 'stats-tag'));
     card.append(header, el('p', section.description, 'stats-muted'));
     const metrics = el('div', null, 'stats-card-metrics');
     const keys = { sos: ['open', 'resolved', 'resolvedRate'], users: ['accounts', 'supporters', 'verified'], rescue: ['completed', 'responseSeconds', 'completionRate'], 'false-sos': ['falseRate', 'deducted', 'automatic'] };
-    for (const key of keys[section.kind]) {
+    const mapKind = MAP_STATISTICS_KINDS.includes(section.kind);
+    const metricKeys = mapKind ? (mapWeekly ? ['records', 'weekly', 'weeklyGrowth'] : ['records', 'total', 'active']) : keys[section.kind];
+    for (const key of metricKeys) {
       const metric = section.metrics.find(m => m.key === key); if (!metric) continue;
       const item = el('div'); item.append(el('small', metric.label), el('strong', formatStatistic(metric.value, metric.unit))); metrics.append(item);
     }
     card.append(metrics);
+    if (mapKind) {
+      const growth = section.metrics.find(m => m.key === 'weeklyGrowth');
+      const previous = section.metrics.find(m => m.key === 'previousWeekly');
+      const difference = section.metrics.find(m => m.key === 'weeklyDifference');
+      card.append(el('span', `Week to date vs same elapsed time last week: ${formatStatistic(previous?.value)} previous · difference ${formatStatistic(difference?.value)} · growth ${formatStatistic(growth?.value, 'percent')}`, 'stats-change'));
+    }
     if (section.kind === 'users') card.append(el('span', 'Current account totals · chart shows new registrations', 'stats-change'));
     card.append(createTrendChart(section.trend, { compact: true, label: `${section.title}: daily counts` }));
-    const footer = el('div', null, 'stats-card-link'); footer.append(el('span', 'Explore statistics'), el('span', '→')); card.append(footer); cards.append(card);
+    if (allowDetailLinks) {
+      const footer = el('div', null, 'stats-card-link'); footer.append(el('span', 'Explore statistics'), el('span', '→')); card.append(footer);
+    }
+    cards.append(card);
   }
-  container.replaceChildren(highlights, cards);
+  container.replaceChildren(...(showHighlights ? [highlights, cards] : [cards]));
 }
 export function renderStatisticsDetail(container, data, changePage) {
   const section = data.section, metrics = el('div', null, 'stats-kpis');
   for (const metric of section.metrics) metrics.append(metricTile(metric));
-  const trend = el('article', null, 'stats-panel'); trend.append(el('h2', section.kind === 'users' ? 'Registrations over time' : section.kind === 'rescue' ? 'Assignments over time' : 'SOS triggered over time'), el('p', comparison(section), 'stats-muted'), createTrendChart(section.trend, { label: `${section.title}: daily counts` }));
+  const trend = el('article', null, 'stats-panel'); trend.append(el('h2', MAP_STATISTICS_KINDS.includes(section.kind) ? 'Records created over time' : section.kind === 'users' ? 'Registrations over time' : section.kind === 'rescue' ? 'Assignments over time' : 'SOS triggered over time'), el('p', comparison(section), 'stats-muted'), createTrendChart(section.trend, { label: `${section.title}: daily counts` }));
   const breakdowns = el('div', null, 'stats-detail-grid');
   for (const [title, buckets] of Object.entries(section.distributions)) {
     const panel = el('article', null, 'stats-panel'); panel.append(el('h2', title), createDistribution(buckets)); breakdowns.append(panel);
   }
   const definition = el('aside', null, 'stats-definition'); definition.append(el('strong', 'How these numbers are calculated'), document.createTextNode(section.definition));
   const tablePanel = el('article', null, 'stats-panel');
-  tablePanel.append(el('h2', section.kind === 'users' ? 'Registrations in this period' : section.kind === 'rescue' ? 'Rescue assignments in this period' : section.kind === 'false-sos' ? 'Confirmed false SOS in this period' : 'SOS in this period'), el('p', `${section.rowCount.toLocaleString()} records · latest first · times shown in UTC+7`, 'stats-muted'));
+  tablePanel.append(el('h2', MAP_STATISTICS_KINDS.includes(section.kind) ? 'Map records created in this period' : section.kind === 'users' ? 'Registrations in this period' : section.kind === 'rescue' ? 'Rescue assignments in this period' : section.kind === 'false-sos' ? 'Confirmed false SOS in this period' : 'SOS in this period'), el('p', `${section.rowCount.toLocaleString()} records · latest first · times shown in UTC+7`, 'stats-muted'));
   const wrap = el('div', null, 'stats-table-wrap'), table = el('table', null, 'stats-table'), head = el('thead'), headRow = el('tr');
-  const labels = [section.kind === 'rescue' ? 'Supporter' : section.kind === 'users' ? 'Full name' : 'Requested by', section.kind === 'users' ? 'Role' : 'Danger level', 'Status', section.kind === 'users' ? 'Registered' : section.kind === 'rescue' ? 'Assigned' : 'Triggered'];
+  const labels = [MAP_STATISTICS_KINDS.includes(section.kind) ? 'Name' : section.kind === 'rescue' ? 'Supporter' : section.kind === 'users' ? 'Full name' : 'Requested by', section.kind === 'users' ? 'Role' : MAP_STATISTICS_KINDS.includes(section.kind) ? 'Risk level' : 'Danger level', 'Status', MAP_STATISTICS_KINDS.includes(section.kind) ? 'Created' : section.kind === 'users' ? 'Registered' : section.kind === 'rescue' ? 'Assigned' : 'Triggered'];
   if (section.kind === 'users') labels.push('Credibility');
   if (section.kind === 'rescue') labels.push('Response time');
   for (const label of labels) { const th = el('th', label); th.scope = 'col'; headRow.append(th); } head.append(headRow);
@@ -114,7 +127,21 @@ export async function mountStatistics(root = document) {
         get('statsTitle').textContent = data.section.title; get('statsSubtitle').textContent = data.section.description;
         renderStatisticsDetail(content, data, number => { currentPage = number; void load(); });
         get('statsBack').hidden = false; get('statsBack').href = `statistics.html#${new URLSearchParams({ from, to })}`;
-      } else renderStatisticsOverview(content, data);
+      } else {
+        // Keep the four existing sections usable even if the map endpoint fails.
+        let sections = data.sections;
+        try {
+          const mapData = await statisticsService.mapOverview(filters, options);
+          if (selected !== sequence) return;
+          sections = [...sections, ...mapData.sections];
+        } catch (error) {
+          if (selected !== sequence || error.name === 'AbortError') return;
+          if (error.status === 401 || error.status === 403) throw error;
+          message.textContent = 'Map statistics could not be loaded. Existing statistics are shown. Try again to reload.';
+          get('statsRetry').hidden = false;
+        }
+        renderStatisticsOverview(content, { ...data, sections });
+      }
       get('statsPeriodLabel').textContent = `${data.range.from} → ${data.range.to} · Vietnam time (UTC+7)`;
       get('statsUpdated').textContent = `Updated ${new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }).format(new Date(data.range.generatedAt))}`;
       if (data.range.to === vietnamToday()) get('statsPeriodLabel').textContent += ' · today is incomplete';

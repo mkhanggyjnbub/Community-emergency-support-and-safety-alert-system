@@ -41,10 +41,10 @@ exit /b 0
     Set-Content -LiteralPath $lockPath 'fixture lock'
     $env:SOS_TEST_JAVA_MAJOR = '21'
     $result = Get-WanBuildEnvironment -MobileRoot $fixture -FlutterPath Invoke-FlutterFixture
-    if ($result.FlutterVersion -ne '3.41.9' -or !$result.LockSha256 -or !$result.GoogleServerClientId) {
+    if ($result.FlutterVersion -ne $profile.flutterVersion -or !$result.LockSha256 -or !$result.GoogleServerClientId) {
         throw 'Validated build metadata is incomplete.'
     }
-    $script:fixtureFlutterVersion = '3.50.0'
+    $script:fixtureFlutterVersion = '3.41.9'
     Assert-Rejected { Get-WanBuildEnvironment $fixture Invoke-FlutterFixture } 'requires Flutter'
     $script:fixtureFlutterVersion = $profile.flutterVersion
     $script:fixtureRevision = 'different-framework'
