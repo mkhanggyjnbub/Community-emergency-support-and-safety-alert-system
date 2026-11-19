@@ -35,6 +35,7 @@ class CredibilityProvider extends ChangeNotifier with WidgetsBindingObserver {
   int _currentRequestId = 0;
   int _historyRequestId = 0;
   int _accessRequestId = 0;
+  String? _accessTargetUserId;
   bool _disposed = false;
   bool _isLoading = false;
   bool _isHistoryLoading = false;
@@ -78,6 +79,16 @@ class CredibilityProvider extends ChangeNotifier with WidgetsBindingObserver {
       _accessStatus?.feature(featureCode);
 
   Future<void> fetchAccessStatus({String? targetUserId}) async {
+    final normalizedTarget = targetUserId?.trim();
+    final requestedTarget = normalizedTarget == null || normalizedTarget.isEmpty
+        ? null
+        : normalizedTarget;
+    if (_accessTargetUserId != requestedTarget) {
+      // Do not render the previously viewed account while a different
+      // account's access status is loading.
+      _accessStatus = null;
+    }
+    _accessTargetUserId = requestedTarget;
     _hasLoadedAccess = true;
     final requestId = ++_accessRequestId;
     _isAccessLoading = true;
@@ -86,7 +97,7 @@ class CredibilityProvider extends ChangeNotifier with WidgetsBindingObserver {
 
     try {
       final data = await _repository.getAccessStatus(
-        targetUserId: targetUserId,
+        targetUserId: requestedTarget,
       );
       if (_disposed || requestId != _accessRequestId) return;
       _accessStatus = data;
@@ -138,7 +149,9 @@ class CredibilityProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<bool> checkIn() async {
-    if (_disposed || _isCheckInLoading || _checkInData?.checkedInToday == true) {
+    if (_disposed ||
+        _isCheckInLoading ||
+        _checkInData?.checkedInToday == true) {
       return false;
     }
     _isCheckInLoading = true;
@@ -146,10 +159,7 @@ class CredibilityProvider extends ChangeNotifier with WidgetsBindingObserver {
     _notify();
     try {
       _checkInData = await _repository.checkIn();
-      await Future.wait([
-        fetchCurrentCredibility(),
-        fetchAccessStatus(),
-      ]);
+      await Future.wait([fetchCurrentCredibility(), fetchAccessStatus()]);
       return true;
     } catch (error) {
       if (_disposed) return false;
@@ -253,7 +263,7 @@ class CredibilityProvider extends ChangeNotifier with WidgetsBindingObserver {
       fetchCredibilityHistory(pageNumber: _historyPageNumber);
     }
     if (_hasLoadedAccess) {
-      fetchAccessStatus();
+      fetchAccessStatus(targetUserId: _accessTargetUserId);
     }
   }
 
