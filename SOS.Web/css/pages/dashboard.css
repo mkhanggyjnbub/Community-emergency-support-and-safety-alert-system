@@ -20,3 +20,14 @@
 .dashboard-note { display:flex; align-items:start; gap:12px; margin-top:20px; padding:18px; border-radius:12px; background:var(--surface-soft); }
 .dashboard-note p { margin:0; font-size:13px; color:var(--muted); }
 @media (max-width:800px) { .dashboard-grid { grid-template-columns:1fr; } }
+
+.dashboard-page [hidden] { display:none !important; }
+.dashboard-page [data-role-dashboard-content] { width:100%; min-width:0; }
+.dashboard-map-metrics { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px 18px; margin:12px 0 24px; font-size:13px; }
+.dashboard-map-metrics dt { color:var(--muted); overflow-wrap:anywhere; }
+.dashboard-map-metrics dd { margin:0; font-weight:700; }
+.dashboard-chart-empty { display:grid; place-items:center; min-height:100px; padding:20px; border:1px dashed var(--border); border-radius:12px; color:var(--muted); font-size:12px; text-align:center; }
+.dashboard-page .stats-card-metrics { flex-wrap:wrap; }
+.dashboard-page .stats-card h2 { overflow-wrap:anywhere; }
+.dashboard-page .stats-card-head { min-width:0; }
+.dashboard-page .stats-card:not(a):hover { transform:none; box-shadow:none; border-color:var(--border); }

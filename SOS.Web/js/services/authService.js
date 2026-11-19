@@ -9,8 +9,8 @@ const destinations = Object.freeze({
   Customer: "index.html",
   Supporter: "pages/rescue/rescue-management.html",
   Administrator: "pages/dashboard/dashboard.html",
-  MapModerator: "pages/map/map.html",
-  Dispatcher: "pages/sos/sos-monitoring.html",
+  MapModerator: "pages/dashboard/dashboard.html",
+  Dispatcher: "pages/dashboard/dashboard.html",
 });
 
 export function loginPage(loginType, baseUrl = webRoot) {

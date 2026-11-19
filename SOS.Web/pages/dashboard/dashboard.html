@@ -9,12 +9,15 @@
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
   <link rel="stylesheet" href="../../css/pages/dashboard.css">
+  <link rel="stylesheet" href="../../css/pages/statistics.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
   <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
-<body>
+<body class="dashboard-page">
   <div class="app-shell">
-    <main class="page-content">
+    <main class="page-content" data-role-dashboard>
+      <section data-role-dashboard-content class="stats-workspace" hidden></section>
+      <div data-admin-dashboard hidden>
       <div class="dashboard-intro"><h1>Workspace</h1><p>Monitor the community and access staff tools.</p></div>
       <div class="dashboard-grid">
         <section class="page-card dashboard-tools" aria-labelledby="tools-title">
@@ -25,6 +28,7 @@
           <a href="../admin/violation-behaviors.html" class="dashboard-link" data-violation-viewer><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#shield"></use></svg><span><strong>Violation Behaviors</strong><small>View definitions used in violation and penalty workflows.</small></span><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#arrow"></use></svg></a>
           <a href="../admin/penalties.html" class="dashboard-link" data-penalty-viewer><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#shield"></use></svg><span><strong>Penalty Management</strong><small>Configure credibility deductions and suspension durations for each behavior.</small></span><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons/ui.svg#arrow"></use></svg></a>
         </section>
+      </div>
       </div>
     </main>
   </div>

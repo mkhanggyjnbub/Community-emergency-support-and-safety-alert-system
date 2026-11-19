@@ -343,13 +343,14 @@ async function bootstrap() {
   const supporterRegistrationPage = window.location.pathname.includes('/pages/supporter-registration/');
   const reportPage = window.location.pathname.includes("/pages/report/");
   const systemLogPage = window.location.pathname.includes('/pages/system-log/');
+  const dashboardPage = document.querySelector("[data-role-dashboard]");
   const statisticsPage = window.location.pathname.includes('/pages/statistics/');
   const mapPage = document.querySelector('[data-feature="map"]');
   const reportMapPage = Boolean(mapPage) && /(?:[?#&])reportId=/.test(window.location.href);
   const publicMapPage = Boolean(mapPage) && !reportMapPage
     && /\/pages\/map\/map(?:\.html)?$/.test(window.location.pathname);
   if (shell) {
-    const staffPage = systemLogPage || supporterCoordinationPage || supporterRegistrationPage || accountPage || reportPage || statisticsPage || reportMapPage || [
+    const staffPage = Boolean(dashboardPage) || systemLogPage || supporterCoordinationPage || supporterRegistrationPage || accountPage || reportPage || statisticsPage || reportMapPage || [
       routes.dashboard,
       routes.sos,
       routes.mapModeration,
@@ -365,6 +366,9 @@ async function bootstrap() {
       if (!session && !publicMapPage) {
         window.location.replace(loginPage(activeLoginType));
         return;
+      }
+      if (dashboardPage && (session?.loginType !== 'STAFF' || !['Administrator', 'MapModerator', 'Dispatcher'].includes(session.role))) {
+        window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       if (supporterCoordinationPage && (session.loginType !== 'STAFF' || session.role !== 'Dispatcher')) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
@@ -402,6 +406,10 @@ async function bootstrap() {
         document.body.append(message);
         return;
       }
+    }
+    if (dashboardPage) {
+      const { mountRoleDashboard } = await import('./pages/dashboard/dashboardPage.js');
+      mountRoleDashboard(dashboardPage, session);
     }
     shell.hidden = false;
   } else if (homePage) {

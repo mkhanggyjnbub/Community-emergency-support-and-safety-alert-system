@@ -90,6 +90,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IEkycService, EkycService>();
         services.AddScoped<ISupporterRegistrationService, SupporterRegistrationService>();
         services.AddScoped<IStatisticsService, StatisticsService>();
+        services.AddScoped<IMapStatisticsService, MapStatisticsService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddScoped<EvidencePinRecoveryService>();
