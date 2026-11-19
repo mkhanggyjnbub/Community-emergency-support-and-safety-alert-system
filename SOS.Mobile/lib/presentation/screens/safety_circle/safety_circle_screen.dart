@@ -106,13 +106,6 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
                 children: [
-                  const AppPageIntro(
-                    icon: Icons.groups_rounded,
-                    title: 'Stay connected',
-                    subtitle:
-                        'Share live safety status and location with people you trust.',
-                  ),
-                  const SizedBox(height: 18),
                   FilledButton.icon(
                     onPressed: () async {
                       if (!await ensureCredibilityFeatureAccess(
