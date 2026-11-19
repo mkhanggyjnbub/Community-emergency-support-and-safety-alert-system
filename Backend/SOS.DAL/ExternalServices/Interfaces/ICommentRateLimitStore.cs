@@ -10,9 +10,13 @@ public interface ICommentRateLimitStore
         CommentRateLimitReservation reservation,
         CancellationToken cancellationToken = default);
 
-    Task<bool> RenewAsync(CommentRateLimitReservation reservation, CancellationToken cancellationToken = default);
+    Task<CommentRateLimitRenewalResult> RenewAsync(
+        CommentRateLimitReservation reservation,
+        CancellationToken cancellationToken = default);
 
-    Task CompleteAsync(CommentRateLimitReservation reservation, CancellationToken cancellationToken = default);
+    Task<CommentRateLimitCompletionResult> CompleteAsync(
+        CommentRateLimitReservation reservation,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed record CommentRateLimitRequest(
@@ -41,6 +45,24 @@ public enum CommentRateLimitOutcome
     Duplicate,
     Unavailable
 }
+
+public enum CommentRateLimitRenewalOutcome
+{
+    Renewed,
+    LeaseLost,
+    TemporarilyUnavailable
+}
+
+public sealed record CommentRateLimitRenewalResult(CommentRateLimitRenewalOutcome Outcome);
+
+public enum CommentRateLimitCompletionOutcome
+{
+    Completed,
+    AlreadyCompleted,
+    TemporarilyUnavailable
+}
+
+public sealed record CommentRateLimitCompletionResult(CommentRateLimitCompletionOutcome Outcome);
 
 public sealed record CommentRateLimitResult(
     CommentRateLimitOutcome Outcome,

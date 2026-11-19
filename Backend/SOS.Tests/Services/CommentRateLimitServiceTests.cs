@@ -4,6 +4,8 @@ using SOS.BLL.DTOs.Comments;
 using SOS.BLL.Exceptions;
 using SOS.BLL.Options;
 using SOS.BLL.Services.Implementations;
+using SOS.BLL.Services.Interfaces;
+using SOS.DAL.ExternalServices.Caching;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Models;
 using SOS.DAL.Repositories.Interfaces;
@@ -24,7 +26,10 @@ public sealed class CommentRateLimitServiceTests
     public void Initialize()
     {
         _rateLimitStore.Setup(item => item.RenewAsync(It.IsAny<CommentRateLimitReservation>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync(new CommentRateLimitRenewalResult(CommentRateLimitRenewalOutcome.Renewed));
+        _rateLimitStore.Setup(item => item.CompleteAsync(
+                It.IsAny<CommentRateLimitReservation>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentRateLimitCompletionResult(CommentRateLimitCompletionOutcome.Completed));
         _moderation.Setup(item => item.AnalyzeAsync(It.IsAny<CommentModerationRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CommentModerationAnalysis(new([], "ALLOW", 0.95m, "Nội dung phù hợp."), "test-model", DateTime.UtcNow));
         _repository
@@ -181,12 +186,14 @@ public sealed class CommentRateLimitServiceTests
         _rateLimitStore.Verify(item => item.ReleaseAsync(reservation, CancellationToken.None), Times.Once);
     }
 
-    private CommentService Service() => new(
+    private CommentService Service(ICommentRateLimitCompletionQueue? completionQueue = null) => new(
         _repository.Object,
         _rateLimitStore.Object,
         Options.Create(new CommentRateLimitOptions()),
         _moderation.Object,
-        TimeProvider.System);
+        TimeProvider.System,
+        completionQueue: completionQueue,
+        redisOptions: Options.Create(new RedisOptions()));
 
     [TestMethod]
     [DataRow("")]
@@ -265,7 +272,8 @@ public sealed class CommentRateLimitServiceTests
         var reservation = Reservation();
         _rateLimitStore.Setup(item => item.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CommentRateLimitResult(CommentRateLimitOutcome.Accepted, Reservation: reservation));
-        _rateLimitStore.Setup(item => item.RenewAsync(reservation, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _rateLimitStore.Setup(item => item.RenewAsync(reservation, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentRateLimitRenewalResult(CommentRateLimitRenewalOutcome.LeaseLost));
 
         await Assert.ThrowsExactlyAsync<CommentRateLimitUnavailableException>(() =>
             Service().CreateAsync(_userId, new("checkpoint", _targetId, "Comment"), default));
@@ -278,9 +286,10 @@ public sealed class CommentRateLimitServiceTests
     }
 
     [TestMethod]
-    public async Task CreateAsync_CompletionFailure_DoesNotReleasePersistedCommentAsFailed()
+    public async Task CreateAsync_CompletionFailure_QueuesReconciliationAndReturnsPersistedComment()
     {
         var reservation = Reservation();
+        var completionQueue = new Mock<ICommentRateLimitCompletionQueue>();
         _rateLimitStore.Setup(item => item.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CommentRateLimitResult(CommentRateLimitOutcome.Accepted, Reservation: reservation));
         _repository.Setup(item => item.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(),
@@ -289,10 +298,53 @@ public sealed class CommentRateLimitServiceTests
         _rateLimitStore.Setup(item => item.CompleteAsync(reservation, CancellationToken.None))
             .ThrowsAsync(new IOException("Redis unavailable after database commit."));
 
-        await Assert.ThrowsExactlyAsync<IOException>(() =>
+        var created = await Service(completionQueue.Object)
+            .CreateAsync(_userId, new("checkpoint", _targetId, "Comment"), default);
+
+        Assert.AreEqual("Comment", created.Content);
+        completionQueue.Verify(item => item.EnqueueAsync(reservation, CancellationToken.None), Times.Once);
+        _rateLimitStore.Verify(item => item.ReleaseAsync(It.IsAny<CommentRateLimitReservation>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_TemporaryRenewalFailure_RetriesBeforePersistence()
+    {
+        var reservation = Reservation();
+        _rateLimitStore.Setup(item => item.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentRateLimitResult(CommentRateLimitOutcome.Accepted, Reservation: reservation));
+        _rateLimitStore.SetupSequence(item => item.RenewAsync(reservation, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentRateLimitRenewalResult(CommentRateLimitRenewalOutcome.TemporarilyUnavailable))
+            .ReturnsAsync(new CommentRateLimitRenewalResult(CommentRateLimitRenewalOutcome.Renewed));
+        _repository.Setup(item => item.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(),
+                It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CommentModerationAnalysis>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CommentData("Comment"));
+
+        await Service().CreateAsync(_userId, new("checkpoint", _targetId, "Comment"), default);
+
+        _rateLimitStore.Verify(item => item.RenewAsync(reservation, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _repository.Verify(item => item.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(),
+            It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CommentModerationAnalysis>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_TemporaryRenewalFailureExhausted_FailsClosedBeforePersistence()
+    {
+        var reservation = Reservation();
+        _rateLimitStore.Setup(item => item.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentRateLimitResult(CommentRateLimitOutcome.Accepted, Reservation: reservation));
+        _rateLimitStore.Setup(item => item.RenewAsync(reservation, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentRateLimitRenewalResult(CommentRateLimitRenewalOutcome.TemporarilyUnavailable));
+
+        await Assert.ThrowsExactlyAsync<CommentRateLimitUnavailableException>(() =>
             Service().CreateAsync(_userId, new("checkpoint", _targetId, "Comment"), default));
 
-        _rateLimitStore.Verify(item => item.ReleaseAsync(It.IsAny<CommentRateLimitReservation>(), It.IsAny<CancellationToken>()), Times.Never);
+        _rateLimitStore.Verify(item => item.RenewAsync(reservation, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _repository.Verify(item => item.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(),
+            It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CommentModerationAnalysis>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _rateLimitStore.Verify(item => item.ReleaseAsync(reservation, CancellationToken.None), Times.Once);
     }
 
     private static CommentRateLimitReservation Reservation() =>
