@@ -46,6 +46,7 @@ function assignmentRow(item, onRespond) {
   copy.append(
     element("p", "rescue-item__eyebrow", `Requested ${formatDate(item.assignedAt)}`),
     element("h3", "", item.requesterName || "Community member"),
+    element("p", "", item.requestType === "REINFORCEMENT" ? "Reinforcement invitation" : "Dispatcher invitation"),
   );
   heading.append(copy, badge(item.status));
   article.append(
@@ -299,7 +300,7 @@ export async function mountRescueManagementPage(root, {
       if (!disposed) window.alert(error?.message || `Could not ${action} this request.`);
     } finally {
       assignmentBusy = false;
-      if (!disposed) controls.assignmentRefresh.disabled = false;
+      if (!disposed) { controls.assignmentRefresh.disabled = false; renderAssignments(); }
     }
   }
 
@@ -544,6 +545,7 @@ export async function mountRescueManagementPage(root, {
 
   function realtimeRefresh(event) {
     const type = String(event?.detail?.notificationType || event?.detail?.type || "").toLowerCase();
+    if (type === "support_assignment") { void loadAssignments({ silent: true }); void loadRequests({ silent: true }); return; }
     if (!type || type.includes("sos") || type.includes("rescue") || type === "emergency") void loadRequests();
   }
 
@@ -565,7 +567,7 @@ export async function mountRescueManagementPage(root, {
     if (additionalRequestBusy) event.preventDefault();
   });
   document.addEventListener("sos:notification-received", realtimeRefresh);
-  document.addEventListener("sos:notification-sync", loadRequests);
+  document.addEventListener("sos:notification-sync", realtimeStateRefresh);
   document.addEventListener("sos:sos-updated", realtimeStateRefresh);
   document.addEventListener("sos:rescue-status-changed", realtimeStateRefresh);
 
@@ -598,7 +600,7 @@ export async function mountRescueManagementPage(root, {
     additionalDialog.form.removeEventListener("submit", submitAdditionalRequest);
     additionalDialog.dialog.remove();
     document.removeEventListener("sos:notification-received", realtimeRefresh);
-    document.removeEventListener("sos:notification-sync", loadRequests);
+    document.removeEventListener("sos:notification-sync", realtimeStateRefresh);
     document.removeEventListener("sos:sos-updated", realtimeStateRefresh);
     document.removeEventListener("sos:rescue-status-changed", realtimeStateRefresh);
     availability.dispose?.();

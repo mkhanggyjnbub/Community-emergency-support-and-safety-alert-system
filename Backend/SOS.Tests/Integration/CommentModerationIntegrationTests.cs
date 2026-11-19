@@ -195,7 +195,9 @@ public sealed class CommentModerationIntegrationTests
         builder.Services.AddSingleton(Options.Create(new CommentRateLimitOptions()));
         var rate = new Mock<ICommentRateLimitStore>();
         rate.Setup(store => store.RenewAsync(It.IsAny<CommentRateLimitReservation>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync(new CommentRateLimitRenewalResult(CommentRateLimitRenewalOutcome.Renewed));
+        rate.Setup(store => store.CompleteAsync(It.IsAny<CommentRateLimitReservation>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentRateLimitCompletionResult(CommentRateLimitCompletionOutcome.Completed));
         rate.Setup(store => store.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CommentRateLimitResult(CommentRateLimitOutcome.Accepted,
                 Reservation: new("u", "l", "d", "r")));

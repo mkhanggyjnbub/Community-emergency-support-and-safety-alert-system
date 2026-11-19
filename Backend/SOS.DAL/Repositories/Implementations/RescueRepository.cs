@@ -8,7 +8,6 @@ namespace SOS.DAL.Repositories.Implementations;
 
 public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescueRepository
 {
-    private static readonly string[] BusyStatuses = ["pending", "accepted", "en_route", "arrived", "reserved"];
 
     public RescueRepository(SosDbContext dbContext)
         : base(dbContext)
@@ -32,11 +31,8 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
         if (supporterUserIds.Count == 0) return new HashSet<Guid>();
         var ids = supporterUserIds.Distinct().ToArray();
         return await Entities.AsNoTracking()
-            .Where(rescue => ids.Contains(rescue.SupporterUserId) &&
-                BusyStatuses.Contains(rescue.Status) &&
-                (rescue.SosRequest.Status == "pending" ||
-                 rescue.SosRequest.Status == "active" ||
-                 rescue.SosRequest.Status == "pending_confirmation"))
+            .Where(RescueCoordinationRules.Busy(DateTime.UtcNow))
+            .Where(rescue => ids.Contains(rescue.SupporterUserId))
             .Select(rescue => rescue.SupporterUserId)
             .Distinct()
             .ToHashSetAsync(cancellationToken);

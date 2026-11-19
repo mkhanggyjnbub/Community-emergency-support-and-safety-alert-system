@@ -128,3 +128,9 @@ SOS.Mobile/README.md
 .agents/skills/
 .archify/
 skills-lock.json
+
+# Local backend verification output
+/Backend/.codex-test-output/
+
+# Local RAR archives (including numbered project snapshots)
+*.[rR][aA][rR]

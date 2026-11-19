@@ -1,3 +1,8 @@
+using SOS.BLL.DTOs.Rescue;
+using Microsoft.EntityFrameworkCore;
+using SOS.DAL.Database;
+using SOS.DAL.Repositories.Implementations;
+using SOS.DAL.Repositories.Models;
 using Moq;
 using NetTopologySuite.Geometries;
 using SOS.BLL.DTOs.Supporters;
@@ -11,19 +16,45 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class SupporterCoordinationTests
 {
+    [TestMethod]
+    public void CandidateAndBusyQueriesTranslateToPostgresWithoutDatabaseAccess()
+    {
+        using var db = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
+            .UseNpgsql("Host=localhost;Database=coordination_translation;Username=unused", options => options.UseNetTopologySuite()).Options);
+        var repository = new SupporterCoordinationRepository(db);
+        var query = (IQueryable<AppUser>)typeof(SupporterCoordinationRepository)
+            .GetMethod("CandidatesQuery", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(repository, [DateTime.UtcNow.AddMinutes(-6)])!;
+        Assert.IsTrue(query.ToQueryString().Contains("NOT EXISTS", StringComparison.OrdinalIgnoreCase));
+        Assert.IsTrue(db.RescueRequests.Where(RescueCoordinationRules.Busy(DateTime.UtcNow))
+            .ToQueryString().Contains("additional_rescue_request", StringComparison.OrdinalIgnoreCase));
+    }
     private readonly Mock<ISupporterCoordinationRepository> repo = new();
     private readonly Mock<IUserRepository> users = new();
     private readonly Mock<IStaffRepository> staff = new();
     private readonly AppUser supporter = new() { AppUserId=Guid.NewGuid(),FullName="Supporter",Email="test@example.test",Status="active",UserType="Supporter",SupporterStatus="active",IsAvailableForSupport=true,SupportLocation=new Point(106,10),SupportLocationCapturedAt=DateTime.UtcNow };
     private readonly SosRequest sos = new() { SosRequestId=Guid.NewGuid(),RequesterUserId=Guid.NewGuid(),Status="pending",Location=new Point(106,10),RequesterUser=new AppUser { FullName="Requester" } };
+    private RescueRequest? currentRow;
     private SupporterCoordinationService Service()
     {
         var work = new Mock<IAuthUnitOfWork>();
         work.Setup(w=>w.ExecuteAsync(It.IsAny<string>(),It.IsAny<Func<CancellationToken,Task<SupportAssignment>>>(),It.IsAny<CancellationToken>())).Returns((string _,Func<CancellationToken,Task<SupportAssignment>> f,CancellationToken ct)=>f(ct));
+        work.Setup(w => w.ExecuteAsync(It.IsAny<string>(), It.IsAny<Func<CancellationToken,Task<AcceptRescueResponse>>>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, Func<CancellationToken,Task<AcceptRescueResponse>> f, CancellationToken ct) => f(ct));
+        var rescues = new Mock<IRescueRepository>();
+        rescues.Setup(r => r.FirstOrDefaultAsync(It.IsAny<Expression<Func<RescueRequest,bool>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Expression<Func<RescueRequest,bool>> predicate, CancellationToken _) => currentRow != null && predicate.Compile()(currentRow) ? currentRow : null);
+        var sosRequests = new Mock<ISosRequestRepository>();
+        sosRequests.Setup(r => r.GetForUpdateAsync(sos.SosRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(sos);
+        sosRequests.Setup(r => r.GetActiveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<SosRequest>());
+        users.Setup(r => r.GetByIdAsync(It.IsAny<object[]>(), It.IsAny<CancellationToken>())).ReturnsAsync(supporter);
+        var notifications = new Mock<INotificationRepository>();
+        notifications.Setup(r => r.GetNotificationsByRecipientAsync(supporter.AppUserId, false, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<NotificationRecipient>());
+        var rescueService = new RescueService(rescues.Object, sosRequests.Object, users.Object, notifications.Object, TimeProvider.System, coordination: repo.Object, work: work.Object);
         repo.Setup(r=>r.SosAsync(sos.SosRequestId,It.IsAny<CancellationToken>())).ReturnsAsync(sos);
         users.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(supporter);
         staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { Position="Dispatcher",Status="active" });
-        return new(repo.Object,new Mock<ISupporterSearchService>().Object,users.Object,staff.Object,work.Object,TimeProvider.System,new Mock<INotificationRealtimePublisher>().Object,Microsoft.Extensions.Logging.Abstractions.NullLogger<SupporterCoordinationService>.Instance);
+        return new(repo.Object,new Mock<ISupporterSearchService>().Object,users.Object,staff.Object,work.Object,TimeProvider.System,new Mock<INotificationRealtimePublisher>().Object,Microsoft.Extensions.Logging.Abstractions.NullLogger<SupporterCoordinationService>.Instance, rescueService: rescueService);
     }
     [TestMethod]
     public async Task SearchFiltersRadiusExcludesOwnerAndOrdersNearestFirst()
@@ -84,7 +115,7 @@ public sealed class SupporterCoordinationTests
         Assert.AreEqual("declined", (await service.RespondAsync(supporter.AppUserId, row.RescueRequestId, false, default)).Status);
     }
 
-    private RescueRequest Row() => new() { RescueRequestId=Guid.NewGuid(),SosRequestId=sos.SosRequestId,SupporterUserId=supporter.AppUserId,DispatcherStaffId=Guid.NewGuid(),Status="pending",AssignedAt=DateTime.UtcNow,SosRequest=sos,SupporterUser=supporter };
+    private RescueRequest Row() => currentRow = new() { RescueRequestId=Guid.NewGuid(),SosRequestId=sos.SosRequestId,SupporterUserId=supporter.AppUserId,DispatcherStaffId=Guid.NewGuid(),Status="pending",AssignedAt=DateTime.UtcNow,SosRequest=sos,SupporterUser=supporter };
     [TestMethod]
     public async Task ResponsesAreOwnerScopedTerminalAndIdempotent()
     {

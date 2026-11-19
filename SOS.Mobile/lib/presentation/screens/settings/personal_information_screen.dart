@@ -73,7 +73,10 @@ class PersonalInformationScreen extends StatelessWidget {
     ];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Personal information')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Personal information'),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         children: [

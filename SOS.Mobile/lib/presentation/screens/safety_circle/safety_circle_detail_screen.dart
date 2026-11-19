@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../components/notification_bell.dart';
@@ -28,6 +29,7 @@ class SafetyCircleDetailScreen extends StatelessWidget {
         final members = ownCircle?.members ?? membership!.members;
         return Scaffold(
           appBar: AppBar(
+            flexibleSpace: const AppHeaderBackground(),
             title: Text(
               ownCircle != null ? 'My Safety Circle' : 'Circle details',
             ),

@@ -93,7 +93,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     return Scaffold(
       backgroundColor: AppPalette.ground,
-      appBar: AppBar(title: const Text('Create account')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Create account'),
+      ),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),

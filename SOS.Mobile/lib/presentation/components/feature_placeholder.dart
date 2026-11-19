@@ -13,7 +13,11 @@ class FeaturePlaceholder extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppPalette.ground,
-      appBar: AppBar(title: Text(title), actions: const [NotificationBell()]),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: Text(title),
+        actions: const [NotificationBell()],
+      ),
       body: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
         child: Column(

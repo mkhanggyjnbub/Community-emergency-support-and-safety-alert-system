@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+
+import '../../../app/theme.dart';
 import '../../../providers/credibility_provider.dart';
 import '../../../providers/supporter_performance_provider.dart';
 
@@ -204,6 +206,7 @@ class _CredibilityHistoryScreenState extends State<CredibilityHistoryScreen> {
           : 0,
       child: Scaffold(
         appBar: AppBar(
+          flexibleSpace: const AppHeaderBackground(),
           title: const Text('History'),
           centerTitle: true,
           bottom: widget.includeSupportPoints

@@ -186,7 +186,10 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
 
     return Scaffold(
       backgroundColor: AppPalette.ground,
-      appBar: AppBar(title: const Text('Verify Email')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Verify Email'),
+      ),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),

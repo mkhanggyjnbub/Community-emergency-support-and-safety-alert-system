@@ -314,6 +314,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       backgroundColor: AppPalette.ground,
       appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
         title: const Text('Profile'),
         leading: BackButton(
           onPressed: () {

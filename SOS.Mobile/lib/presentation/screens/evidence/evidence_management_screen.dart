@@ -121,6 +121,7 @@ class _EvidenceManagementScreenState extends State<EvidenceManagementScreen> {
       child: Scaffold(
         backgroundColor: AppPalette.ground,
         appBar: AppBar(
+          flexibleSpace: const AppHeaderBackground(),
           title: const Text('Evidence Management'),
           actions: [
             const NotificationBell(),

@@ -1,3 +1,4 @@
+using SOS.DAL.Repositories.Models;
 using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
@@ -16,9 +17,16 @@ public sealed class SupporterCoordinationRepository(SosDbContext db) : ISupporte
     }
     public async Task<IReadOnlyList<AppUser>> CandidatesAsync(DateTime freshSince, CancellationToken ct) =>
         await CandidatesQuery(freshSince).ToListAsync(ct);
-    private IQueryable<AppUser> CandidatesQuery(DateTime freshSince) =>
-        db.AppUsers.AsNoTracking().Where(u => u.UserType == "Supporter" && u.Status == "active" && u.SupporterStatus == "active" && u.IsAvailableForSupport && u.SupportLocation != null && u.SupportLocationCapturedAt >= freshSince && !db.RescueRequests.Any(a => a.SupporterUserId == u.AppUserId && (a.Status == "pending" || a.Status == "accepted" || a.Status == "en_route" || a.Status == "arrived") && (a.SosRequest.Status == "active" || a.SosRequest.Status == "pending")));
-    public Task<bool> BusyAsync(Guid supporter, Guid? exceptSos, CancellationToken ct) => db.RescueRequests.AnyAsync(a => a.SupporterUserId == supporter && (!exceptSos.HasValue || a.SosRequestId != exceptSos.Value) && (a.Status == "pending" || a.Status == "accepted" || a.Status == "en_route" || a.Status == "arrived") && (a.SosRequest.Status == "active" || a.SosRequest.Status == "pending"), ct);
+    private IQueryable<AppUser> CandidatesQuery(DateTime freshSince)
+    {
+        var busy = db.RescueRequests.Where(RescueCoordinationRules.Busy(DateTime.UtcNow));
+        return db.AppUsers.AsNoTracking().Where(u => u.UserType == "Supporter" && u.Status == "active" && u.SupporterStatus == "active"
+            && u.IsAvailableForSupport && u.SupportLocation != null && u.SupportLocationCapturedAt >= freshSince
+            && !busy.Any(a => a.SupporterUserId == u.AppUserId));
+    }
+    public Task<bool> BusyAsync(Guid supporter, Guid? exceptSos, CancellationToken ct) =>
+        db.RescueRequests.Where(RescueCoordinationRules.Busy(DateTime.UtcNow)).AnyAsync(a => a.SupporterUserId == supporter
+            && (!exceptSos.HasValue || a.SosRequestId != exceptSos.Value), ct);
     public async Task LockSosAsync(Guid id, CancellationToken ct)
     {
         // Coordinate with ordinary SOS updates too: do not reopen a concurrently closed SOS.
@@ -26,16 +34,33 @@ public sealed class SupporterCoordinationRepository(SosDbContext db) : ISupporte
         var tracked = db.ChangeTracker.Entries<SosRequest>().FirstOrDefault(e => e.Entity.SosRequestId == id);
         if (tracked != null) await tracked.ReloadAsync(ct);
     }
+    public async Task ExpirePendingAsync(Guid supporter, DateTime now, CancellationToken ct)
+    {
+        // Called under the shared supporter lock before allocating another assignment.
+        var expired = await db.RescueRequests.Where(a => a.SupporterUserId == supporter && a.Status == "pending"
+            && (a.SosRequest.Status != "pending" && a.SosRequest.Status != "active"
+                || a.AdditionalRescueRequestId != null && (a.AdditionalRescueRequest!.Status != "active"
+                    || a.AdditionalRescueRequest.ExpiresAt <= now
+                    || a.AdditionalRescueRequest.AcceptedSupporterCount >= a.AdditionalRescueRequest.RequestedSupporterCount)))
+            .ToListAsync(ct);
+        foreach (var row in expired) {
+            row.Status = "cancelled";
+            row.CancelReason = "Dispatcher invitation expired or SOS ended.";
+            row.CancelledAt = now;
+        }
+        // Release unique pending-assignment constraints before a new INSERT in the same transaction.
+        if (expired.Count > 0) await db.SaveChangesAsync(ct);
+    }
     // Tracked reads are performed again inside the unit-of-work transaction before writes.
     public Task<SosRequest?> SosAsync(Guid id, CancellationToken ct) => db.SosRequests.Include(s => s.RequesterUser).FirstOrDefaultAsync(s => s.SosRequestId == id, ct);
     public async Task<IReadOnlyList<SosRequest>> ActiveSosAsync(CancellationToken ct) => await db.SosRequests.AsNoTracking().Include(s => s.RequesterUser).Where(s => s.Status == "pending" || s.Status == "active").OrderByDescending(s => s.TriggeredAt).Take(200).ToListAsync(ct);
-    public Task<RescueRequest?> FindAsync(Guid id, CancellationToken ct) => db.RescueRequests.Include(a => a.SosRequest).ThenInclude(s => s.RequesterUser).Include(a => a.SupporterUser).FirstOrDefaultAsync(a => a.RescueRequestId == id, ct);
-    public Task<RescueRequest?> ExistingAsync(Guid sos, Guid supporter, CancellationToken ct) => db.RescueRequests.FirstOrDefaultAsync(a => a.SosRequestId == sos && a.SupporterUserId == supporter && (a.Status == "pending" || a.Status == "accepted" || a.Status == "en_route" || a.Status == "arrived"), ct);
+    public Task<RescueRequest?> FindAsync(Guid id, CancellationToken ct) => db.RescueRequests.Include(a => a.AdditionalRescueRequest).Include(a => a.SosRequest).ThenInclude(s => s.RequesterUser).Include(a => a.SupporterUser).FirstOrDefaultAsync(a => a.RescueRequestId == id, ct);
+    public Task<RescueRequest?> ExistingAsync(Guid sos, Guid supporter, CancellationToken ct) => db.RescueRequests.Include(a => a.AdditionalRescueRequest).FirstOrDefaultAsync(a => a.SosRequestId == sos && a.SupporterUserId == supporter && (a.Status == "pending" || a.Status == "accepted" || a.Status == "en_route" || a.Status == "arrived" || a.Status == "reserved" || a.Status == "pending_review"), ct);
     public async Task<IReadOnlyList<RescueRequest>> AssignmentsAsync(Guid? sos, Guid? owner, CancellationToken ct)
     {
-        var q = db.RescueRequests.AsNoTracking().Include(a => a.SupporterUser).Include(a => a.SosRequest).ThenInclude(s => s.RequesterUser).Where(a => a.DispatcherStaffId != null);
+        var q = db.RescueRequests.AsNoTracking().Include(a => a.AdditionalRescueRequest).Include(a => a.SupporterUser).Include(a => a.SosRequest).ThenInclude(s => s.RequesterUser).Where(a => a.DispatcherStaffId != null);
         if (sos.HasValue) q = q.Where(a => a.SosRequestId == sos.Value);
-        if (owner.HasValue) q = q.Where(a => a.SupporterUserId == owner.Value && a.Status == "pending" && (a.SosRequest.Status == "pending" || a.SosRequest.Status == "active"));
+        if (owner.HasValue) q = q.Where(a => a.SupporterUserId == owner.Value && a.Status == "pending" && (a.SosRequest.Status == "pending" || a.SosRequest.Status == "active") && (a.AdditionalRescueRequestId == null || (a.AdditionalRescueRequest!.Status == "active" && a.AdditionalRescueRequest.ExpiresAt > DateTime.UtcNow && a.AdditionalRescueRequest.AcceptedSupporterCount < a.AdditionalRescueRequest.RequestedSupporterCount)));
         return await q.OrderByDescending(a => a.AssignedAt).Take(200).ToListAsync(ct);
     }
     public Notification Add(RescueRequest row)

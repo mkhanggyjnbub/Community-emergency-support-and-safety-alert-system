@@ -160,6 +160,11 @@ class _DispatcherRequestsPanelState extends State<DispatcherRequestsPanel>
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
+                    Text(
+                      a.requestType == 'REINFORCEMENT'
+                          ? 'Reinforcement invitation · Pending'
+                          : 'Dispatcher invitation · Pending',
+                    ),
                     Text('Requested: ${a.assignedAt}'),
                     Wrap(
                       spacing: 10,

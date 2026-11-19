@@ -46,7 +46,10 @@ class _SosTrackingScreenState extends State<SosTrackingScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('SOS Tracking')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('SOS Tracking'),
+      ),
       body: SafeArea(
         top: false,
         child: Consumer<SosProvider>(
@@ -81,8 +84,7 @@ class _ActiveSosSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sos = provider.activeSos;
-    final delivered =
-        sos?.serverSosId != null || provider.syncState == SosSyncState.success;
+    final delivered = sos?.serverSosId != null;
     final supporterAccepted = provider.activeSupporterCount > 0;
     return DecoratedBox(
       key: const ValueKey('active-sos-tracking-sheet'),

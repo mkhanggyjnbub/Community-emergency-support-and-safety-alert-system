@@ -461,18 +461,29 @@ class MapProvider extends ChangeNotifier {
 
   Future<DeviceLocation?> locateCurrentPosition({
     bool requestPermissionIfDenied = false,
+    bool preferLastKnownPosition = false,
   }) async {
     if (_isLocating) return _currentMapLocation;
     _isLocating = true;
     _locationError = null;
     _notify();
     try {
-      final location = requestPermissionIfDenied
+      DeviceLocation? location;
+      if (preferLastKnownPosition) {
+        location =
+            _currentMapLocation ??
+            await _locationRepository.getLastKnownPositionOrNull();
+      }
+      location ??= requestPermissionIfDenied
           ? await _locationRepository.getCurrentPositionOrNull(
-              timeout: const Duration(seconds: 10),
+              timeout: preferLastKnownPosition
+                  ? const Duration(seconds: 5)
+                  : const Duration(seconds: 10),
             )
           : await _locationRepository.getCurrentPositionIfAuthorized(
-              timeout: const Duration(seconds: 10),
+              timeout: preferLastKnownPosition
+                  ? const Duration(seconds: 5)
+                  : const Duration(seconds: 10),
             );
       if (_disposed) return null;
       if (location == null) {
@@ -499,10 +510,12 @@ class MapProvider extends ChangeNotifier {
   Future<DeviceLocation?> startCurrentLocationTracking({
     bool follow = true,
     bool requestPermissionIfDenied = false,
+    bool preferLastKnownPosition = false,
   }) async {
     setFollowingCurrentLocation(follow);
     final location = await locateCurrentPosition(
       requestPermissionIfDenied: requestPermissionIfDenied,
+      preferLastKnownPosition: preferLastKnownPosition,
     );
     if (_disposed || location == null) return location;
     if (_mapLocationSubscription == null) {

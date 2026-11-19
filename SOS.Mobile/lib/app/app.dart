@@ -202,6 +202,10 @@ class _SosAppState extends State<SosApp> {
       realtime: _notificationRealtime,
       onRealtimeNotification: (notification) {
         final currentRole = _sessionProvider.currentUser?.userType;
+        if (notification.type == 'support_assignment' &&
+            currentRole == 'Supporter') {
+          unawaited(_rescueProvider.load());
+        }
         if (notification.type.startsWith('safety_circle_')) {
           unawaited(_safetyCircleProvider.refreshFromRealtime());
         }
@@ -555,6 +559,7 @@ class _SosAppState extends State<SosApp> {
           create: (context) => SupportAssignmentProvider(
             RemoteSupportAssignmentRepository(SupportAssignmentApi(_apiClient)),
             context.read<SessionProvider>(),
+            realtime: _notificationRealtime,
           ),
         ),
         ChangeNotifierProvider(

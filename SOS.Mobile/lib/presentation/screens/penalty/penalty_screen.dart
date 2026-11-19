@@ -34,7 +34,10 @@ class _PenaltyScreenState extends State<PenaltyScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppPalette.ground,
-      appBar: AppBar(title: const Text('Penalties')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Penalties'),
+      ),
       body: Column(
         children: [
           Padding(

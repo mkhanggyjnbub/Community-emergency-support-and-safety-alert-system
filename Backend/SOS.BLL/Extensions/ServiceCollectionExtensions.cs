@@ -91,6 +91,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISupporterRegistrationService, SupporterRegistrationService>();
         services.AddScoped<IStatisticsService, StatisticsService>();
         services.AddScoped<IMapStatisticsService, MapStatisticsService>();
+        services.AddSingleton<CommentRateLimitCompletionQueue>();
+        services.AddSingleton<ICommentRateLimitCompletionQueue>(provider =>
+            provider.GetRequiredService<CommentRateLimitCompletionQueue>());
+        services.AddHostedService<CommentRateLimitCompletionWorker>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddScoped<EvidencePinRecoveryService>();

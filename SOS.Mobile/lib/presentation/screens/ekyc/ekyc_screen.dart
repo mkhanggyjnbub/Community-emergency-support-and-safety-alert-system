@@ -77,7 +77,10 @@ class _EkycScreenState extends State<EkycScreen> {
     final config = p.configuration;
     return Scaffold(
       backgroundColor: AppPalette.ground,
-      appBar: AppBar(title: const Text('Identity verification')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Identity verification'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
