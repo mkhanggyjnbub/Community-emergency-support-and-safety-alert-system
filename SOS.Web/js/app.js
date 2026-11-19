@@ -1,3 +1,6 @@
+import { storage } from "./utils/storage.js";
+import { sessionIdentity } from "./services/sessionCache.js";
+import { recoverSessionVerification } from "./components/sessionRecovery.js";
 import { mountLayout } from "./components/layout.js";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
 import { createSignalRClient } from "./realtime/signalrClient.js?v=20261114.1";
@@ -362,7 +365,7 @@ async function bootstrap() {
     activeLoginType = staffPage ? "STAFF" : "USER";
     shell.hidden = true;
     try {
-      session = await authService.getSession();
+      session = await recoverSessionVerification(() => authService.getSession(), loginPage(activeLoginType));
       if (!session && !publicMapPage) {
         window.location.replace(loginPage(activeLoginType));
         return;
@@ -390,22 +393,12 @@ async function bootstrap() {
       if (session) {
         activeLoginType = session.loginType;
         activeSession = session;
+        initializedIdentity = sessionIdentity();
+        initializedRole = session.role;
+        initializedLoginType = session.loginType;
       }
     } catch (error) {
-      if (error.status === 401 || error.status === 403) {
-        if (!publicMapPage) {
-          window.location.replace(loginPage(activeLoginType));
-          return;
-        }
-        session = null;
-        activeSession = null;
-      } else {
-        const message = document.createElement("p");
-        message.textContent = "Could not verify your session. Please refresh to try again.";
-        message.setAttribute("role", "alert");
-        document.body.append(message);
-        return;
-      }
+      throw error;
     }
     if (dashboardPage) {
       const { mountRoleDashboard } = await import('./pages/dashboard/dashboardPage.js');
@@ -471,9 +464,12 @@ async function bootstrap() {
           catch (error) { console.warn("Could not confirm location sharing stopped.", error); }
         }
         document.dispatchEvent(new Event("sos:logout"));
+        hideProtectedContent();
+        // The logout handler owns navigation after the server revoke attempt.
+        initializedIdentity = null;
         activeSession = null;
         shownManagedNotificationIds.clear();
-        playedSosSoundIds.clear();
+        playedNotificationSoundIds.clear();
         await authService.logout();
       } catch (error) {
         console.warn("Server logout failed; local session was cleared.", error.status);
@@ -616,6 +612,59 @@ async function bootstrap() {
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }
 
-bootstrap().catch((error) => console.error("Application bootstrap failed.", error));
+// Feature controllers dispose on pagehide. Recreate them through normal document
+// initialization after verifying a bfcache return, without duplicate mounts.
+let bootstrapPromise = null;
+let initializedIdentity = null;
+let initializedRole = null;
+let initializedLoginType = null;
+let restored = false;
+function startBootstrap() {
+  if (bootstrapPromise) return bootstrapPromise;
+  bootstrapPromise = bootstrap().then(() => {
+    initializedIdentity = sessionIdentity();
+    initializedRole = activeSession?.role;
+  }).catch((error) => console.error("Application bootstrap failed.", error));
+  return bootstrapPromise;
+}
+function hideProtectedContent() {
+  const shell = document.querySelector(".app-shell");
+  if (shell) shell.hidden = true;
+  else if (document.body.classList.contains("home-page")) {
+    document.querySelectorAll('[data-component="navbar"], [data-account-link]').forEach((node) => { node.hidden = true; });
+  }
+}
+function handleIdentityChange() {
+  if (!initializedIdentity || initializedIdentity === sessionIdentity()) return;
+  hideProtectedContent();
+  document.dispatchEvent(new Event("sos:logout"));
+  const target = storage.get("accessToken") ? window.location.href : loginPage(initializedLoginType);
+  window.location.replace(target);
+}
+window.addEventListener("storage", handleIdentityChange);
+window.addEventListener("sos:auth-cleared", handleIdentityChange);
+window.addEventListener("pagehide", (event) => {
+  if (event.persisted) {
+    hideProtectedContent();
+    document.documentElement.style.visibility = "hidden";
+  }
+});
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted || restored) return;
+  restored = true;
+  hideProtectedContent();
+  document.documentElement.style.visibility = "";
+  void recoverSessionVerification(() => authService.getSession(), loginPage(activeSession?.loginType))
+    .then((session) => {
+      if (!session && document.querySelector(".app-shell")) {
+        window.location.replace(loginPage(activeSession?.loginType)); return;
+      }
+      if (session && (initializedIdentity !== sessionIdentity() || initializedRole !== session.role)) {
+        window.location.replace(roleDestination(session)); return;
+      }
+      window.location.reload();
+    }).catch((error) => console.error("Session restoration failed.", error));
+});
+void startBootstrap();
 
 export { routes };
