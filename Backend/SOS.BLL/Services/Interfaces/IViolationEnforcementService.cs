@@ -9,11 +9,4 @@ public interface IViolationEnforcementService
         string actorRole,
         ApplyViolationRequestDto request,
         CancellationToken cancellationToken = default);
-
-    Task<ViolationRecordResponseDto?> ApplyAutomaticAsync(
-        Guid userId,
-        string behaviorCode,
-        string reason,
-        string idempotencyKey,
-        CancellationToken cancellationToken = default);
 }

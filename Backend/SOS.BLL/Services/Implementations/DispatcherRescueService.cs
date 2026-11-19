@@ -7,6 +7,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
+using SOS.BLL.Policies.Credibility;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -18,7 +19,8 @@ public sealed class DispatcherRescueService(
     IGenericRepository<NotificationRecipient> recipients,
     INotificationRealtimePublisher realtime,
     TimeProvider timeProvider,
-    ILogger<DispatcherRescueService> logger, IGenericRepository<AdditionalRescueRequest>? additionalRequests = null, IAuthUnitOfWork? work = null) : IDispatcherRescueService
+    ILogger<DispatcherRescueService> logger, IGenericRepository<AdditionalRescueRequest>? additionalRequests = null, IAuthUnitOfWork? work = null,
+    ISupporterCoordinationRepository? coordination = null, CredibilityAccessPolicy? credibilityPolicy = null) : IDispatcherRescueService
 {
     public async Task<IReadOnlyList<DispatcherSupporterCandidateResponse>> GetSupportersAsync(
         Guid sosRequestId,
@@ -80,12 +82,20 @@ public sealed class DispatcherRescueService(
             throw new ArgumentException("A Supporter account is required.", nameof(supporterUserId));
 
         var request = await GetActiveRequestAsync(sosRequestId, cancellationToken);
+        if (coordination is not null)
+            await coordination.LockSupporterAsync(supporterUserId, cancellationToken);
         var supporter = await users.GetByIdAsync([supporterUserId], cancellationToken)
             ?? throw new KeyNotFoundException("Supporter account not found.");
         if (!string.Equals(supporter.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
             throw new KeyNotFoundException("Supporter account not found.");
         if (!IsActiveSupporter(supporter) || !supporter.IsAvailableForSupport)
             throw new ForbiddenException("This Supporter is not Ready to help.");
+        credibilityPolicy?.EnsureAllowed(
+            CredibilityFeatureCodes.SupporterAcceptRescue,
+            supporter.CredibilityScore,
+            supporter.SuspensionIsPermanent || supporter.SuspendedUntil > timeProvider.GetUtcNow().UtcDateTime ||
+                string.Equals(supporter.Status, "suspended", StringComparison.OrdinalIgnoreCase),
+            string.Equals(supporter.Status, "active", StringComparison.OrdinalIgnoreCase));
 
         var assigned = await rescues.GetActiveBySosAsync(sosRequestId, cancellationToken);
         if (assigned.Any(item => item.SupporterUserId == supporterUserId))
@@ -175,12 +185,14 @@ public sealed class DispatcherRescueService(
         bool isInvited)
     {
         var active = IsActiveSupporter(supporter);
+        var meetsCredibility = supporter.CredibilityScore >= CredibilityLevels.WarningMinimumScore;
         var canInvite = active && supporter.IsAvailableForSupport &&
-            !isBusy && !isAssigned && !isInvited;
+            meetsCredibility && !isBusy && !isAssigned && !isInvited;
         var reason = isAssigned ? "Already assigned to this SOS"
             : isInvited ? "Invitation already sent"
             : isBusy ? "Currently helping another SOS"
             : !active ? "Supporter account is not active"
+            : !meetsCredibility ? $"Credibility score below {CredibilityLevels.WarningMinimumScore}"
             : !supporter.IsAvailableForSupport ? "Not Ready to help"
             : null;
         var distance = supporter.SupportLocation is null

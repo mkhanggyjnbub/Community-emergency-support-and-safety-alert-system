@@ -3,6 +3,7 @@ using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.BLL.Policies.Credibility;
 namespace SOS.BLL.Services.Implementations;
 // Manual coordination only: the existing SOS dispatch implementation is intentionally unchanged.
 public sealed class SupporterSearchService(ISupporterCoordinationRepository repository, TimeProvider clock) : ISupporterSearchService
@@ -12,7 +13,8 @@ public sealed class SupporterSearchService(ISupporterCoordinationRepository repo
         Validate(latitude, longitude, radiusKm);
         var now = clock.GetUtcNow().UtcDateTime;
         var users = await repository.CandidatesAsync(now.AddMinutes(-6), ct);
-        return users.Where(u => u.AppUserId != excludeUserId && u.SupportLocation != null)
+        return users.Where(u => u.AppUserId != excludeUserId && u.SupportLocation != null &&
+                u.CredibilityScore >= CredibilityLevels.WarningMinimumScore)
             .Select(u => new NearbySupporter(Summary(u, now), DistanceKm(latitude, longitude, u.SupportLocation!.Y, u.SupportLocation.X)))
             .Where(u => u.DistanceKm <= radiusKm).OrderBy(u => u.DistanceKm).ThenBy(u => u.Supporter.UserId).ToArray();
     }

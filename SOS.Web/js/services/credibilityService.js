@@ -97,6 +97,18 @@ export const credibilityService = {
     return dataOf(await credibilityApi.checkIn(), "checking in");
   },
 
+  async getAccess(targetUserId = null, token = null) {
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const data = dataOf(
+      await credibilityApi.getAccess(targetUserId, headers),
+      "loading credibility access",
+    );
+    if (!Number.isFinite(data.score) || !Array.isArray(data.features)) {
+      throw new Error("The credibility access response is invalid.");
+    }
+    return data;
+  },
+
   async reviewRestoreRequest(restoreRequestId, payload, token = null) {
     if (!restoreRequestId) throw new Error("Restore request ID is required.");
     const headers = token ? { Authorization: `Bearer ${token}` } : {};

@@ -86,6 +86,9 @@ class ApiClient {
         const error = new Error(message);
         error.status = response.status;
         error.code = typeof errorBody?.code === "string" ? errorBody.code : null;
+        error.data = errorBody?.data && typeof errorBody.data === "object"
+          ? errorBody.data
+          : null;
         const retryAfter = Number(response.headers.get("Retry-After") || errorBody?.retryAfterSeconds);
         if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfter = retryAfter;
         if (response.status === 401 && !publicAuth && !preserveSessionOnUnauthorized

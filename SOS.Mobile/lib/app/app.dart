@@ -571,6 +571,7 @@ class _SosAppState extends State<SosApp> {
             _profileRepository,
             context.read<SessionProvider>(),
             locationService: _locationService,
+            realtime: _notificationRealtime,
           ),
           update: (_, session, previous) =>
               previous ??
@@ -578,6 +579,7 @@ class _SosAppState extends State<SosApp> {
                 _profileRepository,
                 session,
                 locationService: _locationService,
+                realtime: _notificationRealtime,
               ),
         ),
       ],

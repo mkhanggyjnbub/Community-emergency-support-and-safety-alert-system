@@ -1,4 +1,5 @@
 import { supporterRegistrationService as service } from '../services/supporterRegistrationService.js';
+import { credibilityService } from '../services/credibilityService.js';
 
 export function mountSupporterRegistration(root = document) {
   const button = root.getElementById('registerSupporter');
@@ -11,11 +12,25 @@ export function mountSupporterRegistration(root = document) {
   const submit = root.getElementById('supporterRegistrationSubmit');
   const verify = root.getElementById('supporterRegistrationVerify');
   const field = root.getElementById('supporterRegistrationField');
-  let loading = false, submitting = false, state = null, generation = 0, disposed = false;
+  const credibilityLink = root.getElementById('supporterRegistrationCredibilityLink');
+  let loading = false, submitting = false, state = null, access = null, accessScore = null, generation = 0, disposed = false;
+
+  function restrictionMessage() {
+    const required = Number(access?.requiredScore);
+    const score = accessScore == null ? Number.NaN : Number(accessScore);
+    const requiredText = Number.isFinite(required) && required > 0
+      ? ` This action requires at least ${required} credibility points.`
+      : '';
+    const scoreText = Number.isFinite(score) ? ` Current score: ${score}.` : '';
+    return `You cannot verify your identity for a Supporter application at your current credibility level.${requiredText}${scoreText}`;
+  }
 
   function updateControls() {
-    submit.disabled = loading || submitting || !state?.canApply;
-    reason.disabled = loading || submitting;
+    const accessAllowed = access?.isAllowed !== false;
+    submit.disabled = loading || submitting || !state?.canApply || !accessAllowed;
+    reason.disabled = loading || submitting || !accessAllowed;
+    verify.setAttribute('aria-disabled', String(loading || !accessAllowed));
+    if (credibilityLink) credibilityLink.hidden = accessAllowed;
     // Closing the dialog never cancels a submitted backend operation.
     button.disabled = submitting;
   }
@@ -39,16 +54,23 @@ export function mountSupporterRegistration(root = document) {
     updateControls();
     if (!background) message.textContent = 'Loading application status...';
     try {
-      const result = await service.state();
+      const [result, accessStatus] = await Promise.all([
+        service.state(),
+        credibilityService.getAccess().catch(() => null),
+      ]);
       if (disposed || request !== generation) return;
       state = result;
+      access = accessStatus?.features?.find((item) => item.featureCode === 'SUPPORTER_REGISTER') ?? null;
+      accessScore = accessStatus?.score ?? null;
       verify.hidden = state.isEkycVerified;
       field.hidden = submit.hidden = !state.canApply;
       // Pending applications need only the notice below, not a duplicate detail paragraph.
       status.textContent = state.latest?.status === 'rejected' && state.latest.rejectionReason
         ? `Reason: ${state.latest.rejectionReason}` : '';
       status.hidden = !status.textContent;
-      message.textContent = !state.isEkycVerified
+      message.textContent = access?.isAllowed === false
+        ? `Supporter registration requires ${access.requiredScore} credibility points. Current score: ${accessStatus.score}.`
+        : !state.isEkycVerified
         ? 'Verify your identity through eKYC before applying.'
         : state.role === 'Supporter'
           ? 'Your account is already a Supporter.'
@@ -69,11 +91,20 @@ export function mountSupporterRegistration(root = document) {
     dialog.showModal();
     void load();
   });
+  verify.addEventListener('click', event => {
+    if (!loading && access?.isAllowed !== false) return;
+    event.preventDefault();
+    if (access?.isAllowed === false) {
+      const warning = restrictionMessage();
+      message.textContent = warning;
+      window.alert(warning);
+    }
+  });
   root.getElementById('supporterRegistrationClose').addEventListener('click', closeDialog);
   dialog.addEventListener('cancel', e => { e.preventDefault(); closeDialog(); });
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    if (loading || submitting || !state?.canApply) return;
+    if (loading || submitting || !state?.canApply || access?.isAllowed === false) return;
     const request = generation;
     submitting = true;
     updateControls();
@@ -105,11 +136,13 @@ export function mountSupporterRegistration(root = document) {
   function visible() { if (root.visibilityState === 'visible') queueUpdate(); }
   root.addEventListener('sos:supporter-registration-changed', queueUpdate);
   root.addEventListener('sos:supporter-registration-sync', queueUpdate);
+  root.addEventListener('sos:credibility-changed', queueUpdate);
   root.addEventListener('visibilitychange', visible);
   function cleanup() {
     clearTimeout(timer);
     root.removeEventListener('sos:supporter-registration-changed', queueUpdate);
     root.removeEventListener('sos:supporter-registration-sync', queueUpdate);
+    root.removeEventListener('sos:credibility-changed', queueUpdate);
     root.removeEventListener('visibilitychange', visible);
     disposed = true;
     closeDialog();

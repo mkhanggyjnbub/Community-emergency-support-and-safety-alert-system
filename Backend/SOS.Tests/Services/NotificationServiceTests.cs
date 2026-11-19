@@ -491,6 +491,36 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [DataRow(50, 49, "Warning", "Restricted", "Your credibility is now Restricted")]
+    [DataRow(20, 19, "Restricted", "Critical", "Your credibility is now Critical")]
+    [DataRow(49, 50, "Restricted", "Warning", "Your credibility restrictions have been lifted")]
+    public async Task NotifyCredibilityLevelChanged_UsesAccessSpecificMessage(
+        int previousScore,
+        int newScore,
+        string previousLevel,
+        string newLevel,
+        string expectedTitle)
+    {
+        var userId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+
+        await CreateService(repository).NotifyCredibilityLevelChangedAsync(
+            userId, previousScore, newScore, previousLevel, newLevel);
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.CredibilityAccessChangedType,
+            repository.Added.NotificationType);
+        Assert.AreEqual(expectedTitle, repository.Added.Title);
+        Assert.AreEqual(NotificationConstants.CredibilityTarget,
+            repository.Added.TargetType);
+        Assert.AreEqual(userId, repository.Added.TargetId);
+        Assert.AreEqual(userId,
+            repository.Added.NotificationRecipients.Single().AppUserId);
+        StringAssert.Contains(repository.Added.Content, previousScore.ToString());
+        StringAssert.Contains(repository.Added.Content, newScore.ToString());
+    }
+
+    [TestMethod]
     public async Task NotifyViolationApplied_DescribesAllAppliedConsequences()
     {
         var userId = Guid.NewGuid();

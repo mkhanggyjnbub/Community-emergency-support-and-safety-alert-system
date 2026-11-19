@@ -1,6 +1,6 @@
 import { reportContextId } from '../utils/reportNavigation.js';
 import { mapService } from "../services/mapService.js?v=20261111.3";
-import { createReportButton } from "../components/reportForm.js";
+import { createReportButton } from "../components/reportForm.js?v=20261119.2";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261112.1";
@@ -8,6 +8,8 @@ import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlan
 import { createMapComments } from "../components/mapComments.js?v=20261101.2";
 import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261105.1";
 import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261113.1";
+import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
+import { credibilityService } from "../services/credibilityService.js";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -158,6 +160,8 @@ export async function mountMap(root, session) {
       dangerZoneCenterMarker: null,
       dangerZoneImagePreviewUrl: null,
       editingDangerZone: null,
+      credibilityAccess: new Map(),
+      credibilityScore: null,
       session,
     };
     const dispose = () => disposeMapPage(state);
@@ -171,6 +175,9 @@ export async function mountMap(root, session) {
       onOpen: () => closeDetailPanel(elements, state),
     });
     openRequestedDirections(state);
+    if (["Customer", "Supporter"].includes(session?.role)) {
+      await loadCredibilityAccess(state);
+    }
     await initializeCheckpoints(elements, state);
     if (session) await initializeDangerZones(elements, state);
     await initializeDangerousRoutes(elements, state);
@@ -200,6 +207,9 @@ export async function mountMap(root, session) {
     document.addEventListener("sos:dangerous-route-sync", refreshDangerousRoutes, {
       signal: state.lifecycle.signal,
     });
+    document.addEventListener("sos:credibility-changed", () => {
+      void loadCredibilityAccess(state);
+    }, { signal: state.lifecycle.signal });
     if (["Customer", "Supporter", "Dispatcher"].includes(session?.role)) {
       await initializeActiveSos(state);
     }
@@ -686,7 +696,7 @@ function showCheckpointDetails(elements, state, checkpoint) {
     article.append(actions);
   }
   if (checkpoint.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
-    article.append(createMapComments("checkpoint", checkpoint.checkpointId, state.session));
+    article.append(createMapComments("checkpoint", checkpoint.checkpointId, state.session, commentAccessOptions(state)));
   }
   openDetailPanel(elements, article, state);
   state.map.flyTo({
@@ -757,7 +767,10 @@ function validateFutureExpiration(form, statusElement, required = false) {
 }
 
 function bindCheckpointManagement(elements, state) {
-  const startPicking = () => beginCheckpointPicking(elements, state);
+  const startPicking = () => {
+    if (!ensureFeatureAccess(state, "CHECKPOINT_WRITE", "create checkpoints")) return;
+    beginCheckpointPicking(elements, state);
+  };
   elements.newCheckpointButton?.addEventListener("click", startPicking);
   elements.pickCheckpointButton.addEventListener("click", startPicking);
   elements.createMenuButton?.addEventListener("click", () => {
@@ -861,7 +874,7 @@ function bindCheckpointManagement(elements, state) {
       closeDetailPanel(elements, state);
       renderCheckpointMarkers(elements, state, state.checkpoints);
     } catch (error) {
-      elements.checkpointFormStatus.textContent = error.message
+      elements.checkpointFormStatus.textContent = credibilityAccessErrorMessage(error) || error.message
         || `Unable to save checkpoint (HTTP ${error.status || "error"}).`;
     } finally {
       setCheckpointFormDisabled(elements, false);
@@ -1010,7 +1023,7 @@ function showDangerZoneDetails(elements, state, zone) {
     article.append(actions);
   }
   if (zone.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
-    article.append(createMapComments("danger_zone", zone.zoneId, state.session));
+    article.append(createMapComments("danger_zone", zone.zoneId, state.session, commentAccessOptions(state)));
   }
   openDetailPanel(elements, article, state);
   focusDangerZone(state, zone);
@@ -1544,7 +1557,7 @@ function appendDangerousRouteDetailContent(container, elements, state, route) {
     actions.append(edit, remove); container.append(actions);
   }
   if (route.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
-    container.append(createMapComments("dangerous_route", route.routeId, state.session));
+    container.append(createMapComments("dangerous_route", route.routeId, state.session, commentAccessOptions(state)));
   }
 }
 
@@ -1654,12 +1667,15 @@ function bindDangerousRouteManagement(elements, state) {
         ? "Your dangerous route update was sent for moderator approval."
         : !state.canManageCheckpoints ? "Your dangerous route was sent for moderator approval." : "Dangerous route saved.");
     } catch (error) {
-      elements.dangerousRouteFormStatus.textContent = error.message || `Unable to save dangerous route (HTTP ${error.status || "error"}).`;
+      elements.dangerousRouteFormStatus.textContent = credibilityAccessErrorMessage(error)
+        || error.message
+        || `Unable to save dangerous route (HTTP ${error.status || "error"}).`;
     } finally { setDangerousRouteFormDisabled(elements, false); }
   });
 }
 
 function beginDangerousRoutePicking(elements, state) {
+  if (!ensureFeatureAccess(state, "DANGEROUS_ROUTE_WRITE", "create dangerous routes")) return;
   if (!state.canManageCheckpoints) return;
   state.directionsPlanner?.close();
   closeDangerousRouteForm(elements, state);
@@ -1723,6 +1739,10 @@ function clearDangerousRouteDraft(state) {
 }
 
 function openDangerousRouteForm(elements, state, route = null, points = null) {
+  if (!state.canManageCheckpoints
+      && !ensureFeatureAccess(state, "DANGEROUS_ROUTE_WRITE", route ? "update dangerous routes" : "create dangerous routes")) {
+    return;
+  }
   const form = elements.dangerousRouteForm;
   form.reset();
   form.elements.routeId.value = route?.routeId || "";
@@ -1760,6 +1780,10 @@ function closeDangerousRouteForm(elements, state) {
 }
 
 async function deleteDangerousRoute(elements, state, route) {
+  if (!state.canManageCheckpoints
+      && !ensureFeatureAccess(state, "DANGEROUS_ROUTE_WRITE", "delete dangerous routes")) {
+    return;
+  }
   const prompt = state.canManageCheckpoints ? `Delete dangerous route "${route.routeName}"?` : `Send a request to delete dangerous route "${route.routeName}"?`;
   if (!window.confirm(prompt)) return;
   try {
@@ -1771,7 +1795,11 @@ async function deleteDangerousRoute(elements, state, route) {
       window.alert("Your dangerous route deletion was sent for moderator approval.");
     }
     closeDetailPanel(elements, state); renderDangerousRoutes(elements, state);
-  } catch (error) { window.alert(error.message || "Unable to delete dangerous route."); }
+  } catch (error) {
+    window.alert(credibilityAccessErrorMessage(error)
+      || error.message
+      || "Unable to delete dangerous route.");
+  }
 }
 
 function mergeDangerousRoutes(publicRoutes, ownedRoutes) {
@@ -1871,6 +1899,10 @@ function finishCheckpointPicking(elements, state, latitude, longitude) {
 }
 
 function openCheckpointForm(elements, state, checkpoint = null, coordinates = null) {
+  if (!state.canManageCheckpoints
+      && !ensureFeatureAccess(state, "CHECKPOINT_WRITE", checkpoint ? "update checkpoints" : "create checkpoints")) {
+    return;
+  }
   const form = elements.checkpointForm;
   const sequence = ++state.checkpointFormSequence;
   form.reset();
@@ -1960,6 +1992,10 @@ function clearCheckpointImagePreview(elements, state) {
 }
 
 async function deleteCheckpoint(elements, state, checkpoint) {
+  if (!state.canManageCheckpoints
+      && !ensureFeatureAccess(state, "CHECKPOINT_WRITE", "delete checkpoints")) {
+    return;
+  }
   const prompt = state.canManageCheckpoints
     ? `Delete checkpoint "${checkpoint.checkpointName}"?`
     : `Send a request to delete checkpoint "${checkpoint.checkpointName}"?`;
@@ -1983,11 +2019,45 @@ async function deleteCheckpoint(elements, state, checkpoint) {
     }
   } catch (error) {
     if (!state.canManageCheckpoints) {
-      window.alert(error.message || `Unable to request checkpoint deletion (HTTP ${error.status || "error"}).`);
+      window.alert(credibilityAccessErrorMessage(error)
+        || error.message
+        || `Unable to request checkpoint deletion (HTTP ${error.status || "error"}).`);
     } else if (elements.checkpointStatus) {
       elements.checkpointStatus.textContent = `Unable to delete checkpoint (HTTP ${error.status || "error"}).`;
     }
   }
+}
+
+async function loadCredibilityAccess(state) {
+  try {
+    const status = await credibilityService.getAccess();
+    state.credibilityScore = Number(status?.score);
+    state.credibilityAccess = new Map(
+      (status?.features || []).map((item) => [item.featureCode, item]),
+    );
+  } catch {
+    // The backend remains authoritative if the optional UI pre-check is unavailable.
+  }
+}
+
+function ensureFeatureAccess(state, featureCode, action) {
+  const decision = state.credibilityAccess?.get(featureCode);
+  if (decision?.isAllowed !== false) return true;
+  const required = Number(decision.requiredScore);
+  const current = Number(state.credibilityScore);
+  const requiredText = Number.isFinite(required) && required > 0
+    ? ` This action requires at least ${required} credibility points.`
+    : "";
+  const currentText = Number.isFinite(current) ? ` Current score: ${current}.` : "";
+  window.alert(`You cannot ${action} at your current credibility level.${requiredText}${currentText}`);
+  return false;
+}
+
+function commentAccessOptions(state) {
+  return {
+    accessDecision: state.credibilityAccess?.get("COMMENT_CREATE") ?? null,
+    currentScore: state.credibilityScore,
+  };
 }
 
 function mergeCheckpoints(publicCheckpoints, ownedCheckpoints) {

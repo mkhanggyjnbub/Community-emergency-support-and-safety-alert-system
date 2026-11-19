@@ -1,6 +1,8 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using SOS.BLL.DTOs.Credibility;
 using SOS.BLL.Services.Implementations;
+using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 
@@ -58,6 +60,38 @@ public sealed class CredibilityServiceTests
         Assert.AreEqual(ruleId, repository.LastRuleId);
         Assert.AreEqual(idempotencyKey, repository.LastIdempotencyKey);
         Assert.AreEqual("Verified violation", repository.LastUpdateReason);
+    }
+
+    [TestMethod]
+    public async Task UpdateCredibilityPointAsync_PassesAppliedPreviousAndNewScoresToLevelChangeService()
+    {
+        var user = Requester();
+        user.CredibilityScore = 49;
+        user.CredibilityHistories.Add(new CredibilityHistory
+        {
+            HistoryId = Guid.NewGuid(),
+            UserId = user.AppUserId,
+            PointDelta = -2,
+            BalanceAfter = 49,
+            Reason = "Manual correction",
+            IdempotencyKey = Guid.NewGuid().ToString("N"),
+            CreatedAt = DateTime.UtcNow
+        });
+        var levelChanges = new Mock<ICredibilityLevelChangeService>();
+        var service = new CredibilityService(
+            new CredibilityRepositoryStub(null, user: user),
+            levelChangeService: levelChanges.Object);
+
+        await service.UpdateCredibilityPointAsync(
+            Guid.NewGuid(),
+            "Administrator",
+            new UpdateCredibilityRequestDto(user.AppUserId, -2, "Manual correction"));
+
+        levelChanges.Verify(service => service.NotifyIfLevelChangedAsync(
+            user.AppUserId,
+            51,
+            49,
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]
@@ -458,6 +492,33 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    public async Task ReviewRestoreRequestAsync_WhenApproved_PassesPreviousAndNewScoresToLevelChangeService()
+    {
+        var requester = Requester();
+        requester.CredibilityScore = 49;
+        var restoreRequest = PendingRestoreRequest(requester, -1);
+        var repository = new CredibilityRepositoryStub(
+            restoreRequest.CredibilityHistory,
+            restoreRequests: [restoreRequest]);
+        var levelChanges = new Mock<ICredibilityLevelChangeService>();
+        var service = new CredibilityService(
+            repository,
+            levelChangeService: levelChanges.Object);
+
+        await service.ReviewRestoreRequestAsync(
+            Guid.NewGuid(),
+            "Administrator",
+            restoreRequest.RestoreRequestId,
+            new ReviewCredibilityRestoreRequestDto("approved", "The deduction was incorrect."));
+
+        levelChanges.Verify(service => service.NotifyIfLevelChangedAsync(
+            requester.AppUserId,
+            49,
+            50,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
     public async Task ReviewRestoreRequestAsync_WhenRejected_DoesNotRestorePoints()
     {
         var requester = Requester();
@@ -608,6 +669,37 @@ public sealed class CredibilityServiceTests
         Assert.AreEqual(earnedPoints, result.RewardPoints);
         Assert.AreEqual(expectedNextRewardPoints, result.NextRewardPoints);
         Assert.AreEqual(7, result.DaysUntilReward);
+    }
+
+    [TestMethod]
+    public async Task CheckInAsync_WhenRewardApplied_PassesPreviousAndNewScoresToLevelChangeService()
+    {
+        var user = Requester();
+        user.CredibilityScore = 50;
+        var completedCheckIn = new CredibilityCheckIn
+        {
+            CheckInId = Guid.NewGuid(),
+            UserId = user.AppUserId,
+            CheckInDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)),
+            StreakDays = 7,
+            RewardPoints = 1,
+            CreatedAt = DateTime.UtcNow
+        };
+        var levelChanges = new Mock<ICredibilityLevelChangeService>();
+        var service = new CredibilityService(
+            new CredibilityRepositoryStub(
+                null,
+                user: user,
+                completedCheckIn: completedCheckIn),
+            levelChangeService: levelChanges.Object);
+
+        await service.CheckInAsync(user.AppUserId, "Customer");
+
+        levelChanges.Verify(service => service.NotifyIfLevelChangedAsync(
+            user.AppUserId,
+            49,
+            50,
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static CredibilityHistory Deduction(Guid userId) => new()

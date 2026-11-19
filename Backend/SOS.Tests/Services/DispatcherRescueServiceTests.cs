@@ -198,6 +198,7 @@ public sealed class DispatcherRescueServiceTests
         Email = $"{id}@example.test",
         Status = "active",
         SupporterStatus = "active",
+        CredibilityScore = 100,
         IsAvailableForSupport = ready,
         Address = "Can Tho - Ninh Kieu",
         ProvinceCode = "92",

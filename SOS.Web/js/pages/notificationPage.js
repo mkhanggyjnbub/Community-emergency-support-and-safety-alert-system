@@ -47,6 +47,8 @@ function notificationAction(detail) {
   switch (detail.notificationType) {
     case "credibility_point_changed":
       return { label: "View credibility history", href: credibilityUrl({ tab: "history" }) };
+    case "credibility_access_changed":
+      return { label: "View access status", href: credibilityUrl({ tab: "access" }) };
     case "support_point_changed":
       return { label: "View Support Point history", href: supportPointUrl({ tab: "history" }) };
     case "credibility_restore_reviewed":
