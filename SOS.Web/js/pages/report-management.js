@@ -114,34 +114,103 @@ export function openReportDetail(id, onSaved = () => {}) {
         if (needsPenalty) {
           const behaviorLabel = node('label', 'Violation behavior'); behaviorSelect = node('select'); behaviorSelect.disabled = true; behaviorLabel.append(behaviorSelect);
           const penaltyLabel = node('label', 'Penalty'); penaltySelect = node('select'); penaltySelect.disabled = true; penaltySelect.append(new Option('Select a violation behavior first', '')); penaltyLabel.append(penaltySelect);
-          const retryPenalty = button('Refresh penalty options', () => void loadBehaviors());
+          let behaviors = [], behaviorLoading = false, behaviorSequence = 0, penaltySequence = 0;
+          let behaviorFailed = false, retryAt = 0, retryTimer;
+          const live = () => current === generation && dialog.isConnected && form.isConnected;
+          const retryPenalty = button('Refresh penalty options', () => {
+            if (busy || behaviorLoading || penaltyLoading || Date.now() < retryAt) return;
+            if (behaviorFailed || !behaviors.length) void loadBehaviors();
+            else if (behaviorSelect.value) void loadPenalties();
+            else penaltyInfo.textContent = 'Select a violation behavior first.';
+          });
+          function updateRetry() {
+            const seconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+            retryPenalty.disabled = busy || behaviorLoading || penaltyLoading || seconds > 0;
+            retryPenalty.textContent = seconds ? 'Retry in ' + seconds + 's'
+              : behaviorLoading || penaltyLoading ? 'Loading options…'
+              : behaviorFailed || !behaviors.length ? 'Retry violation behaviors' : 'Refresh penalty options';
+          }
+          function catalogError(e, kind) {
+            if (e.status === 401) { window.location.assign(loginPage('STAFF')); return 'Please sign in again.'; }
+            if (e.status === 429) {
+              retryAt = Date.now() + Math.max(1, e.retryAfter || 5) * 1000;
+              window.clearInterval(retryTimer);
+              retryTimer = window.setInterval(() => {
+                if (!live() || Date.now() >= retryAt) window.clearInterval(retryTimer);
+                if (live()) updateRetry();
+              }, 250);
+              return 'Too many requests. Please wait before retrying.';
+            }
+            if (e.status === 403) return 'You do not have permission to load ' + kind + '.';
+            if (e.status === 400) return e.message || 'Invalid catalog request parameters.';
+            if (e.status === 404) return 'The requested ' + kind + ' could not be found.';
+            if (e.status >= 500) return 'The server is temporarily unavailable. Please retry.';
+            return kind === 'penalties' ? 'Unable to load penalties. Please retry.' : 'Unable to load violation behaviors.';
+          }
+          function resetPenalties(text = 'Select a violation behavior first') {
+            penaltySequence++; penaltyLoading = false; penalties = [];
+            penaltySelect.disabled = true; penaltySelect.replaceChildren(new Option(text, ''));
+          }
           async function loadPenalties() {
-            penaltyLoading = true; penalties = []; penaltySelect.disabled = true; penaltySelect.replaceChildren(new Option('Loading penalties…', ''));
             const selected = behaviorSelect.value;
+            if (!behaviors.some(item => item.behaviorId === selected)) { resetPenalties(); updateRetry(); return; }
+            const request = ++penaltySequence;
+            penaltyLoading = true; penalties = []; penaltySelect.disabled = true;
+            penaltySelect.replaceChildren(new Option('Loading penalties…', '')); penaltyInfo.textContent = ''; updateRetry();
             try {
               const items = await reportService.getPenalties(selected);
-              if (!dialog.isConnected || selected !== behaviorSelect.value) return;
+              if (!live() || request !== penaltySequence || selected !== behaviorSelect.value) return;
               penalties = items; penaltySelect.replaceChildren(new Option('Select a penalty', ''));
-              for (const item of items) penaltySelect.append(new Option(`${item.penaltyName} (${penaltyDescription(item)})`, item.penaltyId));
-              if (!items.length) penaltySelect.replaceChildren(new Option('No active penalties for this behavior', ''));
-              penaltySelect.disabled = !items.length; penaltyInfo.textContent = items.length ? 'Select the configured penalty. Points cannot be entered manually.' : 'No active penalty is available for this behavior.';
-            } catch (e) { if (selected === behaviorSelect.value) penaltyInfo.textContent = e.message || 'Could not load penalties.'; }
-            finally { if (selected === behaviorSelect.value) penaltyLoading = false; }
+              for (const item of items) penaltySelect.append(new Option(item.penaltyName + ' (' + penaltyDescription(item) + ')', item.penaltyId));
+              if (!items.length) penaltySelect.replaceChildren(new Option('No penalties available for this violation behavior.', ''));
+              penaltySelect.disabled = !items.length;
+              penaltyInfo.textContent = items.length ? 'Select the configured penalty. Points cannot be entered manually.' : 'No penalties available for this violation behavior.';
+            } catch (e) {
+              if (!live() || request !== penaltySequence || selected !== behaviorSelect.value) return;
+              penaltySelect.replaceChildren(new Option('Unable to load penalties', ''));
+              penaltyInfo.textContent = catalogError(e, 'penalties');
+            } finally {
+              if (live() && request === penaltySequence) { penaltyLoading = false; updateRetry(); }
+            }
           }
           async function loadBehaviors() {
-            behaviorSelect.disabled = true; penaltySelect.disabled = true; penalties = []; penaltySelect.replaceChildren(new Option('Select a violation behavior first', '')); behaviorSelect.replaceChildren(new Option('Loading behaviors…', ''));
+            if (behaviorLoading || penaltyLoading || Date.now() < retryAt) return;
+            const request = ++behaviorSequence;
+            behaviorLoading = true; behaviorFailed = false; behaviors = [];
+            behaviorSelect.disabled = true; resetPenalties(); penaltyInfo.textContent = '';
+            behaviorSelect.replaceChildren(new Option('Loading violation behaviors…', '')); updateRetry();
             try {
-              const items = await reportService.getBehaviors(); if (!dialog.isConnected) return;
-              behaviorSelect.replaceChildren(new Option('Select a violation behavior', ''));
+              const items = await reportService.getBehaviors();
+              if (!live() || request !== behaviorSequence) return;
+              behaviors = items;
+              behaviorSelect.replaceChildren(new Option(items.length ? 'Select violation behavior' : 'No active violation behaviors available.', ''));
               for (const item of items) behaviorSelect.append(new Option(item.behaviorName, item.behaviorId));
               if (detail.reportedBehaviorId) {
-                behaviorSelect.value = detail.reportedBehaviorId; behaviorSelect.disabled = true;
+                behaviorSelect.value = detail.reportedBehaviorId;
                 if (!behaviorSelect.value) { penaltyInfo.textContent = 'The recorded behavior is not active. A penalty cannot be applied until it is available.'; return; }
                 await loadPenalties();
-              } else { behaviorSelect.disabled = false; penaltyInfo.textContent = 'This older report has no recorded behavior ID. Select a violation behavior above to enable the Penalty dropdown.'; }
-            } catch (e) { penaltyInfo.textContent = e.message || 'Could not load behaviors.'; }
+              } else {
+                behaviorSelect.disabled = !items.length;
+                penaltyInfo.textContent = items.length ? 'Select a violation behavior above to enable the Penalty dropdown.' : 'No active violation behaviors available.';
+              }
+            } catch (e) {
+              if (!live() || request !== behaviorSequence) return;
+              behaviorFailed = true;
+              behaviorSelect.replaceChildren(new Option('Unable to load violation behaviors', ''));
+              penaltyInfo.textContent = catalogError(e, 'violation behaviors');
+            } finally {
+              if (live() && request === behaviorSequence) { behaviorLoading = false; updateRetry(); }
+            }
           }
-          behaviorSelect.addEventListener('change', () => { if (behaviorSelect.value) void loadPenalties(); else { penalties = []; penaltySelect.disabled = true; penaltySelect.replaceChildren(new Option('Select a violation behavior first', '')); penaltyInfo.textContent = 'Select a violation behavior above to enable the Penalty dropdown.'; } });
+          dialog.addEventListener('close', () => {
+            behaviorSequence++; penaltySequence++; window.clearInterval(retryTimer);
+          }, { once: true });
+          behaviorSelect.addEventListener('change', () => {
+            resetPenalties();
+            if (Date.now() < retryAt) { penaltyInfo.textContent = 'Please wait before loading more options.'; updateRetry(); return; }
+            if (behaviorSelect.value) void loadPenalties();
+            else { penaltyInfo.textContent = 'Select a violation behavior above to enable the Penalty dropdown.'; updateRetry(); }
+          });
           penaltySelect.addEventListener('change', () => {
             const p = penalties.find(p => p.penaltyId === penaltySelect.value);
             penaltyInfo.textContent = p ? penaltyDescription(p) : 'Select a penalty.';
@@ -156,7 +225,7 @@ export function openReportDetail(id, onSaved = () => {}) {
             if (busy || form.dataset.conflict === 'true') return;
             note.required = ['valid', 'invalid'].includes(next);
             note.setCustomValidity(note.required && !note.value.trim() ? 'Enter a review note before concluding this report.' : '');
-            if (next === 'valid' && needsPenalty && (penaltyLoading || !behaviorSelect.value || !penaltySelect.value)) {
+            if (next === 'valid' && needsPenalty && (penaltyLoading || !behaviorSelect.value || !penaltySelect.value || !penalties.some(p => p.penaltyId === penaltySelect.value))) {
               error.textContent = 'Select a violation behavior and an active penalty before marking this report as Valid.'; return;
             }
             if (!form.reportValidity()) return;

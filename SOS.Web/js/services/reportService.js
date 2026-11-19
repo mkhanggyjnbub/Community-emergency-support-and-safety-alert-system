@@ -17,7 +17,7 @@ export const reportService = {
     let pageNumber = 1, totalPages;
     do {
       const result = await violationBehaviorService.list({ isActive: true, pageNumber, pageSize: 100 });
-      if (!Number.isInteger(result.totalPages) || result.totalPages < 0) throw new Error("The violation behavior list is invalid.");
+      if (!Array.isArray(result.items) || !Number.isInteger(result.totalPages) || result.totalPages < 0) throw new Error("The violation behavior list is invalid.");
       totalPages = result.totalPages;
       items.push(...result.items.filter(item => item.isActive && item.behaviorId && item.behaviorName));
       pageNumber++;
@@ -25,10 +25,14 @@ export const reportService = {
     return items;
   },
   async getPenalties(behaviorId) {
+    if (typeof behaviorId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(behaviorId)
+        || behaviorId === '00000000-0000-0000-0000-000000000000') {
+      throw new Error('Select a valid violation behavior before loading penalties.');
+    }
     const items = []; let pageNumber = 1, totalPages;
     do {
       const result = await penaltyService.list({ behaviorId, isActive: true, pageNumber, pageSize: 100 });
-      if (!Number.isInteger(result.totalPages) || result.totalPages < 0) throw new Error('The penalty list is invalid.');
+      if (!Array.isArray(result.items) || !Number.isInteger(result.totalPages) || result.totalPages < 0) throw new Error('The penalty list is invalid.');
       totalPages = result.totalPages;
       items.push(...result.items.filter(p => p.isActive && p.behaviorId === behaviorId)); pageNumber++;
     } while (pageNumber <= totalPages);

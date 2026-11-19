@@ -21,7 +21,7 @@ public sealed class PenaltiesController : ControllerBase
     }
 
     [HttpGet]
-    [Authorize(Roles = "Administrator,Customer,Supporter")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<PenaltyListDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Get(
@@ -43,7 +43,7 @@ public sealed class PenaltiesController : ControllerBase
     }
 
     [HttpGet("{penaltyId:guid}")]
-    [Authorize(Roles = "Administrator,Customer,Supporter")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<PenaltyDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(
