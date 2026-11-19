@@ -1,3 +1,4 @@
+import '../../components/community_logo.dart';
 import '../../../data/repositories/auth_repository.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
@@ -205,26 +206,8 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Logo
-                      Container(
-                        width: 60,
-                        height: 60,
-                        margin: const EdgeInsets.only(bottom: 24),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [AppPalette.primary, AppPalette.headerEnd],
-                          ),
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        child: const Center(
-                          child: Icon(
-                            Icons.mark_email_read,
-                            color: Colors.white,
-                            size: 32,
-                          ),
-                        ),
-                      ),
-
+                      const Center(child: CommunityLogo(size: 60)),
+                      const SizedBox(height: 24),
                       const Text(
                         'Verify Email',
                         textAlign: TextAlign.center,

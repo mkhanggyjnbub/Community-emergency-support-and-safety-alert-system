@@ -92,3 +92,6 @@ textarea {
   outline: 3px solid #6e873e;
   outline-offset: 3px;
 }
+
+/* Supplied brand artwork keeps its own colors, shape and intrinsic proportions. */
+img[src$="SOS_Community.png"] { object-fit:contain; aspect-ratio:1; flex-shrink:0; background:transparent; }

@@ -1,3 +1,4 @@
+import '../../components/community_logo.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -140,23 +141,8 @@ class _HomeHeader extends StatelessWidget implements PreferredSizeWidget {
 
 class _BrandMark extends StatelessWidget {
   const _BrandMark();
-
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 48,
-      height: 48,
-      decoration: const BoxDecoration(
-        color: HomePalette.primary,
-        borderRadius: BorderRadius.all(Radius.circular(15)),
-      ),
-      child: const Icon(
-        Icons.verified_user_rounded,
-        color: HomePalette.primaryDark,
-        size: 29,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const CommunityLogo(size: 48);
 }
 
 class _SafetyHero extends StatelessWidget {
