@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using SOS.DAL.ExternalServices.Ekyc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.ExternalServices.Caching;
@@ -109,25 +110,59 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<RedisOptions>()
             .Bind(configuration.GetSection(RedisOptions.SectionName))
+            .Validate(options => !string.IsNullOrWhiteSpace(options.InstanceName)
+                && System.Text.RegularExpressions.Regex.IsMatch(
+                    options.InstanceName, @"^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,63}$"),
+                "Redis:InstanceName must be a short environment-specific key namespace.")
             .Validate(
-                options => options.ConnectTimeoutMilliseconds is >= 100 and <= 5000,
-                "Redis:ConnectTimeoutMilliseconds must be between 100 and 5000.")
+                options => options.ConnectTimeoutMilliseconds is >= 1000 and <= 10000,
+                "Redis:ConnectTimeoutMilliseconds must be between 1000 and 10000.")
             .Validate(
-                options => options.OperationTimeoutMilliseconds is >= 100 and <= 5000,
-                "Redis:OperationTimeoutMilliseconds must be between 100 and 5000.")
+                options => options.OperationTimeoutMilliseconds is >= 500 and <= 5000,
+                "Redis:OperationTimeoutMilliseconds must be between 500 and 5000.")
+            .Validate(options => options.TransientRetryCount is >= 0 and <= 2,
+                "Redis:TransientRetryCount must be between 0 and 2.")
+            .Validate(options => options.TransientRetryDelayMilliseconds is >= 50 and <= 1000,
+                "Redis:TransientRetryDelayMilliseconds must be between 50 and 1000.")
+            .Validate(options => options.CompletionRetryWindowSeconds is >= 30 and <= 300,
+                "Redis:CompletionRetryWindowSeconds must be between 30 and 300.")
+            .Validate(options =>
+                    (options.TransientRetryCount + 1) * options.OperationTimeoutMilliseconds
+                    + options.TransientRetryCount * options.TransientRetryDelayMilliseconds < 20_000,
+                "Redis transient retries must fit inside the comment reservation lease safety margin.")
             .ValidateOnStart();
         var redisConnection = configuration.GetConnectionString("Redis");
         if (string.IsNullOrWhiteSpace(redisConnection))
             throw new InvalidOperationException("ConnectionStrings:Redis is required.");
-        var redisOptions = configuration.GetSection(RedisOptions.SectionName).Get<RedisOptions>()
-            ?? new RedisOptions();
-        var redisConfiguration = ConfigurationOptions.Parse(redisConnection);
-        redisConfiguration.AbortOnConnectFail = false;
-        redisConfiguration.ConnectTimeout = redisOptions.ConnectTimeoutMilliseconds;
-        redisConfiguration.SyncTimeout = redisOptions.OperationTimeoutMilliseconds;
-        redisConfiguration.AsyncTimeout = redisOptions.OperationTimeoutMilliseconds;
-        services.AddSingleton<IConnectionMultiplexer>(_ =>
-            ConnectionMultiplexer.Connect(redisConfiguration));
+        services.AddSingleton<IConnectionMultiplexer>(provider =>
+        {
+            var redisOptions = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<RedisOptions>>().Value;
+            var redisConfiguration = ConfigurationOptions.Parse(redisConnection);
+            redisConfiguration.AbortOnConnectFail = false;
+            redisConfiguration.ConnectTimeout = redisOptions.ConnectTimeoutMilliseconds;
+            redisConfiguration.SyncTimeout = redisOptions.OperationTimeoutMilliseconds;
+            redisConfiguration.AsyncTimeout = redisOptions.OperationTimeoutMilliseconds;
+            redisConfiguration.ReconnectRetryPolicy = new ExponentialRetry(
+                Math.Max(500, redisOptions.ConnectTimeoutMilliseconds / 2));
+            redisConfiguration.LoggerFactory = provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>();
+            var connection = ConnectionMultiplexer.Connect(redisConfiguration);
+            var logger = provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RedisCommentRateLimitStore>>();
+            connection.ConnectionFailed += (_, args) => logger.LogError(
+                "Redis connection failed. FailureType={FailureType}, ConnectionType={ConnectionType}, " +
+                "ExceptionType={ExceptionType}, IsConnected={IsConnected}.",
+                args.FailureType, args.ConnectionType, args.Exception?.GetType().Name ?? "none", connection.IsConnected);
+            connection.ConnectionRestored += (_, args) => logger.LogInformation(
+                "Redis connection restored. ConnectionType={ConnectionType}, IsConnected={IsConnected}.",
+                args.ConnectionType, connection.IsConnected);
+            connection.ErrorMessage += (_, _) => logger.LogWarning(
+                "Redis server returned an error response. Details were omitted to protect configuration data.");
+            connection.InternalError += (_, args) => logger.LogError(
+                "Redis client internal error. ExceptionType={ExceptionType}, IsConnected={IsConnected}.",
+                args.Exception?.GetType().Name ?? "none", connection.IsConnected);
+            connection.ConfigurationChanged += (_, _) => logger.LogInformation(
+                "Redis connection configuration changed.");
+            return connection;
+        });
         services.AddSingleton<ICommentRateLimitStore, RedisCommentRateLimitStore>();
 
         services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));

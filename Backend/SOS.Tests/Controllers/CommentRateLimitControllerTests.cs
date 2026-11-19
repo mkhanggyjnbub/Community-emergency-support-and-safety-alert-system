@@ -68,6 +68,25 @@ public sealed class CommentRateLimitControllerTests
         Assert.IsNull(body.RetryAfterSeconds);
     }
 
+    [TestMethod]
+    public async Task Create_RedisUnavailable_ReturnsStableServiceUnavailableBody()
+    {
+        _comments.Setup(item => item.CreateAsync(
+                _userId, It.IsAny<CreateCommentRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CommentRateLimitUnavailableException());
+
+        var result = await Controller().Create(
+            new CreateCommentRequest("checkpoint", _targetId, "Comment"), default);
+
+        var response = result.Result as ObjectResult;
+        Assert.IsNotNull(response);
+        Assert.AreEqual(StatusCodes.Status503ServiceUnavailable, response.StatusCode);
+        var body = response.Value as CommentCreateErrorResponse;
+        Assert.IsNotNull(body);
+        Assert.AreEqual("COMMENT_RATE_LIMIT_UNAVAILABLE", body.Code);
+        Assert.AreEqual("Comment creation is temporarily unavailable. Please try again later.", body.Message);
+    }
+
     private CommentsController Controller()
     {
         var identity = new ClaimsIdentity(

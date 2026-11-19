@@ -90,6 +90,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IEkycService, EkycService>();
         services.AddScoped<ISupporterRegistrationService, SupporterRegistrationService>();
         services.AddScoped<IStatisticsService, StatisticsService>();
+        services.AddSingleton<CommentRateLimitCompletionQueue>();
+        services.AddSingleton<ICommentRateLimitCompletionQueue>(provider =>
+            provider.GetRequiredService<CommentRateLimitCompletionQueue>());
+        services.AddHostedService<CommentRateLimitCompletionWorker>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddScoped<EvidencePinRecoveryService>();

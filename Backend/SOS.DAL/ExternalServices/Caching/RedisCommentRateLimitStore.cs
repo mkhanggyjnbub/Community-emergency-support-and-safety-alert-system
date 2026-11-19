@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using SOS.DAL.ExternalServices.Interfaces;
 using StackExchange.Redis;
 
@@ -7,8 +10,8 @@ namespace SOS.DAL.ExternalServices.Caching;
 
 public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
 {
-    // Version keys so the previous 10-minute/day counters cannot prolong the new policy.
-    private const string KeyPrefix = "sos:comment:v2";
+    private const string DefaultInstanceName = "sos";
+    private const string KeySuffix = "comment:v2";
     private const int LeaseSeconds = 30;
 
     internal const string ReserveScript = """
@@ -16,11 +19,14 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
         local now = tonumber(serverTime[1]) * 1000 + math.floor(tonumber(serverTime[2]) / 1000)
         local window = tonumber(ARGV[3])
         redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
-        -- Read an existing deadline without extending it on early retries.
         local blocked = redis.call('PTTL', KEYS[4])
         if blocked > 0 then return {1, blocked} end
-        -- Pending work is not a success. Poll without modifying its lease.
-        if redis.call('EXISTS', KEYS[2]) == 1 then return {1, 1000} end
+        -- Retrying an ambiguous reserve with the same id is idempotent.
+        local pending = redis.call('GET', KEYS[2])
+        if pending then
+            if pending == ARGV[1] then return {0, 0} end
+            return {1, 1000}
+        end
         local retryAfter = 0
         local latest = redis.call('ZREVRANGE', KEYS[1], 0, 0, 'WITHSCORES')
         if #latest > 0 then retryAfter = math.max(0, tonumber(latest[2]) + tonumber(ARGV[2]) - now) end
@@ -29,7 +35,6 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
             retryAfter = math.max(retryAfter, tonumber(oldest[2]) + window - now)
         end
         if retryAfter > 0 then
-            -- A bounded retry checkpoint never discards the strict rolling-window quota.
             retryAfter = math.min(retryAfter, tonumber(ARGV[5]))
             redis.call('SET', KEYS[4], '1', 'PX', retryAfter)
             return {1, retryAfter}
@@ -48,15 +53,18 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
         """;
 
     internal const string CompleteScript = """
-        if redis.call('GET', KEYS[2]) ~= ARGV[1] then return 0 end
+        -- A response may be lost after Redis executed the first completion.
+        if redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 2 end
+        local owner = redis.call('GET', KEYS[2])
         local serverTime = redis.call('TIME')
         local now = tonumber(serverTime[1]) * 1000 + math.floor(tonumber(serverTime[2]) / 1000)
         redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - tonumber(ARGV[2]))
         redis.call('ZADD', KEYS[1], now, ARGV[1])
         redis.call('PEXPIRE', KEYS[1], ARGV[2])
         redis.call('SET', KEYS[3], ARGV[1], 'PX', ARGV[3])
-        redis.call('DEL', KEYS[2])
-        return 1
+        -- Never delete a newer reservation that acquired the user lease.
+        if owner == ARGV[1] then redis.call('DEL', KEYS[2]) end
+        return owner == ARGV[1] and 1 or 3
         """;
 
     internal const string ReleaseScript = """
@@ -66,11 +74,21 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
 
     private readonly IConnectionMultiplexer _connection;
     private readonly ILogger<RedisCommentRateLimitStore> _logger;
+    private readonly string _keyPrefix;
+    private readonly int _transientRetryCount;
+    private readonly TimeSpan _transientRetryDelay;
 
-    public RedisCommentRateLimitStore(IConnectionMultiplexer connection, ILogger<RedisCommentRateLimitStore> logger)
+    public RedisCommentRateLimitStore(
+        IConnectionMultiplexer connection,
+        ILogger<RedisCommentRateLimitStore> logger,
+        IOptions<RedisOptions>? options = null)
     {
         _connection = connection;
         _logger = logger;
+        var settings = options?.Value ?? new RedisOptions();
+        _keyPrefix = $"{NormalizeInstanceName(settings.InstanceName)}:{KeySuffix}";
+        _transientRetryCount = settings.TransientRetryCount;
+        _transientRetryDelay = TimeSpan.FromMilliseconds(settings.TransientRetryDelayMilliseconds);
     }
 
     public async Task<CommentRateLimitResult> TryReserveAsync(
@@ -78,89 +96,182 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
     {
         var reservationId = Guid.CreateVersion7().ToString("N", CultureInfo.InvariantCulture);
         var keys = CreateKeys(request);
-        try
+        var stopwatch = Stopwatch.StartNew();
+        for (var attempt = 0; ; attempt++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var result = (RedisResult[]?)await _connection.GetDatabase().ScriptEvaluateAsync(
-                ReserveScript, [keys.UserKey, keys.PendingKey, keys.DuplicateKey, keys.BlockKey],
-                [reservationId, ToMilliseconds(request.CooldownSeconds), ToMilliseconds(request.ShortTermWindowSeconds),
-                    request.ShortTermLimit, ToMilliseconds(request.MaxRetryAfterSeconds), ToMilliseconds(LeaseSeconds)]);
-            // Return acquired reservations even after cancellation so the service can release them.
-            if (result is not { Length: >= 2 }) throw new RedisException("Invalid comment rate-limit result.");
-            var outcome = (int)(long)result[0];
-            var retryAfter = MillisecondsToSeconds((long)result[1]);
-            return outcome switch
+            try
             {
-                0 => new(CommentRateLimitOutcome.Accepted, Reservation: new CommentRateLimitReservation(
-                    keys.UserKey.ToString(), keys.PendingKey.ToString(), keys.DuplicateKey.ToString(), reservationId,
-                    request.ShortTermWindowSeconds, request.DuplicateWindowSeconds)),
-                1 => new(CommentRateLimitOutcome.RateLimited, retryAfter),
-                2 => new(CommentRateLimitOutcome.Duplicate, retryAfter),
-                _ => throw new RedisException("Unknown comment rate-limit outcome.")
-            };
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "Redis comment rate-limit reservation failed for user {UserId}.", request.UserId);
-            return new(CommentRateLimitOutcome.Unavailable);
+                cancellationToken.ThrowIfCancellationRequested();
+                var result = (RedisResult[]?)await _connection.GetDatabase().ScriptEvaluateAsync(
+                    ReserveScript, [keys.UserKey, keys.PendingKey, keys.DuplicateKey, keys.BlockKey],
+                    [reservationId, ToMilliseconds(request.CooldownSeconds), ToMilliseconds(request.ShortTermWindowSeconds),
+                        request.ShortTermLimit, ToMilliseconds(request.MaxRetryAfterSeconds), ToMilliseconds(LeaseSeconds)]);
+                if (result is not { Length: >= 2 }) throw new RedisException("Invalid comment rate-limit result.");
+                var outcome = (int)(long)result[0];
+                var retryAfter = MillisecondsToSeconds((long)result[1]);
+                var response = outcome switch
+                {
+                    0 => new CommentRateLimitResult(CommentRateLimitOutcome.Accepted, Reservation: new CommentRateLimitReservation(
+                        keys.UserKey.ToString(), keys.PendingKey.ToString(), keys.DuplicateKey.ToString(), reservationId,
+                        request.ShortTermWindowSeconds, request.DuplicateWindowSeconds)),
+                    1 => new CommentRateLimitResult(CommentRateLimitOutcome.RateLimited, retryAfter),
+                    2 => new CommentRateLimitResult(CommentRateLimitOutcome.Duplicate, retryAfter),
+                    _ => throw new RedisException("Unknown comment rate-limit outcome.")
+                };
+                _logger.LogDebug(
+                    "Redis comment reserve completed with {Outcome} in {ElapsedMilliseconds} ms after {AttemptCount} attempt(s).",
+                    response.Outcome, stopwatch.ElapsedMilliseconds, attempt + 1);
+                return response;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception exception) when (IsTransient(exception) && attempt < _transientRetryCount)
+            {
+                LogFailure("reserve", exception, attempt + 1, stopwatch.ElapsedMilliseconds, willRetry: true);
+                await Task.Delay(_transientRetryDelay, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                LogFailure("reserve", exception, attempt + 1, stopwatch.ElapsedMilliseconds, willRetry: false);
+                return new(CommentRateLimitOutcome.Unavailable);
+            }
         }
     }
 
-    public async Task<bool> RenewAsync(CommentRateLimitReservation reservation, CancellationToken cancellationToken = default)
+    public async Task<CommentRateLimitRenewalResult> RenewAsync(
+        CommentRateLimitReservation reservation, CancellationToken cancellationToken = default)
     {
+        var stopwatch = Stopwatch.StartNew();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return (long)await _connection.GetDatabase().ScriptEvaluateAsync(
+            var renewed = (long)await _connection.GetDatabase().ScriptEvaluateAsync(
                 RenewScript, [reservation.PendingKey], [reservation.ReservationId, ToMilliseconds(LeaseSeconds)]) == 1;
+            var outcome = renewed ? CommentRateLimitRenewalOutcome.Renewed : CommentRateLimitRenewalOutcome.LeaseLost;
+            _logger.LogDebug("Redis comment renew completed with {Outcome} in {ElapsedMilliseconds} ms.",
+                outcome, stopwatch.ElapsedMilliseconds);
+            return new(outcome);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Redis comment lease renewal failed for reservation {ReservationId}.", reservation.ReservationId);
-            return false;
+            LogFailure("renew", exception, 1, stopwatch.ElapsedMilliseconds, willRetry: false);
+            return new(CommentRateLimitRenewalOutcome.TemporarilyUnavailable);
         }
     }
 
-    public async Task CompleteAsync(CommentRateLimitReservation reservation, CancellationToken cancellationToken = default)
+    public async Task<CommentRateLimitCompletionResult> CompleteAsync(
+        CommentRateLimitReservation reservation, CancellationToken cancellationToken = default)
     {
-        try
+        var stopwatch = Stopwatch.StartNew();
+        for (var attempt = 0; ; attempt++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var result = (long)await _connection.GetDatabase().ScriptEvaluateAsync(
-                CompleteScript, [reservation.UserKey, reservation.PendingKey, reservation.DuplicateKey],
-                [reservation.ReservationId, ToMilliseconds(reservation.WindowSeconds), ToMilliseconds(reservation.DuplicateWindowSeconds)]);
-            if (result != 1) throw new RedisException("The comment reservation lease was lost before completion.");
-        }
-        catch (Exception exception)
-        {
-            // The database may already have committed. Never release this as a failed comment.
-            _logger.LogCritical(exception, "Could not record a persisted comment for reservation {ReservationId}.", reservation.ReservationId);
-            throw;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var result = (long)await _connection.GetDatabase().ScriptEvaluateAsync(
+                    CompleteScript, [reservation.UserKey, reservation.PendingKey, reservation.DuplicateKey],
+                    [reservation.ReservationId, ToMilliseconds(reservation.WindowSeconds),
+                        ToMilliseconds(reservation.DuplicateWindowSeconds)]);
+                var outcome = result switch
+                {
+                    1 or 3 => CommentRateLimitCompletionOutcome.Completed,
+                    2 => CommentRateLimitCompletionOutcome.AlreadyCompleted,
+                    _ => throw new RedisException("Invalid comment completion result.")
+                };
+                if (result == 3)
+                    _logger.LogWarning("Redis comment completion recovered after its original lease was no longer present.");
+                _logger.LogDebug(
+                    "Redis comment complete finished with {Outcome} in {ElapsedMilliseconds} ms after {AttemptCount} attempt(s).",
+                    outcome, stopwatch.ElapsedMilliseconds, attempt + 1);
+                return new(outcome);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception exception) when (IsTransient(exception) && attempt < _transientRetryCount)
+            {
+                LogFailure("complete", exception, attempt + 1, stopwatch.ElapsedMilliseconds, willRetry: true);
+                await Task.Delay(_transientRetryDelay, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                LogFailure("complete", exception, attempt + 1, stopwatch.ElapsedMilliseconds, willRetry: false);
+                return new(CommentRateLimitCompletionOutcome.TemporarilyUnavailable);
+            }
         }
     }
 
-    public async Task ReleaseAsync(CommentRateLimitReservation reservation, CancellationToken cancellationToken = default)
+    public async Task ReleaseAsync(
+        CommentRateLimitReservation reservation, CancellationToken cancellationToken = default)
     {
-        try
+        var stopwatch = Stopwatch.StartNew();
+        for (var attempt = 0; ; attempt++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await _connection.GetDatabase().ScriptEvaluateAsync(
-                ReleaseScript, [reservation.PendingKey], [reservation.ReservationId]);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "Redis comment reservation release failed for {ReservationId}; the lease will expire.", reservation.ReservationId);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await _connection.GetDatabase().ScriptEvaluateAsync(
+                    ReleaseScript, [reservation.PendingKey], [reservation.ReservationId]);
+                _logger.LogDebug("Redis comment release completed in {ElapsedMilliseconds} ms after {AttemptCount} attempt(s).",
+                    stopwatch.ElapsedMilliseconds, attempt + 1);
+                return;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception exception) when (IsTransient(exception) && attempt < _transientRetryCount)
+            {
+                LogFailure("release", exception, attempt + 1, stopwatch.ElapsedMilliseconds, willRetry: true);
+                await Task.Delay(_transientRetryDelay, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                LogFailure("release", exception, attempt + 1, stopwatch.ElapsedMilliseconds, willRetry: false);
+                _logger.LogWarning("The Redis comment reservation release will rely on lease expiry.");
+                return;
+            }
         }
     }
 
-    private static (RedisKey UserKey, RedisKey PendingKey, RedisKey DuplicateKey, RedisKey BlockKey) CreateKeys(CommentRateLimitRequest request)
+    private (RedisKey UserKey, RedisKey PendingKey, RedisKey DuplicateKey, RedisKey BlockKey) CreateKeys(
+        CommentRateLimitRequest request)
     {
-        var userNamespace = $"{KeyPrefix}:{{{request.UserId:N}}}";
+        var userNamespace = $"{_keyPrefix}:{{{request.UserId:N}}}";
         return ($"{userNamespace}:success", $"{userNamespace}:pending",
-            $"{userNamespace}:duplicate:{request.TargetType}:{request.TargetId:N}:{request.ContentHash}", $"{userNamespace}:blocked");
+            $"{userNamespace}:duplicate:{request.TargetType}:{request.TargetId:N}:{request.ContentHash}",
+            $"{userNamespace}:blocked");
+    }
+
+    private void LogFailure(
+        string operation, Exception exception, int attempt, long elapsedMilliseconds, bool willRetry)
+    {
+        var failureKind = exception switch
+        {
+            RedisTimeoutException => "timeout",
+            RedisConnectionException => "connection",
+            SocketException => "socket",
+            IOException => "io",
+            RedisServerException => "server",
+            _ => "unexpected"
+        };
+        _logger.LogError(
+            "Redis comment {Operation} failed. FailureKind={FailureKind}, ExceptionType={ExceptionType}, " +
+            "IsConnected={IsConnected}, Attempt={Attempt}, ElapsedMilliseconds={ElapsedMilliseconds}, WillRetry={WillRetry}, TraceId={TraceId}.",
+            operation, failureKind, exception.GetType().Name, _connection.IsConnected, attempt,
+            elapsedMilliseconds, willRetry, Activity.Current?.TraceId.ToString() ?? "none");
+    }
+
+    private static bool IsTransient(Exception exception) => exception switch
+    {
+        RedisConnectionException or RedisTimeoutException or SocketException or IOException => true,
+        RedisServerException server =>
+            server.Message.StartsWith("LOADING", StringComparison.OrdinalIgnoreCase)
+            || server.Message.StartsWith("READONLY", StringComparison.OrdinalIgnoreCase)
+            || server.Message.StartsWith("TRYAGAIN", StringComparison.OrdinalIgnoreCase)
+            || server.Message.StartsWith("CLUSTERDOWN", StringComparison.OrdinalIgnoreCase),
+        _ => false
+    };
+
+    private static string NormalizeInstanceName(string? value)
+    {
+        var normalized = string.IsNullOrWhiteSpace(value) ? DefaultInstanceName : value.Trim().Trim(':');
+        return normalized.Length == 0 ? DefaultInstanceName : normalized;
     }
 
     private static long ToMilliseconds(int seconds) => checked((long)seconds * 1000L);
