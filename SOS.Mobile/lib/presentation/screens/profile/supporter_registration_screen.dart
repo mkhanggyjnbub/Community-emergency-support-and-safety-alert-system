@@ -34,7 +34,10 @@ class _SupporterRegistrationScreenState
     final p = context.watch<SupporterRegistrationProvider>(), state = p.state;
     return Scaffold(
       backgroundColor: AppPalette.ground,
-      appBar: AppBar(title: const Text('Register as Supporter')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Register as Supporter'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [

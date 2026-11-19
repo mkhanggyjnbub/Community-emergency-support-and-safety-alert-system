@@ -26,7 +26,10 @@ class _SupporterPerformanceScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Performance')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Performance'),
+      ),
       body: Consumer<SupporterPerformanceProvider>(
         builder: (context, provider, _) {
           if (provider.isLoading && provider.performance == null) {

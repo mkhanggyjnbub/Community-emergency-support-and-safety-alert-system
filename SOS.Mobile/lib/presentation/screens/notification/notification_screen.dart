@@ -537,6 +537,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppPalette.ground,
     appBar: AppBar(
+      flexibleSpace: const AppHeaderBackground(),
       backgroundColor: AppPalette.headerStart,
       foregroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,

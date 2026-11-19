@@ -71,6 +71,7 @@ void main() {
     expect(find.text('Open the map to view nearby alerts'), findsOneWidget);
     expect(find.text('Stay close.\nStay safer.'), findsOneWidget);
     expect(find.byKey(const ValueKey('main-page-header')), findsOneWidget);
+    expect(find.byType(AppHeaderBackground), findsOneWidget);
     expect(find.byKey(const ValueKey('home-safety-hero')), findsOneWidget);
     expect(find.byIcon(Icons.notifications_outlined), findsOneWidget);
 

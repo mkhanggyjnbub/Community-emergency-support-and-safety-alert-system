@@ -150,6 +150,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
         title: const Text('Edit Profile'),
         actions: const [NotificationBell()],
       ),

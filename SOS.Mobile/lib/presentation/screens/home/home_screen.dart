@@ -22,14 +22,23 @@ class HomeScreen extends StatelessWidget {
       backgroundColor: HomePalette.ground,
       appBar: guestMode
           ? AppBar(
-              backgroundColor: HomePalette.ground,
-              foregroundColor: HomePalette.text,
+              flexibleSpace: const AppHeaderBackground(),
+              backgroundColor: AppPalette.headerStart,
+              foregroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
               title: const Text(
                 'Community SOS',
-                style: TextStyle(color: HomePalette.text),
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               actions: [
-                TextButton(onPressed: onSignIn, child: const Text('Sign in')),
+                TextButton(
+                  onPressed: onSignIn,
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  child: const Text('Sign in'),
+                ),
               ],
             )
           : const _HomeHeader(),
@@ -111,8 +120,10 @@ class _HomeHeader extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     return AppBar(
       key: const ValueKey('main-page-header'),
-      backgroundColor: HomePalette.ground,
-      foregroundColor: HomePalette.text,
+      flexibleSpace: const AppHeaderBackground(),
+      backgroundColor: AppPalette.headerStart,
+      foregroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
       toolbarHeight: 76,
       titleSpacing: 16,
       title: const Row(
@@ -125,7 +136,7 @@ class _HomeHeader extends StatelessWidget implements PreferredSizeWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: HomePalette.text,
+                color: Colors.white,
                 fontSize: 23,
                 fontWeight: FontWeight.w800,
               ),

@@ -218,6 +218,7 @@ class _EvidenceFormScreenState extends State<_EvidenceFormView> {
       child: Scaffold(
         backgroundColor: AppPalette.ground,
         appBar: AppBar(
+          flexibleSpace: const AppHeaderBackground(),
           title: Text(_editing ? 'Edit Evidence' : 'Create Evidence'),
         ),
         body: Form(

@@ -40,6 +40,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Scaffold(
       backgroundColor: AppPalette.ground,
       appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
         title: const Text('Profile'),
         backgroundColor: AppPalette.headerStart,
         foregroundColor: Colors.white,
