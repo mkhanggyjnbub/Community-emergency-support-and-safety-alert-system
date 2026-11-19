@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../models/user_model.dart';
@@ -52,113 +52,162 @@ class ProfileIdentityCard extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: const Color(0xFFDDE8C9)),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [Color(0xFFE8FFC1), Color(0xFFF5FAED), Colors.white],
-              stops: [0, 0.55, 1],
+              colors: [AppPalette.headerStart, AppPalette.headerEnd],
             ),
             boxShadow: [
               BoxShadow(
-                color: AppPalette.text.withValues(alpha: 0.05),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
+                color: AppPalette.headerStart.withValues(alpha: 0.24),
+                blurRadius: 22,
+                offset: const Offset(0, 10),
               ),
             ],
           ),
           child: Stack(
             children: [
               Positioned(
-                right: -36,
-                top: -46,
+                right: -28,
+                top: -44,
                 child: ExcludeSemantics(
                   child: Container(
-                    width: 160,
-                    height: 160,
+                    width: 130,
+                    height: 130,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: AppPalette.primary.withValues(alpha: 0.45),
-                        width: 24,
+                        color: Colors.white.withValues(alpha: 0.16),
+                        width: 22,
                       ),
                     ),
                   ),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+                padding: const EdgeInsets.all(18),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'Your community profile',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: AppPalette.textMuted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(5),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppPalette.text.withValues(alpha: 0.08),
-                              blurRadius: 16,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: CircleAvatar(
-                          radius: 44,
-                          backgroundColor: const Color(0xFFE5EDD8),
-                          foregroundImage: avatar,
-                          // Failed image loading leaves the initial visible.
-                          onForegroundImageError: avatar == null
-                              ? null
-                              : (_, _) {},
-                          child: Text(
-                            name.trim().isEmpty
-                                ? 'S'
-                                : name.trim().characters.first.toUpperCase(),
-                            style: const TextStyle(
-                              fontSize: 34,
-                              fontWeight: FontWeight.w800,
-                              color: AppPalette.text,
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                          child: CircleAvatar(
+                            radius: 31,
+                            backgroundColor: AppPalette.primarySoft,
+                            foregroundImage: avatar,
+                            onForegroundImageError: avatar == null
+                                ? null
+                                : (_, _) {},
+                            child: Text(
+                              name.trim().isEmpty
+                                  ? 'S'
+                                  : name.trim().characters.first.toUpperCase(),
+                              style: const TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                color: AppPalette.primaryDark,
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                user.userType.toUpperCase(),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.78),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                user.email,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.white.withValues(alpha: 0.82),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (onTap != null)
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            color: Colors.white,
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 16),
-                    Text(
-                      name,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 24,
-                        height: 1.2,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.5,
-                        color: AppPalette.text,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      user.email,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        height: 1.4,
-                        fontWeight: FontWeight.w500,
-                        color: AppPalette.textMuted,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.18),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.verified_user_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _ProfileMetric(
+                              label: 'Credibility',
+                              value: '${user.credibilityScore} / 100',
+                            ),
+                          ),
+                          Container(
+                            width: 1,
+                            height: 30,
+                            color: Colors.white.withValues(alpha: 0.24),
+                          ),
+                          const SizedBox(width: 14),
+                          const Icon(
+                            Icons.volunteer_activism_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _ProfileMetric(
+                              label: 'Support points',
+                              value: '${user.supportPoints ?? 0}',
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -170,6 +219,39 @@ class ProfileIdentityCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ProfileMetric extends StatelessWidget {
+  const _ProfileMetric({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: Colors.white.withValues(alpha: 0.72),
+          fontSize: 9,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      const SizedBox(height: 2),
+      Text(
+        value,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 14,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    ],
+  );
 }
 
 class ProfileSectionTitle extends StatelessWidget {
@@ -190,7 +272,7 @@ class ProfileSectionTitle extends StatelessWidget {
           color: AppPalette.primarySoft,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Icon(icon, size: 17, color: const Color(0xFF6F8C38)),
+        child: Icon(icon, size: 17, color: AppPalette.primaryDark),
       ),
       const SizedBox(width: 9),
       Expanded(
@@ -263,7 +345,7 @@ class ProfileActionTile extends StatelessWidget {
                   ),
                   child: Icon(
                     icon,
-                    color: isDestructive ? accent : const Color(0xFF6F8C38),
+                    color: isDestructive ? accent : AppPalette.primaryDark,
                     size: 23,
                   ),
                 ),
@@ -296,7 +378,7 @@ class ProfileActionTile extends StatelessWidget {
                 Icon(
                   Icons.chevron_right_rounded,
                   size: 20,
-                  color: isDestructive ? accent : const Color(0xFF8C987A),
+                  color: isDestructive ? accent : AppPalette.textMuted,
                 ),
               ],
             ),

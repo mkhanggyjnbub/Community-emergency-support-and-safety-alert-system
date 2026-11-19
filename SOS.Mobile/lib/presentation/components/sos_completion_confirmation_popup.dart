@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../models/sos_model.dart';
 import '../../services/rescue_completion_photo_service.dart';

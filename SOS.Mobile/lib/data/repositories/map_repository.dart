@@ -42,6 +42,13 @@ abstract interface class DirectionsRepository {
   });
 }
 
+abstract interface class SafeDirectionsRepository {
+  Future<MapDirectionsPlan> getSafeDirections({
+    required RouteCoordinate origin,
+    required RouteCoordinate destination,
+  });
+}
+
 abstract interface class SafetyVerificationRepository {
   Future<List<SafetyVerificationTarget>> getSubmittedSafetyVerifications();
 
@@ -80,7 +87,8 @@ class RemoteMapRepository
         DangerousRouteRepository,
         DangerZoneRepository,
         SafetyVerificationRepository,
-        DirectionsRepository {
+        DirectionsRepository,
+        SafeDirectionsRepository {
   const RemoteMapRepository(this._api);
 
   final MapApi _api;
@@ -102,6 +110,14 @@ class RemoteMapRepository
     required RouteCoordinate destination,
   }) => _guard(
     () => _api.getDirections(origin: origin, destination: destination),
+  );
+
+  @override
+  Future<MapDirectionsPlan> getSafeDirections({
+    required RouteCoordinate origin,
+    required RouteCoordinate destination,
+  }) => _guard(
+    () => _api.getSafeDirections(origin: origin, destination: destination),
   );
 
   @override

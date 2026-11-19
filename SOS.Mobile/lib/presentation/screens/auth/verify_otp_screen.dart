@@ -1,9 +1,10 @@
 import '../../../data/repositories/auth_repository.dart';
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../providers/auth_provider.dart';
 
 class VerifyOtpScreen extends StatefulWidget {
@@ -183,14 +184,10 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
     final blocked = isLoading || _verificationComplete || _restoring;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppPalette.ground,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Color(0xFF1E293B)),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Verify Email'),
       ),
       body: Center(
         child: SingleChildScrollView(
@@ -202,8 +199,8 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
               Card(
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+                  borderRadius: BorderRadius.circular(26),
+                  side: const BorderSide(color: AppPalette.border),
                 ),
                 color: Colors.white,
                 child: Padding(
@@ -217,8 +214,10 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
                         height: 60,
                         margin: const EdgeInsets.only(bottom: 24),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF064E3B),
-                          borderRadius: BorderRadius.circular(12),
+                          gradient: const LinearGradient(
+                            colors: [AppPalette.primary, AppPalette.headerEnd],
+                          ),
+                          borderRadius: BorderRadius.circular(18),
                         ),
                         child: const Center(
                           child: Icon(
@@ -297,7 +296,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8),
                             borderSide: const BorderSide(
-                              color: Color(0xFF059669),
+                              color: AppPalette.primaryDark,
                             ),
                           ),
                           contentPadding: const EdgeInsets.symmetric(
@@ -341,7 +340,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
                             ? null
                             : _handleVerify,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF059669),
+                          backgroundColor: AppPalette.primaryDark,
                           foregroundColor: Colors.white,
                           elevation: 0,
                           padding: const EdgeInsets.symmetric(vertical: 16),

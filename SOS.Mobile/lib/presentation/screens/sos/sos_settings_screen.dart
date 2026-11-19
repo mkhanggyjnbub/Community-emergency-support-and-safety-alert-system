@@ -1,9 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../constants/storage_constants.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
+import '../../components/app_page_chrome.dart';
 import '../../components/notification_bell.dart';
 
 class SosSettingsScreen extends StatefulWidget {
@@ -149,9 +151,11 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F9F8),
+      backgroundColor: AppPalette.ground,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF6F9F8),
+        flexibleSpace: const AppHeaderBackground(),
+        backgroundColor: AppPalette.headerStart,
+        foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
           tooltip: 'Close',
@@ -169,16 +173,16 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                   children: [
-                    const Text(
-                      'EMERGENCY REQUEST CONTENT',
-                      style: TextStyle(
-                        color: Color(0xFF475569),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.1,
-                      ),
+                    const AppPageIntro(
+                      icon: Icons.emergency_share_rounded,
+                      title: 'SOS preferences',
+                      subtitle:
+                          'Configure the message, evidence recording and people notified during an emergency.',
+                      emergency: true,
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 22),
+                    const AppSectionHeader(title: 'Emergency request content'),
+                    const SizedBox(height: 12),
                     TextFormField(
                       controller: _messageController,
                       minLines: 4,
@@ -192,7 +196,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                           padding: EdgeInsets.only(bottom: 76),
                           child: Icon(
                             Icons.emergency_share_outlined,
-                            color: Color(0xFF0FAD7E),
+                            color: AppPalette.primaryDark,
                           ),
                         ),
                         filled: true,
@@ -283,7 +287,7 @@ class _SosSettingsScreenState extends State<SosSettingsScreen> {
                           : const Icon(Icons.save_outlined),
                       label: Text(_saving ? 'Saving...' : 'Save SOS settings'),
                       style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF0FAD7E),
+                        backgroundColor: AppPalette.primaryDark,
                         minimumSize: const Size.fromHeight(54),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
@@ -340,7 +344,7 @@ class _SosToggleCard extends StatelessWidget {
           ),
           child: Icon(
             enabled ? enabledIcon : disabledIcon,
-            color: enabled ? const Color(0xFF0FAD7E) : const Color(0xFF64748B),
+            color: enabled ? AppPalette.primaryDark : const Color(0xFF64748B),
           ),
         ),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -394,7 +398,7 @@ class _AutoRecordCard extends StatelessWidget {
               : Icon(
                   enabled ? Icons.mic_rounded : Icons.mic_off_outlined,
                   color: enabled
-                      ? const Color(0xFF0FAD7E)
+                      ? AppPalette.primaryDark
                       : const Color(0xFF64748B),
                 ),
         ),

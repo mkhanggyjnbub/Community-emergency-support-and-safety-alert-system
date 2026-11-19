@@ -68,6 +68,7 @@ public sealed class CommentsController : ControllerBase
     [Authorize(Roles = CommentAuthors)]
     [HttpPost]
     [ProducesResponseType<CommentResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<CommentCreateErrorResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<CommentCreateErrorResponse>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<CommentCreateErrorResponse>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<CommentCreateErrorResponse>(StatusCodes.Status503ServiceUnavailable)]
@@ -100,6 +101,16 @@ public sealed class CommentsController : ControllerBase
         catch (DuplicateCommentException exception)
         {
             return Conflict(new CommentCreateErrorResponse("DUPLICATE_COMMENT", exception.Message));
+        }
+        catch (InvalidCommentInputException exception)
+        {
+            return BadRequest(new CommentCreateErrorResponse("INVALID_INPUT", exception.Message));
+        }
+        catch (CommentModerationUnavailableException exception)
+        {
+            Response.Headers.RetryAfter = "5";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new CommentCreateErrorResponse("COMMENT_MODERATION_UNAVAILABLE", exception.Message, 5));
         }
         catch (CommentRateLimitUnavailableException exception)
         {

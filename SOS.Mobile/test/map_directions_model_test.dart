@@ -49,4 +49,60 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('parses the recommended safe route and hazard warnings', () {
+    final route = MapDirectionsPlan.fromSafeDirectionsJson({
+      'recommendedRouteId': 'safe-1',
+      'recommendationReason': 'Avoids the highest-risk area.',
+      'routes': [
+        {
+          'routeId': 'safe-1',
+          'isRecommended': true,
+          'route': {
+            'geometry': {
+              'type': 'LineString',
+              'coordinates': [
+                [106.0, 10.0],
+                [106.1, 10.1],
+              ],
+            },
+            'distanceMeters': 1600,
+            'durationSeconds': 650,
+            'estimatedArrivalAt': '2026-11-01T09:30:00Z',
+            'steps': <Object?>[],
+          },
+          'riskAssessment': {
+            'riskScore': 42.5,
+            'riskLevel': 'high',
+            'warnings': [
+              {
+                'type': 'danger_zone',
+                'targetId': 'zone-1',
+                'name': 'Flooded area',
+                'severity': 'high',
+                'message': 'The route overlaps this danger zone.',
+                'overlapMeters': 120,
+              },
+              {
+                'type': 'checkpoint',
+                'targetId': 'checkpoint-1',
+                'name': 'Unsafe bridge',
+                'severity': 'medium',
+                'message': 'The route passes near this checkpoint.',
+                'distanceMeters': 18,
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(route.routeId, 'safe-1');
+    expect(route.recommendationReason, 'Avoids the highest-risk area.');
+    expect(route.riskAssessment?.score, 42.5);
+    expect(route.riskAssessment?.level, 'high');
+    expect(route.riskAssessment?.warnings, hasLength(2));
+    expect(route.riskAssessment?.warnings.first.type, 'danger_zone');
+    expect(route.riskAssessment?.warnings.last.distanceMeters, 18);
+  });
 }

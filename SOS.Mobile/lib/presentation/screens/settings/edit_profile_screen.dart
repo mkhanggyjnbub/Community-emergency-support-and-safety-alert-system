@@ -1,10 +1,11 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../providers/profile_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../components/notification_bell.dart';
@@ -149,6 +150,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
         title: const Text('Edit Profile'),
         actions: const [NotificationBell()],
       ),
@@ -191,7 +193,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               child: Container(
                                 padding: const EdgeInsets.all(4),
                                 decoration: const BoxDecoration(
-                                  color: Color(0xFF0FAD7E),
+                                  color: AppPalette.primaryDark,
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(

@@ -2,7 +2,7 @@ import 'package:community_emergency_sos/data/repositories/penalty_repository.dar
 import 'package:community_emergency_sos/models/penalty_model.dart';
 import 'package:community_emergency_sos/presentation/screens/penalty/penalty_screen.dart';
 import 'package:community_emergency_sos/providers/penalty_provider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 

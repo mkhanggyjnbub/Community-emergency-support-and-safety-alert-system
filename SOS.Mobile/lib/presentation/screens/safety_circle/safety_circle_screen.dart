@@ -1,11 +1,13 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../providers/map_provider.dart';
 import '../../../providers/credibility_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../services/live_location_sharing_service.dart';
+import '../../components/app_page_chrome.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
@@ -78,7 +80,7 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F9F8),
+      backgroundColor: AppPalette.ground,
       appBar: MainPageHeader(
         title: 'Safety Circle',
         leading: BackButton(
@@ -104,6 +106,13 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
                 children: [
+                  const AppPageIntro(
+                    icon: Icons.groups_rounded,
+                    title: 'Stay connected',
+                    subtitle:
+                        'Share live safety status and location with people you trust.',
+                  ),
+                  const SizedBox(height: 18),
                   FilledButton.icon(
                     onPressed: () async {
                       if (!await ensureCredibilityFeatureAccess(
@@ -125,10 +134,7 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                     label: const Text('Join a Circle by QR or code'),
                   ),
                   const SizedBox(height: 16),
-                  const Text(
-                    'MY SAFETY CIRCLE',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
+                  const AppSectionHeader(title: 'My Safety Circle'),
                   const SizedBox(height: 8),
                   if (circles.ownCircle case final ownCircle?)
                     SwitchListTile(
@@ -163,10 +169,7 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                       ),
                     ),
                   const SizedBox(height: 22),
-                  const Text(
-                    'OTHER SAFETY CIRCLES',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
+                  const AppSectionHeader(title: 'Other Safety Circles'),
                   const SizedBox(height: 8),
                   if (circles.memberships.isEmpty &&
                       !circles.loading &&

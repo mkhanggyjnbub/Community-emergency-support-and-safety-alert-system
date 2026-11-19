@@ -4,7 +4,7 @@ import 'package:community_emergency_sos/data/repositories/safety_circle_reposito
 import 'package:community_emergency_sos/services/live_location_sharing_service.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:community_emergency_sos/presentation/components/logout_action_tile.dart';
 

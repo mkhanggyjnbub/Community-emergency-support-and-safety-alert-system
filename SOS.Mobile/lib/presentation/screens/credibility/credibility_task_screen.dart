@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/credibility_model.dart';
 import '../../../providers/credibility_provider.dart';
 
@@ -77,7 +78,10 @@ class _CredibilityTaskScreenState extends State<CredibilityTaskScreen> {
     final history = widget.history;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Restore credibility')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Restore credibility'),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),

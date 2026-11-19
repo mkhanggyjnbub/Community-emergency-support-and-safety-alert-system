@@ -9,7 +9,7 @@ import 'package:community_emergency_sos/presentation/screens/contact/contact_set
 import 'package:community_emergency_sos/providers/contact_provider.dart';
 import 'package:community_emergency_sos/providers/notification_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -63,7 +63,7 @@ void main() {
     );
     expect(
       tester.widget(find.byKey(const Key('suggest-family-button'))),
-      isA<FilledButton>(),
+      isA<OutlinedButton>(),
     );
 
     expect(find.byKey(const Key('sms-content-field')), findsNothing);

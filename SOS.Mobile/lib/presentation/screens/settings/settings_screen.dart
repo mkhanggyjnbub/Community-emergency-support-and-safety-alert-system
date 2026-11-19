@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import '../../components/logout_action_tile.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -20,9 +20,9 @@ import '../../../providers/profile_provider.dart';
 import '../../../services/live_location_sharing_service.dart';
 import '../../../providers/auth_provider.dart';
 import '../../components/main_bottom_navigation.dart';
-import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
 import '../../components/display_skeleton.dart';
+import '../../components/notification_bell.dart';
 import '../evidence/evidence_management_screen.dart';
 import 'personal_information_screen.dart';
 
@@ -317,8 +317,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final horizontalPadding = width > 640 ? (width - 600) / 2 : 20.0;
     return Scaffold(
       backgroundColor: AppPalette.ground,
-      appBar: MainPageHeader(
-        title: 'Profile',
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Profile'),
         leading: BackButton(
           onPressed: () {
             final tabs = MainTabScope.maybeOf(context);
@@ -329,6 +330,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             }
           },
         ),
+        actions: const [NotificationBell(), SizedBox(width: 6)],
       ),
       body: ProfileEntrance(
         child: FutureBuilder<_ProfileData>(
@@ -1165,7 +1167,7 @@ class _EvidencePinField extends StatelessWidget {
       labelText: label,
       counterText: '',
       filled: true,
-      fillColor: const Color(0xFFF6F9F8),
+      fillColor: AppPalette.ground,
       prefixIcon: const Icon(Icons.pin_outlined),
       suffixIcon: IconButton(
         tooltip: obscureText ? 'Show PIN' : 'Hide PIN',

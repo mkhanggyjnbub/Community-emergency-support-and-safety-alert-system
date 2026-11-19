@@ -40,3 +40,15 @@ test("comment duplicate exposes its conflict code", async () => {
     error => error.status === 409 && error.code === "DUPLICATE_COMMENT",
   );
 });
+
+test("moderation unavailable exposes retryable error", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    code: "COMMENT_MODERATION_UNAVAILABLE",
+    message: "Kiểm duyệt tạm thời không khả dụng.",
+    retryAfterSeconds: 5,
+  }), { status: 503, headers: { "Content-Type": "application/json", "Retry-After": "5" } });
+  await assert.rejects(
+    new ApiClient("http://api.test").post("/comments", {}),
+    error => error.status === 503 && error.code === "COMMENT_MODERATION_UNAVAILABLE",
+  );
+});

@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../providers/credibility_provider.dart';
@@ -146,6 +147,7 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      flexibleSpace: const AppHeaderBackground(),
       title: Text(widget.addMember ? 'Add a member' : 'Join a Safety Circle'),
       actions: const [NotificationBell()],
     ),
@@ -297,6 +299,7 @@ class _ProfileQrScannerState extends State<_ProfileQrScanner> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      flexibleSpace: const AppHeaderBackground(),
       title: const Text('Scan Profile QR'),
       actions: const [NotificationBell()],
     ),

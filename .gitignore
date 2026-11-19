@@ -99,6 +99,7 @@ SOS.Mobile/README.md
 # Local project documents
 !/Documents/
 /Documents/*
+!/Documents/gemini-comment-moderation.md
 !/Documents/sos-shortcut-0[1-4]-*.mmd
 !/Documents/sos-evidence-list.mmd
 !/Documents/sos-evidence-detail.mmd

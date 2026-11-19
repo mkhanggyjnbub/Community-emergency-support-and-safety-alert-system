@@ -86,14 +86,17 @@ public sealed class CommentRateLimitControllerTests
     }
 
     [TestMethod]
-    public async Task Create_RateLimited_ReturnsStableBodyAndRetryAfterHeader()
+    [DataRow(30, "seconds")]
+    [DataRow(2, "seconds")]
+    [DataRow(1, "second")]
+    public async Task Create_RateLimited_ReturnsStableBodyAndRetryAfterHeader(int seconds, string unit)
     {
         _comments
             .Setup(item => item.CreateAsync(
                 _userId,
                 It.IsAny<CreateCommentRequest>(),
                 It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new CommentRateLimitExceededException(43));
+            .ThrowsAsync(new CommentRateLimitExceededException(seconds));
         var controller = Controller();
 
         var result = await controller.Create(
@@ -106,8 +109,9 @@ public sealed class CommentRateLimitControllerTests
         var body = response.Value as CommentCreateErrorResponse;
         Assert.IsNotNull(body);
         Assert.AreEqual("COMMENT_RATE_LIMIT_EXCEEDED", body.Code);
-        Assert.AreEqual(43, body.RetryAfterSeconds);
-        Assert.AreEqual("43", controller.Response.Headers.RetryAfter.ToString());
+        Assert.AreEqual(seconds, body.RetryAfterSeconds);
+        Assert.AreEqual($"You are posting comments too quickly. Please try again in {seconds} {unit}.", body.Message);
+        Assert.AreEqual(seconds.ToString(), controller.Response.Headers.RetryAfter.ToString());
     }
 
     [TestMethod]
@@ -130,6 +134,25 @@ public sealed class CommentRateLimitControllerTests
         Assert.IsNotNull(body);
         Assert.AreEqual("DUPLICATE_COMMENT", body.Code);
         Assert.IsNull(body.RetryAfterSeconds);
+    }
+
+    [TestMethod]
+    public async Task Create_RedisUnavailable_ReturnsStableServiceUnavailableBody()
+    {
+        _comments.Setup(item => item.CreateAsync(
+                _userId, It.IsAny<CreateCommentRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CommentRateLimitUnavailableException());
+
+        var result = await Controller().Create(
+            new CreateCommentRequest("checkpoint", _targetId, "Comment"), default);
+
+        var response = result.Result as ObjectResult;
+        Assert.IsNotNull(response);
+        Assert.AreEqual(StatusCodes.Status503ServiceUnavailable, response.StatusCode);
+        var body = response.Value as CommentCreateErrorResponse;
+        Assert.IsNotNull(body);
+        Assert.AreEqual("COMMENT_RATE_LIMIT_UNAVAILABLE", body.Code);
+        Assert.AreEqual("Comment creation is temporarily unavailable. Please try again later.", body.Message);
     }
 
     private CommentsController Controller()

@@ -2,7 +2,7 @@ import 'package:community_emergency_sos/data/repositories/credibility_repository
 import 'package:community_emergency_sos/models/credibility_model.dart';
 import 'package:community_emergency_sos/presentation/screens/credibility/credibility_screen.dart';
 import 'package:community_emergency_sos/providers/credibility_provider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/routes.dart';
@@ -19,11 +19,26 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: HomePalette.ground,
       appBar: guestMode
           ? AppBar(
-              title: const Text('Community SOS'),
+              flexibleSpace: const AppHeaderBackground(),
+              backgroundColor: AppPalette.headerStart,
+              foregroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              title: const Text(
+                'Community SOS',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
               actions: [
-                TextButton(onPressed: onSignIn, child: const Text('Sign in')),
+                TextButton(
+                  onPressed: onSignIn,
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  child: const Text('Sign in'),
+                ),
               ],
             )
           : const _HomeHeader(),
@@ -105,6 +120,10 @@ class _HomeHeader extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     return AppBar(
       key: const ValueKey('main-page-header'),
+      flexibleSpace: const AppHeaderBackground(),
+      backgroundColor: AppPalette.headerStart,
+      foregroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
       toolbarHeight: 76,
       titleSpacing: 16,
       title: const Row(
@@ -116,7 +135,11 @@ class _HomeHeader extends StatelessWidget implements PreferredSizeWidget {
               'Community SOS',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 23,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
         ],
@@ -135,12 +158,12 @@ class _BrandMark extends StatelessWidget {
       width: 48,
       height: 48,
       decoration: const BoxDecoration(
-        color: AppPalette.primary,
+        color: HomePalette.primary,
         borderRadius: BorderRadius.all(Radius.circular(15)),
       ),
       child: const Icon(
         Icons.verified_user_rounded,
-        color: AppPalette.primaryDark,
+        color: HomePalette.primaryDark,
         size: 29,
       ),
     );
@@ -159,7 +182,7 @@ class _SafetyHero extends StatelessWidget {
       height: 232,
       clipBehavior: Clip.antiAlias,
       decoration: const BoxDecoration(
-        color: AppPalette.primaryGradientMiddle,
+        color: HomePalette.primaryGradientMiddle,
         borderRadius: BorderRadius.all(Radius.circular(26)),
       ),
       child: LayoutBuilder(
@@ -189,7 +212,7 @@ class _SafetyHero extends StatelessWidget {
                       'Stay close.\nStay safer.',
                       maxLines: 2,
                       style: TextStyle(
-                        color: AppPalette.primaryDark,
+                        color: HomePalette.primaryDark,
                         fontSize: compact ? 25 : 28,
                         height: 1.02,
                         fontWeight: FontWeight.w800,
@@ -202,7 +225,7 @@ class _SafetyHero extends StatelessWidget {
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: AppPalette.primaryDark,
+                        color: HomePalette.primaryDark,
                         fontSize: 12.5,
                         height: 1.3,
                         fontWeight: FontWeight.w500,
@@ -216,7 +239,7 @@ class _SafetyHero extends StatelessWidget {
                         padding: EdgeInsets.symmetric(
                           horizontal: compact ? 9 : 14,
                         ),
-                        backgroundColor: AppPalette.primaryDark,
+                        backgroundColor: HomePalette.primaryDark,
                         foregroundColor: Colors.white,
                         shape: const StadiumBorder(),
                       ),
@@ -448,7 +471,7 @@ class _EmergencyNumberTile extends StatelessWidget {
                   Text(
                     number.number,
                     style: const TextStyle(
-                      color: AppPalette.text,
+                      color: HomePalette.text,
                       fontSize: 20,
                       height: 1,
                       fontWeight: FontWeight.w800,
@@ -460,7 +483,7 @@ class _EmergencyNumberTile extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: AppPalette.textMuted,
+                      color: HomePalette.textMuted,
                       fontSize: 10,
                       height: 1.15,
                       fontWeight: FontWeight.w500,
@@ -493,46 +516,62 @@ class _QuickActionsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return _HomePanel(
       title: 'Quick actions',
-      child: Wrap(
-        alignment: WrapAlignment.start,
-        spacing: 12,
-        runSpacing: 12,
+      child: Column(
         children: [
-          _QuickActionTile(
-            key: const ValueKey('quick-action-evidence'),
-            title: 'Evidence',
-            icon: Icons.description_outlined,
-            iconKey: const ValueKey('quick-action-evidence-icon'),
-            iconColor: const Color(0xFF1F3A14),
-            backgroundColor: const Color(0xFFF7FBF3),
-            onTap: onEvidence,
+          Row(
+            children: [
+              Expanded(
+                child: _QuickActionTile(
+                  key: const ValueKey('quick-action-evidence'),
+                  title: 'Evidence',
+                  icon: Icons.description_outlined,
+                  iconKey: const ValueKey('quick-action-evidence-icon'),
+                  iconColor: const Color(0xFF1F3A14),
+                  backgroundColor: const Color(0xFFF7FBF3),
+                  onTap: onEvidence,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _QuickActionTile(
+                  key: const ValueKey('quick-action-rescue'),
+                  title: 'Rescue',
+                  icon: Icons.volunteer_activism_rounded,
+                  iconKey: const ValueKey('quick-action-rescue-icon'),
+                  iconColor: const Color(0xFF1F3A14),
+                  backgroundColor: const Color(0xFFF7FBF3),
+                  onTap: onRescue,
+                ),
+              ),
+            ],
           ),
-          _QuickActionTile(
-            key: const ValueKey('quick-action-rescue'),
-            title: 'Rescue',
-            icon: Icons.volunteer_activism_rounded,
-            iconKey: const ValueKey('quick-action-rescue-icon'),
-            iconColor: const Color(0xFF1F3A14),
-            backgroundColor: const Color(0xFFF7FBF3),
-            onTap: onRescue,
-          ),
-          _QuickActionTile(
-            key: const ValueKey('quick-action-sos-status'),
-            title: 'SOS Tracking',
-            icon: Icons.track_changes_rounded,
-            iconKey: const ValueKey('quick-action-sos-status-icon'),
-            iconColor: const Color(0xFF1F3A14),
-            backgroundColor: const Color(0xFFF7FBF3),
-            onTap: onSosStatus,
-          ),
-          _QuickActionTile(
-            key: const ValueKey('quick-action-circle'),
-            title: 'Circle',
-            icon: Icons.people_outline_rounded,
-            iconKey: const ValueKey('quick-action-circle-icon'),
-            iconColor: const Color(0xFF1F3A14),
-            backgroundColor: const Color(0xFFF7FBF3),
-            onTap: onCircle,
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _QuickActionTile(
+                  key: const ValueKey('quick-action-sos-status'),
+                  title: 'SOS Tracking',
+                  icon: Icons.track_changes_rounded,
+                  iconKey: const ValueKey('quick-action-sos-status-icon'),
+                  iconColor: const Color(0xFF1F3A14),
+                  backgroundColor: const Color(0xFFF7FBF3),
+                  onTap: onSosStatus,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _QuickActionTile(
+                  key: const ValueKey('quick-action-circle'),
+                  title: 'Circle',
+                  icon: Icons.people_outline_rounded,
+                  iconKey: const ValueKey('quick-action-circle-icon'),
+                  iconColor: const Color(0xFF1F3A14),
+                  backgroundColor: const Color(0xFFF7FBF3),
+                  onTap: onCircle,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -561,7 +600,8 @@ class _QuickActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 82,
+      width: double.infinity,
+      height: 78,
       child: Material(
         color: backgroundColor,
         borderRadius: BorderRadius.circular(14),
@@ -581,7 +621,7 @@ class _QuickActionTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    color: AppPalette.text,
+                    color: HomePalette.text,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     height: 1.2,
@@ -767,7 +807,7 @@ class _HomePanel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 17, 16, 16),
       decoration: const BoxDecoration(
-        color: AppPalette.surface,
+        color: HomePalette.surface,
         borderRadius: BorderRadius.all(Radius.circular(24)),
       ),
       child: Column(
@@ -776,7 +816,7 @@ class _HomePanel extends StatelessWidget {
           Text(
             title,
             style: const TextStyle(
-              color: AppPalette.text,
+              color: HomePalette.text,
               fontSize: 19,
               fontWeight: FontWeight.w800,
               letterSpacing: -.3,

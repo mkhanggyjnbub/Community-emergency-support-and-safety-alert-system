@@ -73,6 +73,7 @@ class MapProvider extends ChangeNotifier {
     DangerZoneRepository? dangerZoneRepository,
     SafetyVerificationRepository? safetyVerificationRepository,
     DirectionsRepository? directionsRepository,
+    SafeDirectionsRepository? safeDirectionsRepository,
     DangerAlertStateRepository? dangerAlertStateRepository,
   }) : _repository = repository,
        _locationRepository = locationRepository ?? DeviceLocationRepository(),
@@ -100,6 +101,11 @@ class MapProvider extends ChangeNotifier {
            (repository is DirectionsRepository
                ? repository as DirectionsRepository
                : null),
+       _safeDirectionsRepository =
+           safeDirectionsRepository ??
+           (repository is SafeDirectionsRepository
+               ? repository as SafeDirectionsRepository
+               : null),
        _dangerAlertStateRepository = dangerAlertStateRepository;
 
   final MapRepository _repository;
@@ -112,6 +118,7 @@ class MapProvider extends ChangeNotifier {
   final DangerZoneRepository? _dangerZoneRepository;
   final SafetyVerificationRepository? _safetyVerificationRepository;
   final DirectionsRepository? _directionsRepository;
+  final SafeDirectionsRepository? _safeDirectionsRepository;
   final DangerAlertStateRepository? _dangerAlertStateRepository;
   MapViewport? lastViewport;
 
@@ -454,18 +461,29 @@ class MapProvider extends ChangeNotifier {
 
   Future<DeviceLocation?> locateCurrentPosition({
     bool requestPermissionIfDenied = false,
+    bool preferLastKnownPosition = false,
   }) async {
     if (_isLocating) return _currentMapLocation;
     _isLocating = true;
     _locationError = null;
     _notify();
     try {
-      final location = requestPermissionIfDenied
+      DeviceLocation? location;
+      if (preferLastKnownPosition) {
+        location =
+            _currentMapLocation ??
+            await _locationRepository.getLastKnownPositionOrNull();
+      }
+      location ??= requestPermissionIfDenied
           ? await _locationRepository.getCurrentPositionOrNull(
-              timeout: const Duration(seconds: 10),
+              timeout: preferLastKnownPosition
+                  ? const Duration(seconds: 5)
+                  : const Duration(seconds: 10),
             )
           : await _locationRepository.getCurrentPositionIfAuthorized(
-              timeout: const Duration(seconds: 10),
+              timeout: preferLastKnownPosition
+                  ? const Duration(seconds: 5)
+                  : const Duration(seconds: 10),
             );
       if (_disposed) return null;
       if (location == null) {
@@ -492,10 +510,12 @@ class MapProvider extends ChangeNotifier {
   Future<DeviceLocation?> startCurrentLocationTracking({
     bool follow = true,
     bool requestPermissionIfDenied = false,
+    bool preferLastKnownPosition = false,
   }) async {
     setFollowingCurrentLocation(follow);
     final location = await locateCurrentPosition(
       requestPermissionIfDenied: requestPermissionIfDenied,
+      preferLastKnownPosition: preferLastKnownPosition,
     );
     if (_disposed || location == null) return location;
     if (_mapLocationSubscription == null) {
@@ -1282,10 +1302,16 @@ class MapProvider extends ChangeNotifier {
           'Map directions is not configured.',
         );
       }
-      final result = await repository.getDirections(
-        origin: origin,
-        destination: destination,
-      );
+      final safeRepository = _safeDirectionsRepository;
+      final result = safeRepository == null
+          ? await repository.getDirections(
+              origin: origin,
+              destination: destination,
+            )
+          : await safeRepository.getSafeDirections(
+              origin: origin,
+              destination: destination,
+            );
       if (_disposed || !_directionsOpen || revision != _directionsRevision) {
         return;
       }

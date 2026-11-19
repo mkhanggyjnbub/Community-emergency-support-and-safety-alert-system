@@ -148,7 +148,7 @@ export function createMapComments(targetType, targetId, session, access = {}) {
       submit.disabled = commentRestricted || posting || loading || coolingDown || !input.value.trim() || input.value.length > 1000;
       submit.classList.toggle("map-comments__send--countdown", coolingDown);
       submit.replaceChildren(coolingDown
-        ? document.createTextNode(`Chờ ${seconds}s`)
+        ? document.createTextNode(`Wait ${seconds}s`)
         : svgIcon(ICON_PATHS.send));
       submit.title = coolingDown ? `Please wait ${seconds} seconds` : "Post comment";
       submit.setAttribute("aria-label", submit.title);
@@ -185,20 +185,23 @@ export function createMapComments(targetType, targetId, session, access = {}) {
       status.textContent = "Posting comment...";
       try {
         const created = await commentService.create(targetType, targetId, input.value);
-        startCooldown(created?.cooldownSeconds || 10);
+        startCooldown(created?.cooldownSeconds || 3);
         input.value = "";
         input.dispatchEvent(new Event("input"));
         await syncLoadedPages();
-        status.textContent = "Comment posted.";
+        status.textContent = created?.status === "hidden"
+          ? "Your comment was saved but hidden for violating community guidelines."
+          : "Comment posted.";
       } catch (error) {
         const credibilityMessage = credibilityAccessErrorMessage(error);
         if (credibilityMessage) {
           status.textContent = credibilityMessage;
         } else if (error.status === 429) {
-          startCooldown(error.retryAfter || 1);
-          status.textContent = `Bạn đã gửi bình luận quá nhanh. Vui lòng thử lại sau ${error.retryAfter || 1} giây.`;
+          const seconds = error.retryAfter || 1;
+          startCooldown(seconds);
+          status.textContent = `You are posting comments too quickly. Please try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
         } else if (error.status === 409 && error.code === "DUPLICATE_COMMENT") {
-          status.textContent = "Bạn đã gửi bình luận này tại địa điểm này. Vui lòng không gửi nội dung trùng lặp.";
+          status.textContent = "You already submitted this comment at this location. Please edit it before trying again.";
         } else {
           status.textContent = error.message || "Unable to post the comment.";
         }

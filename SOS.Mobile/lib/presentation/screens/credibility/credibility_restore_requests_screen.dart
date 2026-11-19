@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/credibility_model.dart';
 import '../../../models/supporter_performance_model.dart';
 import '../../../providers/credibility_provider.dart';
@@ -141,6 +142,7 @@ class _CredibilityRestoreRequestsScreenState
           : 0,
       child: Scaffold(
         appBar: AppBar(
+          flexibleSpace: const AppHeaderBackground(),
           title: const Text('Restore requests'),
           centerTitle: true,
           bottom: widget.includeSupportPoints

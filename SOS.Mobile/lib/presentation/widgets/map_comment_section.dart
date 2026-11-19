@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/comment_model.dart';
@@ -461,8 +461,10 @@ class _MapCommentComposerState extends State<MapCommentComposer> {
                               FocusScope.of(context).unfocus();
                               setState(() {});
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Comment posted.'),
+                                SnackBar(
+                                  content: Text(
+                                    provider.errorMessage ?? 'Comment posted.',
+                                  ),
                                 ),
                               );
                             }
@@ -474,7 +476,7 @@ class _MapCommentComposerState extends State<MapCommentComposer> {
                           )
                         : provider.isCommentCooldownActive
                         ? Text(
-                            'Chờ ${provider.commentCooldownSeconds}s',
+                            'Wait ${provider.commentCooldownSeconds}s',
                             style: Theme.of(context).textTheme.labelSmall,
                           )
                         : const Icon(Icons.send_outlined),

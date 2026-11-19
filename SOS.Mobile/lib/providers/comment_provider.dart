@@ -271,6 +271,12 @@ class CommentProvider extends ChangeNotifier {
     try {
       final created = await _repository.create(current, content);
       if (revision != _revision || target?.key != current.key) return false;
+      if (created.status != 'published') {
+        _startCommentCooldown(created.cooldownSeconds ?? 3);
+        errorMessage =
+            'Your comment was saved but hidden for violating community guidelines.';
+        return true;
+      }
       final realtimeAlreadyCounted = _pendingCreatedCommentIds.remove(
         created.id,
       );
@@ -310,7 +316,7 @@ class CommentProvider extends ChangeNotifier {
           : (totalCount + pageSize - 1) ~/ pageSize;
       if (hadLoadedAllComments) currentPage = totalPages;
       _paginationNeedsSync = _pendingCreatedCommentIds.isNotEmpty;
-      _startCommentCooldown(created.cooldownSeconds ?? 10);
+      _startCommentCooldown(created.cooldownSeconds ?? 3);
       isSubmitting = false;
       errorMessage = null;
       _notify();
@@ -324,11 +330,11 @@ class CommentProvider extends ChangeNotifier {
           final retryAfter = error.retryAfterSeconds ?? 1;
           _startCommentCooldown(retryAfter);
           errorMessage =
-              'Bạn đã gửi bình luận quá nhanh. Vui lòng thử lại sau $retryAfter giây.';
+              'You are posting comments too quickly. Please try again in $retryAfter ${retryAfter == 1 ? 'second' : 'seconds'}.';
         } else if (error.statusCode == 409 &&
             error.code == 'DUPLICATE_COMMENT') {
           errorMessage =
-              'Bạn đã gửi bình luận này tại địa điểm này. Vui lòng không gửi nội dung trùng lặp.';
+              'You already submitted this comment at this location. Please edit it before trying again.';
         } else {
           errorMessage = error.toString();
         }

@@ -23,14 +23,12 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<CommentRateLimitOptions>()
             .Bind(configuration.GetSection(CommentRateLimitOptions.SectionName))
-            .Validate(options => options.CooldownSeconds is >= 1 and <= 300,
-                "CommentRateLimit:CooldownSeconds must be between 1 and 300.")
+            .Validate(options => options.CooldownSeconds is >= 1 and <= 30,
+                "CommentRateLimit:CooldownSeconds must be between 1 and 30.")
             .Validate(options => options.ShortTermLimit > 0 && options.ShortTermWindowSeconds > 0,
                 "CommentRateLimit short-term values must be positive.")
-            .Validate(options => options.DailyLimit > 0 && options.DailyWindowSeconds > 0,
-                "CommentRateLimit daily values must be positive.")
-            .Validate(options => options.LocationLimit > 0 && options.LocationWindowSeconds > 0,
-                "CommentRateLimit location values must be positive.")
+            .Validate(options => options.MaxRetryAfterSeconds >= options.CooldownSeconds && options.MaxRetryAfterSeconds <= 30,
+                "CommentRateLimit:MaxRetryAfterSeconds must cover the cooldown and cannot exceed 30.")
             .Validate(options => options.DuplicateWindowSeconds > 0,
                 "CommentRateLimit:DuplicateWindowSeconds must be positive.")
             .ValidateOnStart();
@@ -94,6 +92,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IEkycService, EkycService>();
         services.AddScoped<ISupporterRegistrationService, SupporterRegistrationService>();
         services.AddScoped<IStatisticsService, StatisticsService>();
+        services.AddSingleton<CommentRateLimitCompletionQueue>();
+        services.AddSingleton<ICommentRateLimitCompletionQueue>(provider =>
+            provider.GetRequiredService<CommentRateLimitCompletionQueue>());
+        services.AddHostedService<CommentRateLimitCompletionWorker>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddScoped<EvidencePinRecoveryService>();

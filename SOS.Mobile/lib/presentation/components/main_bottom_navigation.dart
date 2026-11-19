@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme.dart';
@@ -31,8 +31,8 @@ class MainBottomNavigation extends StatelessWidget {
             top: 10,
             child: DecoratedBox(
               decoration: const BoxDecoration(
-                color: AppPalette.surface,
-                border: Border(top: BorderSide(color: AppPalette.border)),
+                color: HomePalette.surface,
+                border: Border(top: BorderSide(color: HomePalette.border)),
                 borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
               ),
               child: Padding(
@@ -129,7 +129,7 @@ class _NavigationItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppPalette.primaryDark : AppPalette.textMuted;
+    final color = selected ? HomePalette.primaryDark : HomePalette.textMuted;
 
     return Semantics(
       button: true,

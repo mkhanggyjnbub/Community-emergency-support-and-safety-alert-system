@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/routes.dart';
@@ -46,7 +46,10 @@ class _RescueRequestDetailsScreenState
   Widget build(BuildContext context) {
     final rescue = widget.detail;
     return Scaffold(
-      appBar: AppBar(title: const Text('View Rescue Request Details')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('View Rescue Request Details'),
+      ),
       body: rescue == null
           ? const _UnavailableDetail()
           : ListView(

@@ -3,7 +3,9 @@ namespace SOS.DAL.Repositories.Models;
 public sealed record CommentTargetData(
     string TargetType,
     Guid TargetId,
-    string Status);
+    string Status,
+    string? Name = null,
+    string? Description = null);
 
 public sealed record CommentData(
     Guid CommentId,

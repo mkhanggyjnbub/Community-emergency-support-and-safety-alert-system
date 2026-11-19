@@ -2,7 +2,7 @@ import 'package:community_emergency_sos/app/app.dart';
 import 'package:community_emergency_sos/app/theme.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -47,11 +47,13 @@ void main() {
       const SosApp(enableConnectivitySync: false, requireAuthentication: false),
     );
 
-    expect(AppPalette.primary, const Color(0xFFCFFF74));
-    expect(AppPalette.primaryDark, const Color(0xFF2F3A1D));
-    expect(AppPalette.ground, const Color(0xFFF8FAF4));
+    expect(AppPalette.primary, const Color(0xFF32D267));
+    expect(AppPalette.primaryDark, const Color(0xFF08783F));
+    expect(AppPalette.ground, const Color(0xFFF3F8F5));
     expect(AppPalette.surface, const Color(0xFFFFFFFF));
-    expect(AppPalette.primarySoft, const Color(0xFFEFF8DF));
+    expect(AppPalette.primarySoft, const Color(0xFFE3F7EA));
+    expect(HomePalette.primary, const Color(0xFFCFFF74));
+    expect(HomePalette.primaryDark, const Color(0xFF2F3A1D));
     expect(find.text('SOS'), findsOneWidget);
     expect(find.text('Chat'), findsNothing);
     expect(find.text('Community SOS'), findsOneWidget);
@@ -69,6 +71,7 @@ void main() {
     expect(find.text('Open the map to view nearby alerts'), findsOneWidget);
     expect(find.text('Stay close.\nStay safer.'), findsOneWidget);
     expect(find.byKey(const ValueKey('main-page-header')), findsOneWidget);
+    expect(find.byType(AppHeaderBackground), findsOneWidget);
     expect(find.byKey(const ValueKey('home-safety-hero')), findsOneWidget);
     expect(find.byIcon(Icons.notifications_outlined), findsOneWidget);
 
@@ -104,7 +107,7 @@ void main() {
       find.byKey(const ValueKey('home-safety-hero')),
     );
     final heroDecoration = hero.decoration! as BoxDecoration;
-    expect(heroDecoration.color, AppPalette.primaryGradientMiddle);
+    expect(heroDecoration.color, HomePalette.primaryGradientMiddle);
     expect(heroDecoration.gradient, isNull);
     final heroImage = tester.widget<Image>(
       find.byKey(const ValueKey('home-safety-hero-image')),
@@ -147,14 +150,17 @@ void main() {
     final circleAction = tester.getRect(
       find.byKey(const ValueKey('quick-action-circle')),
     );
-    expect(evidenceAction.width, 82);
-    expect(rescueAction.width, 82);
+    expect(evidenceAction.width, rescueAction.width);
+    expect(evidenceAction.height, 78);
     expect(rescueAction.left - evidenceAction.right, 12);
-    expect(evidenceAction.left, lessThan(rescueAction.left));
-    expect(sosStatusAction.width, 82);
-    expect(sosStatusAction.left - rescueAction.right, 12);
-    expect(circleAction.width, 82);
+    expect(evidenceAction.top, rescueAction.top);
+    expect(sosStatusAction.width, evidenceAction.width);
+    expect(circleAction.width, rescueAction.width);
     expect(circleAction.left - sosStatusAction.right, 12);
+    expect(sosStatusAction.left, evidenceAction.left);
+    expect(circleAction.left, rescueAction.left);
+    expect(sosStatusAction.top - evidenceAction.bottom, 12);
+    expect(sosStatusAction.top, circleAction.top);
     expect(
       tester
           .widget<Icon>(
@@ -186,7 +192,7 @@ void main() {
     final dangerCard = tester.getRect(
       find.byKey(const ValueKey('nearby-danger-card')),
     );
-    expect(dangerCard.top, greaterThan(rescueAction.bottom));
+    expect(dangerCard.top, greaterThan(circleAction.bottom));
     expect(dangerCard.height, greaterThanOrEqualTo(66));
     expect(
       tester
@@ -350,6 +356,9 @@ void main() {
       ..notifyListeners();
     await tester.pump();
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('quick-action-sos-status')),
+    );
     await tester.tap(find.byKey(const ValueKey('quick-action-sos-status')));
     await tester.pumpAndSettle();
 
