@@ -54,7 +54,8 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
 
     internal const string CompleteScript = """
         -- A response may be lost after Redis executed the first completion.
-        if redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 2 end
+        if redis.call('ZSCORE', KEYS[1], ARGV[1])
+            or redis.call('GET', KEYS[3]) == ARGV[1] then return 2 end
         local owner = redis.call('GET', KEYS[2])
         local serverTime = redis.call('TIME')
         local now = tonumber(serverTime[1]) * 1000 + math.floor(tonumber(serverTime[2]) / 1000)
@@ -62,8 +63,9 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
         redis.call('ZADD', KEYS[1], now, ARGV[1])
         redis.call('PEXPIRE', KEYS[1], ARGV[2])
         redis.call('SET', KEYS[3], ARGV[1], 'PX', ARGV[3])
-        -- Never delete a newer reservation that acquired the user lease.
-        if owner == ARGV[1] then redis.call('DEL', KEYS[2]) end
+        -- A newer reservation may only exist because this committed success was not yet visible.
+        -- Invalidate it so the caller must reserve again against the corrected quota/cooldown.
+        if owner then redis.call('DEL', KEYS[2]) end
         return owner == ARGV[1] and 1 or 3
         """;
 
@@ -179,7 +181,9 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
                     _ => throw new RedisException("Invalid comment completion result.")
                 };
                 if (result == 3)
-                    _logger.LogWarning("Redis comment completion recovered after its original lease was no longer present.");
+                    _logger.LogWarning(
+                        "Redis comment completion recovered after its original lease was no longer present; " +
+                        "any conflicting reservation was invalidated.");
                 _logger.LogDebug(
                     "Redis comment complete finished with {Outcome} in {ElapsedMilliseconds} ms after {AttemptCount} attempt(s).",
                     outcome, stopwatch.ElapsedMilliseconds, attempt + 1);

@@ -9,7 +9,7 @@ public sealed class CommentRateLimitCompletionQueue : ICommentRateLimitCompletio
     private readonly Channel<PendingCommentRateLimitCompletion> _items =
         Channel.CreateUnbounded<PendingCommentRateLimitCompletion>(new UnboundedChannelOptions
         {
-            SingleReader = true,
+            SingleReader = false,
             SingleWriter = false,
             AllowSynchronousContinuations = false
         });
