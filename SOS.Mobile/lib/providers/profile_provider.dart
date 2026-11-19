@@ -9,15 +9,28 @@ import '../models/app_failure.dart';
 import '../models/province_address_option.dart';
 import 'session_provider.dart';
 import '../services/location_service.dart';
+import '../services/signalr_service.dart';
 
 class ProfileProvider extends ChangeNotifier {
   ProfileProvider(
     this._repository,
     this._sessionProvider, {
     LocationService? locationService,
+    SignalRService? realtime,
   }) : _locationService = locationService ?? LocationService() {
     _observedVersion = _sessionProvider.sessionVersion;
     _sessionProvider.addListener(_onSessionChanged);
+    if (realtime != null) {
+      _realtimeSubscriptions.add(
+        realtime.onCredibilityChanged((_) => _refreshProfileFromRealtime()),
+      );
+      _realtimeSubscriptions.add(
+        realtime.onSupportPointsChanged((_) => _refreshProfileFromRealtime()),
+      );
+      _realtimeSubscriptions.add(
+        realtime.onDomainReconnected(_refreshProfileFromRealtime),
+      );
+    }
     _syncSupportLocationTimer();
   }
   final ProfileRepository _repository;
@@ -51,6 +64,7 @@ class ProfileProvider extends ChangeNotifier {
   }
 
   final SessionProvider _sessionProvider;
+  final List<RealtimeSubscription> _realtimeSubscriptions = [];
   bool _isLoading = false;
   bool _saving = false;
   Future<void>? _fetch;
@@ -77,6 +91,11 @@ class ProfileProvider extends ChangeNotifier {
     _isLoading = false;
     _error = null;
     _notify();
+  }
+
+  void _refreshProfileFromRealtime() {
+    if (_disposed || !_sessionProvider.canUseRemoteServices) return;
+    unawaited(fetchProfile(force: true));
   }
 
   Future<void> fetchProfile({bool force = false}) {
@@ -269,6 +288,10 @@ class ProfileProvider extends ChangeNotifier {
     _request++;
     unawaited(_supportLocationSubscription?.cancel());
     _sessionProvider.removeListener(_onSessionChanged);
+    for (final unsubscribe in _realtimeSubscriptions) {
+      unsubscribe();
+    }
+    _realtimeSubscriptions.clear();
     super.dispose();
   }
 }

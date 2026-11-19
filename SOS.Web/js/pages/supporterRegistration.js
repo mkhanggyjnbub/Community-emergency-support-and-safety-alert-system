@@ -13,12 +13,23 @@ export function mountSupporterRegistration(root = document) {
   const verify = root.getElementById('supporterRegistrationVerify');
   const field = root.getElementById('supporterRegistrationField');
   const credibilityLink = root.getElementById('supporterRegistrationCredibilityLink');
-  let loading = false, submitting = false, state = null, access = null, generation = 0, disposed = false;
+  let loading = false, submitting = false, state = null, access = null, accessScore = null, generation = 0, disposed = false;
+
+  function restrictionMessage() {
+    const required = Number(access?.requiredScore);
+    const score = accessScore == null ? Number.NaN : Number(accessScore);
+    const requiredText = Number.isFinite(required) && required > 0
+      ? ` This action requires at least ${required} credibility points.`
+      : '';
+    const scoreText = Number.isFinite(score) ? ` Current score: ${score}.` : '';
+    return `You cannot verify your identity for a Supporter application at your current credibility level.${requiredText}${scoreText}`;
+  }
 
   function updateControls() {
     const accessAllowed = access?.isAllowed !== false;
     submit.disabled = loading || submitting || !state?.canApply || !accessAllowed;
     reason.disabled = loading || submitting || !accessAllowed;
+    verify.setAttribute('aria-disabled', String(loading || !accessAllowed));
     if (credibilityLink) credibilityLink.hidden = accessAllowed;
     // Closing the dialog never cancels a submitted backend operation.
     button.disabled = submitting;
@@ -50,6 +61,7 @@ export function mountSupporterRegistration(root = document) {
       if (disposed || request !== generation) return;
       state = result;
       access = accessStatus?.features?.find((item) => item.featureCode === 'SUPPORTER_REGISTER') ?? null;
+      accessScore = accessStatus?.score ?? null;
       verify.hidden = state.isEkycVerified;
       field.hidden = submit.hidden = !state.canApply;
       // Pending applications need only the notice below, not a duplicate detail paragraph.
@@ -78,6 +90,15 @@ export function mountSupporterRegistration(root = document) {
     if (disposed || submitting || dialog.open) return;
     dialog.showModal();
     void load();
+  });
+  verify.addEventListener('click', event => {
+    if (!loading && access?.isAllowed !== false) return;
+    event.preventDefault();
+    if (access?.isAllowed === false) {
+      const warning = restrictionMessage();
+      message.textContent = warning;
+      window.alert(warning);
+    }
   });
   root.getElementById('supporterRegistrationClose').addEventListener('click', closeDialog);
   dialog.addEventListener('cancel', e => { e.preventDefault(); closeDialog(); });

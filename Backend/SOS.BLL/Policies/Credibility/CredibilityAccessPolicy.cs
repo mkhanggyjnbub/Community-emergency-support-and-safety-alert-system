@@ -90,8 +90,10 @@ public sealed class CredibilityAccessPolicy
                 ? CredibilityAccessModes.RequireReview
                 : CredibilityAccessModes.RateLimit;
             var message = level == CredibilityLevel.Critical
-                ? "Reports from this credibility level require review."
-                : "This feature is available with a reduced submission rate.";
+                ? $"Reports are accepted but require moderator review. The standard limit is " +
+                  $"{CredibilityReportLimits.StandardLimitPerMinute} reports per minute; serious SOS or critical-safety reports are always accepted."
+                : $"Reporting is limited to {CredibilityReportLimits.RestrictedLimitPerHour} reports per rolling hour. " +
+                  "Serious SOS or critical-safety reports are always accepted.";
             return Decision(featureCode, true, mode, currentScore,
                 CredibilityLevels.WarningMinimumScore, level, message);
         }
@@ -150,7 +152,9 @@ public sealed class CredibilityAccessPolicy
         CredibilityFeatureCodes.SupporterRegister => "Submitting a Supporter registration is available.",
         CredibilityFeatureCodes.SupporterAvailability => "Turning on Ready status is available.",
         CredibilityFeatureCodes.SupporterAcceptRescue => "Accepting new rescue missions is available.",
-        CredibilityFeatureCodes.ReportCreate => "Submitting reports is available at the standard rate.",
+        CredibilityFeatureCodes.ReportCreate =>
+            $"Submitting reports is available with the standard limit of " +
+            $"{CredibilityReportLimits.StandardLimitPerMinute} reports per minute.",
         CredibilityFeatureCodes.PublicEvidenceCreate =>
             "Submitting public evidence is available without credibility review.",
         CredibilityFeatureCodes.PublicEvidenceUpdate =>

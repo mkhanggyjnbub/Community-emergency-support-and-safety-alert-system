@@ -4,6 +4,7 @@ import '../../../app/routes.dart';
 import '../../../app/theme.dart';
 import '../../../providers/supporter_registration_provider.dart';
 import '../../../providers/credibility_provider.dart';
+import '../../components/credibility_access_guard.dart';
 import '../credibility/credibility_access_screen.dart';
 
 class SupporterRegistrationScreen extends StatefulWidget {
@@ -70,6 +71,15 @@ class _SupporterRegistrationScreenState
                 onPressed: p.busy
                     ? null
                     : () async {
+                        if (!await ensureCredibilityFeatureAccess(
+                          context,
+                          'SUPPORTER_REGISTER',
+                          action:
+                              'verify your identity for a Supporter application',
+                        )) {
+                          return;
+                        }
+                        if (!context.mounted) return;
                         await Navigator.pushNamed(context, AppRoutes.ekyc);
                         if (context.mounted) {
                           await context
@@ -118,7 +128,10 @@ class _SupporterRegistrationScreenState
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.lock_outline, color: Color(0xFFB45309)),
+                        const Icon(
+                          Icons.lock_outline,
+                          color: Color(0xFFB45309),
+                        ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
@@ -134,7 +147,8 @@ class _SupporterRegistrationScreenState
                                 onPressed: () => Navigator.push(
                                   context,
                                   MaterialPageRoute<void>(
-                                    builder: (_) => const CredibilityAccessScreen(),
+                                    builder: (_) =>
+                                        const CredibilityAccessScreen(),
                                   ),
                                 ),
                                 child: const Text('View access status'),

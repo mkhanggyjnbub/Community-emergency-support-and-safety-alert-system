@@ -57,6 +57,25 @@ public sealed class ReportController : ControllerBase
     }
 
     [Authorize(Roles = "Customer,Supporter")]
+    [HttpGet("submission-access")]
+    public async Task<IActionResult> GetSubmissionAccess(CancellationToken cancellationToken)
+    {
+        var reporter = ResolveSubject(AuthConstants.UserLoginType);
+        if (reporter is null)
+            return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        try
+        {
+            return Ok(ApiResponse<ReportSubmissionAccessResponse>.Ok(
+                await _reportService.GetSubmissionAccessAsync(reporter.Value, cancellationToken),
+                "Report submission access retrieved successfully."));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [Authorize(Roles = "Customer,Supporter")]
     [HttpPost("submit")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(6 * 1024 * 1024)]

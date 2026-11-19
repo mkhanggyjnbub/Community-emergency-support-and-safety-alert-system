@@ -1,6 +1,6 @@
 import { reportContextId } from '../utils/reportNavigation.js';
 import { mapService } from "../services/mapService.js?v=20261111.3";
-import { createReportButton } from "../components/reportForm.js";
+import { createReportButton } from "../components/reportForm.js?v=20261119.2";
 import { sosService } from "../services/sosService.js";
 import { openSosUserProfile } from '../components/sosUserProfile.js';
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261112.1";

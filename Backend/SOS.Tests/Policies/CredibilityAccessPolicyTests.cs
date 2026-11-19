@@ -72,8 +72,11 @@ public sealed class CredibilityAccessPolicyTests
 
         Assert.IsTrue(restricted.IsAllowed);
         Assert.AreEqual(CredibilityAccessModes.RateLimit, restricted.AccessMode);
+        StringAssert.Contains(restricted.Message, "3 reports per rolling hour");
         Assert.IsTrue(critical.IsAllowed);
         Assert.AreEqual(CredibilityAccessModes.RequireReview, critical.AccessMode);
+        StringAssert.Contains(critical.Message, "require moderator review");
+        StringAssert.Contains(critical.Message, "10 reports per minute");
     }
 
     [TestMethod]

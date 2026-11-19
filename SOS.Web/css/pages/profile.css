@@ -351,8 +351,6 @@
 .credibility-page .page-content { min-height: 100vh; }
 .credibility-page__header { display: block; padding-bottom: 1.25rem; }
 .credibility-page__header p { margin: .5rem 0 0; color: var(--muted); }
-.credibility-page__back { display: inline-flex; margin-bottom: .75rem; color: #526d2b; font-size: .85rem; font-weight: 700; text-decoration: none; }
-.credibility-page__back:hover, .credibility-page__back:focus-visible { color: var(--primary); text-decoration: underline; }
 .credibility-page__container { width: min(1180px, 100%); margin: 0 auto; padding-bottom: 3rem; }
 .profile-credibility-screen { min-height: 620px; margin: 0; padding: 2rem; }
 .profile-credibility-screen .profile-credibility__features { position: sticky; top: 0; z-index: 5; padding-top: .25rem; background: #fff; }
@@ -581,4 +579,5 @@
 .supporter-registration-dialog h2 { margin: 0 0 16px; }
 .supporter-registration-dialog p { margin-bottom: 16px; }
 .supporter-registration-dialog textarea { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #bdc9ad; border-radius: 12px; margin: 8px 0 16px; font: inherit; resize: vertical; }
+#supporterRegistrationVerify[aria-disabled="true"] { opacity: .58; cursor: not-allowed; }
 .supporter-registration-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 20px; }

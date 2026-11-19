@@ -88,8 +88,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
         services.AddScoped<IPenaltyService, PenaltyService>();
         services.AddScoped<IViolationEnforcementService, ViolationEnforcementService>();
-        services.AddScoped<IAutomatedViolationDetectionService, AutomatedViolationDetectionService>();
-        services.AddHostedService<AutomatedViolationDetectionWorker>();
         services.AddScoped<IReportService, ReportService>();
         services.AddSingleton<EkycJobQueue>();
         services.AddHostedService<EkycWorker>();

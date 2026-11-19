@@ -1,4 +1,4 @@
-import { openReportForm } from "./reportForm.js";
+import { openReportForm } from "./reportForm.js?v=20261119.2";
 import { commentService } from "../services/commentService.js";
 import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
 

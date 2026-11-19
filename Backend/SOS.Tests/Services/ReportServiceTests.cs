@@ -177,6 +177,46 @@ public sealed class ReportServiceTests
     }
 
     [TestMethod]
+    public async Task SubmissionAccess_RestrictedAccount_ReturnsRemainingHourlyQuota()
+    {
+        _reports.Setup(r => r.CountCreatedByReporterSinceAsync(
+                _userId, _now.UtcDateTime.AddHours(-1), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(2);
+
+        var result = await Service(credibilityScore: 49, policy: new CredibilityAccessPolicy())
+            .GetSubmissionAccessAsync(_userId, default);
+
+        Assert.AreEqual(CredibilityAccessModes.RateLimit, result.AccessMode);
+        Assert.IsTrue(result.IsAllowed);
+        Assert.AreEqual(3, result.Limit);
+        Assert.AreEqual(2, result.Used);
+        Assert.AreEqual(1, result.Remaining);
+        Assert.AreEqual(60, result.WindowMinutes);
+        Assert.IsFalse(result.RequiresReview);
+        Assert.IsTrue(result.SeriousSafetyReportsAlwaysAccepted);
+    }
+
+    [TestMethod]
+    public async Task SubmissionAccess_CriticalAccount_ReturnsReviewAndStandardRemainingQuota()
+    {
+        _reports.Setup(r => r.CountCreatedByReporterSinceAsync(
+                _userId, _now.UtcDateTime.AddMinutes(-1), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(4);
+
+        var result = await Service(credibilityScore: 19, policy: new CredibilityAccessPolicy())
+            .GetSubmissionAccessAsync(_userId, default);
+
+        Assert.AreEqual(CredibilityAccessModes.RequireReview, result.AccessMode);
+        Assert.IsTrue(result.IsAllowed);
+        Assert.AreEqual(10, result.Limit);
+        Assert.AreEqual(4, result.Used);
+        Assert.AreEqual(6, result.Remaining);
+        Assert.AreEqual(1, result.WindowMinutes);
+        Assert.IsTrue(result.RequiresReview);
+        Assert.IsTrue(result.SeriousSafetyReportsAlwaysAccepted);
+    }
+
+    [TestMethod]
     public async Task Create_CriticalAccount_IsAcceptedForManualReview()
     {
         VisibleTarget("checkpoint");

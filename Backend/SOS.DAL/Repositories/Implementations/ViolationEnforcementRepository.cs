@@ -26,28 +26,6 @@ public sealed class ViolationEnforcementRepository : IViolationEnforcementReposi
                 cancellationToken);
     }
 
-    public async Task<Penalty?> GetActivePenaltyByBehaviorCodeAsync(
-        string behaviorCode,
-        CancellationToken cancellationToken = default)
-    {
-        var matches = await _dbContext.Penalties
-            .AsNoTracking()
-            .Include(item => item.Behavior)
-            .Where(item => item.IsActive &&
-                           item.Behavior.IsActive &&
-                           item.Behavior.BehaviorCode == behaviorCode)
-            .Take(2)
-            .ToListAsync(cancellationToken);
-
-        return matches.Count switch
-        {
-            0 => null,
-            1 => matches[0],
-            _ => throw new InvalidOperationException(
-                $"Behavior '{behaviorCode}' has multiple active penalties.")
-        };
-    }
-
     public async Task<(ViolationRecord Record, AppUser User)> ApplyAsync(
         Guid? handledByStaffId,
         Guid userId,
