@@ -38,6 +38,28 @@ public sealed class RedisCommentRateLimitStoreTests
     }
 
     [TestMethod]
+    public async Task TryReserveAsync_AmbiguousTimeout_RetriesWithSameIdAndEnvironmentNamespace()
+    {
+        var calls = new List<(RedisKey[] Keys, RedisValue[] Values)>();
+        _database.Setup(item => item.ScriptEvaluateAsync(
+                It.IsAny<string>(), It.IsAny<RedisKey[]>(), It.IsAny<RedisValue[]>(), It.IsAny<CommandFlags>()))
+            .Returns((string _, RedisKey[] keys, RedisValue[] values, CommandFlags _) =>
+            {
+                calls.Add((keys, values));
+                if (calls.Count == 1)
+                    throw new RedisTimeoutException("test ambiguous timeout", CommandStatus.Sent);
+                return Task.FromResult(RedisResult.Create([(RedisValue)0L, (RedisValue)0L]));
+            });
+
+        var result = await Store().TryReserveAsync(Request());
+
+        Assert.AreEqual(CommentRateLimitOutcome.Accepted, result.Outcome);
+        Assert.HasCount(2, calls);
+        Assert.AreEqual(calls[0].Values[0], calls[1].Values[0]);
+        StringAssert.StartsWith(result.Reservation!.UserKey, "sos:test:comment:v2:");
+    }
+
+    [TestMethod]
     public async Task RenewAsync_ConnectionFailure_ReturnsTemporarilyUnavailableWithoutClaimingLeaseLost()
     {
         _database.Setup(item => item.ScriptEvaluateAsync(

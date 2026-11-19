@@ -179,6 +179,37 @@ public sealed class CommentRateLimitRedisTests
     }
 
     [TestMethod]
+    public async Task LateCompletionRetry_UsesDuplicateMarkerAfterQuotaEntryExpires()
+    {
+        var reservation = (await _store.TryReserveAsync(Request())).Reservation!;
+        Assert.AreEqual(CommentRateLimitCompletionOutcome.Completed,
+            (await _store.CompleteAsync(reservation)).Outcome);
+        await Database.KeyDeleteAsync(reservation.UserKey);
+
+        Assert.AreEqual(CommentRateLimitCompletionOutcome.AlreadyCompleted,
+            (await _store.CompleteAsync(reservation)).Outcome);
+        Assert.AreEqual(0L, await Database.SortedSetLengthAsync(reservation.UserKey));
+    }
+
+    [TestMethod]
+    public async Task DelayedCompletion_InvalidatesReservationGrantedAgainstStaleQuota()
+    {
+        var request = Request();
+        var committedReservation = (await _store.TryReserveAsync(request)).Reservation!;
+        await Database.KeyDeleteAsync(committedReservation.PendingKey);
+        var conflictingReservation = (await _store.TryReserveAsync(request with { ContentHash = "next" })).Reservation!;
+
+        Assert.AreEqual(CommentRateLimitCompletionOutcome.Completed,
+            (await _store.CompleteAsync(committedReservation)).Outcome);
+
+        Assert.AreEqual(CommentRateLimitRenewalOutcome.LeaseLost,
+            (await _store.RenewAsync(conflictingReservation)).Outcome);
+        Assert.AreEqual(CommentRateLimitOutcome.RateLimited,
+            (await _store.TryReserveAsync(request with { ContentHash = "retry" })).Outcome);
+        Assert.AreEqual(1L, await Database.SortedSetLengthAsync(committedReservation.UserKey));
+    }
+
+    [TestMethod]
     public async Task ConcurrentCompletion_RecordsOneQuotaEntry()
     {
         var reservation = (await _store.TryReserveAsync(Request())).Reservation!;
