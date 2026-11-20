@@ -56,9 +56,9 @@ export const reportService = {
   },
   async getSubjects(filters, options) { return page(await reportApi.getSubjects(filters, options)); },
   async getSubjectReports(type, id, filters, options) { return page(await reportApi.getSubjectReports(type, id, filters, options)); },
-  async getParticipantProfile(id, participant) { return data(await reportApi.getParticipantProfile(id, participant)); },
-  async getTarget(id) { return data(await reportApi.getTarget(id)); },
-  async getDetail(id) { return data(await reportApi.getById(id)); },
+  async getParticipantProfile(id, participant, options) { return data(await reportApi.getParticipantProfile(id, participant, options)); },
+  async getTarget(id, options) { return data(await reportApi.getTarget(id, options)); },
+  async getDetail(id, options) { return data(await reportApi.getById(id, options)); },
   async updateStatus(snapshot, status, reviewNote, enforcement) {
     const note = reviewNote.trim();
     if (!['pending', 'reviewing'].includes(snapshot.status)) throw new Error('This report has already been concluded.');

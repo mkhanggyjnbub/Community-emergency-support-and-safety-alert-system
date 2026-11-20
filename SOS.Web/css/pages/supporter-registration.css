@@ -14,3 +14,94 @@
 .registration-status[data-status="approved"] { color:#386638; background:#eaf5e6; }
 .registration-status[data-status="pending"] { color:#8a6500; background:#fff5d6; }
 .registration-status[data-status="rejected"] { color:#b42318; background:#fff0ed; }
+
+.supporter-registration-page .account-pagination {
+  margin-top:30px;
+  gap:12px;
+}
+.supporter-registration-page .account-pagination button {
+  box-sizing:border-box;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:0 0 110px;
+  width:110px;
+  height:44px;
+  min-height:44px;
+  padding:10px 14px;
+  border-radius:9999px;
+  font-size:14px;
+  line-height:1.25;
+  text-align:center;
+}
+.supporter-registration-page #registrationPage { white-space:nowrap; }
+@media (max-width:380px) {
+  .supporter-registration-page .account-pagination { gap:8px; }
+  .supporter-registration-page #registrationPage {
+    order:-1;
+    flex-basis:100%;
+    text-align:center;
+  }
+}
+
+/* Scoped overrides for the four-column application list, not Account Management. */
+.account-page.supporter-registration-page .user-table-container {
+  border-top:1.5px solid var(--control-border);
+  border-radius:20px;
+}
+.account-page.supporter-registration-page .registration-table {
+  table-layout:fixed;
+  min-width:760px;
+}
+.account-page.supporter-registration-page .registration-table th:nth-child(1) { width:25%; }
+.account-page.supporter-registration-page .registration-table th:nth-child(2) { width:35%; }
+.account-page.supporter-registration-page .registration-table th:nth-child(3) { width:15%; }
+.account-page.supporter-registration-page .registration-table th:nth-child(4) { width:25%; }
+.account-page.supporter-registration-page .registration-table th,
+.account-page.supporter-registration-page .registration-table td {
+  padding:1rem .75rem;
+}
+.account-page.supporter-registration-page .registration-table td:first-child {
+  color:var(--text);
+  font-size:.875rem;
+  font-weight:600;
+  white-space:normal;
+}
+.supporter-registration-page .registration-name {
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  line-clamp:2;
+  overflow:hidden;
+  overflow-wrap:anywhere;
+  white-space:normal;
+}
+.account-page.supporter-registration-page .registration-table .registration-email {
+  font-weight:400;
+  text-overflow:ellipsis;
+}
+.account-page.supporter-registration-page .registration-table .registration-submitted {
+  white-space:nowrap;
+  text-overflow:clip;
+  font-size:.8125rem;
+  font-variant-numeric:tabular-nums;
+}
+.supporter-registration-page .registration-table .registration-row {
+  cursor:pointer;
+  transition:background-color .15s ease;
+}
+.supporter-registration-page .registration-table .registration-row:hover,
+.supporter-registration-page .registration-table .registration-row:focus-visible {
+  background:var(--surface-selected, #e6edda);
+}
+.supporter-registration-page .registration-row:focus-visible {
+  outline:2px solid var(--primary, #2f3a1d);
+  outline-offset:-2px;
+}
+@media (max-width:1024px) {
+  .account-page.supporter-registration-page .registration-table th,
+  .account-page.supporter-registration-page .registration-table td { padding:.8rem .65rem; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .supporter-registration-page .registration-table .registration-row { transition:none; }
+}
