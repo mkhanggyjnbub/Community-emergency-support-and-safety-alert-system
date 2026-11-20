@@ -1,3 +1,7 @@
+import '../../models/report_model.dart';
+import '../../providers/session_provider.dart';
+import '../screens/report/submit_report_screen.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -350,34 +354,15 @@ class _CommentTile extends StatelessWidget {
       if (confirmed == true) await provider.delete(comment);
       return;
     }
-    final controller = TextEditingController();
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Report comment'),
-        content: TextField(
-          controller: controller,
-          maxLength: 1000,
-          maxLines: 4,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Reason'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('Submit'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (reason?.trim().isNotEmpty == true) {
-      await provider.report(comment, reason!);
+    if (!comment.canReport ||
+        comment.author.userId ==
+            context.read<SessionProvider>().currentUser?.id) {
+      return;
     }
+    await openUserReport(
+      context,
+      ReportTarget(type: 'comment', id: comment.id, name: comment.content),
+    );
   }
 
   static String _formatTime(DateTime value) {
