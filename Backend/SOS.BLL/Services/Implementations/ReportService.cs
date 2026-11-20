@@ -180,7 +180,7 @@ public sealed class ReportService : IReportService
 
     private static IReadOnlyList<string> NextStatuses(string status) => status switch
     {
-        "pending" => ["reviewing"],
+        "pending" => ["valid", "invalid"],
         "reviewing" => ["valid", "invalid"],
         _ => []
     };

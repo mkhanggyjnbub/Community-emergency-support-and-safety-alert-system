@@ -60,13 +60,13 @@ export function renderReportDetailContent(host, detail, { id, dialog, signal, li
   const reportLayout = el('div', null, 'report-target-layout'); reportCard.append(reportLayout);
   const reportData = el('div', null, 'report-target-data'); reportLayout.append(reportData);
   reportData.append(facts([
-    ['Report ID', r.reportId], ['Status', r.status], ['Violation behavior', detail.reportedBehaviorName || detail.reportedBehaviorId],
+    ['Report ID', r.reportId], ['Status', r.status === 'reviewing' ? 'pending' : r.status], ['Violation behavior', detail.reportedBehaviorName || detail.reportedBehaviorId],
     ['Created', date(r.createdAt)], ['Reviewed by', detail.reviewerName], ['Reviewed at', date(r.reviewedAt)],
   ]), el('h4', 'Reason'), el('p', reason, 'report-detail-text'));
   const evidence = el('section', null, 'report-target-image report-submitted-photos'); evidence.setAttribute('aria-label', 'Report photos');
   const photoBody = el('div'); evidence.append(photoBody); reportLayout.append(evidence);
   const statusCell = reportCard.querySelector('dl dd:nth-of-type(2)');
-  const statusBadge = el('span', r.status, 'report-status');
+  const statusBadge = el('span', r.status === 'reviewing' ? 'pending' : r.status, 'report-status');
   if (['pending', 'reviewing', 'valid', 'invalid'].includes(r.status)) statusBadge.classList.add('report-status--' + r.status);
   statusCell.replaceChildren(statusBadge);
   const urls = [...new Set([detail.imageUrl, ...(detail.imageUrls || [])].filter(Boolean).map(safeImage).filter(Boolean))];
