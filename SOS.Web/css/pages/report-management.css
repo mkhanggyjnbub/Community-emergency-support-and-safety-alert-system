@@ -177,3 +177,5 @@ body.report-modal-open { overflow:hidden; }
 @media(max-width:520px) {
   .report-profile-pair { grid-template-columns:minmax(0,1fr); }
 }
+.report-detail-dialog .report-behavior-select { appearance:none; background-image:none; }
+.report-detail-dialog .report-penalty-options { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }

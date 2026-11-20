@@ -1,10 +1,10 @@
 import { beforeEach, expect, test, vi } from "vitest";
-vi.mock("../js/api/reportApi.js", () => ({ reportApi: { submit: vi.fn(), updateStatus: vi.fn() } }));
+vi.mock("../js/api/reportApi.js?v=20261119.2", () => ({ reportApi: { submit: vi.fn(), updateStatus: vi.fn() } }));
 vi.mock("../js/services/authService.js", () => ({ authService: { getSession: vi.fn() } }));
 import { authService } from "../js/services/authService.js";
 vi.mock("../js/services/violationBehaviorService.js", () => ({ violationBehaviorService: { list: vi.fn() } }));
 import { violationBehaviorService } from "../js/services/violationBehaviorService.js";
-import { reportApi } from "../js/api/reportApi.js";
+import { reportApi } from "../js/api/reportApi.js?v=20261119.2";
 import { reportService } from "../js/services/reportService.js";
 beforeEach(() => vi.clearAllMocks());
 test("reason-only submission omits image and sends multipart data", async () => {
@@ -19,13 +19,13 @@ test("invalid photos and whitespace reasons never reach the API", async () => {
   expect(reportApi.submit).not.toHaveBeenCalled();
 });
 
-test("status updates include optimistic concurrency fields and require a conclusion note", async () => {
-  const snapshot = { reportId: 'r1', status: 'reviewing', reviewedAt: '2026-11-02T00:00:00Z' };
+test.each(["pending", "reviewing"])("%s updates conclude directly with optimistic concurrency and a note", async (status) => {
+  const snapshot = { reportId: 'r1', status, reviewedAt: '2026-11-02T00:00:00Z' };
   await expect(reportService.updateStatus(snapshot, 'valid', ' ')).rejects.toThrow('review note');
   expect(reportApi.updateStatus).not.toHaveBeenCalled();
   reportApi.updateStatus.mockResolvedValue({ success: true, data: { status: 'valid' } });
   await reportService.updateStatus(snapshot, 'valid', ' Evidence checked ');
-  expect(reportApi.updateStatus).toHaveBeenCalledWith('r1', { status: 'valid', expectedStatus: 'reviewing', expectedReviewedAt: snapshot.reviewedAt, reviewNote: 'Evidence checked' });
+  expect(reportApi.updateStatus).toHaveBeenCalledWith('r1', { status: 'valid', expectedStatus: status, expectedReviewedAt: snapshot.reviewedAt, reviewNote: 'Evidence checked' });
 });
 
 test("report management accepts the three staff roles only", async () => {
