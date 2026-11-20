@@ -43,8 +43,7 @@ class CachedContactRepository
     try {
       final remote = await _getRemoteSettings(api);
       _checkSession(isCurrentSession);
-      if (local.pendingSync ||
-          (local.contacts.isNotEmpty && remote.contacts.isEmpty)) {
+      if (local.pendingSync) {
         return await _pushLocalWithRetry(user, local, remote, isCurrentSession);
       }
       return await _persistRemoteSettings(user, remote, isCurrentSession);
