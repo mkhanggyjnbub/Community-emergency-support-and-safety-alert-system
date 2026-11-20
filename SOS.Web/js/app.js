@@ -387,7 +387,9 @@ async function bootstrap() {
       if (reportPage && (session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
-      if ((systemLogPage || statisticsPage) && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
+      if (((systemLogPage || statisticsPage) && session.loginType !== 'STAFF') ||
+          (systemLogPage && session.role !== 'Administrator') ||
+          (statisticsPage && !['Administrator', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       if (session) {
