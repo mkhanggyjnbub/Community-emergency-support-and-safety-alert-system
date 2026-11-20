@@ -8,7 +8,7 @@ using SOS.DAL.ExternalServices.Options;
 
 namespace SOS.DAL.ExternalServices.Implementations;
 
-public sealed class SmtpEmailSender : IEmailSender
+public sealed class SmtpEmailSender : IEmailSender, IEmailSenderReadiness
 {
     private readonly SmtpOptions _options;
     private readonly ILogger<SmtpEmailSender> _logger;
@@ -19,14 +19,17 @@ public sealed class SmtpEmailSender : IEmailSender
         _logger = logger;
     }
 
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(_options.Host)
+        && _options.Port is >= 1 and <= 65535
+        && !string.IsNullOrWhiteSpace(_options.Username)
+        && !string.IsNullOrWhiteSpace(_options.Password)
+        && _options.SendTimeoutSeconds is >= 1 and <= 120;
+
     public async Task SendEmailAsync(string to, string subject, string body, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(_options.Host) || _options.Port is < 1 or > 65535
-            || string.IsNullOrWhiteSpace(_options.Username) || string.IsNullOrWhiteSpace(_options.Password))
+        if (!IsConfigured)
             throw new InvalidOperationException("SMTP is not configured. Set Smtp:Host, Smtp:Port, Smtp:Username and Smtp:Password.");
-
-        if (_options.SendTimeoutSeconds is < 1 or > 120)
-            throw new InvalidOperationException("Smtp:SendTimeoutSeconds must be between 1 and 120.");
 
         var elapsed = Stopwatch.StartNew();
         using var sendCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

@@ -392,61 +392,10 @@ class _RescueRequestDetailsScreenState
   }
 
   Future<void> _cancelAcceptedRescue(RescueDetail rescue) async {
-    final formKey = GlobalKey<FormState>();
-    final reasonController = TextEditingController();
     final reason = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Cancel accepted rescue?'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Tell the Customer why you cannot continue. The system will immediately look for another Supporter.',
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                key: const ValueKey('rescue-cancel-reason'),
-                controller: reasonController,
-                maxLength: 500,
-                minLines: 3,
-                maxLines: 5,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Reason for cancelling',
-                  hintText: 'For example: an urgent personal issue came up',
-                  alignLabelWithHint: true,
-                ),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? 'Enter a reason before cancelling.'
-                    : null,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Keep rescue'),
-          ),
-          FilledButton(
-            key: const ValueKey('confirm-rescue-cancellation'),
-            onPressed: () {
-              if (formKey.currentState?.validate() != true) return;
-              Navigator.pop(dialogContext, reasonController.text.trim());
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialogContext).colorScheme.error,
-            ),
-            child: const Text('Cancel rescue'),
-          ),
-        ],
-      ),
+      builder: (_) => const _RescueCancellationDialog(),
     );
-    reasonController.dispose();
     if (reason == null || !mounted) return;
 
     setState(() => _cancelling = true);
@@ -489,6 +438,80 @@ class _RescueRequestDetailsScreenState
       recipients.add('${result.dispatcherRecipientCount} dispatcher(s)');
     }
     return 'Additional rescue request sent to ${recipients.join(' and ')}.';
+  }
+}
+
+class _RescueCancellationDialog extends StatefulWidget {
+  const _RescueCancellationDialog();
+
+  @override
+  State<_RescueCancellationDialog> createState() =>
+      _RescueCancellationDialogState();
+}
+
+class _RescueCancellationDialogState extends State<_RescueCancellationDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _reasonController = TextEditingController();
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Cancel accepted rescue?'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Tell the Customer why you cannot continue. The system will immediately look for another Supporter.',
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const ValueKey('rescue-cancel-reason'),
+                controller: _reasonController,
+                maxLength: 500,
+                minLines: 3,
+                maxLines: 5,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for cancelling',
+                  hintText: 'For example: an urgent personal issue came up',
+                  alignLabelWithHint: true,
+                ),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter a reason before cancelling.'
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Keep rescue'),
+        ),
+        FilledButton(
+          key: const ValueKey('confirm-rescue-cancellation'),
+          onPressed: () {
+            if (_formKey.currentState?.validate() != true) return;
+            Navigator.pop(context, _reasonController.text.trim());
+          },
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+          child: const Text('Cancel rescue'),
+        ),
+      ],
+    );
   }
 }
 

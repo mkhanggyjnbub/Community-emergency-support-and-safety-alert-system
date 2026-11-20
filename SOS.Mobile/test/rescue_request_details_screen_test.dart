@@ -183,6 +183,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('confirm-rescue-cancellation')));
     await tester.pumpAndSettle();
 
+    expect(tester.takeException(), isNull);
     expect(repository.cancellationReason, 'I have an urgent personal issue');
   });
 

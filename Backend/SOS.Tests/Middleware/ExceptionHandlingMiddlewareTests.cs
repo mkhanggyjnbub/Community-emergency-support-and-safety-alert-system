@@ -54,6 +54,26 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
+    public async Task PasswordResetDeliveryUnavailable_Returns503WithCooldown()
+    {
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        var middleware = new ExceptionHandlingMiddleware(
+            _ => throw new PasswordResetEmailUnavailableException(),
+            NullLogger<ExceptionHandlingMiddleware>.Instance);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.AreEqual(503, context.Response.StatusCode);
+        Assert.AreEqual("60", context.Response.Headers.RetryAfter.ToString());
+        context.Response.Body.Position = 0;
+        using var json = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.AreEqual(
+            "We couldn't send the password reset email. Please try again shortly.",
+            json.RootElement.GetProperty("message").GetString());
+    }
+
+    [TestMethod]
     public async Task ValidationException_Returns400WithAllErrors()
     {
         var (status, body) = await RunAsync(new RequestValidationException(["a", "b"]));
