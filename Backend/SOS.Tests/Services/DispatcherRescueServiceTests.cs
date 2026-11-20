@@ -45,7 +45,7 @@ public sealed class DispatcherRescueServiceTests
         sos.Setup(r => r.GetByRequestIdAsync(sosId, It.IsAny<CancellationToken>())).ReturnsAsync(new SosRequest { SosRequestId = sosId, RequesterUserId = requester, Status = "pending", Location = new Point(106,10) });
         rescues.Setup(r => r.GetActiveBySosAsync(sosId, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<RescueRequest>());
         rescues.Setup(r => r.GetBusySupporterIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid> { busy.AppUserId });
-        rescues.Setup(r => r.GetPageAsync(It.IsAny<Expression<Func<RescueRequest,bool>>>(), It.IsAny<Expression<Func<RescueRequest,object>>>(), 1, 10000, It.IsAny<CancellationToken>())).ReturnsAsync((Array.Empty<RescueRequest>(), 0));
+        rescues.Setup(r => r.GetPageAsync(It.IsAny<Expression<Func<RescueRequest,bool>>>(), It.IsAny<Expression<Func<RescueRequest,object>>>(), 1, 100, It.IsAny<CancellationToken>())).ReturnsAsync((Array.Empty<RescueRequest>(), 0));
         var coordination = new Mock<ISupporterCoordinationService>();
         coordination.Setup(c => c.AssignmentsAsync(sosId, null, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<SupportAssignment>());
         var service = new DispatcherRescueService(sos.Object, users.Object, rescues.Object, coordination.Object, TimeProvider.System);
@@ -54,6 +54,28 @@ public sealed class DispatcherRescueServiceTests
         Assert.IsNull(result.Single(r => r.SupporterUserId == missing.AppUserId).DistanceKm);
         Assert.IsNull(result.Single(r => r.SupporterUserId == invalid.AppUserId).DistanceKm);
         Assert.IsTrue(result.Where(r => !r.CanInvite).All(r => !string.IsNullOrEmpty(r.UnavailableReason)));
+    }
+
+    [TestMethod]
+    public async Task CandidatesIncludeDeclinedResponsesBeyondFirstRepositoryPage()
+    {
+        var sosId = Guid.NewGuid(); var supporter = Supporter(106.001);
+        var users = new Mock<IUserRepository>(); var sos = new Mock<ISosRequestRepository>(); var rescues = new Mock<IRescueRepository>();
+        users.Setup(r => r.GetUsersAsync("Supporter", null, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(new[] { supporter });
+        sos.Setup(r => r.GetByRequestIdAsync(sosId, It.IsAny<CancellationToken>())).ReturnsAsync(new SosRequest { SosRequestId = sosId, RequesterUserId = Guid.NewGuid(), Status = "active", Location = new Point(106, 10) });
+        rescues.Setup(r => r.GetActiveBySosAsync(sosId, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<RescueRequest>());
+        rescues.Setup(r => r.GetBusySupporterIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid>());
+        rescues.Setup(r => r.GetPageAsync(It.IsAny<Expression<Func<RescueRequest, bool>>>(), It.IsAny<Expression<Func<RescueRequest, object>>>(), 1, 100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Enumerable.Range(0, 100).Select(_ => new RescueRequest { SupporterUserId = Guid.NewGuid() }).ToArray(), 101));
+        rescues.Setup(r => r.GetPageAsync(It.IsAny<Expression<Func<RescueRequest, bool>>>(), It.IsAny<Expression<Func<RescueRequest, object>>>(), 2, 100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new[] { new RescueRequest { SupporterUserId = supporter.AppUserId, Status = "declined" } }, 101));
+        var coordination = new Mock<ISupporterCoordinationService>();
+        coordination.Setup(c => c.AssignmentsAsync(sosId, null, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<SupportAssignment>());
+        var service = new DispatcherRescueService(sos.Object, users.Object, rescues.Object, coordination.Object, TimeProvider.System);
+        var result = await service.GetSupportersAsync(sosId);
+        Assert.IsFalse(result.Single().CanInvite);
+        Assert.AreEqual("Already declined or cancelled this SOS", result.Single().UnavailableReason);
+        rescues.Verify(r => r.GetPageAsync(It.IsAny<Expression<Func<RescueRequest, bool>>>(), It.IsAny<Expression<Func<RescueRequest, object>>>(), It.IsAny<int>(), It.Is<int>(size => size > 100), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private static AppUser Supporter(double longitude) => new() {

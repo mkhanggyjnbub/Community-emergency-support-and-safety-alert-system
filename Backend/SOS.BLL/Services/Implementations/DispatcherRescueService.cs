@@ -39,9 +39,18 @@ public sealed class DispatcherRescueService(
         var capacityReason = reinforcement is null
             ? (openAssignments.Any(r => r.AdditionalRescueRequestId == null) ? "Primary assignment already exists; request reinforcement first" : null)
             : null;
-        var (answered, _) = await rescues.GetPageAsync(r => r.SosRequestId == sosRequestId && (r.Status == "declined" || r.Status == "cancelled"),
-            r => r.AssignedAt, 1, 10000, cancellationToken);
-        var answeredIds = answered.Select(r => r.SupporterUserId).ToHashSet();
+        // Respect the repository's page-size limit without dropping earlier responses.
+        const int pageSize = 100;
+        var answeredIds = new HashSet<Guid>();
+        var page = 1;
+        int total;
+        do
+        {
+            var result = await rescues.GetPageAsync(r => r.SosRequestId == sosRequestId && (r.Status == "declined" || r.Status == "cancelled"),
+                r => r.RescueRequestId, page, pageSize, cancellationToken);
+            answeredIds.UnionWith(result.Items.Select(r => r.SupporterUserId));
+            total = result.TotalCount;
+        } while ((long)page++ * pageSize < total);
         var requestLocation = request.LastLocation ?? request.Location;
 
         return supporters
