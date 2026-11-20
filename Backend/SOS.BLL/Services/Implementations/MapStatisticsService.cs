@@ -46,6 +46,7 @@ public sealed class MapStatisticsService(IMapStatisticsRepository repository, Ti
             new("records", "Total records", data.Values["records"], "count", "Current database snapshot; all statuses"),
             new("total", "New in selected period", data.Total, "count"),
             new("previous", "New in previous period", data.PreviousTotal, "count"),
+            new("difference", "Difference vs previous period", data.Total - data.PreviousTotal, "count"),
             new("periodGrowth", "Change vs previous period", data.PreviousTotal == 0 ? null : Math.Round((data.Total-data.PreviousTotal)*100m/data.PreviousTotal,1), "percent"),
             new("active", kind == "danger-zones" ? "Current active zones" : "Current public/active records", data.Values["active"], "count", "Current snapshot"),
             new("weekly", "New this week to date", data.Values["weekly"], "count", "Monday to generated time · UTC+7"),
