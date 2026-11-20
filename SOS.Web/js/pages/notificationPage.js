@@ -4,6 +4,7 @@ import { createModal } from "../components/modal.js";
 import { formatter } from "../utils/formatter.js";
 import { canEditScheduledNotification } from "../utils/notificationSchedule.js";
 import { createSosProfileTrigger } from '../components/sosUserProfile.js';
+import { confirmAction, showNotice, showToast } from '../components/systemDialog.js';
 
 const NOTIFICATION_PAGE_SIZE = 10;
 
@@ -392,7 +393,11 @@ export function mountNotificationPage(root, loginUrl, session) {
       compose.showModal();
       composeForm.elements.title.focus();
     } catch (requestError) {
-      window.alert(requestError.message || "Unable to open the notification form.");
+      void showNotice({
+        title: "Notification form unavailable",
+        message: requestError.message || "Unable to open the notification form.",
+        tone: "danger",
+      });
     }
   }
 
@@ -477,7 +482,14 @@ export function mountNotificationPage(root, loginUrl, session) {
   }
 
   async function deleteNotification(notification, trigger) {
-    if (!window.confirm("Delete this notification?")) return;
+    if (!await confirmAction({
+      title: "Delete this notification?",
+      message: notification.title || "This notification will be removed from your list.",
+      detail: currentView === "created"
+        ? "Recipients who already received this notification may still retain their copy."
+        : "This action removes the notification from your account and cannot be undone.",
+      confirmLabel: "Delete notification",
+    })) return;
     const deletingView = currentView;
     trigger.disabled = true;
     try {
@@ -492,11 +504,19 @@ export function mountNotificationPage(root, loginUrl, session) {
       if (deletingView === "received") {
         document.dispatchEvent(new Event("sos:notification-read"));
       }
+      showToast({
+        title: "Notification deleted",
+        message: "The notification has been removed from your list.",
+      });
     } catch (requestError) {
       trigger.disabled = false;
-      window.alert(requestError?.status === 404
-        ? "This notification is no longer available."
-        : requestError?.message || "Unable to delete the notification.");
+      void showNotice({
+        title: "Notification not deleted",
+        message: requestError?.status === 404
+          ? "This notification is no longer available."
+          : requestError?.message || "Unable to delete the notification.",
+        tone: "danger",
+      });
     }
   }
 

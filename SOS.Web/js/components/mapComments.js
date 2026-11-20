@@ -1,5 +1,6 @@
 import { openReportForm } from "./reportForm.js?v=20261119.2";
 import { commentService } from "../services/commentService.js";
+import { confirmAction, promptAction, showToast } from "./systemDialog.js";
 import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
 
 const PAGE_SIZE = 10;
@@ -283,14 +284,32 @@ export function createMapComments(targetType, targetId, session, access = {}) {
           const moderator = session?.role === "MapModerator";
           let reason = null;
           if (moderator) {
-            reason = window.prompt("Reason for removing this comment:")?.trim();
+            reason = await promptAction({
+              title: "Remove this community comment?",
+              message: "Explain why this comment should no longer appear on the map.",
+              label: "Removal reason",
+              placeholder: "For example: personal information, harassment, or unrelated content",
+              confirmLabel: "Remove comment",
+              tone: "danger",
+            });
             if (!reason) return;
-          } else if (!window.confirm("Delete your comment?")) return;
+          } else if (!await confirmAction({
+            title: "Delete your comment?",
+            message: "This comment will be removed from the community map discussion.",
+            detail: "This action cannot be undone.",
+            confirmLabel: "Delete comment",
+          })) return;
           remove.disabled = true;
           try {
             await commentService.remove(comment.commentId, reason);
             applyDeletedComment(comment.commentId);
             status.textContent = "Comment deleted.";
+            showToast({
+              title: moderator ? "Comment removed" : "Comment deleted",
+              message: moderator
+                ? "The comment is no longer visible in the map discussion."
+                : "Your comment has been removed from the map discussion.",
+            });
           } catch (error) {
             status.textContent = error.message || "Unable to delete the comment.";
             remove.disabled = false;

@@ -118,7 +118,7 @@
                   </label>
                   <label>Automatically hide at
                     <input name="expiresAt" type="datetime-local">
-                    <small>Required for public checkpoints. Private checkpoints may be kept without an expiry.</small>
+                    <small>Optional. Leave blank to keep the checkpoint active until it is turned off manually.</small>
                   </label>
                   <label class="checkpoint-image-field" data-checkpoint-manager-field>
                     <span>Checkpoint photo</span>
@@ -185,7 +185,7 @@
                   </label>
                   <label>Automatically hide at
                     <input name="expiresAt" type="datetime-local">
-                    <small>Required for public routes. Private routes may be kept without an expiry.</small>
+                    <small>Optional. Leave blank to keep the route active until it is turned off manually.</small>
                   </label>
                   <label class="checkpoint-form__file" data-dangerous-route-manager-field>
                     Photo from computer
@@ -227,8 +227,8 @@
                   <label>Name <input name="zoneName" maxlength="150" required></label>
                   <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
                   <label>Automatically hide at
-                    <input name="expiresAt" type="datetime-local" required>
-                    <small>Required. Danger zones cannot remain active indefinitely.</small>
+                    <input name="expiresAt" type="datetime-local">
+                    <small>Optional. Leave blank to keep the danger zone active until it is turned off manually.</small>
                   </label>
                   <label class="checkpoint-image-field">
                     <span>Danger zone image</span>
@@ -294,6 +294,6 @@
     </main>
   </div>
 
-  <script type="module" src="../../js/app.js?v=20261116.2"></script>
+  <script type="module" src="../../js/app.js?v=20261118.2"></script>
 </body>
 </html>
