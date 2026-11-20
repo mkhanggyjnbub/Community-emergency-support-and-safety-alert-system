@@ -34,13 +34,15 @@ const admin = { role: 'Administrator', loginType: 'STAFF', userId: 'admin' };
 const profile = { id: 'user', code: 'CODE', status: 'active' };
 
 test('deletion needs confirmation and prevents duplicate mutations', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const { suspend, remove, reload } = actions(profile, admin);
-  await remove.onclick(); expect(accountService.updateAccountStatus).not.toHaveBeenCalled();
-  confirm.mockReturnValue(true);
+  let confirmation = remove.onclick();
+  document.querySelector('.system-dialog__button--secondary').click();
+  await confirmation; expect(accountService.updateAccountStatus).not.toHaveBeenCalled();
   let resolve;
   accountService.updateAccountStatus.mockImplementation(() => new Promise(r => { resolve = r; }));
   const operation = remove.onclick();
+  document.querySelector('.system-dialog__button--primary').click();
+  await Promise.resolve();
   await remove.onclick(); await suspend.onclick();
   expect(accountService.updateAccountStatus).toHaveBeenCalledTimes(1);
   expect(accountService.updateAccountStatus).toHaveBeenCalledWith('CODE', 'user', 'deleted');
@@ -48,7 +50,6 @@ test('deletion needs confirmation and prevents duplicate mutations', async () =>
 });
 
 test('read-only staff and self cannot mutate; deleted accounts can be restored', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   for (const session of [{ role: 'Dispatcher', loginType: 'STAFF' }, { ...admin, userId: 'user' }]) {
     const { suspend, remove } = actions(profile, session);
     expect(suspend.hidden).toBe(true); expect(remove.hidden).toBe(true);
@@ -57,5 +58,7 @@ test('read-only staff and self cannot mutate; deleted accounts can be restored',
   accountService.updateAccountStatus.mockResolvedValue(true);
   const { suspend, remove } = actions({ ...profile, status: 'deleted' }, admin);
   expect(suspend.hidden).toBe(true); expect(remove.textContent).toContain('Restore');
-  await remove.onclick(); expect(accountService.updateAccountStatus).toHaveBeenCalledWith('CODE', 'user', 'active');
+  const restore = remove.onclick();
+  document.querySelector('.system-dialog__button--primary').click();
+  await restore; expect(accountService.updateAccountStatus).toHaveBeenCalledWith('CODE', 'user', 'active');
 });

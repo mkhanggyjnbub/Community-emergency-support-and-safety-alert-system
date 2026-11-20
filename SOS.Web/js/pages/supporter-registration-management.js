@@ -1,6 +1,7 @@
 import { subscribeSupporterUpdates } from '../realtime/supporterUpdates.js';
 import { supporterRegistrationService as service } from '../services/supporterRegistrationService.js';
 import { authService } from '../services/authService.js';
+import { confirmAction } from '../components/systemDialog.js';
 const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value??'Not provided';if(cls)e.className=cls;return e;};
 const date=value=>value?new Date(value).toLocaleString():'Not reviewed';
 function badge(status){const e=text('span',({pending:'Pending',approved:'Approved',rejected:'Rejected'})[status]||status,'registration-status');e.dataset.status=status;return e;}
@@ -32,7 +33,7 @@ export async function mountRegistrationManagement(root=document){
  function open(id){if(busy)return;selected=id;reason.value='';if(!dialog.open)dialog.showModal();void details();}
  async function decide(value){if(busy||!canReview||!selected)return;
   if(!value&&!reason.value.trim()){detailMessage.textContent='A rejection reason is required.';reason.focus();return;}
-  if(!window.confirm(value?'Approve this application and promote the applicant to Supporter?':'Reject this Supporter application?'))return;
+  if(!await confirmAction({title:value?'Approve Supporter application?':'Reject Supporter application?',message:value?'The applicant will be promoted to Supporter and can begin receiving eligible requests.':'The applicant will be notified that this application was not approved.',detail:value?'Confirm that the identity and eligibility details have been reviewed.':`Reason: ${reason.value.trim()}`,confirmLabel:value?'Approve application':'Reject application',tone:value?'success':'danger'}))return;
   busy=true;approve.disabled=reject.disabled=true;detailMessage.textContent='Saving decision...';
   try{if(value)await service.approve(selected);else await service.reject(selected,reason.value);reason.value='';await details();await list();}
   catch(e){if(!disposed){detailMessage.textContent=`${e.message} Refresh details before trying again.`;review.hidden=true;}}

@@ -48,6 +48,8 @@
   --positive-soft: #ecf4e7;
   --radius-card: 20px;
   --radius-control: 12px;
+  --shadow-card: 0 12px 32px rgb(38 55 25 / 8%);
+  --shadow-lifted: 0 22px 56px rgb(25 43 57 / 14%);
   --ease-out: cubic-bezier(.22, 1, .36, 1);
   --t-hover: 180ms;
   --t-ui: 260ms;

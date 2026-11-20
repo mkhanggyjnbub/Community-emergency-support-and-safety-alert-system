@@ -397,6 +397,7 @@
     import { avatarDataUrl } from '../../js/utils/avatar.js';
     import { qrcode } from '../../js/vendor/qrcode.mjs';
     import { validateProfileAvatar as validateAvatar } from '../../js/utils/profileValidation.js';
+    import { showNotice } from '../../js/components/systemDialog.js';
 
     // Top-level await is supported in modern browsers for ES modules.
     // If not, we can wrap it in an IIFE. Let's use an IIFE for maximum compatibility.
@@ -550,7 +551,7 @@
         const file = avatarInput.files?.[0];
         if (!file) return;
         try { validateAvatar(file); }
-        catch (error) { avatarInput.value = ''; alert(error.message); return; }
+        catch (error) { avatarInput.value = ''; void showNotice({ title: 'Photo not selected', message: error.message, tone: 'danger' }); return; }
         const reader = new FileReader();
         reader.onload = () => { if (avatarInput.files?.[0] === file) editAvatarPreview.src = reader.result; };
         reader.readAsDataURL(file);
@@ -561,8 +562,8 @@
         if (!validateProfileEditor(modal)) return;
         let addressFields;
         try { addressFields = document.getElementById('modalFgAddress').style.display === 'none' ? {} : addressPicker.getUpdateFields(); }
-        catch (error) { alert(error.message); return; }
-        try { validateAvatar(avatarInput.files?.[0]); } catch (error) { alert(error.message); return; }
+        catch (error) { void showNotice({ title: 'Address needs attention', message: error.message, tone: 'warning' }); return; }
+        try { validateAvatar(avatarInput.files?.[0]); } catch (error) { void showNotice({ title: 'Photo needs attention', message: error.message, tone: 'warning' }); return; }
         const originalContent = btnModalSave.innerHTML;
         btnModalSave.innerHTML = 'Saving...';
         btnModalSave.disabled = true;
@@ -591,11 +592,11 @@
 
         try {
           await profileService.updateProfile(formData);
-          alert('Profile updated successfully!');
+          await showNotice({ title: 'Profile updated', message: 'Your profile changes were saved successfully.', tone: 'success' });
           window.location.reload();
         } catch (error) {
           console.error('Update profile error', error);
-          alert('An error occurred while updating the profile.');
+          await showNotice({ title: 'Profile not updated', message: error.message || 'An error occurred while updating the profile.', tone: 'danger' });
           btnModalSave.innerHTML = originalContent;
           btnModalSave.disabled = false;
         }
