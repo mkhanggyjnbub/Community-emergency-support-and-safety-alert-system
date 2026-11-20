@@ -78,7 +78,7 @@ public sealed class ReportService : IReportService
     public async Task<ReportParticipantProfileResponse> GetParticipantProfileAsync(Guid reportId, string participant, CancellationToken cancellationToken)
     {
         if (reportId == Guid.Empty) throw new ArgumentException("A report identifier is required.");
-        if (participant is not ("reporter" or "reviewer")) throw new ArgumentException("Report participant must be reporter or reviewer.");
+        if (participant is not ("reporter" or "reviewer" or "reported")) throw new ArgumentException("Report participant must be reporter, reviewer or reported.");
         var profile = await _reportRepository.GetParticipantAsync(reportId, participant, cancellationToken)
             ?? throw new KeyNotFoundException("This report participant profile is unavailable.");
         var status = profile.Status.ToLowerInvariant() switch { "active" => "Active", "suspended" or "suspend" => "Suspended", _ => "Inactive" };
@@ -102,11 +102,14 @@ public sealed class ReportService : IReportService
         var context = await _reportRepository.GetPenaltyContextAsync(reportId, cancellationToken);
         var target = ToTarget(report);
         var history = await _reportRepository.GetStatusHistoryAsync(reportId, cancellationToken);
+        var behavior = context?.BehaviorId is Guid behaviorId && _behaviors is not null
+            ? await _behaviors.GetByIdAsync(behaviorId, cancellationToken: cancellationToken) : null;
         return new(new(report.ReportId, target.Type, target.Id, report.Reason, report.Status,
             report.ReporterUserId, report.ReporterUser.FullName, report.CreatedAt,
             report.ReviewedByStaffId, report.ReviewNote, report.ReviewedAt), target,
             report.ReviewedByStaff?.FullName ?? (report.ReviewedAt.HasValue && report.ReviewedByStaffId is null ? "System" : null), CanReview(report) ? NextStatuses(report.Status) : [],
-            history.Select(ToHistory).ToArray(), report.ImageUrl, context?.CanDeductCredibility ?? false, context?.BehaviorId, ToPenalty(context?.Penalty));
+            history.Select(ToHistory).ToArray(), report.ImageUrl, context?.CanDeductCredibility ?? false, context?.BehaviorId, ToPenalty(context?.Penalty))
+        { ReportedBehaviorName = behavior?.BehaviorName };
     }
 
     public async Task<UpdatedReportStatusResponse> UpdateStatusAsync(Guid reportId, Guid reviewerStaffId,
@@ -184,6 +187,26 @@ public sealed class ReportService : IReportService
 
     private static ReportTargetResponse ToTarget(Report report)
     {
+        var target = ToTargetSummary(report);
+        return target with
+        {
+            RiskLevel = report.CommentId != null ? null : report.Checkpoint?.RiskLevel ?? report.Route?.RiskLevel ?? report.Zone?.RiskLevel ?? report.SosRequest?.DangerLevel,
+            CreatedAt = report.Comment?.CreatedAt ?? report.Checkpoint?.CreatedAt ?? report.Route?.CreatedAt ?? report.Zone?.CreatedAt ?? report.SosRequest?.TriggeredAt ?? report.ReportedAppUser?.CreatedAt ?? report.ReportedStaff?.CreatedAt,
+            UpdatedAt = report.Comment?.UpdatedAt ?? report.Checkpoint?.UpdatedAt ?? report.Route?.UpdatedAt ?? report.Zone?.UpdatedAt,
+            HasImage = report.CommentId == null && (report.Checkpoint?.ImageFileName != null || report.Route?.ImageFileName != null)
+        };
+    }
+    private static ReportTargetResponse ToTargetSummary(Report report)
+    {
+        if (report.CommentId is Guid commentId)
+        {
+            var comment = report.Comment;
+            return new("comment", commentId, comment is not null, null, comment?.Content, comment?.Status,
+                comment?.AuthorUserId, comment?.AuthorUser?.FullName,
+                comment is null ? null : comment.CheckpointId.HasValue ? "checkpoint"
+                    : comment.RouteId.HasValue ? "dangerous_route" : "danger_zone",
+                comment?.CheckpointId ?? comment?.RouteId ?? comment?.ZoneId);
+        }
         if (report.SosRequestId is Guid sosId)
             return new("sos", sosId, report.SosRequest is not null, "SOS request",
                 report.SosRequest?.MessageSnapshot, report.SosRequest?.Status, report.SosRequest?.RequesterUserId,
@@ -197,15 +220,6 @@ public sealed class ReportService : IReportService
         if (report.ZoneId is Guid zoneId)
             return new("danger_zone", zoneId, report.Zone is not null,
                 report.Zone?.ZoneName, report.Zone?.Description, report.Zone?.Status);
-        if (report.CommentId is Guid commentId)
-        {
-            var comment = report.Comment;
-            return new("comment", commentId, comment is not null, null, comment?.Content, comment?.Status,
-                comment?.AuthorUserId, comment?.AuthorUser?.FullName,
-                comment is null ? null : comment.CheckpointId.HasValue ? "checkpoint"
-                    : comment.RouteId.HasValue ? "dangerous_route" : "danger_zone",
-                comment?.CheckpointId ?? comment?.RouteId ?? comment?.ZoneId);
-        }
         if (report.ReportedAppUserId is Guid userId)
             return new("app_user", userId, report.ReportedAppUser is not null,
                 report.ReportedAppUser?.FullName, null, report.ReportedAppUser?.Status);
