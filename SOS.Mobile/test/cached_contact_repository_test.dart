@@ -20,6 +20,7 @@ void main() {
     registerFallbackValue(user);
     registerFallbackValue(_identitySettings);
     registerFallbackValue(_currentSessionFallback);
+    registerFallbackValue(const ContactSettings([], '', null));
   });
 
   test(
@@ -113,6 +114,37 @@ void main() {
       verify(() => dao.replaceSettings(user, any())).called(1);
     },
   );
+
+  test('remote deletion replaces a stale non-pending local contact', () async {
+    final dao = _ContactDaoMock();
+    final api = _ContactApiMock();
+    final remoteRevision = DateTime.utc(2026, 10, 29);
+    final local = ContactSettings([_contact()], 'local', revision);
+    final persisted = ContactSettings(const [], 'remote', remoteRevision);
+    var readCount = 0;
+    when(() => dao.getSettings(user)).thenAnswer((_) async {
+      readCount++;
+      return readCount == 1 ? local : persisted;
+    });
+    when(() => dao.replaceSettings(user, any())).thenAnswer((_) async {});
+    when(() => api.getSettings()).thenAnswer(
+      (_) async => {
+        'contacts': <Object?>[],
+        'smsContent': 'remote',
+        'settingsUpdatedAt': remoteRevision.toIso8601String(),
+      },
+    );
+    final repository = CachedContactRepository(dao, api);
+
+    final loaded = await repository.getSettings(
+      user,
+      isCurrentSession: () => true,
+    );
+
+    expect(loaded.contacts, isEmpty);
+    verify(() => dao.replaceSettings(user, any())).called(1);
+    verifyNever(() => api.saveSettings(any()));
+  });
 
   test('UT065-03 saveSettings rejects duplicate contact IDs', () async {
     final current = ContactSettings([_contact()], 'Old message', revision);
