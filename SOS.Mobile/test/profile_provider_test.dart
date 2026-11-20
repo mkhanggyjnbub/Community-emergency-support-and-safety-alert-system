@@ -7,6 +7,7 @@ import 'package:community_emergency_sos/data/repositories/session_repository.dar
 import 'package:community_emergency_sos/providers/profile_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
+import 'package:community_emergency_sos/services/signalr_service.dart';
 import 'package:geolocator/geolocator.dart';
 
 const a = UserModel(id: 'A', fullName: 'Account A', email: 'a@example.test');
@@ -31,6 +32,52 @@ void main() {
       expect(remote.reads, 1);
       await provider.fetchProfile(force: true);
       expect(remote.reads, 2);
+      provider.dispose();
+      session.dispose();
+    },
+  );
+  test(
+    'credibility realtime refresh updates the shared session profile',
+    () async {
+      final storage = Sessions();
+      final session = SessionProvider(storage);
+      await session.establishSession(
+        a.copyWith(credibilityScore: 50),
+        jwt('A'),
+      );
+      final remote = SequentialProfiles([a.copyWith(credibilityScore: 72)]);
+      final realtime = ProfileRealtime();
+      final provider = ProfileProvider(remote, session, realtime: realtime);
+
+      realtime.emitCredibilityChanged();
+      await pumpEventQueue();
+
+      expect(remote.reads, 1);
+      expect(session.currentUser?.credibilityScore, 72);
+      expect(storage.user?.credibilityScore, 72);
+
+      provider.dispose();
+      session.dispose();
+    },
+  );
+
+  test(
+    'support point realtime refresh updates the shared session profile',
+    () async {
+      final storage = Sessions();
+      final session = SessionProvider(storage);
+      await session.establishSession(a.copyWith(supportPoints: 10), jwt('A'));
+      final remote = SequentialProfiles([a.copyWith(supportPoints: 25)]);
+      final realtime = ProfileRealtime();
+      final provider = ProfileProvider(remote, session, realtime: realtime);
+
+      realtime.emitSupportPointsChanged();
+      await pumpEventQueue();
+
+      expect(remote.reads, 1);
+      expect(session.currentUser?.supportPoints, 25);
+      expect(storage.user?.supportPoints, 25);
+
       provider.dispose();
       session.dispose();
     },
@@ -301,6 +348,57 @@ class Profiles implements ProfileRepository {
     Map<String, String> data, {
     String? avatarPath,
   }) => (saveResult ?? result).future;
+}
+
+class SequentialProfiles implements ProfileRepository {
+  SequentialProfiles(this.results);
+
+  final List<UserModel> results;
+  int reads = 0;
+
+  @override
+  Future<UserModel> getProfile() async {
+    final index = reads++;
+    return results[index.clamp(0, results.length - 1)];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class ProfileRealtime extends SignalRService {
+  RealtimeHandler? _credibilityChanged;
+  RealtimeHandler? _supportPointsChanged;
+  void Function()? _reconnected;
+
+  @override
+  RealtimeSubscription onCredibilityChanged(RealtimeHandler handler) {
+    _credibilityChanged = handler;
+    return () {
+      if (identical(_credibilityChanged, handler)) _credibilityChanged = null;
+    };
+  }
+
+  @override
+  RealtimeSubscription onSupportPointsChanged(RealtimeHandler handler) {
+    _supportPointsChanged = handler;
+    return () {
+      if (identical(_supportPointsChanged, handler)) {
+        _supportPointsChanged = null;
+      }
+    };
+  }
+
+  @override
+  RealtimeSubscription onDomainReconnected(void Function() handler) {
+    _reconnected = handler;
+    return () {
+      if (identical(_reconnected, handler)) _reconnected = null;
+    };
+  }
+
+  void emitCredibilityChanged() => _credibilityChanged?.call(const []);
+  void emitSupportPointsChanged() => _supportPointsChanged?.call(const []);
 }
 
 class Sessions implements SessionRepository, MutableSessionRepository {

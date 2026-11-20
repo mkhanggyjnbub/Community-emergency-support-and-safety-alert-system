@@ -1,13 +1,12 @@
-using Microsoft.Extensions.Logging;
+using System.Linq.Expressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using NetTopologySuite.Geometries;
-using SOS.BLL.DTOs.Notifications;
+using SOS.BLL.DTOs.Supporters;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
-using SOS.Shared.Constants;
 
 namespace SOS.Tests.Services;
 
@@ -15,194 +14,51 @@ namespace SOS.Tests.Services;
 public sealed class DispatcherRescueServiceTests
 {
     [TestMethod]
-    public async Task ReinforcementWithTwoPlacesCanInviteFivePeopleWithoutAssigningThem()
+    public async Task InvitationUsesPendingAssignmentAndRetryReturnsSameAssignment()
     {
-        var sosId = Guid.NewGuid(); var additionalId = Guid.NewGuid();
-        var sos = new Mock<ISosRequestRepository>(); var users = new Mock<IUserRepository>();
-        var rescues = new Mock<IRescueRepository>(); var notifications = new Mock<INotificationRepository>();
-        var recipients = new Mock<IGenericRepository<NotificationRecipient>>();
-        var additional = new Mock<IGenericRepository<AdditionalRescueRequest>>();
-        sos.Setup(r => r.GetByRequestIdAsync(sosId, It.IsAny<CancellationToken>())).ReturnsAsync(NewSos(sosId));
-        users.Setup(r => r.GetByIdAsync(It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((object[] keys, CancellationToken _) => NewSupporter((Guid)keys[0], true));
-        rescues.Setup(r => r.GetActiveBySosAsync(sosId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new RescueRequest { SupporterUserId = Guid.NewGuid(), Status = "accepted" }]);
-        rescues.Setup(r => r.GetBusySupporterIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid>());
-        var request = new AdditionalRescueRequest { AdditionalRescueRequestId = additionalId, SosRequestId = sosId,
-            Status = "active", RequestedSupporterCount = 2, ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
-        additional.Setup(r => r.FirstOrDefaultAsync(It.IsAny<System.Linq.Expressions.Expression<Func<AdditionalRescueRequest, bool>>>(), It.IsAny<CancellationToken>())).ReturnsAsync(request);
-        notifications.Setup(r => r.GetAppUserRecipientIdsAsync(additionalId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        notifications.Setup(r => r.GetByIdAsync(It.IsAny<object[]>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Notification {
-            NotificationId = additionalId, NotificationType = NotificationConstants.AdditionalRescueSupportType,
-            Title = "Reinforcement", Content = "Need two people", TargetId = sosId });
-        var service = new DispatcherRescueService(sos.Object, users.Object, rescues.Object, notifications.Object,
-            recipients.Object, Mock.Of<INotificationRealtimePublisher>(), TimeProvider.System,
-            Mock.Of<ILogger<DispatcherRescueService>>(), additional.Object);
-        for (var i = 0; i < 5; i++) await service.InviteSupporterAsync(Guid.NewGuid(), sosId, Guid.NewGuid());
-        recipients.Verify(r => r.AddAsync(It.Is<NotificationRecipient>(n => n.NotificationId == additionalId), It.IsAny<CancellationToken>()), Times.Exactly(5));
-        Assert.AreEqual(0, request.AcceptedSupporterCount);
-        rescues.Verify(r => r.AddAsync(It.IsAny<RescueRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        var sosId = Guid.NewGuid(); var owner = Guid.NewGuid(); var dispatcher = Guid.NewGuid();
+        var coordination = new Mock<ISupporterCoordinationService>();
+        var assignment = new SupportAssignment(Guid.NewGuid(), sosId, owner, "Supporter", "Requester", "pending", DateTime.UtcNow, null, 10, 106);
+        coordination.Setup(c => c.AssignmentsAsync(sosId, null, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<SupportAssignment>());
+        coordination.Setup(c => c.AssignAsync(dispatcher, It.Is<AssignSupporterRequest>(r => r.SosRequestId == sosId && r.SupporterId == owner && r.RadiusKm == 10), It.IsAny<CancellationToken>())).ReturnsAsync(assignment);
+        var service = new DispatcherRescueService(Mock.Of<ISosRequestRepository>(), Mock.Of<IUserRepository>(), Mock.Of<IRescueRepository>(), coordination.Object, TimeProvider.System);
+        var first = await service.InviteSupporterAsync(dispatcher, sosId, owner);
+        Assert.IsFalse(first.AlreadyInvited);
+        coordination.Setup(c => c.AssignmentsAsync(sosId, null, It.IsAny<CancellationToken>())).ReturnsAsync(new[] { assignment });
+        var retry = await service.InviteSupporterAsync(dispatcher, sosId, owner);
+        Assert.IsTrue(retry.AlreadyInvited);
+        Assert.AreEqual(first.InvitedAt, retry.InvitedAt);
+        coordination.Verify(c => c.AssignAsync(dispatcher, It.IsAny<AssignSupporterRequest>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [TestMethod]
-    public async Task GetSupportersAsync_ReturnsReadyAndNotReadySupporters()
+    public async Task CandidatesRejectMissingStaleFutureGpsBusyAndSelfAndSortEligibleNearestFirst()
     {
-        var sosId = Guid.CreateVersion7();
-        var readyId = Guid.CreateVersion7();
-        var notReadyId = Guid.CreateVersion7();
-        var sosRequests = new Mock<ISosRequestRepository>();
-        var users = new Mock<IUserRepository>();
-        var rescues = new Mock<IRescueRepository>();
-        var notifications = new Mock<INotificationRepository>();
-        sosRequests.Setup(repository => repository.GetByRequestIdAsync(
-                sosId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(NewSos(sosId));
-        users.Setup(repository => repository.GetUsersAsync(
-                "Supporter", null, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
-                NewSupporter(readyId, true),
-                NewSupporter(notReadyId, false)
-            ]);
-        rescues.Setup(repository => repository.GetBusySupporterIdsAsync(
-                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
-        rescues.Setup(repository => repository.GetActiveBySosAsync(
-                sosId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        notifications.Setup(repository => repository.GetAppUserRecipientIdsAsync(
-                sosId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        var service = CreateService(
-            sosRequests.Object, users.Object, rescues.Object, notifications.Object);
-
+        var sosId = Guid.NewGuid(); var requester = Guid.NewGuid(); var near = Supporter(106.001); var far = Supporter(106.02);
+        var missing = Supporter(106); missing.SupportLocation = null;
+        var stale = Supporter(106); stale.SupportLocationCapturedAt = DateTime.UtcNow.AddMinutes(-7);
+        var future = Supporter(106); future.SupportLocationCapturedAt = DateTime.UtcNow.AddMinutes(2);
+        var busy = Supporter(106); var self = Supporter(106); self.AppUserId = requester;
+        var invalid = Supporter(190); var outside = Supporter(107);
+        var users = new Mock<IUserRepository>(); var sos = new Mock<ISosRequestRepository>(); var rescues = new Mock<IRescueRepository>();
+        users.Setup(r => r.GetUsersAsync("Supporter", null, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(new[] { far, missing, stale, future, busy, self, invalid, outside, near });
+        sos.Setup(r => r.GetByRequestIdAsync(sosId, It.IsAny<CancellationToken>())).ReturnsAsync(new SosRequest { SosRequestId = sosId, RequesterUserId = requester, Status = "pending", Location = new Point(106,10) });
+        rescues.Setup(r => r.GetActiveBySosAsync(sosId, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<RescueRequest>());
+        rescues.Setup(r => r.GetBusySupporterIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid> { busy.AppUserId });
+        rescues.Setup(r => r.GetPageAsync(It.IsAny<Expression<Func<RescueRequest,bool>>>(), It.IsAny<Expression<Func<RescueRequest,object>>>(), 1, 10000, It.IsAny<CancellationToken>())).ReturnsAsync((Array.Empty<RescueRequest>(), 0));
+        var coordination = new Mock<ISupporterCoordinationService>();
+        coordination.Setup(c => c.AssignmentsAsync(sosId, null, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<SupportAssignment>());
+        var service = new DispatcherRescueService(sos.Object, users.Object, rescues.Object, coordination.Object, TimeProvider.System);
         var result = await service.GetSupportersAsync(sosId);
-
-        Assert.AreEqual(2, result.Count);
-        Assert.AreEqual(readyId, result[0].SupporterUserId);
-        Assert.IsTrue(result[0].CanInvite);
-        Assert.AreEqual("https://example.test/supporter.jpg", result[0].AvatarUrl);
-        Assert.AreEqual("Can Tho - Ninh Kieu", result[0].Address);
-        Assert.AreEqual("92", result[0].ProvinceCode);
-        var notReady = result.Single(item => item.SupporterUserId == notReadyId);
-        Assert.IsFalse(notReady.IsReadyToHelp);
-        Assert.IsFalse(notReady.CanInvite);
-        Assert.AreEqual("Not Ready to help", notReady.UnavailableReason);
+        CollectionAssert.AreEqual(new[] { near.AppUserId, far.AppUserId }, result.Where(r => r.CanInvite).Select(r => r.SupporterUserId).ToArray());
+        Assert.IsNull(result.Single(r => r.SupporterUserId == missing.AppUserId).DistanceKm);
+        Assert.IsNull(result.Single(r => r.SupporterUserId == invalid.AppUserId).DistanceKm);
+        Assert.IsTrue(result.Where(r => !r.CanInvite).All(r => !string.IsNullOrEmpty(r.UnavailableReason)));
     }
 
-    [TestMethod]
-    public async Task InviteSupporterAsync_AddsOnlyTargetedRecipientAndPublishesInvitation()
-    {
-        var sosId = Guid.CreateVersion7();
-        var supporterId = Guid.CreateVersion7();
-        var dispatcherId = Guid.CreateVersion7();
-        var sosRequests = new Mock<ISosRequestRepository>();
-        var users = new Mock<IUserRepository>();
-        var rescues = new Mock<IRescueRepository>();
-        var notifications = new Mock<INotificationRepository>();
-        var recipients = new Mock<IGenericRepository<NotificationRecipient>>();
-        var realtime = new Mock<INotificationRealtimePublisher>();
-        var notification = new Notification
-        {
-            NotificationId = sosId,
-            NotificationType = NotificationConstants.SosAlertType,
-            Title = "Nearby SOS request",
-            Content = "A community member needs support.",
-            TargetType = NotificationConstants.SosRequestTarget,
-            TargetId = sosId,
-            CreatedAt = DateTime.UtcNow,
-            LifecycleStatus = NotificationConstants.SentStatus
-        };
-        NotificationRecipient? addedRecipient = null;
-        sosRequests.Setup(repository => repository.GetByRequestIdAsync(
-                sosId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(NewSos(sosId));
-        users.Setup(repository => repository.GetByIdAsync(
-                It.Is<object[]>(keys => (Guid)keys[0] == supporterId),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(NewSupporter(supporterId, true));
-        rescues.Setup(repository => repository.GetActiveBySosAsync(
-                sosId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        rescues.Setup(repository => repository.GetBusySupporterIdsAsync(
-                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
-        notifications.Setup(repository => repository.GetAppUserRecipientIdsAsync(
-                sosId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        notifications.Setup(repository => repository.GetByIdAsync(
-                It.Is<object[]>(keys => (Guid)keys[0] == sosId),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(notification);
-        recipients.Setup(repository => repository.AddAsync(
-                It.IsAny<NotificationRecipient>(), It.IsAny<CancellationToken>()))
-            .Callback<NotificationRecipient, CancellationToken>((item, _) => addedRecipient = item)
-            .Returns(Task.CompletedTask);
-        recipients.Setup(repository => repository.SaveChangesAsync(
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1);
-        realtime.Setup(publisher => publisher.PublishToUserAsync(
-                supporterId, It.IsAny<NotificationResponse>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        var service = CreateService(
-            sosRequests.Object,
-            users.Object,
-            rescues.Object,
-            notifications.Object,
-            recipients.Object,
-            realtime.Object);
-
-        var result = await service.InviteSupporterAsync(
-            dispatcherId, sosId, supporterId);
-
-        Assert.IsFalse(result.AlreadyInvited);
-        Assert.IsNotNull(addedRecipient);
-        Assert.AreEqual(sosId, addedRecipient.NotificationId);
-        Assert.AreEqual(supporterId, addedRecipient.AppUserId);
-        realtime.Verify(publisher => publisher.PublishToUserAsync(
-            supporterId, It.IsAny<NotificationResponse>(), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    private static DispatcherRescueService CreateService(
-        ISosRequestRepository sosRequests,
-        IUserRepository users,
-        IRescueRepository rescues,
-        INotificationRepository notifications,
-        IGenericRepository<NotificationRecipient>? recipients = null,
-        INotificationRealtimePublisher? realtime = null) => new(
-        sosRequests,
-        users,
-        rescues,
-        notifications,
-        recipients ?? Mock.Of<IGenericRepository<NotificationRecipient>>(),
-        realtime ?? Mock.Of<INotificationRealtimePublisher>(),
-        TimeProvider.System,
-        Mock.Of<ILogger<DispatcherRescueService>>());
-
-    private static SosRequest NewSos(Guid id) => new()
-    {
-        SosRequestId = id,
-        RequesterUserId = Guid.CreateVersion7(),
-        DangerLevel = "high",
-        Status = "pending",
-        Location = new Point(106.7, 10.77) { SRID = 4326 },
-        TriggeredAt = DateTime.UtcNow
-    };
-
-    private static AppUser NewSupporter(Guid id, bool ready) => new()
-    {
-        AppUserId = id,
-        ConnectionCode = id.ToString("N"),
-        UserType = "Supporter",
-        FullName = ready ? "Ready Supporter" : "Not Ready Supporter",
-        AvatarUrl = "https://example.test/supporter.jpg",
-        Email = $"{id}@example.test",
-        Status = "active",
-        SupporterStatus = "active",
-        IsAvailableForSupport = ready,
-        Address = "Can Tho - Ninh Kieu",
-        ProvinceCode = "92",
-        CommuneCode = "31117",
-        SupportLocation = new Point(106.705, 10.775) { SRID = 4326 },
+    private static AppUser Supporter(double longitude) => new() {
+        AppUserId = Guid.NewGuid(), UserType = "Supporter", Status = "active", SupporterStatus = "active",
+        FullName = "Supporter", CredibilityScore = 100, IsAvailableForSupport = true, SupportLocation = new Point(longitude,10),
         SupportLocationCapturedAt = DateTime.UtcNow
     };
 }

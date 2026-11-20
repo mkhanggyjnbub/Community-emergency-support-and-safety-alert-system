@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Policies.Credibility;
 using SOS.BLL.DTOs.Map;
 using SOS.Shared.Constants;
 using SOS.Shared.Exceptions;
@@ -18,11 +19,16 @@ public sealed class MapController : ControllerBase
     private const string CheckpointManagerRole = "MapModerator";
     private const string SafetyVerifierRoles = "Customer,Supporter";
     private const string DangerZoneViewerRoles = "Customer,Supporter,Administrator,Dispatcher,MapModerator";
+    private const string MapWriterRoles = "Customer,Supporter,MapModerator";
     private readonly IMapService _mapService;
+    private readonly ICredibilityAccessService _credibilityAccessService;
 
-    public MapController(IMapService mapService)
+    public MapController(
+        IMapService mapService,
+        ICredibilityAccessService credibilityAccessService)
     {
         _mapService = mapService;
+        _credibilityAccessService = credibilityAccessService;
     }
 
     [HttpGet("configuration")]
@@ -264,7 +270,7 @@ public sealed class MapController : ControllerBase
         CancellationToken cancellationToken) =>
         Ok(await _mapService.GetCheckpointsAsync(false, cancellationToken));
 
-    [Authorize]
+    [Authorize(Roles = SafetyVerifierRoles)]
     [HttpGet("checkpoints/mine")]
     public async Task<ActionResult<IReadOnlyList<CheckpointResponse>>> GetOwnedCheckpoints(
         CancellationToken cancellationToken)
@@ -304,7 +310,7 @@ public sealed class MapController : ControllerBase
         return image is null ? NotFound() : File(image.Bytes, image.ContentType);
     }
 
-    [Authorize]
+    [Authorize(Roles = SafetyVerifierRoles)]
     [EnableRateLimiting("map-submissions")]
     [HttpPost("checkpoints")]
     [RequestSizeLimit(12 * 1024 * 1024)]
@@ -316,6 +322,10 @@ public sealed class MapController : ControllerBase
     {
         var userId = ResolveSubjectId(AuthConstants.UserLoginType);
         if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        await _credibilityAccessService.EnsureAllowedAsync(
+            userId.Value,
+            CredibilityFeatureCodes.CheckpointWrite,
+            cancellationToken);
         if (form.ClientRequestId == Guid.Empty
             || !Guid.TryParse(idempotencyKey, out var headerId)
             || headerId != form.ClientRequestId)
@@ -449,7 +459,7 @@ public sealed class MapController : ControllerBase
         }
     }
 
-    [Authorize]
+    [Authorize(Roles = MapWriterRoles)]
     [HttpPut("checkpoints/{checkpointId:guid}")]
     [RequestSizeLimit(12 * 1024 * 1024)]
     public async Task<IActionResult> UpdateCheckpoint(
@@ -464,6 +474,10 @@ public sealed class MapController : ControllerBase
                 var userId = ResolveSubjectId(AuthConstants.UserLoginType);
                 if (userId is null)
                     return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
+                await _credibilityAccessService.EnsureAllowedAsync(
+                    userId.Value,
+                    CredibilityFeatureCodes.CheckpointWrite,
+                    cancellationToken);
                 if (form.Image is not null)
                     return BadRequest(ApiResponse<object>.Fail(
                         "Users can change checkpoint details, visibility, and expiry, but cannot replace the photo."));
@@ -544,7 +558,7 @@ public sealed class MapController : ControllerBase
         }
     }
 
-    [Authorize]
+    [Authorize(Roles = MapWriterRoles)]
     [HttpDelete("checkpoints/{checkpointId:guid}")]
     public async Task<IActionResult> DeleteCheckpoint(
         Guid checkpointId,
@@ -562,6 +576,10 @@ public sealed class MapController : ControllerBase
             var userId = ResolveSubjectId(AuthConstants.UserLoginType);
             if (userId is null)
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
+            await _credibilityAccessService.EnsureAllowedAsync(
+                userId.Value,
+                CredibilityFeatureCodes.CheckpointWrite,
+                cancellationToken);
             if (await _mapService.DeleteOwnedPrivateCheckpointAsync(
                     checkpointId, userId.Value, cancellationToken))
                 return NoContent();
@@ -599,7 +617,7 @@ public sealed class MapController : ControllerBase
         CancellationToken cancellationToken) =>
         Ok(await _mapService.GetDangerousRoutesAsync(false, cancellationToken));
 
-    [Authorize]
+    [Authorize(Roles = SafetyVerifierRoles)]
     [HttpGet("dangerous-routes/mine")]
     public async Task<ActionResult<IReadOnlyList<DangerousRouteResponse>>> GetOwnedDangerousRoutes(
         CancellationToken cancellationToken)
@@ -632,7 +650,7 @@ public sealed class MapController : ControllerBase
         return image is null ? NotFound() : File(image.Bytes, image.ContentType);
     }
 
-    [Authorize]
+    [Authorize(Roles = SafetyVerifierRoles)]
     [EnableRateLimiting("map-submissions")]
     [HttpPost("dangerous-routes")]
     [RequestSizeLimit(12 * 1024 * 1024)]
@@ -642,6 +660,10 @@ public sealed class MapController : ControllerBase
     {
         var userId = ResolveSubjectId(AuthConstants.UserLoginType);
         if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        await _credibilityAccessService.EnsureAllowedAsync(
+            userId.Value,
+            CredibilityFeatureCodes.DangerousRouteWrite,
+            cancellationToken);
         if (form.Image is null)
             return BadRequest(ApiResponse<object>.Fail("A dangerous route photo is required."));
         try
@@ -720,7 +742,7 @@ public sealed class MapController : ControllerBase
         }
     }
 
-    [Authorize]
+    [Authorize(Roles = MapWriterRoles)]
     [HttpPut("dangerous-routes/{routeId:guid}")]
     public async Task<IActionResult> UpdateDangerousRoute(
         Guid routeId,
@@ -734,6 +756,10 @@ public sealed class MapController : ControllerBase
                 var userId = ResolveSubjectId(AuthConstants.UserLoginType);
                 if (userId is null)
                     return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
+                await _credibilityAccessService.EnsureAllowedAsync(
+                    userId.Value,
+                    CredibilityFeatureCodes.DangerousRouteWrite,
+                    cancellationToken);
                 if (string.Equals(request.Visibility?.Trim(), "private", StringComparison.OrdinalIgnoreCase))
                     return Ok(await _mapService.UpdateOwnedPrivateDangerousRouteAsync(
                         routeId,
@@ -820,7 +846,7 @@ public sealed class MapController : ControllerBase
         }
     }
 
-    [Authorize]
+    [Authorize(Roles = MapWriterRoles)]
     [HttpDelete("dangerous-routes/{routeId:guid}")]
     public async Task<IActionResult> DeleteDangerousRoute(Guid routeId, CancellationToken cancellationToken)
     {
@@ -832,6 +858,10 @@ public sealed class MapController : ControllerBase
             var userId = ResolveSubjectId(AuthConstants.UserLoginType);
             if (userId is null)
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
+            await _credibilityAccessService.EnsureAllowedAsync(
+                userId.Value,
+                CredibilityFeatureCodes.DangerousRouteWrite,
+                cancellationToken);
             if (await _mapService.DeleteOwnedPrivateDangerousRouteAsync(
                     routeId, userId.Value, cancellationToken))
                 return NoContent();

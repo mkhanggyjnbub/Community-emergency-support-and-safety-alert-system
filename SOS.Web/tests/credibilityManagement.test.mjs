@@ -44,6 +44,23 @@ test("loads current credibility and history for the selected account", async () 
   assert.deepEqual(history.items, []);
 });
 
+test("administrator loads computed access for the selected account", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url: new URL(url), options };
+    return json({
+      success: true,
+      data: { score: 49, level: "Restricted", requiredScoreForFullAccess: 50, features: [] },
+    });
+  };
+
+  const result = await credibilityService.getAccess("user/1", "admin-token");
+
+  assert.equal(request.url.pathname, "/api/credibility/users/user%2F1/access");
+  assert.equal(request.options.headers.Authorization, "Bearer admin-token");
+  assert.equal(result.level, "Restricted");
+});
+
 test("updates credibility with an audited point delta and reason", async () => {
   let request;
   globalThis.fetch = async (url, options) => {

@@ -10,16 +10,15 @@
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
 <body class="login-page auth-surface">
-  <header data-component="navbar"></header>
+
  <main class="auth-layout login-layout">
  <div class="login-shell">
  <section class="page-card auth-card login-card" aria-labelledby="login-title">
- <header class="login-heading">
- <a class="login-brand" href="../../index.html" aria-label="Community SOS home"><img src="../../assets/images/community-mark.svg" width="56" height="56" alt=""></a>
- <h1 id="login-title">Community SOS</h1><p>Staff Portal</p>
- </header>
+
+ <a class="login-brand" href="../../index.html" aria-label="Community SOS home"><img src="../../assets/images/SOS_Community.png" width="56" height="56" alt=""></a>
  <form class="auth-form login-form" id="staffLoginForm" data-feature="login" data-login-type="STAFF">
  <div class="login-field">
  <label for="email">Staff email address</label>
@@ -40,7 +39,7 @@
  <p id="google-note" class="login-google-note" role="status" hidden></p>
 
  </section>
- 
+
  </div>
  </main>
  <script type="module">
@@ -50,7 +49,6 @@
  mountLogin(document.querySelector('[data-feature="login"]'));
  mountPasswordToggle(document.querySelector('[data-password-toggle]'), document.getElementById('password'));
  </script>
-  <footer data-component="footer"></footer>
   <script type="module" src="../../js/components/authLayout.js?v=20261116.2"></script>
 </body>
 </html>

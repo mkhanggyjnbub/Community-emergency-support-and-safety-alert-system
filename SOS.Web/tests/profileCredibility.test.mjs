@@ -86,6 +86,34 @@ test("loads current credibility and paged history for the signed-in user", async
   assert.equal(requests[1].searchParams.get("pageNumber"), "2");
 });
 
+test("loads the current user's computed feature access status", async () => {
+  let requestUrl;
+  globalThis.fetch = async (url) => {
+    requestUrl = new URL(url);
+    return json({
+      success: true,
+      data: {
+        score: 35,
+        level: "Restricted",
+        requiredScoreForFullAccess: 50,
+        features: [{
+          featureCode: "COMMENT_CREATE",
+          accessMode: "Deny",
+          isAllowed: false,
+          requiredScore: 50,
+          message: "This feature requires a credibility score of at least 50.",
+        }],
+      },
+    });
+  };
+
+  const access = await credibilityService.getAccess();
+
+  assert.equal(requestUrl.pathname, "/api/credibility/access");
+  assert.equal(access.score, 35);
+  assert.equal(access.features[0].accessMode, "Deny");
+});
+
 test("submits a restore request for one credibility deduction", async () => {
   let captured;
   globalThis.fetch = async (url, options) => {

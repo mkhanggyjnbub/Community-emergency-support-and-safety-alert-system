@@ -38,6 +38,9 @@ class AppUserCacheDao {
     final now = DateTime.now().toUtc();
     return {
       'support_points': user.supportPoints,
+      AppUserCacheTable.isEkycVerified: user.isEkycVerified == null
+          ? null
+          : (user.isEkycVerified! ? 1 : 0),
       'gender': user.gender,
       'date_of_birth': user.dateOfBirth,
       'address': user.address,
@@ -72,6 +75,9 @@ class AppUserCacheDao {
   UserModel _fromMap(Map<String, Object?> map) {
     return UserModel(
       supportPoints: map['support_points'] as int?,
+      isEkycVerified: map[AppUserCacheTable.isEkycVerified] == null
+          ? null
+          : map[AppUserCacheTable.isEkycVerified] == 1,
       gender: map['gender'] as String?,
       dateOfBirth: map['date_of_birth'] as String?,
       address: map['address'] as String?,

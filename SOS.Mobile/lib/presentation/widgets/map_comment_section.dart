@@ -1,3 +1,7 @@
+import '../../models/report_model.dart';
+import '../../providers/session_provider.dart';
+import '../screens/report/submit_report_screen.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/comment_model.dart';
 import '../../providers/comment_provider.dart';
+import '../../providers/credibility_provider.dart';
 
 class MapCommentSection extends StatefulWidget {
   const MapCommentSection({
@@ -66,7 +71,7 @@ class _MapCommentSectionState extends State<MapCommentSection> {
     provider.collapse();
     await WidgetsBinding.instance.endOfFrame;
     final sectionContext = _sectionKey.currentContext;
-    if (!mounted || sectionContext == null) return;
+    if (!mounted || sectionContext == null || !sectionContext.mounted) return;
     await Scrollable.ensureVisible(
       sectionContext,
       duration: const Duration(milliseconds: 220),
@@ -349,33 +354,15 @@ class _CommentTile extends StatelessWidget {
       if (confirmed == true) await provider.delete(comment);
       return;
     }
-    final controller = TextEditingController();
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Report comment'),
-        content: TextField(
-          controller: controller,
-          maxLength: 1000,
-          maxLines: 4,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Reason'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('Submit'),
-          ),
-        ],
-      ),
+    if (!comment.canReport ||
+        comment.author.userId ==
+            context.read<SessionProvider>().currentUser?.id) {
+      return;
+    }
+    await openUserReport(
+      context,
+      ReportTarget(type: 'comment', id: comment.id, name: comment.content),
     );
-    controller.dispose();
-    if (reason?.trim().isNotEmpty == true)
-      await provider.report(comment, reason!);
   }
 
   static String _formatTime(DateTime value) {
@@ -402,72 +389,101 @@ class _MapCommentComposerState extends State<MapCommentComposer> {
   }
 
   @override
-  Widget build(BuildContext context) => Consumer<CommentProvider>(
-    builder: (context, provider, _) => Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: _controller,
-            maxLength: 1000,
-            minLines: 1,
-            maxLines: 4,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              hintText: 'Write a comment...',
-              border: const OutlineInputBorder(),
-              suffixIcon: IconButton(
-                tooltip: provider.isCommentCooldownActive
-                    ? 'Please wait ${provider.commentCooldownSeconds} seconds'
-                    : 'Post comment',
-                onPressed:
-                    provider.isSubmitting ||
-                        provider.isRefreshing ||
-                        provider.isCommentCooldownActive ||
-                        _controller.text.trim().isEmpty
-                    ? null
-                    : () async {
-                        final sent = await provider.create(_controller.text);
-                        if (sent && context.mounted) {
-                          _controller.clear();
-                          FocusScope.of(context).unfocus();
-                          setState(() {});
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                provider.errorMessage ?? 'Comment posted.',
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                icon: provider.isSubmitting
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : provider.isCommentCooldownActive
-                    ? Text(
-                        'Wait ${provider.commentCooldownSeconds}s',
-                        style: Theme.of(context).textTheme.labelSmall,
-                      )
-                    : const Icon(Icons.send_outlined),
+  Widget build(BuildContext context) {
+    final credibility = context.watch<CredibilityProvider?>();
+    return Consumer<CommentProvider>(
+      builder: (context, provider, _) {
+        final access = credibility?.accessFor('COMMENT_CREATE');
+        final restricted = access?.isAllowed == false;
+        void showRestriction() {
+          final score = credibility?.accessStatus?.score;
+          final required = access?.requiredScore ?? 50;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Creating comments requires at least $required credibility points.'
+                '${score == null ? '' : ' Current score: $score.'}',
               ),
             ),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _controller,
+                readOnly: restricted,
+                onTap: restricted ? showRestriction : null,
+                maxLength: 1000,
+                minLines: 1,
+                maxLines: 4,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Write a comment...',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    tooltip: restricted
+                        ? 'Comments are locked by your credibility score'
+                        : provider.isCommentCooldownActive
+                        ? 'Please wait ${provider.commentCooldownSeconds} seconds'
+                        : 'Post comment',
+                    onPressed: restricted
+                        ? showRestriction
+                        : provider.isSubmitting ||
+                              provider.isRefreshing ||
+                              provider.isCommentCooldownActive ||
+                              _controller.text.trim().isEmpty
+                        ? null
+                        : () async {
+                            final sent = await provider.create(
+                              _controller.text,
+                            );
+                            if (sent && context.mounted) {
+                              _controller.clear();
+                              FocusScope.of(context).unfocus();
+                              setState(() {});
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    provider.errorMessage ?? 'Comment posted.',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                    icon: provider.isSubmitting
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : provider.isCommentCooldownActive
+                        ? Text(
+                            'Wait ${provider.commentCooldownSeconds}s',
+                            style: Theme.of(context).textTheme.labelSmall,
+                          )
+                        : const Icon(Icons.send_outlined),
+                  ),
+                ),
+              ),
+              if (provider.errorMessage != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    provider.errorMessage!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+            ],
           ),
-          if (provider.errorMessage != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                provider.errorMessage!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-        ],
-      ),
-    ),
-  );
+        );
+      },
+    );
+  }
 }
 
 class _CommentError extends StatelessWidget {

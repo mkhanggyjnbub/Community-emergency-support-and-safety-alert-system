@@ -18,7 +18,7 @@ test('Administrator and MapModerator cannot load applications',async()=>{
  }
 });
 test('Dispatcher must supply rejection reason and reviewed application becomes read-only',async()=>{
- await mountRegistrationManagement();document.querySelector('#registrationRows button').click();await settle();document.getElementById('registrationReject').click();await settle();expect(service.reject).not.toHaveBeenCalled();
+ await mountRegistrationManagement();document.querySelector('#registrationRows .registration-row').click();await settle();document.getElementById('registrationReject').click();await settle();expect(service.reject).not.toHaveBeenCalled();
  document.getElementById('registrationRejectionReason').value='Please provide more information';service.reject.mockResolvedValue({status:'rejected'});service.detail.mockResolvedValue({...item,application:{...item.application,status:'rejected'}});document.getElementById('registrationReject').click();document.querySelector('.system-dialog__button--primary').click();await settle();
  expect(service.reject).toHaveBeenCalledWith('application','Please provide more information');expect(document.getElementById('registrationReview').hidden).toBe(true);
 });

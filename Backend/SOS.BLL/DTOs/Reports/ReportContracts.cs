@@ -20,6 +20,19 @@ public sealed record ReportListRequest(
 public sealed record CreatedReportResponse(
     Guid ReportId, string TargetType, Guid TargetId, string Status, DateTime CreatedAt);
 
+public sealed record ReportSubmissionAccessResponse(
+    int Score,
+    string Level,
+    string AccessMode,
+    bool IsAllowed,
+    int Limit,
+    int Used,
+    int Remaining,
+    int WindowMinutes,
+    bool RequiresReview,
+    bool SeriousSafetyReportsAlwaysAccepted,
+    string Message);
+
 public sealed record ReportListItemResponse(
     Guid ReportId, string TargetType, Guid TargetId, string Reason, string Status,
     Guid ReporterUserId, string ReporterName, DateTime CreatedAt,
@@ -30,7 +43,13 @@ public sealed record ReportListResponse(
 
 public sealed record ReportTargetResponse(
     string Type, Guid Id, bool IsAvailable, string? Name, string? Content, string? Status,
-    Guid? AuthorUserId = null, string? AuthorName = null, string? ParentType = null, Guid? ParentId = null, double? Latitude = null, double? Longitude = null);
+    Guid? AuthorUserId = null, string? AuthorName = null, string? ParentType = null, Guid? ParentId = null, double? Latitude = null, double? Longitude = null)
+{
+    public string? RiskLevel { get; init; }
+    public DateTime? CreatedAt { get; init; }
+    public DateTime? UpdatedAt { get; init; }
+    public bool HasImage { get; init; }
+}
 
 public sealed record ReportStatusHistoryResponse(
     Guid ActivityId, string? PreviousStatus, string Status, Guid? ReviewerStaffId,
@@ -39,7 +58,10 @@ public sealed record ReportStatusHistoryResponse(
 public sealed record ReportDetailResponse(
     ReportListItemResponse Report, ReportTargetResponse Target, string? ReviewerName,
     IReadOnlyList<string> AllowedNextStatuses, IReadOnlyList<ReportStatusHistoryResponse> History, string? ImageUrl = null,
-    bool CanDeductCredibility = false, Guid? ReportedBehaviorId = null, ReportPenaltySummary? Penalty = null);
+    bool CanDeductCredibility = false, Guid? ReportedBehaviorId = null, ReportPenaltySummary? Penalty = null)
+{
+    public string? ReportedBehaviorName { get; init; }
+}
 
 public sealed record ReportPenaltySummary(Guid? ViolationRecordId, int DeductedPoints, int? BalanceAfter,
     bool AlreadyApplied, string? SkippedReason = null, int SupportDeductedPoints = 0, int? SupportBalanceAfter = null,

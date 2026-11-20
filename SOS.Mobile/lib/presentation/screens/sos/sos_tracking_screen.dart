@@ -84,8 +84,7 @@ class _ActiveSosSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sos = provider.activeSos;
-    final delivered =
-        sos?.serverSosId != null || provider.syncState == SosSyncState.success;
+    final delivered = sos?.serverSosId != null;
     final supporterAccepted = provider.activeSupporterCount > 0;
     return DecoratedBox(
       key: const ValueKey('active-sos-tracking-sheet'),

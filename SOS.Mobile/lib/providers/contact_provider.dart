@@ -39,6 +39,9 @@ class ContactProvider extends ChangeNotifier {
   }
 
   Future<void> load(UserModel user) async {
+    // Do not let a background summary refresh race with an in-flight edit and
+    // restore the pre-edit snapshot after the save finishes.
+    if (saving && _userId == user.id) return;
     if (_userId != user.id) {
       contacts = const [];
       _userId = user.id;
@@ -92,7 +95,6 @@ class ContactProvider extends ChangeNotifier {
   }) async {
     final user = _session.currentUser;
     final revision = settingsUpdatedAt;
-    final sessionRevision = _revision;
     if (user == null) {
       throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
     }
@@ -115,6 +117,9 @@ class ContactProvider extends ChangeNotifier {
         'Unable to save contact settings. Please try again.',
       );
     }
+    // Invalidate reads that started before this mutation. Their repository
+    // result must not overwrite the newly saved contact list.
+    final sessionRevision = ++_revision;
     saving = true;
     notifyListeners();
     try {

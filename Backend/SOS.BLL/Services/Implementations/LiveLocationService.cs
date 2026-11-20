@@ -3,6 +3,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
 using SOS.BLL.DTOs.SafetyCircles;
+using SOS.BLL.Policies.Credibility;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -14,14 +15,17 @@ public sealed class LiveLocationService : ILiveLocationService
     private readonly ILiveLocationStore _store;
     private readonly ILiveLocationRealtimePublisher _publisher;
     private readonly TimeProvider _clock;
+    private readonly ICredibilityAccessService? _credibilityAccess;
 
     public LiveLocationService(ISafetyCircleRepository circles, ILiveLocationStore store,
-        ILiveLocationRealtimePublisher publisher, TimeProvider clock)
+        ILiveLocationRealtimePublisher publisher, TimeProvider clock,
+        ICredibilityAccessService? credibilityAccess = null)
     {
         _circles = circles;
         _store = store;
         _publisher = publisher;
         _clock = clock;
+        _credibilityAccess = credibilityAccess;
     }
 
     public async Task<LiveLocationResponse> StartAsync(Guid userId, StartLiveLocationRequest request,
@@ -103,6 +107,11 @@ public sealed class LiveLocationService : ILiveLocationService
         bool consent, CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty || circleId == Guid.Empty) throw new ArgumentException("Invalid circle or user.");
+        if (consent && _credibilityAccess is not null)
+            await _credibilityAccess.EnsureAllowedAsync(
+                userId,
+                CredibilityFeatureCodes.SafetyCircleManage,
+                cancellationToken);
         var member = await _circles.GetMemberByCircleAndUserAsync(circleId, userId, cancellationToken);
         if (member is null || member.Status != "accepted") throw new KeyNotFoundException();
         if (member.LocationSharingConsent == consent) return new LocationConsentResponse(circleId, consent);

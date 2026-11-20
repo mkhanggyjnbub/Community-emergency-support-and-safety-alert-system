@@ -7,6 +7,15 @@ namespace SOS.BLL.Services.Implementations;
 public sealed class StatisticsService(IStatisticsRepository repository, TimeProvider clock) : IStatisticsService
 {
     private static readonly string[] Kinds = ["sos", "users", "rescue", "false-sos"];
+    public async Task<StatisticsOverview> GetDispatcherOverviewAsync(StatisticsRequest request, CancellationToken ct)
+    {
+        var range = ResolveRange(request);
+        var sections = new List<StatisticsSection>();
+        // Fixed server-side allowlist: never query or return user statistics.
+        foreach (var kind in new[] { "sos", "rescue", "false-sos" })
+            sections.Add(await Section(kind, request, range, false, ct));
+        return new(range, sections);
+    }
     public async Task<StatisticsOverview> GetOverviewAsync(StatisticsRequest request, CancellationToken ct)
     {
         var range = ResolveRange(request);

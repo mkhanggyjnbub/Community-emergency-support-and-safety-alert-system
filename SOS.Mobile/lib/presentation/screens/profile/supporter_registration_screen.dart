@@ -3,6 +3,9 @@ import 'package:provider/provider.dart';
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
 import '../../../providers/supporter_registration_provider.dart';
+import '../../../providers/credibility_provider.dart';
+import '../../components/credibility_access_guard.dart';
+import '../credibility/credibility_access_screen.dart';
 import '../../components/app_page_chrome.dart';
 
 class SupporterRegistrationScreen extends StatefulWidget {
@@ -19,7 +22,10 @@ class _SupporterRegistrationScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<SupporterRegistrationProvider>().load();
+      if (mounted) {
+        context.read<SupporterRegistrationProvider>().load();
+        context.read<CredibilityProvider>().fetchAccessStatus();
+      }
     });
   }
 
@@ -32,6 +38,9 @@ class _SupporterRegistrationScreenState
   @override
   Widget build(BuildContext context) {
     final p = context.watch<SupporterRegistrationProvider>(), state = p.state;
+    final credibility = context.watch<CredibilityProvider>();
+    final registrationAccess = credibility.accessFor('SUPPORTER_REGISTER');
+    final registrationAllowed = registrationAccess?.isAllowed != false;
     return Scaffold(
       backgroundColor: AppPalette.ground,
       appBar: AppBar(
@@ -64,6 +73,15 @@ class _SupporterRegistrationScreenState
                 onPressed: p.busy
                     ? null
                     : () async {
+                        if (!await ensureCredibilityFeatureAccess(
+                          context,
+                          'SUPPORTER_REGISTER',
+                          action:
+                              'verify your identity for a Supporter application',
+                        )) {
+                          return;
+                        }
+                        if (!context.mounted) return;
                         await Navigator.pushNamed(context, AppRoutes.ekyc);
                         if (context.mounted) {
                           await context
@@ -104,10 +122,50 @@ class _SupporterRegistrationScreenState
             if (state.role == 'Supporter')
               const Text('Your account is already a Supporter.'),
             if (state.canApply) ...[
+              if (!registrationAllowed)
+                Card(
+                  color: const Color(0xFFFFF7ED),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.lock_outline,
+                          color: Color(0xFFB45309),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                registrationAccess!.requiredScore >
+                                        (credibility.accessStatus?.score ?? 0)
+                                    ? 'Requires ${registrationAccess.requiredScore} credibility points. Current score: ${credibility.accessStatus?.score ?? 0}.'
+                                    : registrationAccess.message,
+                              ),
+                              TextButton(
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        const CredibilityAccessScreen(),
+                                  ),
+                                ),
+                                child: const Text('View access status'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               const SizedBox(height: 12),
               TextField(
                 controller: reason,
-                enabled: !p.busy,
+                enabled: !p.busy && registrationAllowed,
                 maxLength: 1000,
                 maxLines: 4,
                 decoration: const InputDecoration(
@@ -119,7 +177,7 @@ class _SupporterRegistrationScreenState
               ),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: p.busy
+                onPressed: p.busy || !registrationAllowed
                     ? null
                     : () async {
                         final submitted = await p.load(reason: reason.text);

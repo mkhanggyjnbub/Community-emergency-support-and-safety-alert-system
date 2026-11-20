@@ -1,37 +1,68 @@
 import { subscribeSupporterUpdates } from '../realtime/supporterUpdates.js';
 import { supporterCoordinationService as service } from '../services/supporterCoordinationService.js';
 import { authService } from '../services/authService.js';
-import { confirmAction } from '../components/systemDialog.js';
 const cell = value => { const td = document.createElement('td'); td.textContent = value ?? '—'; return td; };
-const date = value => value ? new Date(value.endsWith('Z') || /[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`).toLocaleString() : '—';
+function copyIcon(copied=false){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ for(const [name,value]of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'}))svg.setAttribute(name,value);
+ const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+ path.setAttribute('d',copied?'M5 12l4 4L19 6':'M8 8V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3M5 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z');svg.append(path);return svg;
+}
 export async function mountSupporterCoordination(root = document) {
  const get = id => root.getElementById(id), message = get('supporterMessage'); if (!message) return;
  const session = await authService.getSession();
- if (session?.loginType !== 'STAFF' || session.role !== 'Dispatcher') { message.textContent = 'You do not have permission to access Supporter coordination.'; return; }
+ if (session?.loginType !== 'STAFF' || session.role !== 'Dispatcher') { message.textContent = 'You do not have permission to view Supporters.'; return; }
  let appliedSearch='',appliedStatus=get('supporterStatus').value,appliedAvailable=get('supporterAvailable').value;
- let page = 1, generation = 0, searchGeneration = 0, assignmentGeneration = 0, disposed = false, assigning = false, candidateSos = null, candidateRadius = null;
+ let page = 1, generation = 0, disposed = false;
+ const copyTimers = new Set();
+ function clearCopyTimers(){copyTimers.forEach(timer=>window.clearTimeout(timer));copyTimers.clear();}
  const showError = e => { message.textContent = e.message || 'Could not complete the request. Please retry.'; };
  function empty(body, columns, value) { body.replaceChildren(); const tr = document.createElement('tr'), td = cell(value); td.colSpan = columns; tr.append(td); body.append(tr); }
+
+ function contactCell(rawValue,kind){
+  const td=document.createElement('td');td.className=`supporter-${kind}`;
+  const value=typeof rawValue==='string'?rawValue.trim():'';
+  const wrapper=document.createElement('div');wrapper.className='supporter-contact';
+  const label=document.createElement('span');label.className='supporter-contact-value';label.textContent=value||'—';label.title=value;
+  wrapper.append(label);td.append(wrapper);if(!value||value==='—')return td;
+  const button=document.createElement('button');button.type='button';button.className='supporter-copy';
+  const title=`Copy ${kind}`;button.title=title;button.setAttribute('aria-label',title);button.append(copyIcon());
+  let resetTimer;
+  button.addEventListener('click',async event=>{
+   event.stopPropagation();if(disposed||button.disabled)return;
+   if(resetTimer!==undefined){window.clearTimeout(resetTimer);copyTimers.delete(resetTimer);}
+   button.disabled=true;button.replaceChildren(copyIcon());button.title=title;
+   const announcement=get('supporterCopyAnnouncement');if(announcement)announcement.textContent='';
+   try{
+    if(!globalThis.navigator?.clipboard?.writeText)throw new Error('Clipboard unavailable.');
+    await navigator.clipboard.writeText(value);
+    if(disposed||!button.isConnected)return;
+    button.replaceChildren(copyIcon(true));button.title='Copied!';
+    if(announcement)announcement.textContent=`${kind==='email'?'Email':'Phone'} copied!`;
+    resetTimer=window.setTimeout(()=>{copyTimers.delete(resetTimer);if(!disposed&&button.isConnected){button.replaceChildren(copyIcon());button.title=title;}},1800);
+    copyTimers.add(resetTimer);
+   }catch{if(!disposed&&button.isConnected)message.textContent=`Unable to copy ${kind}. Allow clipboard access or select the text and copy it manually.`;}
+   finally{if(!disposed&&button.isConnected)button.disabled=false;}
+  });
+  wrapper.append(button);return td;
+ }
  async function list() {
   const revision = ++generation; message.textContent = 'Loading Supporters...'; get('supporterPrevious').disabled = get('supporterNext').disabled = true;
   try { const result = await service.list({search:appliedSearch,status:appliedStatus,available:appliedAvailable,page,pageSize:20}); if (disposed || revision !== generation) return;
    if(page>1&&!result.items.length){page=Math.max(1,Math.ceil(result.totalCount/20));return list();}
-   const body = get('supporterRows'); body.replaceChildren(); for (const u of result.items) { const tr = document.createElement('tr'); for (const value of [u.name,u.email,u.phone,u.accountStatus,u.supporterStatus,u.available?'Available':'Unavailable',u.locationFresh?'Recent':'Missing / stale']) tr.append(cell(value)); body.append(tr); }
-   if (!result.items.length) empty(body,7,'No Supporters found.'); get('supporterPage').textContent = `Page ${page} · ${result.totalCount} Supporters`; get('supporterPrevious').disabled = page<=1; get('supporterNext').disabled = page*20>=result.totalCount; message.textContent = '';
+   const body = get('supporterRows'); clearCopyTimers(); body.replaceChildren();
+   for(const user of result.items){
+    const tr=document.createElement('tr'),name=cell(''),nameValue=document.createElement('span');
+    nameValue.className='supporter-name';nameValue.textContent=user.name??'—';nameValue.title=user.name??'';name.append(nameValue);
+    tr.append(name,contactCell(user.email,'email'),contactCell(user.phone,'phone'),cell(user.accountStatus),cell(user.supporterStatus),cell(user.available?'Available':'Unavailable'));
+    body.append(tr);
+   }
+   if (!result.items.length) empty(body,6,'No Supporters found.'); get('supporterPage').textContent = `Page ${page} / ${Math.max(1,Math.ceil(result.totalCount/20))}`; get('supporterPrevious').disabled = page<=1; get('supporterNext').disabled = page*20>=result.totalCount; message.textContent = '';
   } catch (e) { if (revision===generation && !disposed) showError(e); }
  }
- async function assignments() {
-  const id=get('coordinationSos').value, revision=++assignmentGeneration; if (!id) { empty(get('assignmentRows'),4,'Select an SOS.'); return; }
-  try { const rows=await service.assignments(id); if(disposed||revision!==assignmentGeneration||id!==get('coordinationSos').value)return;
-   const body=get('assignmentRows');body.replaceChildren();for(const a of rows){const tr=document.createElement('tr');for(const value of [a.supporterName,a.status,date(a.assignedAt),date(a.respondedAt)])tr.append(cell(value));body.append(tr);}if(!rows.length)empty(body,4,'No coordination requests yet.');
-  } catch(e){if(!disposed&&revision===assignmentGeneration)showError(e);}
- }
- function clearCandidates(){searchGeneration++;candidateSos=null;candidateRadius=null;empty(get('candidateRows'),4,'Select an SOS and search for available Supporters.');}
- async function loadSos(){get('refreshSos').disabled=true;try{const previous=get('coordinationSos').value,rows=await service.sos();if(disposed)return;const select=get('coordinationSos');select.replaceChildren(new Option('Select an active SOS',''));for(const s of rows)select.add(new Option(`${s.requesterName} · ${s.status} · ${date(s.triggeredAt)}`,s.sosRequestId));if(rows.some(s=>s.sosRequestId===previous))select.value=previous;clearCandidates();await assignments();if(!rows.length)message.textContent='No active SOS requests available.';}catch(e){showError(e);}finally{get('refreshSos').disabled=false;}}
- async function find(e){e?.preventDefault();const id=get('coordinationSos').value,radius=Number(get('coordinationRadius').value);if(!id||!Number.isFinite(radius)||radius<=0||radius>100)return;const revision=++searchGeneration;candidateSos=null;message.textContent='Finding available Supporters...';empty(get('candidateRows'),4,'Loading...');try{const rows=await service.nearby({sosRequestId:id,radiusKm:radius});if(disposed||revision!==searchGeneration)return;candidateSos=id;candidateRadius=radius;const body=get('candidateRows');body.replaceChildren();for(const item of rows){const u=item.supporter,tr=document.createElement('tr'),action=cell(''),button=document.createElement('button');button.type='button';button.className='btn-outline';button.textContent='Send request';button.addEventListener('click',async()=>{if(assigning||candidateSos!==id||get('coordinationSos').value!==id)return;if(!await confirmAction({title:'Send SOS support request?',message:`${u.name} will receive this request and can accept or decline it.`,detail:`Search radius: ${candidateRadius} km`,confirmLabel:'Send request',tone:'warning'}))return;assigning=true;body.querySelectorAll('button').forEach(b=>b.disabled=true);try{await service.assign({sosRequestId:id,supporterId:u.userId,radiusKm:candidateRadius});if(disposed)return;message.textContent='Support request sent. Waiting for the Supporter to respond.';button.textContent='Requested';if(revision===searchGeneration&&candidateSos===id){tr.remove();if(!body.children.length)empty(body,4,'No eligible Supporters within this radius.');}await assignments();}catch(error){showError(error);}finally{assigning=false;body.querySelectorAll('button').forEach(b=>b.disabled=b.textContent==='Requested');}});action.append(button);tr.append(cell(u.name),cell(u.phone),cell(`${item.distanceKm.toFixed(2)} km`),action);body.append(tr);}if(!rows.length)empty(body,4,'No eligible Supporters within this radius.');message.textContent='';await assignments();}catch(error){if(revision===searchGeneration&&!disposed)showError(error);}}
- get('supporterFilters').addEventListener('submit',e=>{e.preventDefault();appliedSearch=get('supporterSearch').value.trim();appliedStatus=get('supporterStatus').value;appliedAvailable=get('supporterAvailable').value;page=1;void list();});get('supporterPrevious').addEventListener('click',()=>{page--;void list();});get('supporterNext').addEventListener('click',()=>{page++;void list();});get('coordinationFilters').addEventListener('submit',find);get('coordinationSos').addEventListener('change',()=>{clearCandidates();void assignments();});get('coordinationRadius').addEventListener('input',clearCandidates);get('refreshSos').addEventListener('click',loadSos);get('refreshAssignments').addEventListener('click',assignments);
- for(const [id,coordination]of [['accountsTab',false],['coordinationTab',true]])get(id).addEventListener('click',()=>{get('supporterAccounts').hidden=coordination;get('supporterCoordination').hidden=!coordination;get('accountsTab').setAttribute('aria-pressed',String(!coordination));get('coordinationTab').setAttribute('aria-pressed',String(coordination));if(coordination)void loadSos();else void list();});
- const stopUpdates=subscribeSupporterUpdates(async()=>{if(disposed)return;await list();if(!get('supporterCoordination').hidden&&!assigning){if(candidateSos)await find();else await assignments();}},root);
- window.addEventListener('pagehide',()=>{stopUpdates();disposed=true;generation++;searchGeneration++;assignmentGeneration++;},{once:true});await list();
+ get('supporterFilters').addEventListener('submit',e=>{e.preventDefault();appliedSearch=get('supporterSearch').value.trim();appliedStatus=get('supporterStatus').value;appliedAvailable=get('supporterAvailable').value;page=1;void list();});get('supporterPrevious').addEventListener('click',()=>{page--;void list();});get('supporterNext').addEventListener('click',()=>{page++;void list();});
+ const stopUpdates=subscribeSupporterUpdates(async()=>{if(!disposed)await list();},root);
+ const cleanup=()=>{if(disposed)return;stopUpdates();disposed=true;generation++;clearCopyTimers();};
+ window.addEventListener('pagehide',cleanup,{once:true});root.addEventListener('sos:logout',cleanup,{once:true});await list();
 }
 void mountSupporterCoordination().catch(e=>{const m=document.getElementById('supporterMessage');if(m)m.textContent=e.message||'Could not verify your session.';});

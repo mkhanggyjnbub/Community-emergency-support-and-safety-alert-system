@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 18;
+  static const version = 19;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -27,6 +27,22 @@ abstract final class LocalDatabaseSchema {
     int newVersion,
   ) async {
     if (oldVersion >= version) return;
+    if (oldVersion >= 4 &&
+        oldVersion < 19 &&
+        newVersion >= 19 &&
+        !await _columnExists(
+          database,
+          AppUserCacheTable.name,
+          AppUserCacheTable.isEkycVerified,
+        )) {
+      // Preserve existing users/outboxes; unknown verification stays null until
+      // the next authoritative profile response.
+      await database.execute(
+        'ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN '
+        '${AppUserCacheTable.isEkycVerified} INTEGER '
+        'CHECK(${AppUserCacheTable.isEkycVerified} IN (0, 1))',
+      );
+    }
     if (oldVersion < 4) {
       await _migrateToVersion4WithBackups(database);
       await _repairContactPriorities(database);
@@ -671,6 +687,7 @@ abstract final class LocalDatabaseSchema {
         user_type TEXT NOT NULL CHECK(length(user_type) BETWEEN 1 AND 30),
         credibility_score INTEGER NOT NULL DEFAULT 0 CHECK(credibility_score >= 0),
         support_points INTEGER,
+        is_ekyc_verified INTEGER CHECK(is_ekyc_verified IN (0, 1)),
         gender TEXT,
         date_of_birth TEXT,
         address TEXT,

@@ -26,11 +26,23 @@ class RemoteViolationBehaviorRepository implements ViolationBehaviorRepository {
     String? audience,
   }) async {
     try {
-      return await _api.list(
-        search: search,
-        severity: severity,
-        audience: audience,
-      );
+      final items = <ViolationBehaviorModel>[];
+      var page = 1;
+      var total = 0;
+      do {
+        final result = await _api.list(
+          search: search,
+          severity: severity,
+          audience: audience,
+          pageNumber: page++,
+        );
+        total = result.totalItems;
+        if (result.items.isEmpty && items.length < total) {
+          throw const FormatException('Incomplete violation behavior catalog.');
+        }
+        items.addAll(result.items);
+      } while (items.length < total);
+      return ViolationBehaviorListModel(totalItems: total, items: items);
     } on ApiException catch (error) {
       throw AppFailure(
         _kind(error.statusCode),

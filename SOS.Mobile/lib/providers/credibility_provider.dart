@@ -1,19 +1,22 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../data/repositories/credibility_repository.dart';
 import '../models/app_failure.dart';
 import '../models/credibility_model.dart';
 import '../services/signalr_service.dart';
 
-class CredibilityProvider extends ChangeNotifier {
+class CredibilityProvider extends ChangeNotifier with WidgetsBindingObserver {
   CredibilityProvider(this._repository, {SignalRService? realtime}) {
+    WidgetsBinding.instance.addObserver(this);
     if (realtime != null) {
       _realtimeSubscriptions.add(
         realtime.onCredibilityChanged((_) => _refreshLoadedData()),
       );
       _realtimeSubscriptions.add(
         realtime.onRestoreRequestChanged((arguments) {
-          if (_pointType(arguments) == 'credibility') _refreshLoadedData();
+          if (_pointType(arguments)?.toLowerCase() == 'credibility') {
+            _refreshLoadedData();
+          }
         }),
       );
       _realtimeSubscriptions.add(
@@ -22,23 +25,34 @@ class CredibilityProvider extends ChangeNotifier {
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshLoadedData();
+  }
+
   final CredibilityRepository _repository;
   final List<RealtimeSubscription> _realtimeSubscriptions = [];
   int _currentRequestId = 0;
   int _historyRequestId = 0;
+  int _accessRequestId = 0;
+  String? _accessTargetUserId;
   bool _disposed = false;
   bool _isLoading = false;
   bool _isHistoryLoading = false;
   bool _hasLoadedCurrent = false;
   bool _hasLoadedHistory = false;
+  bool _hasLoadedAccess = false;
+  bool _isAccessLoading = false;
   bool _isSubmittingRestore = false;
   bool _isCheckInLoading = false;
   String? _currentErrorMessage;
   String? _historyErrorMessage;
   String? _restoreErrorMessage;
+  String? _accessErrorMessage;
   CredibilityModel? _credibilityData;
   CredibilityRestoreRequestModel? _lastRestoreRequest;
   CredibilityCheckInModel? _checkInData;
+  CredibilityAccessStatusModel? _accessStatus;
   List<CredibilityHistoryModel> _historyItems = [];
   int _historyPageNumber = 1;
   int _historyTotalPages = 1;
@@ -47,16 +61,56 @@ class CredibilityProvider extends ChangeNotifier {
   bool get isHistoryLoading => _isHistoryLoading;
   bool get isSubmittingRestore => _isSubmittingRestore;
   bool get isCheckInLoading => _isCheckInLoading;
+  bool get isAccessLoading => _isAccessLoading;
   String? get currentErrorMessage => _currentErrorMessage;
   String? get historyErrorMessage => _historyErrorMessage;
   String? get errorMessage => _currentErrorMessage ?? _historyErrorMessage;
   String? get restoreErrorMessage => _restoreErrorMessage;
+  String? get accessErrorMessage => _accessErrorMessage;
   CredibilityModel? get credibilityData => _credibilityData;
   CredibilityRestoreRequestModel? get lastRestoreRequest => _lastRestoreRequest;
   CredibilityCheckInModel? get checkInData => _checkInData;
+  CredibilityAccessStatusModel? get accessStatus => _accessStatus;
   List<CredibilityHistoryModel> get historyItems => _historyItems;
   int get historyPageNumber => _historyPageNumber;
   int get historyTotalPages => _historyTotalPages;
+
+  CredibilityFeatureAccessModel? accessFor(String featureCode) =>
+      _accessStatus?.feature(featureCode);
+
+  Future<void> fetchAccessStatus({String? targetUserId}) async {
+    final normalizedTarget = targetUserId?.trim();
+    final requestedTarget = normalizedTarget == null || normalizedTarget.isEmpty
+        ? null
+        : normalizedTarget;
+    if (_accessTargetUserId != requestedTarget) {
+      // Do not render the previously viewed account while a different
+      // account's access status is loading.
+      _accessStatus = null;
+    }
+    _accessTargetUserId = requestedTarget;
+    _hasLoadedAccess = true;
+    final requestId = ++_accessRequestId;
+    _isAccessLoading = true;
+    _accessErrorMessage = null;
+    _notify();
+
+    try {
+      final data = await _repository.getAccessStatus(
+        targetUserId: requestedTarget,
+      );
+      if (_disposed || requestId != _accessRequestId) return;
+      _accessStatus = data;
+    } catch (error) {
+      if (_disposed || requestId != _accessRequestId) return;
+      _accessErrorMessage = _message(error);
+    } finally {
+      if (!_disposed && requestId == _accessRequestId) {
+        _isAccessLoading = false;
+        _notify();
+      }
+    }
+  }
 
   Future<void> fetchCurrentCredibility({String? targetUserId}) async {
     _hasLoadedCurrent = true;
@@ -95,7 +149,9 @@ class CredibilityProvider extends ChangeNotifier {
   }
 
   Future<bool> checkIn() async {
-    if (_disposed || _isCheckInLoading || _checkInData?.checkedInToday == true) {
+    if (_disposed ||
+        _isCheckInLoading ||
+        _checkInData?.checkedInToday == true) {
       return false;
     }
     _isCheckInLoading = true;
@@ -103,7 +159,7 @@ class CredibilityProvider extends ChangeNotifier {
     _notify();
     try {
       _checkInData = await _repository.checkIn();
-      await fetchCurrentCredibility();
+      await Future.wait([fetchCurrentCredibility(), fetchAccessStatus()]);
       return true;
     } catch (error) {
       if (_disposed) return false;
@@ -206,6 +262,9 @@ class CredibilityProvider extends ChangeNotifier {
     if (_hasLoadedHistory) {
       fetchCredibilityHistory(pageNumber: _historyPageNumber);
     }
+    if (_hasLoadedAccess) {
+      fetchAccessStatus(targetUserId: _accessTargetUserId);
+    }
   }
 
   static String? _pointType(List<Object?>? arguments) {
@@ -221,8 +280,10 @@ class CredibilityProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
     _currentRequestId++;
     _historyRequestId++;
+    _accessRequestId++;
     for (final unsubscribe in _realtimeSubscriptions) {
       unsubscribe();
     }

@@ -1,7 +1,9 @@
 import { API_CONFIG } from "../../config/apiConfig.js";
 import { storage } from "../utils/storage.js";
+import { invalidateSessionCache } from "../services/sessionCache.js";
 
 let authGeneration = 0;
+export const getAuthGeneration = () => authGeneration;
 
 class ApiClient {
   constructor(baseUrl = API_CONFIG.baseUrl, timeoutMs = API_CONFIG.timeoutMs) {
@@ -43,7 +45,8 @@ class ApiClient {
     const ensureCurrentSession = () => {
       if (!publicAuth && (generation !== authGeneration || sessionId !== storage.get("authSessionId"))) {
         const error = new Error("Session changed. Please try again.");
-        error.status = 401;
+        error.sessionChanged = true;
+        if (!storage.get("accessToken")) error.status = 401;
         throw error;
       }
     };
@@ -65,7 +68,7 @@ class ApiClient {
         body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
       });
       ensureCurrentSession();
-      if (response.status === 401 && token && !publicAuth && !retried && storage.get("refreshToken")) {
+      if (response.status === 401 && token && !publicAuth && path !== "/auth/logout" && !retried && storage.get("refreshToken")) {
         if (storage.get("accessToken") === token) await this.refreshSession();
         ensureCurrentSession();
         if (storage.get("accessToken")) {
@@ -86,8 +89,16 @@ class ApiClient {
         const error = new Error(message);
         error.status = response.status;
         error.code = typeof errorBody?.code === "string" ? errorBody.code : null;
+        error.data = errorBody?.data && typeof errorBody.data === "object"
+          ? errorBody.data
+          : null;
         const retryAfter = Number(response.headers.get("Retry-After") || errorBody?.retryAfterSeconds);
         if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfter = retryAfter;
+        else {
+          const retryDate = Date.parse(response.headers.get("Retry-After"));
+          if (Number.isFinite(retryDate)) error.retryAfter = Math.max(0, (retryDate - Date.now()) / 1000);
+        }
+        if (!publicAuth && [401, 403].includes(response.status)) invalidateSessionCache();
         if (response.status === 401 && !publicAuth && !preserveSessionOnUnauthorized
             && storage.get("accessToken") === token) clearAuthSession();
         throw error;
@@ -111,7 +122,7 @@ class ApiClient {
   async refreshSession() {
     if (this.refreshPromise) return this.refreshPromise;
     const refreshToken = storage.get("refreshToken");
-    if (!refreshToken) throw new Error("Please sign in again.");
+    if (!refreshToken) throw Object.assign(new Error("Please sign in again."), { status: 401 });
     const refresh = async () => {
       // Another tab may already have rotated the shared token while we waited.
       if (storage.get("refreshToken") !== refreshToken) return;
@@ -124,12 +135,19 @@ class ApiClient {
             || result.loginType !== storage.get("authLoginType")
             || !Number.isFinite(Date.parse(result.expiresAt)) || Date.parse(result.expiresAt) <= Date.now()) {
           clearAuthSession();
-          throw new Error("The refresh response is invalid. Please sign in again.");
+          throw Object.assign(new Error("The refresh response is invalid. Please sign in again."), { status: 401 });
         }
         storage.set("accessToken", result.token);
         storage.set("refreshToken", result.refreshToken);
+        invalidateSessionCache();
       } catch (error) {
-        if ([400, 401, 403].includes(error.status) && storage.get("refreshToken") === refreshToken) clearAuthSession();
+        // This backend returns 401 for InvalidAuthTokenException; a generic 400 is validation, not proof of expiry.
+        const invalidCredential = [401, 403].includes(error.status)
+          || (error.status === 400 && ["INVALID_REFRESH_TOKEN", "REFRESH_TOKEN_EXPIRED", "REFRESH_TOKEN_REVOKED"].includes(error.code));
+        if (invalidCredential && storage.get("refreshToken") === refreshToken) {
+          clearAuthSession();
+          error.status = 401;
+        }
         throw error;
       }
     };
@@ -143,7 +161,9 @@ class ApiClient {
 
 export function clearAuthSession() {
   authGeneration++;
+  invalidateSessionCache();
   for (const key of ["accessToken", "refreshToken", "authUserId", "authLoginType", "authSessionId"]) storage.remove(key);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("sos:auth-cleared"));
 }
 
 export const apiClient = new ApiClient();

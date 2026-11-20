@@ -23,6 +23,8 @@ class SessionProvider extends ChangeNotifier {
   bool _signingOut = false;
   Future<bool>? _refreshFuture;
   Future<void> _sessionMutation = Future.value();
+  UserModel? _unpersistedUser;
+  int? _unpersistedVersion;
   int get sessionVersion => _sessionVersion;
 
   SessionState state = SessionState.initializing;
@@ -294,41 +296,75 @@ class SessionProvider extends ChangeNotifier {
   }
 
   Future<void> refreshProfile() async {
-    final user = await _repository.readCurrentUser();
-    if (_disposed) return;
-    currentUser = user;
-    if (user == null) {
-      state = SessionState.unauthenticated;
-      accessToken = null;
-    } else if (!hasAuthenticatedSession) {
-      state = SessionState.unauthenticated;
-    }
-    _notify();
+    final version = _sessionVersion;
+    final before = currentUser;
+    // Never replace a confirmed server response with the older disk snapshot
+    // after a local write failure. A successful later profile save/GET repairs it.
+    if (before != null &&
+        before.id == _unpersistedUser?.id &&
+        version == _unpersistedVersion)
+      return;
+    await _mutateSession(() async {
+      if (_disposed ||
+          _signingOut ||
+          version != _sessionVersion ||
+          !identical(before, currentUser))
+        return;
+      final user = await _repository.readCurrentUser();
+      if (_disposed ||
+          _signingOut ||
+          version != _sessionVersion ||
+          !identical(before, currentUser))
+        return;
+      currentUser = user;
+      if (user == null) {
+        state = SessionState.unauthenticated;
+        accessToken = null;
+      } else if (!hasAuthenticatedSession) {
+        state = SessionState.unauthenticated;
+      }
+      _notify();
+    });
   }
 
   Future<void> updateUserLocally(
     UserModel updatedUser, {
     int? expectedSessionVersion,
+    bool Function()? shouldApply,
+    bool publishOnPersistenceFailure = false,
   }) async {
     final version = expectedSessionVersion ?? _sessionVersion;
     bool current() =>
         !_disposed &&
         !_signingOut &&
+        (shouldApply?.call() ?? true) &&
         version == _sessionVersion &&
         currentUser?.id == updatedUser.id;
     if (!current()) return;
     await _mutateSession(() async {
       if (!current()) return;
       final repository = _repository;
-      if (repository is MutableSessionRepository) {
-        await (repository as MutableSessionRepository).writeCurrentUser(
-          updatedUser,
-        );
+      try {
+        if (repository is MutableSessionRepository) {
+          await (repository as MutableSessionRepository).writeCurrentUser(
+            updatedUser,
+          );
+        }
+      } catch (_) {
+        if (current() && publishOnPersistenceFailure) {
+          _unpersistedUser = updatedUser;
+          _unpersistedVersion = version;
+          currentUser = updatedUser;
+          _notify();
+        }
+        rethrow;
       }
+      if (!current()) return;
+      _unpersistedUser = null;
+      _unpersistedVersion = null;
+      currentUser = updatedUser;
+      _notify();
     });
-    if (!current()) return;
-    currentUser = updatedUser;
-    _notify();
   }
 
   Future<void> applyContactSmsContent(

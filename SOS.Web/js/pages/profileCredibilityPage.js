@@ -104,6 +104,11 @@ export async function mountProfileCredibility(root = document) {
   const checkInButton = root.getElementById("credibilityCheckInButton");
   const checkInStatus = root.getElementById("credibilityCheckInStatus");
   const checkInProgress = root.getElementById("credibilityCheckInProgress");
+  const accessScore = root.getElementById("credibilityAccessScore");
+  const accessLevel = root.getElementById("credibilityAccessLevel");
+  const accessRequired = root.getElementById("credibilityAccessRequired");
+  const accessFeedback = root.getElementById("credibilityAccessFeedback");
+  const accessFeatures = root.getElementById("credibilityAccessFeatures");
   let pageNumber = 1;
   let totalPages = 1;
   let currentAudience = null;
@@ -273,6 +278,59 @@ export async function mountProfileCredibility(root = document) {
     }
   }
 
+  const featureLabels = {
+    COMMENT_CREATE: "Create comments",
+    CHECKPOINT_WRITE: "Create, update, or delete checkpoints",
+    DANGEROUS_ROUTE_WRITE: "Create, update, or delete dangerous routes",
+    REPORT_CREATE: "Submit reports",
+    SAFETY_CIRCLE_MANAGE: "Add/remove Safety Circle members, review requests, rename members, or enable location sharing",
+    SUPPORTER_REGISTER: "Register as Supporter",
+    SUPPORTER_AVAILABILITY: "Turn on Ready status",
+    SUPPORTER_ACCEPT_RESCUE: "Accept rescue missions",
+  };
+
+  const accessLabels = {
+    Allow: "Available",
+    Deny: "Locked",
+    RateLimit: "Rate limited",
+    RequireReview: "Review required",
+    ReadOnly: "Read only",
+  };
+
+  async function loadAccessStatus() {
+    accessFeedback.textContent = "Loading access status...";
+    accessFeatures.replaceChildren();
+    try {
+      const data = await credibilityService.getAccess();
+      accessScore.textContent = String(data.score);
+      accessLevel.textContent = data.level;
+      accessRequired.textContent = `${data.requiredScoreForFullAccess} points`;
+      for (const feature of data.features) {
+        const item = document.createElement("article");
+        item.className = "credibility-access-item";
+        item.dataset.mode = feature.accessMode;
+        const content = document.createElement("div");
+        const title = document.createElement("h4");
+        title.textContent = featureLabels[feature.featureCode]
+          || feature.featureCode.toLowerCase().replaceAll("_", " ");
+        const message = document.createElement("p");
+        message.textContent = feature.message || "Access is determined by your current credibility score.";
+        content.append(title, message);
+        const badge = document.createElement("span");
+        badge.className = "credibility-access-item__badge";
+        badge.textContent = accessLabels[feature.accessMode] || feature.accessMode;
+        if (!feature.isAllowed && feature.requiredScore > data.score) {
+          badge.title = `Requires ${feature.requiredScore} credibility points. Current score: ${data.score}.`;
+        }
+        item.append(content, badge);
+        accessFeatures.append(item);
+      }
+      accessFeedback.textContent = "";
+    } catch (error) {
+      accessFeedback.textContent = error.message || "Unable to load access status.";
+    }
+  }
+
   function openRestore(item) {
     restoreHistoryId.value = item.historyId;
     restoreContext.textContent = `${item.pointDelta} points · ${item.reason}`;
@@ -439,6 +497,7 @@ export async function mountProfileCredibility(root = document) {
   async function ensureTabLoaded(panelId) {
     const loaders = {
       currentCredibility: async () => Promise.all([loadCurrent(), loadCheckIn()]),
+      credibilityAccessStatus: loadAccessStatus,
       credibilityHistory: loadHistory,
       violationBehaviors: loadViolations,
       penalties: loadPenalties,
@@ -542,6 +601,7 @@ export async function mountProfileCredibility(root = document) {
       currentData = null;
       currentDataRequest = null;
       await loadCurrent();
+      await loadAccessStatus();
     } catch (error) {
       checkInStatus.textContent = error.message || "Unable to check in.";
       checkInButton.disabled = false;
@@ -583,6 +643,7 @@ export async function mountProfileCredibility(root = document) {
     credibility: "currentCredibility",
     current: "currentCredibility",
     history: "credibilityHistory",
+    access: "credibilityAccessStatus",
     violations: "violationBehaviors",
     penalties: "penalties",
     restore: "credibilityRestoreRequests",

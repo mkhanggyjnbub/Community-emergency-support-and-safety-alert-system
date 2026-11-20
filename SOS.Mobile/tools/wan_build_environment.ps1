@@ -48,7 +48,7 @@ function Restore-WanBuildDependencies {
     Push-Location -LiteralPath $MobileRoot
     try {
         & $FlutterPath pub get --enforce-lockfile
-        if ($LASTEXITCODE -ne 0) { throw 'Dependency restore failed against pubspec.lock. Do not run pub upgrade to bypass this; use the committed lockfile and pinned Flutter SDK.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Dependency restore failed against pubspec.lock. Check the resolver output above, including minimum Dart/Flutter SDK requirements in the lockfile. Do not run pub upgrade to bypass this; use the committed lockfile and pinned Flutter SDK.' }
         if ((Get-FileHash -LiteralPath (Join-Path $MobileRoot 'pubspec.lock') -Algorithm SHA256).Hash -ne $ExpectedLockSha256) {
             throw 'pubspec.lock changed during restore. WAN build stopped before compiling.'
         }
