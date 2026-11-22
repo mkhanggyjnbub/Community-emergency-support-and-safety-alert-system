@@ -12,7 +12,7 @@ for (const role of ['Administrator', 'Dispatcher', 'MapModerator']) {
     const sidebar = document.createElement('aside'); document.body.append(sidebar);
     await mountSidebar(sidebar, { role, loginType: 'STAFF' });
     expect(sidebar.querySelector('[data-nav-path="/pages/dashboard/dashboard.html"]')).not.toBeNull();
-    expect(sidebar.querySelectorAll('[data-dispatcher-only]').length).toBe(role === 'Dispatcher' ? 2 : 0);
+    expect(sidebar.querySelectorAll('[data-dispatcher-only]').length).toBe(role === 'Dispatcher' ? 3 : 0);
     for (const selector of ['[data-account-management]', '[data-statistics-management]', '[data-system-log]'])
       expect(Boolean(sidebar.querySelector(selector))).toBe(role === 'Administrator');
     for (const selector of ['[data-supporter-registration-management]', '[data-supporter-coordination]'])

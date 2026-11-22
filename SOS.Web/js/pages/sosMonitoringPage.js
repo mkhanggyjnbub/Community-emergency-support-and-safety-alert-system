@@ -206,6 +206,12 @@ function availabilityTag(candidate) {
   return tag;
 }
 
+function presenceTag(candidate) {
+  const tag = element("span", "supporter-presence", candidate.isOnline ? "Online" : "Offline");
+  tag.dataset.online = String(candidate.isOnline);
+  return tag;
+}
+
 function supporterCandidateRow(candidate, selected, onSelect) {
   const label = element("label", "supporter-candidate");
   label.dataset.available = String(candidate.canInvite);
@@ -228,7 +234,7 @@ function supporterCandidateRow(candidate, selected, onSelect) {
   identity.append(avatar, name);
 
   const status = element("span", "supporter-candidate__status");
-  status.append(availabilityTag(candidate));
+  status.append(presenceTag(candidate), availabilityTag(candidate));
   if (candidate.isBusy) status.append(element("span", "supporter-candidate__note", "Busy"));
   else if (candidate.isAssignedToThisSos) status.append(element("span", "supporter-candidate__note", "Assigned"));
   else if (candidate.isAlreadyInvited) status.append(element("span", "supporter-candidate__note", "Invited"));
@@ -421,19 +427,6 @@ function supporterGroup(title, detail, supporters, emptyMessage) {
   return group;
 }
 
-function reinforcementGroup(request, supporters) {
-  const group = supporterGroup(
-    "Reinforcement",
-    `${Number(request.acceptedSupporterCount || 0)}/${Number(request.requestedSupporterCount || 0)} assigned`,
-    supporters,
-    "Waiting for an invited Supporter to accept.",
-  );
-  group.dataset.additionalRescueRequestId = request.additionalRescueRequestId;
-  const reason = element("p", "sos-supporter-group__reason", request.reason || "No reason provided.");
-  group.insertBefore(reason, group.querySelector(".sos-tracking__supporter-list"));
-  return group;
-}
-
 function renderTracking(detailRoot, tracking, onChooseSupporter) {
   const terminal = ["resolved", "completed", "closed", "cancelled"]
     .includes(String(tracking.status || "").toLowerCase());
@@ -488,6 +481,9 @@ function renderTracking(detailRoot, tracking, onChooseSupporter) {
   chooseButton.type = "button";
   chooseButton.addEventListener("click", (event) => onChooseSupporter(event.currentTarget));
   supportActions.append(element("span", "", `${Number(tracking.acceptedSupporterCount || 0)} assigned`));
+  const additionalLink = element("a", "sos-additional-request-link", "View Additional Requests");
+  additionalLink.href = `/pages/rescue/additional-rescue-requests.html?sosId=${encodeURIComponent(tracking.sosRequestId)}`;
+  supportActions.append(additionalLink);
   if (!terminal) supportActions.append(chooseButton);
   supportHeading.append(
     element("h3", "", "Supporter progress"),
@@ -496,34 +492,15 @@ function renderTracking(detailRoot, tracking, onChooseSupporter) {
   supportSection.append(supportHeading);
 
   const supporters = tracking.supporters || [];
-  const additionalRequests = tracking.additionalRescueRequests || [];
-  const primarySupporters = supporters.filter((item) => !item.additionalRescueRequestId);
-  const knownRequestIds = new Set(additionalRequests.map((item) => item.additionalRescueRequestId));
-  const ungroupedReinforcements = supporters.filter((item) =>
-    item.additionalRescueRequestId && !knownRequestIds.has(item.additionalRescueRequestId));
-
-  if (primarySupporters.length) {
+  if (supporters.length) {
     supportSection.append(supporterGroup(
-      "Primary support",
-      `${primarySupporters.length} assigned`,
-      primarySupporters,
-      "No primary Supporter assigned.",
+      "Assigned Supporters",
+      `${supporters.length} assigned`,
+      supporters,
+      "No Supporter assigned.",
     ));
   }
-  additionalRequests.forEach((request) => {
-    const assigned = supporters.filter((item) =>
-      item.additionalRescueRequestId === request.additionalRescueRequestId);
-    supportSection.append(reinforcementGroup(request, assigned));
-  });
-  if (ungroupedReinforcements.length) {
-    supportSection.append(supporterGroup(
-      "Additional support",
-      `${ungroupedReinforcements.length} assigned`,
-      ungroupedReinforcements,
-      "No additional Supporter assigned.",
-    ));
-  }
-  if (!supporters.length && !additionalRequests.length) {
+  if (!supporters.length) {
     const empty = element("div", "sos-empty-assignment");
     empty.append(
       supportWaitIndicator(tracking, "sos-support-wait--detail"),

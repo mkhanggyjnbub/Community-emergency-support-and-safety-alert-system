@@ -16,6 +16,7 @@ const routes = Object.freeze({
   dashboard: new URL("pages/dashboard/dashboard.html", webRoot).href,
   sos: new URL("pages/sos/sos-monitoring.html", webRoot).href,
   rescue: new URL("pages/rescue/rescue-management.html", webRoot).href,
+  additionalRescueRequests: new URL("pages/rescue/additional-rescue-requests.html", webRoot).href,
   map: new URL("pages/map/map.html", webRoot).href,
   mapModeration: new URL("pages/map/checkpoint-moderation.html", webRoot).href,
   dangerousRouteModeration: new URL("pages/map/dangerous-route-moderation.html", webRoot).href,
@@ -341,6 +342,7 @@ async function bootstrap() {
   const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
   const supporterCoordinationPage = window.location.pathname.includes('/pages/supporters/');
   const supporterRegistrationPage = window.location.pathname.includes('/pages/supporter-registration/');
+  const additionalRescueRequestsPage = document.querySelector('[data-feature="additional-rescue-requests"]');
   const reportPage = window.location.pathname.includes("/pages/report/");
   const systemLogPage = window.location.pathname.includes('/pages/system-log/');
   const statisticsPage = window.location.pathname.includes('/pages/statistics/');
@@ -349,9 +351,11 @@ async function bootstrap() {
   const publicMapPage = Boolean(mapPage) && !reportMapPage
     && /\/pages\/map\/map(?:\.html)?$/.test(window.location.pathname);
   if (shell) {
-    const staffPage = systemLogPage || supporterCoordinationPage || supporterRegistrationPage || accountPage || reportPage || statisticsPage || reportMapPage || [
+    const staffPage = systemLogPage || supporterCoordinationPage || supporterRegistrationPage ||
+      additionalRescueRequestsPage || accountPage || reportPage || statisticsPage || reportMapPage || [
       routes.dashboard,
       routes.sos,
+      routes.additionalRescueRequests,
       routes.mapModeration,
       routes.dangerousRouteModeration,
       routes.violationBehaviors,
@@ -530,6 +534,14 @@ async function bootstrap() {
   const rescuePage = document.querySelector('[data-feature="rescue-management"]');
   const rescueDetailPage = document.querySelector('[data-feature="rescue-detail"]');
   const sosMonitoringPage = document.querySelector('[data-feature="sos-monitoring"]');
+  if (additionalRescueRequestsPage) {
+    if (session?.role !== "Dispatcher" || session?.loginType !== "STAFF") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountAdditionalRescueRequestsPage } = await import("./pages/additionalRescueRequestsPage.js");
+    mountAdditionalRescueRequestsPage(additionalRescueRequestsPage);
+  }
   if (settingsHome && !["Customer", "Supporter"].includes(session?.role)) {
     window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
     return;

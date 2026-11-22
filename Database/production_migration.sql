@@ -139,6 +139,18 @@ CREATE TABLE login_device (
     CONSTRAINT ck_login_device_owner CHECK ((app_user_id IS NOT NULL) <> (staff_id IS NOT NULL))
 );
 
+CREATE TABLE supporter_presence (
+    presence_id uuid PRIMARY KEY DEFAULT uuidv7(),
+    supporter_user_id uuid NOT NULL,
+    connection_id varchar(200) NOT NULL,
+    connected_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    last_heartbeat_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    disconnected_at timestamptz
+);
+
+COMMENT ON TABLE supporter_presence IS
+    'SignalR reachability leases for Supporters. Presence never changes rescue assignment status.';
+
 CREATE TABLE ekyc_verification (
     verification_id uuid PRIMARY KEY DEFAULT uuidv7(),
     app_user_id uuid NOT NULL,
@@ -308,6 +320,7 @@ CREATE TABLE rescue_request (
     cancelled_at timestamptz,
     completion_image_url varchar(2048),
     completion_submitted_at timestamptz,
+    reward_review_status varchar(20) CHECK (reward_review_status IS NULL OR reward_review_status IN ('pending', 'approved', 'rejected')),
     reviewed_at timestamptz,
     review_note text,
     CONSTRAINT ck_rescue_cancellation_details CHECK (
@@ -315,12 +328,13 @@ CREATE TABLE rescue_request (
         OR (NULLIF(btrim(cancel_reason), '') IS NOT NULL AND cancelled_at IS NOT NULL)
     ),
     CONSTRAINT ck_rescue_completion_submission CHECK (
-        status NOT IN ('pending_review', 'rejected')
+        reward_review_status IS NULL
         OR (completion_image_url IS NOT NULL AND completion_submitted_at IS NOT NULL)
     ),
     CONSTRAINT ck_rescue_completion_review CHECK (
-        (status = 'pending_review' AND reviewed_at IS NULL)
-        OR status <> 'pending_review'
+        (reward_review_status = 'pending' AND reviewed_at IS NULL)
+        OR (reward_review_status IN ('approved', 'rejected') AND reviewed_at IS NOT NULL)
+        OR reward_review_status IS NULL
     )
 );
 
@@ -770,6 +784,7 @@ ALTER TABLE notification ADD CONSTRAINT fk_notification_staff_creator FOREIGN KE
 ALTER TABLE notification_recipient ADD CONSTRAINT fk_recipient_notification FOREIGN KEY (notification_id) REFERENCES notification(notification_id) ON DELETE CASCADE;
 ALTER TABLE notification_recipient ADD CONSTRAINT fk_recipient_app_user FOREIGN KEY (app_user_id) REFERENCES app_user(app_user_id) ON DELETE CASCADE;
 ALTER TABLE notification_recipient ADD CONSTRAINT fk_recipient_staff FOREIGN KEY (staff_id) REFERENCES staff(staff_id) ON DELETE CASCADE;
+ALTER TABLE supporter_presence ADD CONSTRAINT fk_supporter_presence_user FOREIGN KEY (supporter_user_id) REFERENCES app_user(app_user_id) ON DELETE CASCADE;
 ALTER TABLE credibility_rule ADD CONSTRAINT fk_cred_rule_creator FOREIGN KEY (created_by_staff_id) REFERENCES staff(staff_id) ON DELETE RESTRICT;
 ALTER TABLE credibility_restriction_rule ADD CONSTRAINT fk_restriction_updater FOREIGN KEY (updated_by_staff_id) REFERENCES staff(staff_id) ON DELETE RESTRICT;
 ALTER TABLE penalty ADD CONSTRAINT fk_penalty_behavior FOREIGN KEY (behavior_id) REFERENCES violation_behavior(behavior_id) ON DELETE RESTRICT;
@@ -805,6 +820,8 @@ ALTER TABLE system_activity_log ADD CONSTRAINT fk_activity_staff_actor FOREIGN K
 CREATE INDEX ix_auth_token_active_expiry ON auth_token (expires_at) WHERE used_at IS NULL;
 CREATE INDEX ix_login_device_user ON login_device (app_user_id) WHERE revoked_at IS NULL;
 CREATE INDEX ix_login_device_staff ON login_device (staff_id) WHERE revoked_at IS NULL;
+CREATE INDEX ix_supporter_presence_online ON supporter_presence (supporter_user_id, last_heartbeat_at DESC) WHERE disconnected_at IS NULL;
+CREATE UNIQUE INDEX ux_supporter_presence_connection ON supporter_presence (connection_id);
 CREATE INDEX ix_ekyc_user_status ON ekyc_verification (app_user_id, status);
 CREATE INDEX ix_circle_owner ON safety_circle (owner_user_id);
 CREATE INDEX ix_circle_member_user_status ON safety_circle_member (member_user_id, status);
@@ -820,7 +837,7 @@ CREATE INDEX ix_rescue_sos_status ON rescue_request (sos_request_id, status);
 CREATE INDEX ix_rescue_supporter_status ON rescue_request (supporter_user_id, status);
 CREATE INDEX ix_rescue_supporter_assigned_at ON rescue_request (supporter_user_id, assigned_at DESC);
 CREATE INDEX ix_rescue_pending_review_submitted ON rescue_request (completion_submitted_at, rescue_request_id)
-    WHERE status = 'pending_review';
+    WHERE reward_review_status = 'pending';
 CREATE INDEX ix_additional_rescue_sos ON additional_rescue_request (sos_request_id);
 CREATE UNIQUE INDEX ux_additional_rescue_active_request
     ON additional_rescue_request (requesting_rescue_request_id)

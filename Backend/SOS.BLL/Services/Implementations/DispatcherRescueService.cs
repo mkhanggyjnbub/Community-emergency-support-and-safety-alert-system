@@ -16,10 +16,34 @@ public sealed class DispatcherRescueService(
     IRescueRepository rescues,
     INotificationRepository notifications,
     IGenericRepository<NotificationRecipient> recipients,
+    ISupporterPresenceService supporterPresence,
     INotificationRealtimePublisher realtime,
     TimeProvider timeProvider,
     ILogger<DispatcherRescueService> logger, IGenericRepository<AdditionalRescueRequest>? additionalRequests = null, IAuthUnitOfWork? work = null) : IDispatcherRescueService
 {
+    public async Task<IReadOnlyList<AdditionalRescueRequestResponse>> GetAdditionalRequestsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var items = await sosRequests.GetAdditionalRescueRequestsAsync(100, cancellationToken);
+
+        return items.Select(item => new AdditionalRescueRequestResponse(
+                item.AdditionalRescueRequestId,
+                item.SosRequestId,
+                item.RequestingRescueRequestId,
+                item.RequestingSupporterUserId,
+                item.RequestingSupporterUser.FullName,
+                item.Reason,
+                item.RequestedSupporterCount,
+                item.AcceptedSupporterCount,
+                item.Status,
+                item.SosRequest.Status,
+                item.SosRequest.DangerLevel,
+                ToOffset(item.CreatedAt)!.Value,
+                ToOffset(item.ExpiresAt)!.Value,
+                ToOffset(item.FulfilledAt)))
+            .ToArray();
+    }
+
     public async Task<IReadOnlyList<DispatcherSupporterCandidateResponse>> GetSupportersAsync(
         Guid sosRequestId,
         CancellationToken cancellationToken = default)
@@ -28,6 +52,8 @@ public sealed class DispatcherRescueService(
         var supporters = await users.GetUsersAsync(
             "Supporter", null, null, null, cancellationToken);
         var supporterIds = supporters.Select(item => item.AppUserId).ToArray();
+        var presenceStatuses = await supporterPresence.GetStatusesAsync(
+            supporterIds, cancellationToken);
         var busyIds = await rescues.GetBusySupporterIdsAsync(
             supporterIds, cancellationToken);
         var assignedIds = (await rescues.GetActiveBySosAsync(
@@ -44,6 +70,8 @@ public sealed class DispatcherRescueService(
             .Select(supporter => ToCandidate(
                 supporter,
                 requestLocation,
+                presenceStatuses.TryGetValue(supporter.AppUserId, out var presence) && presence.IsOnline,
+                presence?.LastSeenAt,
                 busyIds.Contains(supporter.AppUserId),
                 assignedIds.Contains(supporter.AppUserId),
                 invitedIds.Contains(supporter.AppUserId)))
@@ -94,6 +122,11 @@ public sealed class DispatcherRescueService(
             [supporterUserId], cancellationToken);
         if (busyIds.Contains(supporterUserId))
             throw new ConflictException("This Supporter is currently helping another SOS request.");
+        var presence = await supporterPresence.GetStatusesAsync(
+            [supporterUserId], cancellationToken);
+        if (!presence.TryGetValue(supporterUserId, out var supporterPresenceStatus) ||
+            !supporterPresenceStatus.IsOnline)
+            throw new ConflictException("This Supporter is currently offline.");
 
         var reinforcement = await OpenReinforcementAsync(sosRequestId, cancellationToken);
         if (reinforcement is null && assigned.Any(item => item.AdditionalRescueRequestId == null))
@@ -170,18 +203,21 @@ public sealed class DispatcherRescueService(
     private static DispatcherSupporterCandidateResponse ToCandidate(
         AppUser supporter,
         NetTopologySuite.Geometries.Point requestLocation,
+        bool isOnline,
+        DateTimeOffset? lastSeenAt,
         bool isBusy,
         bool isAssigned,
         bool isInvited)
     {
         var active = IsActiveSupporter(supporter);
-        var canInvite = active && supporter.IsAvailableForSupport &&
+        var canInvite = active && supporter.IsAvailableForSupport && isOnline &&
             !isBusy && !isAssigned && !isInvited;
         var reason = isAssigned ? "Already assigned to this SOS"
             : isInvited ? "Invitation already sent"
             : isBusy ? "Currently helping another SOS"
             : !active ? "Supporter account is not active"
             : !supporter.IsAvailableForSupport ? "Not Ready to help"
+            : !isOnline ? "Supporter is currently offline"
             : null;
         var distance = supporter.SupportLocation is null
             ? (double?)null
@@ -198,6 +234,8 @@ public sealed class DispatcherRescueService(
             supporter.Status,
             supporter.SupporterStatus,
             supporter.IsAvailableForSupport,
+            isOnline,
+            lastSeenAt,
             isBusy,
             isAssigned,
             isInvited,

@@ -147,6 +147,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();
         services.AddScoped<ISupporterPerformanceRepository, SupporterPerformanceRepository>();
+        services.AddScoped<ISupporterPresenceRepository, SupporterPresenceRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEkycRepository, EkycRepository>();
         services.AddScoped<ISupporterRegistrationRepository, SupporterRegistrationRepository>();

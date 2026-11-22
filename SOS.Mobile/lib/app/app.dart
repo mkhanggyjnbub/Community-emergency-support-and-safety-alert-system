@@ -105,7 +105,7 @@ class SosApp extends StatefulWidget {
   State<SosApp> createState() => _SosAppState();
 }
 
-class _SosAppState extends State<SosApp> {
+class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
   late final StorageService _storageService;
   late final SecureStorageService _secureStorageService;
   late final LocationService _locationService;
@@ -339,6 +339,7 @@ class _SosAppState extends State<SosApp> {
       _apiClient.setBackgroundPaused,
     );
     _sessionProvider.addListener(_syncLiveSharingSession);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   void _syncLiveSharingSession() {
@@ -381,6 +382,7 @@ class _SosAppState extends State<SosApp> {
       _evidenceProvider.bindSession(boundUserId);
     }
 
+    _syncSupporterPresence();
     if (remoteUserId == _liveSharingUserId) return;
     _liveSharingUserId = remoteUserId;
     if (remoteUserId == null) {
@@ -407,6 +409,29 @@ class _SosAppState extends State<SosApp> {
           }),
         );
       }
+    }
+  }
+
+  void _syncSupporterPresence() {
+    final isOnlineSupporter =
+        _sessionProvider.canUseRemoteServices &&
+        _sessionProvider.currentUser?.userType == 'Supporter' &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    if (isOnlineSupporter) {
+      unawaited(
+        _notificationRealtime.startSupporterPresence().catchError((_) {}),
+      );
+    } else {
+      unawaited(_notificationRealtime.stopSupporterPresence());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncSupporterPresence();
+    } else {
+      unawaited(_notificationRealtime.stopSupporterPresence());
     }
   }
 
@@ -479,6 +504,8 @@ class _SosAppState extends State<SosApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_notificationRealtime.stopSupporterPresence());
     _sessionProvider.removeListener(_syncLiveSharingSession);
     _safetyCircleProvider.dispose();
     _notificationProvider.dispose();

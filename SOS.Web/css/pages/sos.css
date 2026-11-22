@@ -61,6 +61,7 @@
 .sos-tracking__supporters > header { display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin-bottom:12px; }
 .sos-tracking__supporters h3 { margin:0; font-size:16px; }
 .sos-tracking__supporters > header span { color:var(--muted); font-size:12px; }
+.sos-additional-request-link { color:var(--brand-ink); font-size:12px; font-weight:700; white-space:nowrap; }
 .sos-supporter-group + .sos-supporter-group { margin-top:24px; }
 .sos-supporter-group__heading { display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin-bottom:4px; }
 .sos-supporter-group__heading h4 { margin:0; font-size:14px; }
@@ -213,9 +214,12 @@
 .supporter-candidate__status small { color:var(--muted); font-size:11px; }
 .supporter-candidate__status { display:flex; max-width:230px; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:5px; text-align:right; }
 .supporter-availability,
+.supporter-presence,
 .supporter-candidate__note,
 .supporter-candidate__distance { display:inline-flex; min-height:24px; align-items:center; padding:3px 8px; border-radius:999px; background:var(--surface-soft); color:var(--muted); font-size:11px; font-weight:700; white-space:nowrap; }
 .supporter-availability[data-ready="true"] { background:var(--positive-soft); color:var(--positive); }
+.supporter-presence[data-online="true"] { background:var(--positive-soft); color:var(--positive); }
+.supporter-presence[data-online="false"] { background:var(--surface-soft); color:var(--muted); }
 .supporter-candidate__note { background:var(--danger-soft); color:var(--danger); }
 .supporter-picker__footer { display:flex; justify-content:flex-end; gap:10px; padding:16px 24px; background:var(--surface-soft); }
 .supporter-picker__cancel { min-height:38px; padding:8px 14px; border:1px solid var(--control-border); border-radius:999px; background:var(--surface); color:var(--text); font-size:12px; font-weight:700; } /* taste-skill-ignore: existing web secondary control */

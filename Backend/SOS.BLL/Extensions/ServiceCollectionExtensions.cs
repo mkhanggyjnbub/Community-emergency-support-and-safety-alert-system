@@ -56,6 +56,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISosRequestService, SosRequestService>();
         services.AddScoped<ISupporterSearchService, SupporterSearchService>();
         services.AddScoped<ISupporterCoordinationService, SupporterCoordinationService>();
+        services.AddScoped<ISupporterPresenceService, SupporterPresenceService>();
         services.AddScoped<ISosDispatchService, SosDispatchService>();
         services.AddScoped<IDispatcherRescueService, DispatcherRescueService>();
         services.AddHostedService<SosDispatchWorker>();

@@ -31,7 +31,7 @@ public sealed class RescueService(
     IAuthUnitOfWork? work = null,
     ICredibilitySupportRealtimePublisher? performanceRealtime = null) : IRescueService
 {
-    private const int CompletionRewardPoints = 10;
+    private const int CompletionRewardPoints = 5;
     private const int DailyRescueRewardPointCap = 50;
     private const int PairRewardCooldownHours = 24;
     private const int RewardHistoryDays = 30;
@@ -642,6 +642,8 @@ public sealed class RescueService(
         var rescue = policyData.Rescue;
         if (rescue.CompletionImageUrl is null || rescue.CompletionSubmittedAt is null)
             throw new ConflictException("This rescue has no completion evidence.");
+        if (rescue.Status != "completed" || rescue.RewardReviewStatus != "pending")
+            throw new ConflictException("This rescue reward is not waiting for review.");
         return ToReviewItem(rescue, ToRewardPolicyAssessment(policyData));
     }
 
@@ -676,9 +678,6 @@ public sealed class RescueService(
             dayEnd,
             cancellationToken) ?? throw new KeyNotFoundException("Rescue request not found.");
         var assessment = ToRewardPolicyAssessment(policyData);
-        if (request.Approved && assessment.DailyCapWouldBeExceeded)
-            throw new ConflictException(
-                $"This Supporter cannot receive more than {DailyRescueRewardPointCap} rescue points per day.");
         if (request.Approved && assessment.RequiresPairOverride && !request.OverridePairLimit)
             throw new ConflictException(
                 "This Customer-Supporter pair already received a reward in the last 24 hours. Record an approved exception to continue.");
@@ -715,6 +714,7 @@ public sealed class RescueService(
         return new ReviewRescueCompletionResponse(
             persistence.Rescue.RescueRequestId,
             persistence.Rescue.Status,
+            persistence.Rescue.RewardReviewStatus!,
             dispatcherStaffId,
             ToDateTimeOffset(reviewedAt),
             persistence.AwardedPoints,
@@ -896,6 +896,7 @@ public sealed class RescueService(
             sos.RequesterUser.FullName,
             sos.DangerLevel,
             rescue.Status,
+            rescue.RewardReviewStatus!,
             rescue.CompletionImageUrl!,
             ToDateTimeOffset(rescue.CompletionSubmittedAt!.Value),
             ToDateTimeOffset(rescue.AssignedAt),
@@ -919,7 +920,7 @@ public sealed class RescueService(
         if (requiresPairOverride)
             warnings.Add("This Customer-Supporter pair already received a reward in the last 24 hours.");
         if (dailyCapWouldBeExceeded)
-            warnings.Add($"This award would exceed the {DailyRescueRewardPointCap}-point daily limit.");
+            warnings.Add($"This Supporter has passed the {DailyRescueRewardPointCap}-point daily review threshold.");
         if (data.SamePairRewardsLast30Days >= 3)
             warnings.Add($"This pair received {data.SamePairRewardsLast30Days} rewards in the last 30 days.");
         if (data.ReciprocalRewardsLast30Days > 0)

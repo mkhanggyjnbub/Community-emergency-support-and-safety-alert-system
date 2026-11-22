@@ -15,6 +15,52 @@ namespace SOS.Tests.Services;
 public sealed class DispatcherRescueServiceTests
 {
     [TestMethod]
+    public async Task GetAdditionalRequestsAsync_ReturnsNewestRequestsWithDispatcherContext()
+    {
+        var sosId = Guid.CreateVersion7();
+        var supporterId = Guid.CreateVersion7();
+        var sosRequests = new Mock<ISosRequestRepository>();
+        sosRequests.Setup(repository => repository.GetAdditionalRescueRequestsAsync(
+                100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new AdditionalRescueRequest
+                {
+                    AdditionalRescueRequestId = Guid.CreateVersion7(),
+                    SosRequestId = sosId,
+                    RequestingRescueRequestId = Guid.CreateVersion7(),
+                    RequestingSupporterUserId = supporterId,
+                    RequestingSupporterUser = NewSupporter(supporterId, true),
+                    SosRequest = NewSos(sosId),
+                    Reason = "Need help carrying the Customer",
+                    RequestedSupporterCount = 2,
+                    AcceptedSupporterCount = 1,
+                    Status = "active",
+                    CreatedAt = DateTime.UtcNow.AddMinutes(-2),
+                    ExpiresAt = DateTime.UtcNow.AddMinutes(8)
+                }
+            });
+        var service = new DispatcherRescueService(
+            sosRequests.Object,
+            Mock.Of<IUserRepository>(),
+            Mock.Of<IRescueRepository>(),
+            Mock.Of<INotificationRepository>(),
+            Mock.Of<IGenericRepository<NotificationRecipient>>(),
+            OnlinePresence(),
+            Mock.Of<INotificationRealtimePublisher>(),
+            TimeProvider.System,
+            Mock.Of<ILogger<DispatcherRescueService>>());
+
+        var result = await service.GetAdditionalRequestsAsync();
+
+        Assert.HasCount(1, result);
+        Assert.AreEqual(sosId, result[0].SosRequestId);
+        Assert.AreEqual("Ready Supporter", result[0].RequestingSupporterName);
+        Assert.AreEqual("high", result[0].DangerLevel);
+        Assert.AreEqual(1, result[0].AcceptedSupporterCount);
+    }
+
+    [TestMethod]
     public async Task ReinforcementWithTwoPlacesCanInviteFivePeopleWithoutAssigningThem()
     {
         var sosId = Guid.NewGuid(); var additionalId = Guid.NewGuid();
@@ -36,7 +82,7 @@ public sealed class DispatcherRescueServiceTests
             NotificationId = additionalId, NotificationType = NotificationConstants.AdditionalRescueSupportType,
             Title = "Reinforcement", Content = "Need two people", TargetId = sosId });
         var service = new DispatcherRescueService(sos.Object, users.Object, rescues.Object, notifications.Object,
-            recipients.Object, Mock.Of<INotificationRealtimePublisher>(), TimeProvider.System,
+            recipients.Object, OnlinePresence(), Mock.Of<INotificationRealtimePublisher>(), TimeProvider.System,
             Mock.Of<ILogger<DispatcherRescueService>>(), additional.Object);
         for (var i = 0; i < 5; i++) await service.InviteSupporterAsync(Guid.NewGuid(), sosId, Guid.NewGuid());
         recipients.Verify(r => r.AddAsync(It.Is<NotificationRecipient>(n => n.NotificationId == additionalId), It.IsAny<CancellationToken>()), Times.Exactly(5));
@@ -87,6 +133,55 @@ public sealed class DispatcherRescueServiceTests
         Assert.IsFalse(notReady.IsReadyToHelp);
         Assert.IsFalse(notReady.CanInvite);
         Assert.AreEqual("Not Ready to help", notReady.UnavailableReason);
+    }
+
+    [TestMethod]
+    public async Task GetSupportersAsync_OfflineSupporterCannotBeInvited()
+    {
+        var sosId = Guid.CreateVersion7();
+        var supporterId = Guid.CreateVersion7();
+        var sosRequests = new Mock<ISosRequestRepository>();
+        var users = new Mock<IUserRepository>();
+        var rescues = new Mock<IRescueRepository>();
+        var notifications = new Mock<INotificationRepository>();
+        var presence = new Mock<ISupporterPresenceService>();
+        sosRequests.Setup(item => item.GetByRequestIdAsync(sosId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(NewSos(sosId));
+        users.Setup(item => item.GetUsersAsync(
+                "Supporter", null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([NewSupporter(supporterId, true)]);
+        rescues.Setup(item => item.GetBusySupporterIdsAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        rescues.Setup(item => item.GetActiveBySosAsync(sosId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        notifications.Setup(item => item.GetAppUserRecipientIdsAsync(
+                sosId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        presence.Setup(item => item.GetStatusesAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, SupporterPresenceStatus>
+            {
+                [supporterId] = new(supporterId, false, null)
+            });
+        var service = new DispatcherRescueService(
+            sosRequests.Object,
+            users.Object,
+            rescues.Object,
+            notifications.Object,
+            Mock.Of<IGenericRepository<NotificationRecipient>>(),
+            presence.Object,
+            Mock.Of<INotificationRealtimePublisher>(),
+            TimeProvider.System,
+            Mock.Of<ILogger<DispatcherRescueService>>());
+
+        var result = await service.GetSupportersAsync(sosId);
+
+        Assert.HasCount(1, result);
+        Assert.IsFalse(result[0].IsOnline);
+        Assert.IsFalse(result[0].CanInvite);
+        Assert.AreEqual("Supporter is currently offline", result[0].UnavailableReason);
+        rescues.Verify(item => item.Update(It.IsAny<RescueRequest>()), Times.Never);
     }
 
     [TestMethod]
@@ -174,9 +269,22 @@ public sealed class DispatcherRescueServiceTests
         rescues,
         notifications,
         recipients ?? Mock.Of<IGenericRepository<NotificationRecipient>>(),
+        OnlinePresence(),
         realtime ?? Mock.Of<INotificationRealtimePublisher>(),
         TimeProvider.System,
         Mock.Of<ILogger<DispatcherRescueService>>());
+
+    private static ISupporterPresenceService OnlinePresence()
+    {
+        var service = new Mock<ISupporterPresenceService>();
+        service.Setup(item => item.GetStatusesAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                ids.ToDictionary(
+                    id => id,
+                    id => new SupporterPresenceStatus(id, true, DateTimeOffset.UtcNow)));
+        return service.Object;
+    }
 
     private static SosRequest NewSos(Guid id) => new()
     {

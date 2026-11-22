@@ -13,6 +13,14 @@ namespace SOS.API.Controllers;
 public sealed class DispatcherRescueController(
     IDispatcherRescueService dispatcherRescueService) : ControllerBase
 {
+    [HttpGet("additional-requests")]
+    [ProducesResponseType<IReadOnlyList<AdditionalRescueRequestResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<AdditionalRescueRequestResponse>>> GetAdditionalRequests(
+        CancellationToken cancellationToken) =>
+        Ok(await dispatcherRescueService.GetAdditionalRequestsAsync(cancellationToken));
+
     [HttpGet("{sosRequestId:guid}/supporters")]
     [ProducesResponseType<IReadOnlyList<DispatcherSupporterCandidateResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

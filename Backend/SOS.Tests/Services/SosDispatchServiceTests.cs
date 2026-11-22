@@ -126,6 +126,7 @@ public sealed class SosDispatchServiceTests
             staff.Object,
             Mock.Of<ISafetyCircleRepository>(),
             rescues.Object,
+            OnlinePresence(),
             realtime.Object,
             TimeProvider.System,
             Mock.Of<ILogger<SosDispatchService>>(),
@@ -229,6 +230,7 @@ public sealed class SosDispatchServiceTests
             Mock.Of<IStaffRepository>(),
             Mock.Of<ISafetyCircleRepository>(),
             rescues.Object,
+            OnlinePresence(),
             Mock.Of<INotificationRealtimePublisher>(),
             TimeProvider.System,
             Mock.Of<ILogger<SosDispatchService>>());
@@ -247,6 +249,74 @@ public sealed class SosDispatchServiceTests
         Assert.IsNotNull(saved);
         Assert.IsFalse(saved.NotificationRecipients.Any(item => item.AppUserId == busySupporterId));
         Assert.IsTrue(saved.NotificationRecipients.Any(item => item.AppUserId == availableSupporterId));
+    }
+
+    [TestMethod]
+    public async Task DispatchAsync_DoesNotNotifyOfflineSupporterOrMutateRescueAssignments()
+    {
+        var requesterId = Guid.CreateVersion7();
+        var supporterId = Guid.CreateVersion7();
+        var sosId = Guid.CreateVersion7();
+        var now = DateTime.UtcNow;
+        var notifications = new Mock<INotificationRepository>();
+        var users = new Mock<IUserRepository>();
+        var rescues = new Mock<IRescueRepository>();
+        var presence = new Mock<ISupporterPresenceService>();
+        notifications.Setup(item => item.ExistsAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<Notification, bool>>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        users.Setup(item => item.GetUsersAsync(
+                "Supporter", "active", null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([NewSupporter(supporterId, now)]);
+        rescues.Setup(item => item.GetBusySupporterIdsAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        presence.Setup(item => item.GetStatusesAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, SupporterPresenceStatus>
+            {
+                [supporterId] = new(supporterId, false, null)
+            });
+        var service = new SosDispatchService(
+            notifications.Object,
+            Mock.Of<IGenericRepository<NotificationRecipient>>(),
+            users.Object,
+            Mock.Of<IStaffRepository>(),
+            Mock.Of<ISafetyCircleRepository>(),
+            rescues.Object,
+            presence.Object,
+            Mock.Of<INotificationRealtimePublisher>(),
+            TimeProvider.System,
+            Mock.Of<ILogger<SosDispatchService>>());
+        var request = new SosRequest
+        {
+            SosRequestId = sosId,
+            RequesterUserId = requesterId,
+            DangerLevel = "high",
+            Status = "pending",
+            Location = new Point(106.7, 10.77) { SRID = 4326 },
+            TriggeredAt = now
+        };
+
+        await service.DispatchAsync(request, true, false);
+
+        notifications.Verify(item => item.AddAsync(
+            It.IsAny<Notification>(), It.IsAny<CancellationToken>()), Times.Never);
+        rescues.Verify(item => item.Update(It.IsAny<RescueRequest>()), Times.Never);
+        rescues.Verify(item => item.Delete(It.IsAny<RescueRequest>()), Times.Never);
+    }
+
+    private static ISupporterPresenceService OnlinePresence()
+    {
+        var service = new Mock<ISupporterPresenceService>();
+        service.Setup(item => item.GetStatusesAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                ids.ToDictionary(
+                    id => id,
+                    id => new SupporterPresenceStatus(id, true, DateTimeOffset.UtcNow)));
+        return service.Object;
     }
 
     private static AppUser NewSupporter(Guid id, DateTime capturedAt) => new()

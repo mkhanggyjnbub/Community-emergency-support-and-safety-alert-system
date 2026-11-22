@@ -76,8 +76,8 @@ test("dispatcher can list every Supporter and send a targeted invitation", async
     requests.push({ url, options });
     if (options.method === "GET") {
       return new Response(JSON.stringify([
-        { supporterUserId: "supporter-1", fullName: "Ready Supporter", isReadyToHelp: true, canInvite: true },
-        { supporterUserId: "supporter-2", fullName: "Offline Supporter", isReadyToHelp: false, canInvite: false },
+        { supporterUserId: "supporter-1", fullName: "Ready Supporter", isReadyToHelp: true, isOnline: true, canInvite: true },
+        { supporterUserId: "supporter-2", fullName: "Offline Supporter", isReadyToHelp: false, isOnline: false, canInvite: false },
       ]), { status: 200, headers: { "Content-Type": "application/json" } });
     }
     return new Response(JSON.stringify({
@@ -127,16 +127,18 @@ test("View Rescue Request exposes monitoring and targeted Supporter invitation c
   assert.match(page, /services\.getTracking\(selectedId\)/);
   assert.match(page, /sos:rescue-status-changed/);
   assert.match(page, /sos:location-updated/);
-  assert.match(page, /Primary support/);
-  assert.match(page, /Reinforcement/);
-  assert.match(page, /additionalRescueRequestId/);
-  assert.match(page, /acceptedSupporterCount/);
+  assert.match(page, /Assigned Supporters/);
+  assert.match(page, /View Additional Requests/);
+  assert.match(page, /additional-rescue-requests\.html/);
+  assert.doesNotMatch(page, /function reinforcementGroup/);
   assert.match(page, /supporterProgressStage\(supporter\.status\)/);
   assert.match(page, /"sos-supporter-progress"/);
   assert.doesNotMatch(page, /rescueProgress\(tracking\)/);
   assert.match(page, /progressBar\(item\.progressStage, "sos-request-progress"\)/);
   assert.match(page, /Supporter on the way/);
   assert.match(page, /candidate\.avatarUrl/);
+  assert.match(page, /candidate\.isOnline/);
+  assert.match(page, /supporter-presence/);
   assert.match(page, /supporter\.supporterAvatarUrl/);
   assert.match(page, /supporter\.supporterPhoneNumber/);
   assert.match(page, /sos-supporter-row__phone/);

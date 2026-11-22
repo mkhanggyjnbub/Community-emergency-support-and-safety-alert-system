@@ -10,10 +10,14 @@ namespace SOS.API.Hubs;
 public sealed class SafetyAlertHub : Hub
 {
     private readonly ICommentService _commentService;
+    private readonly ISupporterPresenceService _supporterPresence;
 
-    public SafetyAlertHub(ICommentService commentService)
+    public SafetyAlertHub(
+        ICommentService commentService,
+        ISupporterPresenceService supporterPresence)
     {
         _commentService = commentService;
+        _supporterPresence = supporterPresence;
     }
 
     public const string AccountManagersGroup = "accounts:managers";
@@ -90,6 +94,13 @@ public sealed class SafetyAlertHub : Hub
             : StaffGroup(actorId);
         await Groups.AddToGroupAsync(Context.ConnectionId, group);
         await Groups.AddToGroupAsync(Context.ConnectionId, MapViewersGroup);
+        if (IsSupporterUser())
+        {
+            await _supporterPresence.ConnectedAsync(
+                actorId,
+                Context.ConnectionId,
+                Context.ConnectionAborted);
+        }
         if (Context.User?.IsInRole("MapModerator") == true)
         {
             await Groups.AddToGroupAsync(Context.ConnectionId, MapManagersGroup);
@@ -119,5 +130,46 @@ public sealed class SafetyAlertHub : Hub
         if (loginType == AuthConstants.StaffLoginType && Context.User?.IsInRole("Dispatcher") == true)
             await Groups.AddToGroupAsync(Context.ConnectionId, SupporterDispatchersGroup);
         await base.OnConnectedAsync();
+    }
+
+    public async Task SupporterHeartbeat()
+    {
+        var supporterId = RequireSupporterId();
+        await _supporterPresence.HeartbeatAsync(
+            supporterId,
+            Context.ConnectionId,
+            Context.ConnectionAborted);
+    }
+
+    public async Task SupporterInactive()
+    {
+        _ = RequireSupporterId();
+        await _supporterPresence.DisconnectedAsync(
+            Context.ConnectionId,
+            Context.ConnectionAborted);
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (IsSupporterUser())
+        {
+            await _supporterPresence.DisconnectedAsync(
+                Context.ConnectionId,
+                CancellationToken.None);
+        }
+        await base.OnDisconnectedAsync(exception);
+    }
+
+    private bool IsSupporterUser() =>
+        Context.User?.FindFirstValue(AuthConstants.LoginTypeClaim) == AuthConstants.UserLoginType &&
+        Context.User?.IsInRole("Supporter") == true;
+
+    private Guid RequireSupporterId()
+    {
+        var claim = Context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? Context.User?.FindFirstValue("sub");
+        if (!IsSupporterUser() || !Guid.TryParse(claim, out var supporterId) || supporterId == Guid.Empty)
+            throw new HubException("Only an authenticated Supporter can update presence.");
+        return supporterId;
     }
 }

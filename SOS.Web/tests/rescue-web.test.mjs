@@ -201,7 +201,7 @@ test("submitting rescue completion sends image evidence as multipart form data",
     request = { url, options };
     return new Response(JSON.stringify({
       rescueRequestId: "rescue-1",
-      status: "pending_review",
+      status: "reserved",
       completionImageUrl: "https://example.test/evidence.jpg",
       submittedAt: "2026-11-13T09:00:00Z",
     }), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -214,10 +214,10 @@ test("submitting rescue completion sends image evidence as multipart form data",
   assert.equal(request.options.method, "POST");
   assert.ok(request.options.body instanceof FormData);
   assert.equal(request.options.body.get("image").type, "image/jpeg");
-  assert.equal(result.status, "pending_review");
+  assert.equal(result.status, "reserved");
 });
 
-test("dispatcher review queue and decisions use staff-scoped endpoints", async () => {
+test("dispatcher reward queue and decisions use staff-scoped endpoints", async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {
     requests.push({ url, options });
@@ -228,7 +228,7 @@ test("dispatcher review queue and decisions use staff-scoped endpoints", async (
       }), { status: 200 });
     }
     return new Response(JSON.stringify({
-      rescueRequestId: "rescue-1", status: "completed", awardedPoints: 10,
+      rescueRequestId: "rescue-1", status: "completed", rewardReviewStatus: "approved", awardedPoints: 5,
     }), { status: 200 });
   };
 
@@ -244,7 +244,7 @@ test("dispatcher review queue and decisions use staff-scoped endpoints", async (
     overridePairLimit: false,
     overrideReason: null,
   });
-  assert.equal(decision.awardedPoints, 10);
+  assert.equal(decision.awardedPoints, 5);
 });
 
 test("dispatcher can record an approved pair-limit exception", async () => {
@@ -252,7 +252,7 @@ test("dispatcher can record an approved pair-limit exception", async () => {
   globalThis.fetch = async (url, options) => {
     request = { url, options };
     return new Response(JSON.stringify({
-      rescueRequestId: "rescue-1", status: "completed", awardedPoints: 10, pairLimitOverridden: true,
+      rescueRequestId: "rescue-1", status: "completed", rewardReviewStatus: "approved", awardedPoints: 5, pairLimitOverridden: true,
     }), { status: 200 });
   };
 
