@@ -45,6 +45,12 @@ public sealed class CredibilityController : ControllerBase
             "Current credibility access retrieved successfully."));
     }
 
+    [HttpGet("access/usage")]
+    [Authorize(Roles = "Customer,Supporter")]
+    [ProducesResponseType(typeof(ApiResponse<CredibilityAccessStatusDto>), StatusCodes.Status200OK)]
+    public Task<IActionResult> GetMyAccessUsage(CancellationToken cancellationToken) =>
+        GetMyAccess(cancellationToken);
+
     [HttpGet("users/{userId:guid}/access")]
     [Authorize(Roles = "Administrator")]
     [ProducesResponseType(typeof(ApiResponse<CredibilityAccessStatusDto>), StatusCodes.Status200OK)]

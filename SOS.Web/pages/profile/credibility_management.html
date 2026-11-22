@@ -83,14 +83,45 @@
           </section>
 
           <section class="profile-credibility__section" id="credibilityAccessStatus" role="tabpanel" aria-labelledby="credibilityTabAccess" data-credibility-panel hidden>
-            <div class="profile-credibility__section-heading"><div><h3>Access status</h3><p>Features currently available for your credibility level.</p></div></div>
-            <div class="credibility-access-summary" aria-live="polite">
-              <div><span>Current score</span><strong id="credibilityAccessScore">-</strong></div>
-              <div><span>Current level</span><strong id="credibilityAccessLevel">-</strong></div>
-              <div><span>Full access at</span><strong id="credibilityAccessRequired">-</strong></div>
+            <div class="profile-credibility__section-heading"><div><h3>Access status</h3><p>See how your credibility score affects features, limits, and review requirements.</p></div></div>
+            <div class="credibility-access-journey" aria-live="polite">
+              <div class="credibility-access-journey__summary">
+                <div class="credibility-access-journey__score"><strong id="credibilityAccessScore">-</strong><span id="credibilityAccessLevel">Loading</span></div>
+                <div class="credibility-access-journey__context"><span>Current access</span><strong id="credibilityAccessMilestone">Loading access milestone...</strong></div>
+              </div>
+              <div class="credibility-access-track" role="img" id="credibilityAccessTrack" aria-label="Credibility score journey">
+                <span class="credibility-access-track__fill" id="credibilityAccessTrackFill"></span>
+                <span class="credibility-access-track__pointer" id="credibilityAccessTrackPointer">You</span>
+                <span class="credibility-access-track__mark" style="--position: 0%"><b>0</b><small>Critical</small></span>
+                <span class="credibility-access-track__mark" style="--position: 20%"><b>20</b><small>Restricted</small></span>
+                <span class="credibility-access-track__mark" style="--position: 50%"><b>50</b><small>Warning</small></span>
+                <span class="credibility-access-track__mark" style="--position: 80%"><b>80</b><small>Good</small></span>
+                <span class="credibility-access-track__mark" style="--position: 90%"><b>90</b><small>Excellent</small></span>
+              </div>
+              <div class="credibility-access-milestones" aria-label="Credibility access milestones">
+                <div data-access-range="critical"><span>0-19</span><strong>Safety access</strong><small>Community writes are locked; safety and recovery stay available.</small></div>
+                <div data-access-range="restricted"><span id="credibilityAccessRestrictedRange">20-49</span><strong>Restricted</strong><small>Low quotas, review, and no Supporter actions.</small></div>
+                <div data-access-range="warning"><span>50-79</span><strong>Warning</strong><small>Supporter access returns with moderate quotas and review.</small></div>
+                <div data-access-range="good"><span>80-89</span><strong>Good</strong><small>Light quotas or review apply to selected actions.</small></div>
+                <div data-access-range="full"><span id="credibilityAccessRequired">90+</span><strong>Full feature access</strong><small>Standard community actions are available.</small></div>
+              </div>
             </div>
             <p id="credibilityAccessFeedback" class="profile-credibility__feedback" role="status"></p>
-            <div id="credibilityAccessFeatures" class="credibility-access-list"></div>
+            <div id="credibilityAccessFull" class="credibility-access-full" hidden>
+              <div><strong>All feature actions are available</strong><p id="credibilityAccessFullMessage"></p></div>
+              <span id="credibilityAccessAvailableCount"></span>
+            </div>
+            <div class="credibility-access-groups" id="credibilityAccessGroups" hidden>
+              <section id="credibilityAccessLimitedGroup" class="credibility-access-group" hidden>
+                <div class="credibility-access-group__heading"><div><h4>Available with conditions</h4><p>Usage limits and moderation rules for your current level.</p></div><span id="credibilityAccessLimitedCount"></span></div>
+                <div id="credibilityAccessLimitedFeatures" class="credibility-access-list"></div>
+              </section>
+              <section id="credibilityAccessLockedGroup" class="credibility-access-group" hidden>
+                <div class="credibility-access-group__heading"><div><h4>Locked at this level</h4><p>Improve your credibility score to unlock these actions.</p></div><span id="credibilityAccessLockedCount"></span></div>
+                <div id="credibilityAccessLockedFeatures" class="credibility-access-list"></div>
+              </section>
+            </div>
+            <div class="credibility-access-safe"><strong>Always available for safety</strong><p>SOS, emergency contacts, map viewing, notifications, active rescue updates, and credibility recovery are not blocked by credibility level.</p></div>
           </section>
 
           <section class="profile-credibility__section" id="credibilityHistory" role="tabpanel" aria-labelledby="credibilityTabHistory" data-credibility-panel hidden>

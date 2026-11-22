@@ -59,7 +59,7 @@ public sealed partial class ReportRepository
             .ToListAsync(cancellationToken);
         var report = reports.SingleOrDefault();
         if (report is null) return new(ReportStatusWriteOutcome.NotFound);
-        if (expectedStatus != "reviewing" || report.Status != expectedStatus || report.ReviewedAt != expectedReviewedAt)
+        if (expectedStatus is not ("pending" or "reviewing") || report.Status != expectedStatus || report.ReviewedAt != expectedReviewedAt)
             return new(ReportStatusWriteOutcome.Conflict);
         var applied = await ApplyCredibilityAsync(report, reviewerStaffId, reviewNote, reviewedAt, behaviorId, penaltyId, expectedDeduction, cancellationToken);
         reviewedAt = new DateTime(reviewedAt.Ticks - reviewedAt.Ticks % 10, DateTimeKind.Utc);

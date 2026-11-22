@@ -226,9 +226,9 @@ public sealed class PenaltyService : IPenaltyService
             throw new ArgumentException("PenaltyName must be between 2 and 150 characters.");
         }
 
-        if (credibilityDeduction is < 0 or > 100)
+        if (credibilityDeduction is < 0 or > 40)
         {
-            throw new ArgumentException("CredibilityDeduction must be between 0 and 100.");
+            throw new ArgumentException("CredibilityDeduction must be between 0 and 40.");
         }
 
         if (supportPointDeduction < 0)
@@ -279,15 +279,15 @@ public sealed class PenaltyService : IPenaltyService
         var hasSupportPointConsequence = supportPointDeduction > 0;
         var valid = normalized switch
         {
-            "low" => credibilityDeduction <= 10 && suspensionMinutes <= 1440 && !isPermanentSuspension,
-            "medium" => credibilityDeduction <= 25 &&
+            "low" => credibilityDeduction <= 5 && suspensionMinutes <= 1440 && !isPermanentSuspension,
+            "medium" => credibilityDeduction <= 12 &&
                         (credibilityDeduction >= 5 || hasSupportPointConsequence) &&
                         suspensionMinutes <= 4320 && !isPermanentSuspension,
-            "high" => credibilityDeduction <= 50 &&
-                      (credibilityDeduction >= 20 || hasSupportPointConsequence) &&
+            "high" => credibilityDeduction <= 25 &&
+                      (credibilityDeduction >= 15 || hasSupportPointConsequence) &&
                       suspensionMinutes <= 20160 && !isPermanentSuspension,
-            "critical" => credibilityDeduction <= 100 &&
-                          (credibilityDeduction >= 40 || hasSupportPointConsequence || isPermanentSuspension),
+            "critical" => credibilityDeduction <= 40 &&
+                          (credibilityDeduction >= 30 || hasSupportPointConsequence || isPermanentSuspension),
             _ => false
         };
 

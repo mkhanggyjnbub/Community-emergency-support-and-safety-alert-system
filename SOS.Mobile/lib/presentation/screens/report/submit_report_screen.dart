@@ -67,10 +67,17 @@ class ReportEntryButton extends StatelessWidget {
   final ReportTarget target;
   final String label;
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    onPressed: target.isValid ? () => openUserReport(context, target) : null,
-    icon: const Icon(Icons.outlined_flag),
-    label: Text(label),
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: OutlinedButton.icon(
+      onPressed: target.isValid ? () => openUserReport(context, target) : null,
+      icon: const Icon(Icons.outlined_flag),
+      label: Text(label, textAlign: TextAlign.center),
+      style: OutlinedButton.styleFrom(
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+      ),
+    ),
   );
 }
 
@@ -253,16 +260,64 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
                     key: ValueKey(behavior?.behaviorId),
                     initialValue: behavior?.behaviorId,
                     isExpanded: true,
+                    itemHeight: null,
+                    menuMaxHeight: 440,
+                    borderRadius: BorderRadius.circular(16),
+                    dropdownColor: AppPalette.ground,
                     hint: const Text('Select violation behavior'),
-                    items: catalog.items
+                    selectedItemBuilder: (context) => catalog.items
                         .where((b) => b.isActive && b.behaviorId.isNotEmpty)
                         .map(
-                          (b) => DropdownMenuItem(
-                            value: b.behaviorId,
+                          (b) => Align(
+                            alignment: Alignment.centerLeft,
                             child: Text(
                               b.behaviorName,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    items: catalog.items
+                        .where((b) => b.isActive && b.behaviorId.isNotEmpty)
+                        .toList()
+                        .asMap()
+                        .entries
+                        .map(
+                          (entry) => DropdownMenuItem(
+                            value: entry.value.behaviorId,
+                            child: Container(
+                              width: double.infinity,
+                              constraints: const BoxConstraints(minHeight: 56),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 14,
+                              ),
+                              decoration: BoxDecoration(
+                                color: entry.key.isOdd
+                                    ? Color.alphaBlend(
+                                        AppPalette.primaryDark.withValues(
+                                          alpha: 0.05,
+                                        ),
+                                        AppPalette.ground,
+                                      )
+                                    : AppPalette.ground,
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: AppPalette.border,
+                                    width: 1,
+                                  ),
+                                ),
+                              ),
+                              child: Text(
+                                entry.value.behaviorName,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  height: 1.4,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppPalette.primaryInk,
+                                ),
+                              ),
                             ),
                           ),
                         )

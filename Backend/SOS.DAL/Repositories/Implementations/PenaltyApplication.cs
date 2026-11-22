@@ -14,8 +14,6 @@ internal static class PenaltyApplication
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM app_user WHERE app_user_id = {user.AppUserId} FOR UPDATE", cancellationToken);
         await db.Entry(user).ReloadAsync(cancellationToken);
         ViolationEnforcementRepository.ValidateTargetActor(penalty.Behavior, user);
-        if (penalty.SupportPointDeduction > 0 && !string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Support point penalties require a Supporter account.");
         var userId = user.AppUserId;
         var penaltyId = penalty.PenaltyId;
 
@@ -36,9 +34,8 @@ internal static class PenaltyApplication
                     $"Supporter performance for user '{userId}' was not found.");
             await db.Entry(supporterPerformance).ReloadAsync(cancellationToken);
 
-            appliedSupportPointDeduction = ViolationEnforcementRepository.CalculateAppliedDeduction(
-                penalty.SupportPointDeduction,
-                supporterPerformance.CurrentSupportPoints);
+            appliedSupportPointDeduction = CalculateAppliedSupportPointDeduction(
+                user, penalty, supporterPerformance.CurrentSupportPoints);
         }
 
         var record = new ViolationRecord
@@ -116,6 +113,14 @@ internal static class PenaltyApplication
 
         return record;
     }
+    internal static int CalculateAppliedSupportPointDeduction(
+        AppUser user, Penalty penalty, int currentSupportPoints)
+    {
+        if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase)) return 0;
+        return ViolationEnforcementRepository.CalculateAppliedDeduction(
+            penalty.SupportPointDeduction, currentSupportPoints);
+    }
+
     internal static void ApplySuspension(AppUser user, Penalty penalty, DateTime now)
     {
         if (penalty.IsPermanentSuspension)

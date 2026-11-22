@@ -16,7 +16,7 @@ function button(text, action, cls = 'btn-outline') { const el = node('button', t
 function date(value) { const d = new Date(value); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString(); }
 function message(body, text, cols) { const row = node('tr'); const cell = node('td', text); cell.colSpan = cols; row.append(cell); body.replaceChildren(row); }
 export function renderReportSubjects(body, items, open) {
-  body.replaceChildren(); if (!items.length) { message(body, 'No pending or reviewing reports found.', 5); return; }
+  body.replaceChildren(); if (!items.length) { message(body, 'No pending reports found.', 5); return; }
   for (const item of items) {
     const row = node('tr');
     for (const text of [item.fullName, item.email || '—', item.role]) row.append(node('td', text));
@@ -29,7 +29,7 @@ export function renderSubjectReports(body, items, open) {
   for (const item of items) {
     const row = node('tr'); row.append(node('td', LABELS[item.targetType] || item.targetType));
     const reason = node('td', item.reason, 'report-reason-cell'); reason.title = item.reason; row.append(reason, node('td', item.reporterName));
-    const status = node('td'); status.append(node('span', item.status, `report-status report-status--${['pending', 'reviewing', 'valid', 'invalid'].includes(item.status) ? item.status : 'pending'}`));
+    const status = node('td'); status.append(node('span', item.status === 'reviewing' ? 'pending' : item.status, `report-status report-status--${['pending', 'reviewing', 'valid', 'invalid'].includes(item.status) ? item.status : 'pending'}`));
     row.append(status, node('td', date(item.createdAt))); const action = node('td'); action.append(button('View detail', () => open(item.reportId))); row.append(action); body.append(row);
   }
 }
@@ -114,25 +114,27 @@ export function openReportDetail(id, onSaved = () => {}) {
         const penaltyInfo = node('p', '', 'account-hint');
         const needsPenalty = detail.canDeductCredibility && detail.allowedNextStatuses.includes('valid');
         if (needsPenalty) {
-          const behaviorLabel = node('label', 'Violation behavior'); behaviorSelect = node('select'); behaviorSelect.disabled = true; behaviorLabel.append(behaviorSelect);
+          const behaviorLabel = node('label', 'Violation behavior'); behaviorSelect = node('select'); behaviorSelect.className = 'report-behavior-select'; behaviorSelect.disabled = true; behaviorLabel.append(behaviorSelect);
           const penaltyLabel = node('label', 'Penalty'); penaltySelect = node('select'); penaltySelect.disabled = true; penaltySelect.append(new Option('Select a violation behavior first', '')); penaltyLabel.append(penaltySelect);
           let behaviors = [], behaviorLoading = false, behaviorSequence = 0, penaltySequence = 0;
           let behaviorFailed = false, retryAt = 0, retryTimer;
           const live = () => current === generation && dialog.isConnected && form.isConnected;
-          const retryPenalty = button('Refresh penalty options', () => {
+          const retryPenalty = button('Retry loading options', () => {
             if (busy || behaviorLoading || penaltyLoading || Date.now() < retryAt) return;
             if (behaviorFailed || !behaviors.length) void loadBehaviors();
             else if (behaviorSelect.value) void loadPenalties();
             else penaltyInfo.textContent = 'Select a violation behavior first.';
           });
+          retryPenalty.hidden = true;
           function updateRetry() {
             const seconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
             retryPenalty.disabled = busy || behaviorLoading || penaltyLoading || seconds > 0;
             retryPenalty.textContent = seconds ? 'Retry in ' + seconds + 's'
               : behaviorLoading || penaltyLoading ? 'Loading options…'
-              : behaviorFailed || !behaviors.length ? 'Retry violation behaviors' : 'Refresh penalty options';
+              : behaviorFailed || !behaviors.length ? 'Retry violation behaviors' : 'Retry loading options';
           }
           function catalogError(e, kind) {
+            retryPenalty.hidden = false;
             if (e.status === 401) { window.location.assign(loginPage('STAFF')); return 'Please sign in again.'; }
             if (e.status === 429) {
               retryAt = Date.now() + Math.max(1, e.retryAfter || 5) * 1000;
@@ -162,7 +164,7 @@ export function openReportDetail(id, onSaved = () => {}) {
             try {
               const items = await reportService.getPenalties(selected);
               if (!live() || request !== penaltySequence || selected !== behaviorSelect.value) return;
-              penalties = items; penaltySelect.replaceChildren(new Option('Select a penalty', ''));
+              retryPenalty.hidden = true; penalties = items; penaltySelect.replaceChildren(new Option('Select a penalty', ''));
               for (const item of items) penaltySelect.append(new Option(item.penaltyName + ' (' + penaltyDescription(item) + ')', item.penaltyId));
               if (!items.length) penaltySelect.replaceChildren(new Option('No penalties available for this violation behavior.', ''));
               penaltySelect.disabled = !items.length;
@@ -217,11 +219,11 @@ export function openReportDetail(id, onSaved = () => {}) {
             const p = penalties.find(p => p.penaltyId === penaltySelect.value);
             penaltyInfo.textContent = p ? penaltyDescription(p) : 'Select a penalty.';
           });
-          const options = node('div', null, 'report-penalty-options'); options.append(behaviorLabel, penaltyLabel, retryPenalty);
-          form.append(options, penaltyInfo); void loadBehaviors();
+          const options = node('div', null, 'report-penalty-options'); options.append(behaviorLabel, penaltyLabel);
+          form.append(options, penaltyInfo, retryPenalty); void loadBehaviors();
         } else if (detail.allowedNextStatuses.includes('valid')) form.append(node('p', 'This target has no user credibility score. No points will be deducted.', 'account-hint'));
         const actions = node('div', null, 'report-status-actions');
-        const labels = { reviewing: 'Start reviewing', valid: 'Mark as valid', invalid: 'Mark as invalid' };
+        const labels = { valid: 'Mark as valid', invalid: 'Mark as invalid' };
         const buttons = [];
         for (const next of detail.allowedNextStatuses.filter(status => Object.hasOwn(labels, status))) {
           const change = button(labels[next], async () => {
@@ -262,10 +264,11 @@ export function openReportDetail(id, onSaved = () => {}) {
       const entries = [...detail.history].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
       const phases = [
         { label: 'Pending', items: entries.some(item => item.status === 'pending') ? entries.filter(item => item.status === 'pending') : [{ status: 'pending', createdAt: r.createdAt }] },
-        { label: 'Reviewing', items: entries.filter(item => item.status === 'reviewing') },
+        
         { label: 'Completed', items: entries.filter(item => ['valid', 'invalid'].includes(item.status)) },
       ];
-      const currentPhase = ['valid', 'invalid'].includes(r.status) ? 2 : r.status === 'reviewing' ? 1 : 0;
+      phases[0].items.push(...entries.filter(item => item.status === 'reviewing'));
+      const currentPhase = ['valid', 'invalid'].includes(r.status) ? 1 : 0;
       for (const [index, phase] of phases.entries()) {
         const step = node('li', null, 'report-history-step');
         if (index === currentPhase) step.classList.add('is-current');
@@ -278,7 +281,7 @@ export function openReportDetail(id, onSaved = () => {}) {
         toggle.setAttribute('aria-controls', panel.id); toggle.setAttribute('aria-expanded', 'true');
         for (const item of phase.items) {
           const entry = node('div');
-          if (index === 2) entry.append(node('strong', item.status === 'valid' ? 'Valid' : 'Invalid'));
+          if (index === 1) entry.append(node('strong', item.status === 'valid' ? 'Valid' : 'Invalid'));
           entry.append(node('time', date(item.createdAt)));
           if (item.reviewerStaffId) entry.append(node('span', item.reviewerStaffId === r.reviewedByStaffId && detail.reviewerName ? `By: ${detail.reviewerName}` : `Reviewer: ${item.reviewerStaffId}`));
           if (item.reviewNote) entry.append(node('p', item.reviewNote));
@@ -359,7 +362,7 @@ export async function mountReportManagement(root = document) {
         get(tabId).classList.toggle('active', tabView === view); get(tabId).setAttribute('aria-selected', String(tabView === view)); get(tabId).tabIndex = tabView === view ? 0 : -1;
       }
       get('reportViewHint').textContent = view === 'active'
-        ? 'All Pending or Reviewing reports appear here. Counts are ranked from highest to lowest.'
+        ? 'All pending reports appear here. Counts are ranked from highest to lowest.'
         : 'Reviewed reports include both Valid and Invalid decisions, grouped by the reported account.';
       void loadSubjects();
     });

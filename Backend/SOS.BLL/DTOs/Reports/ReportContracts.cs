@@ -3,6 +3,7 @@ namespace SOS.BLL.DTOs.Reports;
 public sealed record CreateReportRequest(string TargetType, Guid TargetId, string Reason)
 {
     public Guid? BehaviorId { get; init; }
+    public Guid? ClientRequestId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public Stream? Image { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]

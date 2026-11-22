@@ -387,7 +387,9 @@ async function bootstrap() {
       if (reportPage && (session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
-      if ((systemLogPage || statisticsPage) && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
+      if (((systemLogPage || statisticsPage) && session.loginType !== 'STAFF') ||
+          (systemLogPage && session.role !== 'Administrator') ||
+          (statisticsPage && !['Administrator', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       if (session) {
@@ -608,6 +610,15 @@ async function bootstrap() {
     }
     const { mountPenaltyPage } = await import("./pages/penaltyPage.js");
     mountPenaltyPage(penaltyPage);
+  }
+  const credibilityAccessRulesPage = document.querySelector('[data-feature="credibility-access-rules"]');
+  if (credibilityAccessRulesPage) {
+    if (session?.role !== "Administrator" || session?.loginType !== "STAFF") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountCredibilityAccessRulesPage } = await import("./pages/credibilityAccessRulesPage.js");
+    await mountCredibilityAccessRulesPage(credibilityAccessRulesPage);
   }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }

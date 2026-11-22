@@ -336,6 +336,48 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    public async Task ProcessPolicyChangeBroadcast_IncludesActiveCreatorAndOtherTargets()
+    {
+        var creatorId = Guid.NewGuid();
+        var otherStaffId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var notification = new Notification
+        {
+            NotificationId = Guid.NewGuid(),
+            CreatedByStaffId = creatorId,
+            NotificationType = "credibility_access_changed",
+            Title = "Policy changed",
+            Content = "The credibility access policy changed.",
+            TargetType = "credibility_restriction_rule",
+            TargetId = Guid.NewGuid(),
+            CreatedAt = DateTime.UtcNow.AddMinutes(-1),
+            LifecycleStatus = NotificationConstants.ProcessingStatus,
+            TargetAudiences = ["customer", "supporter", "staff"],
+            RecipientScope = "all",
+            DeliveryAttempts = 1
+        };
+        var repository = new NotificationRepositoryStub
+        {
+            ClaimedNotifications = [notification],
+            TargetAppUserIds = [userId],
+            TargetStaffIds = [creatorId, otherStaffId]
+        };
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub(), publisher, NullLogger<NotificationService>.Instance);
+
+        await service.ProcessDueScheduledNotificationsAsync();
+
+        CollectionAssert.AreEquivalent(
+            new[] { creatorId, otherStaffId },
+            notification.NotificationRecipients.Where(item => item.StaffId.HasValue)
+                .Select(item => item.StaffId!.Value).ToArray());
+        Assert.AreEqual(userId, notification.NotificationRecipients.Single(item => item.AppUserId.HasValue).AppUserId);
+        Assert.AreEqual(NotificationConstants.SentStatus, notification.LifecycleStatus);
+    }
+
+    [TestMethod]
     public async Task QueueSafetyCircleRequest_StagesOneNotificationForOwner()
     {
         var ownerId = Guid.NewGuid();
@@ -493,7 +535,8 @@ public sealed class NotificationServiceTests
     [TestMethod]
     [DataRow(50, 49, "Warning", "Restricted", "Your credibility is now Restricted")]
     [DataRow(20, 19, "Restricted", "Critical", "Your credibility is now Critical")]
-    [DataRow(49, 50, "Restricted", "Warning", "Your credibility restrictions have been lifted")]
+    [DataRow(49, 50, "Restricted", "Warning", "Your credibility is now Warning")]
+    [DataRow(89, 90, "Good", "Excellent", "Your credibility restrictions have been lifted")]
     public async Task NotifyCredibilityLevelChanged_UsesAccessSpecificMessage(
         int previousScore,
         int newScore,

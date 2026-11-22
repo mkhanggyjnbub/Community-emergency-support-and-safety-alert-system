@@ -9,17 +9,38 @@ Future<bool> ensureCredibilityFeatureAccess(
   required String action,
 }) async {
   final provider = context.read<CredibilityProvider?>();
-  if (provider == null) return true;
+  const safetyFloor = {'SAFETY_CIRCLE_MANAGE'};
+  if (provider == null) return safetyFloor.contains(featureCode);
   var decision = provider.accessFor(featureCode);
   if (decision == null) {
     await provider.fetchAccessStatus();
     if (!context.mounted) return false;
     decision = provider.accessFor(featureCode);
   }
-  if (decision?.isAllowed != false) return true;
+  if (decision == null) {
+    if (safetyFloor.contains(featureCode)) return true;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Unable to verify access'),
+        content: Text(
+          provider.accessErrorMessage ??
+              'Access for $action could not be checked. Check your connection and try again.',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    return false;
+  }
+  if (decision.isAllowed) return true;
 
   final currentScore = provider.accessStatus?.score;
-  final requiredScore = decision!.requiredScore;
+  final requiredScore = decision.requiredScore;
   final requiredText = requiredScore > 0
       ? ' This action requires at least $requiredScore credibility points.'
       : '';
