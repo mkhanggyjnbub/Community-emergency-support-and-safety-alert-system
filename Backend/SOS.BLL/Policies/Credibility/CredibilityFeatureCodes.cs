@@ -3,7 +3,6 @@ namespace SOS.BLL.Policies.Credibility;
 public static class CredibilityFeatureCodes
 {
     public const string CommentCreate = "COMMENT_CREATE";
-    public const string CommentUpdate = "COMMENT_UPDATE";
     public const string CheckpointCreate = "CHECKPOINT_CREATE";
     public const string CheckpointUpdate = "CHECKPOINT_UPDATE";
     public const string CheckpointDelete = "CHECKPOINT_DELETE";
@@ -41,7 +40,7 @@ public static class CredibilityFeatureCodes
 
     public static IReadOnlyList<string> RestrictionAwareCommon { get; } =
     [
-        CommentCreate, CommentUpdate,
+        CommentCreate,
         CheckpointCreate, CheckpointUpdate, CheckpointDelete,
         DangerousRouteCreate, DangerousRouteUpdate, DangerousRouteDelete,
         ReportCreate

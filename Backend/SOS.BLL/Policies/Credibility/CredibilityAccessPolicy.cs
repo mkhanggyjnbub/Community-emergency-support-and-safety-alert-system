@@ -105,8 +105,8 @@ public sealed class CredibilityAccessPolicy
                 CredibilityFeatureCodes.CheckpointCreate => Limited(code, score, level, 2, 1440, true),
                 CredibilityFeatureCodes.DangerousRouteCreate => Limited(code, score, level, 1, 1440, true),
                 CredibilityFeatureCodes.ReportCreate => Limited(code, score, level, 3, 1440, true),
-                CredibilityFeatureCodes.CommentUpdate or CredibilityFeatureCodes.CheckpointUpdate
-                    or CredibilityFeatureCodes.CheckpointDelete or CredibilityFeatureCodes.DangerousRouteUpdate
+                CredibilityFeatureCodes.CheckpointUpdate or CredibilityFeatureCodes.CheckpointDelete
+                    or CredibilityFeatureCodes.DangerousRouteUpdate
                     or CredibilityFeatureCodes.DangerousRouteDelete => Review(code, score, level),
                 CredibilityFeatureCodes.SupporterRegister or CredibilityFeatureCodes.SupporterReady
                     or CredibilityFeatureCodes.RescueAccept => Blocked(code, score, level),
@@ -117,8 +117,8 @@ public sealed class CredibilityAccessPolicy
         return code switch
         {
             CredibilityFeatureCodes.ReportCreate => Limited(code, score, level, 2, 1440, true),
-            CredibilityFeatureCodes.CommentCreate or CredibilityFeatureCodes.CommentUpdate
-                or CredibilityFeatureCodes.CheckpointCreate or CredibilityFeatureCodes.CheckpointUpdate
+            CredibilityFeatureCodes.CommentCreate or CredibilityFeatureCodes.CheckpointCreate
+                or CredibilityFeatureCodes.CheckpointUpdate
                 or CredibilityFeatureCodes.CheckpointDelete or CredibilityFeatureCodes.DangerousRouteCreate
                 or CredibilityFeatureCodes.DangerousRouteUpdate or CredibilityFeatureCodes.DangerousRouteDelete
                 or CredibilityFeatureCodes.SupporterRegister or CredibilityFeatureCodes.SupporterReady
@@ -164,8 +164,8 @@ public sealed class CredibilityAccessPolicy
     {
         CredibilityFeatureCodes.SupporterRegister or CredibilityFeatureCodes.SupporterReady
             or CredibilityFeatureCodes.RescueAccept => CredibilityLevels.WarningMinimumScore,
-        CredibilityFeatureCodes.CommentCreate or CredibilityFeatureCodes.CommentUpdate
-            or CredibilityFeatureCodes.CheckpointCreate or CredibilityFeatureCodes.CheckpointUpdate
+        CredibilityFeatureCodes.CommentCreate or CredibilityFeatureCodes.CheckpointCreate
+            or CredibilityFeatureCodes.CheckpointUpdate
             or CredibilityFeatureCodes.CheckpointDelete or CredibilityFeatureCodes.DangerousRouteCreate
             or CredibilityFeatureCodes.DangerousRouteUpdate or CredibilityFeatureCodes.DangerousRouteDelete =>
             CredibilityLevels.RestrictedMinimumScore,

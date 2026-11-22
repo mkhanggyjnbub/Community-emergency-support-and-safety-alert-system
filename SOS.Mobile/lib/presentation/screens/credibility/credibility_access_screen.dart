@@ -495,7 +495,6 @@ class _FeatureCard extends StatelessWidget {
 
   static const _labels = <String, String>{
     'COMMENT_CREATE': 'Create comments',
-    'COMMENT_UPDATE': 'Update comments',
     'CHECKPOINT_CREATE': 'Create checkpoints',
     'CHECKPOINT_UPDATE': 'Update published checkpoints',
     'CHECKPOINT_DELETE': 'Delete checkpoints',

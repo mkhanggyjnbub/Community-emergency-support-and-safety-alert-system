@@ -216,3 +216,13 @@ Một lần build được chạy đồng thời với test đã gặp file-lock
 - Chưa có kết quả full Web/Flutter suite do toolchain/dependency blockers nêu trên.
 - Public Evidence Management không tồn tại trong product hiện tại nên không được tạo giả chỉ để gắn policy.
 - Cần review vận hành retention 31 ngày theo dung lượng production thực tế trước rollout.
+
+## 16. Hoàn thiện enforcement Web/Mobile (2026-11-22)
+
+- Loại `COMMENT_UPDATE` khỏi feature catalog vì sản phẩm không có nghiệp vụ sửa comment; migration mới vô hiệu hóa các rule cũ thay vì xóa lịch sử.
+- Full feature access được thống nhất tại 90 điểm; các client dùng 90 làm fallback khi response cũ thiếu trường.
+- Checkpoint và dangerous route private chỉ được sửa/xóa trực tiếp khi decision là `ALLOW`. Với `REVIEW`/`LIMIT_REVIEW`, backend luôn tạo change request như nội dung public.
+- Web và Mobile hiển thị quota còn lại, thời điểm reset và yêu cầu moderator review trước thao tác map có điều kiện; access status được tải lại sau thao tác tiêu thụ quota.
+- Khi không tải được access decision, các thao tác community/Supporter bị giữ lại với thông báo retry; safety-floor không bị khóa.
+- Bổ sung controller regression tests cho hai nhánh private `REVIEW` và `ALLOW` của checkpoint/dangerous route deletion.
+- Targeted backend credibility/map tests: 85/85 passed. Web credibility source/UI tests: 6/6 passed.

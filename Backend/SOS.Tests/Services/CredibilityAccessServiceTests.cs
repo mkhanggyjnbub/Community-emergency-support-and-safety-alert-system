@@ -111,7 +111,7 @@ public sealed class CredibilityAccessServiceTests
         var result = await service.GetCurrentAccessAsync(user.AppUserId);
 
         var expected = CredibilityFeatureCodes.GetRestrictionAwareForActorType("Customer");
-        Assert.AreEqual(10, expected.Count);
+        Assert.AreEqual(9, expected.Count);
         Assert.AreEqual(expected.Count, result.Count);
         CollectionAssert.AreEquivalent(
             expected.ToArray(),
@@ -167,7 +167,7 @@ public sealed class CredibilityAccessServiceTests
 
         var result = await service.GetAccessStatusAsync(user.AppUserId);
 
-        Assert.AreEqual(11, result.Features.Count);
+        Assert.AreEqual(10, result.Features.Count);
         CollectionAssert.AreEquivalent(
             CredibilityFeatureCodes.GetRestrictionAwareForActorType("Supporter").ToArray(),
             result.Features.Select(item => item.FeatureCode).ToArray());

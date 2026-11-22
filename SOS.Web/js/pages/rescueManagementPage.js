@@ -260,10 +260,10 @@ export async function mountRescueManagementPage(root, {
   let requestReloadPending = false;
   let additionalRequestItem = null, additionalRequestBusy = false;
   let assignmentItems = [], assignmentBusy = false, assignmentRefreshTimer;
-  let availabilityAccess = null, acceptAccess = null, accessScore = null;
+  let availabilityAccess = null, acceptAccess = null, accessScore = null, accessLoaded = false;
 
   function accessMessage(decision) {
-    if (!decision) return "";
+    if (!decision) return "Unable to verify credibility access. Check your connection and try again.";
     if (decision.requiredScore > Number(accessScore)) {
       return `Requires ${decision.requiredScore} credibility points. Current score: ${accessScore}.`;
     }
@@ -277,11 +277,17 @@ export async function mountRescueManagementPage(root, {
       accessScore = status.score;
       availabilityAccess = status.features.find((item) => item.featureCode === "SUPPORTER_READY") ?? null;
       acceptAccess = status.features.find((item) => item.featureCode === "RESCUE_ACCEPT") ?? null;
+      accessLoaded = true;
       renderMode(controls.feedback.textContent, controls.feedback.dataset.tone);
       renderAssignments();
       renderRequests(requestItems);
     } catch {
-      // The API operation remains authoritative when access status cannot be preloaded.
+      accessLoaded = false;
+      availabilityAccess = null;
+      acceptAccess = null;
+      renderMode(controls.feedback.textContent, controls.feedback.dataset.tone);
+      renderAssignments();
+      renderRequests(requestItems);
     }
   }
 
@@ -296,7 +302,7 @@ export async function mountRescueManagementPage(root, {
       assignmentItems.forEach((item) => controls.assignmentList.append(assignmentRow(
         item,
         respondToAssignment,
-        acceptAccess?.isAllowed !== false,
+        accessLoaded && acceptAccess?.isAllowed === true,
         accessMessage(acceptAccess),
       )));
     }
@@ -323,7 +329,7 @@ export async function mountRescueManagementPage(root, {
 
   async function respondToAssignment(item, accept) {
     if (assignmentBusy || disposed) return;
-    if (accept && acceptAccess?.isAllowed === false) {
+    if (accept && (!accessLoaded || acceptAccess?.isAllowed !== true)) {
       window.alert(accessMessage(acceptAccess));
       return;
     }
@@ -368,7 +374,7 @@ export async function mountRescueManagementPage(root, {
 
   function renderMode(message = "", tone = "") {
     controls.toggle.checked = enabled;
-    const locked = !enabled && availabilityAccess?.isAllowed === false;
+    const locked = !enabled && (!accessLoaded || availabilityAccess?.isAllowed !== true);
     controls.toggle.disabled = modeBusy || locked;
     controls.toggle.title = locked ? accessMessage(availabilityAccess) : "";
     controls.title.textContent = modeBusy ? "Updating availability..." : describe(enabled);
@@ -394,7 +400,7 @@ export async function mountRescueManagementPage(root, {
         acceptRequest,
         openAdditionalRequest,
         openRescueDetail,
-        acceptAccess?.isAllowed === false && !item.rescueRequestId
+        (!accessLoaded || acceptAccess?.isAllowed !== true) && !item.rescueRequestId
           ? {
               ...requestActions.get(item.sosRequestId),
               locked: true,
@@ -507,7 +513,7 @@ export async function mountRescueManagementPage(root, {
 
   async function acceptRequest(item) {
     if (disposed || requestActions.get(item.sosRequestId)?.busy || item.rescueRequestId) return;
-    if (acceptAccess?.isAllowed === false) {
+    if (!accessLoaded || acceptAccess?.isAllowed !== true) {
       requestActions.set(item.sosRequestId, { tone: "error", message: accessMessage(acceptAccess) });
       renderRequests(requestItems);
       return;

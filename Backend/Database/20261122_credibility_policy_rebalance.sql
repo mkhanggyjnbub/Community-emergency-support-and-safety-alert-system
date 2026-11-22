@@ -27,7 +27,6 @@ WITH administrator AS (
       ('DANGEROUS_ROUTE_DELETE','Warning',50,79,'REVIEW',NULL,NULL,'Dangerous-route deletions require moderator review.'),
       ('REPORT_CREATE','Warning',50,79,'LIMIT_REVIEW',5,1440,'Five reviewed reports per rolling 24 hours.'),
       ('COMMENT_CREATE','Restricted',20,49,'LIMIT',5,1440,'Five comments per rolling 24 hours.'),
-      ('COMMENT_UPDATE','Restricted',20,49,'REVIEW',NULL,NULL,'Comment updates require moderator review.'),
       ('CHECKPOINT_CREATE','Restricted',20,49,'LIMIT_REVIEW',2,1440,'Two reviewed checkpoint submissions per rolling 24 hours.'),
       ('CHECKPOINT_UPDATE','Restricted',20,49,'REVIEW',NULL,NULL,'Checkpoint updates require moderator review.'),
       ('CHECKPOINT_DELETE','Restricted',20,49,'REVIEW',NULL,NULL,'Checkpoint deletions require moderator review.'),
@@ -39,7 +38,6 @@ WITH administrator AS (
       ('SUPPORTER_READY','Restricted',20,49,'BLOCK',NULL,NULL,'Ready status is unavailable below 50.'),
       ('RESCUE_ACCEPT','Restricted',20,49,'BLOCK',NULL,NULL,'New rescue acceptance is unavailable below 50.'),
       ('COMMENT_CREATE','Critical',0,19,'BLOCK',NULL,NULL,'Comment creation is unavailable below 20.'),
-      ('COMMENT_UPDATE','Critical',0,19,'BLOCK',NULL,NULL,'Comment updates are unavailable below 20.'),
       ('CHECKPOINT_CREATE','Critical',0,19,'BLOCK',NULL,NULL,'Checkpoint creation is unavailable below 20.'),
       ('CHECKPOINT_UPDATE','Critical',0,19,'BLOCK',NULL,NULL,'Checkpoint updates are unavailable below 20.'),
       ('CHECKPOINT_DELETE','Critical',0,19,'BLOCK',NULL,NULL,'Checkpoint deletion is unavailable below 20.'),
@@ -70,6 +68,14 @@ ON CONFLICT (action_code, min_score, max_score) DO UPDATE SET
     updated_by_staff_id = EXCLUDED.updated_by_staff_id,
     updated_at = clock_timestamp(),
     version = credibility_restriction_rule.version + 1;
+
+-- Comment editing is not a product capability. Retire stale rules so the
+-- access-status response does not advertise a feature that users cannot use.
+UPDATE credibility_restriction_rule
+SET is_active = false,
+    updated_at = clock_timestamp(),
+    version = version + 1
+WHERE action_code = 'COMMENT_UPDATE' AND is_active = true;
 
 -- Active penalties only are changed. Violation records retain their applied
 -- deduction snapshots, so historical enforcement remains auditable.

@@ -146,8 +146,9 @@ class _RescueScreenState extends State<RescueScreen> {
     final isAvailable = user?.isAvailableForSupport ?? false;
     final availabilityAccess = credibility.accessFor('SUPPORTER_READY');
     final acceptAccess = credibility.accessFor('RESCUE_ACCEPT');
-    final canTurnOnAvailability = availabilityAccess?.isAllowed != false;
-    final canChange = connectivity.isOnline &&
+    final canTurnOnAvailability = availabilityAccess?.isAllowed == true;
+    final canChange =
+        connectivity.isOnline &&
         !profile.isSaving &&
         (isAvailable || canTurnOnAvailability);
 
@@ -182,12 +183,15 @@ class _RescueScreenState extends State<RescueScreen> {
               ),
             if (isSupporter &&
                 !isAvailable &&
-                availabilityAccess?.isAllowed == false) ...[
+                availabilityAccess?.isAllowed != true) ...[
               const SizedBox(height: 12),
               _InformationPanel(
                 icon: Icons.lock_outline,
                 title: 'Ready status locked',
-                message: _accessReason(availabilityAccess!, credibility),
+                message: availabilityAccess == null
+                    ? credibility.accessErrorMessage ??
+                          'Unable to verify Ready status access. Check your connection and try again.'
+                    : _accessReason(availabilityAccess, credibility),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute<void>(
@@ -214,9 +218,12 @@ class _RescueScreenState extends State<RescueScreen> {
                   onRefresh: rescue.load,
                   onAccept: _acceptRequest,
                   onViewRequestDetails: _viewRequestDetails,
-                  canAccept: acceptAccess?.isAllowed != false,
-                  restrictionMessage: acceptAccess?.isAllowed == false
-                      ? _accessReason(acceptAccess!, credibility)
+                  canAccept: acceptAccess?.isAllowed == true,
+                  restrictionMessage: acceptAccess == null
+                      ? credibility.accessErrorMessage ??
+                            'Unable to verify rescue acceptance access. Check your connection and try again.'
+                      : acceptAccess.isAllowed == false
+                      ? _accessReason(acceptAccess, credibility)
                       : null,
                 )
               else

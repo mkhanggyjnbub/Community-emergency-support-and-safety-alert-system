@@ -506,7 +506,8 @@ public sealed class MapController : ControllerBase
                     form.ExpiresAt);
                 var ownedCheckpoint = (await _mapService.GetOwnedCheckpointsAsync(userId.Value, cancellationToken))
                     .FirstOrDefault(item => item.CheckpointId == checkpointId);
-                if (string.Equals(ownedCheckpoint?.Visibility, "private", StringComparison.OrdinalIgnoreCase)
+                if (!access.RequiresReview
+                    && string.Equals(ownedCheckpoint?.Visibility, "private", StringComparison.OrdinalIgnoreCase)
                     && string.Equals(form.Visibility?.Trim(), "private", StringComparison.OrdinalIgnoreCase))
                     return Ok(await _mapService.UpdateOwnedPrivateCheckpointAsync(
                         checkpointId,
@@ -592,11 +593,12 @@ public sealed class MapController : ControllerBase
             var userId = ResolveSubjectId(AuthConstants.UserLoginType);
             if (userId is null)
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
-            await _credibilityAccessService.EnsureAllowedAsync(
+            var access = await _credibilityAccessService.CheckAsync(
                 userId.Value,
                 CredibilityFeatureCodes.CheckpointDelete,
                 cancellationToken);
-            if (await _mapService.DeleteOwnedPrivateCheckpointAsync(
+            CredibilityAccessPolicy.EnsureAllowed(access);
+            if (!access.RequiresReview && await _mapService.DeleteOwnedPrivateCheckpointAsync(
                     checkpointId, userId.Value, cancellationToken))
                 return NoContent();
             var changeRequest = await _mapService.CreateCheckpointChangeRequestAsync(
@@ -792,7 +794,8 @@ public sealed class MapController : ControllerBase
                 CredibilityAccessPolicy.EnsureAllowed(access);
                 var ownedRoute = (await _mapService.GetOwnedDangerousRoutesAsync(userId.Value, cancellationToken))
                     .FirstOrDefault(item => item.RouteId == routeId);
-                if (string.Equals(ownedRoute?.Visibility, "private", StringComparison.OrdinalIgnoreCase)
+                if (!access.RequiresReview
+                    && string.Equals(ownedRoute?.Visibility, "private", StringComparison.OrdinalIgnoreCase)
                     && string.Equals(request.Visibility?.Trim(), "private", StringComparison.OrdinalIgnoreCase))
                     return Ok(await _mapService.UpdateOwnedPrivateDangerousRouteAsync(
                         routeId,
@@ -891,11 +894,12 @@ public sealed class MapController : ControllerBase
             var userId = ResolveSubjectId(AuthConstants.UserLoginType);
             if (userId is null)
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
-            await _credibilityAccessService.EnsureAllowedAsync(
+            var access = await _credibilityAccessService.CheckAsync(
                 userId.Value,
                 CredibilityFeatureCodes.DangerousRouteDelete,
                 cancellationToken);
-            if (await _mapService.DeleteOwnedPrivateDangerousRouteAsync(
+            CredibilityAccessPolicy.EnsureAllowed(access);
+            if (!access.RequiresReview && await _mapService.DeleteOwnedPrivateDangerousRouteAsync(
                     routeId, userId.Value, cancellationToken))
                 return NoContent();
             var change = await _mapService.CreateDangerousRouteChangeRequestAsync(

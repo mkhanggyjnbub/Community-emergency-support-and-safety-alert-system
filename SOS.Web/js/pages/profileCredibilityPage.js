@@ -332,7 +332,6 @@ export async function mountProfileCredibility(root = document) {
 
   const featureLabels = {
     COMMENT_CREATE: "Create comments",
-    COMMENT_UPDATE: "Update comments",
     CHECKPOINT_CREATE: "Create checkpoints",
     CHECKPOINT_UPDATE: "Update published checkpoints",
     CHECKPOINT_DELETE: "Delete checkpoints",

@@ -164,6 +164,8 @@ export async function mountMap(root, session) {
       editingDangerZone: null,
       credibilityAccess: new Map(),
       credibilityScore: null,
+      credibilityAccessLoaded: false,
+      credibilityAccessError: null,
       session,
     };
     const dispose = () => disposeMapPage(state);
@@ -447,6 +449,7 @@ function getElements(root) {
     checkpointDialogLocation: root.querySelector("[data-checkpoint-dialog-location]"),
     checkpointDialogCloseButton: root.querySelector("[data-checkpoint-dialog-close]"),
     checkpointFormStatus: root.querySelector("[data-checkpoint-form-status]"),
+    checkpointAccess: root.querySelector("[data-checkpoint-access]"),
     checkpointImageInput: root.querySelector("[data-checkpoint-image]"),
     checkpointImagePreview: root.querySelector("[data-checkpoint-image-preview]"),
     checkpointImagePreviewImage: root.querySelector("[data-checkpoint-image-preview-img]"),
@@ -463,6 +466,7 @@ function getElements(root) {
     dangerousRouteDialogLocation: root.querySelector("[data-dangerous-route-dialog-location]"),
     dangerousRouteDialogCloseButton: root.querySelector("[data-dangerous-route-dialog-close]"),
     dangerousRouteFormStatus: root.querySelector("[data-dangerous-route-form-status]"),
+    dangerousRouteAccess: root.querySelector("[data-dangerous-route-access]"),
     dangerousRouteForm: root.querySelector("[data-dangerous-route-form]"),
     dangerousRouteImageNote: root.querySelector("[data-dangerous-route-image-note]"),
     dangerousRouteCancelButton: root.querySelector("[data-dangerous-route-cancel]"),
@@ -875,6 +879,7 @@ function bindCheckpointManagement(elements, state) {
     setCheckpointFormDisabled(elements, true);
     try {
       await mapService.saveCheckpoint(checkpointId, request);
+      if (!state.canManageCheckpoints) await loadCredibilityAccess(state);
       closeCheckpointForm(elements, state);
       if (state.canManageCheckpoints) {
         if (elements.checkpointStatus) elements.checkpointStatus.textContent = "Checkpoint saved.";
@@ -882,7 +887,15 @@ function bindCheckpointManagement(elements, state) {
         renderCheckpointManagement(elements, state);
       } else {
         await loadLatestCheckpoints(elements, state);
-        await showNotice({ title: "Update submitted", message: "Your checkpoint update was sent for moderator approval.", tone: "success" });
+        const access = state.credibilityAccess.get("CHECKPOINT_UPDATE");
+        const directPrivateUpdate = visibility === "private" && access?.requiresReview !== true;
+        await showNotice({
+          title: directPrivateUpdate ? "Checkpoint updated" : "Update submitted",
+          message: directPrivateUpdate
+            ? "Your private checkpoint was updated."
+            : "Your checkpoint update was sent for moderator approval.",
+          tone: "success",
+        });
       }
       closeDetailPanel(elements, state);
       renderCheckpointMarkers(elements, state, state.checkpoints);
@@ -1704,14 +1717,23 @@ function bindDangerousRouteManagement(elements, state) {
     elements.dangerousRouteFormStatus.textContent = "";
     try {
       await mapService.saveDangerousRoute(routeId, payload, state.canManageCheckpoints);
+      if (!state.canManageCheckpoints) await loadCredibilityAccess(state);
       closeDangerousRouteForm(elements, state);
       const publicRoutes = await mapService.loadDangerousRoutes();
       state.dangerousRoutes = state.canManageCheckpoints ? await mapService.loadManagedDangerousRoutes()
         : mergeDangerousRoutes(publicRoutes, await mapService.loadOwnedDangerousRoutes());
       renderDangerousRoutes(elements, state);
-      await showNotice({ title: state.canManageCheckpoints ? "Dangerous route saved" : "Route submitted", message: routeId && !state.canManageCheckpoints
-        ? "Your dangerous route update was sent for moderator approval."
-        : !state.canManageCheckpoints ? "Your dangerous route was sent for moderator approval." : "Dangerous route saved.", tone: "success" });
+      const access = state.credibilityAccess.get(routeId ? "DANGEROUS_ROUTE_UPDATE" : "DANGEROUS_ROUTE_CREATE");
+      const directPrivateChange = !state.canManageCheckpoints && visibility === "private" && access?.requiresReview !== true;
+      await showNotice({
+        title: state.canManageCheckpoints || directPrivateChange ? "Dangerous route saved" : "Route submitted",
+        message: state.canManageCheckpoints
+          ? "Dangerous route saved."
+          : directPrivateChange
+            ? `Your private dangerous route was ${routeId ? "updated" : "created"}.`
+            : `Your dangerous route ${routeId ? "update" : "submission"} was sent for moderator approval.`,
+        tone: "success",
+      });
     } catch (error) {
       elements.dangerousRouteFormStatus.textContent = credibilityAccessErrorMessage(error)
         || error.message
@@ -1804,6 +1826,10 @@ function openDangerousRouteForm(elements, state, route = null, points = null) {
   form.elements.image.required = state.canManageCheckpoints && !route;
   form.elements.expiresAt.min = expirationInputValue(new Date(Date.now() + 60_000));
   form.elements.expiresAt.value = expirationInputValue(route?.expiresAt);
+  renderFeatureAccessNotice(
+    elements.dangerousRouteAccess,
+    state.credibilityAccess.get(route ? "DANGEROUS_ROUTE_UPDATE" : "DANGEROUS_ROUTE_CREATE"),
+  );
   if (elements.dangerousRouteImageNote) {
     elements.dangerousRouteImageNote.textContent = route?.imageUrl
       ? "A photo is already stored. Select a new file only to replace it."
@@ -1822,6 +1848,7 @@ function closeDangerousRouteForm(elements, state) {
   elements.dangerousRouteDialog.hidden = true;
   elements.dangerousRouteForm.reset();
   elements.dangerousRouteFormStatus.textContent = "";
+  if (elements.dangerousRouteAccess) elements.dangerousRouteAccess.hidden = true;
   cancelDangerousRoutePicking(elements, state);
 }
 
@@ -1830,15 +1857,18 @@ async function deleteDangerousRoute(elements, state, route) {
       && !ensureFeatureAccess(state, "DANGEROUS_ROUTE_DELETE", "delete dangerous routes")) {
     return;
   }
+  const access = state.credibilityAccess.get("DANGEROUS_ROUTE_DELETE");
+  const directPrivateDelete = route.visibility === "private" && access?.requiresReview !== true;
   if (!await confirmAction({
-    title: state.canManageCheckpoints ? "Delete this dangerous route?" : "Request route deletion?",
+    title: state.canManageCheckpoints || directPrivateDelete ? "Delete this dangerous route?" : "Request route deletion?",
     message: route.routeName,
-    detail: state.canManageCheckpoints ? "The route warning will be removed from the map. This action cannot be undone." : "A moderator will review this deletion request before the route is removed.",
-    confirmLabel: state.canManageCheckpoints ? "Delete route" : "Send request",
-    tone: state.canManageCheckpoints ? "danger" : "warning",
+    detail: state.canManageCheckpoints || directPrivateDelete ? "The route warning will be removed from the map. This action cannot be undone." : "A moderator will review this deletion request before the route is removed.",
+    confirmLabel: state.canManageCheckpoints || directPrivateDelete ? "Delete route" : "Send request",
+    tone: state.canManageCheckpoints || directPrivateDelete ? "danger" : "warning",
   })) return;
   try {
     await mapService.deleteDangerousRoute(route.routeId);
+    if (!state.canManageCheckpoints) await loadCredibilityAccess(state);
     if (state.canManageCheckpoints) {
       state.dangerousRoutes = state.dangerousRoutes.filter((item) => item.routeId !== route.routeId);
       showToast({
@@ -1849,7 +1879,13 @@ async function deleteDangerousRoute(elements, state, route) {
     else {
       const publicRoutes = await mapService.loadDangerousRoutes();
       state.dangerousRoutes = mergeDangerousRoutes(publicRoutes, await mapService.loadOwnedDangerousRoutes());
-      await showNotice({ title: "Request submitted", message: "Your dangerous route deletion was sent for moderator approval.", tone: "success" });
+      await showNotice({
+        title: directPrivateDelete ? "Dangerous route deleted" : "Request submitted",
+        message: directPrivateDelete
+          ? "Your private dangerous route was deleted."
+          : "Your dangerous route deletion was sent for moderator approval.",
+        tone: "success",
+      });
     }
     closeDetailPanel(elements, state); renderDangerousRoutes(elements, state);
   } catch (error) {
@@ -1976,6 +2012,10 @@ function openCheckpointForm(elements, state, checkpoint = null, coordinates = nu
   elements.checkpointImageInput.required = state.canManageCheckpoints && !checkpoint;
   form.elements.expiresAt.min = expirationInputValue(new Date(Date.now() + 60_000));
   form.elements.expiresAt.value = expirationInputValue(checkpoint?.expiresAt);
+  renderFeatureAccessNotice(
+    elements.checkpointAccess,
+    state.credibilityAccess.get(checkpoint ? "CHECKPOINT_UPDATE" : "CHECKPOINT_CREATE"),
+  );
   const isUserRequest = checkpoint && !state.canManageCheckpoints;
   elements.checkpointDialogTitle.textContent = isUserRequest
     ? "Request checkpoint edit"
@@ -2014,6 +2054,7 @@ function closeCheckpointForm(elements, state) {
   elements.checkpointDialog.hidden = true;
   elements.checkpointForm.reset();
   elements.checkpointFormStatus.textContent = "";
+  if (elements.checkpointAccess) elements.checkpointAccess.hidden = true;
   clearCheckpointImagePreview(elements, state);
   cancelCheckpointPicking(elements, state);
 }
@@ -2053,15 +2094,18 @@ async function deleteCheckpoint(elements, state, checkpoint) {
       && !ensureFeatureAccess(state, "CHECKPOINT_DELETE", "delete checkpoints")) {
     return;
   }
+  const access = state.credibilityAccess.get("CHECKPOINT_DELETE");
+  const directPrivateDelete = checkpoint.visibility === "private" && access?.requiresReview !== true;
   if (!await confirmAction({
-    title: state.canManageCheckpoints ? "Delete this checkpoint?" : "Request checkpoint deletion?",
+    title: state.canManageCheckpoints || directPrivateDelete ? "Delete this checkpoint?" : "Request checkpoint deletion?",
     message: checkpoint.checkpointName,
-    detail: state.canManageCheckpoints ? "The checkpoint will be removed from the map. This action cannot be undone." : "A moderator will review this deletion request before the checkpoint is removed.",
-    confirmLabel: state.canManageCheckpoints ? "Delete checkpoint" : "Send request",
-    tone: state.canManageCheckpoints ? "danger" : "warning",
+    detail: state.canManageCheckpoints || directPrivateDelete ? "The checkpoint will be removed from the map. This action cannot be undone." : "A moderator will review this deletion request before the checkpoint is removed.",
+    confirmLabel: state.canManageCheckpoints || directPrivateDelete ? "Delete checkpoint" : "Send request",
+    tone: state.canManageCheckpoints || directPrivateDelete ? "danger" : "warning",
   })) return;
   try {
     await mapService.deleteCheckpoint(checkpoint.checkpointId);
+    if (!state.canManageCheckpoints) await loadCredibilityAccess(state);
     if (state.canManageCheckpoints) {
       state.checkpoints = state.checkpoints.filter(
         (item) => item.checkpointId !== checkpoint.checkpointId,
@@ -2079,7 +2123,13 @@ async function deleteCheckpoint(elements, state, checkpoint) {
         message: "The checkpoint has been removed from the community map.",
       });
     } else {
-      await showNotice({ title: "Request submitted", message: "Your checkpoint deletion was sent for moderator approval.", tone: "success" });
+      await showNotice({
+        title: directPrivateDelete ? "Checkpoint deleted" : "Request submitted",
+        message: directPrivateDelete
+          ? "Your private checkpoint was deleted."
+          : "Your checkpoint deletion was sent for moderator approval.",
+        tone: "success",
+      });
     }
   } catch (error) {
     if (!state.canManageCheckpoints) {
@@ -2103,14 +2153,21 @@ async function loadCredibilityAccess(state) {
     state.credibilityAccess = new Map(
       (status?.features || []).map((item) => [item.featureCode, item]),
     );
-  } catch {
-    // The backend remains authoritative if the optional UI pre-check is unavailable.
+    state.credibilityAccessLoaded = true;
+    state.credibilityAccessError = null;
+  } catch (error) {
+    state.credibilityAccessLoaded = false;
+    state.credibilityAccessError = error;
   }
 }
 
 function ensureFeatureAccess(state, featureCode, action) {
   const decision = state.credibilityAccess?.get(featureCode);
-  if (decision?.isAllowed !== false) return true;
+  if (!state.credibilityAccessLoaded || !decision) {
+    window.alert(`Unable to verify whether you can ${action}. Check your connection and try again.`);
+    return false;
+  }
+  if (decision.isAllowed !== false) return true;
   const required = Number(decision.requiredScore);
   const current = Number(state.credibilityScore);
   const requiredText = Number.isFinite(required) && required > 0
@@ -2121,10 +2178,30 @@ function ensureFeatureAccess(state, featureCode, action) {
   return false;
 }
 
+function renderFeatureAccessNotice(element, decision) {
+  if (!element) return;
+  const parts = [];
+  if (decision?.requiresReview) parts.push("Moderator review is required before this change takes effect.");
+  if (Number.isFinite(Number(decision?.maxUsage))) {
+    const remaining = Number(decision.remainingUsage);
+    const maximum = Number(decision.maxUsage);
+    parts.push(`${Number.isFinite(remaining) ? remaining : 0} of ${maximum} submissions remain in this quota window.`);
+  }
+  if (decision?.resetAt) parts.push(`Quota resets ${new Date(decision.resetAt).toLocaleString()}.`);
+  element.textContent = parts.join(" ");
+  element.hidden = parts.length === 0;
+}
+
 function commentAccessOptions(state) {
   return {
-    accessDecision: state.credibilityAccess?.get("COMMENT_CREATE") ?? null,
+    accessDecision: state.credibilityAccessLoaded
+      ? state.credibilityAccess?.get("COMMENT_CREATE") ?? null
+      : { isAllowed: false, message: "Unable to verify comment access. Check your connection and try again." },
     currentScore: state.credibilityScore,
+    onUsageRecorded: async () => {
+      await loadCredibilityAccess(state);
+      return state.credibilityAccess.get("COMMENT_CREATE") ?? null;
+    },
   };
 }
 

@@ -46,7 +46,7 @@ test("user access view model groups full, limited, and locked feature states", a
     features: [
       { featureCode: "COMMENT_CREATE", accessMode: "LIMIT", isAllowed: true, maxUsage: 5 },
       { featureCode: "RESCUE_ACCEPT", accessMode: "BLOCK", isAllowed: false },
-      { featureCode: "COMMENT_UPDATE", accessMode: "ALLOW", isAllowed: true },
+      { featureCode: "REPORT_CREATE", accessMode: "ALLOW", isAllowed: true },
     ],
   });
   assert.equal(restricted.hasFullAccess, false);
@@ -73,5 +73,18 @@ test("map and rescue pages use granular backend feature codes", async () => {
   assert.doesNotMatch(map, /CHECKPOINT_WRITE|DANGEROUS_ROUTE_WRITE/);
   assert.match(rescue, /SUPPORTER_READY/);
   assert.match(rescue, /RESCUE_ACCEPT/);
+  assert.match(rescue, /accessLoaded/);
+  assert.match(rescue, /Unable to verify credibility access/);
   assert.doesNotMatch(rescue, /SUPPORTER_AVAILABILITY|SUPPORTER_ACCEPT_RESCUE/);
+  assert.match(map, /Unable to verify whether you can/);
+  assert.match(map, /Moderator review is required/);
+  assert.match(map, /remainingUsage/);
+  assert.match(map, /loadCredibilityAccess\(state\)/);
+});
+
+test("comment update is not advertised as a credibility feature", async () => {
+  const profile = await readFile(new URL("js/pages/profileCredibilityPage.js", root), "utf8");
+  const html = await readFile(new URL("pages/profile/credibility_management.html", root), "utf8");
+  assert.doesNotMatch(profile, /COMMENT_UPDATE/);
+  assert.doesNotMatch(html, /Update comments/);
 });
