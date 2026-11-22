@@ -39,7 +39,11 @@ class _MapCommentSectionState extends State<MapCommentSection> {
     _provider ??= context.read<CommentProvider>();
     if (_activated) return;
     _activated = true;
-    unawaited(_provider!.open(_target));
+    // open() notifies listeners, so wait until the initial build is complete.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_provider!.open(_target));
+    });
   }
 
   @override

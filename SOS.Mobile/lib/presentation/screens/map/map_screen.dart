@@ -14,6 +14,7 @@ import 'package:provider/provider.dart';
 import '../../../app/theme.dart';
 import '../../../config/api_config.dart';
 import '../../widgets/map_comment_section.dart';
+import '../../widgets/sticky_comment_visibility.dart';
 import '../../../models/checkpoint_model.dart';
 import '../../../models/dangerous_route_model.dart';
 import '../../../models/danger_zone_model.dart';
@@ -2758,6 +2759,7 @@ class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _viewportKey = GlobalKey();
   final GlobalKey _commentsKey = GlobalKey();
+  final GlobalKey _composerKey = GlobalKey();
   bool _commentsActive = false;
   bool _visibilityCheckScheduled = false;
 
@@ -2799,12 +2801,20 @@ class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
     final commentsBottom = commentsTop + commentsBox.size.height;
     final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
     final viewportBottom = viewportTop + viewportBox.size.height;
+    final composerBox = _composerKey.currentContext?.findRenderObject();
+    final composerHeight = composerBox is RenderBox && composerBox.hasSize
+        ? composerBox.size.height
+        : 0.0;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final nextActive = keyboardVisible && _commentsActive
-        ? true
-        : _commentsActive
-        ? commentsBottom > viewportTop && commentsTop < viewportBottom + 96
-        : commentsBottom > viewportTop && commentsTop < viewportBottom;
+    final nextActive = shouldShowStickyCommentComposer(
+      isActive: _commentsActive,
+      keyboardVisible: keyboardVisible,
+      commentsTop: commentsTop,
+      commentsBottom: commentsBottom,
+      viewportTop: viewportTop,
+      viewportBottom: viewportBottom,
+      composerHeight: composerHeight,
+    );
     if (nextActive != _commentsActive) {
       setState(() => _commentsActive = nextActive);
     }
@@ -2845,6 +2855,7 @@ class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
           Offstage(
             offstage: !_commentsActive,
             child: DecoratedBox(
+              key: _composerKey,
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.surface,
                 border: Border(
