@@ -592,19 +592,25 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         CancellationToken cancellationToken = default)
     {
         var crossedFullAccessThreshold =
-            previousScore < CredibilityLevels.WarningMinimumScore &&
-            newScore >= CredibilityLevels.WarningMinimumScore;
+            previousScore < CredibilityLevels.FullAccessMinimumScore &&
+            newScore >= CredibilityLevels.FullAccessMinimumScore;
         var (title, content) = newLevel switch
         {
             nameof(CredibilityLevel.Restricted) => (
                 "Your credibility is now Restricted",
-                "Some community and Supporter features are unavailable until your score reaches 50."),
+                "Community contributions are heavily limited and Supporter features are unavailable until your score reaches 50."),
             nameof(CredibilityLevel.Critical) => (
                 "Your credibility is now Critical",
                 "Public contributions require review and Supporter features remain unavailable."),
             _ when crossedFullAccessThreshold => (
                 "Your credibility restrictions have been lifted",
                 "Community and Supporter features are available again."),
+            nameof(CredibilityLevel.Warning) => (
+                "Your credibility is now Warning",
+                "Stronger restrictions were eased, but daily quotas and moderator review remain until your score reaches 90."),
+            nameof(CredibilityLevel.Good) => (
+                "Your credibility is now Good",
+                "Most features are available with light quotas or review; full access returns at 90."),
             _ => (
                 $"Your credibility level is now {newLevel}",
                 $"Your credibility level changed from {previousLevel} to {newLevel}. " +
@@ -1439,8 +1445,9 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             canonicalAddress ?? ResolveCanonicalAddress(notification),
             cancellationToken);
         var userIds = targets.AppUserIds.Distinct().ToArray();
+        var includeCreator = string.Equals(notification.TargetType, "credibility_restriction_rule", StringComparison.Ordinal);
         var staffIds = targets.StaffIds
-            .Where(staffId => staffId != notification.CreatedByStaffId)
+            .Where(staffId => includeCreator || staffId != notification.CreatedByStaffId)
             .Distinct()
             .ToArray();
         if (userIds.Length == 0 && staffIds.Length == 0)

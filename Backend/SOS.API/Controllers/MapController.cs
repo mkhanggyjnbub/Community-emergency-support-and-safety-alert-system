@@ -322,16 +322,17 @@ public sealed class MapController : ControllerBase
     {
         var userId = ResolveSubjectId(AuthConstants.UserLoginType);
         if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
-        await _credibilityAccessService.EnsureAllowedAsync(
-            userId.Value,
-            CredibilityFeatureCodes.CheckpointWrite,
-            cancellationToken);
         if (form.ClientRequestId == Guid.Empty
             || !Guid.TryParse(idempotencyKey, out var headerId)
             || headerId != form.ClientRequestId)
             return BadRequest(ApiResponse<object>.Fail("Invalid idempotency key."));
         if (form.Image is null)
             return BadRequest(ApiResponse<object>.Fail("A checkpoint photo is required."));
+
+        var requestId = form.ClientRequestId.ToString("N");
+        var lease = await _credibilityAccessService.CheckAndReserveUsageAsync(
+            userId.Value, CredibilityFeatureCodes.CheckpointCreate, requestId, cancellationToken);
+        var domainSaved = false;
 
         try
         {
@@ -346,7 +347,8 @@ public sealed class MapController : ControllerBase
                 form.CurrentLongitude,
                 form.RiskLevel,
                 form.Visibility,
-                form.ExpiresAt);
+                form.ExpiresAt,
+                lease.Decision.RequiresReview);
             var checkpoint = await _mapService.CreateCheckpointAsync(
                 userId.Value,
                 request,
@@ -355,6 +357,10 @@ public sealed class MapController : ControllerBase
                 form.Image.ContentType,
                 form.Image.Length,
                 cancellationToken);
+            domainSaved = true;
+            if (lease.UsageReserved)
+                await _credibilityAccessService.CompleteUsageAsync(
+                    userId.Value, CredibilityFeatureCodes.CheckpointCreate, requestId, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, checkpoint);
         }
         catch (ArgumentException exception)
@@ -364,6 +370,12 @@ public sealed class MapController : ControllerBase
         catch (InvalidOperationException exception)
         {
             return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+        finally
+        {
+            if (!domainSaved && lease.UsageReserved)
+                await _credibilityAccessService.ReleaseUsageAsync(
+                    userId.Value, CredibilityFeatureCodes.CheckpointCreate, requestId, cancellationToken);
         }
     }
 
@@ -474,10 +486,11 @@ public sealed class MapController : ControllerBase
                 var userId = ResolveSubjectId(AuthConstants.UserLoginType);
                 if (userId is null)
                     return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
-                await _credibilityAccessService.EnsureAllowedAsync(
+                var access = await _credibilityAccessService.CheckAsync(
                     userId.Value,
-                    CredibilityFeatureCodes.CheckpointWrite,
+                    CredibilityFeatureCodes.CheckpointUpdate,
                     cancellationToken);
+                CredibilityAccessPolicy.EnsureAllowed(access);
                 if (form.Image is not null)
                     return BadRequest(ApiResponse<object>.Fail(
                         "Users can change checkpoint details, visibility, and expiry, but cannot replace the photo."));
@@ -491,7 +504,10 @@ public sealed class MapController : ControllerBase
                     form.Status,
                     form.Visibility,
                     form.ExpiresAt);
-                if (string.Equals(form.Visibility?.Trim(), "private", StringComparison.OrdinalIgnoreCase))
+                var ownedCheckpoint = (await _mapService.GetOwnedCheckpointsAsync(userId.Value, cancellationToken))
+                    .FirstOrDefault(item => item.CheckpointId == checkpointId);
+                if (string.Equals(ownedCheckpoint?.Visibility, "private", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(form.Visibility?.Trim(), "private", StringComparison.OrdinalIgnoreCase))
                     return Ok(await _mapService.UpdateOwnedPrivateCheckpointAsync(
                         checkpointId,
                         userId.Value,
@@ -578,7 +594,7 @@ public sealed class MapController : ControllerBase
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
             await _credibilityAccessService.EnsureAllowedAsync(
                 userId.Value,
-                CredibilityFeatureCodes.CheckpointWrite,
+                CredibilityFeatureCodes.CheckpointDelete,
                 cancellationToken);
             if (await _mapService.DeleteOwnedPrivateCheckpointAsync(
                     checkpointId, userId.Value, cancellationToken))
@@ -656,16 +672,17 @@ public sealed class MapController : ControllerBase
     [RequestSizeLimit(12 * 1024 * 1024)]
     public async Task<ActionResult<DangerousRouteResponse>> CreateDangerousRoute(
         [FromForm] CreateDangerousRouteForm form,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken cancellationToken)
     {
         var userId = ResolveSubjectId(AuthConstants.UserLoginType);
         if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
-        await _credibilityAccessService.EnsureAllowedAsync(
-            userId.Value,
-            CredibilityFeatureCodes.DangerousRouteWrite,
-            cancellationToken);
         if (form.Image is null)
             return BadRequest(ApiResponse<object>.Fail("A dangerous route photo is required."));
+        var requestId = string.IsNullOrWhiteSpace(idempotencyKey) ? Guid.NewGuid().ToString("N") : idempotencyKey.Trim();
+        var lease = await _credibilityAccessService.CheckAndReserveUsageAsync(
+            userId.Value, CredibilityFeatureCodes.DangerousRouteCreate, requestId, cancellationToken);
+        var domainSaved = false;
         try
         {
             await using var image = form.Image.OpenReadStream();
@@ -679,7 +696,9 @@ public sealed class MapController : ControllerBase
                 form.RiskLevel,
                 ParseDangerousRoutePath(form.PathCoordinates),
                 form.ExpiresAt,
-                form.Visibility);
+                form.Visibility,
+                Guid.TryParse(requestId, out var clientRequestId) ? clientRequestId : null,
+                lease.Decision.RequiresReview);
             var route = await _mapService.CreateDangerousRouteAsync(
                 userId.Value,
                 request,
@@ -688,11 +707,21 @@ public sealed class MapController : ControllerBase
                 form.Image.ContentType,
                 form.Image.Length,
                 cancellationToken);
+            domainSaved = true;
+            if (lease.UsageReserved)
+                await _credibilityAccessService.CompleteUsageAsync(
+                    userId.Value, CredibilityFeatureCodes.DangerousRouteCreate, requestId, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, route);
         }
         catch (ArgumentException exception)
         {
             return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        finally
+        {
+            if (!domainSaved && lease.UsageReserved)
+                await _credibilityAccessService.ReleaseUsageAsync(
+                    userId.Value, CredibilityFeatureCodes.DangerousRouteCreate, requestId, cancellationToken);
         }
     }
 
@@ -756,11 +785,15 @@ public sealed class MapController : ControllerBase
                 var userId = ResolveSubjectId(AuthConstants.UserLoginType);
                 if (userId is null)
                     return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
-                await _credibilityAccessService.EnsureAllowedAsync(
+                var access = await _credibilityAccessService.CheckAsync(
                     userId.Value,
-                    CredibilityFeatureCodes.DangerousRouteWrite,
+                    CredibilityFeatureCodes.DangerousRouteUpdate,
                     cancellationToken);
-                if (string.Equals(request.Visibility?.Trim(), "private", StringComparison.OrdinalIgnoreCase))
+                CredibilityAccessPolicy.EnsureAllowed(access);
+                var ownedRoute = (await _mapService.GetOwnedDangerousRoutesAsync(userId.Value, cancellationToken))
+                    .FirstOrDefault(item => item.RouteId == routeId);
+                if (string.Equals(ownedRoute?.Visibility, "private", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(request.Visibility?.Trim(), "private", StringComparison.OrdinalIgnoreCase))
                     return Ok(await _mapService.UpdateOwnedPrivateDangerousRouteAsync(
                         routeId,
                         userId.Value,
@@ -860,7 +893,7 @@ public sealed class MapController : ControllerBase
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("A user or map moderator account is required."));
             await _credibilityAccessService.EnsureAllowedAsync(
                 userId.Value,
-                CredibilityFeatureCodes.DangerousRouteWrite,
+                CredibilityFeatureCodes.DangerousRouteDelete,
                 cancellationToken);
             if (await _mapService.DeleteOwnedPrivateDangerousRouteAsync(
                     routeId, userId.Value, cancellationToken))

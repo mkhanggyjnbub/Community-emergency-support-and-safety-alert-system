@@ -609,6 +609,15 @@ async function bootstrap() {
     const { mountPenaltyPage } = await import("./pages/penaltyPage.js");
     mountPenaltyPage(penaltyPage);
   }
+  const credibilityAccessRulesPage = document.querySelector('[data-feature="credibility-access-rules"]');
+  if (credibilityAccessRulesPage) {
+    if (session?.role !== "Administrator" || session?.loginType !== "STAFF") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountCredibilityAccessRulesPage } = await import("./pages/credibilityAccessRulesPage.js");
+    await mountCredibilityAccessRulesPage(credibilityAccessRulesPage);
+  }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }
 

@@ -161,11 +161,11 @@ public sealed class ReportServiceTests
     }
 
     [TestMethod]
-    public async Task Create_RestrictedAccount_IsLimitedToThreeReportsPerHour()
+    public async Task Create_RestrictedAccount_IsLimitedToThreeReportsPerDay()
     {
         VisibleTarget("checkpoint");
         _reports.Setup(r => r.CountCreatedByReporterSinceAsync(
-                _userId, _now.UtcDateTime.AddHours(-1), It.IsAny<CancellationToken>()))
+                _userId, _now.UtcDateTime.AddDays(-1), It.IsAny<CancellationToken>()))
             .ReturnsAsync(3);
 
         var exception = await Assert.ThrowsExactlyAsync<CredibilityAccessException>(() =>
@@ -177,41 +177,41 @@ public sealed class ReportServiceTests
     }
 
     [TestMethod]
-    public async Task SubmissionAccess_RestrictedAccount_ReturnsRemainingHourlyQuota()
+    public async Task SubmissionAccess_RestrictedAccount_ReturnsRemainingDailyReviewedQuota()
     {
         _reports.Setup(r => r.CountCreatedByReporterSinceAsync(
-                _userId, _now.UtcDateTime.AddHours(-1), It.IsAny<CancellationToken>()))
+                _userId, _now.UtcDateTime.AddDays(-1), It.IsAny<CancellationToken>()))
             .ReturnsAsync(2);
 
         var result = await Service(credibilityScore: 49, policy: new CredibilityAccessPolicy())
             .GetSubmissionAccessAsync(_userId, default);
 
-        Assert.AreEqual(CredibilityAccessModes.RateLimit, result.AccessMode);
+        Assert.AreEqual(CredibilityAccessModes.LimitReview, result.AccessMode);
         Assert.IsTrue(result.IsAllowed);
         Assert.AreEqual(3, result.Limit);
         Assert.AreEqual(2, result.Used);
         Assert.AreEqual(1, result.Remaining);
-        Assert.AreEqual(60, result.WindowMinutes);
-        Assert.IsFalse(result.RequiresReview);
+        Assert.AreEqual(1440, result.WindowMinutes);
+        Assert.IsTrue(result.RequiresReview);
         Assert.IsTrue(result.SeriousSafetyReportsAlwaysAccepted);
     }
 
     [TestMethod]
-    public async Task SubmissionAccess_CriticalAccount_ReturnsReviewAndStandardRemainingQuota()
+    public async Task SubmissionAccess_CriticalAccount_ReturnsReviewAndDailyRemainingQuota()
     {
         _reports.Setup(r => r.CountCreatedByReporterSinceAsync(
-                _userId, _now.UtcDateTime.AddMinutes(-1), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(4);
+                _userId, _now.UtcDateTime.AddDays(-1), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
 
         var result = await Service(credibilityScore: 19, policy: new CredibilityAccessPolicy())
             .GetSubmissionAccessAsync(_userId, default);
 
-        Assert.AreEqual(CredibilityAccessModes.RequireReview, result.AccessMode);
+        Assert.AreEqual(CredibilityAccessModes.LimitReview, result.AccessMode);
         Assert.IsTrue(result.IsAllowed);
-        Assert.AreEqual(10, result.Limit);
-        Assert.AreEqual(4, result.Used);
-        Assert.AreEqual(6, result.Remaining);
-        Assert.AreEqual(1, result.WindowMinutes);
+        Assert.AreEqual(2, result.Limit);
+        Assert.AreEqual(1, result.Used);
+        Assert.AreEqual(1, result.Remaining);
+        Assert.AreEqual(1440, result.WindowMinutes);
         Assert.IsTrue(result.RequiresReview);
         Assert.IsTrue(result.SeriousSafetyReportsAlwaysAccepted);
     }
@@ -227,7 +227,7 @@ public sealed class ReportServiceTests
 
         Assert.AreEqual("pending", result.Status);
         _reports.Verify(r => r.CountCreatedByReporterSinceAsync(
-            _userId, _now.UtcDateTime.AddMinutes(-1), It.IsAny<CancellationToken>()), Times.Once);
+            _userId, _now.UtcDateTime.AddDays(-1), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]

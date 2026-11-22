@@ -5,7 +5,12 @@ public sealed record CredibilityFeatureAccessDto(
     string AccessMode,
     bool IsAllowed,
     int RequiredScore,
-    string Message);
+    string Message,
+    int? MaxUsage = null,
+    int? WindowMinutes = null,
+    int? RemainingUsage = null,
+    DateTime? ResetAt = null,
+    bool RequiresReview = false);
 
 public sealed record CredibilityAccessStatusDto(
     int Score,

@@ -768,7 +768,7 @@ function validateFutureExpiration(form, statusElement, required = false) {
 
 function bindCheckpointManagement(elements, state) {
   const startPicking = () => {
-    if (!ensureFeatureAccess(state, "CHECKPOINT_WRITE", "create checkpoints")) return;
+    if (!ensureFeatureAccess(state, "CHECKPOINT_CREATE", "create checkpoints")) return;
     beginCheckpointPicking(elements, state);
   };
   elements.newCheckpointButton?.addEventListener("click", startPicking);
@@ -1675,7 +1675,7 @@ function bindDangerousRouteManagement(elements, state) {
 }
 
 function beginDangerousRoutePicking(elements, state) {
-  if (!ensureFeatureAccess(state, "DANGEROUS_ROUTE_WRITE", "create dangerous routes")) return;
+  if (!ensureFeatureAccess(state, "DANGEROUS_ROUTE_CREATE", "create dangerous routes")) return;
   if (!state.canManageCheckpoints) return;
   state.directionsPlanner?.close();
   closeDangerousRouteForm(elements, state);
@@ -1740,7 +1740,7 @@ function clearDangerousRouteDraft(state) {
 
 function openDangerousRouteForm(elements, state, route = null, points = null) {
   if (!state.canManageCheckpoints
-      && !ensureFeatureAccess(state, "DANGEROUS_ROUTE_WRITE", route ? "update dangerous routes" : "create dangerous routes")) {
+      && !ensureFeatureAccess(state, route ? "DANGEROUS_ROUTE_UPDATE" : "DANGEROUS_ROUTE_CREATE", route ? "update dangerous routes" : "create dangerous routes")) {
     return;
   }
   const form = elements.dangerousRouteForm;
@@ -1781,7 +1781,7 @@ function closeDangerousRouteForm(elements, state) {
 
 async function deleteDangerousRoute(elements, state, route) {
   if (!state.canManageCheckpoints
-      && !ensureFeatureAccess(state, "DANGEROUS_ROUTE_WRITE", "delete dangerous routes")) {
+      && !ensureFeatureAccess(state, "DANGEROUS_ROUTE_DELETE", "delete dangerous routes")) {
     return;
   }
   const prompt = state.canManageCheckpoints ? `Delete dangerous route "${route.routeName}"?` : `Send a request to delete dangerous route "${route.routeName}"?`;
@@ -1900,7 +1900,7 @@ function finishCheckpointPicking(elements, state, latitude, longitude) {
 
 function openCheckpointForm(elements, state, checkpoint = null, coordinates = null) {
   if (!state.canManageCheckpoints
-      && !ensureFeatureAccess(state, "CHECKPOINT_WRITE", checkpoint ? "update checkpoints" : "create checkpoints")) {
+      && !ensureFeatureAccess(state, checkpoint ? "CHECKPOINT_UPDATE" : "CHECKPOINT_CREATE", checkpoint ? "update checkpoints" : "create checkpoints")) {
     return;
   }
   const form = elements.checkpointForm;
@@ -1993,7 +1993,7 @@ function clearCheckpointImagePreview(elements, state) {
 
 async function deleteCheckpoint(elements, state, checkpoint) {
   if (!state.canManageCheckpoints
-      && !ensureFeatureAccess(state, "CHECKPOINT_WRITE", "delete checkpoints")) {
+      && !ensureFeatureAccess(state, "CHECKPOINT_DELETE", "delete checkpoints")) {
     return;
   }
   const prompt = state.canManageCheckpoints

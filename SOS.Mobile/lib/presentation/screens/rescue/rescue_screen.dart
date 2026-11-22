@@ -144,8 +144,8 @@ class _RescueScreenState extends State<RescueScreen> {
     final user = context.watch<SessionProvider>().currentUser;
     final isSupporter = user?.userType.toLowerCase() == 'supporter';
     final isAvailable = user?.isAvailableForSupport ?? false;
-    final availabilityAccess = credibility.accessFor('SUPPORTER_AVAILABILITY');
-    final acceptAccess = credibility.accessFor('SUPPORTER_ACCEPT_RESCUE');
+    final availabilityAccess = credibility.accessFor('SUPPORTER_READY');
+    final acceptAccess = credibility.accessFor('RESCUE_ACCEPT');
     final canTurnOnAvailability = availabilityAccess?.isAllowed != false;
     final canChange = connectivity.isOnline &&
         !profile.isSaving &&

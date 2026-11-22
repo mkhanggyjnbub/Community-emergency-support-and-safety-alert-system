@@ -1283,7 +1283,7 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _startCheckpointLocationSelection(MapProvider provider) async {
     if (!await _ensureCredibilityAccess(
-      'CHECKPOINT_WRITE',
+      'CHECKPOINT_CREATE',
       action: 'create, update, or delete checkpoints',
     )) {
       return;
@@ -1425,7 +1425,7 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _startDangerousRouteSelection() async {
     if (!await _ensureCredibilityAccess(
-      'DANGEROUS_ROUTE_WRITE',
+      'DANGEROUS_ROUTE_CREATE',
       action: 'create, update, or delete dangerous routes',
     )) {
       return;
@@ -1557,7 +1557,7 @@ class _MapScreenState extends State<MapScreen> {
     DangerousRouteModel route,
   ) async {
     if (!await _ensureCredibilityAccess(
-      'DANGEROUS_ROUTE_WRITE',
+      'DANGEROUS_ROUTE_UPDATE',
       action: 'update dangerous routes',
     )) {
       return;
@@ -1606,7 +1606,7 @@ class _MapScreenState extends State<MapScreen> {
     DangerousRouteModel route,
   ) async {
     if (!await _ensureCredibilityAccess(
-      'DANGEROUS_ROUTE_WRITE',
+      'DANGEROUS_ROUTE_DELETE',
       action: 'delete dangerous routes',
     )) {
       return;
@@ -2567,7 +2567,7 @@ class _MapScreenState extends State<MapScreen> {
     required double distanceMeters,
   }) async {
     if (!await _ensureCredibilityAccess(
-      'CHECKPOINT_WRITE',
+      'CHECKPOINT_CREATE',
       action: 'create checkpoints',
     )) {
       return;
@@ -2610,7 +2610,7 @@ class _MapScreenState extends State<MapScreen> {
     CheckpointModel checkpoint,
   ) async {
     if (!await _ensureCredibilityAccess(
-      'CHECKPOINT_WRITE',
+      'CHECKPOINT_UPDATE',
       action: 'update checkpoints',
     )) {
       return;
@@ -2652,7 +2652,7 @@ class _MapScreenState extends State<MapScreen> {
     CheckpointModel checkpoint,
   ) async {
     if (!await _ensureCredibilityAccess(
-      'CHECKPOINT_WRITE',
+      'CHECKPOINT_DELETE',
       action: 'delete checkpoints',
     )) {
       return;

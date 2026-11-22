@@ -9,4 +9,11 @@ public sealed record CredibilityAccessDecision(
     int CurrentScore,
     int RequiredScore,
     CredibilityLevel CurrentLevel,
-    string Message);
+    string Message,
+    int? MaxUsage = null,
+    int? WindowMinutes = null,
+    int? RemainingUsage = null,
+    DateTime? ResetAt = null,
+    bool RequiresReview = false,
+    Guid? RuleId = null,
+    int? RuleVersion = null);

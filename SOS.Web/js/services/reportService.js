@@ -81,6 +81,7 @@ export const reportService = {
       throw new Error("Choose a JPG or PNG image no larger than 5 MB.");
     const form = new FormData();
     form.set("targetType", targetType); form.set("targetId", targetId); form.set("reason", text); form.set("behaviorId", behaviorId);
+    form.set("clientRequestId", crypto.randomUUID());
     if (image) form.set("image", image);
     const response = await reportApi.submit(form);
     if (response?.success !== true || !response.data) throw new Error(response?.message || "Unable to submit the report.");

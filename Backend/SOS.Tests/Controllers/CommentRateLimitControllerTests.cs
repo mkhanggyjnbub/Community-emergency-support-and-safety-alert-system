@@ -24,11 +24,18 @@ public sealed class CommentRateLimitControllerTests
     public void Initialize()
     {
         _access
-            .Setup(item => item.EnsureAllowedAsync(
+            .Setup(item => item.CheckAndReserveUsageAsync(
                 It.IsAny<Guid>(),
                 It.IsAny<string>(),
+                It.IsAny<string>(),
                 It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync((Guid _, string featureCode, string requestId, CancellationToken _) =>
+                new CredibilityAccessLease(
+                    new CredibilityAccessDecision(
+                        featureCode, true, CredibilityAccessModes.Allow, 100, 50,
+                        CredibilityLevel.Excellent, "This feature is available."),
+                    requestId,
+                    false));
     }
 
     [TestMethod]
@@ -48,9 +55,10 @@ public sealed class CommentRateLimitControllerTests
             new CreateCommentRequest("checkpoint", _targetId, "Comment"),
             default);
 
-        _access.Verify(item => item.EnsureAllowedAsync(
+        _access.Verify(item => item.CheckAndReserveUsageAsync(
             _userId,
             CredibilityFeatureCodes.CommentCreate,
+            It.IsAny<string>(),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -66,9 +74,10 @@ public sealed class CommentRateLimitControllerTests
             CredibilityLevel.Restricted,
             "This feature requires a credibility score of at least 50.");
         _access
-            .Setup(item => item.EnsureAllowedAsync(
+            .Setup(item => item.CheckAndReserveUsageAsync(
                 _userId,
                 CredibilityFeatureCodes.CommentCreate,
+                It.IsAny<string>(),
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(new CredibilityAccessException(
                 CredibilityAccessErrorCodes.FeatureRestricted,

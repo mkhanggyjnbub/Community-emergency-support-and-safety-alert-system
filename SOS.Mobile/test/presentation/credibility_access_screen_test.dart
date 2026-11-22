@@ -26,38 +26,98 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Access status'), findsOneWidget);
-    expect(find.text('Restricted'), findsOneWidget);
+    expect(find.text('Restricted'), findsWidgets);
     expect(find.text('Create comments'), findsOneWidget);
-    expect(find.text('Review required'), findsOneWidget);
+    expect(find.text('Limited + review'), findsOneWidget);
+    expect(find.text('Used 1; 2 remaining of 3.'), findsOneWidget);
+    expect(
+      find.text('Pending moderator review before publication.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('full access collapses repetitive available feature cards', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => CredibilityProvider(_AccessRepository(full: true)),
+        child: const MaterialApp(home: CredibilityAccessScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('credibility-access-score-bar')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('1-point buffer before restrictions may apply'),
+      findsOneWidget,
+    );
+    expect(find.text('All feature actions are available'), findsOneWidget);
+    expect(find.text('Create comments'), findsNothing);
+    expect(find.text('Always available for safety'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
 
 class _AccessRepository implements CredibilityRepository {
+  _AccessRepository({this.full = false});
+
+  final bool full;
+
   @override
   Future<CredibilityAccessStatusModel> getAccessStatus({
     String? targetUserId,
-  }) async => const CredibilityAccessStatusModel(
-    score: 35,
-    level: 'Restricted',
-    requiredScoreForFullAccess: 50,
-    features: [
-      CredibilityFeatureAccessModel(
-        featureCode: 'COMMENT_CREATE',
-        accessMode: 'Deny',
-        isAllowed: false,
-        requiredScore: 50,
-        message: '',
-      ),
-      CredibilityFeatureAccessModel(
-        featureCode: 'REPORT_CREATE',
-        accessMode: 'RequireReview',
-        isAllowed: true,
-        requiredScore: 0,
-        message: 'Your report will be reviewed before publication.',
-      ),
-    ],
-  );
+  }) async => full
+      ? const CredibilityAccessStatusModel(
+          score: 91,
+          level: 'Excellent',
+          requiredScoreForFullAccess: 90,
+          features: [
+            CredibilityFeatureAccessModel(
+              featureCode: 'COMMENT_CREATE',
+              accessMode: 'ALLOW',
+              isAllowed: true,
+              requiredScore: 0,
+              message: 'This feature is available.',
+            ),
+            CredibilityFeatureAccessModel(
+              featureCode: 'RESCUE_ACCEPT',
+              accessMode: 'ALLOW',
+              isAllowed: true,
+              requiredScore: 0,
+              message: 'This feature is available.',
+            ),
+          ],
+        )
+      : const CredibilityAccessStatusModel(
+          score: 35,
+          level: 'Restricted',
+          requiredScoreForFullAccess: 90,
+          features: [
+            CredibilityFeatureAccessModel(
+              featureCode: 'COMMENT_CREATE',
+              accessMode: 'Deny',
+              isAllowed: false,
+              requiredScore: 50,
+              message: '',
+            ),
+            CredibilityFeatureAccessModel(
+              featureCode: 'REPORT_CREATE',
+              accessMode: 'LIMIT_REVIEW',
+              isAllowed: true,
+              requiredScore: 0,
+              message: 'Your report will be reviewed before publication.',
+              maxUsage: 3,
+              windowMinutes: 60,
+              remainingUsage: 2,
+              requiresReview: true,
+            ),
+          ],
+        );
 
   @override
   Future<CredibilityCheckInModel> checkIn() => throw UnimplementedError();

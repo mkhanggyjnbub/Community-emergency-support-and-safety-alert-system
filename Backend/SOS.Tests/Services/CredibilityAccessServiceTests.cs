@@ -5,6 +5,7 @@ using SOS.BLL.Policies.Credibility;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.Tests.Services;
 
@@ -25,7 +26,8 @@ public sealed class CredibilityAccessServiceTests
         user.CredibilityScore = 50;
         var second = await service.CheckAsync(user.AppUserId, CredibilityFeatureCodes.CommentCreate);
 
-        Assert.IsFalse(first.IsAllowed);
+        Assert.IsTrue(first.IsAllowed);
+        Assert.AreEqual(CredibilityAccessModes.Limit, first.AccessMode);
         Assert.IsTrue(second.IsAllowed);
         repository.Verify(
             item => item.GetUserByIdAsync(user.AppUserId, It.IsAny<CancellationToken>()),
@@ -35,12 +37,12 @@ public sealed class CredibilityAccessServiceTests
     [TestMethod]
     public async Task EnsureAllowedAsync_DeniedDecision_ThrowsForbiddenException()
     {
-        var user = ActiveUser(19);
+        var user = ActiveUser(19, "Supporter");
         var repository = RepositoryFor(user);
         var service = CreateService(repository.Object);
 
         var exception = await Assert.ThrowsExactlyAsync<CredibilityAccessException>(() =>
-            service.EnsureAllowedAsync(user.AppUserId, CredibilityFeatureCodes.CommentCreate));
+            service.EnsureAllowedAsync(user.AppUserId, CredibilityFeatureCodes.RescueAccept));
 
         Assert.AreEqual(CredibilityAccessErrorCodes.FeatureRestricted, exception.Code);
     }
@@ -72,6 +74,34 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
+    public async Task CheckAsync_ExpiredTemporarySuspension_IsActiveWithoutWaitingForBackgroundWork()
+    {
+        var user = ActiveUser(100);
+        user.Status = "suspended";
+        user.SuspendedUntil = DateTime.UtcNow.AddMinutes(-1);
+        var service = CreateService(RepositoryFor(user).Object);
+
+        var result = await service.CheckAsync(user.AppUserId, CredibilityFeatureCodes.CommentCreate);
+
+        Assert.IsTrue(result.IsAllowed);
+        Assert.AreEqual(CredibilityAccessModes.Allow, result.AccessMode);
+    }
+
+    [TestMethod]
+    public async Task CheckAsync_PermanentSuspension_WithExpiredTimestamp_RemainsDenied()
+    {
+        var user = ActiveUser(100);
+        user.Status = "suspended";
+        user.SuspensionIsPermanent = true;
+        user.SuspendedUntil = DateTime.UtcNow.AddMinutes(-1);
+        var service = CreateService(RepositoryFor(user).Object);
+
+        var result = await service.CheckAsync(user.AppUserId, CredibilityFeatureCodes.CommentCreate);
+
+        Assert.IsFalse(result.IsAllowed);
+    }
+
+    [TestMethod]
     public async Task GetCurrentAccessAsync_ForCustomer_ReturnsCommonAndCustomerFeaturesOnly()
     {
         var user = ActiveUser(75);
@@ -81,7 +111,7 @@ public sealed class CredibilityAccessServiceTests
         var result = await service.GetCurrentAccessAsync(user.AppUserId);
 
         var expected = CredibilityFeatureCodes.GetRestrictionAwareForActorType("Customer");
-        Assert.AreEqual(6, expected.Count);
+        Assert.AreEqual(10, expected.Count);
         Assert.AreEqual(expected.Count, result.Count);
         CollectionAssert.AreEquivalent(
             expected.ToArray(),
@@ -108,18 +138,20 @@ public sealed class CredibilityAccessServiceTests
 
         Assert.AreEqual(35, result.Score);
         Assert.AreEqual(nameof(CredibilityLevel.Restricted), result.Level);
-        Assert.AreEqual(50, result.RequiredScoreForFullAccess);
+        Assert.AreEqual(90, result.RequiredScoreForFullAccess);
         Assert.AreEqual(
             CredibilityFeatureCodes.GetRestrictionAwareForActorType("Customer").Count,
             result.Features.Count);
-        Assert.IsFalse(result.Features.Single(item =>
+        Assert.IsTrue(result.Features.Single(item =>
             item.FeatureCode == CredibilityFeatureCodes.CommentCreate).IsAllowed);
+        Assert.AreEqual(5, result.Features.Single(item =>
+            item.FeatureCode == CredibilityFeatureCodes.CommentCreate).MaxUsage);
         Assert.IsFalse(result.Features.Any(item =>
             item.FeatureCode == CredibilityFeatureCodes.SosTrigger));
         Assert.IsFalse(result.Features.Any(item =>
             item.FeatureCode == CredibilityFeatureCodes.MapRead));
         Assert.AreEqual(
-            CredibilityAccessModes.RateLimit,
+            CredibilityAccessModes.LimitReview,
             result.Features.Single(item =>
                 item.FeatureCode == CredibilityFeatureCodes.ReportCreate).AccessMode);
         repository.Verify(
@@ -135,7 +167,7 @@ public sealed class CredibilityAccessServiceTests
 
         var result = await service.GetAccessStatusAsync(user.AppUserId);
 
-        Assert.AreEqual(7, result.Features.Count);
+        Assert.AreEqual(11, result.Features.Count);
         CollectionAssert.AreEquivalent(
             CredibilityFeatureCodes.GetRestrictionAwareForActorType("Supporter").ToArray(),
             result.Features.Select(item => item.FeatureCode).ToArray());
@@ -190,6 +222,61 @@ public sealed class CredibilityAccessServiceTests
             service.CheckAsync(Guid.NewGuid(), CredibilityFeatureCodes.CommentCreate));
     }
 
+    [TestMethod]
+    public async Task CheckAndReserveUsageAsync_DatabaseLimit_ReservesAtomicallyWithRequestId()
+    {
+        var user = ActiveUser(35);
+        var rule = RestrictedCommentRule();
+        var rules = new Mock<ICredibilityAccessRuleRepository>();
+        rules.Setup(item => item.GetEffectiveAsync(CredibilityFeatureCodes.CommentCreate, 35,
+                It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(rule);
+        rules.Setup(item => item.GetUsageAsync(user.AppUserId, CredibilityFeatureCodes.CommentCreate,
+                1440, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FeatureUsageStatus(3, DateTime.UtcNow.AddHours(2)));
+        rules.Setup(item => item.ReserveUsageAsync(user.AppUserId, CredibilityFeatureCodes.CommentCreate,
+                "request-123", 5, 1440, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FeatureUsageReservationResult(
+                FeatureUsageReservationOutcome.Reserved, Guid.NewGuid(), 4, DateTime.UtcNow.AddHours(2)));
+        var service = new CredibilityAccessService(
+            RepositoryFor(user).Object, new CredibilityAccessPolicy(), rules.Object);
+
+        var lease = await service.CheckAndReserveUsageAsync(
+            user.AppUserId, CredibilityFeatureCodes.CommentCreate, "request-123");
+
+        Assert.IsTrue(lease.UsageReserved);
+        Assert.AreEqual(1, lease.Decision.RemainingUsage);
+        rules.VerifyAll();
+    }
+
+    [TestMethod]
+    public async Task CheckAndReserveUsageAsync_QuotaExhausted_ThrowsRateLimitWithoutReservationSuccess()
+    {
+        var user = ActiveUser(35);
+        var rule = RestrictedCommentRule();
+        var resetAt = DateTime.UtcNow.AddMinutes(10);
+        var rules = new Mock<ICredibilityAccessRuleRepository>();
+        rules.Setup(item => item.GetEffectiveAsync(CredibilityFeatureCodes.CommentCreate, 35,
+                It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(rule);
+        rules.Setup(item => item.GetUsageAsync(user.AppUserId, CredibilityFeatureCodes.CommentCreate,
+                1440, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FeatureUsageStatus(5, resetAt));
+        rules.Setup(item => item.ReserveUsageAsync(user.AppUserId, CredibilityFeatureCodes.CommentCreate,
+                "request-456", 5, 1440, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FeatureUsageReservationResult(
+                FeatureUsageReservationOutcome.LimitExceeded, null, 5, resetAt));
+        var service = new CredibilityAccessService(
+            RepositoryFor(user).Object, new CredibilityAccessPolicy(), rules.Object);
+
+        var exception = await Assert.ThrowsExactlyAsync<CredibilityQuotaExceededException>(() =>
+            service.CheckAndReserveUsageAsync(
+                user.AppUserId, CredibilityFeatureCodes.CommentCreate, "request-456"));
+
+        Assert.AreEqual(0, exception.Decision.RemainingUsage);
+        Assert.AreEqual(resetAt, exception.Decision.ResetAt);
+    }
+
     private static CredibilityAccessService CreateService(ICredibilityRepository repository) =>
         new(repository, new CredibilityAccessPolicy());
 
@@ -208,5 +295,19 @@ public sealed class CredibilityAccessServiceTests
         CredibilityScore = score,
         Status = "active",
         UserType = userType
+    };
+
+    private static CredibilityRestrictionRule RestrictedCommentRule() => new()
+    {
+        RestrictionRuleId = Guid.NewGuid(),
+        ActionCode = CredibilityFeatureCodes.CommentCreate,
+        MinScore = 20,
+        MaxScore = 49,
+        AccessType = CredibilityAccessModes.Limit,
+        MaxUsage = 5,
+        WindowMinutes = 1440,
+        IsActive = true,
+        EffectiveFrom = DateTime.UtcNow.AddDays(-1),
+        Version = 1
     };
 }

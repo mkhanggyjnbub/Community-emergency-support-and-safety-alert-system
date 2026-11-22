@@ -274,8 +274,8 @@ export async function mountRescueManagementPage(root, {
       const status = await credibilityService.getAccess();
       if (disposed) return;
       accessScore = status.score;
-      availabilityAccess = status.features.find((item) => item.featureCode === "SUPPORTER_AVAILABILITY") ?? null;
-      acceptAccess = status.features.find((item) => item.featureCode === "SUPPORTER_ACCEPT_RESCUE") ?? null;
+      availabilityAccess = status.features.find((item) => item.featureCode === "SUPPORTER_READY") ?? null;
+      acceptAccess = status.features.find((item) => item.featureCode === "RESCUE_ACCEPT") ?? null;
       renderMode(controls.feedback.textContent, controls.feedback.dataset.tone);
       renderAssignments();
       renderRequests(requestItems);

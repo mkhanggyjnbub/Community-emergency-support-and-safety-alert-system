@@ -5,179 +5,170 @@ namespace SOS.BLL.Policies.Credibility;
 
 public sealed class CredibilityAccessPolicy
 {
-    private static readonly HashSet<string> RestrictedDeniedFeatures =
-    [
-        CredibilityFeatureCodes.CommentCreate,
-        CredibilityFeatureCodes.CheckpointWrite,
-        CredibilityFeatureCodes.DangerousRouteWrite,
-        CredibilityFeatureCodes.SupporterRegister,
-        CredibilityFeatureCodes.SupporterAvailability,
-        CredibilityFeatureCodes.SupporterAcceptRescue
-    ];
-
-    public CredibilityAccessDecision Evaluate(
-        string featureCode,
-        int currentScore,
-        bool isAccountSuspended = false,
-        bool isAccountActive = true)
+    public CredibilityAccessDecision Evaluate(string featureCode, int currentScore,
+        bool isAccountSuspended = false, bool isAccountActive = true)
     {
-        var normalizedCode = CredibilityFeatureCodes.Normalize(featureCode);
+        var code = CredibilityFeatureCodes.Normalize(featureCode);
         var level = CredibilityLevels.GetLevel(currentScore);
-        var decision = EvaluateByLevel(normalizedCode, currentScore, level);
-
+        var decision = EvaluateFallback(code, currentScore, level);
         if (isAccountSuspended)
-        {
-            return decision with
-            {
-                IsAllowed = false,
-                AccessMode = CredibilityAccessModes.Deny,
-                Message = "This account is suspended and cannot use this feature."
-            };
-        }
-
+            return decision with { IsAllowed = false, AccessMode = CredibilityAccessModes.Block,
+                Message = "This account is suspended and cannot use this feature." };
         if (!isAccountActive)
-        {
-            return decision with
-            {
-                IsAllowed = false,
-                AccessMode = CredibilityAccessModes.Deny,
-                Message = "This account is not active and cannot use this feature."
-            };
-        }
-
+            return decision with { IsAllowed = false, AccessMode = CredibilityAccessModes.Block,
+                Message = "This account is not active and cannot use this feature." };
         return decision;
     }
 
-    public CredibilityAccessDecision EnsureAllowed(
-        string featureCode,
-        int currentScore,
-        bool isAccountSuspended = false,
-        bool isAccountActive = true)
+    public CredibilityAccessDecision EvaluateRule(string featureCode, int currentScore, string accessType,
+        int? maxUsage, int? remainingUsage, DateTime? resetAt, Guid ruleId, int ruleVersion,
+        bool isAccountSuspended, bool isAccountActive)
+    {
+        var code = CredibilityFeatureCodes.Normalize(featureCode);
+        var level = CredibilityLevels.GetLevel(currentScore);
+        if (CredibilityFeatureCodes.IsSafetyFloor(code))
+            return Decision(code, true, CredibilityAccessModes.Allow, currentScore, level,
+                "This essential safety or recovery feature remains available.");
+        var mode = accessType.Trim().ToUpperInvariant();
+        if (!CredibilityAccessModes.All.Contains(mode))
+            return Evaluate(code, currentScore, isAccountSuspended, isAccountActive);
+        var allowed = mode != CredibilityAccessModes.Block;
+        var decision = Decision(code, allowed, mode, currentScore, level,
+            Message(code, mode, maxUsage, remainingUsage), maxUsage, null, remainingUsage, resetAt,
+            mode is CredibilityAccessModes.RequireReview or CredibilityAccessModes.LimitReview,
+            ruleId, ruleVersion);
+        if (isAccountSuspended)
+            return decision with { IsAllowed = false, AccessMode = CredibilityAccessModes.Block,
+                Message = "This account is suspended and cannot use this feature." };
+        if (!isAccountActive)
+            return decision with { IsAllowed = false, AccessMode = CredibilityAccessModes.Block,
+                Message = "This account is not active and cannot use this feature." };
+        return decision;
+    }
+
+    public CredibilityAccessDecision EnsureAllowed(string featureCode, int currentScore,
+        bool isAccountSuspended = false, bool isAccountActive = true)
     {
         var decision = Evaluate(featureCode, currentScore, isAccountSuspended, isAccountActive);
-        if (!decision.IsAllowed)
-        {
-            var code = isAccountSuspended
-                ? CredibilityAccessErrorCodes.AccountSuspended
-                : CredibilityAccessErrorCodes.FromAccessMode(decision.AccessMode);
-            throw new CredibilityAccessException(code, decision);
-        }
-
+        EnsureAllowed(decision, isAccountSuspended);
         return decision;
     }
 
-    private static CredibilityAccessDecision EvaluateByLevel(
-        string featureCode,
-        int currentScore,
-        CredibilityLevel level)
+    public static void EnsureAllowed(CredibilityAccessDecision decision, bool isAccountSuspended = false)
     {
-        if (level is CredibilityLevel.Excellent or CredibilityLevel.Good or CredibilityLevel.Warning)
-        {
-            return Decision(featureCode, true, CredibilityAccessModes.Allow, currentScore, 0, level,
-                GetAvailableMessage(featureCode));
-        }
-
-        if (RestrictedDeniedFeatures.Contains(featureCode))
-        {
-            return Decision(featureCode, false, CredibilityAccessModes.Deny, currentScore,
-                CredibilityLevels.WarningMinimumScore, level,
-                GetMinimumScoreMessage(featureCode, CredibilityLevels.WarningMinimumScore));
-        }
-
-        if (featureCode == CredibilityFeatureCodes.ReportCreate)
-        {
-            var mode = level == CredibilityLevel.Critical
-                ? CredibilityAccessModes.RequireReview
-                : CredibilityAccessModes.RateLimit;
-            var message = level == CredibilityLevel.Critical
-                ? $"Reports are accepted but require moderator review. The standard limit is " +
-                  $"{CredibilityReportLimits.StandardLimitPerMinute} reports per minute; serious SOS or critical-safety reports are always accepted."
-                : $"Reporting is limited to {CredibilityReportLimits.RestrictedLimitPerHour} reports per rolling hour. " +
-                  "Serious SOS or critical-safety reports are always accepted.";
-            return Decision(featureCode, true, mode, currentScore,
-                CredibilityLevels.WarningMinimumScore, level, message);
-        }
-
-        if (featureCode == CredibilityFeatureCodes.PublicEvidenceCreate)
-        {
-            return Decision(featureCode, true, CredibilityAccessModes.RequireReview, currentScore,
-                CredibilityLevels.WarningMinimumScore, level,
-                "Public evidence submitted at this credibility level requires review.");
-        }
-
-        if (featureCode == CredibilityFeatureCodes.PublicEvidenceUpdate)
-        {
-            if (level == CredibilityLevel.Critical)
-            {
-                return Decision(featureCode, false, CredibilityAccessModes.ReadOnly, currentScore,
-                    CredibilityLevels.RestrictedMinimumScore, level,
-                    $"Public evidence is read-only until the credibility score reaches {CredibilityLevels.RestrictedMinimumScore}.");
-            }
-
-            return Decision(featureCode, true, CredibilityAccessModes.RequireReview, currentScore,
-                CredibilityLevels.WarningMinimumScore, level,
-                "Public evidence updates at this credibility level require review.");
-        }
-
-        if (featureCode == CredibilityFeatureCodes.SafetyCircleManage && level == CredibilityLevel.Critical)
-        {
-            return Decision(featureCode, false, CredibilityAccessModes.ReadOnly, currentScore,
-                CredibilityLevels.RestrictedMinimumScore, level,
-                $"Adding or removing Safety Circle members, reviewing join requests, renaming members, " +
-                $"and enabling location sharing are unavailable until the credibility score reaches " +
-                $"{CredibilityLevels.RestrictedMinimumScore}. Viewing members and disabling location sharing remain available.");
-        }
-
-        return Decision(featureCode, true, CredibilityAccessModes.Allow, currentScore, 0, level,
-            "This safety, recovery, or read-only feature remains available.");
+        if (decision.IsAllowed) return;
+        throw new CredibilityAccessException(
+            isAccountSuspended ? CredibilityAccessErrorCodes.AccountSuspended
+                : CredibilityAccessErrorCodes.FromAccessMode(decision.AccessMode), decision);
     }
 
-    private static CredibilityAccessDecision Decision(
-        string featureCode,
-        bool isAllowed,
-        string accessMode,
-        int currentScore,
-        int requiredScore,
-        CredibilityLevel level,
-        string message) =>
-        new(featureCode, isAllowed, accessMode, currentScore, requiredScore, level, message);
-
-    private static string GetAvailableMessage(string featureCode) => featureCode switch
+    private static CredibilityAccessDecision EvaluateFallback(string code, int score, CredibilityLevel level)
     {
-        CredibilityFeatureCodes.CommentCreate => "Creating comments is available.",
-        CredibilityFeatureCodes.CheckpointWrite =>
-            "Creating, updating, and deleting checkpoint contributions are available.",
-        CredibilityFeatureCodes.DangerousRouteWrite =>
-            "Creating, updating, and deleting dangerous-route contributions are available.",
-        CredibilityFeatureCodes.SupporterRegister => "Submitting a Supporter registration is available.",
-        CredibilityFeatureCodes.SupporterAvailability => "Turning on Ready status is available.",
-        CredibilityFeatureCodes.SupporterAcceptRescue => "Accepting new rescue missions is available.",
-        CredibilityFeatureCodes.ReportCreate =>
-            $"Submitting reports is available with the standard limit of " +
-            $"{CredibilityReportLimits.StandardLimitPerMinute} reports per minute.",
-        CredibilityFeatureCodes.PublicEvidenceCreate =>
-            "Submitting public evidence is available without credibility review.",
-        CredibilityFeatureCodes.PublicEvidenceUpdate =>
-            "Updating public evidence is available without credibility review.",
-        CredibilityFeatureCodes.SafetyCircleManage =>
-            "Managing Safety Circle members, join requests, names, and location-sharing settings is available.",
-        _ => "This feature is available."
+        if (CredibilityFeatureCodes.IsSafetyFloor(code) || level == CredibilityLevel.Excellent)
+            return Decision(code, true, CredibilityAccessModes.Allow, score, level, "This feature is available.");
+
+        if (level == CredibilityLevel.Good)
+        {
+            return code switch
+            {
+                CredibilityFeatureCodes.CommentCreate => Limited(code, score, level, 20, 1440, false),
+                CredibilityFeatureCodes.CheckpointCreate => Limited(code, score, level, 5, 1440, true),
+                CredibilityFeatureCodes.DangerousRouteCreate => Limited(code, score, level, 3, 1440, true),
+                CredibilityFeatureCodes.ReportCreate => Limited(code, score, level, 10, 1440, false),
+                CredibilityFeatureCodes.CheckpointUpdate or CredibilityFeatureCodes.CheckpointDelete
+                    or CredibilityFeatureCodes.DangerousRouteUpdate or CredibilityFeatureCodes.DangerousRouteDelete =>
+                    Review(code, score, level),
+                _ => Decision(code, true, CredibilityAccessModes.Allow, score, level, "This feature is available.")
+            };
+        }
+
+        if (level == CredibilityLevel.Warning)
+        {
+            return code switch
+            {
+                CredibilityFeatureCodes.CommentCreate => Limited(code, score, level, 10, 1440, false),
+                CredibilityFeatureCodes.CheckpointCreate => Limited(code, score, level, 3, 1440, true),
+                CredibilityFeatureCodes.DangerousRouteCreate => Limited(code, score, level, 2, 1440, true),
+                CredibilityFeatureCodes.ReportCreate => Limited(code, score, level, 5, 1440, true),
+                CredibilityFeatureCodes.CheckpointUpdate or CredibilityFeatureCodes.CheckpointDelete
+                    or CredibilityFeatureCodes.DangerousRouteUpdate or CredibilityFeatureCodes.DangerousRouteDelete =>
+                    Review(code, score, level),
+                _ => Decision(code, true, CredibilityAccessModes.Allow, score, level, "This feature is available.")
+            };
+        }
+
+        if (level == CredibilityLevel.Restricted)
+        {
+            return code switch
+            {
+                CredibilityFeatureCodes.CommentCreate => Limited(code, score, level, 5, 1440, false),
+                CredibilityFeatureCodes.CheckpointCreate => Limited(code, score, level, 2, 1440, true),
+                CredibilityFeatureCodes.DangerousRouteCreate => Limited(code, score, level, 1, 1440, true),
+                CredibilityFeatureCodes.ReportCreate => Limited(code, score, level, 3, 1440, true),
+                CredibilityFeatureCodes.CommentUpdate or CredibilityFeatureCodes.CheckpointUpdate
+                    or CredibilityFeatureCodes.CheckpointDelete or CredibilityFeatureCodes.DangerousRouteUpdate
+                    or CredibilityFeatureCodes.DangerousRouteDelete => Review(code, score, level),
+                CredibilityFeatureCodes.SupporterRegister or CredibilityFeatureCodes.SupporterReady
+                    or CredibilityFeatureCodes.RescueAccept => Blocked(code, score, level),
+                _ => Decision(code, true, CredibilityAccessModes.Allow, score, level, "This feature is available.")
+            };
+        }
+
+        return code switch
+        {
+            CredibilityFeatureCodes.ReportCreate => Limited(code, score, level, 2, 1440, true),
+            CredibilityFeatureCodes.CommentCreate or CredibilityFeatureCodes.CommentUpdate
+                or CredibilityFeatureCodes.CheckpointCreate or CredibilityFeatureCodes.CheckpointUpdate
+                or CredibilityFeatureCodes.CheckpointDelete or CredibilityFeatureCodes.DangerousRouteCreate
+                or CredibilityFeatureCodes.DangerousRouteUpdate or CredibilityFeatureCodes.DangerousRouteDelete
+                or CredibilityFeatureCodes.SupporterRegister or CredibilityFeatureCodes.SupporterReady
+                or CredibilityFeatureCodes.RescueAccept => Blocked(code, score, level),
+            _ => Decision(code, true, CredibilityAccessModes.Allow, score, level, "This feature is available.")
+        };
+    }
+
+    private static CredibilityAccessDecision Limited(string code, int score, CredibilityLevel level,
+        int maxUsage, int windowMinutes, bool review) =>
+        Decision(code, true, review ? CredibilityAccessModes.LimitReview : CredibilityAccessModes.Limit,
+            score, level, $"Usage is limited to {maxUsage} time(s) per rolling {windowMinutes} minutes.",
+            maxUsage, windowMinutes, null, null, review);
+
+    private static CredibilityAccessDecision Blocked(string code, int score, CredibilityLevel level) =>
+        Decision(code, false, CredibilityAccessModes.Block, score, level,
+            "This feature is unavailable at the current credibility level.");
+
+    private static CredibilityAccessDecision Review(string code, int score, CredibilityLevel level) =>
+        Decision(code, true, CredibilityAccessModes.RequireReview, score, level,
+            "This action will be submitted for moderator review.", requiresReview: true);
+
+    private static string Message(string code, string mode, int? maximum, int? remaining) => mode switch
+    {
+        CredibilityAccessModes.Allow => "This feature is available.",
+        CredibilityAccessModes.Block => "This feature is unavailable at the current credibility level.",
+        CredibilityAccessModes.RequireReview => "This action will be submitted for moderator review.",
+        CredibilityAccessModes.LimitReview => $"This action requires review. {remaining ?? 0} of {maximum ?? 0} usage(s) remain.",
+        CredibilityAccessModes.Limit => $"{remaining ?? 0} of {maximum ?? 0} usage(s) remain.",
+        _ => $"Access to {code} is controlled by credibility policy."
     };
 
-    private static string GetMinimumScoreMessage(string featureCode, int requiredScore) => featureCode switch
+    private static CredibilityAccessDecision Decision(string code, bool allowed, string mode, int score,
+        CredibilityLevel level, string message, int? maxUsage = null, int? windowMinutes = null,
+        int? remainingUsage = null,
+        DateTime? resetAt = null, bool requiresReview = false, Guid? ruleId = null, int? ruleVersion = null) =>
+        new(code, allowed, mode, score,
+            mode == CredibilityAccessModes.Block ? MinimumAccessScore(code) : CredibilityLevels.FullAccessMinimumScore,
+            level, message,
+            maxUsage, windowMinutes, remainingUsage, resetAt, requiresReview, ruleId, ruleVersion);
+
+    private static int MinimumAccessScore(string code) => code switch
     {
-        CredibilityFeatureCodes.CommentCreate =>
-            $"Creating comments requires a credibility score of at least {requiredScore}.",
-        CredibilityFeatureCodes.CheckpointWrite =>
-            $"Creating, updating, or deleting checkpoint contributions requires a credibility score of at least {requiredScore}.",
-        CredibilityFeatureCodes.DangerousRouteWrite =>
-            $"Creating, updating, or deleting dangerous-route contributions requires a credibility score of at least {requiredScore}.",
-        CredibilityFeatureCodes.SupporterRegister =>
-            $"Registering as a Supporter requires a credibility score of at least {requiredScore}.",
-        CredibilityFeatureCodes.SupporterAvailability =>
-            $"Turning on Ready status requires a credibility score of at least {requiredScore}.",
-        CredibilityFeatureCodes.SupporterAcceptRescue =>
-            $"Accepting a new rescue mission requires a credibility score of at least {requiredScore}.",
-        _ => $"This feature requires a credibility score of at least {requiredScore}."
+        CredibilityFeatureCodes.SupporterRegister or CredibilityFeatureCodes.SupporterReady
+            or CredibilityFeatureCodes.RescueAccept => CredibilityLevels.WarningMinimumScore,
+        CredibilityFeatureCodes.CommentCreate or CredibilityFeatureCodes.CommentUpdate
+            or CredibilityFeatureCodes.CheckpointCreate or CredibilityFeatureCodes.CheckpointUpdate
+            or CredibilityFeatureCodes.CheckpointDelete or CredibilityFeatureCodes.DangerousRouteCreate
+            or CredibilityFeatureCodes.DangerousRouteUpdate or CredibilityFeatureCodes.DangerousRouteDelete =>
+            CredibilityLevels.RestrictedMinimumScore,
+        _ => CredibilityLevels.MinimumScore
     };
 }

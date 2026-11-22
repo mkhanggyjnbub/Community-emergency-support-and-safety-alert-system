@@ -42,6 +42,43 @@ export function restoreStatus(item) {
   return { status: "none", label: "Not requested", blocksRequest: false };
 }
 
+function normalizedAccessMode(mode) {
+  return String(mode || "BLOCK").trim().replace(/[\s-]+/g, "_").toUpperCase();
+}
+
+export function buildCredibilityAccessViewModel(data) {
+  const score = Math.max(0, Math.min(100, Number(data?.score) || 0));
+  const required = Math.max(0, Math.min(100, Number(data?.requiredScoreForFullAccess) || 90));
+  const features = Array.isArray(data?.features) ? data.features : [];
+  const locked = [];
+  const limited = [];
+  const available = [];
+
+  for (const feature of features) {
+    const mode = normalizedAccessMode(feature.accessMode);
+    const hasConditions = mode !== "ALLOW" || feature.maxUsage != null || feature.requiresReview === true;
+    if (feature.isAllowed === false) locked.push(feature);
+    else if (hasConditions) limited.push(feature);
+    else available.push(feature);
+  }
+
+  const gap = required - score;
+  return {
+    score,
+    required,
+    locked,
+    limited,
+    available,
+    total: features.length,
+    hasFullAccess: locked.length === 0 && limited.length === 0,
+    milestoneMessage: gap > 0
+      ? `${gap} ${gap === 1 ? "point" : "points"} to full feature access`
+      : gap === 0
+        ? "Full access threshold reached"
+        : `${Math.abs(gap)}-point buffer before feature restrictions may apply`,
+  };
+}
+
 function appendRestoreStatus(cell, item) {
   if (item.pointDelta >= 0) {
     cell.textContent = "—";
@@ -107,8 +144,23 @@ export async function mountProfileCredibility(root = document) {
   const accessScore = root.getElementById("credibilityAccessScore");
   const accessLevel = root.getElementById("credibilityAccessLevel");
   const accessRequired = root.getElementById("credibilityAccessRequired");
+  const accessRestrictedRange = root.getElementById("credibilityAccessRestrictedRange");
+  const accessMilestone = root.getElementById("credibilityAccessMilestone");
+  const accessTrack = root.getElementById("credibilityAccessTrack");
+  const accessTrackFill = root.getElementById("credibilityAccessTrackFill");
+  const accessTrackPointer = root.getElementById("credibilityAccessTrackPointer");
+  const accessRangeCards = [...panel.querySelectorAll("[data-access-range]")];
   const accessFeedback = root.getElementById("credibilityAccessFeedback");
-  const accessFeatures = root.getElementById("credibilityAccessFeatures");
+  const accessFull = root.getElementById("credibilityAccessFull");
+  const accessFullMessage = root.getElementById("credibilityAccessFullMessage");
+  const accessAvailableCount = root.getElementById("credibilityAccessAvailableCount");
+  const accessGroups = root.getElementById("credibilityAccessGroups");
+  const accessLimitedGroup = root.getElementById("credibilityAccessLimitedGroup");
+  const accessLimitedCount = root.getElementById("credibilityAccessLimitedCount");
+  const accessLimitedFeatures = root.getElementById("credibilityAccessLimitedFeatures");
+  const accessLockedGroup = root.getElementById("credibilityAccessLockedGroup");
+  const accessLockedCount = root.getElementById("credibilityAccessLockedCount");
+  const accessLockedFeatures = root.getElementById("credibilityAccessLockedFeatures");
   let pageNumber = 1;
   let totalPages = 1;
   let currentAudience = null;
@@ -280,50 +332,108 @@ export async function mountProfileCredibility(root = document) {
 
   const featureLabels = {
     COMMENT_CREATE: "Create comments",
-    CHECKPOINT_WRITE: "Create, update, or delete checkpoints",
-    DANGEROUS_ROUTE_WRITE: "Create, update, or delete dangerous routes",
+    COMMENT_UPDATE: "Update comments",
+    CHECKPOINT_CREATE: "Create checkpoints",
+    CHECKPOINT_UPDATE: "Update published checkpoints",
+    CHECKPOINT_DELETE: "Delete checkpoints",
+    DANGEROUS_ROUTE_CREATE: "Create dangerous routes",
+    DANGEROUS_ROUTE_UPDATE: "Update published dangerous routes",
+    DANGEROUS_ROUTE_DELETE: "Delete dangerous routes",
     REPORT_CREATE: "Submit reports",
     SAFETY_CIRCLE_MANAGE: "Add/remove Safety Circle members, review requests, rename members, or enable location sharing",
     SUPPORTER_REGISTER: "Register as Supporter",
-    SUPPORTER_AVAILABILITY: "Turn on Ready status",
-    SUPPORTER_ACCEPT_RESCUE: "Accept rescue missions",
+    SUPPORTER_READY: "Turn on Ready status",
+    RESCUE_ACCEPT: "Accept rescue missions",
   };
 
   const accessLabels = {
-    Allow: "Available",
-    Deny: "Locked",
-    RateLimit: "Rate limited",
-    RequireReview: "Review required",
-    ReadOnly: "Read only",
+    ALLOW: "Available",
+    BLOCK: "Locked",
+    LIMIT: "Limited",
+    REVIEW: "Review required",
+    LIMIT_REVIEW: "Limited + review",
   };
+
+  function featureItem(feature, score) {
+    const item = document.createElement("article");
+    item.className = "credibility-access-item";
+    item.dataset.mode = normalizedAccessMode(feature.accessMode);
+    const content = document.createElement("div");
+    const title = document.createElement("h5");
+    title.textContent = featureLabels[feature.featureCode]
+      || feature.featureCode.toLowerCase().replaceAll("_", " ");
+    const message = document.createElement("p");
+    message.textContent = !feature.isAllowed && feature.requiredScore > score
+      ? `Unlocks at ${feature.requiredScore} credibility points. Current score: ${score}.`
+      : feature.message || "Access is determined by your current credibility score.";
+    content.append(title, message);
+    if (feature.maxUsage != null && feature.windowMinutes != null) {
+      const quota = document.createElement("p");
+      quota.className = "credibility-access-item__quota";
+      const used = feature.remainingUsage == null
+        ? null : Math.max(0, feature.maxUsage - feature.remainingUsage);
+      const reset = feature.resetAt ? ` Resets ${new Date(feature.resetAt).toLocaleString()}.` : "";
+      quota.textContent = used == null
+        ? `Quota: ${feature.maxUsage} per rolling ${feature.windowMinutes} minutes.${reset}`
+        : `Used ${used}; ${feature.remainingUsage} remaining of ${feature.maxUsage}.${reset}`;
+      content.append(quota);
+    }
+    if (feature.requiresReview) {
+      const review = document.createElement("p");
+      review.className = "credibility-access-item__review";
+      review.textContent = "New submissions or published changes remain pending until moderator review.";
+      content.append(review);
+    }
+    const badge = document.createElement("span");
+    badge.className = "credibility-access-item__badge";
+    const mode = normalizedAccessMode(feature.accessMode);
+    badge.textContent = accessLabels[mode] || feature.accessMode;
+    item.append(content, badge);
+    return item;
+  }
 
   async function loadAccessStatus() {
     accessFeedback.textContent = "Loading access status...";
-    accessFeatures.replaceChildren();
+    accessLimitedFeatures.replaceChildren();
+    accessLockedFeatures.replaceChildren();
+    accessFull.hidden = true;
+    accessGroups.hidden = true;
     try {
       const data = await credibilityService.getAccess();
-      accessScore.textContent = String(data.score);
+      const view = buildCredibilityAccessViewModel(data);
+      accessScore.textContent = String(view.score);
       accessLevel.textContent = data.level;
-      accessRequired.textContent = `${data.requiredScoreForFullAccess} points`;
-      for (const feature of data.features) {
-        const item = document.createElement("article");
-        item.className = "credibility-access-item";
-        item.dataset.mode = feature.accessMode;
-        const content = document.createElement("div");
-        const title = document.createElement("h4");
-        title.textContent = featureLabels[feature.featureCode]
-          || feature.featureCode.toLowerCase().replaceAll("_", " ");
-        const message = document.createElement("p");
-        message.textContent = feature.message || "Access is determined by your current credibility score.";
-        content.append(title, message);
-        const badge = document.createElement("span");
-        badge.className = "credibility-access-item__badge";
-        badge.textContent = accessLabels[feature.accessMode] || feature.accessMode;
-        if (!feature.isAllowed && feature.requiredScore > data.score) {
-          badge.title = `Requires ${feature.requiredScore} credibility points. Current score: ${data.score}.`;
-        }
-        item.append(content, badge);
-        accessFeatures.append(item);
+      accessRequired.textContent = `${view.required}+`;
+      accessRestrictedRange.textContent = "20-49";
+      accessMilestone.textContent = view.milestoneMessage;
+      accessTrackFill.style.width = `${view.score}%`;
+      accessTrackPointer.style.left = `${Math.max(2, Math.min(98, view.score))}%`;
+      accessTrack.setAttribute("aria-label", `${view.score} of 100 credibility points. ${view.milestoneMessage}.`);
+      const currentRange = view.score < 20
+        ? "critical"
+        : view.score < 50
+          ? "restricted"
+          : view.score < 80
+            ? "warning"
+            : view.score < view.required
+              ? "good"
+              : "full";
+      accessRangeCards.forEach((card) => card.classList.toggle("is-current", card.dataset.accessRange === currentRange));
+
+      if (view.hasFullAccess) {
+        accessFull.hidden = false;
+        accessFullMessage.textContent = view.total
+          ? `${view.total} credibility-aware feature actions currently have standard access.`
+          : "No credibility restrictions currently apply to this account.";
+        accessAvailableCount.textContent = `${view.total} available`;
+      } else {
+        accessGroups.hidden = false;
+        accessLimitedGroup.hidden = view.limited.length === 0;
+        accessLockedGroup.hidden = view.locked.length === 0;
+        accessLimitedCount.textContent = `${view.limited.length} ${view.limited.length === 1 ? "feature" : "features"}`;
+        accessLockedCount.textContent = `${view.locked.length} ${view.locked.length === 1 ? "feature" : "features"}`;
+        view.limited.forEach((feature) => accessLimitedFeatures.append(featureItem(feature, view.score)));
+        view.locked.forEach((feature) => accessLockedFeatures.append(featureItem(feature, view.score)));
       }
       accessFeedback.textContent = "";
     } catch (error) {
