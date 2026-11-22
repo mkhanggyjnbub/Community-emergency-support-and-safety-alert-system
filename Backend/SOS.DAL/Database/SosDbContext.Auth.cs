@@ -8,6 +8,12 @@ public partial class SosDbContext
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
         ConfigureSupporterRegistration(modelBuilder);
+        modelBuilder.Entity<AppUser>(entity =>
+        {
+            entity.Property(user => user.SupporterSuspendedUntil).HasColumnName("supporter_suspended_until");
+            entity.HasIndex(user => user.SupporterSuspendedUntil, "ix_app_user_supporter_suspended_until")
+                .HasFilter("supporter_suspended_until IS NOT NULL");
+        });
         modelBuilder.Entity<Report>(entity =>
         {
             entity.Property(r => r.SosRequestId).HasColumnName("sos_request_id");

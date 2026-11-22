@@ -80,6 +80,7 @@ internal static class PenaltyApplication
         {
             supporterPerformance.CurrentSupportPoints -= appliedSupportPointDeduction;
             supporterPerformance.UpdatedAt = now;
+            SupporterPointSuspension.ApplyAfterDeduction(user, supporterPerformance.CurrentSupportPoints, now);
             await db.SupportPointHistories.AddAsync(new SupportPointHistory
             {
                 SupportPointHistoryId = Guid.NewGuid(),

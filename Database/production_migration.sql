@@ -56,6 +56,7 @@ CREATE TABLE app_user (
     gender varchar(20),
     address text,
     supporter_status varchar(30) CHECK (supporter_status IN ('pending', 'active', 'suspended', 'inactive')),
+    supporter_suspended_until timestamptz,
     is_available_for_support boolean NOT NULL DEFAULT false,
     support_location geometry(Point, 4326),
     support_location_captured_at timestamptz,
@@ -818,6 +819,7 @@ CREATE INDEX ix_sos_last_location ON sos_request USING gist (last_location);
 CREATE INDEX ix_app_user_available_support_location ON app_user USING gist (support_location)
 WHERE is_available_for_support = true AND support_location IS NOT NULL;
 CREATE INDEX ix_rescue_sos_status ON rescue_request (sos_request_id, status);
+CREATE INDEX ix_app_user_supporter_suspended_until ON app_user (supporter_suspended_until) WHERE supporter_suspended_until IS NOT NULL;
 CREATE INDEX ix_rescue_supporter_status ON rescue_request (supporter_user_id, status);
 CREATE INDEX ix_rescue_supporter_assigned_at ON rescue_request (supporter_user_id, assigned_at DESC);
 CREATE INDEX ix_rescue_pending_review_submitted ON rescue_request (completion_submitted_at, rescue_request_id)

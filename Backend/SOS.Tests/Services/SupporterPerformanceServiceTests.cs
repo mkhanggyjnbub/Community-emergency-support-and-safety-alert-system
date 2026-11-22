@@ -179,6 +179,8 @@ public sealed class SupporterPerformanceServiceTests
 
     private sealed class Stub : ISupporterPerformanceRepository
     {
+        public Task<int> ExpirePointSuspensionsAsync(DateTime now, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
         public Task InitializePointsIfMissingAsync(Guid userId, int initialPoints, DateTime changedAt,
             CancellationToken cancellationToken) => throw new NotSupportedException();
         public AppUser User { get; } = new()

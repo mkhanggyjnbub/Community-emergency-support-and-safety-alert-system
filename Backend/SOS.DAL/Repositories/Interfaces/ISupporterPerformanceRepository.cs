@@ -6,6 +6,7 @@ public interface ISupporterPerformanceRepository
 {
     Task InitializePointsIfMissingAsync(Guid userId, int initialPoints, DateTime changedAt,
         CancellationToken cancellationToken);
+    Task<int> ExpirePointSuspensionsAsync(DateTime now, CancellationToken cancellationToken);
     Task<AppUser?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<bool> HasCustomerSupportRelationshipAsync(
         Guid customerUserId,
