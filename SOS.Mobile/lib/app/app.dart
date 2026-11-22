@@ -43,6 +43,7 @@ import '../data/repositories/connectivity_repository.dart';
 import '../data/repositories/comment_repository.dart';
 import '../data/repositories/credibility_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
+import '../data/repositories/sos_countdown_timer_repository.dart';
 import '../data/repositories/sos_shortcut_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
 import '../data/repositories/map_repository.dart';
@@ -337,6 +338,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
           ? LocalSosShortcutRepository(SosShortcutDao(LocalDatabase.shared))
           : null,
       _apiClient.setBackgroundPaused,
+      const LocalSosCountdownTimerRepository(),
     );
     _sessionProvider.addListener(_syncLiveSharingSession);
     WidgetsBinding.instance.addObserver(this);

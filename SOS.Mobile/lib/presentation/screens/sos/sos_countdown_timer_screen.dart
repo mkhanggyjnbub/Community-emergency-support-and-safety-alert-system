@@ -36,6 +36,7 @@ class _SosCountdownTimerScreenState extends State<SosCountdownTimerScreen> {
   int _remainingSeconds = 0;
   bool _isRunning = false;
   bool _isTriggeringSos = false;
+  bool _hasRestoredPersistedTimer = false;
   String? _errorMessage;
 
   @override
@@ -43,6 +44,20 @@ class _SosCountdownTimerScreenState extends State<SosCountdownTimerScreen> {
     super.initState();
     _savedSeconds = widget.initialSeconds;
     _remainingSeconds = widget.initialSeconds ?? 0;
+    _hasRestoredPersistedTimer = widget.initialSeconds != null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final sos = context.watch<SosProvider?>();
+    if (_hasRestoredPersistedTimer || sos?.countdownTimerLoaded != true) {
+      return;
+    }
+    _hasRestoredPersistedTimer = true;
+    _savedSeconds = sos?.savedCountdownTimerSeconds;
+    _remainingSeconds = _savedSeconds ?? 0;
+    _errorMessage = sos?.countdownTimerErrorMessage;
   }
 
   Future<void> _editDuration() async {
@@ -57,11 +72,21 @@ class _SosCountdownTimerScreenState extends State<SosCountdownTimerScreen> {
       ),
     );
     if (!mounted || duration == null) return;
-    setState(() {
-      _savedSeconds = duration;
-      _remainingSeconds = duration;
-      _errorMessage = null;
-    });
+    try {
+      final sos = context.read<SosProvider?>();
+      if (sos != null) await sos.saveCountdownTimerDuration(duration);
+      if (!mounted) return;
+      setState(() {
+        _savedSeconds = duration;
+        _remainingSeconds = duration;
+        _errorMessage = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Unable to save the timer. Please try again.';
+      });
+    }
   }
 
   void _startCountdown() {
@@ -124,6 +149,51 @@ class _SosCountdownTimerScreenState extends State<SosCountdownTimerScreen> {
       _isRunning = false;
       _remainingSeconds = _savedSeconds ?? 0;
     });
+  }
+
+  Future<void> _deleteTimer() async {
+    if (_savedSeconds == null || _isRunning || _isTriggeringSos) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete countdown timer?'),
+        content: const Text(
+          'This removes the saved duration and resets the timer to 00:00:00.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('cancel-delete-countdown-timer'),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('confirm-delete-countdown-timer'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+
+    try {
+      final sos = context.read<SosProvider?>();
+      if (sos != null) await sos.deleteCountdownTimer();
+      if (!mounted) return;
+      _timer?.cancel();
+      setState(() {
+        _savedSeconds = null;
+        _remainingSeconds = 0;
+        _isRunning = false;
+        _errorMessage = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Unable to delete the timer. Please try again.';
+      });
+    }
   }
 
   void _close() {
@@ -212,6 +282,7 @@ class _SosCountdownTimerScreenState extends State<SosCountdownTimerScreen> {
                           sosActive: isSosActive,
                           stoppingSos: sos?.isStoppingSos ?? false,
                           onEdit: _editDuration,
+                          onDelete: isSosActive ? null : _deleteTimer,
                           onStart: isSosActive ? null : _startCountdown,
                           onStopSos: isSosActive && sos != null
                               ? () => confirmAndStopActiveSos(context, sos)
@@ -360,6 +431,7 @@ class _SavedTimer extends StatelessWidget {
     required this.sosActive,
     required this.stoppingSos,
     required this.onEdit,
+    required this.onDelete,
     required this.onStart,
     required this.onStopSos,
   });
@@ -368,6 +440,7 @@ class _SavedTimer extends StatelessWidget {
   final bool sosActive;
   final bool stoppingSos;
   final VoidCallback onEdit;
+  final Future<void> Function()? onDelete;
   final VoidCallback? onStart;
   final Future<void> Function()? onStopSos;
 
@@ -432,11 +505,28 @@ class _SavedTimer extends StatelessWidget {
                 ),
               )
             else
-              FilledButton.icon(
-                key: const Key('start-countdown-timer'),
-                onPressed: onStart,
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('Start countdown'),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton.icon(
+                    key: const Key('start-countdown-timer'),
+                    onPressed: onStart,
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Start countdown'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                    key: const Key('delete-countdown-timer'),
+                    onPressed: onDelete == null
+                        ? null
+                        : () => unawaited(onDelete!()),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    label: const Text('Delete timer'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppPalette.emergency,
+                    ),
+                  ),
+                ],
               ),
           ],
         ),
