@@ -1,4 +1,5 @@
 import '../../models/comment_model.dart';
+import '../../utils/uuid_v7.dart';
 import 'api_client.dart';
 
 class CommentApi {
@@ -26,9 +27,16 @@ class CommentApi {
   }
 
   Future<MapComment> create(CommentTarget target, String content) async {
+    final requestId = UuidV7.generate();
     final response = await _client.post(
       '/comments',
-      body: {'targetType': target.type, 'targetId': target.id, 'content': content},
+      headers: {'Idempotency-Key': requestId},
+      body: {
+        'targetType': target.type,
+        'targetId': target.id,
+        'content': content,
+        'clientRequestId': requestId,
+      },
     );
     return MapComment.fromJson(Map<String, dynamic>.from(response as Map));
   }

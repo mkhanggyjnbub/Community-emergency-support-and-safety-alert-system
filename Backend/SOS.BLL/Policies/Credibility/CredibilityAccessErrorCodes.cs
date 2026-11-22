@@ -10,9 +10,9 @@ public static class CredibilityAccessErrorCodes
 
     public static string FromAccessMode(string accessMode) => accessMode switch
     {
-        CredibilityAccessModes.ReadOnly => ReadOnly,
         CredibilityAccessModes.RequireReview => ReviewRequired,
         CredibilityAccessModes.RateLimit => RateLimited,
+        CredibilityAccessModes.LimitReview => RateLimited,
         _ => FeatureRestricted
     };
 }

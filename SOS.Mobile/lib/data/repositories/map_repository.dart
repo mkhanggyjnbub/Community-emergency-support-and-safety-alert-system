@@ -198,7 +198,10 @@ class RemoteMapRepository
     } on ApiException catch (error) {
       throw AppFailure(
         _failureKind(error.statusCode),
-        credibilityAccessMessage(error.code) ??
+        credibilityAccessMessage(
+              error.code,
+              retryAfterSeconds: error.retryAfterSeconds,
+            ) ??
             _messageForStatus(error.statusCode),
         statusCode: error.statusCode,
         code: error.code,

@@ -5,7 +5,11 @@ public sealed record CredibilityAccessErrorData(
     int CurrentScore,
     int RequiredScore,
     string CurrentLevel,
-    string AccessMode)
+    string AccessMode,
+    int? RemainingUsage,
+    int? MaxUsage,
+    DateTime? ResetAt,
+    bool RequiresReview)
 {
     public static CredibilityAccessErrorData FromDecision(CredibilityAccessDecision decision) =>
         new(
@@ -13,5 +17,9 @@ public sealed record CredibilityAccessErrorData(
             decision.CurrentScore,
             decision.RequiredScore,
             decision.CurrentLevel.ToString(),
-            decision.AccessMode);
+            decision.AccessMode,
+            decision.RemainingUsage,
+            decision.MaxUsage,
+            decision.ResetAt,
+            decision.RequiresReview);
 }

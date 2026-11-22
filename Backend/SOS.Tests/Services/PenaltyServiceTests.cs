@@ -100,7 +100,7 @@ public sealed class PenaltyServiceTests
         var service = new PenaltyService(repository);
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.CreateAsync(
-            new CreatePenaltyDto(repository.Behavior.BehaviorId, "Invalid penalty", 101, 0),
+            new CreatePenaltyDto(repository.Behavior.BehaviorId, "Invalid penalty", 41, 0),
             Guid.NewGuid()));
     }
 
@@ -140,7 +140,7 @@ public sealed class PenaltyServiceTests
             new CreatePenaltyDto(
                 repository.Behavior.BehaviorId,
                 "Permanent identity fraud suspension",
-                100,
+                40,
                 0,
                 IsPermanentSuspension: true),
             Guid.NewGuid());
@@ -326,7 +326,7 @@ public sealed class PenaltyServiceTests
             TargetActorType = "GENERAL"
         },
         PenaltyName = "False SOS penalty",
-        CredibilityDeduction = 50,
+        CredibilityDeduction = 25,
         SuspensionMinutes = 10080,
         IsActive = true,
         CreatedByStaffId = Guid.NewGuid(),

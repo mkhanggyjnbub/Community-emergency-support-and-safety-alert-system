@@ -5,6 +5,11 @@ class CredibilityFeatureAccessModel {
     required this.isAllowed,
     required this.requiredScore,
     required this.message,
+    this.maxUsage,
+    this.windowMinutes,
+    this.remainingUsage,
+    this.resetAt,
+    this.requiresReview = false,
   });
 
   final String featureCode;
@@ -12,17 +17,35 @@ class CredibilityFeatureAccessModel {
   final bool isAllowed;
   final int requiredScore;
   final String message;
+  final int? maxUsage;
+  final int? windowMinutes;
+  final int? remainingUsage;
+  final DateTime? resetAt;
+  final bool requiresReview;
 
   factory CredibilityFeatureAccessModel.fromJson(Map<String, dynamic> json) {
     return CredibilityFeatureAccessModel(
-      featureCode: (json['featureCode'] ?? json['FeatureCode'] ?? '').toString(),
-      accessMode: (json['accessMode'] ?? json['AccessMode'] ?? 'Deny').toString(),
+      featureCode: (json['featureCode'] ?? json['FeatureCode'] ?? '')
+          .toString(),
+      accessMode: (json['accessMode'] ?? json['AccessMode'] ?? 'Deny')
+          .toString(),
       isAllowed: json['isAllowed'] ?? json['IsAllowed'] ?? false,
       requiredScore:
-          ((json['requiredScore'] ?? json['RequiredScore']) as num?)?.toInt() ?? 0,
+          ((json['requiredScore'] ?? json['RequiredScore']) as num?)?.toInt() ??
+          0,
       message: (json['message'] ?? json['Message'] ?? '').toString(),
+      maxUsage: ((json['maxUsage'] ?? json['MaxUsage']) as num?)?.toInt(),
+      windowMinutes: ((json['windowMinutes'] ?? json['WindowMinutes']) as num?)
+          ?.toInt(),
+      remainingUsage:
+          ((json['remainingUsage'] ?? json['RemainingUsage']) as num?)?.toInt(),
+      resetAt: _optionalDate(json['resetAt'] ?? json['ResetAt']),
+      requiresReview: json['requiresReview'] ?? json['RequiresReview'] ?? false,
     );
   }
+
+  static DateTime? _optionalDate(Object? value) =>
+      value == null ? null : DateTime.tryParse(value.toString());
 }
 
 class CredibilityAccessStatusModel {
@@ -52,9 +75,10 @@ class CredibilityAccessStatusModel {
       level: (json['level'] ?? json['Level'] ?? 'Critical').toString(),
       requiredScoreForFullAccess:
           ((json['requiredScoreForFullAccess'] ??
-                      json['RequiredScoreForFullAccess']) as num?)
-                  ?.toInt() ??
-              50,
+                      json['RequiredScoreForFullAccess'])
+                  as num?)
+              ?.toInt() ??
+          90,
       features: rawFeatures is List
           ? rawFeatures
                 .whereType<Map>()

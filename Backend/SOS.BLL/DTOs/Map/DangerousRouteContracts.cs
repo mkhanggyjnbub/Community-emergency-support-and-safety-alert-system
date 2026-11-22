@@ -12,7 +12,9 @@ public sealed record CreateDangerousRouteRequest(
     string RiskLevel = "unknown",
     IReadOnlyList<DangerousRoutePoint>? PathCoordinates = null,
     DateTime? ExpiresAt = null,
-    string Visibility = "public");
+    string Visibility = "public",
+    Guid? ClientRequestId = null,
+    bool RequiresReview = false);
 
 public sealed record CreateManagedDangerousRouteRequest(
     string RouteName,

@@ -17,6 +17,12 @@ export function credibilityAccessErrorMessage(error) {
     case "CREDIBILITY_REVIEW_REQUIRED":
       return "This action must be reviewed before it can take effect.";
     case "CREDIBILITY_RATE_LIMITED":
+      if (Number.isFinite(Number(error.data?.maxUsage))) {
+        const reset = error.data?.resetAt
+          ? ` Try again after ${new Date(error.data.resetAt).toLocaleString()}.`
+          : "";
+        return `You have used the ${error.data.maxUsage}-action credibility quota.${reset}`;
+      }
       return "This action is temporarily limited for your credibility level.";
     default: {
       const requiredScore = Number(error.data?.requiredScore);
