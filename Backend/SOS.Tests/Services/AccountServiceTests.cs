@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using SOS.API.Extensions;
 using Microsoft.AspNetCore.Authorization;
+using Moq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.API.Controllers;
 using SOS.BLL.DTOs.Account;
@@ -25,11 +26,12 @@ public sealed class AccountServiceTests
     private readonly List<LoginDevice> _devices = [];
     private readonly List<AuthToken> _tokens = [];
     private readonly Work _work = new();
+    private readonly Mock<ISupporterPerformanceRepository> _performance = new();
     private AccountService Service(TimeProvider? timeProvider = null) => new(
         Repo<AppUser, IUserRepository>(_users), Repo<Staff, IStaffRepository>(_staff), new Hasher(),
         Repo<LoginDevice, ILoginDeviceRepository>(_devices), Repo<AuthToken, IAuthTokenRepository>(_tokens), _work, timeProvider ?? TimeProvider.System,
         new AccountListRequestValidator(), new CreateAccountRequestValidator(), new UpdateAccountBasicInfoRequestValidator(),
-        new UpdateAccountStatusRequestValidator());
+        new UpdateAccountStatusRequestValidator(), _performance.Object);
     private static TInterface Repo<TEntity, TInterface>(List<TEntity> items) where TEntity : class where TInterface : class
     {
         var proxy = DispatchProxy.Create<TInterface, RepositoryProxy<TEntity>>();
@@ -71,6 +73,8 @@ public sealed class AccountServiceTests
         Assert.IsNotNull(result); Assert.IsTrue(result.Changed);
         Assert.AreEqual("Supporter", user.UserType); Assert.AreEqual("active", user.SupporterStatus);
         Assert.AreEqual(73, user.CredibilityScore);
+        _performance.Verify(repository => repository.InitializePointsIfMissingAsync(
+            user.AppUserId, 80, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
         Assert.IsTrue(_devices.All(d => d.RevokedAt is not null));
     }
 
@@ -83,6 +87,7 @@ public sealed class AccountServiceTests
         Assert.IsNotNull(result); Assert.IsFalse(result.Changed);
         Assert.AreEqual(42, user.SupporterPerformance.CurrentSupportPoints);
         Assert.AreEqual("suspended", user.SupporterStatus);
+        _performance.VerifyNoOtherCalls();
         Assert.IsTrue(_devices.All(d => d.RevokedAt is null));
     }
 
