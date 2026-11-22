@@ -15,7 +15,8 @@ namespace SOS.BLL.Services.Implementations;
 public sealed class ProfileService(IUserRepository users, IStaffRepository staff, IAvatarStorage avatars,
     IRequestValidator<UpdateProfileRequest> validator, ILogger<ProfileService> logger, IAuthUnitOfWork unitOfWork,
     ProfileAddressCatalog addresses, IRescueArrivalService? rescueArrival = null,
-    CredibilityAccessPolicy? credibilityPolicy = null) : IProfileService
+    CredibilityAccessPolicy? credibilityPolicy = null,
+    ICredibilityAccessService? credibilityAccess = null) : IProfileService
 {
     public async Task<ProfileResponse> GetProfileAsync(Guid userId, string loginType, CancellationToken cancellationToken = default)
     {
@@ -67,13 +68,12 @@ public sealed class ProfileService(IUserRepository users, IStaffRepository staff
                 ?? throw new KeyNotFoundException("Profile not found.");
             if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
                 throw new UnauthorizedAccessException("Only Supporters can change support availability.");
-            if (isAvailable)
-                credibilityPolicy?.EnsureAllowed(
-                    CredibilityFeatureCodes.SupporterAvailability,
-                    user.CredibilityScore,
-                    user.SuspensionIsPermanent || user.SuspendedUntil > DateTime.UtcNow ||
-                        string.Equals(user.Status, "suspended", StringComparison.OrdinalIgnoreCase),
-                    string.Equals(user.Status, "active", StringComparison.OrdinalIgnoreCase));
+            if (isAvailable && credibilityAccess is not null)
+                await credibilityAccess.EnsureAllowedAsync(userId, CredibilityFeatureCodes.SupporterReady, ct);
+            else if (isAvailable)
+                credibilityPolicy?.EnsureAllowed(CredibilityFeatureCodes.SupporterReady, user.CredibilityScore,
+                    AccountSuspensionState.IsSuspended(user, DateTime.UtcNow),
+                    AccountSuspensionState.IsActive(user, DateTime.UtcNow));
             if (isAvailable && (!string.Equals(user.Status, "active", StringComparison.OrdinalIgnoreCase) ||
                                 !string.Equals(user.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("Only active Supporters can receive support requests.");

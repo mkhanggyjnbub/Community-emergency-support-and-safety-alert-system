@@ -10,7 +10,8 @@ public sealed record CreateCheckpointRequest(
     double CurrentLongitude,
     string RiskLevel,
     string Visibility = "public",
-    DateTime? ExpiresAt = null);
+    DateTime? ExpiresAt = null,
+    bool RequiresReview = false);
 
 public sealed record CreateManagedCheckpointRequest(
     string CheckpointName,

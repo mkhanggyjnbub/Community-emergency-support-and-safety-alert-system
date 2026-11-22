@@ -1,6 +1,8 @@
 using System.Linq.Expressions;
 using Moq;
 using SOS.BLL.DTOs.Reports;
+using SOS.BLL.DTOs.Credibility;
+using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
@@ -25,12 +27,13 @@ public sealed class ReportServiceTests
 
     private ReportService Service(string userStatus = "active", string userType = "Customer",
         int credibilityScore = 100, CredibilityAccessPolicy? policy = null,
-        IReportModerationClient? moderation = null, IViolationBehaviorRepository? behaviors = null)
+        IReportModerationClient? moderation = null, IViolationBehaviorRepository? behaviors = null,
+        ICredibilityAccessService? credibilityAccess = null)
     {
         _users.Setup(r => r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser, bool>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AppUser { AppUserId = _userId, Status = userStatus, UserType = userType, CredibilityScore = credibilityScore });
         return new(_reports.Object, _comments.Object, new FixedTime(_now), _users.Object, _sos.Object, _images.Object,
-            credibilityPolicy: policy, moderation: moderation, behaviors: behaviors);
+            credibilityPolicy: policy, moderation: moderation, behaviors: behaviors, credibilityAccess: credibilityAccess);
     }
 
     private void VisibleTarget(string type, string status = "approved") =>
@@ -173,6 +176,44 @@ public sealed class ReportServiceTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task CreateComment_FinalizesCredibilityUsageAndAssessesSavedReport(bool finalizationFails)
+    {
+        PublishedComment();
+        VisibleTarget("checkpoint");
+        AllowCreate("comment");
+
+        var requestId = Guid.NewGuid();
+        var key = requestId.ToString("N");
+        var access = new Mock<ICredibilityAccessService>();
+        access.Setup(service => service.CheckAndReserveUsageAsync(_userId, CredibilityFeatureCodes.ReportCreate,
+                key, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CredibilityAccessLease(new CredibilityAccessDecision(
+                CredibilityFeatureCodes.ReportCreate, true, CredibilityAccessModes.Allow, 100, 50,
+                CredibilityLevel.Excellent, "Available"), key, true));
+        if (finalizationFails)
+            access.Setup(service => service.CompleteUsageAsync(_userId, CredibilityFeatureCodes.ReportCreate,
+                key, It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException());
+
+        var moderation = new Mock<IReportModerationClient>();
+        moderation.SetupGet(client => client.IsEnabled).Returns(true);
+        moderation.Setup(client => client.AnalyzeAsync("Reason", null, CommentForModeration, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ReportModerationAssessment(60, 0.8m, false, "Assessment", "model"));
+
+        var report = await Service(moderation: moderation.Object, credibilityAccess: access.Object)
+            .CreateAsync(_userId, new("comment", _targetId, "Reason") { ClientRequestId = requestId }, default);
+
+        Assert.AreEqual("pending", report.Status);
+        access.Verify(service => service.CompleteUsageAsync(_userId, CredibilityFeatureCodes.ReportCreate,
+            key, It.IsAny<CancellationToken>()), Times.Once);
+        access.Verify(service => service.ReleaseUsageAsync(_userId, CredibilityFeatureCodes.ReportCreate,
+            key, It.IsAny<CancellationToken>()), Times.Never);
+        moderation.Verify(client => client.AnalyzeAsync("Reason", null, CommentForModeration,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
     public async Task CreateComment_GeminiFailureLeavesCommittedReportPending()
     {
         PublishedComment();
@@ -309,11 +350,11 @@ public sealed class ReportServiceTests
     }
 
     [TestMethod]
-    public async Task Create_RestrictedAccount_IsLimitedToThreeReportsPerHour()
+    public async Task Create_RestrictedAccount_IsLimitedToThreeReportsPerDay()
     {
         VisibleTarget("checkpoint");
         _reports.Setup(r => r.CountCreatedByReporterSinceAsync(
-                _userId, _now.UtcDateTime.AddHours(-1), It.IsAny<CancellationToken>()))
+                _userId, _now.UtcDateTime.AddDays(-1), It.IsAny<CancellationToken>()))
             .ReturnsAsync(3);
 
         var exception = await Assert.ThrowsExactlyAsync<CredibilityAccessException>(() =>
@@ -325,41 +366,41 @@ public sealed class ReportServiceTests
     }
 
     [TestMethod]
-    public async Task SubmissionAccess_RestrictedAccount_ReturnsRemainingHourlyQuota()
+    public async Task SubmissionAccess_RestrictedAccount_ReturnsRemainingDailyReviewedQuota()
     {
         _reports.Setup(r => r.CountCreatedByReporterSinceAsync(
-                _userId, _now.UtcDateTime.AddHours(-1), It.IsAny<CancellationToken>()))
+                _userId, _now.UtcDateTime.AddDays(-1), It.IsAny<CancellationToken>()))
             .ReturnsAsync(2);
 
         var result = await Service(credibilityScore: 49, policy: new CredibilityAccessPolicy())
             .GetSubmissionAccessAsync(_userId, default);
 
-        Assert.AreEqual(CredibilityAccessModes.RateLimit, result.AccessMode);
+        Assert.AreEqual(CredibilityAccessModes.LimitReview, result.AccessMode);
         Assert.IsTrue(result.IsAllowed);
         Assert.AreEqual(3, result.Limit);
         Assert.AreEqual(2, result.Used);
         Assert.AreEqual(1, result.Remaining);
-        Assert.AreEqual(60, result.WindowMinutes);
-        Assert.IsFalse(result.RequiresReview);
+        Assert.AreEqual(1440, result.WindowMinutes);
+        Assert.IsTrue(result.RequiresReview);
         Assert.IsTrue(result.SeriousSafetyReportsAlwaysAccepted);
     }
 
     [TestMethod]
-    public async Task SubmissionAccess_CriticalAccount_ReturnsReviewAndStandardRemainingQuota()
+    public async Task SubmissionAccess_CriticalAccount_ReturnsReviewAndDailyRemainingQuota()
     {
         _reports.Setup(r => r.CountCreatedByReporterSinceAsync(
-                _userId, _now.UtcDateTime.AddMinutes(-1), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(4);
+                _userId, _now.UtcDateTime.AddDays(-1), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
 
         var result = await Service(credibilityScore: 19, policy: new CredibilityAccessPolicy())
             .GetSubmissionAccessAsync(_userId, default);
 
-        Assert.AreEqual(CredibilityAccessModes.RequireReview, result.AccessMode);
+        Assert.AreEqual(CredibilityAccessModes.LimitReview, result.AccessMode);
         Assert.IsTrue(result.IsAllowed);
-        Assert.AreEqual(10, result.Limit);
-        Assert.AreEqual(4, result.Used);
-        Assert.AreEqual(6, result.Remaining);
-        Assert.AreEqual(1, result.WindowMinutes);
+        Assert.AreEqual(2, result.Limit);
+        Assert.AreEqual(1, result.Used);
+        Assert.AreEqual(1, result.Remaining);
+        Assert.AreEqual(1440, result.WindowMinutes);
         Assert.IsTrue(result.RequiresReview);
         Assert.IsTrue(result.SeriousSafetyReportsAlwaysAccepted);
     }
@@ -375,7 +416,7 @@ public sealed class ReportServiceTests
 
         Assert.AreEqual("pending", result.Status);
         _reports.Verify(r => r.CountCreatedByReporterSinceAsync(
-            _userId, _now.UtcDateTime.AddMinutes(-1), It.IsAny<CancellationToken>()), Times.Once);
+            _userId, _now.UtcDateTime.AddDays(-1), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]

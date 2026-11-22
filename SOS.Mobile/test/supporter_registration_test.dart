@@ -75,7 +75,7 @@ class _CredibilityRepo implements CredibilityRepository {
   }) async => const CredibilityAccessStatusModel(
     score: 80,
     level: 'Good',
-    requiredScoreForFullAccess: 50,
+    requiredScoreForFullAccess: 90,
     features: [
       CredibilityFeatureAccessModel(
         featureCode: 'SUPPORTER_REGISTER',
@@ -116,7 +116,7 @@ class _RestrictedCredibilityRepo extends _CredibilityRepo {
   }) async => const CredibilityAccessStatusModel(
     score: 49,
     level: 'Restricted',
-    requiredScoreForFullAccess: 50,
+    requiredScoreForFullAccess: 90,
     features: [
       CredibilityFeatureAccessModel(
         featureCode: 'SUPPORTER_REGISTER',

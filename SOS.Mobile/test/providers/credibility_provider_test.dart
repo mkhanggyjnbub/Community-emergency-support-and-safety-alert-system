@@ -117,7 +117,7 @@ class _AccessCredibilityRepository implements CredibilityRepository {
       const CredibilityAccessStatusModel(
         score: 35,
         level: 'Restricted',
-        requiredScoreForFullAccess: 50,
+        requiredScoreForFullAccess: 90,
         features: [
           CredibilityFeatureAccessModel(
             featureCode: 'COMMENT_CREATE',

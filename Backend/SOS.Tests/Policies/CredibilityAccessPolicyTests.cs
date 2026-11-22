@@ -34,34 +34,35 @@ public sealed class CredibilityAccessPolicyTests
     }
 
     [TestMethod]
-    public void Evaluate_RestrictedCommentCreation_IsDeniedUntilWarningLevel()
+    public void Evaluate_RestrictedCommentCreation_IsLimitedToFivePerDay()
     {
-        var denied = _policy.Evaluate(CredibilityFeatureCodes.CommentCreate, 49);
-        var allowed = _policy.Evaluate(CredibilityFeatureCodes.CommentCreate, 50);
+        var restricted = _policy.Evaluate(CredibilityFeatureCodes.CommentCreate, 49);
 
-        Assert.IsFalse(denied.IsAllowed);
-        Assert.AreEqual(CredibilityAccessModes.Deny, denied.AccessMode);
-        Assert.AreEqual(CredibilityLevels.WarningMinimumScore, denied.RequiredScore);
-        Assert.IsTrue(allowed.IsAllowed);
-        Assert.AreEqual(CredibilityAccessModes.Allow, allowed.AccessMode);
+        Assert.IsTrue(restricted.IsAllowed);
+        Assert.AreEqual(CredibilityAccessModes.Limit, restricted.AccessMode);
+        Assert.AreEqual(5, restricted.MaxUsage);
+        Assert.AreEqual(1440, restricted.WindowMinutes);
     }
 
     [TestMethod]
-    [DataRow(90, true)]
-    [DataRow(80, true)]
-    [DataRow(50, true)]
-    [DataRow(49, false)]
-    [DataRow(20, false)]
-    [DataRow(19, false)]
-    [DataRow(0, false)]
-    public void Evaluate_CommentCreation_EnforcesRequiredScore(int score, bool expectedAllowed)
+    [DataRow(90, "ALLOW", null, null)]
+    [DataRow(89, "LIMIT", 20, 1440)]
+    [DataRow(80, "LIMIT", 20, 1440)]
+    [DataRow(79, "LIMIT", 10, 1440)]
+    [DataRow(50, "LIMIT", 10, 1440)]
+    [DataRow(49, "LIMIT", 5, 1440)]
+    [DataRow(20, "LIMIT", 5, 1440)]
+    [DataRow(19, "BLOCK", null, null)]
+    [DataRow(0, "BLOCK", null, null)]
+    public void Evaluate_CommentCreation_UsesCredibilityMatrix(
+        int score, string expectedMode, int? expectedLimit, int? expectedWindow)
     {
         var result = _policy.Evaluate(CredibilityFeatureCodes.CommentCreate, score);
 
-        Assert.AreEqual(expectedAllowed, result.IsAllowed);
-        Assert.AreEqual(
-            expectedAllowed ? CredibilityAccessModes.Allow : CredibilityAccessModes.Deny,
-            result.AccessMode);
+        Assert.AreEqual(expectedMode != CredibilityAccessModes.Block, result.IsAllowed);
+        Assert.AreEqual(expectedMode, result.AccessMode);
+        Assert.AreEqual(expectedLimit, result.MaxUsage);
+        Assert.AreEqual(expectedWindow, result.WindowMinutes);
     }
 
     [TestMethod]
@@ -71,12 +72,15 @@ public sealed class CredibilityAccessPolicyTests
         var critical = _policy.Evaluate(CredibilityFeatureCodes.ReportCreate, 19);
 
         Assert.IsTrue(restricted.IsAllowed);
-        Assert.AreEqual(CredibilityAccessModes.RateLimit, restricted.AccessMode);
-        StringAssert.Contains(restricted.Message, "3 reports per rolling hour");
+        Assert.AreEqual(CredibilityAccessModes.LimitReview, restricted.AccessMode);
+        Assert.AreEqual(3, restricted.MaxUsage);
+        Assert.AreEqual(1440, restricted.WindowMinutes);
+        Assert.IsTrue(restricted.RequiresReview);
         Assert.IsTrue(critical.IsAllowed);
-        Assert.AreEqual(CredibilityAccessModes.RequireReview, critical.AccessMode);
-        StringAssert.Contains(critical.Message, "require moderator review");
-        StringAssert.Contains(critical.Message, "10 reports per minute");
+        Assert.AreEqual(CredibilityAccessModes.LimitReview, critical.AccessMode);
+        Assert.AreEqual(2, critical.MaxUsage);
+        Assert.AreEqual(1440, critical.WindowMinutes);
+        Assert.IsTrue(critical.RequiresReview);
     }
 
     [TestMethod]
@@ -92,22 +96,47 @@ public sealed class CredibilityAccessPolicyTests
     }
 
     [TestMethod]
-    public void Evaluate_SafetyCircle_IsReadOnlyOnlyAtCriticalLevel()
+    public void Evaluate_SafetyCircle_RemainsAvailableAtCriticalLevel()
     {
         Assert.IsTrue(_policy.Evaluate(CredibilityFeatureCodes.SafetyCircleManage, 20).IsAllowed);
         var critical = _policy.Evaluate(CredibilityFeatureCodes.SafetyCircleManage, 19);
-        Assert.IsFalse(critical.IsAllowed);
-        Assert.AreEqual(CredibilityAccessModes.ReadOnly, critical.AccessMode);
-        StringAssert.Contains(critical.Message, "adding or removing Safety Circle members", StringComparison.OrdinalIgnoreCase);
-        StringAssert.Contains(critical.Message, "Viewing members", StringComparison.Ordinal);
+        Assert.IsTrue(critical.IsAllowed);
+        Assert.AreEqual(CredibilityAccessModes.Allow, critical.AccessMode);
     }
 
     [TestMethod]
-    public void Evaluate_CheckpointWrite_MessageExplainsRestrictedOperations()
+    public void Evaluate_RestrictedCreationAndUpdates_ApplyQuotaAndReviewRules()
     {
-        var result = _policy.Evaluate(CredibilityFeatureCodes.CheckpointWrite, 49);
+        var checkpointCreate = _policy.Evaluate(CredibilityFeatureCodes.CheckpointCreate, 49);
+        var checkpointUpdate = _policy.Evaluate(CredibilityFeatureCodes.CheckpointUpdate, 49);
+        var routeCreate = _policy.Evaluate(CredibilityFeatureCodes.DangerousRouteCreate, 49);
 
-        StringAssert.Contains(result.Message, "Creating, updating, or deleting checkpoint contributions");
+        Assert.AreEqual(CredibilityAccessModes.LimitReview, checkpointCreate.AccessMode);
+        Assert.AreEqual(2, checkpointCreate.MaxUsage);
+        Assert.AreEqual(1440, checkpointCreate.WindowMinutes);
+        Assert.IsTrue(checkpointCreate.RequiresReview);
+        Assert.AreEqual(CredibilityAccessModes.RequireReview, checkpointUpdate.AccessMode);
+        Assert.IsTrue(checkpointUpdate.RequiresReview);
+        Assert.AreEqual(CredibilityAccessModes.LimitReview, routeCreate.AccessMode);
+        Assert.AreEqual(1, routeCreate.MaxUsage);
+        Assert.AreEqual(1440, routeCreate.WindowMinutes);
+    }
+
+    [TestMethod]
+    [DataRow(89, 5, 3)]
+    [DataRow(79, 3, 2)]
+    [DataRow(49, 2, 1)]
+    public void Evaluate_MapCreation_ProgressivelyTightensQuotas(
+        int score, int expectedCheckpointLimit, int expectedRouteLimit)
+    {
+        var checkpoint = _policy.Evaluate(CredibilityFeatureCodes.CheckpointCreate, score);
+        var route = _policy.Evaluate(CredibilityFeatureCodes.DangerousRouteCreate, score);
+
+        Assert.AreEqual(CredibilityAccessModes.LimitReview, checkpoint.AccessMode);
+        Assert.AreEqual(expectedCheckpointLimit, checkpoint.MaxUsage);
+        Assert.AreEqual(expectedRouteLimit, route.MaxUsage);
+        Assert.IsTrue(checkpoint.RequiresReview);
+        Assert.IsTrue(route.RequiresReview);
     }
 
     [TestMethod]
@@ -121,13 +150,31 @@ public sealed class CredibilityAccessPolicyTests
     }
 
     [TestMethod]
-    public void Evaluate_CriticalEvidenceUpdate_IsReadOnly()
+    public void Evaluate_UnconfiguredEvidenceFeature_RemainsAvailable()
     {
         var result = _policy.Evaluate(CredibilityFeatureCodes.PublicEvidenceUpdate, 19);
 
+        Assert.IsTrue(result.IsAllowed);
+        Assert.AreEqual(CredibilityAccessModes.Allow, result.AccessMode);
+    }
+
+    [TestMethod]
+    [DataRow(CredibilityFeatureCodes.CommentCreate)]
+    [DataRow(CredibilityFeatureCodes.CheckpointCreate)]
+    [DataRow(CredibilityFeatureCodes.CheckpointUpdate)]
+    [DataRow(CredibilityFeatureCodes.CheckpointDelete)]
+    [DataRow(CredibilityFeatureCodes.DangerousRouteCreate)]
+    [DataRow(CredibilityFeatureCodes.DangerousRouteUpdate)]
+    [DataRow(CredibilityFeatureCodes.DangerousRouteDelete)]
+    [DataRow(CredibilityFeatureCodes.SupporterRegister)]
+    [DataRow(CredibilityFeatureCodes.SupporterReady)]
+    [DataRow(CredibilityFeatureCodes.RescueAccept)]
+    public void Evaluate_CriticalLevel_BlocksRestrictedWrites(string featureCode)
+    {
+        var result = _policy.Evaluate(featureCode, 19);
+
         Assert.IsFalse(result.IsAllowed);
-        Assert.AreEqual(CredibilityAccessModes.ReadOnly, result.AccessMode);
-        Assert.AreEqual(CredibilityLevels.RestrictedMinimumScore, result.RequiredScore);
+        Assert.AreEqual(CredibilityAccessModes.Block, result.AccessMode);
     }
 
     [TestMethod]

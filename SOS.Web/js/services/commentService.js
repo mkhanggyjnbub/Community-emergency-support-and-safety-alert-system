@@ -19,7 +19,12 @@ export const commentService = {
     if (!normalized || normalized.length > 1000) {
       throw new Error("Comment content must contain between 1 and 1000 characters.");
     }
-    return commentApi.create({ targetType, targetId, content: normalized });
+    return commentApi.create({
+      targetType,
+      targetId,
+      content: normalized,
+      clientRequestId: crypto.randomUUID(),
+    });
   },
 
   remove(commentId, reason = null) {

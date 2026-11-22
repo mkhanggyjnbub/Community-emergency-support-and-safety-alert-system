@@ -1,6 +1,7 @@
 using System.Text.Json;
 using SOS.BLL.Exceptions;
 using SOS.BLL.DTOs.Credibility;
+using SOS.BLL.Policies.Credibility;
 using SOS.Shared.Responses;
 
 namespace SOS.API.Middleware;
@@ -43,6 +44,8 @@ public sealed class ExceptionHandlingMiddleware(
                 EvidenceRecoveryEmailUnavailableException delivery => delivery.RetryAfterSeconds,
                 EvidenceRateLimitException rateLimit => rateLimit.RetryAfterSeconds,
                 MapSubmissionLimitException rateLimit => rateLimit.RetryAfterSeconds,
+                CredibilityQuotaExceededException quota when quota.Decision.ResetAt is { } resetAt =>
+                    Math.Max(1, (int)Math.Ceiling((resetAt - DateTime.UtcNow).TotalSeconds)),
                 _ => (int?)null
             };
             if (retryAfterSeconds is not null)
@@ -91,7 +94,13 @@ public sealed class ExceptionHandlingMiddleware(
                     credibility.Code,
                     credibility.Message,
                     CredibilityAccessErrorData.FromDecision(credibility.Decision))),
-            ForbiddenException => (
+            CredibilityQuotaExceededException quota => (
+                StatusCodes.Status429TooManyRequests,
+                ApiResponse<object>.Fail(
+                    CredibilityAccessErrorCodes.RateLimited,
+                    quota.Message,
+                    CredibilityAccessErrorData.FromDecision(quota.Decision))),
+            ForbiddenException or UnauthorizedAccessException => (
                 StatusCodes.Status403Forbidden,
                 ApiResponse<object>.Fail(exception.Message)),
             KeyNotFoundException => (

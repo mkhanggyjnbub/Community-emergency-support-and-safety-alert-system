@@ -421,7 +421,7 @@ public sealed class MapService : IMapService
             throw new ArgumentException("A client request id is required.", nameof(request));
         ValidateCommon(request.CheckpointName, request.Latitude, request.Longitude, request.RiskLevel);
         var visibility = NormalizeVisibility(request.Visibility);
-        var initialStatus = visibility == "private" ? "approved" : "pending";
+        var initialStatus = visibility == "private" && !request.RequiresReview ? "approved" : "pending";
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
         ValidateCoordinate(request.CurrentLatitude, request.CurrentLongitude, "current location");
@@ -654,6 +654,8 @@ public sealed class MapService : IMapService
         var checkpoint = (await Repository.GetOwnedByUserAsync(userId, cancellationToken))
             .FirstOrDefault(item => item.CheckpointId == checkpointId)
             ?? throw new KeyNotFoundException();
+          if (!string.Equals(checkpoint.Visibility, "private", StringComparison.OrdinalIgnoreCase))
+              throw new ArgumentException("A published checkpoint change requires map moderator approval.", nameof(request));
         if (await Repository.GetPendingChangeRequestAsync(checkpointId, cancellationToken) is not null)
             throw new InvalidOperationException("This checkpoint already has a pending change request.");
 
@@ -934,7 +936,7 @@ public sealed class MapService : IMapService
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var visibility = NormalizeVisibility(request.Visibility);
         var expiresAt = NormalizeExpiresAt(request.ExpiresAt, now, visibility == "public");
-        var initialStatus = visibility == "private" ? "approved" : "pending";
+        var initialStatus = visibility == "private" && !request.RequiresReview ? "approved" : "pending";
         await EnsureSubmissionAllowedAsync(
             userId,
             "dangerous_route",
@@ -1107,9 +1109,11 @@ public sealed class MapService : IMapService
         var path = NormalizeDangerousRoutePath(request.PathCoordinates, request.StartLatitude,
             request.StartLongitude, request.EndLatitude, request.EndLongitude);
 
-        _ = (await DangerousRouteRepository.GetOwnedByUserAsync(userId, cancellationToken))
+          var route = (await DangerousRouteRepository.GetOwnedByUserAsync(userId, cancellationToken))
             .FirstOrDefault(item => item.RouteId == routeId)
             ?? throw new KeyNotFoundException();
+          if (!string.Equals(route.Visibility, "private", StringComparison.OrdinalIgnoreCase))
+              throw new ArgumentException("A published dangerous route change requires map moderator approval.", nameof(request));
         if (await DangerousRouteRepository.GetPendingChangeRequestAsync(routeId, cancellationToken) is not null)
             throw new InvalidOperationException("This dangerous route already has a pending change request.");
 

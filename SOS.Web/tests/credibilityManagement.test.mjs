@@ -50,7 +50,7 @@ test("administrator loads computed access for the selected account", async () =>
     request = { url: new URL(url), options };
     return json({
       success: true,
-      data: { score: 49, level: "Restricted", requiredScoreForFullAccess: 50, features: [] },
+      data: { score: 49, level: "Restricted", requiredScoreForFullAccess: 90, features: [] },
     });
   };
 

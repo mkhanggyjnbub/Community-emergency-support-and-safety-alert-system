@@ -40,7 +40,7 @@ class _SupporterRegistrationScreenState
     final p = context.watch<SupporterRegistrationProvider>(), state = p.state;
     final credibility = context.watch<CredibilityProvider>();
     final registrationAccess = credibility.accessFor('SUPPORTER_REGISTER');
-    final registrationAllowed = registrationAccess?.isAllowed != false;
+    final registrationAllowed = registrationAccess?.isAllowed == true;
     return Scaffold(
       backgroundColor: AppPalette.ground,
       appBar: AppBar(
@@ -140,8 +140,11 @@ class _SupporterRegistrationScreenState
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                registrationAccess!.requiredScore >
-                                        (credibility.accessStatus?.score ?? 0)
+                                registrationAccess == null
+                                    ? credibility.accessErrorMessage ??
+                                          'Unable to verify Supporter registration access. Check your connection and try again.'
+                                    : registrationAccess.requiredScore >
+                                          (credibility.accessStatus?.score ?? 0)
                                     ? 'Requires ${registrationAccess.requiredScore} credibility points. Current score: ${credibility.accessStatus?.score ?? 0}.'
                                     : registrationAccess.message,
                               ),

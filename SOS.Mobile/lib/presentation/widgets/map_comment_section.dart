@@ -39,7 +39,11 @@ class _MapCommentSectionState extends State<MapCommentSection> {
     _provider ??= context.read<CommentProvider>();
     if (_activated) return;
     _activated = true;
-    unawaited(_provider!.open(_target));
+    // open() notifies listeners, so wait until the initial build is complete.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_provider!.open(_target));
+    });
   }
 
   @override
@@ -394,15 +398,18 @@ class _MapCommentComposerState extends State<MapCommentComposer> {
     return Consumer<CommentProvider>(
       builder: (context, provider, _) {
         final access = credibility?.accessFor('COMMENT_CREATE');
-        final restricted = access?.isAllowed == false;
+        final restricted = access?.isAllowed != true;
         void showRestriction() {
           final score = credibility?.accessStatus?.score;
-          final required = access?.requiredScore ?? 50;
+          final required = access?.requiredScore ?? 20;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Creating comments requires at least $required credibility points.'
-                '${score == null ? '' : ' Current score: $score.'}',
+                access == null
+                    ? credibility?.accessErrorMessage ??
+                          'Unable to verify comment access. Check your connection and try again.'
+                    : 'Creating comments requires at least $required credibility points.'
+                          '${score == null ? '' : ' Current score: $score.'}',
               ),
             ),
           );
@@ -443,6 +450,7 @@ class _MapCommentComposerState extends State<MapCommentComposer> {
                             );
                             if (sent && context.mounted) {
                               _controller.clear();
+                              await credibility?.fetchAccessStatus();
                               FocusScope.of(context).unfocus();
                               setState(() {});
                               ScaffoldMessenger.of(context).showSnackBar(
@@ -468,6 +476,14 @@ class _MapCommentComposerState extends State<MapCommentComposer> {
                   ),
                 ),
               ),
+              if (access?.maxUsage != null && access?.isAllowed == true)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    '${access?.remainingUsage ?? 0} of ${access!.maxUsage} comments remain in the current quota window.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
               if (provider.errorMessage != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),

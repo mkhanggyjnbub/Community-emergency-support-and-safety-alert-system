@@ -16,6 +16,7 @@ export function mountSupporterRegistration(root = document) {
   let loading = false, submitting = false, state = null, access = null, accessScore = null, generation = 0, disposed = false;
 
   function restrictionMessage() {
+    if (!access) return 'Unable to verify Supporter registration access. Check your connection and try again.';
     const required = Number(access?.requiredScore);
     const score = accessScore == null ? Number.NaN : Number(accessScore);
     const requiredText = Number.isFinite(required) && required > 0
@@ -26,7 +27,7 @@ export function mountSupporterRegistration(root = document) {
   }
 
   function updateControls() {
-    const accessAllowed = access?.isAllowed !== false;
+    const accessAllowed = access?.isAllowed === true;
     submit.disabled = loading || submitting || !state?.canApply || !accessAllowed;
     reason.disabled = loading || submitting || !accessAllowed;
     verify.setAttribute('aria-disabled', String(loading || !accessAllowed));
@@ -68,7 +69,9 @@ export function mountSupporterRegistration(root = document) {
       status.textContent = state.latest?.status === 'rejected' && state.latest.rejectionReason
         ? `Reason: ${state.latest.rejectionReason}` : '';
       status.hidden = !status.textContent;
-      message.textContent = access?.isAllowed === false
+      message.textContent = !accessStatus || !access
+        ? 'Unable to verify Supporter registration access. Check your connection and try again.'
+        : access.isAllowed === false
         ? `Supporter registration requires ${access.requiredScore} credibility points. Current score: ${accessStatus.score}.`
         : !state.isEkycVerified
         ? 'Verify your identity through eKYC before applying.'
@@ -92,7 +95,7 @@ export function mountSupporterRegistration(root = document) {
     void load();
   });
   verify.addEventListener('click', event => {
-    if (!loading && access?.isAllowed !== false) return;
+    if (!loading && access?.isAllowed === true) return;
     event.preventDefault();
     if (access?.isAllowed === false) {
       const warning = restrictionMessage();
@@ -104,7 +107,7 @@ export function mountSupporterRegistration(root = document) {
   dialog.addEventListener('cancel', e => { e.preventDefault(); closeDialog(); });
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    if (loading || submitting || !state?.canApply || access?.isAllowed === false) return;
+    if (loading || submitting || !state?.canApply || access?.isAllowed !== true) return;
     const request = generation;
     submitting = true;
     updateControls();

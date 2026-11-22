@@ -11,7 +11,7 @@ using SOS.DAL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
 namespace SOS.BLL.Services.Implementations;
-public sealed class SupporterCoordinationService(ISupporterCoordinationRepository repository, ISupporterSearchService search, IUserRepository users, IStaffRepository staff, IAuthUnitOfWork work, TimeProvider clock, INotificationRealtimePublisher realtime, ILogger<SupporterCoordinationService> logger, ICredibilitySupportRealtimePublisher? performanceRealtime = null, IGenericRepository<AdditionalRescueRequest>? additionalRequests = null, IRescueRepository? rescues = null, IRescueService? rescueService = null, IConfiguration? configuration = null, ISosRealtimePublisher? sosRealtime = null, CredibilityAccessPolicy? credibilityPolicy = null) : ISupporterCoordinationService
+public sealed class SupporterCoordinationService(ISupporterCoordinationRepository repository, ISupporterSearchService search, IUserRepository users, IStaffRepository staff, IAuthUnitOfWork work, TimeProvider clock, INotificationRealtimePublisher realtime, ILogger<SupporterCoordinationService> logger, ICredibilitySupportRealtimePublisher? performanceRealtime = null, IGenericRepository<AdditionalRescueRequest>? additionalRequests = null, IRescueRepository? rescues = null, IRescueService? rescueService = null, IConfiguration? configuration = null, ISosRealtimePublisher? sosRealtime = null, CredibilityAccessPolicy? credibilityPolicy = null, ICredibilityAccessService? credibilityAccess = null) : ISupporterCoordinationService
 {
     public async Task<SupporterList> ListAsync(string? text, string? status, bool? available, int page, int pageSize, CancellationToken ct)
     {
@@ -55,10 +55,13 @@ public sealed class SupporterCoordinationService(ISupporterCoordinationRepositor
                             || existing.AdditionalRescueRequest.AcceptedSupporterCount >= existing.AdditionalRescueRequest.RequestedSupporterCount))
                         throw new ConflictException("This reinforcement invitation expired or all places are filled.");
                     existing.SosRequest = sos; existing.SupporterUser = user; return Map(existing); }
-                credibilityPolicy?.EnsureAllowed(
-                    CredibilityFeatureCodes.SupporterAcceptRescue, user.CredibilityScore,
-                    user.SuspensionIsPermanent || user.SuspendedUntil > clock.GetUtcNow().UtcDateTime || user.Status == "suspended",
-                    user.Status == "active");
+                if (credibilityAccess is not null)
+                    await credibilityAccess.EnsureAllowedAsync(
+                        user.AppUserId, CredibilityFeatureCodes.RescueAccept, token);
+                else
+                    credibilityPolicy?.EnsureAllowed(CredibilityFeatureCodes.RescueAccept, user.CredibilityScore,
+                        AccountSuspensionState.IsSuspended(user, clock.GetUtcNow().UtcDateTime),
+                        AccountSuspensionState.IsActive(user, clock.GetUtcNow().UtcDateTime));
                 var now = clock.GetUtcNow().UtcDateTime;
                 var location = sos.LastLocation ?? sos.Location;
                 var unavailable = SupporterEligibility.Unavailable(user, sos.RequesterUserId, location, now,

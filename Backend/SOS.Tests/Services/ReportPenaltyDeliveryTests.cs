@@ -57,4 +57,26 @@ public sealed class ReportPenaltyDeliveryTests
         Assert.IsTrue(user.SuspensionIsPermanent); Assert.IsNull(user.SuspendedUntil);
         Assert.AreEqual("suspended", user.Status);
     }
+
+    [TestMethod]
+    public void GeneralPenalty_DoesNotRequireSupportPointsForCustomer()
+    {
+        var applied = PenaltyApplication.CalculateAppliedSupportPointDeduction(
+            new AppUser { UserType = "Customer" },
+            new Penalty { SupportPointDeduction = 20 },
+            currentSupportPoints: 0);
+
+        Assert.AreEqual(0, applied);
+    }
+
+    [TestMethod]
+    public void GeneralPenalty_DeductsAvailableSupportPointsForSupporter()
+    {
+        var applied = PenaltyApplication.CalculateAppliedSupportPointDeduction(
+            new AppUser { UserType = "Supporter" },
+            new Penalty { SupportPointDeduction = 20 },
+            currentSupportPoints: 12);
+
+        Assert.AreEqual(12, applied);
+    }
 }

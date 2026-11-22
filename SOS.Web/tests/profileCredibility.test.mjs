@@ -95,7 +95,7 @@ test("loads the current user's computed feature access status", async () => {
       data: {
         score: 35,
         level: "Restricted",
-        requiredScoreForFullAccess: 50,
+        requiredScoreForFullAccess: 90,
         features: [{
           featureCode: "COMMENT_CREATE",
           accessMode: "Deny",

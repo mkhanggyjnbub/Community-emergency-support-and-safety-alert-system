@@ -8,6 +8,7 @@ public static class CredibilityLevels
     public const int WarningMinimumScore = 50;
     public const int GoodMinimumScore = 80;
     public const int ExcellentMinimumScore = 90;
+    public const int FullAccessMinimumScore = ExcellentMinimumScore;
     public const int MaximumScore = 100;
 
     public static CredibilityLevel GetLevel(int score)

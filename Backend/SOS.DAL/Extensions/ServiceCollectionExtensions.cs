@@ -195,6 +195,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISosCompletionRepository, SosCompletionRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();
+        services.AddScoped<ICredibilityAccessRuleRepository, CredibilityAccessRuleRepository>();
         services.AddScoped<ISupporterPerformanceRepository, SupporterPerformanceRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEkycRepository, EkycRepository>();
