@@ -8,6 +8,7 @@ import '../../../providers/safety_circle_provider.dart';
 import '../../../providers/credibility_provider.dart';
 import '../../components/credibility_access_guard.dart';
 import '../../components/notification_bell.dart';
+import 'safety_circle_join_failure.dart';
 
 class SafetyCircleJoinScreen extends StatefulWidget {
   const SafetyCircleJoinScreen({
@@ -82,7 +83,14 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
         if (mounted) setState(() => _joinPreview = preview);
       }
     } catch (failure) {
-      if (mounted) setState(() => _error = _message(failure));
+      if (mounted) {
+        setState(
+          () => _error = safetyCircleJoinFailureMessage(
+            failure,
+            addMember: widget.addMember,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -124,24 +132,17 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
       );
       Navigator.pop(context);
     } catch (failure) {
-      if (mounted) setState(() => _error = _message(failure));
+      if (mounted) {
+        setState(
+          () => _error = safetyCircleJoinFailureMessage(
+            failure,
+            addMember: widget.addMember,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  String _message(Object failure) {
-    final text = failure.toString();
-    if (text.contains('404')) {
-      return 'No active account has this connection code.';
-    }
-    if (text.contains('409')) {
-      return widget.addMember
-          ? 'This is your own code or this person is already in your Safety Circle.'
-          : 'This is your own code or you already have a request or membership.';
-    }
-    if (text.contains('400')) return 'The QR or code is invalid.';
-    return 'Could not reach Safety Circle. Try again.';
   }
 
   @override
