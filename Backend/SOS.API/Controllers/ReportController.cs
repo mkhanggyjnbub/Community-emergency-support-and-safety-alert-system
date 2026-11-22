@@ -103,7 +103,7 @@ public sealed class ReportController : ControllerBase
         {
             var result = await _reportService.CreateAsync(reporter.Value, request, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, ApiResponse<CreatedReportResponse>.Ok(result,
-                "Your report has been submitted and is pending review."));
+                "Your report has been submitted."));
         }
         catch (ArgumentException exception)
         {

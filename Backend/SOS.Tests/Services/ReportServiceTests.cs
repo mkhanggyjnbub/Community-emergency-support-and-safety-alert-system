@@ -3,6 +3,7 @@ using Moq;
 using SOS.BLL.DTOs.Reports;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
 using SOS.BLL.Policies.Credibility;
@@ -23,17 +24,20 @@ public sealed class ReportServiceTests
     private readonly DateTimeOffset _now = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
 
     private ReportService Service(string userStatus = "active", string userType = "Customer",
-        int credibilityScore = 100, CredibilityAccessPolicy? policy = null)
+        int credibilityScore = 100, CredibilityAccessPolicy? policy = null,
+        IReportModerationClient? moderation = null, IViolationBehaviorRepository? behaviors = null)
     {
         _users.Setup(r => r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser, bool>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AppUser { AppUserId = _userId, Status = userStatus, UserType = userType, CredibilityScore = credibilityScore });
         return new(_reports.Object, _comments.Object, new FixedTime(_now), _users.Object, _sos.Object, _images.Object,
-            credibilityPolicy: policy);
+            credibilityPolicy: policy, moderation: moderation, behaviors: behaviors);
     }
 
     private void VisibleTarget(string type, string status = "approved") =>
         _comments.Setup(r => r.FindTargetAsync(type, _targetId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CommentTargetData(type, _targetId, status));
+
+    private ReportModerationTarget CommentForModeration => new("comment", _targetId, "published", null, "Text");
 
     private void PublishedComment(Guid? author = null) =>
         _comments.Setup(r => r.FindPublishedAsync(_targetId, It.IsAny<CancellationToken>()))
@@ -73,6 +77,150 @@ public sealed class ReportServiceTests
             _now.UtcDateTime, It.IsAny<CancellationToken>()), Times.Once);
         _reports.Verify(r => r.CreateCommentReportAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(),
             It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    [DataRow(100d, true, "confirm", "pending")]
+    [DataRow(95d, true, "confirm", "pending")]
+    [DataRow(94.9d, true, "review", "pending")]
+    [DataRow(50d, true, "review", "pending")]
+    [DataRow(49.9d, true, "reject", "invalid")]
+    [DataRow(0d, false, "review", "pending")]
+    public async Task CreateComment_AssessesOnceAfterInsert(double score, bool sufficient,
+        string recommendation, string status)
+    {
+        PublishedComment();
+        VisibleTarget("checkpoint");
+        var id = Guid.NewGuid();
+        var behaviorId = Guid.NewGuid();
+        var behavior = new Mock<IViolationBehaviorRepository>();
+        behavior.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ViolationBehavior { BehaviorId = behaviorId, BehaviorName = "Spam", IsActive = true });
+        var inserted = false;
+        _reports.Setup(r => r.CreateWithBehaviorAsync(_userId, "comment", _targetId, "Spam - Reason",
+                _now.UtcDateTime, behaviorId, null, It.IsAny<CancellationToken>()))
+            .Callback(() => inserted = true)
+            .ReturnsAsync(new Report { ReportId = id, Status = "pending", CreatedAt = _now.UtcDateTime });
+        var moderation = new Mock<IReportModerationClient>();
+        moderation.SetupGet(client => client.IsEnabled).Returns(true);
+        moderation.Setup(client => client.AnalyzeAsync("Reason", "Spam", CommentForModeration, It.IsAny<CancellationToken>()))
+            .Callback(() => Assert.IsTrue(inserted))
+            .ReturnsAsync(new ReportModerationAssessment((decimal)score, 0.9m, sufficient, "Assessment", "model"));
+        _reports.Setup(r => r.SaveAiAnalysisAsync(id, CommentForModeration, It.IsAny<ReportAiAnalysisData>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(recommendation == "reject");
+
+        var result = await Service(moderation: moderation.Object, behaviors: behavior.Object)
+            .CreateAsync(_userId, new("comment", _targetId, "Reason") { BehaviorId = behaviorId }, default);
+
+        Assert.AreEqual(status, result.Status);
+        moderation.Verify(client => client.AnalyzeAsync("Reason", "Spam", CommentForModeration, It.IsAny<CancellationToken>()), Times.Once);
+        _reports.Verify(r => r.SaveAiAnalysisAsync(id, CommentForModeration,
+            It.Is<ReportAiAnalysisData>(a => a.MatchScore == (decimal)score && a.Recommendation == recommendation),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    [DataRow("checkpoint")]
+    [DataRow("dangerous_route")]
+    [DataRow("danger_zone")]
+    [DataRow("sos")]
+    public async Task Create_AssessesMapOrSosReportWithTargetSpecificEvidence(string type)
+    {
+        var behaviorId = Guid.NewGuid();
+        var behavior = new Mock<IViolationBehaviorRepository>();
+        behavior.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ViolationBehavior { BehaviorId = behaviorId, BehaviorName = "False information", IsActive = true });
+        var isSos = type == "sos";
+        ReportModerationTarget target;
+        if (isSos)
+        {
+            _sos.Setup(r => r.GetByRequestIdAsync(_targetId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new SosRequest
+                {
+                    SosRequestId = _targetId, Status = "resolved", DangerLevel = "high",
+                    MessageSnapshot = "private incident details",
+                    RescueRequests = [new RescueRequest { SupporterUserId = _userId, Status = "completed" }]
+                });
+            target = new(type, _targetId, "resolved", "high", null);
+        }
+        else
+        {
+            _comments.Setup(r => r.FindTargetAsync(type, _targetId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new CommentTargetData(type, _targetId, "approved", "Original title", "Original description"));
+            target = new(type, _targetId, "approved", "Original title", "Original description");
+        }
+
+        var reportId = Guid.NewGuid();
+        _reports.Setup(r => r.CreateWithBehaviorAsync(_userId, type, _targetId, "False information - Reason",
+                _now.UtcDateTime, behaviorId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Report { ReportId = reportId, Status = "pending", CreatedAt = _now.UtcDateTime });
+        var moderation = new Mock<IReportModerationClient>();
+        moderation.SetupGet(client => client.IsEnabled).Returns(true);
+        var providerReason = isSos ? "SOS report submitted" : "Reason";
+        moderation.Setup(client => client.AnalyzeAsync(providerReason, "False information", target, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ReportModerationAssessment(10, 0.99m, true, "Assessment", "model"));
+        _reports.Setup(r => r.SaveAiAnalysisAsync(reportId, target, It.IsAny<ReportAiAnalysisData>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(!isSos);
+
+        var result = await Service(userType: isSos ? "Supporter" : "Customer", moderation: moderation.Object, behaviors: behavior.Object)
+            .CreateAsync(_userId, new(type, _targetId, "Reason") { BehaviorId = behaviorId }, default);
+
+        Assert.AreEqual(isSos ? "pending" : "invalid", result.Status);
+        moderation.Verify(client => client.AnalyzeAsync(providerReason, "False information", target, It.IsAny<CancellationToken>()), Times.Once);
+        _reports.Verify(r => r.SaveAiAnalysisAsync(reportId, target,
+            It.Is<ReportAiAnalysisData>(assessment => assessment.SufficientEvidence == !isSos
+                && assessment.Recommendation == (isSos ? "review" : "reject")), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task CreateComment_GeminiFailureLeavesCommittedReportPending()
+    {
+        PublishedComment();
+        VisibleTarget("checkpoint");
+        AllowCreate("comment");
+        var moderation = new Mock<IReportModerationClient>();
+        moderation.SetupGet(client => client.IsEnabled).Returns(true);
+        moderation.Setup(client => client.AnalyzeAsync("Reason", null, CommentForModeration, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException());
+
+        var result = await Service(moderation: moderation.Object)
+            .CreateCommentReportAsync(_userId, _targetId, "Reason", default);
+
+        Assert.AreEqual("pending", result.Status);
+        _reports.Verify(r => r.SaveAiAnalysisAsync(It.IsAny<Guid>(), It.IsAny<ReportModerationTarget>(),
+            It.IsAny<ReportAiAnalysisData>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task CreateSupporter_RequiresRescueEligibilityBeforeInsert(bool eligible)
+    {
+        var behaviorId = Guid.NewGuid();
+        var behavior = new Mock<IViolationBehaviorRepository>();
+        behavior.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ViolationBehavior { BehaviorId = behaviorId, BehaviorName = "Misconduct", IsActive = true });
+        var request = new CreateReportRequest("supporter", _targetId, "Reason") { BehaviorId = behaviorId };
+        var eligibility = _reports.Setup(r => r.ResolveSupporterReportTargetAsync(
+            _userId, _targetId, _now.UtcDateTime, It.IsAny<CancellationToken>()));
+        if (!eligible)
+        {
+            eligibility.ThrowsAsync(new InvalidOperationException("Wait three minutes."));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => Service(behaviors: behavior.Object).CreateAsync(_userId, request, default));
+            _reports.Verify(r => r.CreateWithBehaviorAsync(_userId, "supporter", _targetId, It.IsAny<string>(),
+                It.IsAny<DateTime>(), behaviorId, null, It.IsAny<CancellationToken>()), Times.Never);
+            return;
+        }
+
+        eligibility.ReturnsAsync(Guid.NewGuid());
+        _reports.Setup(r => r.CreateWithBehaviorAsync(_userId, "supporter", _targetId, "Misconduct - Reason",
+                _now.UtcDateTime, behaviorId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Report { ReportId = Guid.NewGuid(), Status = "pending" });
+        var result = await Service(behaviors: behavior.Object).CreateAsync(_userId, request, default);
+        Assert.AreEqual("supporter", result.TargetType);
+        Assert.AreEqual(_targetId, result.TargetId);
+        Assert.AreEqual("pending", result.Status);
     }
 
     [TestMethod]

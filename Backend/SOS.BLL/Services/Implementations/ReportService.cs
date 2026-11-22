@@ -8,6 +8,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Models;
 using System.Text.Json;
 using SOS.DAL.ExternalServices.Interfaces;
+using SOS.DAL.ExternalServices.Models;
 using Microsoft.Extensions.Logging;
 using SOS.BLL.Policies.Credibility;
 using SOS.BLL.DTOs.Credibility;
@@ -28,19 +29,21 @@ public sealed class ReportService : IReportService
     private readonly ILogger<ReportService>? _logger;
     private readonly IViolationBehaviorRepository? _behaviors;
     private readonly CredibilityAccessPolicy? _credibilityPolicy;
+    private readonly IReportModerationClient? _moderation;
 
     public ReportService(
         IReportRepository reportRepository,
         ICommentRepository commentRepository,
         TimeProvider timeProvider,
         IUserRepository users, ISosRequestRepository? sos = null, IReportImageStorage? images = null, ILogger<ReportService>? logger = null, IViolationBehaviorRepository? behaviors = null, IReportAccessContext? access = null, IEmailSender? emails = null, INotificationRealtimePublisher? notificationRealtime = null,
-        CredibilityAccessPolicy? credibilityPolicy = null)
+        CredibilityAccessPolicy? credibilityPolicy = null, IReportModerationClient? moderation = null)
     {
         _reportRepository = reportRepository; _access = access; _emails = emails; _notificationRealtime = notificationRealtime;
         _commentRepository = commentRepository;
         _timeProvider = timeProvider;
         _users = users; _sos = sos; _images = images; _logger = logger; _behaviors = behaviors;
         _credibilityPolicy = credibilityPolicy;
+        _moderation = moderation;
     }
 
     public async Task<ReportSubjectsResponse> GetSubjectsAsync(ReportSubjectsRequest request, CancellationToken cancellationToken)
@@ -104,12 +107,34 @@ public sealed class ReportService : IReportService
         var history = await _reportRepository.GetStatusHistoryAsync(reportId, cancellationToken);
         var behavior = context?.BehaviorId is Guid behaviorId && _behaviors is not null
             ? await _behaviors.GetByIdAsync(behaviorId, cancellationToken: cancellationToken) : null;
+        var analysis = await _reportRepository.GetAiAnalysisAsync(reportId, cancellationToken);
+        var canReopen = report.Status == "invalid" && report.ReviewedByStaffId is null
+            && analysis?.Recommendation == "reject";
         return new(new(report.ReportId, target.Type, target.Id, report.Reason, report.Status,
             report.ReporterUserId, report.ReporterUser.FullName, report.CreatedAt,
             report.ReviewedByStaffId, report.ReviewNote, report.ReviewedAt), target,
-            report.ReviewedByStaff?.FullName ?? (report.ReviewedAt.HasValue && report.ReviewedByStaffId is null ? "System" : null), CanReview(report) ? NextStatuses(report.Status) : [],
+            report.ReviewedByStaff?.FullName ?? (report.ReviewedAt.HasValue && report.ReviewedByStaffId is null ? "System" : null), CanReview(report) ? (canReopen ? ["pending"] : NextStatuses(report.Status)) : [],
             history.Select(ToHistory).ToArray(), report.ImageUrl, context?.CanDeductCredibility ?? false, context?.BehaviorId, ToPenalty(context?.Penalty))
-        { ReportedBehaviorName = behavior?.BehaviorName };
+        {
+            ReportedBehaviorName = behavior?.BehaviorName,
+            AiAnalysis = analysis is null ? null : new(analysis.MatchScore, analysis.Confidence,
+                analysis.SufficientEvidence, GetEnglishAssessmentExplanation(analysis), analysis.ModelVersion,
+                analysis.Recommendation, analysis.CreatedAt)
+        };
+    }
+
+    private static string GetEnglishAssessmentExplanation(ReportAiAnalysisData analysis)
+    {
+        if (!analysis.SufficientEvidence)
+            return "The supplied record does not contain enough evidence to assess the allegation.";
+
+        // Older results can contain Vietnamese free text. Summarize their stored assessment in English.
+        return ReportModerationFindings.GetExplanation(analysis.FindingCode) ?? (analysis.Recommendation switch
+        {
+            "confirm" => "The stored assessment found strong support for the reported behavior.",
+            "reject" => "The stored assessment found little support for the reported behavior.",
+            _ => "The stored assessment recommends staff review of the available evidence."
+        });
     }
 
     public async Task<UpdatedReportStatusResponse> UpdateStatusAsync(Guid reportId, Guid reviewerStaffId,
@@ -132,7 +157,10 @@ public sealed class ReportService : IReportService
         if (note?.Length > 1000) throw new ArgumentException("Review note cannot exceed 1000 characters.");
         if (status is "valid" or "invalid" && string.IsNullOrWhiteSpace(note))
             throw new ArgumentException("A review note is required when concluding a report.");
-        if (!NextStatuses(expected).Contains(status))
+        var reopening = expected == "invalid" && status == "pending";
+        if (reopening
+            ? (await _reportRepository.GetAiAnalysisAsync(reportId, cancellationToken))?.Recommendation != "reject"
+            : !NextStatuses(expected).Contains(status))
             throw new ConflictException("This report status transition is not allowed. Refresh the report before continuing.");
         if (request.BehaviorId == Guid.Empty || request.PenaltyId == Guid.Empty || request.ExpectedCredibilityDeduction < 0)
             throw new ArgumentException("Select a valid behavior and penalty.");
@@ -280,12 +308,14 @@ public sealed class ReportService : IReportService
 
         var parentType = targetType;
         var parentId = request.TargetId;
+        ReportModerationTarget? moderationTarget = null;
         if (targetType == "comment")
         {
             var comment = await _commentRepository.FindPublishedAsync(request.TargetId, cancellationToken)
                 ?? throw new KeyNotFoundException("The report target is unavailable.");
             if (comment.AuthorUserId == reporterUserId)
                 throw new InvalidOperationException("You cannot report your own comment.");
+            moderationTarget = new(targetType, request.TargetId, comment.Status, null, comment.Content);
             parentType = comment.CheckpointId.HasValue ? "checkpoint"
                 : comment.RouteId.HasValue ? "dangerous_route" : "danger_zone";
             parentId = comment.CheckpointId ?? comment.RouteId ?? comment.ZoneId
@@ -297,7 +327,15 @@ public sealed class ReportService : IReportService
             targetType == "sos" || string.Equals(selectedBehaviorEntity?.Severity, "critical", StringComparison.OrdinalIgnoreCase),
             now,
             cancellationToken);
-        if (targetType == "sos")
+        if (targetType == "supporter")
+        {
+            if (user.UserType != "Customer")
+                throw new UnauthorizedAccessException("Only the Customer who owns this SOS can report a Supporter.");
+            if (selectedBehaviorEntity is null)
+                throw new ArgumentException("Select a violation behavior before reporting a Supporter.");
+            await _reportRepository.ResolveSupporterReportTargetAsync(reporterUserId, request.TargetId, now, cancellationToken);
+        }
+        else if (targetType == "sos")
         {
             var sos = _sos is null ? null : await _sos.GetByRequestIdAsync(request.TargetId, cancellationToken);
             if (sos is null) throw new KeyNotFoundException("The report target is unavailable.");
@@ -305,17 +343,21 @@ public sealed class ReportService : IReportService
                 throw new UnauthorizedAccessException("Only a Supporter who participated in this rescue can report this SOS.");
             if (sos.Status != "resolved" && sos.TriggeredAt > now.AddMinutes(-15))
                 throw new InvalidOperationException("You can report an SOS after it is resolved or 15 minutes after it was triggered.");
+            // SOS messages, coordinates and rescue identities can contain sensitive information.
+            moderationTarget = new(targetType, request.TargetId, sos.Status, sos.DangerLevel, null);
         }
         else
         {
             var target = await _commentRepository.FindTargetAsync(parentType, parentId, cancellationToken);
             if (target is null || target.Status != "approved")
                 throw new KeyNotFoundException("The report target is unavailable.");
+            moderationTarget ??= new(targetType, request.TargetId, target.Status, target.Name, target.Description);
         }
         if (targetType == "comment" && request.Image is not null)
             throw new ArgumentException("Comment reports do not accept an image.");
 
         string? publicId = null;
+        Report? report;
         try
         {
             string? imageUrl = null;
@@ -339,13 +381,12 @@ public sealed class ReportService : IReportService
                 buffer.Position = 0;
                 imageUrl = await _images.UploadAsync(publicId, buffer, request.ImageFileName!, cancellationToken);
             }
-            var report = request.BehaviorId is Guid selectedBehavior
+            report = request.BehaviorId is Guid selectedBehavior
                 ? await _reportRepository.CreateWithBehaviorAsync(reporterUserId, targetType, request.TargetId, reason, now, selectedBehavior, imageUrl, cancellationToken)
                 : imageUrl is null
                 ? await _reportRepository.CreateIfNoActiveReportAsync(reporterUserId, targetType, request.TargetId, reason, now, cancellationToken)
                 : await _reportRepository.CreateWithImageIfNoActiveReportAsync(reporterUserId, targetType, request.TargetId, reason, now, imageUrl, cancellationToken);
             if (report is null) throw new InvalidOperationException("You already have an active report for this item.");
-            return new(report.ReportId, targetType, request.TargetId, report.Status, report.CreatedAt);
         }
         catch
         {
@@ -355,6 +396,42 @@ public sealed class ReportService : IReportService
                 catch (Exception) { _logger?.LogWarning("Could not clean up an uncommitted report image."); }
             }
             throw;
+        }
+
+        var submittedStatus = report.Status;
+        var rejected = moderationTarget is not null && await AssessReportAsync(report.ReportId, request.Reason!.Trim(),
+            selectedBehaviorEntity?.BehaviorName, moderationTarget, request.Image is not null);
+        return new(report.ReportId, targetType, request.TargetId, rejected ? "invalid" : submittedStatus, report.CreatedAt);
+    }
+
+    private async Task<bool> AssessReportAsync(Guid reportId, string reason, string? behavior,
+        ReportModerationTarget target, bool hasSubmittedImage)
+    {
+        if (_moderation is not { IsEnabled: true }) return false;
+
+        // The report has committed. A client disconnect must not roll back the submission.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        try
+        {
+            // SOS allegations and report images require staff to examine evidence that Gemini does not receive.
+            var result = await _moderation.AnalyzeAsync(target.Type == "sos" ? "SOS report submitted" : reason,
+                behavior, target, deadline.Token);
+            var sufficientEvidence = result.SufficientEvidence && !string.IsNullOrWhiteSpace(behavior)
+                && target.Type != "sos" && !hasSubmittedImage && !string.IsNullOrWhiteSpace(target.Content);
+            var recommendation = !sufficientEvidence ? "review"
+                : result.MatchScore < 50 ? "reject"
+                : result.MatchScore >= 95 ? "confirm" : "review";
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            now = new DateTime(now.Ticks - now.Ticks % 10, DateTimeKind.Utc);
+            return await _reportRepository.SaveAiAnalysisAsync(reportId, target,
+                new(result.MatchScore, result.Confidence, sufficientEvidence, result.Explanation,
+                    result.ModelVersion, recommendation, now) { FindingCode = result.FindingCode }, deadline.Token);
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning("AI moderation could not complete for report {ReportId} ({ErrorType}).",
+                reportId, exception.GetType().Name);
+            return false;
         }
     }
 
@@ -498,6 +575,7 @@ public sealed class ReportService : IReportService
     private static string? NormalizeTargetType(string? value, bool creating) => value?.Trim().ToLowerInvariant() switch
     {
         null or "" when !creating => null,
+        "supporter" when creating => "supporter",
         "sos" => "sos",
         "checkpoint" => "checkpoint",
         "dangerous_route" => "dangerous_route",
@@ -506,7 +584,7 @@ public sealed class ReportService : IReportService
         "app_user" when !creating => "app_user",
         "staff" when !creating => "staff",
         _ => throw new ArgumentException(creating
-            ? "Supported report targets are checkpoint, dangerous_route, danger_zone, sos and comment."
+            ? "Supported report targets are checkpoint, dangerous_route, danger_zone, sos, comment and supporter."
             : "Report target type is invalid.")
     };
 

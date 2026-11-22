@@ -61,7 +61,12 @@ public sealed record ReportDetailResponse(
     bool CanDeductCredibility = false, Guid? ReportedBehaviorId = null, ReportPenaltySummary? Penalty = null)
 {
     public string? ReportedBehaviorName { get; init; }
+    public ReportAiAnalysisResponse? AiAnalysis { get; init; }
 }
+
+public sealed record ReportAiAnalysisResponse(
+    decimal MatchScore, decimal Confidence, bool SufficientEvidence, string Explanation,
+    string ModelVersion, string Recommendation, DateTime CreatedAt);
 
 public sealed record ReportPenaltySummary(Guid? ViolationRecordId, int DeductedPoints, int? BalanceAfter,
     bool AlreadyApplied, string? SkippedReason = null, int SupportDeductedPoints = 0, int? SupportBalanceAfter = null,

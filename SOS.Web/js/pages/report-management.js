@@ -91,6 +91,25 @@ export function openReportDetail(id, onSaved = () => {}) {
         id, dialog, signal, live: () => current === generation && dialog.isConnected,
         onCleanup: run => cleanups.push(run),
       });
+      let aiNote;
+      if (detail.aiAnalysis) {
+        const ai = detail.aiAnalysis;
+        const recommendations = {
+          confirm: 'AI suggests confirming the violation',
+          review: 'Staff review recommended',
+          reject: 'AI automatically rejected this report',
+        };
+        aiNote = node('section', null, 'report-ai-note');
+        aiNote.append(node('h4', 'AI assessment'),
+          node('p', recommendations[ai.recommendation] || 'Staff review recommended'),
+          node('p', `Match score ${ai.matchScore}% · Confidence ${(ai.confidence * 100).toFixed(1)}%`),
+          node('p', ai.explanation, 'report-detail-text'));
+        if (ai.sufficientEvidence === false) {
+          aiNote.append(node('p', 'AI did not receive enough evidence to conclude this report.', 'account-hint'));
+        }
+      } else if (['comment', 'checkpoint', 'dangerous_route', 'danger_zone', 'sos'].includes(detail.target.type) && r.status === 'pending') {
+        aiNote = node('p', 'No Gemini assessment available. Review this report manually.', 'account-hint');
+      }
       if (detail.penalty) {
         const p = detail.penalty;
         const text = p.skippedReason || (p.alreadyApplied ? 'This incident was already penalized. No additional points were deducted.'
@@ -101,15 +120,20 @@ export function openReportDetail(id, onSaved = () => {}) {
       }
       if (!detail.allowedNextStatuses.length) {
         const staffNote = node('section', null, 'report-detail-card report-staff-note');
-        staffNote.append(node('h3', 'Staff note'), node('p', r.reviewNote || 'No staff note recorded.', 'report-detail-text'));
+        staffNote.append(node('h3', 'Staff note'));
+        if (aiNote) staffNote.append(aiNote);
+        staffNote.append(node('p', r.reviewNote || 'No staff note recorded.', 'report-detail-text'));
         sections.staff.append(staffNote);
       }
       const error = node('p', null, 'report-detail-message'); error.setAttribute('role', 'status');
       const refresh = button('Refresh details', () => { if (!dirty || window.confirm('Discard unsaved staff note and refresh?')) void load(); }); refresh.hidden = true; sections.staff.append(error, refresh);
       if (detail.allowedNextStatuses.length) {
         const form = node('form', null, 'report-review-form'); form.append(node('h3', 'Staff note'));
-        const noteLabel = node('label', 'Review note'); const note = node('textarea'); note.maxLength = 1000; note.rows = 3; note.placeholder = 'Enter review note…'; note.value = r.reviewNote || ''; noteLabel.append(note);
-        const hint = node('p', 'A review note is required for Valid or Invalid.', 'account-hint');
+        if (aiNote) form.append(aiNote);
+        const noteLabel = node('label', 'Review note'); const note = node('textarea'); note.maxLength = 1000; note.rows = 3; note.placeholder = 'Enter review note…'; note.value = r.status === 'invalid' ? '' : r.reviewNote || ''; noteLabel.append(note);
+        const hint = node('p', detail.allowedNextStatuses.includes('pending')
+          ? 'Reopen this report for staff review.'
+          : 'A review note is required for Valid or Invalid.', 'account-hint');
         let behaviorSelect, penaltySelect, penalties = [], penaltyLoading = false;
         const penaltyInfo = node('p', '', 'account-hint');
         const needsPenalty = detail.canDeductCredibility && detail.allowedNextStatuses.includes('valid');
@@ -223,7 +247,7 @@ export function openReportDetail(id, onSaved = () => {}) {
           form.append(options, penaltyInfo, retryPenalty); void loadBehaviors();
         } else if (detail.allowedNextStatuses.includes('valid')) form.append(node('p', 'This target has no user credibility score. No points will be deducted.', 'account-hint'));
         const actions = node('div', null, 'report-status-actions');
-        const labels = { valid: 'Mark as valid', invalid: 'Mark as invalid' };
+        const labels = { valid: 'Mark as valid', invalid: 'Mark as invalid', pending: 'Return to pending review' };
         const buttons = [];
         for (const next of detail.allowedNextStatuses.filter(status => Object.hasOwn(labels, status))) {
           const change = button(labels[next], async () => {

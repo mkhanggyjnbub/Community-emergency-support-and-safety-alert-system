@@ -53,12 +53,31 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
     {
         if (status == "valid") throw new ArgumentException("Valid reports must use the penalty conclusion workflow.");
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var reopening = expectedStatus == "invalid" && status == "pending";
+        (string Type, Guid Id)? reopenTarget = null;
+        if (reopening)
+        {
+            var snapshot = await VisibleReports().AsNoTracking().SingleOrDefaultAsync(item => item.ReportId == reportId, cancellationToken);
+            if (snapshot is null) return new(ReportStatusWriteOutcome.NotFound);
+            var target = ReportTarget(snapshot);
+            if (target.Type == "report") return new(ReportStatusWriteOutcome.Conflict);
+            await LockTargetReportsAsync(target.Type, target.Id, cancellationToken);
+            reopenTarget = target;
+        }
+
         var rows = await _dbContext.Reports.FromSqlInterpolated(
             $"SELECT * FROM report WHERE report_id = {reportId} FOR UPDATE")
             .ToListAsync(cancellationToken);
         var report = rows.SingleOrDefault();
         if (report is null) return new(ReportStatusWriteOutcome.NotFound);
         if (report.Status != expectedStatus || report.ReviewedAt != expectedReviewedAt)
+            return new(ReportStatusWriteOutcome.Conflict);
+
+        if (reopenTarget is { } reopened && (report.ReviewedByStaffId is not null
+            || (await GetAiAnalysisAsync(reportId, cancellationToken))?.Recommendation != "reject"
+            || await TargetReports(reopened.Type, reopened.Id).AnyAsync(item => item.ReportId != reportId
+                && item.ReporterUserId == report.ReporterUserId
+                && (item.Status == "pending" || item.Status == "reviewing"), cancellationToken)))
             return new(ReportStatusWriteOutcome.Conflict);
 
         var previousStatus = report.Status;
@@ -97,10 +116,35 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
         DateTime createdAt, Guid behaviorId, string? imageUrl, CancellationToken cancellationToken) =>
         CreateCoreAsync(reporterUserId, targetType, targetId, reason, createdAt, imageUrl, behaviorId, cancellationToken);
 
+    public async Task<Guid> ResolveSupporterReportTargetAsync(Guid reporterUserId, Guid rescueRequestId,
+        DateTime now, CancellationToken cancellationToken)
+    {
+        var rescue = await _dbContext.RescueRequests.AsNoTracking()
+            .Where(r => r.RescueRequestId == rescueRequestId && r.SosRequest.RequesterUserId == reporterUserId
+                && r.SosRequest.RequesterUser.UserType == "Customer" && r.SosRequest.RequesterUser.Status == "active"
+                && r.SupporterUserId != reporterUserId && r.SupporterUser.UserType == "Supporter")
+            .Select(r => new { r.SupporterUserId, r.Status, r.RespondedAt })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (rescue is null) throw new KeyNotFoundException("The rescue is unavailable.");
+        if (rescue.Status is not ("accepted" or "en_route" or "arrived" or "reserved" or "pending_review" or "completed" or "cancelled")
+            || rescue.RespondedAt is not DateTime acceptedAt)
+            throw new InvalidOperationException("The Supporter has not accepted this rescue.");
+        if (acceptedAt > now.AddMinutes(-3))
+            throw new InvalidOperationException("You can report the Supporter three minutes after they accept the rescue.");
+        return rescue.SupporterUserId;
+    }
+
     private async Task<Report?> CreateCoreAsync(Guid reporterUserId, string targetType, Guid targetId, string reason,
         DateTime createdAt, string? imageUrl, Guid? behaviorId, CancellationToken cancellationToken)
     {
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        Guid? rescueRequestId = targetType == "supporter" ? targetId : null;
+        if (rescueRequestId is Guid rescueId)
+        {
+            if (!behaviorId.HasValue) throw new ArgumentException("Select a violation behavior before reporting a Supporter.");
+            targetId = await ResolveSupporterReportTargetAsync(reporterUserId, rescueId, createdAt, cancellationToken);
+            targetType = "app_user";
+        }
         await LockTargetReportsAsync(targetType, targetId, cancellationToken);
         // All create entry points share this transaction lock, including the legacy
         // comment endpoint. It prevents concurrent active duplicates without a schema change.
@@ -145,6 +189,7 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
             "sos" => (await _dbContext.SosRequests.FromSqlInterpolated(
                 $"SELECT * FROM sos_request WHERE sos_request_id = {mapId} AND (status = 'resolved' OR triggered_at <= {createdAt.AddMinutes(-15)}) FOR SHARE")
                 .AsNoTracking().ToListAsync(cancellationToken)).Count != 0,
+            "app_user" => rescueRequestId.HasValue,
             _ => false
         };
         if (!visible) throw new KeyNotFoundException("The report target is unavailable.");
@@ -165,6 +210,7 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
             RouteId = targetType == "dangerous_route" ? targetId : null,
             ZoneId = targetType == "danger_zone" ? targetId : null,
             CommentId = targetType == "comment" ? targetId : null,
+            ReportedAppUserId = targetType == "app_user" ? targetId : null,
             SosRequestId = targetType == "sos" ? targetId : null, ImageUrl = imageUrl,
             Reason = reason, Status = "pending", CreatedAt = createdAt
         };
@@ -173,7 +219,7 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
             _dbContext.SystemActivityLogs.Add(new SystemActivityLog {
                 ActivityLogId = Guid.CreateVersion7(), ActorAppUserId = reporterUserId, ActionCode = "REPORT_CREATED",
                 EntityType = "report", EntityId = report.ReportId, Result = "success", CreatedAt = createdAt,
-                Metadata = JsonSerializer.Serialize(new { behaviorId })
+                Metadata = JsonSerializer.Serialize(new { behaviorId, rescueRequestId })
             });
         await _dbContext.SaveChangesAsync(cancellationToken);
         // All submissions require manual review until automated moderation is integrated.
