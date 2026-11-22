@@ -122,6 +122,9 @@ body.report-modal-open { overflow:hidden; }
 .report-submitted-photos .report-detail-image { width:110px; height:75px; object-fit:contain; cursor:zoom-in; }
 .report-detail-content .report-review-form { margin:0; padding:18px; gap:10px; }
 .report-staff-slot .report-staff-note { margin:0; background:#f5f8ef; }
+.report-ai-note { min-width:0; padding:10px 12px; border:1px solid #a7dee7; border-radius:10px; background:#e6f8fb; color:#174453; overflow-wrap:anywhere; }
+.report-ai-note h4 { margin:0; font-size:13px; }
+.report-ai-note p { margin:4px 0 0; font-size:13px; line-height:1.5; }
 .report-penalty-options { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:10px; align-items:end; }
 .report-penalty-options > button { max-width:105px; padding:8px; font-size:11px; }
 .report-review-form textarea { min-height:76px; }

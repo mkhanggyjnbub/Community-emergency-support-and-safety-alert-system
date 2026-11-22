@@ -5,6 +5,7 @@ using SOS.BLL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Exceptions;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -13,7 +14,7 @@ public sealed class AccountService(
     ILoginDeviceRepository devices, IAuthTokenRepository tokens, IAuthUnitOfWork unitOfWork, TimeProvider time,
     IRequestValidator<AccountListRequest> listValidator, IRequestValidator<CreateAccountRequest> createValidator,
     IRequestValidator<UpdateAccountBasicInfoRequest> profileValidator,
-    IRequestValidator<UpdateAccountStatusRequest> statusValidator) : IAccountService
+    IRequestValidator<UpdateAccountStatusRequest> statusValidator, ISupporterPerformanceRepository performance) : IAccountService
 {
     public async Task<PromoteSupporterResponse?> PromoteToSupporterAsync(string code, CancellationToken cancellationToken = default)
     {
@@ -33,7 +34,7 @@ public sealed class AccountService(
             user.UserType = "Supporter";
             user.SupporterStatus = "active";
             user.UpdatedAt = now;
-            // The prepared DB trigger initializes 100 support points in this same transaction.
+            await performance.InitializePointsIfMissingAsync(user.AppUserId, SupporterPointDefaults.InitialBalance, now, ct);
             // Revoke old sessions so role claims cannot remain Customer after promotion.
             await RevokeAsync(user.AppUserId, "user", now, ct);
             return new(user.AppUserId, user.ConnectionCode, user.UserType, user.SupporterStatus, true);

@@ -695,7 +695,8 @@ CREATE TABLE ai_analysis_result (
     route_id uuid,
     zone_id uuid,
     comment_id uuid,
-    analysis_type varchar(30) NOT NULL CHECK (analysis_type IN ('spam_detection', 'danger_assessment', 'content_moderation')),
+    report_id uuid REFERENCES report(report_id) ON DELETE CASCADE,
+    analysis_type varchar(30) NOT NULL CHECK (analysis_type IN ('spam_detection', 'danger_assessment', 'content_moderation', 'report_moderation')),
     result_payload jsonb NOT NULL,
     confidence_score numeric(5,4) CHECK (confidence_score IS NULL OR confidence_score BETWEEN 0 AND 1),
     model_version varchar(100) NOT NULL,
@@ -874,6 +875,7 @@ CREATE UNIQUE INDEX ux_restore_request_pending_support_history
     ON point_restore_request(requester_user_id, support_point_history_id)
     WHERE status = 'pending' AND support_point_history_id IS NOT NULL;
 CREATE INDEX ix_ai_chat_user_session ON ai_chat_log (user_id, session_key, created_at);
+CREATE UNIQUE INDEX ux_ai_analysis_report_id ON ai_analysis_result (report_id) WHERE report_id IS NOT NULL;
 CREATE INDEX ix_ai_analysis_review_status ON ai_analysis_result (review_status, created_at);
 CREATE INDEX ix_activity_entity ON system_activity_log (entity_type, entity_id, created_at DESC);
 CREATE INDEX ix_activity_created_at ON system_activity_log (created_at DESC);

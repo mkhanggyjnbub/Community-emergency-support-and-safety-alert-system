@@ -17,6 +17,14 @@ public partial class SosDbContext
             entity.HasIndex(r => new { r.SosRequestId, r.CreatedAt, r.ReportId }, "ix_report_sos")
                 .IsDescending(false, true, true).HasFilter("sos_request_id IS NOT NULL");
         });
+        modelBuilder.Entity<AiAnalysisResult>(entity =>
+        {
+            entity.Property(item => item.ReportId).HasColumnName("report_id");
+            entity.HasIndex(item => item.ReportId, "ux_ai_analysis_report_id").IsUnique()
+                .HasFilter("report_id IS NOT NULL");
+            entity.HasOne<Report>().WithMany().HasForeignKey(item => item.ReportId)
+                .OnDelete(DeleteBehavior.Cascade).HasConstraintName("ai_analysis_result_report_id_fkey");
+        });
         modelBuilder.Entity<AuthToken>().Property(t => t.UsedAt).IsConcurrencyToken();
         modelBuilder.Entity<AuthToken>().Property(t => t.AttemptCount).IsConcurrencyToken();
         modelBuilder.Entity<LoginDevice>().Property(d => d.RefreshTokenHash).IsConcurrencyToken();

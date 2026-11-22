@@ -7,6 +7,28 @@ namespace SOS.DAL.Repositories.Implementations;
 
 public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporterPerformanceRepository
 {
+    public async Task InitializePointsIfMissingAsync(Guid userId, int initialPoints, DateTime changedAt,
+        CancellationToken cancellationToken)
+    {
+        if (await db.SupporterPerformances.AnyAsync(row => row.SupporterUserId == userId, cancellationToken))
+            return;
+
+        // The caller holds the account lock and commits these rows with the role change.
+        db.SupporterPerformances.Add(new SupporterPerformance
+        {
+            SupporterUserId = userId,
+            CurrentSupportPoints = initialPoints,
+            UpdatedAt = changedAt
+        });
+        var key = $"supporter-initial:{userId:N}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO support_point_history
+                (support_point_history_id, supporter_user_id, point_delta, balance_after, event_type, reason, idempotency_key, created_at)
+            VALUES ({Guid.CreateVersion7()}, {userId}, {initialPoints}, {initialPoints}, 'adjustment',
+                'Initial points on becoming a Supporter', {key}, {changedAt})
+            """, cancellationToken);
+    }
+
     public Task<AppUser?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
         db.AppUsers.AsNoTracking()
             .Include(user => user.SupporterPerformance)
