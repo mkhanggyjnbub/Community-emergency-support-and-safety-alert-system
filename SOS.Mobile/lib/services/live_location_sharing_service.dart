@@ -16,20 +16,6 @@ class LiveLocationSharingService extends ChangeNotifier {
   final SafetyCircleRepository _repository;
   final LocationService _location;
   final LiveDeviceStatusService _deviceStatus = LiveDeviceStatusService();
-  bool shareWifiSsid = false;
-
-  // Consent is scoped to this account and changes only between sharing sessions.
-  Future<void> setShareWifiSsid(bool value) async {
-    final userId = _userId;
-    if (userId == null || busy || status.active) return;
-    final preferences = await SharedPreferences.getInstance();
-    if (_userId != userId) return;
-    await preferences.setBool('safety_circle_wifi_ssid_$userId', value);
-    if (_userId != userId) return;
-    shareWifiSsid = value;
-    _deviceStatus.clear();
-    notifyListeners();
-  }
 
   static const _intentKey = 'safety_circle_live_location_user';
   StreamSubscription<Position>? _subscription;
@@ -45,7 +31,6 @@ class LiveLocationSharingService extends ChangeNotifier {
     if (_userId == userId) return;
     await clearLocal();
     _userId = userId;
-    shareWifiSsid = false;
     _deviceStatus.clear();
     error = null;
     var resumingHere = false;
@@ -56,18 +41,13 @@ class LiveLocationSharingService extends ChangeNotifier {
       notifyListeners();
       final preferences = await SharedPreferences.getInstance();
       if (_userId != userId) return;
-      shareWifiSsid =
-          preferences.getBool('safety_circle_wifi_ssid_$userId') ?? false;
-      notifyListeners();
       if (status.active && preferences.getString(_intentKey) == userId) {
         resumingHere = true;
         await _location.ensureSharingPermission();
         if (_userId != userId) return;
         final current = await _location.getCurrentSharingPosition();
         if (_userId != userId) return;
-        final device = await _deviceStatus.capture(
-          shareWifiSsid: shareWifiSsid,
-        );
+        final device = await _deviceStatus.capture();
         if (_userId != userId) return;
         status = await _repository.update(current, device: device);
         _startStream();
@@ -96,7 +76,7 @@ class LiveLocationSharingService extends ChangeNotifier {
       await _location.ensureSharingPermission();
       final first = await _location.getCurrentSharingPosition();
       if (_userId != userId) return;
-      final device = await _deviceStatus.capture(shareWifiSsid: shareWifiSsid);
+      final device = await _deviceStatus.capture();
       if (_userId != userId) return;
       status = await _repository.start(first, duration, device: device);
       startedOnServer = true;
@@ -142,9 +122,7 @@ class LiveLocationSharingService extends ChangeNotifier {
         }
         _sending = true;
         try {
-          final device = await _deviceStatus.capture(
-            shareWifiSsid: shareWifiSsid,
-          );
+          final device = await _deviceStatus.capture();
           if (generation != _generation) return;
           final updated = await _repository.update(position, device: device);
           if (generation != _generation) return;
@@ -215,7 +193,6 @@ class LiveLocationSharingService extends ChangeNotifier {
 
   Future<void> clearSession() async {
     _userId = null;
-    shareWifiSsid = false;
     await clearLocal();
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_intentKey);

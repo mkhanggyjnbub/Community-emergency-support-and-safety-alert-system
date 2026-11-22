@@ -5,42 +5,29 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final now = DateTime.utc(2026, 11, 12, 12);
-  Map<String, dynamic> sample({
-    bool consent = false,
-    String network = 'wifi',
-  }) => {
+  Map<String, dynamic> sample({String network = 'wifi'}) => {
     'capturedAt': now.toIso8601String(),
     'batteryPercentage': 65,
-    'isCharging': true,
     'networkType': network,
-    'wifiSsidConsent': consent,
-    'wifiSsid': 'Actual device SSID',
-    'wifiSsidStatus': 'available',
   };
 
-  test('SSID requires opt-in on both parsing and serialization', () {
+  test('device status keeps only battery percentage and network type', () {
     final status = LiveDeviceStatus.fromJson(sample());
-    expect(status.wifiSsid, isNull);
-    expect(status.toJson()['wifiSsid'], isNull);
-    expect(liveWifiLabel(status), 'Not shared');
     expect(status.batteryPercentage, 65);
-    expect(status.isCharging, isTrue);
-    final consented = LiveDeviceStatus.fromJson(sample(consent: true));
-    expect(liveWifiLabel(consented), 'Actual device SSID');
+    expect(status.networkType, 'wifi');
+    expect(
+      status.toJson().keys,
+      unorderedEquals(['capturedAt', 'batteryPercentage', 'networkType']),
+    );
   });
 
-  test('disconnected and unavailable Wi-Fi never keep a previous SSID', () {
-    final mobile = LiveDeviceStatus.fromJson(
-      sample(consent: true, network: 'mobile'),
-    );
-    expect(mobile.wifiSsid, isNull);
-    expect(liveWifiLabel(mobile), 'Wi-Fi not connected');
-    final denied = LiveDeviceStatus.fromJson({
-      ...sample(consent: true),
-      'wifiSsid': null,
-      'wifiSsidStatus': 'permissionDenied',
+  test('invalid battery is unavailable while network type is preserved', () {
+    final status = LiveDeviceStatus.fromJson({
+      ...sample(network: 'mobile'),
+      'batteryPercentage': 101,
     });
-    expect(liveWifiLabel(denied), 'Permission unavailable');
+    expect(status.batteryPercentage, isNull);
+    expect(status.networkType, 'mobile');
   });
 
   test(
