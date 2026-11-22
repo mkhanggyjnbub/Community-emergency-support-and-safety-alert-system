@@ -387,7 +387,9 @@ async function bootstrap() {
       if (reportPage && (session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
-      if ((systemLogPage || statisticsPage) && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
+      if (((systemLogPage || statisticsPage) && session.loginType !== 'STAFF') ||
+          (systemLogPage && session.role !== 'Administrator') ||
+          (statisticsPage && !['Administrator', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       if (session) {
@@ -507,7 +509,7 @@ async function bootstrap() {
     mountSafetyCircle(safetyCirclePage, session);
   }
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261116.1");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261118.2");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');

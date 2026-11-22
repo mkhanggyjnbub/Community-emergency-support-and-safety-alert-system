@@ -1,4 +1,5 @@
 import { authService } from "../../services/authService.js";
+import { showNotice } from "../../components/systemDialog.js";
 
 const form = document.getElementById("forgotPasswordForm");
 const button = form.querySelector('button[type="submit"]');
@@ -15,6 +16,6 @@ form.addEventListener("submit", async event => {
     sessionStorage.removeItem("reset_token");
     window.location.assign("./verify_otp.html");
   } catch (error) {
-    alert(error.message || "Could not send OTP. Please try again.");
+    await showNotice({ title: "Code not sent", message: error.message || "Could not send OTP. Please try again.", tone: "danger" });
   } finally { button.disabled = false; }
 });

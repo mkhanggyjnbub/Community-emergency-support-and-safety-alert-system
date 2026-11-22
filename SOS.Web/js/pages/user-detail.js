@@ -4,6 +4,7 @@ import { credibilityService } from '../services/credibilityService.js';
 import { supporterPerformanceService } from '../services/supporterPerformanceService.js';
 import { avatarDataUrl } from '../utils/avatar.js';
 import { accountPageParameters } from '../utils/accountNavigation.js';
+import { showNotice } from '../components/systemDialog.js';
 
 const historyState = { pageNumber: 1, totalPages: 1 };
 const supportHistoryState = { pageNumber: 1, totalPages: 1 };
@@ -278,10 +279,10 @@ function setupEventHandlers(profile, type, session) {
         saveEditProfile.disabled = true;
         try {
             await accountService.updateAccountBasicInfo(profile.code, type, data);
-            alert("Profile updated successfully!");
+            await showNotice({ title: "Profile updated", message: "The account profile was updated successfully.", tone: "success" });
             window.location.reload();
         } catch (error) {
-            alert(error.message || "Failed to update profile.");
+            await showNotice({ title: "Profile not updated", message: error.message || "Failed to update profile.", tone: "danger" });
             console.error(error);
         } finally {
             saveEditProfile.disabled = false;

@@ -1,3 +1,7 @@
+import '../../../models/report_model.dart';
+import '../../../providers/session_provider.dart';
+import '../report/submit_report_screen.dart';
+
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +13,7 @@ import '../../../models/location_model.dart';
 import '../../../models/rescue_model.dart';
 import '../../../providers/rescue_provider.dart';
 import '../../../services/rescue_completion_photo_service.dart';
+
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -56,6 +61,27 @@ class _RescueRequestDetailsScreenState
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
               children: [
                 _SituationHeader(detail: rescue),
+                if (context.watch<SessionProvider>().currentUser?.userType ==
+                        'Supporter' &&
+                    const [
+                      'accepted',
+                      'en_route',
+                      'arrived',
+                      'completed',
+                    ].contains(rescue.supportStatus) &&
+                    (rescue.sosStatus == 'resolved' ||
+                        !rescue.triggeredAt
+                            .toUtc()
+                            .add(const Duration(minutes: 15))
+                            .isAfter(DateTime.now().toUtc())))
+                  ReportEntryButton(
+                    target: ReportTarget(
+                      type: 'sos',
+                      id: rescue.sosRequestId,
+                      name: rescue.message,
+                    ),
+                    label: 'Report this SOS',
+                  ),
                 if (rescue.requesterPhoneNumber?.trim().isNotEmpty == true) ...[
                   const SizedBox(height: 16),
                   _DetailSection(
@@ -86,9 +112,8 @@ class _RescueRequestDetailsScreenState
                     rescue.message.trim().isEmpty
                         ? 'No additional message was provided.'
                         : rescue.message,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodyLarge?.copyWith(height: 1.5),
+                    style: Theme.of(context).textTheme.bodyLarge
+                        ?.copyWith(height: 1.5),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -273,9 +298,8 @@ class _RescueRequestDetailsScreenState
       final message = result.recipientCount == 0
           ? 'Request recorded, but no additional responders are currently available.'
           : _successMessage(result);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     } catch (_) {
       if (!mounted) return;
       final provider = context.read<RescueProvider>();
@@ -530,9 +554,8 @@ class _AdditionalSupportSheetState extends State<_AdditionalSupportSheet> {
           children: [
             Text(
               'Request reinforcement',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
             Text(
@@ -649,9 +672,8 @@ class _CompletionStateCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 4),
                   Text(message),
@@ -690,9 +712,8 @@ class _SituationHeader extends StatelessWidget {
               Expanded(
                 child: Text(
                   detail.requesterName,
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
               _StatusLabel(value: detail.dangerLevel, danger: true),
@@ -774,9 +795,8 @@ class _DetailSection extends StatelessWidget {
         children: [
           Text(
             title,
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 12),
           child,

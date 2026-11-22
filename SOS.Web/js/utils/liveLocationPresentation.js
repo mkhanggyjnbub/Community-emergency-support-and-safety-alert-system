@@ -1,4 +1,4 @@
-export const UNKNOWN_LIVE_LOCATION_ADDRESS = "Không xác định được địa chỉ";
+export const UNKNOWN_LIVE_LOCATION_ADDRESS = "Address unavailable";
 
 export function formatLiveLocationAge(capturedAt, now = Date.now()) {
   const elapsedSeconds = Math.max(0, Math.floor((now - Date.parse(capturedAt)) / 1000));

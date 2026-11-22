@@ -1,4 +1,5 @@
 import { authService } from "../../services/authService.js";
+import { showNotice } from "../../components/systemDialog.js";
 
 const form = document.getElementById("resetPasswordForm");
 const button = form.querySelector('button[type="submit"]');
@@ -17,10 +18,10 @@ form.addEventListener("submit", async event => {
       confirmPassword: document.getElementById("confirmPassword").value,
     });
     for (const key of ["temp_register_email", "reset_token", "otp_flow"]) sessionStorage.removeItem(key);
-    alert("Password reset successfully. Please sign in again.");
+    await showNotice({ title: "Password reset", message: "Please sign in again with your new password.", tone: "success" });
     window.location.assign(`./${loginType === "STAFF" ? "staff" : "user"}_login.html`);
   } catch (error) {
-    alert(error.message || "Could not reset password. Please try again.");
+    await showNotice({ title: "Password not reset", message: error.message || "Could not reset password. Please try again.", tone: "danger" });
     if (error.status === 410) {
       sessionStorage.removeItem("reset_token");
       const type = form.dataset.loginType === "STAFF" ? "staff" : "user";

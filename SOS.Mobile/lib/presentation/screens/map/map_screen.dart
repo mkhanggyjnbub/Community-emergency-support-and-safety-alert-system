@@ -1,3 +1,6 @@
+import '../../../models/report_model.dart';
+import '../report/submit_report_screen.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -1186,9 +1189,8 @@ class _MapScreenState extends State<MapScreen> {
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
             child: Text(
               '${overlapping.length} dangerous routes overlap here',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
             ),
           ),
           Flexible(
@@ -2903,9 +2905,8 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
                 Expanded(
                   child: Text(
                     route.name,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
+                    style: Theme.of(context).textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w800),
                   ),
                 ),
                 IconButton(
@@ -2951,9 +2952,9 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
                   errorBuilder: (_, _, _) => Container(
                     height: 96,
                     alignment: Alignment.center,
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerHighest,
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
                     child: const Text('Route photo unavailable'),
                   ),
                 ),
@@ -2994,6 +2995,15 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
                 ],
               ),
             ],
+            if (route.status.toLowerCase() == 'approved')
+              ReportEntryButton(
+                target: ReportTarget(
+                  type: 'dangerous_route',
+                  id: route.id,
+                  name: route.name,
+                ),
+                label: 'Report this route',
+              ),
             if (route.status.toLowerCase() == 'approved')
               MapCommentSection(
                 key: commentsKey,
@@ -3042,9 +3052,8 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
                     Expanded(
                       child: Text(
                         zone.name,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                     ),
                     IconButton(
@@ -3079,6 +3088,15 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
                       : 'Active until ${_formatMapExpiry(zone.expiresAt!)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+                if (zone.status.toLowerCase() == 'approved')
+                  ReportEntryButton(
+                    target: ReportTarget(
+                      type: 'danger_zone',
+                      id: zone.id,
+                      name: zone.name,
+                    ),
+                    label: 'Report this zone',
+                  ),
                 if (zone.status.toLowerCase() == 'approved')
                   MapCommentSection(
                     key: commentsKey,
@@ -3303,6 +3321,15 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ],
                 ),
               ],
+              if (checkpoint.status.toLowerCase() == 'approved')
+                ReportEntryButton(
+                  target: ReportTarget(
+                    type: 'checkpoint',
+                    id: checkpoint.id,
+                    name: checkpoint.name,
+                  ),
+                  label: 'Report this checkpoint',
+                ),
               if (checkpoint.status.toLowerCase() == 'approved')
                 MapCommentSection(
                   key: commentsKey,
@@ -4316,9 +4343,7 @@ class _DirectionsOriginPickerState extends State<_DirectionsOriginPicker> {
                       child: Padding(
                         padding: const EdgeInsets.all(24),
                         child: Text(
-                          loading
-                              ? 'Searching…'
-                              : 'Enter an address or place name, or choose a point on the map.',
+                          loading ? 'Searching…' : 'Enter an address or place name, or choose a point on the map.',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodyLarge,
                         ),

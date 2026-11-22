@@ -1,6 +1,7 @@
 import { rescueService } from "../services/rescueService.js";
 import { supportAvailabilityService } from "../services/supportAvailabilityService.js";
 import { supportAssignmentService } from "../services/supportAssignmentService.js";
+import { confirmAction, showNotice } from "../components/systemDialog.js";
 import { credibilityService } from "../services/credibilityService.js";
 
 const HISTORY_PAGE_SIZE = 20;
@@ -327,7 +328,15 @@ export async function mountRescueManagementPage(root, {
       return;
     }
     const action = accept ? "accept" : "decline";
-    if (!window.confirm(`${accept ? "Accept" : "Decline"} this support request?`)) return;
+    if (!await confirmAction({
+      title: `${accept ? "Accept" : "Decline"} this support request?`,
+      message: accept
+        ? "You are confirming that you can respond and assist with this request."
+        : "The dispatcher will be notified that you cannot take this request.",
+      detail: accept ? "Your availability and response status will be updated immediately." : "You can continue receiving other eligible support requests.",
+      confirmLabel: accept ? "Accept request" : "Decline request",
+      tone: accept ? "success" : "warning",
+    })) return;
     assignmentBusy = true;
     controls.assignmentList.querySelectorAll("button").forEach((button) => { button.disabled = true; });
     try {
@@ -338,7 +347,11 @@ export async function mountRescueManagementPage(root, {
       await loadRequests({ silent: true });
       if (accept) await loadHistory();
     } catch (error) {
-      if (!disposed) window.alert(error?.message || `Could not ${action} this request.`);
+      if (!disposed) void showNotice({
+        title: "Request not updated",
+        message: error?.message || `Could not ${action} this request.`,
+        tone: "danger",
+      });
     } finally {
       assignmentBusy = false;
       if (!disposed) { controls.assignmentRefresh.disabled = false; renderAssignments(); }

@@ -30,8 +30,8 @@ public sealed class SupporterRegistrationRepository(SosDbContext db) : ISupporte
         if (status != null) query = query.Where(x => x.Registration.Status == status);
         if (search.Length > 0) query = query.Where(x => x.ApplicantName.ToLower().Contains(search) || x.Email.ToLower().Contains(search));
         var total = await query.CountAsync(ct);
-        var items = await query.OrderBy(x => x.Registration.Status == "pending" ? 0 : 1)
-            .ThenByDescending(x => x.Registration.SubmittedAt).ThenByDescending(x => x.Registration.RegistrationId)
+        var items = await query.OrderByDescending(x => x.Registration.SubmittedAt)
+            .ThenByDescending(x => x.Registration.RegistrationId)
             .Skip((page - 1) * size).Take(size).ToListAsync(ct);
         return (items, total);
     }

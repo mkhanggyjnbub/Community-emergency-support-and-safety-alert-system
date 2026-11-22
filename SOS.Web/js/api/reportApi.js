@@ -11,9 +11,9 @@ export const reportApi = {
   getSubmissionAccess: () => apiClient.get("/report/submission-access"),
   submit: form => apiClient.post("/report/submit", form),
   getAll: () => apiClient.get("/report"),
-  getParticipantProfile: (id, participant) => apiClient.get(`/report/${encodeURIComponent(id)}/profiles/${encodeURIComponent(participant)}`),
-  getTarget: id => apiClient.get(`/report/${encodeURIComponent(id)}/target`),
-  getById: (reportId) => apiClient.get(`/report/${encodeURIComponent(reportId)}`),
+  getParticipantProfile: (id, participant, options = {}) => apiClient.get(`/report/${encodeURIComponent(id)}/profiles/${encodeURIComponent(participant)}`, options),
+  getTarget: (id, options = {}) => apiClient.get(`/report/${encodeURIComponent(id)}/target`, options),
+  getById: (reportId, options = {}) => apiClient.get(`/report/${encodeURIComponent(reportId)}`, options),
   updateStatus: (reportId, request) => apiClient.patch(`/report/${encodeURIComponent(reportId)}/status`, request),
   getCommentReports({ commentId, status = "pending", page = 1, pageSize = 100 } = {}) {
     const query = new URLSearchParams({ status, page, pageSize });

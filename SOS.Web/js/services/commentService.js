@@ -56,15 +56,9 @@ export const commentService = {
     const note = reviewNote?.trim();
     if (!note || note.length > 1000) throw new Error("Enter review notes between 1 and 1000 characters.");
     const detail = (await reportApi.getById(reportId))?.data;
-    let current = detail?.report;
+    const current = detail?.report;
     if (!current || !["pending", "reviewing"].includes(current.status)) {
       throw new Error("This report has already been updated. Refresh before continuing.");
-    }
-    if (current.status === "pending") {
-      current = (await reportApi.updateStatus(reportId, {
-        status: "reviewing", expectedStatus: current.status, expectedReviewedAt: current.reviewedAt,
-      }))?.data;
-      if (!current) throw new Error("Unable to start report review. Refresh before continuing.");
     }
     return reportApi.updateStatus(reportId, {
       status, expectedStatus: current.status, expectedReviewedAt: current.reviewedAt, reviewNote: note,

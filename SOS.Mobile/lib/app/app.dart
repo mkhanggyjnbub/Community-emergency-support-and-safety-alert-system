@@ -1,9 +1,12 @@
+import '../data/remote/report_api.dart';
+import '../data/repositories/report_repository.dart';
 import '../providers/support_assignment_provider.dart';
 import '../data/repositories/support_assignment_repository.dart';
 import '../data/remote/support_assignment_api.dart';
 import '../data/remote/supporter_registration_api.dart';
 import '../data/repositories/supporter_registration_repository.dart';
 import '../providers/supporter_registration_provider.dart';
+
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -533,6 +536,14 @@ class _SosAppState extends State<SosApp> {
           ),
         ),
         ChangeNotifierProvider(create: (_) => UserProvider()),
+        Provider<ReportRepository>(
+          create: (_) => ReportRepository(ReportApi(_apiClient)),
+        ),
+        Provider<ViolationBehaviorRepository>(
+          create: (_) => RemoteViolationBehaviorRepository(
+            ViolationBehaviorApi(_apiClient),
+          ),
+        ),
         ChangeNotifierProvider(
           create: (_) => ViolationBehaviorProvider(
             RemoteViolationBehaviorRepository(ViolationBehaviorApi(_apiClient)),

@@ -56,13 +56,13 @@ export const reportService = {
   },
   async getSubjects(filters, options) { return page(await reportApi.getSubjects(filters, options)); },
   async getSubjectReports(type, id, filters, options) { return page(await reportApi.getSubjectReports(type, id, filters, options)); },
-  async getParticipantProfile(id, participant) { return data(await reportApi.getParticipantProfile(id, participant)); },
-  async getTarget(id) { return data(await reportApi.getTarget(id)); },
-  async getDetail(id) { return data(await reportApi.getById(id)); },
+  async getParticipantProfile(id, participant, options) { return data(await reportApi.getParticipantProfile(id, participant, options)); },
+  async getTarget(id, options) { return data(await reportApi.getTarget(id, options)); },
+  async getDetail(id, options) { return data(await reportApi.getById(id, options)); },
   async updateStatus(snapshot, status, reviewNote, enforcement) {
     const note = reviewNote.trim();
     if (!['pending', 'reviewing'].includes(snapshot.status)) throw new Error('This report has already been concluded.');
-    if (!(snapshot.status === 'pending' ? ['reviewing'] : ['valid', 'invalid']).includes(status)) throw new Error('Select an allowed report status.');
+    if (!['valid', 'invalid'].includes(status)) throw new Error('Select an allowed report status.');
     if (['valid', 'invalid'].includes(status) && !note) throw new Error('A review note is required when concluding a report.');
     if (note.length > 1000) throw new Error('Review note cannot exceed 1000 characters.');
     return data(await reportApi.updateStatus(snapshot.reportId, {

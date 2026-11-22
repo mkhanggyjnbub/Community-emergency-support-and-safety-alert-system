@@ -8,9 +8,7 @@ import '../../../providers/credibility_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../services/live_location_sharing_service.dart';
 import '../../components/app_page_chrome.dart';
-import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
-import '../../components/main_tabs.dart';
 import '../../components/display_skeleton.dart';
 import '../../components/credibility_access_guard.dart';
 import 'safety_circle_detail_screen.dart';
@@ -83,16 +81,7 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
       backgroundColor: AppPalette.ground,
       appBar: MainPageHeader(
         title: 'Safety Circle',
-        leading: BackButton(
-          onPressed: () {
-            final tabs = MainTabScope.maybeOf(context);
-            if (tabs != null) {
-              tabs.select(0);
-            } else {
-              Navigator.maybePop(context);
-            }
-          },
-        ),
+        leading: BackButton(onPressed: () => Navigator.maybePop(context)),
       ),
       body:
           Consumer3<
@@ -189,7 +178,6 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
               ),
             ),
           ),
-      bottomNavigationBar: const MainBottomNavigation(selectedIndex: 3),
     );
   }
 

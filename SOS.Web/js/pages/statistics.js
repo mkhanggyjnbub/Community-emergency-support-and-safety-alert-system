@@ -17,10 +17,12 @@ export function formatStatistic(value, unit = 'count') {
   return new Intl.NumberFormat('en-GB', { maximumFractionDigits: unit === 'percent' || unit === 'points' ? 1 : 0 }).format(value) + (unit === 'percent' ? '%' : '');
 }
 export function statisticsDetailUrl(kind, range) {
-  return `statistics-detail.html#${new URLSearchParams({ kind, from: range.from, to: range.to })}`;
+  const url = new URL('../../pages/statistics/statistics-detail.html', import.meta.url);
+  url.hash = new URLSearchParams({ kind, from: range.from, to: range.to });
+  return url.href;
 }
 function comparison(section) {
-  if (section.changePercent == null) return `${section.previousTotal.toLocaleString()} in previous period · percentage unavailable`;
+  if (section.changePercent == null) return section.previousTotal === 0 ? section.total > 0 ? 'New · no records in previous period' : '0% vs previous period' : `${section.previousTotal.toLocaleString()} in previous period · percentage unavailable`;
   return `${section.changePercent > 0 ? '+' : ''}${section.changePercent}% vs previous period`;
 }
 function metricTile(metric) {
@@ -29,9 +31,12 @@ function metricTile(metric) {
   if (metric.note) tile.append(el('span', metric.note, 'stats-change'));
   return tile;
 }
-export function renderStatisticsOverview(container, data, { allowDetailLinks = true, showHighlights = true, mapWeekly = false } = {}) {
+export function renderStatisticsOverview(container, data, { allowDetailLinks = true, showHighlights = true, mapWeekly = false, retryMap } = {}) {
   const range = { from: data.range.from, to: data.range.to };
   const highlights = el('div', null, 'stats-kpis'), cards = el('div', null, 'stats-cards');
+  if (data.sections.every(section => MAP_STATISTICS_KINDS.includes(section.kind))) {
+    cards.classList.add('stats-cards--map'); highlights.classList.add('stats-kpis--map');
+  }
   const icons = { checkpoints: '⌖', 'dangerous-routes': '↝', 'danger-zones': '△', sos: '⌁', users: '♧', rescue: '♡', 'false-sos': '!' };
   const captions = { checkpoints: 'New checkpoints in selected period', 'dangerous-routes': 'New routes in selected period', 'danger-zones': 'New zones in selected period', sos: 'SOS triggered', users: 'New registrations', rescue: 'Rescue assignments', 'false-sos': 'Confirmed false SOS' };
   for (const section of data.sections) {
@@ -46,17 +51,23 @@ export function renderStatisticsOverview(container, data, { allowDetailLinks = t
     const metrics = el('div', null, 'stats-card-metrics');
     const keys = { sos: ['open', 'resolved', 'resolvedRate'], users: ['accounts', 'supporters', 'verified'], rescue: ['completed', 'responseSeconds', 'completionRate'], 'false-sos': ['falseRate', 'deducted', 'automatic'] };
     const mapKind = MAP_STATISTICS_KINDS.includes(section.kind);
-    const metricKeys = mapKind ? (mapWeekly ? ['records', 'weekly', 'weeklyGrowth'] : ['records', 'total', 'active']) : keys[section.kind];
+    const metricKeys = mapKind ? (mapWeekly ? ['records', 'weekly', 'weeklyGrowth'] : ['records', 'total', 'periodGrowth']) : keys[section.kind];
     for (const key of metricKeys) {
       const metric = section.metrics.find(m => m.key === key); if (!metric) continue;
-      const item = el('div'); item.append(el('small', metric.label), el('strong', formatStatistic(metric.value, metric.unit))); metrics.append(item);
+      const value = mapKind && metric.unit === 'percent'
+        ? metric.value == null ? (metric.key === 'weeklyGrowth' ? section.metrics.find(m => m.key === 'weekly')?.value > 0 : section.total > 0) ? 'New' : '0%'
+          : `${metric.value > 0 ? '+' : ''}${formatStatistic(metric.value, metric.unit)}`
+        : formatStatistic(metric.value, metric.unit);
+      const item = el('div'); item.append(el('small', metric.label), el('strong', value)); metrics.append(item);
     }
     card.append(metrics);
     if (mapKind) {
       const growth = section.metrics.find(m => m.key === 'weeklyGrowth');
       const previous = section.metrics.find(m => m.key === 'previousWeekly');
       const difference = section.metrics.find(m => m.key === 'weeklyDifference');
-      card.append(el('span', `Week to date vs same elapsed time last week: ${formatStatistic(previous?.value)} previous · difference ${formatStatistic(difference?.value)} · growth ${formatStatistic(growth?.value, 'percent')}`, 'stats-change'));
+      const weekly = section.metrics.find(m => m.key === 'weekly');
+      const growthText = growth?.value == null ? weekly?.value > 0 ? 'New' : '0%' : `${growth.value > 0 ? '+' : ''}${formatStatistic(growth.value, 'percent')}`;
+      card.append(el('span', `Week to date vs same elapsed time last week: ${formatStatistic(previous?.value)} previous · difference ${difference?.value > 0 ? '+' : ''}${formatStatistic(difference?.value)} · growth ${growthText}`, 'stats-change'));
     }
     if (section.kind === 'users') card.append(el('span', 'Current account totals · chart shows new registrations', 'stats-change'));
     card.append(createTrendChart(section.trend, { compact: true, label: `${section.title}: daily counts` }));
@@ -65,11 +76,39 @@ export function renderStatisticsOverview(container, data, { allowDetailLinks = t
     }
     cards.append(card);
   }
+  for (const failure of data.failures || []) {
+    const title = { checkpoints: 'Checkpoint Statistics', 'dangerous-routes': 'Dangerous Route Statistics', 'danger-zones': 'Danger Zone Statistics' }[failure.kind];
+    const card = el('article', null, 'stats-card stats-card--unavailable');
+    card.append(el('h2', title), el('p', failure.message, 'stats-muted'));
+    if (failure.status !== 403 && retryMap) {
+      const retry = el('button', 'Retry', 'stats-refresh'); retry.type = 'button';
+      retry.addEventListener('click', async () => {
+        retry.disabled = true;
+        try {
+          const result = await statisticsService.mapDetail(failure.kind, { from: range.from, to: range.to, page: 1, pageSize: 1 });
+          if (!card.isConnected) return;
+          const replacement = el('div');
+          renderStatisticsOverview(replacement, { range: result.range, sections: [result.section] }, { allowDetailLinks, showHighlights: false, mapWeekly });
+          card.replaceWith(replacement.querySelector('.stats-card'));
+        } catch (error) {
+          if (!card.isConnected) return;
+          card.querySelector('p').textContent = error.status === 403 ? 'You do not have permission to view these statistics.' : 'Unable to load map statistics.';
+          retry.hidden = error.status === 403; retry.disabled = false;
+        }
+      }); card.append(retry);
+    }
+    cards.append(card);
+  }
   container.replaceChildren(...(showHighlights ? [highlights, cards] : [cards]));
 }
 export function renderStatisticsDetail(container, data, changePage) {
   const section = data.section, metrics = el('div', null, 'stats-kpis');
-  for (const metric of section.metrics) metrics.append(metricTile(metric));
+  for (const metric of section.metrics) {
+    if (MAP_STATISTICS_KINDS.includes(section.kind) && metric.value == null && ['periodGrowth', 'weeklyGrowth'].includes(metric.key)) {
+      const current = metric.key === 'periodGrowth' ? section.total : section.metrics.find(m => m.key === 'weekly')?.value;
+      const tile = metricTile(metric); tile.querySelector('strong').textContent = current > 0 ? 'New' : '0%'; metrics.append(tile);
+    } else metrics.append(metricTile(metric));
+  }
   const trend = el('article', null, 'stats-panel'); trend.append(el('h2', MAP_STATISTICS_KINDS.includes(section.kind) ? 'Records created over time' : section.kind === 'users' ? 'Registrations over time' : section.kind === 'rescue' ? 'Assignments over time' : 'SOS triggered over time'), el('p', comparison(section), 'stats-muted'), createTrendChart(section.trend, { label: `${section.title}: daily counts` }));
   const breakdowns = el('div', null, 'stats-detail-grid');
   for (const [title, buckets] of Object.entries(section.distributions)) {
@@ -104,12 +143,23 @@ export function renderStatisticsDetail(container, data, changePage) {
 export async function mountStatistics(root = document) {
   const get = id => root.getElementById(id), page = get('statisticsPage'); if (!page) return;
   const content = get('statsContent'), message = get('statsMessage');
-  try { await statisticsService.requireAccess(); } catch (error) {
+  let session;
+  try { session = await statisticsService.requireAccess(); } catch (error) {
     message.textContent = error.message; get('statsFilters').hidden = true; content.setAttribute('aria-busy', 'false');
     if (error.status === 401) window.location.replace(loginPage('STAFF')); return;
   }
   const params = new URLSearchParams(window.location.search || window.location.hash.slice(1));
   const kind = params.get('kind'), detail = page.dataset.mode === 'detail';
+  const mapOnly = session.role === 'MapModerator';
+  const badge = page.querySelector('.stats-admin-badge'); if (badge) badge.textContent = mapOnly ? 'Map Moderator' : 'Administrator';
+  if (mapOnly && detail && !MAP_STATISTICS_KINDS.includes(kind)) {
+    message.textContent = 'You do not have permission to view these statistics.';
+    get('statsFilters').hidden = true; content.replaceChildren(); content.setAttribute('aria-busy', 'false'); return;
+  }
+  if (mapOnly && !detail) {
+    get('statsTitle').textContent = 'Map Statistics';
+    get('statsSubtitle').textContent = 'Checkpoint, dangerous route and danger zone analytics.';
+  }
   if (detail) get('statsBack').hidden = false;
   let from = params.get('from') || addDays(vietnamToday(), -6), to = params.get('to') || vietnamToday(), currentPage = 1, sequence = 0, controller;
   const inputFrom = get('statsFrom'), inputTo = get('statsTo'); inputFrom.value = from; inputTo.value = to; inputFrom.max = inputTo.max = vietnamToday();
@@ -120,30 +170,33 @@ export async function mountStatistics(root = document) {
     message.textContent = ''; get('statsRetry').hidden = true; content.setAttribute('aria-busy', 'true'); content.replaceChildren(el('div', null, 'stats-loading'));
     try {
       const filters = { from, to, page: currentPage, pageSize: 20 }, options = { signal: controller.signal };
-      const data = detail ? await statisticsService.detail(kind, filters, options) : await statisticsService.overview(filters, options);
+      const data = detail ? await statisticsService.detail(kind, filters, options) : mapOnly ? await statisticsService.mapOverview(filters, options) : await statisticsService.overview(filters, options);
       if (selected !== sequence) return;
       if (detail) {
         if (currentPage > 1 && !data.section.rows.length) { currentPage = Math.max(1, Math.ceil(data.section.rowCount / 20)); return load(); }
         get('statsTitle').textContent = data.section.title; get('statsSubtitle').textContent = data.section.description;
         renderStatisticsDetail(content, data, number => { currentPage = number; void load(); });
         get('statsBack').hidden = false; get('statsBack').href = `statistics.html#${new URLSearchParams({ from, to })}`;
+      } else if (mapOnly) {
+        renderStatisticsOverview(content, data, { mapWeekly: true, retryMap: () => void load() });
       } else {
         // Keep the four existing sections usable even if the map endpoint fails.
-        let sections = data.sections;
+        let sections = data.sections, failures = [];
         try {
           const mapData = await statisticsService.mapOverview(filters, options);
           if (selected !== sequence) return;
           sections = [...sections, ...mapData.sections];
+          failures = mapData.failures;
         } catch (error) {
           if (selected !== sequence || error.name === 'AbortError') return;
-          if (error.status === 401 || error.status === 403) throw error;
+          if (error.status === 401) throw error;
           message.textContent = 'Map statistics could not be loaded. Existing statistics are shown. Try again to reload.';
           get('statsRetry').hidden = false;
         }
-        renderStatisticsOverview(content, { ...data, sections });
+        renderStatisticsOverview(content, { ...data, sections, failures }, { retryMap: () => void load() });
       }
       get('statsPeriodLabel').textContent = `${data.range.from} → ${data.range.to} · Vietnam time (UTC+7)`;
-      get('statsUpdated').textContent = `Updated ${new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }).format(new Date(data.range.generatedAt))}`;
+      get('statsUpdated').textContent = data.range.generatedAt ? `Updated ${new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }).format(new Date(data.range.generatedAt))}` : '';
       if (data.range.to === vietnamToday()) get('statsPeriodLabel').textContent += ' · today is incomplete';
       history.replaceState(null, '', `#${new URLSearchParams({ ...(detail ? { kind } : {}), from, to })}`);
     } catch (error) {

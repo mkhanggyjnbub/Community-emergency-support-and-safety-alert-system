@@ -8,3 +8,8 @@
 @media(min-width:1500px){.stats-card{padding:28px}.stats-card h2{font-size:19px}.stats-sparkline{height:105px}}
 @media(max-width:1100px){.stats-filters{gap:10px}.stats-periods{width:100%;margin:0}.stats-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.stats-heading{align-items:start}.stats-admin-badge{display:none}.stats-card-metrics strong{font-size:18px}.stats-card{padding:20px}.stats-tag{display:none}}
 @media(max-width:700px){.stats-cards,.stats-detail-grid{grid-template-columns:1fr}.stats-workspace{padding-top:0}.stats-filters{padding:14px}.stats-periods{justify-content:space-between}.stats-periods button{padding:9px 10px}.stats-filters label{flex:1}.stats-filters input{max-width:100%;width:100%}.stats-date-separator{display:none}.stats-context{font-size:10px}.stats-kpis{gap:10px}.stats-kpi{padding:16px}.stats-kpi strong{font-size:24px}.stats-panel{padding:18px}.stats-heading h1{font-size:26px}.stats-trend{min-height:140px}.stats-card{padding:22px}}
+.stats-cards--map,.stats-kpis--map { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.stats-card--unavailable { min-height:260px; }
+.stats-card--unavailable .stats-refresh:disabled { opacity:.55; cursor:wait; }
+@media(max-width:1100px) { .stats-cards--map { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:700px) { .stats-cards--map,.stats-kpis--map { grid-template-columns:minmax(0,1fr); } }

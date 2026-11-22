@@ -295,16 +295,16 @@ class SafetyCircleDetailScreen extends StatelessWidget {
     final memberId = person.memberId!;
     try {
       if (action == 'name') {
-        final controller = TextEditingController(
-          text: person.evocativeName ?? person.name,
-        );
+        var pendingName = person.evocativeName ?? person.name;
         final name = await showDialog<String>(
           context: context,
           builder: (dialog) => AlertDialog(
             title: const Text('Display name'),
-            content: TextField(
-              controller: controller,
+            content: TextFormField(
+              initialValue: pendingName,
+              autofocus: true,
               maxLength: 50,
+              onChanged: (value) => pendingName = value,
               decoration: const InputDecoration(labelText: 'Name'),
             ),
             actions: [
@@ -313,15 +313,15 @@ class SafetyCircleDetailScreen extends StatelessWidget {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: () => Navigator.pop(dialog, controller.text.trim()),
+                onPressed: () => Navigator.pop(dialog, pendingName.trim()),
                 child: const Text('Save'),
               ),
             ],
           ),
         );
-        controller.dispose();
         if (name == null) return;
         if (name.isEmpty) throw ArgumentError('Enter a display name.');
+        if (!context.mounted) return;
         await circles.updateName(memberId, name);
       } else {
         final confirmed = await showDialog<bool>(

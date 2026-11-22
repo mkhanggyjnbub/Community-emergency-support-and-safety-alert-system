@@ -17,17 +17,30 @@ export function validateStatisticsRange(from, to) {
 export const statisticsService = {
   async mapOverview(filters, options) {
     validateStatisticsRange(filters.from, filters.to);
-    const result = data(await statisticsApi.mapOverview(filters, options));
-    if (!Array.isArray(result.sections) || result.sections.length !== MAP_STATISTICS_KINDS.length ||
-        MAP_STATISTICS_KINDS.some(kind => result.sections.filter(section => section.kind === kind).length !== 1)) {
-      throw new Error('Unexpected map statistics response.');
-    }
-    return result;
+    // Isolate each map category so an unavailable query cannot hide the other cards.
+    const results = await Promise.allSettled(MAP_STATISTICS_KINDS.map(kind =>
+      this.mapDetail(kind, { ...filters, page: 1, pageSize: 1 }, options)));
+    const sections = [], failures = [];
+    let range;
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') {
+        range ??= result.value.range; sections.push(result.value.section);
+      } else {
+        if (result.reason?.name === 'AbortError' || result.reason?.status === 401) throw result.reason;
+        failures.push({ kind: MAP_STATISTICS_KINDS[index], status: result.reason?.status,
+          message: result.reason?.status === 403 ? 'You do not have permission to view these statistics.' : 'Unable to load map statistics.' });
+      }
+    });
+    return { range: range ?? { from: filters.from, to: filters.to, timeZone: 'Asia/Ho_Chi_Minh', generatedAt: null }, sections, failures };
   },
   async mapDetail(kind, filters, options) {
     if (!MAP_STATISTICS_KINDS.includes(kind)) throw new Error('Map statistics type not found.');
     validateStatisticsRange(filters.from, filters.to);
-    return data(await statisticsApi.mapDetail(kind, filters, options));
+    const result = data(await statisticsApi.mapDetail(kind, filters, options));
+    if (result.section?.kind !== kind || !Array.isArray(result.section.metrics) || !Array.isArray(result.section.trend) || !Array.isArray(result.section.rows)) {
+      throw new Error('Unexpected map statistics response.');
+    }
+    return result;
   },
   async dispatcherOverview(filters, options) {
     validateStatisticsRange(filters.from, filters.to);
@@ -40,7 +53,7 @@ export const statisticsService = {
   },
   async requireAccess() {
     const session = await authService.getSession();
-    if (session?.loginType !== 'STAFF' || session.role !== 'Administrator') {
+    if (session?.loginType !== 'STAFF' || !['Administrator', 'MapModerator'].includes(session.role)) {
       const error = new Error('You do not have permission to access statistics.'); error.status = session ? 403 : 401; throw error;
     }
     return session;

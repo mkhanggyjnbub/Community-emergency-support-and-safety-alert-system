@@ -10,17 +10,14 @@ import { commentService } from "../js/services/commentService.js";
 
 beforeEach(() => vi.resetAllMocks());
 
-test("a pending report starts review before submitting a conclusion with the returned snapshot", async () => {
+test("a pending report submits its conclusion directly with the observed snapshot", async () => {
   reportApi.getById.mockResolvedValue({ data: { report: { status: "pending", reviewedAt: null } } });
-  reportApi.updateStatus.mockResolvedValueOnce({ data: { status: "reviewing", reviewedAt: "2026-11-01T01:00:00Z" } })
-    .mockResolvedValueOnce({ success: true });
+  reportApi.updateStatus.mockResolvedValueOnce({ success: true });
   await commentService.reviewReport("id", "valid", "  Confirmed  ");
-  expect(reportApi.updateStatus.mock.calls).toEqual([
-    ["id", { status: "reviewing", expectedStatus: "pending", expectedReviewedAt: null }],
-    ["id", { status: "valid", expectedStatus: "reviewing", expectedReviewedAt: "2026-11-01T01:00:00Z", reviewNote: "Confirmed" }],
-  ]);
+  expect(reportApi.updateStatus).toHaveBeenCalledExactlyOnceWith("id", {
+    status: "valid", expectedStatus: "pending", expectedReviewedAt: null, reviewNote: "Confirmed",
+  });
 });
-
 test("an existing review uses its observed timestamp without starting another review", async () => {
   reportApi.getById.mockResolvedValue({ data: { report: { status: "reviewing", reviewedAt: "2026-11-01T00:30:00Z" } } });
   await commentService.reviewReport("id", "invalid", "Not supported");
