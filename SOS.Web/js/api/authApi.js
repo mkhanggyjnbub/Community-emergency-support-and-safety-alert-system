@@ -11,6 +11,9 @@ export const authApi = {
   verifyForgotPasswordOtp: (request) => apiClient.post("/auth/verify-forgot-password-otp", request),
   session: () => apiClient.get("/auth/session"),
   changePassword: (request) => apiClient.post("/auth/change-password", request),
-  logout: (request) => apiClient.post("/auth/logout", request),
+  logout: (request) => apiClient.post("/auth/logout", request, {
+    headers: { Authorization: `Bearer ${request.token}` },
+    preserveSessionOnUnauthorized: true,
+  }),
   requestPasswordReset: (request) => apiClient.post("/auth/forgot-password", request),
 };

@@ -13,17 +13,20 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
     private readonly ICredibilitySupportNotifier? _notifier;
     private readonly ILogger<ViolationEnforcementService>? _logger;
     private readonly ICredibilitySupportRealtimePublisher? _realtimePublisher;
+    private readonly ICredibilityLevelChangeService? _levelChangeService;
 
     public ViolationEnforcementService(
         IViolationEnforcementRepository repository,
         ICredibilitySupportNotifier? notifier = null,
         ILogger<ViolationEnforcementService>? logger = null,
-        ICredibilitySupportRealtimePublisher? realtimePublisher = null)
+        ICredibilitySupportRealtimePublisher? realtimePublisher = null,
+        ICredibilityLevelChangeService? levelChangeService = null)
     {
         _repository = repository;
         _notifier = notifier;
         _logger = logger;
         _realtimePublisher = realtimePublisher;
+        _levelChangeService = levelChangeService;
     }
 
     public async Task<ViolationRecordResponseDto> ApplyAsync(
@@ -75,67 +78,10 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
             record,
             user,
             cancellationToken);
+        await NotifyLevelChangeAsync(record, user.CredibilityScore, cancellationToken);
         await PublishAppliedChangesAsync(record, cancellationToken);
 
         return ToResponse(record, user);
-    }
-
-    public async Task<ViolationRecordResponseDto?> ApplyAutomaticAsync(
-        Guid userId,
-        string behaviorCode,
-        string reason,
-        string idempotencyKey,
-        CancellationToken cancellationToken = default)
-    {
-        if (userId == Guid.Empty)
-        {
-            throw new ArgumentException("UserId is required.", nameof(userId));
-        }
-
-        var normalizedCode = behaviorCode?.Trim().ToUpperInvariant() ?? string.Empty;
-        if (normalizedCode.Length is < 2 or > 100)
-        {
-            throw new ArgumentException("BehaviorCode is invalid.", nameof(behaviorCode));
-        }
-
-        var normalizedReason = reason?.Trim() ?? string.Empty;
-        if (normalizedReason.Length is < 5 or > 2000)
-        {
-            throw new ArgumentException("Reason must be between 5 and 2000 characters.", nameof(reason));
-        }
-
-        var normalizedKey = idempotencyKey?.Trim() ?? string.Empty;
-        if (normalizedKey.Length is < 5 or > 200)
-        {
-            throw new ArgumentException("IdempotencyKey must be between 5 and 200 characters.", nameof(idempotencyKey));
-        }
-
-        var penalty = await _repository.GetActivePenaltyByBehaviorCodeAsync(
-                normalizedCode,
-                cancellationToken)
-            ?? throw new KeyNotFoundException(
-                $"No active penalty is configured for behavior '{normalizedCode}'.");
-
-        try
-        {
-            var (record, user) = await _repository.ApplyAsync(
-                null,
-                userId,
-                penalty.PenaltyId,
-                penalty.BehaviorId,
-                null,
-                normalizedReason,
-                $"automatic:{normalizedKey}",
-                cancellationToken);
-            await TryNotifyAsync(null, record, user, cancellationToken);
-            await PublishAppliedChangesAsync(record, cancellationToken);
-            return ToResponse(record, user);
-        }
-        catch (InvalidOperationException exception)
-            when (exception.Message == "This violation has already been applied.")
-        {
-            return null;
-        }
     }
 
     private async Task TryNotifyAsync(
@@ -222,5 +168,20 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
                 record.ViolationRecordId,
                 cancellationToken);
         }
+    }
+
+    private Task NotifyLevelChangeAsync(
+        SOS.DAL.Entities.ViolationRecord record,
+        int newScore,
+        CancellationToken cancellationToken)
+    {
+        if (_levelChangeService is null || record.AppliedCredibilityDeduction <= 0)
+            return Task.CompletedTask;
+
+        return _levelChangeService.NotifyIfLevelChangedAsync(
+            record.UserId,
+            newScore + record.AppliedCredibilityDeduction,
+            newScore,
+            cancellationToken);
     }
 }

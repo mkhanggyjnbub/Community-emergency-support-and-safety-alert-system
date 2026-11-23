@@ -13,15 +13,25 @@ import '../screens/settings/settings_screen.dart';
 import '../screens/sos/sos_countdown_timer_screen.dart';
 
 class MainTabScope extends InheritedWidget {
-  const MainTabScope({required this.select, required super.child, super.key});
+  const MainTabScope({
+    required this.selectedIndex,
+    required this.select,
+    required super.child,
+    super.key,
+  });
 
+  final int selectedIndex;
   final ValueChanged<int> select;
+
+  static MainTabScope? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<MainTabScope>();
 
   static MainTabScope? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<MainTabScope>();
 
   @override
-  bool updateShouldNotify(MainTabScope oldWidget) => select != oldWidget.select;
+  bool updateShouldNotify(MainTabScope oldWidget) =>
+      selectedIndex != oldWidget.selectedIndex || select != oldWidget.select;
 }
 
 class MainTabs extends StatefulWidget {
@@ -137,6 +147,7 @@ class _MainTabsState extends State<MainTabs> {
       if (!didPop) _select(0);
     },
     child: MainTabScope(
+      selectedIndex: _selectedIndex,
       select: _select,
       child: IndexedStack(
         index: _selectedIndex,

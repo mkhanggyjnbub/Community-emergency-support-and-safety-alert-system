@@ -25,116 +25,118 @@ class SafetyVerificationDialog extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 430),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 22),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    AppPalette.warningSoft,
-                    AppPalette.primaryGradientStart,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 22),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      AppPalette.warningSoft,
+                      AppPalette.primaryGradientStart,
+                    ],
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: AppPalette.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: const [
+                          BoxShadow(color: Color(0x14000000), blurRadius: 16),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.shield_outlined,
+                        color: AppPalette.warning,
+                        size: 27,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Is this warning still dangerous?',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      targetName,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: AppPalette.warning,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _Badge(icon: _targetIcon, label: _targetLabel),
+                        if (remainingLabel != null)
+                          _Badge(
+                            icon: Icons.schedule_outlined,
+                            label: remainingLabel,
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: AppPalette.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x14000000), blurRadius: 16),
-                      ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'This warning has passed half of its active lifetime. Your on-site update helps the community extend it or mark the area safe early.',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: AppPalette.textMuted,
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.shield_outlined,
-                      color: AppPalette.warning,
-                      size: 27,
+                    const SizedBox(height: 18),
+                    _AnswerButton(
+                      icon: Icons.warning_amber_rounded,
+                      title: 'Still dangerous',
+                      subtitle: 'Keep this warning visible',
+                      color: AppPalette.emergency,
+                      background: AppPalette.emergencySoft,
+                      answer: SafetyVerificationAnswer.dangerous,
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Is this warning still dangerous?',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    targetName,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: AppPalette.warning,
+                    const SizedBox(height: 10),
+                    _AnswerButton(
+                      icon: Icons.verified_outlined,
+                      title: 'The area is safe now',
+                      subtitle: 'Suggest hiding the warning early',
+                      color: const Color(0xFF34792C),
+                      background: AppPalette.primarySoft,
+                      answer: SafetyVerificationAnswer.safe,
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _Badge(icon: _targetIcon, label: _targetLabel),
-                      if (remainingLabel != null)
-                        _Badge(
-                          icon: Icons.schedule_outlined,
-                          label: remainingLabel,
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'This warning has passed half of its active lifetime. Your on-site update helps the community extend it or mark the area safe early.',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    const SizedBox(height: 10),
+                    _AnswerButton(
+                      icon: Icons.help_outline_rounded,
+                      title: 'I am not sure',
+                      subtitle: 'Record feedback without changing it',
                       color: AppPalette.textMuted,
+                      background: AppPalette.ground,
+                      answer: SafetyVerificationAnswer.unknown,
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  _AnswerButton(
-                    icon: Icons.warning_amber_rounded,
-                    title: 'Still dangerous',
-                    subtitle: 'Keep this warning visible',
-                    color: AppPalette.emergency,
-                    background: AppPalette.emergencySoft,
-                    answer: SafetyVerificationAnswer.dangerous,
-                  ),
-                  const SizedBox(height: 10),
-                  _AnswerButton(
-                    icon: Icons.verified_outlined,
-                    title: 'The area is safe now',
-                    subtitle: 'Suggest hiding the warning early',
-                    color: const Color(0xFF34792C),
-                    background: AppPalette.primarySoft,
-                    answer: SafetyVerificationAnswer.safe,
-                  ),
-                  const SizedBox(height: 10),
-                  _AnswerButton(
-                    icon: Icons.help_outline_rounded,
-                    title: 'I am not sure',
-                    subtitle: 'Record feedback without changing it',
-                    color: AppPalette.textMuted,
-                    background: AppPalette.ground,
-                    answer: SafetyVerificationAnswer.unknown,
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Maybe later'),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Maybe later'),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

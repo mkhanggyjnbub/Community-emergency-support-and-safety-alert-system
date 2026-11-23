@@ -136,7 +136,7 @@ public sealed class GeminiCommentModerationClient(
     }
 
     // Only text needed for classification leaves the backend; omit common embedded contact/credential forms.
-    private static string? Redact(string? value)
+    internal static string? Redact(string? value)
     {
         if (value is null) return null;
         var timeout = TimeSpan.FromMilliseconds(100);

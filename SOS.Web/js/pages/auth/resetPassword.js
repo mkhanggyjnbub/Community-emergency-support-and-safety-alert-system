@@ -1,4 +1,5 @@
 import { authService } from "../../services/authService.js";
+import { showNotice } from "../../components/systemDialog.js";
 
 export function mountResetPassword(form) {
   if (!form) return;
@@ -14,14 +15,14 @@ export function mountResetPassword(form) {
     const newPassword = document.getElementById("newPassword").value;
     const confirmPassword = document.getElementById("confirmPassword").value;
     if (newPassword !== confirmPassword) {
-      alert("Passwords do not match!");
+      await showNotice({ title: "Passwords do not match", message: "Enter the same password in both fields.", tone: "warning" });
       return;
     }
 
     const email = sessionStorage.getItem("temp_register_email");
     const resetToken = sessionStorage.getItem("reset_token");
     if (!email || !resetToken) {
-      alert("Session expired. Please try forgot password again.");
+      await showNotice({ title: "Session expired", message: "Request a new password reset code to continue.", tone: "warning" });
       window.location.href = forgotPage;
       return;
     }
@@ -34,10 +35,10 @@ export function mountResetPassword(form) {
       sessionStorage.removeItem("temp_register_email");
       sessionStorage.removeItem("reset_token");
       sessionStorage.removeItem("otp_flow");
-      alert("Password reset successfully! You can now log in.");
+      await showNotice({ title: "Password reset", message: "You can now sign in with your new password.", tone: "success" });
       window.location.href = loginPage;
     } catch (error) {
-      alert(error.message || "Failed to reset password.");
+      await showNotice({ title: "Password not reset", message: error.message || "Failed to reset password.", tone: "danger" });
       submitButton.disabled = false;
       submitButton.textContent = "Reset Password";
     }

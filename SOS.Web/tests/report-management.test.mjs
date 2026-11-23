@@ -39,6 +39,33 @@ test('review submission uses the snapshot and reloads data only after success', 
   expect(reportService.updateStatus).toHaveBeenCalledWith(detail.report, 'valid', 'Verified evidence');
   expect(dialog.querySelector('img')).toBeNull();
 });
+test('staff can reopen an AI-rejected report from the detail panel', async () => {
+  const rejected = { ...detail.report, status: 'invalid', reviewNote: 'Automatically rejected.' };
+  const reopened = { ...detail.report, status: 'pending', reviewNote: null };
+  reportService.getDetail.mockResolvedValueOnce({
+    ...detail, report: rejected, allowedNextStatuses: ['pending'],
+    aiAnalysis: { matchScore: 49.9, confidence: 0.8, explanation: 'Insufficient match', recommendation: 'reject' },
+  }).mockResolvedValue({ ...detail, report: reopened });
+  reportService.updateStatus.mockResolvedValue({ status: 'pending' });
+
+  const saved = vi.fn();
+  const dialog = openReportDetail('r1', saved);
+  const aiNote = await vi.waitFor(() => {
+    const box = dialog.querySelector('.report-review-form .report-ai-note');
+    expect(box).not.toBeNull();
+    return box;
+  });
+  expect(aiNote.textContent).toContain('AI automatically rejected this report');
+  expect(aiNote.textContent).toContain('Insufficient match');
+  expect(aiNote.textContent).toContain('49.9%');
+  expect(dialog.querySelector('[data-next-status=valid]')).toBeNull();
+  dialog.querySelector('[data-next-status=pending]').click();
+  await vi.waitFor(() => expect(document.querySelector('.account-promotion-dialog .btn-primary')).not.toBeNull());
+  document.querySelector('.account-promotion-dialog .btn-primary').click();
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(reportService.updateStatus).toHaveBeenCalledWith(rejected, 'pending', '');
+});
+
 test('a concurrent change blocks resubmission until an explicit reload', async () => {
   reportService.getDetail.mockResolvedValue(detail); reportService.updateStatus.mockRejectedValue(Object.assign(new Error('Conflict'), { status: 409 }));
   const dialog = openReportDetail('r1'); await vi.waitFor(() => expect(dialog.querySelector('form')).not.toBeNull());
@@ -51,16 +78,16 @@ test('a concurrent change blocks resubmission until an explicit reload', async (
   expect(dialog.querySelector('textarea').value).toBe('Reason');
 });
 
-test('report ID is hidden and report participants open the shared mini profile', async () => {
+test('report ID is shown for audit and report participants open the shared mini profile', async () => {
   reportService.getDetail.mockResolvedValue({ ...detail, report: { ...detail.report, reporterUserId: 'user-id', reviewedByStaffId: 'staff-id' }, reviewerName: 'Reviewer' });
   reportService.getParticipantProfile.mockResolvedValue({ fullName: 'Reviewer', role: 'MapModerator', status: 'Active', address: null, isVerified: null });
   const dialog = openReportDetail('r1');
-  await vi.waitFor(() => expect(dialog.querySelectorAll('.report-profile-trigger').length).toBe(2));
-  expect(dialog.textContent).not.toContain('Report ID');
-  expect([...dialog.querySelectorAll('dd')].some(e => e.textContent === 'r1')).toBe(false);
-  dialog.querySelectorAll('.report-profile-trigger')[1].click();
+  await vi.waitFor(() => expect(dialog.querySelectorAll('.report-mini-profile-trigger').length).toBe(2));
+  expect(dialog.textContent).toContain('Report ID');
+  expect([...dialog.querySelectorAll('dd')].some(e => e.textContent === 'r1')).toBe(true);
+  dialog.querySelectorAll('.report-mini-profile-trigger')[1].click();
   await vi.waitFor(() => expect(document.querySelector('.sos-user-profile').textContent).toContain('MapModerator'));
-  expect(reportService.getParticipantProfile).toHaveBeenCalledWith('r1', 'reviewer');
+  expect(reportService.getParticipantProfile).toHaveBeenCalledWith('r1', 'reporter', expect.objectContaining({ signal: expect.any(AbortSignal) }));
   expect(document.querySelector('.sos-user-profile').textContent).toContain('Not applicable');
   document.querySelector('.sos-user-profile__close').click();
   expect(dialog.isConnected).toBe(true);

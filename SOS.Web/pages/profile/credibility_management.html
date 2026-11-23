@@ -8,15 +8,15 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/profile.css?v=5">
+  <link rel="stylesheet" href="../../css/pages/profile.css?v=7">
   <link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
 <body class="profile-page credibility-page">
   <div class="app-shell" data-layout="profile">
     <main class="page-content">
       <div class="page-header credibility-page__header">
         <div>
-          <a class="credibility-page__back" href="./profile.html">&larr; My Profile</a>
           <h1>Community Credibility</h1>
           <p>Credibility score, check-in, history, rules and restore requests.</p>
         </div>
@@ -34,6 +34,7 @@
           <nav class="profile-credibility__features" role="tablist" aria-label="Credibility features">
             <button type="button" id="credibilityTabCurrent" role="tab" aria-selected="true" aria-controls="currentCredibility" data-credibility-tab="currentCredibility">Current score</button>
             <button type="button" id="credibilityTabHistory" role="tab" aria-selected="false" aria-controls="credibilityHistory" data-credibility-tab="credibilityHistory">History</button>
+            <button type="button" id="credibilityTabAccess" role="tab" aria-selected="false" aria-controls="credibilityAccessStatus" data-credibility-tab="credibilityAccessStatus">Access status</button>
             <button type="button" id="credibilityTabViolations" role="tab" aria-selected="false" aria-controls="violationBehaviors" data-credibility-tab="violationBehaviors">Violations</button>
             <button type="button" id="credibilityTabPenalties" role="tab" aria-selected="false" aria-controls="penalties" data-credibility-tab="penalties">Penalties</button>
             <button type="button" id="credibilityTabRestore" role="tab" aria-selected="false" aria-controls="credibilityRestoreRequests" data-credibility-tab="credibilityRestoreRequests">Restore requests</button>
@@ -79,6 +80,48 @@
               </div>
               <button type="button" class="btn btn-primary" id="credibilityCheckInButton">Check in</button>
             </section>
+          </section>
+
+          <section class="profile-credibility__section" id="credibilityAccessStatus" role="tabpanel" aria-labelledby="credibilityTabAccess" data-credibility-panel hidden>
+            <div class="profile-credibility__section-heading"><div><h3>Access status</h3><p>See how your credibility score affects features, limits, and review requirements.</p></div></div>
+            <div class="credibility-access-journey" aria-live="polite">
+              <div class="credibility-access-journey__summary">
+                <div class="credibility-access-journey__score"><strong id="credibilityAccessScore">-</strong><span id="credibilityAccessLevel">Loading</span></div>
+                <div class="credibility-access-journey__context"><span>Current access</span><strong id="credibilityAccessMilestone">Loading access milestone...</strong></div>
+              </div>
+              <div class="credibility-access-track" role="img" id="credibilityAccessTrack" aria-label="Credibility score journey">
+                <span class="credibility-access-track__fill" id="credibilityAccessTrackFill"></span>
+                <span class="credibility-access-track__pointer" id="credibilityAccessTrackPointer">You</span>
+                <span class="credibility-access-track__mark" style="--position: 0%"><b>0</b><small>Critical</small></span>
+                <span class="credibility-access-track__mark" style="--position: 20%"><b>20</b><small>Restricted</small></span>
+                <span class="credibility-access-track__mark" style="--position: 50%"><b>50</b><small>Warning</small></span>
+                <span class="credibility-access-track__mark" style="--position: 80%"><b>80</b><small>Good</small></span>
+                <span class="credibility-access-track__mark" style="--position: 90%"><b>90</b><small>Excellent</small></span>
+              </div>
+              <div class="credibility-access-milestones" aria-label="Credibility access milestones">
+                <div data-access-range="critical"><span>0-19</span><strong>Safety access</strong><small>Community writes are locked; safety and recovery stay available.</small></div>
+                <div data-access-range="restricted"><span id="credibilityAccessRestrictedRange">20-49</span><strong>Restricted</strong><small>Low quotas, review, and no Supporter actions.</small></div>
+                <div data-access-range="warning"><span>50-79</span><strong>Warning</strong><small>Supporter access returns with moderate quotas and review.</small></div>
+                <div data-access-range="good"><span>80-89</span><strong>Good</strong><small>Light quotas or review apply to selected actions.</small></div>
+                <div data-access-range="full"><span id="credibilityAccessRequired">90+</span><strong>Full feature access</strong><small>Standard community actions are available.</small></div>
+              </div>
+            </div>
+            <p id="credibilityAccessFeedback" class="profile-credibility__feedback" role="status"></p>
+            <div id="credibilityAccessFull" class="credibility-access-full" hidden>
+              <div><strong>All feature actions are available</strong><p id="credibilityAccessFullMessage"></p></div>
+              <span id="credibilityAccessAvailableCount"></span>
+            </div>
+            <div class="credibility-access-groups" id="credibilityAccessGroups" hidden>
+              <section id="credibilityAccessLimitedGroup" class="credibility-access-group" hidden>
+                <div class="credibility-access-group__heading"><div><h4>Available with conditions</h4><p>Usage limits and moderation rules for your current level.</p></div><span id="credibilityAccessLimitedCount"></span></div>
+                <div id="credibilityAccessLimitedFeatures" class="credibility-access-list"></div>
+              </section>
+              <section id="credibilityAccessLockedGroup" class="credibility-access-group" hidden>
+                <div class="credibility-access-group__heading"><div><h4>Locked at this level</h4><p>Improve your credibility score to unlock these actions.</p></div><span id="credibilityAccessLockedCount"></span></div>
+                <div id="credibilityAccessLockedFeatures" class="credibility-access-list"></div>
+              </section>
+            </div>
+            <div class="credibility-access-safe"><strong>Always available for safety</strong><p>SOS, emergency contacts, map viewing, notifications, active rescue updates, and credibility recovery are not blocked by credibility level.</p></div>
           </section>
 
           <section class="profile-credibility__section" id="credibilityHistory" role="tabpanel" aria-labelledby="credibilityTabHistory" data-credibility-panel hidden>
@@ -128,7 +171,7 @@
 
   <script type="module" src="../../js/app.js?v=20261006.4"></script>
   <script type="module">
-    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=11";
+    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=12";
     await mountProfileCredibility(document);
   </script>
 </body>

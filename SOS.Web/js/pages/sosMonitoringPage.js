@@ -239,7 +239,7 @@ function supporterCandidateRow(candidate, selected, onSelect) {
   if (candidate.isBusy) status.append(element("span", "supporter-candidate__note", "Busy"));
   else if (candidate.isAssignedToThisSos) status.append(element("span", "supporter-candidate__note", "Assigned"));
   else if (candidate.isAlreadyInvited) status.append(element("span", "supporter-candidate__note", "Invited"));
-  else if (candidate.distanceKm != null) status.append(element("span", "supporter-candidate__distance", `${candidate.distanceKm} km away`));
+  else if (candidate.distanceKm != null) status.append(element("span", "supporter-candidate__distance", `${Number(candidate.distanceKm).toFixed(2)} km away`));
   if (candidate.unavailableReason) status.append(element("small", "", candidate.unavailableReason));
 
   label.append(input, identity, status);
@@ -879,8 +879,10 @@ export function mountSosMonitoringPage(root, services = sosService) {
       succeeded.forEach(id => selectedSupporterIds.delete(id));
       renderSupporterCandidates();
       const failed = results.filter(result => result.status === "rejected");
-      supporterPickerStatus.textContent = `${succeeded.size} invitation(s) sent or already delivered. First to accept gets an available place.` +
+      const invitationSummary = `${succeeded.size} invitation(s) saved or already pending. Accept confirms the rescue.` +
         (failed.length ? ` ${failed.length} failed: ${failed[0].reason?.message || "Please retry."}` : "");
+      await loadSupporterCandidates();
+      supporterPickerStatus.textContent = invitationSummary;
       void loadDetail({ quiet: true });
     } catch (error) {
       supporterPickerStatus.textContent = error?.message || "Could not send the invitation.";

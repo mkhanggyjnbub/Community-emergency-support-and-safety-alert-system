@@ -13,7 +13,8 @@ public sealed record CreateCommentRequest(
     string TargetType,
     Guid TargetId,
     string Content,
-    Guid? ParentCommentId = null);
+    Guid? ParentCommentId = null,
+    Guid? ClientRequestId = null);
 
 public sealed record CommentCreateErrorResponse(
     string Code,

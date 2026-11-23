@@ -16,10 +16,11 @@ test('Vietnam dates roll over at 17 UTC and invalid dates are rejected', () => {
   expect(() => validateStatisticsRange('2026-11-01', '2026-01-01')).toThrow();
 });
 test('only administrator staff sessions can load statistics', async () => {
-  for (const session of [null, { role: 'Dispatcher', loginType: 'STAFF' }, { role: 'MapModerator', loginType: 'STAFF' }, { role: 'Administrator', loginType: 'USER' }]) {
+  for (const session of [null, { role: 'Dispatcher', loginType: 'STAFF' }, { role: 'Administrator', loginType: 'USER' }]) {
     authService.getSession.mockResolvedValue(session); await expect(statisticsService.requireAccess()).rejects.toThrow();
   }
   authService.getSession.mockResolvedValue({ role: 'Administrator', loginType: 'STAFF' }); await expect(statisticsService.requireAccess()).resolves.toBeTruthy();
+  authService.getSession.mockResolvedValue({ role: 'MapModerator', loginType: 'STAFF' }); await expect(statisticsService.requireAccess()).resolves.toBeTruthy();
 });
 test('cards preserve the date range and do not invent growth with no baseline', () => {
   const box = document.createElement('div'); renderStatisticsOverview(box, { range: { from: '2026-11-01', to: '2026-11-04' }, sections: [section] });

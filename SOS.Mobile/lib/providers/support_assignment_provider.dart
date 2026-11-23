@@ -1,14 +1,36 @@
 import 'package:flutter/foundation.dart';
+import 'dart:async';
+import '../services/signalr_service.dart';
 import '../data/repositories/support_assignment_repository.dart';
 import '../models/support_assignment.dart';
 import '../models/app_failure.dart';
 import 'session_provider.dart';
 
 class SupportAssignmentProvider extends ChangeNotifier {
-  SupportAssignmentProvider(this.repository, this.session) {
+  SupportAssignmentProvider(
+    this.repository,
+    this.session, {
+    SignalRService? realtime,
+  }) {
     _version = session.sessionVersion;
     session.addListener(_sessionChanged);
+    if (realtime != null) {
+      _subscriptions.add(
+        realtime.subscribeNotifications((arguments) {
+          final value = arguments?.firstOrNull;
+          if (value is Map &&
+              value['notificationType'] == 'support_assignment') {
+            unawaited(load());
+          }
+        }),
+      );
+      _subscriptions.add(
+        realtime.subscribeRescueUpdates((_) => unawaited(load())),
+      );
+      _subscriptions.add(realtime.onDomainReconnected(() => unawaited(load())));
+    }
   }
+  final List<RealtimeSubscription> _subscriptions = [];
   final SupportAssignmentRepository repository;
   final SessionProvider session;
   List<SupportAssignment> requests = const [];
@@ -87,6 +109,9 @@ class SupportAssignmentProvider extends ChangeNotifier {
     _disposed = true;
     _generation++;
     session.removeListener(_sessionChanged);
+    for (final unsubscribe in _subscriptions) {
+      unsubscribe();
+    }
     super.dispose();
   }
 }

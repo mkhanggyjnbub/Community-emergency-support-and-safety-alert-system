@@ -7,6 +7,7 @@ using SOS.BLL.Services.Interfaces;
 using SOS.BLL.Validators;
 using SOS.BLL.BackgroundJobs;
 using SOS.BLL.Options;
+using SOS.BLL.Policies.Credibility;
 using SOS.DAL.Extensions;
 
 namespace SOS.BLL.Extensions;
@@ -79,18 +80,27 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICredibilitySupportNotifier>(provider =>
             provider.GetRequiredService<NotificationService>());
         services.AddScoped<ICredibilityService, CredibilityService>();
+        services.AddScoped<ICredibilityLevelChangeService, CredibilityLevelChangeService>();
+        services.AddSingleton<CredibilityAccessPolicy>();
+        services.AddScoped<ICredibilityAccessService, CredibilityAccessService>();
+        services.AddScoped<ICredibilityAccessRuleService, CredibilityAccessRuleService>();
+        services.AddHostedService<FeatureUsageCleanupWorker>();
+        services.AddHostedService<SupporterPointSuspensionWorker>();
         services.AddScoped<ISupporterPerformanceService, SupporterPerformanceService>();
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
         services.AddScoped<IPenaltyService, PenaltyService>();
         services.AddScoped<IViolationEnforcementService, ViolationEnforcementService>();
-        services.AddScoped<IAutomatedViolationDetectionService, AutomatedViolationDetectionService>();
-        services.AddHostedService<AutomatedViolationDetectionWorker>();
         services.AddScoped<IReportService, ReportService>();
         services.AddSingleton<EkycJobQueue>();
         services.AddHostedService<EkycWorker>();
         services.AddScoped<IEkycService, EkycService>();
         services.AddScoped<ISupporterRegistrationService, SupporterRegistrationService>();
         services.AddScoped<IStatisticsService, StatisticsService>();
+        services.AddScoped<IMapStatisticsService, MapStatisticsService>();
+        services.AddSingleton<CommentRateLimitCompletionQueue>();
+        services.AddSingleton<ICommentRateLimitCompletionQueue>(provider =>
+            provider.GetRequiredService<CommentRateLimitCompletionQueue>());
+        services.AddHostedService<CommentRateLimitCompletionWorker>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddScoped<IEvidenceAccessService, EvidenceAccessService>();

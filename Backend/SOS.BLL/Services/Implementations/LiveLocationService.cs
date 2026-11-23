@@ -3,6 +3,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
 using SOS.BLL.DTOs.SafetyCircles;
+using SOS.BLL.Policies.Credibility;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -14,14 +15,17 @@ public sealed class LiveLocationService : ILiveLocationService
     private readonly ILiveLocationStore _store;
     private readonly ILiveLocationRealtimePublisher _publisher;
     private readonly TimeProvider _clock;
+    private readonly ICredibilityAccessService? _credibilityAccess;
 
     public LiveLocationService(ISafetyCircleRepository circles, ILiveLocationStore store,
-        ILiveLocationRealtimePublisher publisher, TimeProvider clock)
+        ILiveLocationRealtimePublisher publisher, TimeProvider clock,
+        ICredibilityAccessService? credibilityAccess = null)
     {
         _circles = circles;
         _store = store;
         _publisher = publisher;
         _clock = clock;
+        _credibilityAccess = credibilityAccess;
     }
 
     public async Task<LiveLocationResponse> StartAsync(Guid userId, StartLiveLocationRequest request,
@@ -103,6 +107,11 @@ public sealed class LiveLocationService : ILiveLocationService
         bool consent, CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty || circleId == Guid.Empty) throw new ArgumentException("Invalid circle or user.");
+        if (consent && _credibilityAccess is not null)
+            await _credibilityAccess.EnsureAllowedAsync(
+                userId,
+                CredibilityFeatureCodes.SafetyCircleManage,
+                cancellationToken);
         var member = await _circles.GetMemberByCircleAndUserAsync(circleId, userId, cancellationToken);
         if (member is null || member.Status != "accepted") throw new KeyNotFoundException();
         if (member.LocationSharingConsent == consent) return new LocationConsentResponse(circleId, consent);
@@ -191,18 +200,9 @@ public sealed class LiveLocationService : ILiveLocationService
         {
             var network = device.NetworkType is "wifi" or "mobile" or "ethernet" or "none" or "other"
                 ? device.NetworkType : null;
-            var ssid = device.WifiSsidConsent && network == "wifi" &&
-                device.WifiSsidStatus == "available" && !string.IsNullOrWhiteSpace(device.WifiSsid) &&
-                device.WifiSsid.Length <= 32 && !device.WifiSsid.Any(char.IsControl)
-                    ? device.WifiSsid : null;
-            var ssidStatus = !device.WifiSsidConsent ? "notShared"
-                : network != "wifi" ? "notConnected"
-                : ssid is not null ? "available"
-                : device.WifiSsidStatus is "permissionDenied" or "unsupported"
-                    ? device.WifiSsidStatus : "unavailable";
             status = new LiveDeviceStatusData(device.CapturedAt,
                 device.BatteryPercentage is >= 0 and <= 100 ? device.BatteryPercentage : null,
-                device.IsCharging, network, device.WifiSsidConsent, ssid, ssidStatus);
+                network);
         }
         return new LiveLocationSampleData(latitude, longitude, accuracy, capturedAt, validSpeed, status);
     }
@@ -223,9 +223,7 @@ public sealed class LiveLocationService : ILiveLocationService
             : evocativeName.Trim();
         var device = state.Sample.Device;
         var liveDevice = device is not null && now - device.CapturedAt <= Freshness
-            ? new LiveDeviceStatus(device.CapturedAt, device.BatteryPercentage, device.IsCharging,
-                device.NetworkType, device.WifiSsidConsent,
-                device.WifiSsidConsent ? device.WifiSsid : null, device.WifiSsidStatus)
+            ? new LiveDeviceStatus(device.CapturedAt, device.BatteryPercentage, device.NetworkType)
             : null;
         return new LiveLocationResponse(circle.CircleId, state.UserId, displayName, participant.AvatarUrl,
             state.Sample.Latitude, state.Sample.Longitude, state.Sample.Accuracy,

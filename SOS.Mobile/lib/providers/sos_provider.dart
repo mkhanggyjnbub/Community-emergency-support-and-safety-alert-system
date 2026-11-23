@@ -8,6 +8,7 @@ import '../data/repositories/sos_repository.dart';
 import '../data/repositories/sos_countdown_timer_repository.dart';
 import '../data/repositories/sos_shortcut_repository.dart';
 import '../data/repositories/remote_failure.dart';
+import '../data/remote/api_client.dart';
 import '../models/sos_shortcut_model.dart';
 import '../models/sos_model.dart';
 import '../services/location_service.dart';
@@ -727,7 +728,13 @@ class SosProvider extends ChangeNotifier {
       if (trackingRepository == null) {
         throw UnsupportedError('SOS tracking is unavailable.');
       }
-      final serverSosId = activeSos?.serverSosId ?? sosId;
+      final serverSosId = activeSos?.serverSosId;
+      // Track only after this SOS has a persisted server acknowledgement.
+      if (serverSosId == null) {
+        supportTrackingBusy = false;
+        _notify();
+        return;
+      }
       final tracking = await trackingRepository.getTracking(serverSosId);
       if (_disposed || !isSosActive || lastSosId != sosId) {
         supportTrackingBusy = false;
@@ -758,8 +765,23 @@ class SosProvider extends ChangeNotifier {
       _notify();
       return;
     } catch (error) {
-      supportTrackingError =
-          'Supporter information could not be refreshed. Please try again.';
+      if (_disposed || !isSosActive || lastSosId != sosId) {
+        supportTrackingBusy = false;
+        return;
+      }
+      final status = error is ApiException ? error.statusCode : null;
+      supportTrackingError = switch (status) {
+        401 => 'Your session expired. Sign in again to refresh SOS tracking.',
+        403 => 'This account cannot access tracking for this SOS (HTTP 403).',
+        404 => 'The server could not find this SOS for tracking (HTTP 404).',
+        429 => 'Too many tracking requests. Please wait before retrying.',
+        int code when code >= 500 =>
+          'The server could not load SOS tracking. Please retry.',
+        _ =>
+          error is FormatException || error is TypeError
+              ? 'The server returned invalid SOS tracking data. Please retry.'
+              : 'Supporter information could not be refreshed. Please check your connection and retry.',
+      };
       debugPrint('SOS tracking refresh failed: ${error.runtimeType}');
       // Fall back to the map summary for compatibility during API upgrades.
     }
@@ -801,6 +823,19 @@ class SosProvider extends ChangeNotifier {
     try {
       final count = await _repository.synchronizePendingRequests();
       if (!_isCurrentOwner(ownerUserId)) return;
+      final activeId = lastSosId;
+      if (isSosActive && activeId != null) {
+        final requests = await _repository.getActiveRequests();
+        if (!_isCurrentOwner(ownerUserId)) return;
+        if (isSosActive && lastSosId == activeId) {
+          for (final request in requests) {
+            if (request.id == activeId) {
+              activeSos = request;
+              break;
+            }
+          }
+        }
+      }
       final lastError = lastSosId == null
           ? null
           : await _repository.getLastSyncError(lastSosId!);

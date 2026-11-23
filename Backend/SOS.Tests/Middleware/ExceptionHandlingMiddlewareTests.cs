@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.API.Middleware;
 using SOS.BLL.Exceptions;
+using SOS.BLL.DTOs.Credibility;
+using SOS.BLL.Policies.Credibility;
 
 namespace SOS.Tests.Middleware;
 
@@ -99,6 +101,34 @@ public sealed class ExceptionHandlingMiddlewareTests
     [TestMethod]
     public async Task AccountDisabled_Returns403() =>
         Assert.AreEqual(403, (await RunAsync(new AccountDisabledException())).Status);
+
+    [TestMethod]
+    public async Task CredibilityRestriction_ReturnsStructured403Contract()
+    {
+        var decision = new CredibilityAccessDecision(
+            CredibilityFeatureCodes.CommentCreate,
+            false,
+            CredibilityAccessModes.Deny,
+            35,
+            50,
+            CredibilityLevel.Restricted,
+            "This feature requires a credibility score of at least 50.");
+
+        var (status, body) = await RunAsync(new CredibilityAccessException(
+            CredibilityAccessErrorCodes.FeatureRestricted,
+            decision));
+
+        Assert.AreEqual(StatusCodes.Status403Forbidden, status);
+        Assert.IsFalse(body.GetProperty("success").GetBoolean());
+        Assert.AreEqual("CREDIBILITY_FEATURE_RESTRICTED", body.GetProperty("code").GetString());
+        Assert.AreEqual(decision.Message, body.GetProperty("message").GetString());
+        var data = body.GetProperty("data");
+        Assert.AreEqual("COMMENT_CREATE", data.GetProperty("featureCode").GetString());
+        Assert.AreEqual(35, data.GetProperty("currentScore").GetInt32());
+        Assert.AreEqual(50, data.GetProperty("requiredScore").GetInt32());
+        Assert.AreEqual("Restricted", data.GetProperty("currentLevel").GetString());
+        Assert.AreEqual("BLOCK", data.GetProperty("accessMode").GetString());
+    }
 
     [TestMethod]
     public async Task Conflict_Returns409() =>

@@ -94,6 +94,12 @@ class SignalRService {
   RealtimeSubscription onPenaltyCatalogChanged(RealtimeHandler handler) =>
       _subscribeDomainEvent('PenaltyCatalogChanged', handler);
 
+  RealtimeSubscription subscribeNotifications(RealtimeHandler handler) =>
+      _subscribeDomainEvent('NotificationReceived', handler);
+
+  RealtimeSubscription subscribeRescueUpdates(RealtimeHandler handler) =>
+      _subscribeDomainEvent('RescueStatusChanged', handler);
+
   RealtimeSubscription onDomainReconnected(void Function() handler) {
     _domainReconnectHandlers.add(handler);
     if (!_domainReconnectBound) {

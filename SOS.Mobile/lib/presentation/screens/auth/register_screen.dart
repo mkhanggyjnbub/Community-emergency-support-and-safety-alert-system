@@ -1,3 +1,4 @@
+import '../../components/community_logo.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -115,28 +116,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Logo & Title
-                      Container(
-                        width: 60,
-                        height: 60,
-                        margin: const EdgeInsets.only(bottom: 10),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [AppPalette.primary, AppPalette.headerEnd],
-                          ),
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        child: const Center(
-                          child: Text(
-                            'SOS',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
+                      const Center(child: CommunityLogo(size: 60)),
+                      const SizedBox(height: 10),
                       const Text(
                         'COMMUNITY SOS',
                         textAlign: TextAlign.center,

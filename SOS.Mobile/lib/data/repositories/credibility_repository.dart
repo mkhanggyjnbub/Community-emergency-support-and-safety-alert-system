@@ -8,6 +8,8 @@ import '../remote/api_client.dart';
 import '../remote/credibility_api_service.dart';
 
 abstract interface class CredibilityRepository {
+  Future<CredibilityAccessStatusModel> getAccessStatus({String? targetUserId});
+
   Future<CredibilityModel> getCurrentCredibility({String? targetUserId});
 
   Future<CredibilityHistoryPageModel> getCredibilityHistory({
@@ -31,6 +33,13 @@ class RemoteCredibilityRepository implements CredibilityRepository {
   const RemoteCredibilityRepository(this._apiService);
 
   final CredibilityApiService _apiService;
+
+  @override
+  Future<CredibilityAccessStatusModel> getAccessStatus({
+    String? targetUserId,
+  }) => _guard(
+    () => _apiService.fetchAccessStatus(targetUserId: targetUserId),
+  );
 
   @override
   Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) =>

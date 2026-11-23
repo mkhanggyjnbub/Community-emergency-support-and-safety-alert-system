@@ -53,6 +53,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   List<_DraftContact> _contacts = [];
   bool _ready = false;
   bool _saving = false;
+  String? _ownerUserId;
 
   @override
   void initState() {
@@ -71,8 +72,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   Future<void> _load() async {
     final user = context.read<SessionProvider>().currentUser;
     if (user == null) return;
+    _ownerUserId = user.id;
     await context.read<ContactProvider>().load(user);
     if (mounted &&
+        context.read<SessionProvider>().currentUser?.id == _ownerUserId &&
+        context.read<ContactProvider>().ownerUserId == _ownerUserId &&
         context.read<ContactProvider>().state == ContactLoadState.loaded) {
       _restore();
     }
@@ -211,7 +215,10 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   Future<void> _chooseDevice() async {
     try {
       final choices = await _device.readContacts();
-      if (!mounted) return;
+      if (!mounted ||
+          context.read<SessionProvider>().currentUser?.id != _ownerUserId) {
+        return;
+      }
       if (choices.isEmpty) {
         _notice('No phone numbers were found in your device contacts.');
         return;
@@ -246,7 +253,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           ),
         ),
       );
-      if (chosen != null && mounted) _add(chosen.name, chosen.phone);
+      if (chosen != null &&
+          mounted &&
+          context.read<SessionProvider>().currentUser?.id == _ownerUserId) {
+        _add(chosen.name, chosen.phone);
+      }
     } on ContactsPermissionDenied {
       if (mounted) {
         _notice('Allow access to device contacts to select a contact.');
@@ -288,6 +299,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           .read<ContactProvider>()
           .autoAddSuggestedContacts(
             _contacts.map((item) => item.toJson()).toList(),
+            expectedOwnerUserId: _ownerUserId,
           );
       if (!mounted) return;
       if (added > 0) {
@@ -337,7 +349,10 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
     setState(() => _saving = true);
     final payload = draft.map((item) => item.toJson()).toList();
     try {
-      await context.read<ContactProvider>().save(payload);
+      await context.read<ContactProvider>().save(
+        payload,
+        expectedOwnerUserId: _ownerUserId,
+      );
       if (!mounted) return;
       _restoreContacts();
       _name.clear();

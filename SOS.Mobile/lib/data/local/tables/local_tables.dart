@@ -4,6 +4,7 @@ abstract final class AppUserCacheTable {
   static const fullName = 'full_name';
   static const email = 'email';
   static const phoneNumber = 'phone_number';
+  static const isEkycVerified = 'is_ekyc_verified';
   static const avatarUrl = 'avatar_url';
   static const userType = 'user_type';
   static const credibilityScore = 'credibility_score';

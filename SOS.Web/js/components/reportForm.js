@@ -6,6 +6,7 @@ function node(tag, cls, text) {
 }
 export function createReportButton(target, session, { sidebar = false } = {}) {
   if (session?.loginType !== "USER" || !["Customer", "Supporter"].includes(session?.role)) return null;
+  if (target.targetType === "sos" && session.role !== "Supporter") return null;
   const button = node("button", sidebar ? "map-report-trigger" : "report-open-button", "⚑");
   button.type = "button"; button.title = `Report ${LABELS[target.targetType] || 'item'}`;
   button.setAttribute("aria-label", button.title);
@@ -23,6 +24,9 @@ export function openReportForm(target, trigger) {
   header.append(heading, close);
   const body = node("div", "report-form__body");
   body.append(node("p", "report-form__intro", "Select a violation behavior, then describe what happened. Your report will be reviewed by the responsible moderation team."));
+  const accessNotice = node("p", "report-form__access-notice");
+  accessNotice.hidden = true;
+  body.append(accessNotice);
   const summary = node("div", "report-form__target");
   summary.append(node("span", "", LABELS[target.targetType] || "Item"), node("strong", "", target.name || LABELS[target.targetType]));
   body.append(summary);
@@ -107,7 +111,7 @@ export function openReportForm(target, trigger) {
     });
     body.append(photoLabel, camera, node("small", "report-form__hint", "Use your camera to take a photo. Existing images cannot be selected."), video, capture, stop, preview, remove);
   }
-  if (target.targetType === "sos") body.append(node("p", "report-form__hint", "Only Supporters who participated in this rescue can report it, once resolved or 15 minutes after it was triggered. These reports are reviewed automatically."));
+  if (target.targetType === "sos") body.append(node("p", "report-form__hint", "Only Supporters who participated in this rescue can report it, once resolved or 15 minutes after it was triggered. A dispatcher reviews these reports."));
   const status = node("p", "report-form__status"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); body.append(status);
   const footer = node("footer", "report-form__footer");
   const cancel = node("button", "report-form__cancel", "Cancel"); cancel.type = "button";
@@ -122,6 +126,33 @@ export function openReportForm(target, trigger) {
     if (camera) camera.disabled = !selected || busy || submitted || openingCamera;
     behaviorHelp.textContent = selected?.description || (behaviors.length ? "Select the behavior that best describes this report." : "");
     updateCount();
+  }
+  async function loadReportAccess() {
+    try {
+      const decision = await reportService.getSubmissionAccess();
+      if (!dialog.isConnected) return null;
+      if (decision.isAllowed === false) {
+        accessNotice.textContent = decision.message || "Reporting is unavailable at your current credibility level.";
+        accessNotice.dataset.mode = "deny";
+        accessNotice.hidden = false;
+      } else if (decision.accessMode === "RateLimit") {
+        accessNotice.textContent = `Limited reporting: ${decision.remaining} of ${decision.limit} submissions remain in your rolling ${decision.windowMinutes}-minute window. Current credibility: ${decision.score}. Serious SOS or critical-safety reports are always accepted.`;
+        accessNotice.dataset.mode = "limit";
+        accessNotice.hidden = false;
+      } else if (decision.accessMode === "RequireReview") {
+        accessNotice.textContent = `Review required: submitted reports enter the moderation queue. ${decision.remaining} of ${decision.limit} standard submissions remain in your rolling ${decision.windowMinutes}-minute window. Current credibility: ${decision.score}. Serious SOS or critical-safety reports are always accepted.`;
+        accessNotice.dataset.mode = "review";
+        accessNotice.hidden = false;
+      } else {
+        accessNotice.textContent = `Reporting available: ${decision.remaining} of ${decision.limit} submissions remain in your rolling ${decision.windowMinutes}-minute window.`;
+        accessNotice.dataset.mode = "allow";
+        accessNotice.hidden = false;
+      }
+      return decision;
+    } catch {
+      // The backend remains authoritative if this optional UI status cannot load.
+      return null;
+    }
   }
   behaviorSelect.addEventListener("change", () => { updateBehavior(); status.textContent = ""; });
   async function loadBehaviors() {
@@ -157,11 +188,29 @@ export function openReportForm(target, trigger) {
     submit.textContent = "Submitting…"; status.textContent = "";
     try {
       const result = await reportService.submit({ ...target, behaviorId: behaviorSelect.value, reason: reason.value, image: selectedImage });
-      submitted = true; status.textContent = result?.status === "valid" ? "Your report has been submitted and automatically approved." : "Your report has been submitted and is pending review."; status.classList.add("is-success");
+      submitted = true;
+      const currentAccess = await loadReportAccess();
+      const outcome = result?.status === "valid"
+        ? "Your report has been submitted and automatically approved."
+        : result?.status === "invalid"
+          ? "Your report was submitted and automatically marked invalid."
+          : "Your report has been submitted and is pending review.";
+      const accessSummary = currentAccess?.accessMode === "RequireReview"
+        ? ` Your current credibility level requires moderator review. ${currentAccess.remaining} of ${currentAccess.limit} standard submissions remain in the current ${currentAccess.windowMinutes}-minute window.`
+        : currentAccess?.accessMode === "RateLimit"
+          ? ` ${currentAccess.remaining} of ${currentAccess.limit} submissions remain in your rolling ${currentAccess.windowMinutes}-minute window.`
+          : currentAccess
+            ? ` ${currentAccess.remaining} of ${currentAccess.limit} submissions remain in the current ${currentAccess.windowMinutes}-minute window.`
+            : "";
+      status.textContent = `${outcome}${accessSummary}`;
+      status.classList.add("is-success");
       submit.hidden = true; cancel.textContent = "Done";
-    } catch (error) { status.textContent = error.message || "Unable to submit your report. Please try again."; }
+    } catch (error) {
+      status.textContent = error.message || "Unable to submit your report. Please try again.";
+      void loadReportAccess();
+    }
     finally { busy = false; submit.disabled = false; cancel.disabled = false; close.disabled = false; reason.disabled = submitted; if (camera) camera.disabled = submitted || openingCamera; if (capture) capture.disabled = submitted; if (remove) remove.disabled = submitted; submit.textContent = "Submit report"; updateBehavior(); }
   });
-  document.body.append(dialog); dialog.showModal(); void loadBehaviors(); behaviorSelect.focus();
+  document.body.append(dialog); dialog.showModal(); void loadBehaviors(); void loadReportAccess(); behaviorSelect.focus();
   return dialog;
 }

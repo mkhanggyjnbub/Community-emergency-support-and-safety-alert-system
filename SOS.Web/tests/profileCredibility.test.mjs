@@ -86,6 +86,34 @@ test("loads current credibility and paged history for the signed-in user", async
   assert.equal(requests[1].searchParams.get("pageNumber"), "2");
 });
 
+test("loads the current user's computed feature access status", async () => {
+  let requestUrl;
+  globalThis.fetch = async (url) => {
+    requestUrl = new URL(url);
+    return json({
+      success: true,
+      data: {
+        score: 35,
+        level: "Restricted",
+        requiredScoreForFullAccess: 90,
+        features: [{
+          featureCode: "COMMENT_CREATE",
+          accessMode: "Deny",
+          isAllowed: false,
+          requiredScore: 50,
+          message: "This feature requires a credibility score of at least 50.",
+        }],
+      },
+    });
+  };
+
+  const access = await credibilityService.getAccess();
+
+  assert.equal(requestUrl.pathname, "/api/credibility/access");
+  assert.equal(access.score, 35);
+  assert.equal(access.features[0].accessMode, "Deny");
+});
+
 test("submits a restore request for one credibility deduction", async () => {
   let captured;
   globalThis.fetch = async (url, options) => {
@@ -222,7 +250,7 @@ test("profile links open separate credibility and Support Point pages", async ()
   assert.match(profile, /title="View Support Points and performance"/);
   assert.ok(profile.indexOf('id="itemCredibilityScore"') < profile.indexOf('id="profileEmail"'));
   assert.ok(profile.indexOf('id="itemSupportPoints"') < profile.indexOf('id="profileEmail"'));
-  assert.equal((screen.match(/role="tab"/g) ?? []).length, 5);
+  assert.equal((screen.match(/role="tab"/g) ?? []).length, 6);
   assert.match(screen, /data-credibility-tab="currentCredibility">Current score</);
   assert.doesNotMatch(screen, /supporterPerformance|supportPointHistory|supportPointRestore/);
   assert.equal((screen.match(/data-violation-audience=/g) ?? []).length, 3);
@@ -232,6 +260,7 @@ test("profile links open separate credibility and Support Point pages", async ()
   for (const panelId of [
     "currentCredibility",
     "credibilityHistory",
+    "credibilityAccessStatus",
     "violationBehaviors",
     "penalties",
     "credibilityRestoreRequests",

@@ -3,7 +3,8 @@
 This module implements report list, detail, creation and status updates using the
 `report` table. Apply the prepared SQL scripts manually; the API does not run migrations.
 Required: `20261102_add_sos_report_target.sql`, then `20261102_add_report_image.sql`.
-`20261102_initial_account_points.sql` configures future account/Supporter initial points.
+The backend initializes first-time Supporters at 80 Support Points during promotion.
+Apply `20261123_remove_supporter_points_trigger.sql` before deploying this implementation.
 All routes require an active SOS application session; a Google ID token alone
 cannot authorize these requests.
 

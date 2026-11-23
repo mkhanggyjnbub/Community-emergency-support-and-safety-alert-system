@@ -19,7 +19,7 @@ public sealed class ViolationBehaviorsController : ControllerBase
     }
 
     [HttpGet]
-    [Authorize(Roles = "Administrator,Customer,Supporter")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<ViolationBehaviorListDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Get(
@@ -41,7 +41,7 @@ public sealed class ViolationBehaviorsController : ControllerBase
     }
 
     [HttpGet("{behaviorId:guid}")]
-    [Authorize(Roles = "Administrator,Customer,Supporter")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<ViolationBehaviorDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(

@@ -1,13 +1,17 @@
 # Tự build release WAN trên mỗi máy trong nhóm
 
-Mục tiêu: mọi máy tự build và cài nhiều điện thoại, dùng cùng cấu hình đã kiểm thử
-thành công với build 6. Đây là bước kiểm soát khác biệt build, chưa phải bằng chứng
-Flutter 3.50 là nguyên nhân duy nhất của lỗi Google canceled.
+Môi trường chuẩn cho các bản WAN mới: **Flutter 3.50.0**, framework revision
+`ab2912035e160d9cad6306df307576da6128ebdb`, Dart **3.14.0**, JDK **21**.
+Revision/Dart đã đọc từ SDK stable chính thức bằng `flutter --version --machine`.
+
+Lịch sử: build 6 đã đăng nhập Google thành công với Flutter **3.41.9**. Điều đó
+không xác nhận Google Sign-In trên chuẩn 3.50.0; người dùng sẽ tự kiểm thử release.
+Profile mới không chấp nhận 3.41.9 hoặc Flutter 3.50.0 có framework revision khác.
 
 ## Chuẩn bị một lần trên từng máy
 
 1. Pull cùng phiên bản source, gồm pubspec.lock và tools/wan_build_profile.json.
-2. Cài Flutter **3.41.9** từ https://docs.flutter.dev/install/archive ở một thư mục
+2. Cài Flutter **3.50.0** từ https://docs.flutter.dev/install/archive ở một thư mục
    riêng nếu máy vẫn cần Flutter mới cho dự án khác. Đưa bin của SDK này lên đầu PATH
    trong cửa sổ PowerShell dùng build. Không chạy flutter upgrade hoặc pub upgrade.
 3. Cài JDK **21**, chạy `flutter config --jdk-dir` trỏ tới thư mục JDK 21 thực tế.
@@ -23,19 +27,20 @@ Ví dụ cài SDK riêng trên laptop B có ổ D: (mỗi dòng là một lệnh
 khi thư mục đích chưa tồn tại; không thay đổi SDK Flutter khác trên máy):
 
 ```powershell
-git clone --branch 3.41.9 --depth 1 https://github.com/flutter/flutter.git D:\flutter-sos-3.41.9
+git clone --branch 3.50.0 --depth 1 https://github.com/flutter/flutter.git D:\flutter-sos-3.50.0
 ```
 
 Trong mỗi cửa sổ PowerShell dùng build SOS:
 
 ```powershell
-$env:Path = 'D:\flutter-sos-3.41.9\bin;' + $env:Path
+$env:Path = 'D:\flutter-sos-3.50.0\bin;' + $env:Path
 flutter --version
+flutter --version --machine
 ```
 
 Flutter cần tải cache SDK trong lần chạy đầu. Cấu hình JDK 21 bằng đường dẫn thật
 đã cài trên máy B; không sao chép đường dẫn JBR của máy A nếu máy B dùng JBR 25.
-Thay vì đổi PATH, có thể truyền `-FlutterPath 'D:\flutter-sos-3.41.9\bin\flutter.bat'`
+Thay vì đổi PATH, có thể truyền `-FlutterPath 'D:\flutter-sos-3.50.0\bin\flutter.bat'`
 vào script build để chọn SDK riêng trực tiếp. SDK sai sẽ bị chặn trước compile.
 
 ## Build từ bất kỳ thư mục PowerShell nào
@@ -76,3 +81,41 @@ Nếu máy B build đúng profile vẫn canceled, kiểm tra cùng APK vừa cà
 điện thoại/tài khoản và lấy log Google của lượt đó. Không coi toolchain check PASS
 là bằng chứng Google Login trên máy B đã PASS. Không tạo OAuth client mới khi package,
 SHA-1 và Web Client ID thực tế vẫn đúng.
+
+## Phạm vi DryRun và kiểm tra sau build
+
+Chạy trong SOS.Mobile (hoặc dùng đường dẫn tuyệt đối tới script):
+
+```powershell
+.\tools\build_wan_release_apk.ps1 -FlutterPath 'C:\src\flutter\bin\flutter.bat' -ApiBaseUrl 'https://REAL_HOST/api' -SignalRHubUrl 'https://REAL_HOST/hubs/safety-alerts' -BuildNumber 7 -DryRun
+```
+
+Thay REAL_HOST bằng host HTTPS thật đang hoạt động. Bỏ -DryRun để build.
+DryRun kiểm tra URL HTTPS/path, Web client ID nếu truyền override, Flutter version
++ revision, Java thực tế của Flutter, sự tồn tại/hash pubspec.lock, sự tồn tại
+android/key.properties và định dạng ExpectedSigningSha1. DryRun chưa đọc/kiểm tra
+mật khẩu/keystore, chưa restore dependency, chưa kiểm tra Android Build-Tools, chưa
+xác minh chữ ký APK hoặc khả năng truy cập URL. Nó không tạo APK/cài app, không đổi
+signing hoặc global PATH/JAVA_HOME; doctor có thể gọi mạng và Flutter có thể khởi tạo
+cache SDK khi chạy lần đầu.
+
+Lockfile hiện yêu cầu Dart >=3.13.0 <4.0.0 và Flutter >=3.47.0, được đáp ứng ở mức
+phiên bản bởi Dart 3.14.0 / Flutter 3.50.0. Tương thích thực tế do restore với
+--enforce-lockfile kiểm tra khi build thật; không tự sửa/xóa lockfile để vượt lỗi.
+
+Sau build thành công, kiểm tra metadata và APK:
+
+```powershell
+Get-Item .\build\distribution\community-sos-wan-build7.apk
+Get-Content .\build\distribution\community-sos-wan-build7.apk.json
+Get-FileHash .\build\distribution\community-sos-wan-build7.apk -Algorithm SHA256
+```
+
+Dòng Verified release APK chỉ được in sau apksigner verify, đối chiếu SHA-1 release,
+application ID và từ chối debuggable. SHA-256 tính lại phải khớp apkSha256 trong JSON.
+Giữ cùng keystore cũ; không tạo key mới hoặc đổi OAuth/Firebase khi migrate SDK.
+
+Gradle Wrapper, AGP/Kotlin và các cờ android.newDsl=false, android.builtInKotlin=false,
+kotlin.incremental=false giữ nguyên. Cảnh báo KGP có thể vẫn xuất hiện: chưa migration
+sang Built-in Kotlin, chưa nâng plugin Android trong thay đổi này. Build thành công
+không đồng nghĩa Google Login hoặc tất cả plugin đã được kiểm chứng runtime.

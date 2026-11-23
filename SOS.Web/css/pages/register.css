@@ -65,14 +65,21 @@
       background: var(--surface-soft);
       border: 1px solid var(--control-border);
       border-right: none;
-      border-radius: 6px 0 0 6px;
+      border-radius: var(--radius-control) 0 0 var(--radius-control);
       font-size: 0.95rem;
       white-space: nowrap;
     }
-    .phone-input input {
-      border-radius: 0 6px 6px 0;
+    .auth-surface .phone-input .form-control {
+      border-radius: 0 var(--radius-control) var(--radius-control) 0;
       flex: 1;
-      min-width: 0;
+    }
+    .phone-input:focus-within {
+      border-radius: var(--radius-control);
+      outline: 3px solid #78934e;
+      outline-offset: 3px;
+    }
+    .auth-surface .phone-input .form-control:focus-visible {
+      outline: none;
     }
     
     .password-wrapper {
@@ -195,6 +202,5 @@
 .form-group { min-width: 0; }
 @media (max-width: 600px) {
   .form-row { flex-direction: column; }
-  .phone-input input { min-width: 0; }
   .auth-header p { font-size: .85rem; }
 }

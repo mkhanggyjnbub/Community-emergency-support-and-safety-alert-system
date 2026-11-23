@@ -239,26 +239,33 @@ class SafetyCircleProvider extends ChangeNotifier {
     if (_disposed || busy) {
       throw StateError('A Safety Circle change is already in progress.');
     }
+    final previousVerified = _verified;
+    final previousFetchedAt = fetchedAt;
+    final previousError = error;
     final revision = ++_revision;
     _loadFuture = null;
     loading = false;
     busy = true;
-    _verified = false;
-    fetchedAt = null;
     error = null;
     _notify();
     try {
-      await _cache?.invalidateDisplayCache();
-      if (!_current(revision)) throw StateError('Session changed.');
       final value = await action();
       if (!_current(revision)) throw StateError('Session changed.');
+      await _cache?.invalidateDisplayCache();
+      if (!_current(revision)) throw StateError('Session changed.');
+      _verified = false;
+      fetchedAt = null;
       apply?.call(value);
       // Publish confirmed changes before fetching a fresh, complete snapshot.
       _notify();
       await _load();
       if (!_current(revision)) throw StateError('Session changed.');
     } catch (_) {
-      if (_current(revision)) error = _updateError;
+      if (_current(revision)) {
+        _verified = previousVerified;
+        fetchedAt = previousFetchedAt;
+        error = previousError;
+      }
       rethrow;
     } finally {
       if (_current(revision)) {

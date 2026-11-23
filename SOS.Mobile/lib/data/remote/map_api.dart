@@ -7,6 +7,7 @@ import '../../models/danger_zone_model.dart';
 import '../../models/location_model.dart';
 import '../../models/map_directions_model.dart';
 import '../../models/safety_verification_model.dart';
+import '../../utils/uuid_v7.dart';
 import 'api_client.dart';
 
 class MapApi {
@@ -169,11 +170,14 @@ class MapApi {
     if (input.imagePath == null || input.imagePath!.isEmpty) {
       throw const FormatException('A dangerous route photo is required.');
     }
+    final requestId = UuidV7.generate();
     final response = await _client.uploadFile(
       '${ApiConstants.map}/dangerous-routes',
       filePath: input.imagePath!,
       fileField: 'image',
+      headers: {'Idempotency-Key': requestId},
       fields: {
+        'clientRequestId': requestId,
         'routeName': input.name,
         'description': input.description ?? '',
         'startLatitude': input.startLatitude.toString(),

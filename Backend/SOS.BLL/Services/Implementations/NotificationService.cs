@@ -9,6 +9,7 @@ using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
 using SOS.BLL.DTOs.Notifications;
+using SOS.BLL.Policies.Credibility;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -279,9 +280,14 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         if (notificationId == Guid.Empty)
             throw new ArgumentException(null, nameof(notificationId));
         await GetManagedNotificationActorAsync(staffId, cancellationToken);
+        if (await _notificationRepository.CancelScheduledNotificationAsync(
+                notificationId, staffId, cancellationToken) > 0)
+            return;
         var notification = await _notificationRepository.GetCreatedNotificationAsync(
             notificationId, staffId, true, cancellationToken)
             ?? throw new KeyNotFoundException("Notification not found.");
+        if (notification.LifecycleStatus == NotificationConstants.ProcessingStatus)
+            throw new ConflictException("Notification delivery has already started.");
         notification.IsHiddenByCreator = true;
         await _notificationRepository.SaveChangesAsync(cancellationToken);
     }
@@ -581,6 +587,52 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             NotificationConstants.CredibilityTarget,
             recipientUserId,
             cancellationToken);
+
+    public Task NotifyCredibilityLevelChangedAsync(
+        Guid recipientUserId,
+        int previousScore,
+        int newScore,
+        string previousLevel,
+        string newLevel,
+        CancellationToken cancellationToken = default)
+    {
+        var crossedFullAccessThreshold =
+            previousScore < CredibilityLevels.FullAccessMinimumScore &&
+            newScore >= CredibilityLevels.FullAccessMinimumScore;
+        var (title, content) = newLevel switch
+        {
+            nameof(CredibilityLevel.Restricted) => (
+                "Your credibility is now Restricted",
+                "Community contributions are heavily limited and Supporter features are unavailable until your score reaches 50."),
+            nameof(CredibilityLevel.Critical) => (
+                "Your credibility is now Critical",
+                "Public contributions require review and Supporter features remain unavailable."),
+            _ when crossedFullAccessThreshold => (
+                "Your credibility restrictions have been lifted",
+                "Community and Supporter features are available again."),
+            nameof(CredibilityLevel.Warning) => (
+                "Your credibility is now Warning",
+                "Stronger restrictions were eased, but daily quotas and moderator review remain until your score reaches 90."),
+            nameof(CredibilityLevel.Good) => (
+                "Your credibility is now Good",
+                "Most features are available with light quotas or review; full access returns at 90."),
+            _ => (
+                $"Your credibility level is now {newLevel}",
+                $"Your credibility level changed from {previousLevel} to {newLevel}. " +
+                "Your feature access status has been refreshed.")
+        };
+
+        return QueueUserDomainNotificationAsync(
+            recipientUserId,
+            null,
+            null,
+            NotificationConstants.CredibilityAccessChangedType,
+            title,
+            $"{content} Score changed from {previousScore} to {newScore}.",
+            NotificationConstants.CredibilityTarget,
+            recipientUserId,
+            cancellationToken);
+    }
 
     public Task NotifyCredibilityRestoreRequestedAsync(
         Guid requesterUserId,
@@ -1398,8 +1450,9 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             canonicalAddress ?? ResolveCanonicalAddress(notification),
             cancellationToken);
         var userIds = targets.AppUserIds.Distinct().ToArray();
+        var includeCreator = string.Equals(notification.TargetType, "credibility_restriction_rule", StringComparison.Ordinal);
         var staffIds = targets.StaffIds
-            .Where(staffId => staffId != notification.CreatedByStaffId)
+            .Where(staffId => includeCreator || staffId != notification.CreatedByStaffId)
             .Distinct()
             .ToArray();
         if (userIds.Length == 0 && staffIds.Length == 0)

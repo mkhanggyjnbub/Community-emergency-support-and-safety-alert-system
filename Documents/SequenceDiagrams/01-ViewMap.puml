@@ -1,5 +1,6 @@
-@startuml View_Map_Sequence_Diagram
-title View Map Sequence Diagram
+@startuml ViewMapSequenceDiagram
+title View Map Sequence Diagram — Base Map Only
+
 skinparam monochrome true
 skinparam backgroundColor white
 skinparam shadowing false
@@ -31,50 +32,126 @@ skinparam sequence {
   ParticipantPadding 16
   BoxPadding 8
 }
-actor User
-boundary ":MapView" as View <<boundary>>
-participant ":MapController" as Controller <<controller>>
-participant ":MapService" as Service <<service>>
-participant ":MapboxProviderConfiguration" as Config <<service>>
-participant ":MapMappings" as Mappings <<module>>
-participant ":MapboxSDK" as SDK <<module>>
-participant ":MapboxAPI" as Mapbox <<remote>>
-User -> View: 1. Open map
+
+autonumber
+
+actor "Người dùng" as User
+boundary "map.html / app.js" as View
+control "mapPage.js" as MapPage
+control "mapService.js" as WebService
+control "mapApi.js" as MapApi
+control "apiClient.js" as ApiClient
+control "MapController" as Controller
+control "MapService" as Service
+participant "MapboxProviderConfiguration" as ProviderConfig
+participant "MapMappings" as Mappings
+participant "Mapbox GL JS" as SDK
+participant "Mapbox CDN / API" as Mapbox <<external>>
+
+note over User, Mapbox
+  Phạm vi: chỉ tải và hiển thị base map.
+  Không gồm tìm kiếm, xem vị trí, checkpoint, vùng/đường nguy hiểm,
+  SOS, chỉ đường, realtime hoặc các overlay khác.
+end note
+
+User -> View: Mở /pages/map/map.html
 activate View
-View -> Controller: 1.1 GET /api/Map/configuration
-activate Controller
-alt <color:black>Configuration request fails</color>
-  Controller --> View: 1.1.1 Return error response or timeout
-  deactivate Controller
-  View --> User: 1.2 Show configuration error and retry
-else <color:black>Configuration request succeeds</color>
-  Controller -> Service: 1.1.1 GetProviderConfiguration()
+View -> MapPage: mountMap(mapPage, session)
+activate MapPage
+MapPage -> MapPage: getElements(root)\nsetLoading(elements, true)
+
+MapPage -> WebService: loadConfiguration()
+activate WebService
+WebService -> MapApi: getConfiguration()
+activate MapApi
+MapApi -> ApiClient: get("/map/configuration")
+activate ApiClient
+ApiClient -> Controller: GET /api/Map/configuration
+
+alt API trả về thành công
+  activate Controller
+  Controller -> Service: GetProviderConfiguration()
   activate Service
-  Service -> Config: 1.1.1.1 GetConfiguration()
-  Config --> Service: 1.1.1.1.1 Return value
-  Service -> Mappings: 1.1.1.2 ToResponse(configuration)
-  Mappings --> Service: 1.1.1.2.1 Return value
-  Service --> Controller: 1.1.2 Return value
+  Service -> ProviderConfig: GetConfiguration()
+  activate ProviderConfig
+  ProviderConfig --> Service: MapProviderConfigurationData
+  deactivate ProviderConfig
+  Service -> Mappings: ToResponse(configuration)
+  activate Mappings
+  Mappings --> Service: MapProviderConfigurationResponse
+  deactivate Mappings
+  Service --> Controller: configuration
   deactivate Service
-  Controller --> View: 1.2 Return success response (200 OK)
+  Controller --> ApiClient: 200 OK + JSON
   deactivate Controller
-  alt <color:black>Configuration is invalid</color>
-    View --> User: 1.3 Show map configuration error and retry
-  else <color:black>Configuration is valid</color>
-  View -> SDK: 1.3 Initialize map
-  activate SDK
-  SDK -> Mapbox: 1.3.1 Request style and tiles
-  alt <color:black>Map resources fail</color>
-    Mapbox --> SDK: 1.3.1.1 Return error or timeout
-    SDK --> View: 1.3.2 Return error
-    View --> User: 1.4 Show loading error and retry
-  else <color:black>Map resources load</color>
-    Mapbox --> SDK: 1.3.1.1 Return value
-    SDK --> View: 1.3.2 Return result
-    View --> User: 1.4 Render map
+  ApiClient --> MapApi: configuration
+  deactivate ApiClient
+  MapApi --> WebService: configuration
+  deactivate MapApi
+  WebService --> MapPage: configuration
+  deactivate WebService
+
+  alt configuration.isConfigured = false
+    MapPage -> MapPage: throw Error("Mapbox access token is not configured")
+    MapPage -> MapPage: normalizeMapInitializationError(error)\nshowMapError(...)
+    MapPage --> User: Hiển thị lỗi cấu hình và nút Reload
+  else configuration.isConfigured = true
+    MapPage -> MapPage: loadMapboxSdk(configuration.sdkVersion)
+    MapPage -> Mapbox: GET mapbox-gl.css và mapbox-gl.js
+    activate Mapbox
+    alt SDK lỗi tải hoặc quá 15 giây
+      Mapbox --> MapPage: error / timeout
+      deactivate Mapbox
+      MapPage -> MapPage: normalizeMapInitializationError(error)\nshowMapError(...)
+      MapPage --> User: Hiển thị lỗi tải SDK và nút Reload
+    else SDK sẵn sàng
+      Mapbox --> MapPage: CSS + JavaScript
+      deactivate Mapbox
+      MapPage -> MapPage: ensureMapboxSupport()
+      MapPage -> SDK: supported()
+      activate SDK
+      alt Trình duyệt không hỗ trợ WebGL 2
+        SDK --> MapPage: false
+        deactivate SDK
+        MapPage -> MapPage: showMapError(WEBGL_UNAVAILABLE_MESSAGE)
+        MapPage --> User: Hiển thị hướng dẫn bật WebGL 2
+      else WebGL 2 được hỗ trợ
+        SDK --> MapPage: true
+        MapPage -> SDK: new mapboxgl.Map(apiKey, styleUrl,\ncenter=[109.8, 14.0], zoom=5)
+        SDK -> Mapbox: Tải style và map tiles
+        activate Mapbox
+        alt Resource lỗi hoặc base map quá 20 giây
+          Mapbox --> SDK: error / timeout
+          deactivate Mapbox
+          SDK --> MapPage: error event / rejected promise
+          deactivate SDK
+          MapPage -> MapPage: normalizeMapInitializationError(error)\nshowMapError(...)
+          MapPage --> User: Hiển thị lỗi tải bản đồ và nút Reload
+        else Base map tải thành công
+          Mapbox --> SDK: style + tiles
+          deactivate Mapbox
+          SDK --> MapPage: load event
+          deactivate SDK
+          MapPage -> MapPage: applyVietnamLocalization(map)\naddVietnamMaritimeLabels(map)
+          MapPage --> View: Render map vào #emergency-map
+          View --> User: Hiển thị bản đồ tương tác
+        end
+      end
+    end
   end
-  deactivate SDK
-  end
+else API lỗi, timeout hoặc response không hợp lệ
+  ApiClient --> MapApi: throw Error
+  deactivate ApiClient
+  MapApi --> WebService: propagate Error
+  deactivate MapApi
+  WebService --> MapPage: propagate Error
+  deactivate WebService
+  MapPage -> MapPage: normalizeMapInitializationError(error)\nshowMapError(...)
+  MapPage --> User: Hiển thị lỗi và nút Reload
 end
+
+MapPage -> MapPage: setLoading(elements, false)
+deactivate MapPage
 deactivate View
+
 @enduml

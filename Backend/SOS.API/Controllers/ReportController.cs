@@ -57,7 +57,25 @@ public sealed class ReportController : ControllerBase
     }
 
     [Authorize(Roles = "Customer,Supporter")]
-    [EnableRateLimiting("reports")]
+    [HttpGet("submission-access")]
+    public async Task<IActionResult> GetSubmissionAccess(CancellationToken cancellationToken)
+    {
+        var reporter = ResolveSubject(AuthConstants.UserLoginType);
+        if (reporter is null)
+            return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        try
+        {
+            return Ok(ApiResponse<ReportSubmissionAccessResponse>.Ok(
+                await _reportService.GetSubmissionAccessAsync(reporter.Value, cancellationToken),
+                "Report submission access retrieved successfully."));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [Authorize(Roles = "Customer,Supporter")]
     [HttpPost("submit")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(6 * 1024 * 1024)]
@@ -68,12 +86,12 @@ public sealed class ReportController : ControllerBase
         return await Create(new CreateReportRequest(form.TargetType, form.TargetId, form.Reason)
         {
             BehaviorId = form.BehaviorId, Image = stream, ImageFileName = form.Image?.FileName,
-            ImageContentType = form.Image?.ContentType, ImageSizeBytes = form.Image?.Length ?? 0
+            ImageContentType = form.Image?.ContentType, ImageSizeBytes = form.Image?.Length ?? 0,
+            ClientRequestId = form.ClientRequestId
         }, cancellationToken);
     }
 
     [Authorize(Roles = "Customer,Supporter")]
-    [EnableRateLimiting("reports")]
     [HttpPost]
     [ProducesResponseType<ApiResponse<CreatedReportResponse>>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Create([FromBody] CreateReportRequest request, CancellationToken cancellationToken)
@@ -82,11 +100,14 @@ public sealed class ReportController : ControllerBase
         if (reporter is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
         if (request.BehaviorId is null || request.BehaviorId == Guid.Empty)
             return BadRequest(ApiResponse<object>.Fail("Select a violation behavior before submitting your report."));
+        if (request.ClientRequestId is null
+            && Guid.TryParse(Request.Headers["Idempotency-Key"].FirstOrDefault(), out var headerRequestId))
+            request = request with { ClientRequestId = headerRequestId };
         try
         {
             var result = await _reportService.CreateAsync(reporter.Value, request, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, ApiResponse<CreatedReportResponse>.Ok(result,
-                "Your report has been submitted and is pending review."));
+                "Your report has been submitted."));
         }
         catch (ArgumentException exception)
         {

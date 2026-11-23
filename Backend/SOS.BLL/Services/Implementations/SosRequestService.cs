@@ -18,7 +18,6 @@ public sealed class SosRequestService : ISosRequestService
     private readonly IUserRepository _userRepository;
     private readonly INotificationService _notificationService;
     private readonly ISafetyCircleRepository _safetyCircleRepository;
-    private readonly IAutomatedViolationDetectionService? _automatedViolationDetection;
     private readonly ISosDispatchService? _sosDispatchService;
     private readonly ISosRealtimePublisher? _realtime;
     private readonly IRescueRepository? _rescueRepository;
@@ -29,7 +28,6 @@ public sealed class SosRequestService : ISosRequestService
         IUserRepository userRepository,
         INotificationService notificationService,
         ISafetyCircleRepository safetyCircleRepository,
-        IAutomatedViolationDetectionService? automatedViolationDetection = null,
         ILogger<SosRequestService>? logger = null,
         ISosDispatchService? sosDispatchService = null,
         ISosRealtimePublisher? realtime = null,
@@ -39,7 +37,6 @@ public sealed class SosRequestService : ISosRequestService
         _userRepository = userRepository;
         _notificationService = notificationService;
         _safetyCircleRepository = safetyCircleRepository;
-        _automatedViolationDetection = automatedViolationDetection;
         _logger = logger ?? NullLogger<SosRequestService>.Instance;
         _sosDispatchService = sosDispatchService;
         _realtime = realtime;
@@ -285,29 +282,6 @@ public sealed class SosRequestService : ISosRequestService
             result.Entity.SettingsSnapshot,
             "notifySafetyCircle",
             requester.NotifySafetyCircle);
-        if (result.Created && _automatedViolationDetection is not null)
-        {
-            try
-            {
-                await _automatedViolationDetection.EvaluateSosCreatedAsync(
-                    requesterUserId,
-                    result.Entity.SosRequestId,
-                    result.Entity.TriggeredAt,
-                    cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                // Detection must never block delivery of a real emergency request.
-                _logger.LogError(
-                    exception,
-                    "Automatic SOS violation detection failed for request {SosRequestId}.",
-                    result.Entity.SosRequestId);
-            }
-        }
         if (notifySupportersAndDispatchers || notifySafetyCircle)
         {
             if (_sosDispatchService is not null)

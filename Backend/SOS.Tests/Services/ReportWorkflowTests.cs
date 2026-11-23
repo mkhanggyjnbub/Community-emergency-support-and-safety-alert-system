@@ -73,7 +73,7 @@ public sealed class ReportWorkflowTests
         var result = await Service().GetByIdAsync(_id, default);
         Assert.AreEqual(type, result.Target.Type);
         Assert.IsTrue(result.Target.IsAvailable);
-        CollectionAssert.AreEqual(new[] { "reviewing" }, result.AllowedNextStatuses.ToArray());
+        CollectionAssert.AreEqual(new[] { "valid", "invalid" }, result.AllowedNextStatuses.ToArray());
         var json = JsonSerializer.Serialize(result);
         Assert.IsFalse(json.Contains("hidden@example.test"));
         Assert.IsFalse(json.Contains("hidden-hash"));
@@ -131,7 +131,8 @@ public sealed class ReportWorkflowTests
     }
 
     [TestMethod]
-    [DataRow("pending", "reviewing", null)]
+    [DataRow("pending", "valid", "  Confirmed  ")]
+    [DataRow("pending", "invalid", "  Not supported  ")]
     [DataRow("reviewing", "valid", "  Confirmed  ")]
     [DataRow("reviewing", "invalid", "  Not supported  ")]
     public async Task Update_AllowedTransitionUsesObservedStateAndReturnsPersistedTime(string expected, string status, string? note)
@@ -155,8 +156,7 @@ public sealed class ReportWorkflowTests
     }
 
     [TestMethod]
-    [DataRow("pending", "valid")]
-    [DataRow("pending", "invalid")]
+    [DataRow("pending", "reviewing")]
     [DataRow("reviewing", "pending")]
     [DataRow("reviewing", "reviewing")]
     [DataRow("valid", "reviewing")]
@@ -189,9 +189,9 @@ public sealed class ReportWorkflowTests
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.UpdateStatusAsync(_id, _reviewer,
             new("valid", "reviewing", DateTime.SpecifyKind(_now, DateTimeKind.Unspecified), "Reason"), default));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.UpdateStatusAsync(Guid.Empty, _reviewer,
-            new("reviewing", "pending"), default));
+            new("invalid", "pending", ReviewNote: "Reason"), default));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.UpdateStatusAsync(_id, Guid.Empty,
-            new("reviewing", "pending"), default));
+            new("invalid", "pending", ReviewNote: "Reason"), default));
         NoWrite();
     }
 
@@ -200,14 +200,14 @@ public sealed class ReportWorkflowTests
     [DataRow(ReportStatusWriteOutcome.NotFound)]
     public async Task Update_ConcurrentWriteOrMissingResultDoesNotClaimSuccess(ReportStatusWriteOutcome outcome)
     {
-        _reports.Setup(r => r.UpdateStatusAsync(_id, _reviewer, "pending", null, "reviewing", null,
+        _reports.Setup(r => r.UpdateStatusAsync(_id, _reviewer, "pending", null, "invalid", "Reason",
             _now, It.IsAny<CancellationToken>())).ReturnsAsync(new ReportStatusWriteResult(outcome));
         if (outcome == ReportStatusWriteOutcome.Conflict)
             await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().UpdateStatusAsync(_id, _reviewer,
-                new("reviewing", "pending"), default));
+                new("invalid", "pending", ReviewNote: "Reason"), default));
         else
             await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().UpdateStatusAsync(_id, _reviewer,
-                new("reviewing", "pending"), default));
+                new("invalid", "pending", ReviewNote: "Reason"), default));
     }
 
     [TestMethod]
@@ -217,7 +217,7 @@ public sealed class ReportWorkflowTests
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().ReviewCommentReportAsync(_id, _reviewer,
             new("valid", "Reason"), default));
         await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().ReviewCommentReportAsync(_id, _reviewer,
-            new("valid", "Reason", "pending"), default));
+            new("valid", "Reason", "valid"), default));
         NoWrite();
     }
 

@@ -27,6 +27,7 @@ public static class NotificationConstants
     public const string MapModerationRequestType = "map_moderation_request";
     public const string MapModerationResultType = "map_moderation_result";
     public const string CredibilityPointChangedType = "credibility_point_changed";
+    public const string CredibilityAccessChangedType = "credibility_access_changed";
     public const string CredibilityRestoreRequestedType = "credibility_restore_requested";
     public const string CredibilityRestoreReviewedType = "credibility_restore_reviewed";
     public const string ViolationPenaltyAppliedType = "violation_penalty_applied";
@@ -52,6 +53,7 @@ public static class NotificationConstants
     public const string DispatchedDeliveryStatus = "dispatched";
     public const string FailedDeliveryStatus = "failed";
     public const string ScheduledStatus = "scheduled";
+    public const string CancelledStatus = "cancelled";
     public const string ProcessingStatus = "processing";
     public const string SentStatus = "sent";
     public const string FailedStatus = "failed";

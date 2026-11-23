@@ -10,6 +10,7 @@ using SOS.BLL.Options;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Models;
+using SOS.DAL.ExternalServices.Caching;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
 
@@ -24,6 +25,9 @@ public sealed class CommentService : ICommentService
     private readonly ICommentRealtimePublisher? _realtimePublisher;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<CommentService>? _logger;
+    private readonly ICommentRateLimitCompletionQueue? _completionQueue;
+    private readonly int _renewRetryCount;
+    private readonly TimeSpan _renewRetryDelay;
 
     public CommentService(
         ICommentRepository repository,
@@ -32,7 +36,9 @@ public sealed class CommentService : ICommentService
         ICommentModerationClient moderationClient,
         TimeProvider? timeProvider = null,
         ICommentRealtimePublisher? realtimePublisher = null,
-        ILogger<CommentService>? logger = null)
+        ILogger<CommentService>? logger = null,
+        ICommentRateLimitCompletionQueue? completionQueue = null,
+        IOptions<RedisOptions>? redisOptions = null)
     {
         _repository = repository;
         _moderationClient = moderationClient;
@@ -41,6 +47,10 @@ public sealed class CommentService : ICommentService
         _realtimePublisher = realtimePublisher;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
+        _completionQueue = completionQueue;
+        var redisSettings = redisOptions?.Value ?? new RedisOptions();
+        _renewRetryCount = redisSettings.TransientRetryCount;
+        _renewRetryDelay = TimeSpan.FromMilliseconds(redisSettings.TransientRetryDelayMilliseconds);
     }
 
     public async Task<CommentListResponse> GetAsync(
@@ -106,18 +116,32 @@ public sealed class CommentService : ICommentService
             throw new DuplicateCommentException();
         }
 
-        var rateLimit = await _rateLimitStore.TryReserveAsync(
-            new CommentRateLimitRequest(
+        var rateLimitRequest = new CommentRateLimitRequest(
+            authorUserId,
+            targetType,
+            request.TargetId,
+            contentHash,
+            _rateLimitOptions.CooldownSeconds,
+            _rateLimitOptions.ShortTermLimit,
+            _rateLimitOptions.ShortTermWindowSeconds,
+            _rateLimitOptions.DuplicateWindowSeconds,
+            _rateLimitOptions.MaxRetryAfterSeconds);
+        var rateLimit = await _rateLimitStore.TryReserveAsync(rateLimitRequest, cancellationToken);
+        if (rateLimit.Outcome == CommentRateLimitOutcome.Duplicate)
+        {
+            recentContents = await _repository.GetRecentContentsAsync(
                 authorUserId,
                 targetType,
                 request.TargetId,
-                contentHash,
-                _rateLimitOptions.CooldownSeconds,
-                _rateLimitOptions.ShortTermLimit,
-                _rateLimitOptions.ShortTermWindowSeconds,
-                _rateLimitOptions.DuplicateWindowSeconds,
-                _rateLimitOptions.MaxRetryAfterSeconds),
-            cancellationToken);
+                now.UtcDateTime.AddSeconds(-_rateLimitOptions.DuplicateWindowSeconds),
+                cancellationToken);
+            if (recentContents.Any(item => ComputeDuplicateHash(item) == contentHash))
+                throw new DuplicateCommentException();
+            var removed = await _rateLimitStore.RemoveDuplicateAsync(
+                authorUserId, targetType, request.TargetId, contentHash, cancellationToken);
+            if (!removed) throw new CommentRateLimitUnavailableException();
+            rateLimit = await _rateLimitStore.TryReserveAsync(rateLimitRequest, cancellationToken);
+        }
         if (rateLimit.Outcome == CommentRateLimitOutcome.Unavailable)
             throw new CommentRateLimitUnavailableException();
         if (rateLimit.Outcome == CommentRateLimitOutcome.Duplicate)
@@ -151,7 +175,8 @@ public sealed class CommentService : ICommentService
                 throw new CommentModerationUnavailableException();
             }
             operation.Token.ThrowIfCancellationRequested();
-            if (!await _rateLimitStore.RenewAsync(reservation, operation.Token))
+            var renewalResult = await RenewWithRetryAsync(reservation, operation.Token);
+            if (renewalResult != CommentRateLimitRenewalOutcome.Renewed)
                 throw new CommentRateLimitUnavailableException();
             created = await _repository.CreateAsync(
                 authorUserId,
@@ -163,7 +188,7 @@ public sealed class CommentService : ICommentService
                 moderation,
                 operation.Token);
             persisted = true;
-            await _rateLimitStore.CompleteAsync(reservation, CancellationToken.None);
+            await CompletePersistedReservationAsync(reservation);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && operation.IsCancellationRequested)
         {
@@ -207,13 +232,73 @@ public sealed class CommentService : ICommentService
             while (true)
             {
                 await Task.Delay(TimeSpan.FromSeconds(10), _timeProvider, stopToken);
-                if (await _rateLimitStore.RenewAsync(reservation, stopToken)) continue;
-                _logger?.LogWarning("Comment reservation lease was lost; cancelling creation.");
+                var result = await RenewWithRetryAsync(reservation, stopToken);
+                if (result == CommentRateLimitRenewalOutcome.Renewed) continue;
+                _logger?.LogWarning(
+                    "Comment reservation renewal ended with {Outcome}; cancelling creation before persistence.",
+                    result);
                 await operation.CancelAsync();
                 return;
             }
         }
         catch (OperationCanceledException) when (stopToken.IsCancellationRequested) { }
+    }
+
+    private async Task<CommentRateLimitRenewalOutcome> RenewWithRetryAsync(
+        CommentRateLimitReservation reservation,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            var result = await _rateLimitStore.RenewAsync(reservation, cancellationToken);
+            if (result.Outcome != CommentRateLimitRenewalOutcome.TemporarilyUnavailable
+                || attempt >= _renewRetryCount)
+                return result.Outcome;
+
+            _logger?.LogWarning(
+                "Redis comment renewal is temporarily unavailable; retrying while the 30-second lease has safety margin.");
+            await Task.Delay(_renewRetryDelay, _timeProvider, cancellationToken);
+        }
+    }
+
+    private async Task CompletePersistedReservationAsync(CommentRateLimitReservation reservation)
+    {
+        CommentRateLimitCompletionResult completion;
+        try
+        {
+            completion = await _rateLimitStore.CompleteAsync(reservation, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(
+                "Redis comment completion threw {ExceptionType} after PostgreSQL committed; queuing reconciliation.",
+                exception.GetType().Name);
+            completion = new(CommentRateLimitCompletionOutcome.TemporarilyUnavailable);
+        }
+
+        if (completion.Outcome is CommentRateLimitCompletionOutcome.Completed
+            or CommentRateLimitCompletionOutcome.AlreadyCompleted)
+            return;
+
+        _logger?.LogCritical(
+            "Redis comment completion is unconfirmed after PostgreSQL committed; queuing background reconciliation.");
+        if (_completionQueue is null)
+        {
+            _logger?.LogCritical(
+                "No Redis comment completion queue is registered; operator reconciliation is required.");
+            return;
+        }
+
+        try
+        {
+            await _completionQueue.EnqueueAsync(reservation, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogCritical(
+                "Could not queue Redis comment completion after PostgreSQL committed. ExceptionType={ExceptionType}.",
+                exception.GetType().Name);
+        }
     }
 
     public async Task<string> RequireRealtimeAccessAsync(
@@ -265,6 +350,16 @@ public sealed class CommentService : ICommentService
             _timeProvider.GetUtcNow().UtcDateTime,
             cancellationToken);
         if (!deleted) throw new KeyNotFoundException("Comment not found.");
+        var duplicateRemoved = await _rateLimitStore.RemoveDuplicateAsync(
+            comment.AuthorUserId,
+            comment.TargetType,
+            comment.TargetId,
+            ComputeDuplicateHash(comment.Content),
+            CancellationToken.None);
+        if (!duplicateRemoved)
+            _logger?.LogWarning(
+                "The Redis duplicate key for deleted comment {CommentId} could not be removed immediately.",
+                comment.CommentId);
         if (_realtimePublisher is not null)
         {
             await _realtimePublisher.PublishDeletedAsync(

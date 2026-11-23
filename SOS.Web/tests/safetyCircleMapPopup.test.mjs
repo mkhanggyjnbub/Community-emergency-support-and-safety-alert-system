@@ -27,14 +27,13 @@ test("popup formats friendly relative update times", () => {
   expect(formatLiveLocationAge("2026-11-04T11:00:00Z", now)).toBe("1 hour ago");
 });
 
-test("Vietnamese address fallback remains localized", () => {
-  expect(UNKNOWN_LIVE_LOCATION_ADDRESS).toBe("Không xác định được địa chỉ");
+test("address fallback is presented in English", () => {
+  expect(UNKNOWN_LIVE_LOCATION_ADDRESS).toBe("Address unavailable");
 });
 
-test("device details require fresh data and separate SSID consent", () => {
+test("device details require fresh battery data", () => {
   const sample = { ...location, speed: 3, accuracy: 5, device: {
-    capturedAt: new Date(now).toISOString(), batteryPercentage: 65, isCharging: true,
-    networkType: "wifi", wifiSsidConsent: false, wifiSsid: "Private Wi-Fi", wifiSsidStatus: "available",
+    capturedAt: new Date(now).toISOString(), batteryPercentage: 65, networkType: "wifi",
   } };
   expect(memberLocationDetails(sample, true, 1200, now)).toMatchObject({
     battery: "65%", accuracy: "±5 m", distance: "1.2 km",

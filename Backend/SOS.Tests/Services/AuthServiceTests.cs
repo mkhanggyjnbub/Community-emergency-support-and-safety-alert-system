@@ -2758,6 +2758,9 @@ public sealed class AuthServiceTests
         public List<string> InvalidatedPurposes { get; } = [];
         public int FindLatestCallCount { get; private set; }
 
+        public Task<bool> WasRegistrationChallengeRevokedWithAccountUpdateAsync(Guid userId, string purpose,
+            CancellationToken cancellationToken = default) => Task.FromResult(false);
+
         public Task<AuthToken?> FindLatestAsync(Guid ownerId, bool isStaff, string purpose, CancellationToken cancellationToken = default)
         {
             FindLatestCallCount++;

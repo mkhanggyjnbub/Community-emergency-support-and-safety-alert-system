@@ -336,6 +336,48 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    public async Task ProcessPolicyChangeBroadcast_IncludesActiveCreatorAndOtherTargets()
+    {
+        var creatorId = Guid.NewGuid();
+        var otherStaffId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var notification = new Notification
+        {
+            NotificationId = Guid.NewGuid(),
+            CreatedByStaffId = creatorId,
+            NotificationType = "credibility_access_changed",
+            Title = "Policy changed",
+            Content = "The credibility access policy changed.",
+            TargetType = "credibility_restriction_rule",
+            TargetId = Guid.NewGuid(),
+            CreatedAt = DateTime.UtcNow.AddMinutes(-1),
+            LifecycleStatus = NotificationConstants.ProcessingStatus,
+            TargetAudiences = ["customer", "supporter", "staff"],
+            RecipientScope = "all",
+            DeliveryAttempts = 1
+        };
+        var repository = new NotificationRepositoryStub
+        {
+            ClaimedNotifications = [notification],
+            TargetAppUserIds = [userId],
+            TargetStaffIds = [creatorId, otherStaffId]
+        };
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub(), publisher, NullLogger<NotificationService>.Instance);
+
+        await service.ProcessDueScheduledNotificationsAsync();
+
+        CollectionAssert.AreEquivalent(
+            new[] { creatorId, otherStaffId },
+            notification.NotificationRecipients.Where(item => item.StaffId.HasValue)
+                .Select(item => item.StaffId!.Value).ToArray());
+        Assert.AreEqual(userId, notification.NotificationRecipients.Single(item => item.AppUserId.HasValue).AppUserId);
+        Assert.AreEqual(NotificationConstants.SentStatus, notification.LifecycleStatus);
+    }
+
+    [TestMethod]
     public async Task QueueSafetyCircleRequest_StagesOneNotificationForOwner()
     {
         var ownerId = Guid.NewGuid();
@@ -488,6 +530,37 @@ public sealed class NotificationServiceTests
         CollectionAssert.AreEqual(
             new[] { activeAdministratorId },
             publisher.PublishedStaffRecipientIds.ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(50, 49, "Warning", "Restricted", "Your credibility is now Restricted")]
+    [DataRow(20, 19, "Restricted", "Critical", "Your credibility is now Critical")]
+    [DataRow(49, 50, "Restricted", "Warning", "Your credibility is now Warning")]
+    [DataRow(89, 90, "Good", "Excellent", "Your credibility restrictions have been lifted")]
+    public async Task NotifyCredibilityLevelChanged_UsesAccessSpecificMessage(
+        int previousScore,
+        int newScore,
+        string previousLevel,
+        string newLevel,
+        string expectedTitle)
+    {
+        var userId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+
+        await CreateService(repository).NotifyCredibilityLevelChangedAsync(
+            userId, previousScore, newScore, previousLevel, newLevel);
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.CredibilityAccessChangedType,
+            repository.Added.NotificationType);
+        Assert.AreEqual(expectedTitle, repository.Added.Title);
+        Assert.AreEqual(NotificationConstants.CredibilityTarget,
+            repository.Added.TargetType);
+        Assert.AreEqual(userId, repository.Added.TargetId);
+        Assert.AreEqual(userId,
+            repository.Added.NotificationRecipients.Single().AppUserId);
+        StringAssert.Contains(repository.Added.Content, previousScore.ToString());
+        StringAssert.Contains(repository.Added.Content, newScore.ToString());
     }
 
     [TestMethod]
@@ -1426,6 +1499,10 @@ public sealed class NotificationServiceTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult(AddedEntities.FirstOrDefault(notification =>
                 notification.NotificationId == notificationId && notification.CreatedByStaffId == staffId));
+
+        public Task<int> CancelScheduledNotificationAsync(
+            Guid notificationId, Guid staffId,
+            CancellationToken cancellationToken = default) => Task.FromResult(0);
 
         public void DeleteRecipient(NotificationRecipient recipient) => DeletedRecipient = recipient;
 

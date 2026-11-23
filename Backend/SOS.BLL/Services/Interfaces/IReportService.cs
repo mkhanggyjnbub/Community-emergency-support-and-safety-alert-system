@@ -16,6 +16,10 @@ public interface IReportService
     Task<CreatedReportResponse> CreateAsync(Guid reporterUserId, CreateReportRequest request,
         CancellationToken cancellationToken);
 
+    Task<ReportSubmissionAccessResponse> GetSubmissionAccessAsync(
+        Guid reporterUserId,
+        CancellationToken cancellationToken);
+
     Task<ReportListResponse> GetAsync(ReportListRequest request, CancellationToken cancellationToken);
 
     Task<CommentReportResponse> CreateCommentReportAsync(

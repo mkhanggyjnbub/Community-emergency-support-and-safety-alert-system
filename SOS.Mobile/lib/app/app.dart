@@ -1,9 +1,12 @@
+import '../data/remote/report_api.dart';
+import '../data/repositories/report_repository.dart';
 import '../providers/support_assignment_provider.dart';
 import '../data/repositories/support_assignment_repository.dart';
 import '../data/remote/support_assignment_api.dart';
 import '../data/remote/supporter_registration_api.dart';
 import '../data/repositories/supporter_registration_repository.dart';
 import '../providers/supporter_registration_provider.dart';
+
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -28,7 +31,6 @@ import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
 import '../data/remote/evidence_access_api.dart';
 import '../data/remote/credibility_api_service.dart';
-import '../data/remote/contact_api.dart';
 import '../data/remote/comment_api.dart';
 import '../data/remote/map_api.dart';
 import '../data/remote/notification_api.dart';
@@ -208,6 +210,10 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
       realtime: _notificationRealtime,
       onRealtimeNotification: (notification) {
         final currentRole = _sessionProvider.currentUser?.userType;
+        if (notification.type == 'support_assignment' &&
+            currentRole == 'Supporter') {
+          unawaited(_rescueProvider.load());
+        }
         if (notification.type.startsWith('safety_circle_')) {
           unawaited(_safetyCircleProvider.refreshFromRealtime());
         }
@@ -327,7 +333,6 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
     );
     _contactRepository = CachedContactRepository(
       ContactDao(LocalDatabase.shared),
-      ContactApi(_apiClient),
     );
     _emergencyCommunication = const AndroidEmergencyCommunicationService();
     _emergencyContactDispatcher = DeviceEmergencyContactDispatcher(
@@ -643,6 +648,14 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
           ),
         ),
         ChangeNotifierProvider(create: (_) => UserProvider()),
+        Provider<ReportRepository>(
+          create: (_) => ReportRepository(ReportApi(_apiClient)),
+        ),
+        Provider<ViolationBehaviorRepository>(
+          create: (_) => RemoteViolationBehaviorRepository(
+            ViolationBehaviorApi(_apiClient),
+          ),
+        ),
         ChangeNotifierProvider(
           create: (_) => ViolationBehaviorProvider(
             RemoteViolationBehaviorRepository(ViolationBehaviorApi(_apiClient)),
@@ -670,6 +683,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
           create: (context) => SupportAssignmentProvider(
             RemoteSupportAssignmentRepository(SupportAssignmentApi(_apiClient)),
             context.read<SessionProvider>(),
+            realtime: _notificationRealtime,
           ),
         ),
         ChangeNotifierProvider(
@@ -686,6 +700,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
             _profileRepository,
             context.read<SessionProvider>(),
             locationService: _locationService,
+            realtime: _notificationRealtime,
           ),
           update: (_, session, previous) =>
               previous ??
@@ -693,6 +708,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
                 _profileRepository,
                 session,
                 locationService: _locationService,
+                realtime: _notificationRealtime,
               ),
         ),
       ],

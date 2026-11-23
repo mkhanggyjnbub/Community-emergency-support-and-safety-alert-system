@@ -1,15 +1,23 @@
 using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Repositories.Interfaces;
 
 public interface IReportRepository : IGenericRepository<Report>
 {
+    Task<Guid> ResolveSupporterReportTargetAsync(Guid reporterUserId, Guid rescueRequestId,
+        DateTime now, CancellationToken cancellationToken);
+    Task<int> CountCreatedByReporterSinceAsync(Guid reporterUserId, DateTime since,
+        CancellationToken cancellationToken);
     Task<(IReadOnlyList<ReportSubjectData> Items, int TotalCount)> GetSubjectsAsync(string? search, string? role,
         int page, int pageSize, CancellationToken cancellationToken, string view = "active");
     Task<(IReadOnlyList<ReportListData> Items, int TotalCount)> GetSubjectReportsAsync(string accountType, Guid subjectId,
         string? status, int page, int pageSize, CancellationToken cancellationToken);
     Task<ReportParticipantData?> GetParticipantAsync(Guid reportId, string participant, CancellationToken cancellationToken);
+    Task<ReportAiAnalysisData?> GetAiAnalysisAsync(Guid reportId, CancellationToken cancellationToken);
+    Task<bool> SaveAiAnalysisAsync(Guid reportId, ReportModerationTarget expectedTarget,
+        ReportAiAnalysisData assessment, CancellationToken cancellationToken);
     Task<Report?> GetDetailAsync(Guid reportId, CancellationToken cancellationToken);
     Task<IReadOnlyList<SystemActivityLog>> GetStatusHistoryAsync(Guid reportId, CancellationToken cancellationToken);
     Task<ReportPenaltyContext?> GetPenaltyContextAsync(Guid reportId, CancellationToken cancellationToken);

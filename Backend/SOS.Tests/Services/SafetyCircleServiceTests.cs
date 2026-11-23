@@ -6,12 +6,36 @@ using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.BLL.DTOs.Notifications;
+using Moq;
+using SOS.BLL.Policies.Credibility;
 
 namespace SOS.Tests.Services;
 
 [TestClass]
 public sealed class SafetyCircleServiceTests
 {
+    [TestMethod]
+    public async Task ReadOperationsRemainAvailableWhileManagementUsesCredibilityPolicy()
+    {
+        var repository = new CircleRepositoryStub();
+        var access = new Mock<ICredibilityAccessService>();
+        access.Setup(service => service.EnsureAllowedAsync(
+                repository.OwnerId,
+                CredibilityFeatureCodes.SafetyCircleManage,
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("read-only"));
+        var service = new SafetyCircleService(repository, new NotificationStub(), credibilityAccess: access.Object);
+
+        await service.GetMembersAsync(repository.OwnerId);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.UpdateEvocativeNameAsync(repository.OwnerId, Guid.NewGuid(), "Family"));
+
+        access.Verify(item => item.EnsureAllowedAsync(
+            repository.OwnerId,
+            CredibilityFeatureCodes.SafetyCircleManage,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [TestMethod]
     public async Task ProfileCodePreviewAndJoinResolveTheSameAccount()
     {
@@ -234,17 +258,22 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
-    [DataRow("accepted")]
-    [DataRow("invited")]
-    public async Task CurrentMemberOrPendingRequestCannotRequestAgain(string status)
+    [DataRow("accepted", "You have already joined this Safety Circle.")]
+    [DataRow("invited", "You already have a pending request to join this Safety Circle.")]
+    public async Task CurrentMemberOrPendingRequestCannotPreviewOrRequestAgain(string status, string message)
     {
         var repository = new CircleRepositoryStub();
         repository.Member = NewMember(repository, status);
         var notifications = new NotificationStub();
+        var service = CreateService(repository, notifications);
 
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
-            CreateService(repository, notifications).RequestToJoinAsync(repository.MemberId, "OWNER"));
+        var previewException = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.GetJoinPreviewAsync(repository.MemberId, "OWNER"));
+        var requestException = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.RequestToJoinAsync(repository.MemberId, "OWNER"));
 
+        Assert.AreEqual(message, previewException.Message);
+        Assert.AreEqual(message, requestException.Message);
         Assert.AreEqual(status, repository.Member.Status);
         Assert.AreEqual(0, notifications.Queued);
     }

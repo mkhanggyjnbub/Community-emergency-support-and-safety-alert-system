@@ -5,4 +5,4 @@ public sealed record NearbySupporter(SupporterSummary Supporter, double Distance
 public sealed record CoordinationSos(Guid SosRequestId, string RequesterName, double Latitude, double Longitude, string Status, DateTime TriggeredAt);
 public sealed record AssignSupporterRequest(Guid SosRequestId, Guid SupporterId, double RadiusKm);
 public sealed record RespondAssignmentRequest(bool? Accept);
-public sealed record SupportAssignment(Guid AssignmentId, Guid SosRequestId, Guid SupporterId, string SupporterName, string RequesterName, string Status, DateTime AssignedAt, DateTime? RespondedAt, double Latitude, double Longitude);
+public sealed record SupportAssignment(Guid AssignmentId, Guid SosRequestId, Guid SupporterId, string SupporterName, string RequesterName, string Status, DateTime AssignedAt, DateTime? RespondedAt, double Latitude, double Longitude, Guid? AdditionalRescueRequestId = null, string RequestType = "DISPATCHER_INVITATION");

@@ -4,6 +4,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.BLL.DTOs.SafetyCircles;
+using SOS.BLL.Policies.Credibility;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -12,15 +13,18 @@ public sealed class SafetyCircleService : ISafetyCircleService
     private readonly ISafetyCircleRepository _safetyCircleRepository;
     private readonly INotificationService _notificationService;
     private readonly ILiveLocationService? _liveLocations;
+    private readonly ICredibilityAccessService? _credibilityAccess;
 
     public SafetyCircleService(
         ISafetyCircleRepository safetyCircleRepository,
         INotificationService notificationService,
-        ILiveLocationService? liveLocations = null)
+        ILiveLocationService? liveLocations = null,
+        ICredibilityAccessService? credibilityAccess = null)
     {
         _safetyCircleRepository = safetyCircleRepository;
         _notificationService = notificationService;
         _liveLocations = liveLocations;
+        _credibilityAccess = credibilityAccess;
     }
 
     public async Task<SafetyCircleOverviewResponse?> GetOverviewAsync(
@@ -75,6 +79,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
         string? newName,
         CancellationToken cancellationToken = default)
     {
+        await EnsureManagementAllowedAsync(userId, cancellationToken);
         if (userId == Guid.Empty)
         {
             throw new ArgumentException(null, nameof(userId));
@@ -111,6 +116,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
         Guid memberId,
         CancellationToken cancellationToken = default)
     {
+        await EnsureManagementAllowedAsync(userId, cancellationToken);
         if (userId == Guid.Empty)
         {
             throw new ArgumentException(null, nameof(userId));
@@ -165,6 +171,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
     public async Task<SafetyCircleMemberResponse> AddMemberByCodeAsync(
         Guid ownerUserId, string? code, CancellationToken cancellationToken = default)
     {
+        await EnsureManagementAllowedAsync(ownerUserId, cancellationToken);
         var target = await ResolveTargetAsync(ownerUserId, code, cancellationToken);
         var circle = await _safetyCircleRepository.GetOrCreateOverviewByOwnerAsync(
             ownerUserId, cancellationToken) ?? throw new KeyNotFoundException();
@@ -240,6 +247,9 @@ public sealed class SafetyCircleService : ISafetyCircleService
             throw new ArgumentException(null, nameof(code));
 
         var circle = await ResolveCircleAsync(userId, trimmedCode, cancellationToken);
+        var member = await _safetyCircleRepository.GetMemberByCircleAndUserAsync(
+            circle.CircleId, userId, cancellationToken);
+        EnsureCanRequestJoin(member);
 
         return circle.ToJoinPreviewResponse();
     }
@@ -249,6 +259,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
         string? code,
         CancellationToken cancellationToken = default)
     {
+        await EnsureManagementAllowedAsync(userId, cancellationToken);
         if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
         var trimmedCode = code?.Trim().ToUpperInvariant();
         if (string.IsNullOrWhiteSpace(trimmedCode) || trimmedCode.Length > 100)
@@ -261,8 +272,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
 
         var member = await _safetyCircleRepository.GetMemberByCircleAndUserAsync(
             circle.CircleId, userId, cancellationToken);
-        if (member is not null && (member.Status == "accepted" || member.Status == "invited"))
-            throw new InvalidOperationException("You already belong to this circle or have a pending request.");
+        EnsureCanRequestJoin(member);
 
         if (member is null)
         {
@@ -303,6 +313,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
         bool approve,
         CancellationToken cancellationToken = default)
     {
+        await EnsureManagementAllowedAsync(ownerUserId, cancellationToken);
         if (ownerUserId == Guid.Empty) throw new ArgumentException(null, nameof(ownerUserId));
         if (memberId == Guid.Empty) throw new ArgumentException(null, nameof(memberId));
 
@@ -350,5 +361,19 @@ public sealed class SafetyCircleService : ISafetyCircleService
         return await _safetyCircleRepository.GetOrCreateOverviewByOwnerAsync(target.AppUserId, cancellationToken)
             ?? throw new KeyNotFoundException();
     }
+
+    private static void EnsureCanRequestJoin(SafetyCircleMember? member)
+    {
+        if (member?.Status == "accepted")
+            throw new InvalidOperationException("You have already joined this Safety Circle.");
+        if (member?.Status == "invited")
+            throw new InvalidOperationException("You already have a pending request to join this Safety Circle.");
+    }
+
+    private Task EnsureManagementAllowedAsync(Guid userId, CancellationToken cancellationToken) =>
+        _credibilityAccess?.EnsureAllowedAsync(
+            userId,
+            CredibilityFeatureCodes.SafetyCircleManage,
+            cancellationToken) ?? Task.CompletedTask;
 
 }

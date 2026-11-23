@@ -7,6 +7,16 @@ class CredibilityApiService {
 
   final ApiClient _client;
 
+  Future<CredibilityAccessStatusModel> fetchAccessStatus({
+    String? targetUserId,
+  }) async {
+    final path = targetUserId == null || targetUserId.isEmpty
+        ? '${ApiConstants.credibility}/access'
+        : '${ApiConstants.credibility}/users/${Uri.encodeComponent(targetUserId)}/access';
+    final response = await _client.get(path);
+    return CredibilityAccessStatusModel.fromJson(_dataMap(response));
+  }
+
   Future<CredibilityModel> fetchCurrentCredibility({
     String? targetUserId,
   }) async {

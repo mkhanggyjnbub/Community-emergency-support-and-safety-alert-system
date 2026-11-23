@@ -154,7 +154,10 @@ void main() {
       expect(provider.isSosActive, isTrue);
 
       await tester.tap(find.text('STOP'));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tôi vô tình kích hoạt SOS'));
+      await tester.tap(find.text('Xác nhận hủy'));
+      await tester.pumpAndSettle();
       expect(provider.isSosActive, isFalse);
 
       final cancelGesture = await tester.startGesture(
@@ -181,7 +184,10 @@ void main() {
       expect(provider.isSosActive, isTrue);
 
       await tester.tap(find.text('STOP'));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tôi vô tình kích hoạt SOS'));
+      await tester.tap(find.text('Xác nhận hủy'));
+      await tester.pumpAndSettle();
       expect(provider.isSosActive, isFalse);
 
       provider.triggerState = SosTriggerState.countingDown;

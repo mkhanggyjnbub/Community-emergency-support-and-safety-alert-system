@@ -47,6 +47,18 @@ void main() {
     },
   );
 
+  test('tracking waits for acknowledgement of the active SOS', () async {
+    final repository = _FakeSosRepository()
+      ..requests.add(_FakeSosRepository.sos(acknowledged: false));
+    final provider = SosProvider(repository, _FakeLocationService());
+    await provider.initialize();
+    await provider.refreshSupportStatus();
+    // A sync count for other outbox operations is not acknowledgement of this SOS.
+    expect(provider.syncState, SosSyncState.success);
+    expect(provider.activeSos?.serverSosId, isNull);
+    expect(repository.trackingCalls, 0);
+    provider.dispose();
+  });
   test('initialize restores shortcuts saved for the current user', () async {
     final shortcuts = _FakeShortcutRepository(
       saved: const [
@@ -287,7 +299,12 @@ void main() {
           triggeredAt: request.createdAt,
           acceptedSupporterCount: 2,
         ),
-      ];
+      ]
+      ..tracking = SosTrackingSnapshot(
+        sosRequestId: request.id,
+        acceptedSupporterCount: 2,
+        supporters: const [],
+      );
     final provider = SosProvider(repository, _FakeLocationService());
 
     await provider.initialize();
@@ -703,8 +720,9 @@ class _FakeSosRepository implements SosRepository, SosTrackingRepository {
   bool authenticated = true;
   String userId = 'user-1';
 
-  static SosModel sos() => SosModel(
+  static SosModel sos({bool acknowledged = true}) => SosModel(
     id: '018f47a0-7b7c-7000-8000-000000000001',
+    serverSosId: acknowledged ? '018f47a0-7b7c-7000-8000-000000000001' : null,
     ownerUserId: 'user-1',
     status: SosStatus.open,
     messageSnapshot: 'Help',

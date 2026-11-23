@@ -1,5 +1,7 @@
-import { openReportForm } from "./reportForm.js";
+import { openReportForm } from "./reportForm.js?v=20261119.2";
 import { commentService } from "../services/commentService.js";
+import { confirmAction, promptAction, showToast } from "./systemDialog.js";
+import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
 
 const PAGE_SIZE = 10;
 
@@ -58,7 +60,7 @@ function requestCommentRealtime(action, targetType, targetId) {
   });
 }
 
-export function createMapComments(targetType, targetId, session) {
+export function createMapComments(targetType, targetId, session, access = {}) {
   const section = element("section", "map-comments");
   const disclosure = element("details", "map-comments__disclosure");
   const summary = element("summary", "map-comments__summary");
@@ -100,13 +102,39 @@ export function createMapComments(targetType, targetId, session) {
   controls.append(sortLabel);
   const status = element("p", "map-comments__status");
   status.setAttribute("role", "status");
+  const accessHint = element("p", "map-comments__access");
+  const renderAccessHint = (decision) => {
+    const maximum = Number(decision?.maxUsage);
+    const remaining = Number(decision?.remainingUsage);
+    const windowMinutes = Number(decision?.windowMinutes);
+    if (decision?.isAllowed !== true
+        || !Number.isFinite(maximum) || maximum <= 0
+        || !Number.isFinite(remaining) || remaining < 0
+        || !Number.isFinite(windowMinutes) || windowMinutes <= 0) {
+      accessHint.hidden = true;
+      accessHint.textContent = "";
+      return;
+    }
+    const reset = decision.resetAt
+      ? ` Resets ${new Date(decision.resetAt).toLocaleString()}.`
+      : "";
+    accessHint.textContent = `${remaining} of ${maximum} comments remain in the current quota window.${reset}`;
+    accessHint.hidden = false;
+  };
   const list = element("div", "map-comments__list");
   const more = element("button", "map-button map-button--secondary map-comments__more", "View more comments");
   more.type = "button";
   more.hidden = true;
-  disclosure.append(controls, status, list, more);
+  renderAccessHint(access.accessDecision);
+  disclosure.append(controls, accessHint, status, list, more);
 
   const canCreate = session?.loginType === "USER" && ["Customer", "Supporter"].includes(session?.role);
+  const commentAccess = access.accessDecision;
+  const commentRestricted = commentAccess?.isAllowed === false;
+  const restrictionMessage = commentRestricted
+    ? commentAccess.message || (`Creating comments requires at least ${commentAccess.requiredScore || 20} credibility points.`
+      + (Number.isFinite(Number(access.currentScore)) ? ` Current score: ${Number(access.currentScore)}.` : ""))
+    : "";
   const canUseRealtime = ["Customer", "Supporter", "MapModerator"].includes(session?.role);
   let composerForm = null;
   let composerPanel = null;
@@ -122,6 +150,11 @@ export function createMapComments(targetType, targetId, session) {
     input.rows = 2;
     input.placeholder = "Write a comment";
     input.setAttribute("aria-label", "Comment content");
+    input.readOnly = commentRestricted;
+    if (commentRestricted) {
+      input.placeholder = "Comments are locked by your credibility score";
+      input.addEventListener("focus", () => { status.textContent = restrictionMessage; });
+    }
     const remaining = element("small", "map-comments__counter", "0/1000");
     const submit = iconButton("Post comment", ICON_PATHS.send, "map-comments__send");
     submit.type = "submit";
@@ -133,7 +166,7 @@ export function createMapComments(targetType, targetId, session) {
     const updateSubmitState = () => {
       const seconds = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
       const coolingDown = seconds > 0;
-      submit.disabled = posting || loading || coolingDown || !input.value.trim() || input.value.length > 1000;
+      submit.disabled = commentRestricted || posting || loading || coolingDown || !input.value.trim() || input.value.length > 1000;
       submit.classList.toggle("map-comments__send--countdown", coolingDown);
       submit.replaceChildren(coolingDown
         ? document.createTextNode(`Wait ${seconds}s`)
@@ -164,6 +197,7 @@ export function createMapComments(targetType, targetId, session) {
     });
     inputShell.append(input, remaining, submit);
     form.append(inputShell);
+    if (commentRestricted) status.textContent = restrictionMessage;
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (submit.disabled || posting) return;
@@ -172,6 +206,8 @@ export function createMapComments(targetType, targetId, session) {
       status.textContent = "Posting comment...";
       try {
         const created = await commentService.create(targetType, targetId, input.value);
+        const updatedAccess = await access.onUsageRecorded?.();
+        if (updatedAccess) renderAccessHint(updatedAccess);
         startCooldown(created?.cooldownSeconds || 3);
         input.value = "";
         input.dispatchEvent(new Event("input"));
@@ -180,7 +216,10 @@ export function createMapComments(targetType, targetId, session) {
           ? "Your comment was saved but hidden for violating community guidelines."
           : "Comment posted.";
       } catch (error) {
-        if (error.status === 429) {
+        const credibilityMessage = credibilityAccessErrorMessage(error);
+        if (credibilityMessage) {
+          status.textContent = credibilityMessage;
+        } else if (error.status === 429) {
           const seconds = error.retryAfter || 1;
           startCooldown(seconds);
           status.textContent = `You are posting comments too quickly. Please try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
@@ -267,14 +306,32 @@ export function createMapComments(targetType, targetId, session) {
           const moderator = session?.role === "MapModerator";
           let reason = null;
           if (moderator) {
-            reason = window.prompt("Reason for removing this comment:")?.trim();
+            reason = await promptAction({
+              title: "Remove this community comment?",
+              message: "Explain why this comment should no longer appear on the map.",
+              label: "Removal reason",
+              placeholder: "For example: personal information, harassment, or unrelated content",
+              confirmLabel: "Remove comment",
+              tone: "danger",
+            });
             if (!reason) return;
-          } else if (!window.confirm("Delete your comment?")) return;
+          } else if (!await confirmAction({
+            title: "Delete your comment?",
+            message: "This comment will be removed from the community map discussion.",
+            detail: "This action cannot be undone.",
+            confirmLabel: "Delete comment",
+          })) return;
           remove.disabled = true;
           try {
             await commentService.remove(comment.commentId, reason);
             applyDeletedComment(comment.commentId);
             status.textContent = "Comment deleted.";
+            showToast({
+              title: moderator ? "Comment removed" : "Comment deleted",
+              message: moderator
+                ? "The comment is no longer visible in the map discussion."
+                : "Your comment has been removed from the map discussion.",
+            });
           } catch (error) {
             status.textContent = error.message || "Unable to delete the comment.";
             remove.disabled = false;

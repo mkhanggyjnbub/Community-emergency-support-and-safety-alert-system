@@ -3,6 +3,7 @@ import { accountService } from '../services/accountService.js';
 import { loginPage } from '../services/authService.js';
 import { evidenceAccessService } from '../services/evidenceAccessService.js';
 import { accountPageLink, accountPageParameters } from '../utils/accountNavigation.js';
+import { showNotice } from '../components/systemDialog.js';
 
 function renderAccountMessage(body, message, type) {
   const row = document.createElement('tr');
@@ -230,7 +231,7 @@ export async function mountAccountManagement(root = document) {
       await accountService.promoteToSupporter(account.code);
       account.role = 'Supporter';
       await load();
-    } catch (error) { alert(error.message || 'Could not promote this account. Please try again.'); }
+    } catch (error) { void showNotice({ title: 'Account not promoted', message: error.message || 'Could not promote this account. Please try again.', tone: 'danger' }); }
   }
   async function sendEvidenceAccess(account) {
     if (session.role !== 'Administrator' || session.loginType !== 'STAFF' || !account.id) return false;

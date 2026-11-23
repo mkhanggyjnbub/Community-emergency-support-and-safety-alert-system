@@ -1,3 +1,98 @@
+class CredibilityFeatureAccessModel {
+  const CredibilityFeatureAccessModel({
+    required this.featureCode,
+    required this.accessMode,
+    required this.isAllowed,
+    required this.requiredScore,
+    required this.message,
+    this.maxUsage,
+    this.windowMinutes,
+    this.remainingUsage,
+    this.resetAt,
+    this.requiresReview = false,
+  });
+
+  final String featureCode;
+  final String accessMode;
+  final bool isAllowed;
+  final int requiredScore;
+  final String message;
+  final int? maxUsage;
+  final int? windowMinutes;
+  final int? remainingUsage;
+  final DateTime? resetAt;
+  final bool requiresReview;
+
+  factory CredibilityFeatureAccessModel.fromJson(Map<String, dynamic> json) {
+    return CredibilityFeatureAccessModel(
+      featureCode: (json['featureCode'] ?? json['FeatureCode'] ?? '')
+          .toString(),
+      accessMode: (json['accessMode'] ?? json['AccessMode'] ?? 'Deny')
+          .toString(),
+      isAllowed: json['isAllowed'] ?? json['IsAllowed'] ?? false,
+      requiredScore:
+          ((json['requiredScore'] ?? json['RequiredScore']) as num?)?.toInt() ??
+          0,
+      message: (json['message'] ?? json['Message'] ?? '').toString(),
+      maxUsage: ((json['maxUsage'] ?? json['MaxUsage']) as num?)?.toInt(),
+      windowMinutes: ((json['windowMinutes'] ?? json['WindowMinutes']) as num?)
+          ?.toInt(),
+      remainingUsage:
+          ((json['remainingUsage'] ?? json['RemainingUsage']) as num?)?.toInt(),
+      resetAt: _optionalDate(json['resetAt'] ?? json['ResetAt']),
+      requiresReview: json['requiresReview'] ?? json['RequiresReview'] ?? false,
+    );
+  }
+
+  static DateTime? _optionalDate(Object? value) =>
+      value == null ? null : DateTime.tryParse(value.toString());
+}
+
+class CredibilityAccessStatusModel {
+  const CredibilityAccessStatusModel({
+    required this.score,
+    required this.level,
+    required this.requiredScoreForFullAccess,
+    required this.features,
+  });
+
+  final int score;
+  final String level;
+  final int requiredScoreForFullAccess;
+  final List<CredibilityFeatureAccessModel> features;
+
+  CredibilityFeatureAccessModel? feature(String featureCode) {
+    for (final feature in features) {
+      if (feature.featureCode == featureCode) return feature;
+    }
+    return null;
+  }
+
+  factory CredibilityAccessStatusModel.fromJson(Map<String, dynamic> json) {
+    final rawFeatures = json['features'] ?? json['Features'];
+    return CredibilityAccessStatusModel(
+      score: ((json['score'] ?? json['Score']) as num?)?.toInt() ?? 0,
+      level: (json['level'] ?? json['Level'] ?? 'Critical').toString(),
+      requiredScoreForFullAccess:
+          ((json['requiredScoreForFullAccess'] ??
+                      json['RequiredScoreForFullAccess'])
+                  as num?)
+              ?.toInt() ??
+          90,
+      features: rawFeatures is List
+          ? rawFeatures
+                .whereType<Map>()
+                .map(
+                  (item) => CredibilityFeatureAccessModel.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .toList(growable: false)
+          : const <CredibilityFeatureAccessModel>[],
+    );
+  }
+}
+
 class CredibilityHistoryModel {
   final String historyId;
   final int pointDelta;

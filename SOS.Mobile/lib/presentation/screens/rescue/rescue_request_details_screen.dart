@@ -1,3 +1,7 @@
+import '../../../models/report_model.dart';
+import '../../../providers/session_provider.dart';
+import '../report/submit_report_screen.dart';
+
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +13,7 @@ import '../../../models/location_model.dart';
 import '../../../models/rescue_model.dart';
 import '../../../providers/rescue_provider.dart';
 import '../../../services/rescue_completion_photo_service.dart';
+
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -56,6 +61,27 @@ class _RescueRequestDetailsScreenState
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
               children: [
                 _SituationHeader(detail: rescue),
+                if (context.watch<SessionProvider>().currentUser?.userType ==
+                        'Supporter' &&
+                    const [
+                      'accepted',
+                      'en_route',
+                      'arrived',
+                      'completed',
+                    ].contains(rescue.supportStatus) &&
+                    (rescue.sosStatus == 'resolved' ||
+                        !rescue.triggeredAt
+                            .toUtc()
+                            .add(const Duration(minutes: 15))
+                            .isAfter(DateTime.now().toUtc())))
+                  ReportEntryButton(
+                    target: ReportTarget(
+                      type: 'sos',
+                      id: rescue.sosRequestId,
+                      name: rescue.message,
+                    ),
+                    label: 'Report this SOS',
+                  ),
                 if (rescue.requesterPhoneNumber?.trim().isNotEmpty == true) ...[
                   const SizedBox(height: 16),
                   _DetailSection(

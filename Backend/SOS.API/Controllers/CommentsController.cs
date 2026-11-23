@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using SOS.BLL.DTOs.Comments;
 using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Policies.Credibility;
 using SOS.Shared.Constants;
 using SOS.Shared.Responses;
 
@@ -19,11 +20,16 @@ public sealed class CommentsController : ControllerBase
     private const string CommentDeleters = "Customer,Supporter,MapModerator";
     private readonly ICommentService _commentService;
     private readonly IReportService _reportService;
+    private readonly ICredibilityAccessService _credibilityAccessService;
 
-    public CommentsController(ICommentService commentService, IReportService reportService)
+    public CommentsController(
+        ICommentService commentService,
+        IReportService reportService,
+        ICredibilityAccessService credibilityAccessService)
     {
         _commentService = commentService;
         _reportService = reportService;
+        _credibilityAccessService = credibilityAccessService;
     }
 
     [AllowAnonymous]
@@ -72,9 +78,22 @@ public sealed class CommentsController : ControllerBase
     {
         var userId = ResolveSubjectId(AuthConstants.UserLoginType);
         if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        var requestId = request.ClientRequestId?.ToString("N")
+            ?? Request.Headers["Idempotency-Key"].FirstOrDefault()
+            ?? Guid.NewGuid().ToString("N");
+        var lease = await _credibilityAccessService.CheckAndReserveUsageAsync(
+            userId.Value,
+            CredibilityFeatureCodes.CommentCreate,
+            requestId,
+            cancellationToken);
+        var domainSaved = false;
         try
         {
             var created = await _commentService.CreateAsync(userId.Value, request, cancellationToken);
+            domainSaved = true;
+            if (lease.UsageReserved)
+                await _credibilityAccessService.CompleteUsageAsync(
+                    userId.Value, CredibilityFeatureCodes.CommentCreate, requestId, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, created);
         }
         catch (CommentRateLimitExceededException exception)
@@ -120,6 +139,12 @@ public sealed class CommentsController : ControllerBase
         {
             return NotFound(ApiResponse<object>.Fail("Map item was not found or is not publicly visible."));
         }
+        finally
+        {
+            if (!domainSaved && lease.UsageReserved)
+                await _credibilityAccessService.ReleaseUsageAsync(
+                    userId.Value, CredibilityFeatureCodes.CommentCreate, requestId, CancellationToken.None);
+        }
     }
 
     [Authorize(Roles = CommentDeleters)]
@@ -158,7 +183,6 @@ public sealed class CommentsController : ControllerBase
     }
 
     [Authorize(Roles = CommentAuthors)]
-    [EnableRateLimiting("reports")]
     [HttpPost("{commentId:guid}/reports")]
     [ProducesResponseType<CommentReportResponse>(StatusCodes.Status201Created)]
     public async Task<ActionResult<CommentReportResponse>> Report(

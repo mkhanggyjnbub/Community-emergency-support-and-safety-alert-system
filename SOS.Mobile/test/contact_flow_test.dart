@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:community_emergency_sos/data/local/dao/app_user_cache_dao.dart';
 import 'package:community_emergency_sos/data/local/dao/contact_dao.dart';
 import 'package:community_emergency_sos/data/local/database.dart';
@@ -139,6 +141,29 @@ void main() {
     expect(provider.state, ContactLoadState.idle);
     provider.dispose();
     session.dispose();
+  });
+
+  test('background load cannot overwrite a contact save in progress', () async {
+    final session = _SessionFake()..setUser(alice);
+    final repository = _BlockingContactRepository(
+      ContactSettings([aliceContact], 'SOS', DateTime.utc(2026, 1, 1)),
+    );
+    final provider = ContactProvider(repository, session);
+    addTearDown(provider.dispose);
+    addTearDown(session.dispose);
+
+    await provider.load(alice);
+    final save = provider.save(const []);
+    await repository.saveStarted.future;
+
+    await provider.load(alice);
+    expect(repository.settingsReads, 1);
+
+    repository.saved.complete(
+      ContactSettings(const [], 'SOS', DateTime.utc(2026, 1, 2)),
+    );
+    await save;
+    expect(provider.contacts, isEmpty);
   });
 
   test(
@@ -359,6 +384,41 @@ class _ContactRepositoryFake implements ContactRepository {
     UserModel user, {
     required bool Function() isCurrentSession,
   }) async => result;
+}
+
+class _BlockingContactRepository
+    implements ContactRepository, ContactSettingsRepository {
+  _BlockingContactRepository(this.initial);
+
+  final ContactSettings initial;
+  final saveStarted = Completer<void>();
+  final saved = Completer<ContactSettings>();
+  var settingsReads = 0;
+
+  @override
+  Future<List<ContactModel>> getContacts(
+    UserModel user, {
+    required bool Function() isCurrentSession,
+  }) async => initial.contacts;
+
+  @override
+  Future<ContactSettings> getSettings(
+    UserModel user, {
+    required bool Function() isCurrentSession,
+  }) async {
+    settingsReads++;
+    return initial;
+  }
+
+  @override
+  Future<ContactSettings> saveSettings(
+    UserModel user,
+    Map<String, dynamic> body, {
+    required bool Function() isCurrentSession,
+  }) async {
+    saveStarted.complete();
+    return saved.future;
+  }
 }
 
 class _ConflictContactRepository

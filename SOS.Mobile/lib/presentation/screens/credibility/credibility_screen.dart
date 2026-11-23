@@ -7,6 +7,7 @@ import '../../../providers/credibility_provider.dart';
 import '../penalty/penalty_screen.dart';
 import '../violation_behavior/violation_behavior_screen.dart';
 import 'credibility_history_screen.dart';
+import 'credibility_access_screen.dart';
 import 'credibility_restore_requests_screen.dart';
 import 'supporter_performance_screen.dart';
 
@@ -31,6 +32,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
   void _loadCredibility() {
     final provider = Provider.of<CredibilityProvider>(context, listen: false);
     provider.fetchCurrentCredibility(targetUserId: widget.targetUserId);
+    provider.fetchAccessStatus(targetUserId: widget.targetUserId);
     if (widget.targetUserId == null) {
       provider.fetchCheckInStatus();
     }
@@ -156,6 +158,9 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
               if (widget.targetUserId == null) {
                 await provider.fetchCheckInStatus();
               }
+              await provider.fetchAccessStatus(
+                targetUserId: widget.targetUserId,
+              );
             },
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -193,6 +198,24 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                           targetUserId: widget.targetUserId,
                           includeSupportPoints:
                               isSupporter && widget.targetUserId == null,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                _buildActionCard(
+                  icon: Icons.lock_open_outlined,
+                  iconBg: const Color(0xFFEFF6FF),
+                  iconColor: const Color(0xFF1D4ED8),
+                  title: 'Access status',
+                  subtitle: 'Available, limited and locked features',
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => CredibilityAccessScreen(
+                          targetUserId: widget.targetUserId,
                         ),
                       ),
                     );

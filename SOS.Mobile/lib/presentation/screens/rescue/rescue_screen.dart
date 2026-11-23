@@ -7,13 +7,16 @@ import 'package:provider/provider.dart';
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
 import '../../../models/app_failure.dart';
+import '../../../models/credibility_model.dart';
 import '../../../models/rescue_model.dart';
 import '../../../providers/connectivity_provider.dart';
+import '../../../providers/credibility_provider.dart';
 import '../../../providers/profile_provider.dart';
 import '../../../providers/rescue_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../services/location_service.dart';
 import '../../components/notification_bell.dart';
+import '../credibility/credibility_access_screen.dart';
 
 enum _RescueView { requests, history }
 
@@ -35,6 +38,8 @@ class _RescueScreenState extends State<RescueScreen> {
 
   Future<void> _refresh() async {
     if (!mounted || !context.read<ConnectivityProvider>().isOnline) return;
+    await context.read<CredibilityProvider>().fetchAccessStatus();
+    if (!mounted) return;
     await context.read<ProfileProvider>().fetchProfile(force: true);
     if (!mounted) return;
     final user = context.read<SessionProvider>().currentUser;
@@ -135,10 +140,17 @@ class _RescueScreenState extends State<RescueScreen> {
     final connectivity = context.watch<ConnectivityProvider>();
     final profile = context.watch<ProfileProvider>();
     final rescue = context.watch<RescueProvider>();
+    final credibility = context.watch<CredibilityProvider>();
     final user = context.watch<SessionProvider>().currentUser;
     final isSupporter = user?.userType.toLowerCase() == 'supporter';
     final isAvailable = user?.isAvailableForSupport ?? false;
-    final canChange = connectivity.isOnline && !profile.isSaving;
+    final availabilityAccess = credibility.accessFor('SUPPORTER_READY');
+    final acceptAccess = credibility.accessFor('RESCUE_ACCEPT');
+    final canTurnOnAvailability = availabilityAccess?.isAllowed == true;
+    final canChange =
+        connectivity.isOnline &&
+        !profile.isSaving &&
+        (isAvailable || canTurnOnAvailability);
 
     return Scaffold(
       backgroundColor: AppPalette.ground,
@@ -169,6 +181,25 @@ class _RescueScreenState extends State<RescueScreen> {
                 isSaving: profile.isSaving,
                 onChanged: canChange ? _setAvailability : null,
               ),
+            if (isSupporter &&
+                !isAvailable &&
+                availabilityAccess?.isAllowed != true) ...[
+              const SizedBox(height: 12),
+              _InformationPanel(
+                icon: Icons.lock_outline,
+                title: 'Ready status locked',
+                message: availabilityAccess == null
+                    ? credibility.accessErrorMessage ??
+                          'Unable to verify Ready status access. Check your connection and try again.'
+                    : _accessReason(availabilityAccess, credibility),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const CredibilityAccessScreen(),
+                  ),
+                ),
+              ),
+            ],
             if (isSupporter) const DispatcherRequestsPanel(),
             if (isSupporter) ...[
               const SizedBox(height: 28),
@@ -187,6 +218,13 @@ class _RescueScreenState extends State<RescueScreen> {
                   onRefresh: rescue.load,
                   onAccept: _acceptRequest,
                   onViewRequestDetails: _viewRequestDetails,
+                  canAccept: acceptAccess?.isAllowed == true,
+                  restrictionMessage: acceptAccess == null
+                      ? credibility.accessErrorMessage ??
+                            'Unable to verify rescue acceptance access. Check your connection and try again.'
+                      : acceptAccess.isAllowed == false
+                      ? _accessReason(acceptAccess, credibility)
+                      : null,
                 )
               else
                 const _InformationPanel(
@@ -213,6 +251,17 @@ class _RescueScreenState extends State<RescueScreen> {
         ),
       ),
     );
+  }
+
+  static String _accessReason(
+    CredibilityFeatureAccessModel decision,
+    CredibilityProvider provider,
+  ) {
+    final score = provider.accessStatus?.score ?? 0;
+    if (decision.requiredScore > score) {
+      return 'Requires ${decision.requiredScore} credibility points. Current score: $score.';
+    }
+    return decision.message;
   }
 
   Future<void> _acceptRequest(RescueModel request) async {
@@ -665,12 +714,16 @@ class _RescueRequestSection extends StatelessWidget {
     required this.onRefresh,
     required this.onAccept,
     required this.onViewRequestDetails,
+    required this.canAccept,
+    this.restrictionMessage,
   });
 
   final RescueProvider provider;
   final Future<void> Function() onRefresh;
   final Future<void> Function(RescueModel request) onAccept;
   final Future<void> Function(RescueModel request) onViewRequestDetails;
+  final bool canAccept;
+  final String? restrictionMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -704,6 +757,20 @@ class _RescueRequestSection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 14),
+        if (!canAccept && restrictionMessage != null) ...[
+          _InformationPanel(
+            icon: Icons.lock_outline,
+            title: 'New rescue missions locked',
+            message: restrictionMessage!,
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => const CredibilityAccessScreen(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (provider.loading && requests.isEmpty)
           const _RescueLoadingPanel()
         else if (provider.error != null && requests.isEmpty)
@@ -720,6 +787,7 @@ class _RescueRequestSection extends StatelessWidget {
               request: requests[index],
               accepting: provider.isAccepting(requests[index].sosRequestId),
               onAccept: () => onAccept(requests[index]),
+              canAccept: canAccept,
               onViewRequestDetails: () => onViewRequestDetails(requests[index]),
             ),
             if (index != requests.length - 1) const SizedBox(height: 10),
@@ -736,12 +804,14 @@ class _RescueRequestRow extends StatelessWidget {
     required this.accepting,
     required this.onAccept,
     required this.onViewRequestDetails,
+    required this.canAccept,
   });
 
   final RescueModel request;
   final bool accepting;
   final VoidCallback onAccept;
   final VoidCallback onViewRequestDetails;
+  final bool canAccept;
 
   @override
   Widget build(BuildContext context) {
@@ -831,7 +901,7 @@ class _RescueRequestRow extends StatelessWidget {
                     )
                   : FilledButton(
                       key: ValueKey('accept-rescue-${request.sosRequestId}'),
-                      onPressed: accepting ? null : onAccept,
+                      onPressed: accepting || !canAccept ? null : onAccept,
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF263D1B),
                       ),
@@ -1100,11 +1170,13 @@ class _InformationPanel extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.message,
+    this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String message;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => ListTile(
@@ -1112,5 +1184,7 @@ class _InformationPanel extends StatelessWidget {
     leading: Icon(icon),
     title: Text(title),
     subtitle: Text(message),
+    trailing: onTap == null ? null : const Icon(Icons.chevron_right_rounded),
+    onTap: onTap,
   );
 }

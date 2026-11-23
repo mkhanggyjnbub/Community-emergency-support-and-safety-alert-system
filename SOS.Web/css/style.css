@@ -25,29 +25,31 @@
 :root {
   color-scheme: light;
   font-family: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #2f3a1d;
-  background: #f5f7ed;
-  --brand-ink: #2f3a1d;
-  --brand-green: #2f3a1d;
-  --brand-lime: #cfff74;
-  --brand-ground: #f5f7ed;
-  --brand-muted: #566047;
+  color: #123b2b;
+  background: #f3f8f3;
+  --brand-ink: #083f2d;
+  --brand-green: #178a49;
+  --brand-lime: #a9ed4f;
+  --brand-ground: #f3f8f3;
+  --brand-muted: #557063;
   --surface: #ffffff;
-  --surface-soft: #f0f3e9;
-  --surface-selected: #e6edda;
-  --border: #e1e6d8;
-  --control-border: #c3ccb6;
-  --text: #2f3a1d;
-  --muted: #606b52;
-  --primary: #2f3a1d;
-  --primary-hover: #445431;
-  --accent: #cfff74;
-  --danger: #a83032;
+  --surface-soft: #edf5ee;
+  --surface-selected: #dff0df;
+  --border: #dce9df;
+  --control-border: #b9cdbf;
+  --text: #123b2b;
+  --muted: #5b7166;
+  --primary: #117a40;
+  --primary-hover: #0b6534;
+  --accent: #a9ed4f;
+  --danger: #c62f35;
   --danger-soft: #fff0ee;
-  --positive: #3e683e;
-  --positive-soft: #ecf4e7;
+  --positive: #168447;
+  --positive-soft: #e7f6eb;
   --radius-card: 20px;
   --radius-control: 12px;
+  --shadow-card: 0 12px 32px rgb(7 64 42 / 8%);
+  --shadow-lifted: 0 22px 56px rgb(7 55 39 / 16%);
   --ease-out: cubic-bezier(.22, 1, .36, 1);
   --t-hover: 180ms;
   --t-ui: 260ms;
@@ -92,3 +94,6 @@ textarea {
   outline: 3px solid #6e873e;
   outline-offset: 3px;
 }
+
+/* Supplied brand artwork keeps its own colors, shape and intrinsic proportions. */
+img[src$="SOS_Community.png"] { object-fit:contain; aspect-ratio:1; flex-shrink:0; background:transparent; }

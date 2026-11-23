@@ -210,13 +210,13 @@ class ContactDao {
           }
         }
       }
-      // Persist before network synchronization so offline edits are not lost.
+      // Contacts are device-local. Commit the complete owner-scoped snapshot.
       await txn.insert(ContactCacheStateTable.name, {
         ContactCacheStateTable.ownerUserId: user.id,
         ContactCacheStateTable.fetchedAt: now,
         ContactCacheStateTable.smsContent: next.smsContent,
         ContactCacheStateTable.settingsUpdatedAt: now,
-        ContactCacheStateTable.pendingSync: 1,
+        ContactCacheStateTable.pendingSync: 0,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       final saved = await _readSettings(txn, user);
       checkSession();

@@ -11,10 +11,11 @@ class ViolationBehaviorApi {
     String? search,
     String? severity,
     String? audience,
+    int pageNumber = 1,
   }) async {
     final parameters = <String, String>{
       'isActive': 'true',
-      'pageNumber': '1',
+      'pageNumber': '$pageNumber',
       'pageSize': '100',
       if (search != null && search.isNotEmpty) 'search': search,
       if (severity != null && severity.isNotEmpty) 'severity': severity,

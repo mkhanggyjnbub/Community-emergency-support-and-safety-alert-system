@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.Shared.Constants;
 
 namespace SOS.DAL.Repositories.Implementations;
 
@@ -222,6 +223,21 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             (notification.NotificationType == "normal" || notification.NotificationType == "emergency"),
             cancellationToken);
     }
+
+    public Task<int> CancelScheduledNotificationAsync(
+        Guid notificationId, Guid staffId,
+        CancellationToken cancellationToken = default) =>
+        Entities
+            .Where(notification =>
+                notification.NotificationId == notificationId &&
+                notification.CreatedByStaffId == staffId &&
+                !notification.IsHiddenByCreator &&
+                (notification.NotificationType == NotificationConstants.NormalType ||
+                 notification.NotificationType == NotificationConstants.EmergencyType) &&
+                notification.LifecycleStatus == NotificationConstants.ScheduledStatus)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(notification => notification.LifecycleStatus, NotificationConstants.CancelledStatus),
+                cancellationToken);
 
     public async Task<(IReadOnlyList<Guid> AppUserIds, IReadOnlyList<Guid> StaffIds)> ResolveTargetsAsync(
         IReadOnlyCollection<string> audiences, string? provinceCode,

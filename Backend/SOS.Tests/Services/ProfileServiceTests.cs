@@ -11,6 +11,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.Exceptions;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.BLL.Policies.Credibility;
 
 namespace SOS.Tests.Services;
 
@@ -25,7 +26,7 @@ public sealed class ProfileServiceTests
     private ProfileService Service(Exception? saveFailure = null, bool exists = true, bool duplicatePhone = false,
         Staff? staffProfile = null, bool userPageReturnsEmpty = false,
         ILogger<ProfileService>? logger = null, IAuthUnitOfWork? work = null,
-        IRescueArrivalService? rescueArrival = null)
+        IRescueArrivalService? rescueArrival = null, CredibilityAccessPolicy? credibilityPolicy = null)
     {
         var users = DispatchProxy.Create<IUserRepository, RepositoryProxy<AppUser>>();
         var proxy = (RepositoryProxy<AppUser>)(object)users;
@@ -40,7 +41,7 @@ public sealed class ProfileServiceTests
         var addresses = SOS.API.Configurations.ProfileAddressConfiguration.Load(AppContext.BaseDirectory);
         return new(users, staff, _storage, new UpdateProfileRequestValidator(addresses),
             logger ?? NullLogger<ProfileService>.Instance, work ?? new Work(), addresses,
-            rescueArrival);
+            rescueArrival, credibilityPolicy);
     }
     private sealed class Work : IAuthUnitOfWork
     {
@@ -99,6 +100,22 @@ public sealed class ProfileServiceTests
 
         Assert.IsFalse(_user.IsAvailableForSupport);
         Assert.AreEqual(0, _lastUserRepository!.Saves);
+    }
+    [TestMethod]
+    public async Task SupporterBelowFiftyCannotEnableButCanDisableAvailability()
+    {
+        _user.UserType = "Supporter";
+        _user.Status = "active";
+        _user.SupporterStatus = "active";
+        _user.CredibilityScore = 49;
+        _user.IsAvailableForSupport = true;
+        var service = Service(credibilityPolicy: new CredibilityAccessPolicy());
+
+        await Assert.ThrowsExactlyAsync<CredibilityAccessException>(() =>
+            service.UpdateSupportAvailabilityAsync(_user.AppUserId, "USER", true));
+        var disabled = await service.UpdateSupportAvailabilityAsync(_user.AppUserId, "USER", false);
+
+        Assert.IsFalse(disabled.IsAvailableForSupport);
     }
     [TestMethod]
     public async Task DisablingSupportAvailabilityClearsRoutingLocation()

@@ -16,14 +16,56 @@ namespace SOS.API.Controllers;
 public sealed class CredibilityController : ControllerBase
 {
     private readonly ICredibilityService _credibilityService;
+    private readonly ICredibilityAccessService _credibilityAccessService;
     private readonly ILogger<CredibilityController> _logger;
 
     public CredibilityController(
         ICredibilityService credibilityService,
+        ICredibilityAccessService credibilityAccessService,
         ILogger<CredibilityController> logger)
     {
         _credibilityService = credibilityService;
+        _credibilityAccessService = credibilityAccessService;
         _logger = logger;
+    }
+
+    [HttpGet("access")]
+    [Authorize(Roles = "Customer,Supporter")]
+    [ProducesResponseType(typeof(ApiResponse<CredibilityAccessStatusDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMyAccess(CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentActor(out var currentUserId, out _))
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
+
+        var result = await _credibilityAccessService.GetAccessStatusAsync(
+            currentUserId,
+            cancellationToken);
+        return Ok(ApiResponse<CredibilityAccessStatusDto>.Ok(
+            result,
+            "Current credibility access retrieved successfully."));
+    }
+
+    [HttpGet("access/usage")]
+    [Authorize(Roles = "Customer,Supporter")]
+    [ProducesResponseType(typeof(ApiResponse<CredibilityAccessStatusDto>), StatusCodes.Status200OK)]
+    public Task<IActionResult> GetMyAccessUsage(CancellationToken cancellationToken) =>
+        GetMyAccess(cancellationToken);
+
+    [HttpGet("users/{userId:guid}/access")]
+    [Authorize(Roles = "Administrator")]
+    [ProducesResponseType(typeof(ApiResponse<CredibilityAccessStatusDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetUserAccess(
+        [FromRoute] Guid userId,
+        CancellationToken cancellationToken)
+    {
+        if (userId == Guid.Empty)
+            return BadRequest(ApiResponse<object>.Fail("A target user is required."));
+
+        var result = await _credibilityAccessService.GetAccessStatusAsync(userId, cancellationToken);
+        return Ok(ApiResponse<CredibilityAccessStatusDto>.Ok(
+            result,
+            "User credibility access retrieved successfully."));
     }
 
     [HttpGet("current")]

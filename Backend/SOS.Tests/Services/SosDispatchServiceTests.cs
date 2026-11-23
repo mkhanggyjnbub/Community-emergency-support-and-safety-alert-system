@@ -325,6 +325,7 @@ public sealed class SosDispatchServiceTests
         UserType = "Supporter",
         Status = "active",
         SupporterStatus = "active",
+        CredibilityScore = 100,
         IsAvailableForSupport = true,
         SupportLocation = new Point(106.705, 10.775) { SRID = 4326 },
         SupportLocationCapturedAt = capturedAt,

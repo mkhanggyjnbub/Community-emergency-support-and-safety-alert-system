@@ -82,7 +82,7 @@ public sealed class CheckpointRealtimePublisher : ICheckpointRealtimePublisher
     private static bool IsPublic(string status, string visibility, DateTime? expiresAt) =>
         string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase)
         && string.Equals(visibility, "public", StringComparison.OrdinalIgnoreCase)
-        && expiresAt > DateTime.UtcNow;
+        && (expiresAt is null || expiresAt > DateTime.UtcNow);
 
     private sealed record CheckpointRealtimeChange(
         Guid CheckpointId,

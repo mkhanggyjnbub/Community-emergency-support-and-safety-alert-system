@@ -4,6 +4,7 @@ import { credibilityService } from '../services/credibilityService.js';
 import { supporterPerformanceService } from '../services/supporterPerformanceService.js';
 import { avatarDataUrl } from '../utils/avatar.js';
 import { accountPageParameters } from '../utils/accountNavigation.js';
+import { showNotice } from '../components/systemDialog.js';
 
 const historyState = { pageNumber: 1, totalPages: 1 };
 const supportHistoryState = { pageNumber: 1, totalPages: 1 };
@@ -122,7 +123,7 @@ function renderDetail(profile) {
 
     const normalizedStatus = (profile.status || 'active').toLowerCase();
     const statusBadge = document.getElementById('statusBadge');
-    statusBadge.textContent = profile.status ? profile.status.charAt(0).toUpperCase() + profile.status.slice(1) : 'Active';
+    statusBadge.textContent = normalizedStatus === 'pending' ? 'Awaiting email verification' : profile.status ? profile.status.charAt(0).toUpperCase() + profile.status.slice(1) : 'Active';
     const indicator = document.getElementById('statusIndicator');
 
     if(normalizedStatus === 'suspended') {
@@ -278,10 +279,10 @@ function setupEventHandlers(profile, type, session) {
         saveEditProfile.disabled = true;
         try {
             await accountService.updateAccountBasicInfo(profile.code, type, data);
-            alert("Profile updated successfully!");
+            await showNotice({ title: "Profile updated", message: "The account profile was updated successfully.", tone: "success" });
             window.location.reload();
         } catch (error) {
-            alert(error.message || "Failed to update profile.");
+            await showNotice({ title: "Profile not updated", message: error.message || "Failed to update profile.", tone: "danger" });
             console.error(error);
         } finally {
             saveEditProfile.disabled = false;
@@ -850,7 +851,7 @@ function updatePagination(prefix, state) {
     document.getElementById(`${prefix}Next`).disabled = state.pageNumber >= state.totalPages;
 }
 
-if (document.getElementById('loadingIndicator')) void init();
+if (typeof document !== 'undefined' && document.getElementById?.('loadingIndicator')) void init();
 
 const detailRealtimeEvents = [
     'sos:credibility-changed',
@@ -859,18 +860,22 @@ const detailRealtimeEvents = [
     'sos:restore-request-changed',
     'sos:credibility-support-sync'
 ];
-for (const eventName of detailRealtimeEvents) {
-    document.addEventListener(eventName, scheduleDetailRealtimeRefresh);
-}
-window.addEventListener('pagehide', () => {
-    if (detailRealtimeTimer !== null) window.clearTimeout(detailRealtimeTimer);
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     for (const eventName of detailRealtimeEvents) {
-        document.removeEventListener(eventName, scheduleDetailRealtimeRefresh);
+        document.addEventListener(eventName, scheduleDetailRealtimeRefresh);
     }
-}, { once: true });
+}
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', () => {
+        if (detailRealtimeTimer !== null) window.clearTimeout(detailRealtimeTimer);
+        for (const eventName of detailRealtimeEvents) {
+            document.removeEventListener?.(eventName, scheduleDetailRealtimeRefresh);
+        }
+    }, { once: true });
+}
 
 // Keep modal keyboard navigation inside the visible dialog and return focus on close.
-for (const modal of document.querySelectorAll('.modal')) {
+for (const modal of document.querySelectorAll?.('.modal') || []) {
     let trigger;
     const observer = new MutationObserver(() => {
         if (modal.classList.contains('active')) {
@@ -888,5 +893,5 @@ for (const modal of document.querySelectorAll('.modal')) {
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     });
-    window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
+    window.addEventListener?.('pagehide', () => observer.disconnect(), { once: true });
 }

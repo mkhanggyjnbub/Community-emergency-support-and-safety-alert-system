@@ -1,4 +1,5 @@
 import { authService } from "../../services/authService.js";
+import { showNotice } from "../../components/systemDialog.js";
 
 export function mountForgotPassword(form) {
   if (!form) return;
@@ -24,7 +25,7 @@ export function mountForgotPassword(form) {
       );
       window.location.href = "./verify_otp.html";
     } catch (error) {
-      alert(error.message || "Failed to send OTP.");
+      await showNotice({ title: "Code not sent", message: error.message || "Failed to send OTP.", tone: "danger" });
       submitButton.disabled = false;
       submitButton.textContent = "Send →";
     }

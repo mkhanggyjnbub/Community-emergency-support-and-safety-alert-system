@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -7,6 +7,9 @@ const values = new Map([
   ["authSessionId", "test-session"],
 ]);
 globalThis.window = {
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent() { return true; },
   localStorage: {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),

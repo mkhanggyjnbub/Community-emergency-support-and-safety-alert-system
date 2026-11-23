@@ -1,3 +1,6 @@
+import '../../../models/report_model.dart';
+import '../report/submit_report_screen.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -11,7 +14,9 @@ import 'package:provider/provider.dart';
 import '../../../app/theme.dart';
 import '../../../config/api_config.dart';
 import '../../widgets/map_comment_section.dart';
+import '../../widgets/sticky_comment_visibility.dart';
 import '../../../models/checkpoint_model.dart';
+import '../../../models/credibility_model.dart';
 import '../../../models/dangerous_route_model.dart';
 import '../../../models/danger_zone_model.dart';
 import '../../../models/device_location.dart';
@@ -22,6 +27,7 @@ import '../../../models/safety_circle_model.dart';
 import '../../../models/sos_model.dart';
 import '../../../models/safety_verification_model.dart';
 import '../../../providers/map_provider.dart';
+import '../../../providers/credibility_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
@@ -229,11 +235,36 @@ class _MapScreenState extends State<MapScreen> {
   bool _verificationPromptOpen = false;
   DateTime? _lastVerificationPromptAt;
   bool _dangerAlertDialogOpen = false;
+  bool _credibilityAccessRequested = false;
+  bool? _wasMainMapTabActive;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final tabs = MainTabScope.of(context);
+    final isMainMapTabActive = tabs?.selectedIndex == 2;
+    final wasMainMapTabActive = _wasMainMapTabActive;
+    _wasMainMapTabActive = tabs == null ? null : isMainMapTabActive;
+    if (wasMainMapTabActive == false && isMainMapTabActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || MainTabScope.maybeOf(context)?.selectedIndex != 2) {
+          return;
+        }
+        unawaited(_focusCurrentLocationOnTabReturn());
+      });
+    }
     final provider = context.read<MapProvider>();
+    if (!_credibilityAccessRequested) {
+      _credibilityAccessRequested = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          final credibility = context.read<CredibilityProvider?>();
+          if (credibility != null) {
+            unawaited(credibility.fetchAccessStatus());
+          }
+        }
+      });
+    }
     if (!identical(provider, _provider)) {
       _provider?.removeListener(_onProviderChanged);
       _checkpointTapListener?.cancel();
@@ -618,13 +649,23 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _focusCurrentLocationOnOpen() async {
     if (_hasAutoFocusedCurrentLocation) return;
     _hasAutoFocusedCurrentLocation = true;
+    await _focusCurrentLocation();
+  }
+
+  Future<void> _focusCurrentLocationOnTabReturn() async {
+    if (_map == null || _currentLocationMarkerManager == null) return;
+    await _focusCurrentLocation();
+  }
+
+  Future<void> _focusCurrentLocation() async {
     final provider = _provider;
     if (provider == null) return;
+    final map = _map;
     final location = await provider.startCurrentLocationTracking(
       requestPermissionIfDenied: true,
       preferLastKnownPosition: true,
     );
-    if (!mounted || location == null) return;
+    if (!mounted || !identical(map, _map) || location == null) return;
     await _showCurrentLocation(location);
   }
 
@@ -1269,6 +1310,13 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _startCheckpointLocationSelection(MapProvider provider) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_CREATE',
+      action: 'create, update, or delete checkpoints',
+      showConditions: false,
+    )) {
+      return;
+    }
     final current = await provider.locateCurrentPosition();
     if (!mounted) return;
     if (current == null) {
@@ -1404,7 +1452,14 @@ class _MapScreenState extends State<MapScreen> {
     ]);
   }
 
-  void _startDangerousRouteSelection() {
+  Future<void> _startDangerousRouteSelection() async {
+    if (!await _ensureCredibilityAccess(
+      'DANGEROUS_ROUTE_CREATE',
+      action: 'create, update, or delete dangerous routes',
+      showConditions: false,
+    )) {
+      return;
+    }
     _provider?.clearSelection();
     _dangerousRouteDraftPoints.clear();
     setState(() => _isSelectingDangerousRoute = true);
@@ -1452,6 +1507,13 @@ class _MapScreenState extends State<MapScreen> {
       builder: (_) => const CreateDangerousRouteSheet(),
     );
     if (draft != null && mounted) {
+      if (!await _ensureCredibilityAccess(
+        'DANGEROUS_ROUTE_CREATE',
+        action: 'create dangerous routes',
+      )) {
+        await _clearDangerousRouteSelection();
+        return;
+      }
       final start = _dangerousRouteDraftPoints[0];
       final end = _dangerousRouteDraftPoints.last;
       final created = await provider.createDangerousRoute(
@@ -1466,12 +1528,21 @@ class _MapScreenState extends State<MapScreen> {
         endLongitude: end.lng.toDouble(),
         pathCoordinates: roadPath,
       );
+      if (created && mounted) {
+        await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+      }
       if (mounted) {
+        final requiresReview =
+            context
+                .read<CredibilityProvider?>()
+                ?.accessFor('DANGEROUS_ROUTE_CREATE')
+                ?.requiresReview ==
+            true;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               created
-                  ? draft.visibility == 'private'
+                  ? draft.visibility == 'private' && !requiresReview
                         ? 'Private dangerous route saved. Only you can see it.'
                         : 'Dangerous route submitted and waiting for moderator approval.'
                   : provider.viewError ?? 'Unable to create dangerous route.',
@@ -1523,7 +1594,7 @@ class _MapScreenState extends State<MapScreen> {
     if (choice == 'checkpoint') {
       await _startCheckpointLocationSelection(provider);
     } else if (choice == 'route') {
-      _startDangerousRouteSelection();
+      await _startDangerousRouteSelection();
     }
   }
 
@@ -1531,6 +1602,13 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     DangerousRouteModel route,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'DANGEROUS_ROUTE_UPDATE',
+      action: 'update dangerous routes',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final draft = await showModalBottomSheet<DangerousRouteDraft>(
       context: context,
       isScrollControlled: true,
@@ -1557,12 +1635,24 @@ class _MapScreenState extends State<MapScreen> {
       visibility: draft.visibility,
       expiresAt: draft.expiresAt,
     );
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
+    final directPrivateUpdate =
+        draft.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('DANGEROUS_ROUTE_UPDATE')
+                ?.requiresReview !=
+            true;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Dangerous route update submitted for moderator approval.'
+              ? directPrivateUpdate
+                    ? 'Private dangerous route updated.'
+                    : 'Dangerous route update submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the route update.',
         ),
       ),
@@ -1573,12 +1663,32 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     DangerousRouteModel route,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'DANGEROUS_ROUTE_DELETE',
+      action: 'delete dangerous routes',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    final directPrivateDelete =
+        route.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('DANGEROUS_ROUTE_DELETE')
+                ?.requiresReview !=
+            true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Request dangerous route deletion?'),
-        content: const Text(
-          'The route remains visible until a map moderator approves the deletion.',
+        title: Text(
+          directPrivateDelete
+              ? 'Delete private dangerous route?'
+              : 'Request dangerous route deletion?',
+        ),
+        content: Text(
+          directPrivateDelete
+              ? 'This private route will be deleted immediately.'
+              : 'The route remains visible until a map moderator approves the deletion.',
         ),
         actions: [
           TextButton(
@@ -1587,19 +1697,24 @@ class _MapScreenState extends State<MapScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Request deletion'),
+            child: Text(directPrivateDelete ? 'Delete' : 'Request deletion'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
     final success = await provider.requestDangerousRouteDelete(route);
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Dangerous route deletion submitted for moderator approval.'
+              ? directPrivateDelete
+                    ? 'Private dangerous route deleted.'
+                    : 'Dangerous route deletion submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the route deletion.',
         ),
       ),
@@ -2527,6 +2642,13 @@ class _MapScreenState extends State<MapScreen> {
     required double longitude,
     required double distanceMeters,
   }) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_CREATE',
+      action: 'create checkpoints',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final draft = await showModalBottomSheet<CreateCheckpointDraft>(
       context: context,
       isScrollControlled: true,
@@ -2545,12 +2667,21 @@ class _MapScreenState extends State<MapScreen> {
       latitude: latitude,
       longitude: longitude,
     );
+    if (created && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
+    final requiresReview =
+        context
+            .read<CredibilityProvider?>()
+            ?.accessFor('CHECKPOINT_CREATE')
+            ?.requiresReview ==
+        true;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           created
-              ? draft.visibility == 'private'
+              ? draft.visibility == 'private' && !requiresReview
                     ? 'Private checkpoint saved. Only you can see it.'
                     : 'Checkpoint submitted and waiting for moderator approval.'
               : provider.viewError ?? 'Unable to create checkpoint.',
@@ -2563,6 +2694,13 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     CheckpointModel checkpoint,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_UPDATE',
+      action: 'update checkpoints',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final draft = await showModalBottomSheet<UpdateCheckpointDraft>(
       context: context,
       isScrollControlled: true,
@@ -2582,12 +2720,24 @@ class _MapScreenState extends State<MapScreen> {
       visibility: draft.visibility,
       expiresAt: draft.expiresAt,
     );
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
+    final directPrivateUpdate =
+        draft.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('CHECKPOINT_UPDATE')
+                ?.requiresReview !=
+            true;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Update request submitted for moderator approval.'
+              ? directPrivateUpdate
+                    ? 'Private checkpoint updated.'
+                    : 'Update request submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the update request.',
         ),
       ),
@@ -2598,12 +2748,32 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     CheckpointModel checkpoint,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_DELETE',
+      action: 'delete checkpoints',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    final directPrivateDelete =
+        checkpoint.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('CHECKPOINT_DELETE')
+                ?.requiresReview !=
+            true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Request checkpoint deletion?'),
-        content: const Text(
-          'The checkpoint remains visible until a map moderator approves the deletion.',
+        title: Text(
+          directPrivateDelete
+              ? 'Delete private checkpoint?'
+              : 'Request checkpoint deletion?',
+        ),
+        content: Text(
+          directPrivateDelete
+              ? 'This private checkpoint will be deleted immediately.'
+              : 'The checkpoint remains visible until a map moderator approves the deletion.',
         ),
         actions: [
           TextButton(
@@ -2612,23 +2782,141 @@ class _MapScreenState extends State<MapScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Submit request'),
+            child: Text(directPrivateDelete ? 'Delete' : 'Submit request'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
     final success = await provider.requestCheckpointDelete(checkpoint);
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Deletion request submitted for moderator approval.'
+              ? directPrivateDelete
+                    ? 'Private checkpoint deleted.'
+                    : 'Deletion request submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the deletion request.',
         ),
       ),
     );
+  }
+
+  Future<bool> _ensureCredibilityAccess(
+    String featureCode, {
+    required String action,
+    bool showConditions = true,
+  }) async {
+    final provider = context.read<CredibilityProvider?>();
+    if (provider == null) {
+      await _showAccessUnavailable(action);
+      return false;
+    }
+    var decision = provider.accessFor(featureCode);
+    if (decision == null) {
+      await provider.fetchAccessStatus();
+      if (!mounted) return false;
+      decision = provider.accessFor(featureCode);
+    }
+    if (decision == null) {
+      await _showAccessUnavailable(action, provider.accessErrorMessage);
+      return false;
+    }
+    if (decision.isAllowed &&
+        showConditions &&
+        (decision.requiresReview || decision.maxUsage != null)) {
+      return await _confirmConditionalAccess(action, decision);
+    }
+    if (decision.isAllowed) return true;
+
+    final currentScore = provider.accessStatus?.score;
+    final requiredScore = decision!.requiredScore;
+    final scoreText = currentScore == null
+        ? ''
+        : ' Current score: $currentScore.';
+    final requiredText = requiredScore > 0
+        ? ' This action requires at least $requiredScore credibility points.'
+        : '';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Feature unavailable'),
+        content: Text(
+          'You cannot $action at your current credibility level.'
+          '$requiredText$scoreText',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    return false;
+  }
+
+  Future<void> _showAccessUnavailable(
+    String action, [
+    String? detail,
+  ]) => showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Unable to verify access'),
+      content: Text(
+        detail?.trim().isNotEmpty == true
+            ? detail!
+            : 'Access for $action could not be checked. Check your connection and try again.',
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
+
+  Future<bool> _confirmConditionalAccess(
+    String action,
+    CredibilityFeatureAccessModel decision,
+  ) async {
+    final details = <String>[];
+    if (decision.requiresReview) {
+      details.add(
+        'A moderator must approve this action before it takes effect.',
+      );
+    }
+    if (decision.maxUsage != null) {
+      details.add(
+        '${decision.remainingUsage ?? 0} of ${decision.maxUsage} submissions remain in the current quota window.',
+      );
+    }
+    if (decision.resetAt != null) {
+      details.add('Quota resets at ${decision.resetAt!.toLocal()}.');
+    }
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Credibility conditions'),
+            content: Text(details.join('\n\n')),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text('Continue to $action'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 }
 
@@ -2655,6 +2943,7 @@ class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _viewportKey = GlobalKey();
   final GlobalKey _commentsKey = GlobalKey();
+  final GlobalKey _composerKey = GlobalKey();
   bool _commentsActive = false;
   bool _visibilityCheckScheduled = false;
 
@@ -2696,12 +2985,20 @@ class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
     final commentsBottom = commentsTop + commentsBox.size.height;
     final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
     final viewportBottom = viewportTop + viewportBox.size.height;
+    final composerBox = _composerKey.currentContext?.findRenderObject();
+    final composerHeight = composerBox is RenderBox && composerBox.hasSize
+        ? composerBox.size.height
+        : 0.0;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final nextActive = keyboardVisible && _commentsActive
-        ? true
-        : _commentsActive
-        ? commentsBottom > viewportTop && commentsTop < viewportBottom + 96
-        : commentsBottom > viewportTop && commentsTop < viewportBottom;
+    final nextActive = shouldShowStickyCommentComposer(
+      isActive: _commentsActive,
+      keyboardVisible: keyboardVisible,
+      commentsTop: commentsTop,
+      commentsBottom: commentsBottom,
+      viewportTop: viewportTop,
+      viewportBottom: viewportBottom,
+      composerHeight: composerHeight,
+    );
     if (nextActive != _commentsActive) {
       setState(() => _commentsActive = nextActive);
     }
@@ -2742,6 +3039,7 @@ class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
           Offstage(
             offstage: !_commentsActive,
             child: DecoratedBox(
+              key: _composerKey,
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.surface,
                 border: Border(
@@ -2894,6 +3192,15 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
               ),
             ],
             if (route.status.toLowerCase() == 'approved')
+              ReportEntryButton(
+                target: ReportTarget(
+                  type: 'dangerous_route',
+                  id: route.id,
+                  name: route.name,
+                ),
+                label: 'Report this route',
+              ),
+            if (route.status.toLowerCase() == 'approved')
               MapCommentSection(
                 key: commentsKey,
                 targetType: 'dangerous_route',
@@ -2978,6 +3285,15 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
                       : 'Active until ${_formatMapExpiry(zone.expiresAt!)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+                if (zone.status.toLowerCase() == 'approved')
+                  ReportEntryButton(
+                    target: ReportTarget(
+                      type: 'danger_zone',
+                      id: zone.id,
+                      name: zone.name,
+                    ),
+                    label: 'Report this zone',
+                  ),
                 if (zone.status.toLowerCase() == 'approved')
                   MapCommentSection(
                     key: commentsKey,
@@ -3202,6 +3518,15 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ],
                 ),
               ],
+              if (checkpoint.status.toLowerCase() == 'approved')
+                ReportEntryButton(
+                  target: ReportTarget(
+                    type: 'checkpoint',
+                    id: checkpoint.id,
+                    name: checkpoint.name,
+                  ),
+                  label: 'Report this checkpoint',
+                ),
               if (checkpoint.status.toLowerCase() == 'approved')
                 MapCommentSection(
                   key: commentsKey,

@@ -1,3 +1,6 @@
+import { storage } from "./utils/storage.js";
+import { sessionIdentity } from "./services/sessionCache.js";
+import { recoverSessionVerification } from "./components/sessionRecovery.js";
 import { mountLayout } from "./components/layout.js";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
 import { createSignalRClient } from "./realtime/signalrClient.js?v=20261123.1";
@@ -25,8 +28,6 @@ const routes = Object.freeze({
   users: new URL("pages/user/user-management.html", webRoot).href,
   profile: new URL("pages/profile/profile.html", webRoot).href,
   safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
-  settings: new URL("pages/settings/settings.html", webRoot).href,
-  contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
   evidence: new URL("pages/evidence/evidence.html", webRoot).href,
   evidenceAccess: new URL("pages/evidence/evidence-access.html", webRoot).href,
   violationBehaviors: new URL("pages/admin/violation-behaviors.html", webRoot).href,
@@ -369,6 +370,7 @@ async function bootstrap() {
   const additionalRescueRequestsPage = document.querySelector('[data-feature="additional-rescue-requests"]');
   const reportPage = window.location.pathname.includes("/pages/report/");
   const systemLogPage = window.location.pathname.includes('/pages/system-log/');
+  const dashboardPage = document.querySelector("[data-role-dashboard]");
   const statisticsPage = window.location.pathname.includes('/pages/statistics/');
   const evidenceAccessPage = document.querySelector('[data-feature="evidence-access"]');
   const mapPage = document.querySelector('[data-feature="map"]');
@@ -376,8 +378,8 @@ async function bootstrap() {
   const publicMapPage = Boolean(mapPage) && !reportMapPage
     && /\/pages\/map\/map(?:\.html)?$/.test(window.location.pathname);
   if (shell) {
-    const staffPage = evidenceAccessPage || systemLogPage || supporterCoordinationPage || supporterRegistrationPage ||
-      additionalRescueRequestsPage || accountPage || reportPage || statisticsPage || reportMapPage || [
+    const staffPage = Boolean(dashboardPage) || evidenceAccessPage || systemLogPage || supporterCoordinationPage ||
+      supporterRegistrationPage || additionalRescueRequestsPage || accountPage || reportPage || statisticsPage || reportMapPage || [
       routes.dashboard,
       routes.sos,
       routes.additionalRescueRequests,
@@ -390,10 +392,13 @@ async function bootstrap() {
     activeLoginType = staffPage ? "STAFF" : "USER";
     shell.hidden = true;
     try {
-      session = await authService.getSession();
+      session = await recoverSessionVerification(() => authService.getSession(), loginPage(activeLoginType));
       if (!session && !publicMapPage) {
         window.location.replace(loginPage(activeLoginType));
         return;
+      }
+      if (dashboardPage && (session?.loginType !== 'STAFF' || !['Administrator', 'MapModerator', 'Dispatcher'].includes(session.role))) {
+        window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       if (supporterCoordinationPage && (session.loginType !== 'STAFF' || session.role !== 'Dispatcher')) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
@@ -409,30 +414,26 @@ async function bootstrap() {
       if (reportPage && (session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
-      if ((evidenceAccessPage || systemLogPage || statisticsPage) && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
+      if (((evidenceAccessPage || systemLogPage || statisticsPage) && session.loginType !== 'STAFF') ||
+          (evidenceAccessPage && session.role !== 'Administrator') ||
+          (systemLogPage && session.role !== 'Administrator') ||
+          (statisticsPage && !['Administrator', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       if (session) {
         activeLoginType = session.loginType;
         activeSession = session;
+        initializedIdentity = sessionIdentity();
+        initializedRole = session.role;
+        initializedLoginType = session.loginType;
       }
     } catch (error) {
-      if (error.status === 401 || error.status === 403) {
-        if (!publicMapPage) {
-          window.location.replace(loginPage(activeLoginType));
-          return;
-        }
-        session = null;
-        activeSession = null;
-      } else {
-        const message = document.createElement("p");
-        message.textContent = "Could not verify your session. Please refresh to try again.";
-        message.setAttribute("role", "alert");
-        document.body.append(message);
-        return;
-      }
+      throw error;
     }
-    shell.hidden = false;
+    if (dashboardPage) {
+      const { mountRoleDashboard } = await import('./pages/dashboard/dashboardPage.js');
+      mountRoleDashboard(dashboardPage, session);
+    }
   } else if (homePage) {
     try {
       session = await authService.getSession();
@@ -470,7 +471,10 @@ async function bootstrap() {
       });
   }
 
-  if (!homePage) await mountLayout(shell ?? document, session);
+  if (!homePage) {
+    await mountLayout(shell ?? document, session);
+    if (shell) shell.hidden = false;
+  }
   document.querySelectorAll('[data-ekyc-user-entry]').forEach(link => { link.hidden = session?.loginType !== 'USER'; });
   if (session?.role !== "Administrator") {
     document.querySelectorAll("[data-violation-viewer], [data-penalty-viewer]").forEach((link) => link.remove());
@@ -492,9 +496,12 @@ async function bootstrap() {
           catch (error) { console.warn("Could not confirm location sharing stopped.", error); }
         }
         document.dispatchEvent(new Event("sos:logout"));
+        hideProtectedContent();
+        // The logout handler owns navigation after the server revoke attempt.
+        initializedIdentity = null;
         activeSession = null;
         shownManagedNotificationIds.clear();
-        playedSosSoundIds.clear();
+        playedNotificationSoundIds.clear();
         await authService.logout();
       } catch (error) {
         console.warn("Server logout failed; local session was cleared.", error.status);
@@ -533,7 +540,7 @@ async function bootstrap() {
     mountSafetyCircle(safetyCirclePage, session);
   }
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261116.1");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261118.2");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
@@ -554,8 +561,6 @@ async function bootstrap() {
     const { mountDangerousRouteModeration } = await import("./pages/dangerousRouteModerationPage.js?v=20261113.2");
     await mountDangerousRouteModeration(dangerousRouteModerationPage);
   }
-  const settingsHome = document.querySelector('[data-feature="settings-home"]');
-  const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');
   const evidencePage = document.querySelector('[data-feature="evidence"]');
   const rescuePage = document.querySelector('[data-feature="rescue-management"]');
   const rescueDetailPage = document.querySelector('[data-feature="rescue-detail"]');
@@ -567,22 +572,6 @@ async function bootstrap() {
     }
     const { mountAdditionalRescueRequestsPage } = await import("./pages/additionalRescueRequestsPage.js");
     mountAdditionalRescueRequestsPage(additionalRescueRequestsPage);
-  }
-  if (settingsHome && !["Customer", "Supporter"].includes(session?.role)) {
-    window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
-    return;
-  }
-  if (settingsHome) {
-    const { mountSettingsPage } = await import("./pages/settingsPage.js");
-    mountSettingsPage(settingsHome);
-  }
-  if (contactSettingsPage) {
-    if (!["Customer", "Supporter"].includes(session?.role)) {
-      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
-      return;
-    }
-    const { mountContactSettingsPage } = await import("./pages/contactSettingsPage.js");
-    mountContactSettingsPage(contactSettingsPage);
   }
   if (evidencePage) {
     if (!["Customer", "Supporter"].includes(session?.role)) {
@@ -647,9 +636,71 @@ async function bootstrap() {
     const { mountPenaltyPage } = await import("./pages/penaltyPage.js");
     mountPenaltyPage(penaltyPage);
   }
+  const credibilityAccessRulesPage = document.querySelector('[data-feature="credibility-access-rules"]');
+  if (credibilityAccessRulesPage) {
+    if (session?.role !== "Administrator" || session?.loginType !== "STAFF") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountCredibilityAccessRulesPage } = await import("./pages/credibilityAccessRulesPage.js");
+    await mountCredibilityAccessRulesPage(credibilityAccessRulesPage);
+  }
   document.dispatchEvent(new CustomEvent("sos:app-ready", { detail: { routes } }));
 }
 
-bootstrap().catch((error) => console.error("Application bootstrap failed.", error));
+// Feature controllers dispose on pagehide. Recreate them through normal document
+// initialization after verifying a bfcache return, without duplicate mounts.
+let bootstrapPromise = null;
+let initializedIdentity = null;
+let initializedRole = null;
+let initializedLoginType = null;
+let restored = false;
+function startBootstrap() {
+  if (bootstrapPromise) return bootstrapPromise;
+  bootstrapPromise = bootstrap().then(() => {
+    initializedIdentity = sessionIdentity();
+    initializedRole = activeSession?.role;
+  }).catch((error) => console.error("Application bootstrap failed.", error));
+  return bootstrapPromise;
+}
+function hideProtectedContent() {
+  const shell = document.querySelector(".app-shell");
+  if (shell) shell.hidden = true;
+  else if (document.body.classList.contains("home-page")) {
+    document.querySelectorAll('[data-component="navbar"], [data-account-link]').forEach((node) => { node.hidden = true; });
+  }
+}
+function handleIdentityChange() {
+  if (!initializedIdentity || initializedIdentity === sessionIdentity()) return;
+  hideProtectedContent();
+  document.dispatchEvent(new Event("sos:logout"));
+  const target = storage.get("accessToken") ? window.location.href : loginPage(initializedLoginType);
+  window.location.replace(target);
+}
+window.addEventListener("storage", handleIdentityChange);
+window.addEventListener("sos:auth-cleared", handleIdentityChange);
+window.addEventListener("pagehide", (event) => {
+  if (event.persisted) {
+    hideProtectedContent();
+    document.documentElement.style.visibility = "hidden";
+  }
+});
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted || restored) return;
+  restored = true;
+  hideProtectedContent();
+  document.documentElement.style.visibility = "";
+  void recoverSessionVerification(() => authService.getSession(), loginPage(activeSession?.loginType))
+    .then((session) => {
+      if (!session && document.querySelector(".app-shell")) {
+        window.location.replace(loginPage(activeSession?.loginType)); return;
+      }
+      if (session && (initializedIdentity !== sessionIdentity() || initializedRole !== session.role)) {
+        window.location.replace(roleDestination(session)); return;
+      }
+      window.location.reload();
+    }).catch((error) => console.error("Session restoration failed.", error));
+});
+void startBootstrap();
 
 export { routes };

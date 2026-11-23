@@ -6,10 +6,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
+import '../../../models/report_model.dart';
 import '../../../models/sos_model.dart';
 import '../../../providers/sos_provider.dart';
 import '../../components/app_page_chrome.dart';
 import '../../components/sos_close_dialog.dart';
+import '../report/submit_report_screen.dart';
 
 class SosTrackingScreen extends StatefulWidget {
   const SosTrackingScreen({super.key});
@@ -84,8 +86,7 @@ class _ActiveSosSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sos = provider.activeSos;
-    final delivered =
-        sos?.serverSosId != null || provider.syncState == SosSyncState.success;
+    final delivered = sos?.serverSosId != null;
     final supporterAccepted = provider.activeSupporterCount > 0;
     return DecoratedBox(
       key: const ValueKey('active-sos-tracking-sheet'),
@@ -503,13 +504,66 @@ class _ReinforcementSummary extends StatelessWidget {
   );
 }
 
-class _SupporterCard extends StatelessWidget {
+class _SupporterCard extends StatefulWidget {
   const _SupporterCard({required this.supporter});
 
   final SosTrackingSupporter supporter;
 
   @override
+  State<_SupporterCard> createState() => _SupporterCardState();
+}
+
+class _SupporterCardState extends State<_SupporterCard> {
+  Timer? _enableReport;
+
+  DateTime? get _reportAvailableAt {
+    final supporter = widget.supporter;
+    if (!const [
+      'accepted',
+      'en_route',
+      'arrived',
+      'reserved',
+      'pending_review',
+      'completed',
+      'cancelled',
+    ].contains(supporter.status)) {
+      return null;
+    }
+    return supporter.respondedAt?.add(const Duration(minutes: 3));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleReportAvailability();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SupporterCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _scheduleReportAvailability();
+  }
+
+  void _scheduleReportAvailability() {
+    _enableReport?.cancel();
+    final remaining = _reportAvailableAt?.difference(DateTime.now());
+    if (remaining != null && remaining > Duration.zero) {
+      _enableReport = Timer(remaining, () => setState(() {}));
+    }
+  }
+
+  @override
+  void dispose() {
+    _enableReport?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final supporter = widget.supporter;
+    final reportAvailableAt = _reportAvailableAt;
+    final canReport =
+        reportAvailableAt != null && !reportAvailableAt.isAfter(DateTime.now());
     final phone = supporter.supporterPhoneNumber?.trim();
     return Container(
       key: ValueKey('tracking-supporter-${supporter.rescueRequestId}'),
@@ -546,6 +600,32 @@ class _SupporterCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 7),
                 _SupporterStatus(status: supporter.status),
+                if (reportAvailableAt != null) ...[
+                  TextButton(
+                    key: ValueKey(
+                      'report-supporter-${supporter.rescueRequestId}',
+                    ),
+                    onPressed: canReport
+                        ? () => openUserReport(
+                            context,
+                            ReportTarget(
+                              type: 'supporter',
+                              id: supporter.rescueRequestId,
+                              name: supporter.supporterName,
+                            ),
+                          )
+                        : null,
+                    child: const Text('Report supporter'),
+                  ),
+                  if (!canReport)
+                    const Text(
+                      'Available 3 minutes after acceptance.',
+                      style: TextStyle(
+                        color: AppPalette.textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                ],
               ],
             ),
           ),

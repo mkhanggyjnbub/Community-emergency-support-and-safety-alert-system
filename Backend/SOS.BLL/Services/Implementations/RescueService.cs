@@ -1,3 +1,5 @@
+using SOS.BLL.Policies.Credibility;
+using Microsoft.Extensions.Configuration;
 using SOS.BLL.DTOs.Rescue;
 using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.DTOs.SosRequests;
@@ -29,7 +31,8 @@ public sealed class RescueService(
     IGenericRepository<NotificationRecipient>? notificationRecipients = null,
     ISupporterCoordinationRepository? coordination = null,
     IAuthUnitOfWork? work = null,
-    ICredibilitySupportRealtimePublisher? performanceRealtime = null) : IRescueService
+    ICredibilitySupportRealtimePublisher? performanceRealtime = null, IConfiguration? configuration = null,
+    CredibilityAccessPolicy? credibilityPolicy = null, ICredibilityAccessService? credibilityAccess = null) : IRescueService
 {
     private const int CompletionRewardPoints = 5;
     private const int DailyRescueRewardPointCap = 50;
@@ -171,10 +174,15 @@ public sealed class RescueService(
     public async Task<AcceptRescueResponse> AcceptAsync(Guid supporterUserId, Guid sosRequestId,
         CancellationToken cancellationToken = default)
     {
+        Func<CancellationToken, Task>? publishAccepted = null;
         var result = work is null
-            ? await AcceptCoreAsync(supporterUserId, sosRequestId, cancellationToken)
+            ? await AcceptCoreAsync(supporterUserId, sosRequestId, cancellationToken, publish => publishAccepted = publish)
             : await work.ExecuteAsync($"coordination:supporter:{supporterUserId:N}",
-                ct => AcceptCoreAsync(supporterUserId, sosRequestId, ct), cancellationToken);
+                ct => AcceptCoreAsync(supporterUserId, sosRequestId, ct, publish => publishAccepted = publish), cancellationToken);
+        if (publishAccepted is not null) {
+            try { await publishAccepted(cancellationToken); }
+            catch (Exception exception) { logger?.LogWarning(exception, "Rescue was accepted but its live notifications could not be delivered."); }
+        }
         if (performanceRealtime is not null)
         {
             await RealtimePublishHelper.TryPublishAsync(
@@ -197,14 +205,26 @@ public sealed class RescueService(
     private async Task<AcceptRescueResponse> AcceptCoreAsync(
         Guid supporterUserId,
         Guid sosRequestId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Action<Func<CancellationToken, Task>>? deferPublication = null)
     {
         if (sosRequestId == Guid.Empty)
             throw new ArgumentException("An SOS request is required.", nameof(sosRequestId));
 
+        if (coordination is not null) {
+            await coordination.LockSupporterAsync(supporterUserId, cancellationToken);
+            await coordination.LockSosAsync(sosRequestId, cancellationToken);
+            await coordination.ExpirePendingAsync(supporterUserId, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+        }
         var supporter = await EnsureEligibleSupporterAsync(
             supporterUserId,
             cancellationToken);
+        if (credibilityAccess is not null)
+            await credibilityAccess.EnsureAllowedAsync(
+                supporterUserId, CredibilityFeatureCodes.RescueAccept, cancellationToken);
+        else
+            credibilityPolicy?.EnsureAllowed(CredibilityFeatureCodes.RescueAccept, supporter.CredibilityScore,
+                AccountSuspensionState.IsSuspended(supporter, timeProvider.GetUtcNow().UtcDateTime),
+                AccountSuspensionState.IsActive(supporter, timeProvider.GetUtcNow().UtcDateTime));
         if (await rescues.ExistsAsync(
                 rescue => rescue.SupporterUserId == supporterUserId &&
                     rescue.SosRequestId == sosRequestId &&
@@ -216,13 +236,13 @@ public sealed class RescueService(
             supporterUserId,
             sosRequestId,
             cancellationToken);
-        if (existing is not null) return ToResponse(existing);
+        if (existing is not null && existing.Status != "pending") return ToResponse(existing);
         var busyAssignment = await FindBusyAssignmentAsync(supporterUserId, cancellationToken);
-        if (busyAssignment is not null)
+        if (busyAssignment is not null && busyAssignment.RescueRequestId != existing?.RescueRequestId)
             throw new ConflictException(
                 "Finish your current rescue before accepting another SOS request.");
         if (coordination is not null &&
-            await coordination.BusyAsync(supporterUserId, null, cancellationToken))
+            await coordination.BusyAsync(supporterUserId, existing is null ? null : sosRequestId, cancellationToken))
             throw new ConflictException(
                 "You already have an SOS assignment. Complete it before accepting another SOS.");
 
@@ -230,11 +250,8 @@ public sealed class RescueService(
             supporterUserId,
             includeClaimedPrimaryInvitations: true,
             cancellationToken);
-        if (visible.All(request => request.SosRequestId != sosRequestId))
+        if (existing?.DispatcherStaffId is null && visible.All(request => request.SosRequestId != sosRequestId))
             throw new ForbiddenException("This SOS request is not available to this Supporter.");
-        if (coordination is not null)
-            await coordination.LockSosAsync(sosRequestId, cancellationToken);
-
         var sos = await sosRequests.GetForUpdateAsync(sosRequestId, cancellationToken)
             ?? throw new KeyNotFoundException("SOS request not found.");
         if (sos.RequesterUserId == supporterUserId)
@@ -244,7 +261,19 @@ public sealed class RescueService(
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         AdditionalRescueRequest? additionalRequest = null;
-        if (additionalRequests is not null && notificationRecipients is not null)
+        if (existing?.DispatcherStaffId is not null) {
+            var reason = SupporterEligibility.Unavailable(supporter, sos.RequesterUserId,
+                sos.LastLocation ?? sos.Location, now, SupporterEligibility.Radius(configuration));
+            if (reason is not null) throw new ConflictException(reason);
+            if (existing.AdditionalRescueRequestId is Guid reinforcementId) {
+                additionalRequest = additionalRequests is null ? null : await additionalRequests.FirstOrDefaultAsync(
+                    r => r.AdditionalRescueRequestId == reinforcementId && r.SosRequestId == sosRequestId
+                        && r.Status == "active" && r.ExpiresAt > now && r.AcceptedSupporterCount < r.RequestedSupporterCount,
+                    cancellationToken);
+                if (additionalRequest is null) throw new ConflictException("This reinforcement invitation expired or all places are filled.");
+            }
+        }
+        else if (additionalRequests is not null && notificationRecipients is not null)
         {
             var candidate = await additionalRequests.FirstOrDefaultAsync(
                 request => request.SosRequestId == sosRequestId &&
@@ -263,11 +292,11 @@ public sealed class RescueService(
             var primaryAssignment = await FindActivePrimaryAssignmentAsync(
                 sosRequestId,
                 cancellationToken);
-            if (primaryAssignment is not null)
+            if (primaryAssignment is not null && primaryAssignment.RescueRequestId != existing?.RescueRequestId)
                 throw new ConflictException(
                     "This SOS has already been assigned. All available support places have been filled.");
         }
-        var rescue = new RescueRequest
+        var rescue = existing ?? new RescueRequest
         {
             RescueRequestId = Guid.CreateVersion7(),
             SosRequestId = sosRequestId,
@@ -277,7 +306,9 @@ public sealed class RescueService(
             RespondedAt = now,
             AdditionalRescueRequestId = additionalRequest?.AdditionalRescueRequestId
         };
-        await rescues.AddAsync(rescue, cancellationToken);
+        rescue.Status = "accepted";
+        rescue.RespondedAt = now;
+        if (existing is null) await rescues.AddAsync(rescue, cancellationToken);
         if (sos.Status == "pending") sos.Status = "active";
         try
         {
@@ -294,67 +325,69 @@ public sealed class RescueService(
                 additionalRequests!.Update(additionalRequest);
                 await additionalRequests.SaveChangesAsync(cancellationToken);
             }
-            if (realtime is not null)
-            {
-                try
-                {
-                    await realtime.PublishRescueStatusChangedAsync(
-                        sosRequestId,
-                        rescue.RescueRequestId,
-                        rescue.Status,
-                        cancellationToken);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    logger?.LogWarning(
-                        exception,
-                        "Rescue {RescueRequestId} was accepted, but its realtime update could not be published.",
-                        rescue.RescueRequestId);
-                }
-            }
-            if (lifecycleNotifications is not null)
-            {
-                try
-                {
-                    await lifecycleNotifications.QueueRescueAcceptedAsync(
-                        sos.RequesterUserId,
-                        supporterUserId,
-                        supporter.FullName,
-                        sosRequestId,
-                        rescue.RescueRequestId,
-                        cancellationToken);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    logger?.LogWarning(
-                        exception,
-                        "Rescue {RescueRequestId} was accepted, but the requester notification could not be queued.",
-                        rescue.RescueRequestId);
-                }
-                if (additionalRequest is not null)
+            deferPublication?.Invoke(async _ => {
+                if (realtime is not null)
                 {
                     try
                     {
-                        await lifecycleNotifications.QueueAdditionalRescueAcceptedAsync(
-                            additionalRequest.RequestingSupporterUserId,
-                            supporterUserId,
-                            supporter.FullName,
+                        await realtime.PublishRescueStatusChangedAsync(
                             sosRequestId,
                             rescue.RescueRequestId,
-                            additionalRequest.AdditionalRescueRequestId,
-                            additionalRequest.AcceptedSupporterCount,
-                            additionalRequest.RequestedSupporterCount,
+                            rescue.Status,
                             cancellationToken);
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
                         logger?.LogWarning(
                             exception,
-                            "Additional rescue request {AdditionalRescueRequestId} was accepted, but coordination notifications could not be queued.",
-                            additionalRequest.AdditionalRescueRequestId);
+                            "Rescue {RescueRequestId} was accepted, but its realtime update could not be published.",
+                            rescue.RescueRequestId);
                     }
                 }
-            }
+                if (lifecycleNotifications is not null)
+                {
+                    try
+                    {
+                        await lifecycleNotifications.QueueRescueAcceptedAsync(
+                            sos.RequesterUserId,
+                            supporterUserId,
+                            supporter.FullName,
+                            sosRequestId,
+                            rescue.RescueRequestId,
+                            cancellationToken);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        logger?.LogWarning(
+                            exception,
+                            "Rescue {RescueRequestId} was accepted, but the requester notification could not be queued.",
+                            rescue.RescueRequestId);
+                    }
+                    if (additionalRequest is not null)
+                    {
+                        try
+                        {
+                            await lifecycleNotifications.QueueAdditionalRescueAcceptedAsync(
+                                additionalRequest.RequestingSupporterUserId,
+                                supporterUserId,
+                                supporter.FullName,
+                                sosRequestId,
+                                rescue.RescueRequestId,
+                                additionalRequest.AdditionalRescueRequestId,
+                                additionalRequest.AcceptedSupporterCount,
+                                additionalRequest.RequestedSupporterCount,
+                                cancellationToken);
+                        }
+                        catch (Exception exception) when (exception is not OperationCanceledException)
+                        {
+                            logger?.LogWarning(
+                                exception,
+                                "Additional rescue request {AdditionalRescueRequestId} was accepted, but coordination notifications could not be queued.",
+                                additionalRequest.AdditionalRescueRequestId);
+                        }
+                    }
+                }
+            });
             return ToResponse(rescue);
         }
         catch (PersistenceConflictException)
@@ -779,11 +812,11 @@ public sealed class RescueService(
                 recipient.Notification.TargetId.HasValue)
             .Select(recipient => recipient.Notification.TargetId!.Value)
             .ToHashSet();
-        if (primaryInvitationSosIds.Count == 0 && reinforcementInvitationSosIds.Count == 0)
-            return [];
 
         var activeRequests = await sosRequests.GetActiveAsync(cancellationToken);
         return activeRequests
+            .Where(request => !request.RescueRequests.Any(rescue => rescue.SupporterUserId == supporterUserId
+                && rescue.DispatcherStaffId != null && rescue.Status == "pending"))
             .Where(request =>
                 request.RequesterUserId != supporterUserId &&
                 (request.RescueRequests.Any(rescue =>

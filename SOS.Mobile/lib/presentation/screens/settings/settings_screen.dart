@@ -89,7 +89,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!mounted) return;
     await context.read<SessionProvider>().refreshProfile();
     if (!mounted) return;
-    setState(() => _profileData = _loadProfile());
+    setState(() {
+      _profileData = _loadProfile();
+    });
   }
 
   Future<void> _openContactSettings() async {
@@ -97,7 +99,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!mounted) return;
     await context.read<SessionProvider>().refreshProfile();
     if (!mounted) return;
-    setState(() => _profileData = _loadProfile());
+    setState(() {
+      _profileData = _loadProfile();
+    });
     await _loadContactSummary();
   }
 
@@ -107,12 +111,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final latest = context.read<SessionProvider>().currentUser;
     if (latest == null || latest.id != user.id) return;
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PersonalInformationScreen(user: latest),
-      ),
+      MaterialPageRoute(builder: (_) => const PersonalInformationScreen()),
     );
-    if (!mounted) return;
-    await context.read<SessionProvider>().refreshProfile();
   }
 
   Future<void> _changeEvidenceAccess(
@@ -147,7 +147,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         await evidenceProvider.setAccess(user.id, enabled, pin: pin);
       }
       if (!mounted) return;
-      setState(() => _profileData = _loadProfile());
+      setState(() {
+        _profileData = _loadProfile();
+      });
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -251,7 +253,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (pins == null || !mounted) return;
       await provider.resetPin(user.id, recoveryToken, pins.$1, pins.$2);
       if (!mounted) return;
-      setState(() => _profileData = _loadProfile());
+      setState(() {
+        _profileData = _loadProfile();
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('A new Evidence PIN has been created.')),
       );
