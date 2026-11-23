@@ -4,8 +4,8 @@ namespace SOS.BLL.Services.Interfaces;
 
 public interface IEvidenceAccessService
 {
-    Task<EvidenceAccessMetadataResponse> GetMetadataAsync(Guid adminId, Guid userId, Guid? sosId, CancellationToken ct = default);
-    Task<EvidenceAccessRequestResponse> CreateRequestAsync(Guid adminId, CreateEvidenceAccessRequest request, CancellationToken ct = default);
+    Task<EvidenceAccessMetadataResponse> GetSendEvidenceAccessMetadataAsync(Guid adminId, Guid userId, Guid? sosId, CancellationToken ct = default);
+    Task<EvidenceAccessRequestResponse> SendEvidenceAccessAsync(Guid adminId, SendEvidenceAccessRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<EvidenceAccessRequestResponse>> ViewEvidenceAccessesAsync(Guid adminId, CancellationToken ct = default);
     Task<IReadOnlyList<EvidenceAccessRequestResponse>> GetEvidenceAccessReviewsAsync(Guid userId, CancellationToken ct = default);
     Task<EvidenceAccessRequestResponse> GetEvidenceAccessReviewAsync(Guid userId, Guid requestId, CancellationToken ct = default);

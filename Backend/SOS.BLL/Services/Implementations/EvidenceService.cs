@@ -39,7 +39,7 @@ public sealed class EvidenceService : IEvidenceService
         return ToAccessStatus(await _repository.GetPasswordAsync(userId, cancellationToken));
     }
 
-    public async Task<EvidenceAccessStatusResponse> SetPinAsync(SetEvidencePinRequest request, CancellationToken cancellationToken = default)
+    public async Task<EvidenceAccessStatusResponse> CreatePinAsync(CreateEvidencePinRequest request, CancellationToken cancellationToken = default)
     {
         ValidateUserId(request.UserId);
         ValidatePin(request.Pin);

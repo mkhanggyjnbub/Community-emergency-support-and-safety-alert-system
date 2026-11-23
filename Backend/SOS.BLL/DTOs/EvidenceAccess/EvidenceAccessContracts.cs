@@ -1,6 +1,6 @@
 namespace SOS.BLL.DTOs.EvidenceAccess;
 
-public sealed record CreateEvidenceAccessRequest(
+public sealed record SendEvidenceAccessRequest(
     Guid TargetUserId,
     Guid? TargetSosRequestId,
     string Reason,

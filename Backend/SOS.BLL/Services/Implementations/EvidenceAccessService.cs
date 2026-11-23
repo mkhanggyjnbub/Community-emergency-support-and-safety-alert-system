@@ -38,7 +38,7 @@ public sealed class EvidenceAccessService(
     private static readonly Regex StoredFileName = new("^[a-f0-9]{32}\\.[a-z0-9]{2,8}$", RegexOptions.CultureInvariant);
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
-    public async Task<EvidenceAccessMetadataResponse> GetMetadataAsync(Guid adminId, Guid userId, Guid? sosId, CancellationToken ct = default)
+    public async Task<EvidenceAccessMetadataResponse> GetSendEvidenceAccessMetadataAsync(Guid adminId, Guid userId, Guid? sosId, CancellationToken ct = default)
     {
         await EnsureAdministratorAsync(adminId, ct);
         if (userId == Guid.Empty) throw new RequestValidationException("Target user is required.");
@@ -54,10 +54,10 @@ public sealed class EvidenceAccessService(
             rows.Select(x => new EvidenceAccessMetadataItem(x.EvidenceId, x.SosRequestId, x.CreatedAt, x.Attachments.Count)).ToArray());
     }
 
-    public async Task<EvidenceAccessRequestResponse> CreateRequestAsync(Guid adminId, CreateEvidenceAccessRequest request, CancellationToken ct = default)
+    public async Task<EvidenceAccessRequestResponse> SendEvidenceAccessAsync(Guid adminId, SendEvidenceAccessRequest request, CancellationToken ct = default)
     {
         await EnsureAdministratorAsync(adminId, ct);
-        ValidateCreate(request);
+        ValidateSend(request);
         if (!await users.ExistsAsync(x => x.AppUserId == request.TargetUserId && x.Status == "active", ct))
             throw new KeyNotFoundException("Active target user not found.");
         var permissions = NormalizePermissions(request.Permissions);
@@ -430,7 +430,7 @@ public sealed class EvidenceAccessService(
             throw new ForbiddenException("RequestEvidenceAccess permission is required.");
     }
 
-    private static void ValidateCreate(CreateEvidenceAccessRequest request)
+    private static void ValidateSend(SendEvidenceAccessRequest request)
     {
         if (request.TargetUserId == Guid.Empty) throw new RequestValidationException("Target user is required.");
         if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 1000)

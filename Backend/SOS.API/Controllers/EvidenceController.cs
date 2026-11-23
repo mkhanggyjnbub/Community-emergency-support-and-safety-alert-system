@@ -78,14 +78,14 @@ public sealed class EvidenceController : ControllerBase
     }
 
     [HttpPost("pin")]
-    public async Task<ActionResult<ApiResponse<EvidenceAccessStatusResponse>>> SetPin([FromBody] SetEvidencePinRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponse<EvidenceAccessStatusResponse>>> CreatePin([FromBody] CreateEvidencePinRequest request, CancellationToken cancellationToken)
     {
         var resolved = ResolveUserId(request.UserId);
         if (resolved is null) return Error(StatusCodes.Status401Unauthorized, "Unauthorized.");
         try
         {
             return Ok(ApiResponse<EvidenceAccessStatusResponse>.Ok(
-                await _service.SetPinAsync(request with { UserId = resolved.Value }, cancellationToken)));
+                await _service.CreatePinAsync(request with { UserId = resolved.Value }, cancellationToken)));
         }
         catch (ArgumentException exception) { return Error(StatusCodes.Status400BadRequest, exception.Message); }
         catch (KeyNotFoundException) { return Error(StatusCodes.Status404NotFound, "User not found."); }

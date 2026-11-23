@@ -9,7 +9,7 @@ globalThis.window = { location: new URL("http://localhost:8080/"), localStorage:
 
 const { evidenceAccessService } = await import("../js/services/evidenceAccessService.js");
 
-test("Admin Evidence access request sends only selected scope and permissions", async () => {
+test("Send Evidence Access sends only selected scope and permissions", async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -17,14 +17,14 @@ test("Admin Evidence access request sends only selected scope and permissions", 
   };
   const body = { targetUserId: "user-1", targetSosRequestId: "sos-1", reason: "Incident review",
     allEvidenceForSos: false, evidenceIds: ["evidence-1"], permissions: ["view"] };
-  await evidenceAccessService.create(body);
-  assert.equal(request.url, "http://localhost:5080/api/evidence-access/requests");
+  await evidenceAccessService.send(body);
+  assert.equal(request.url, "http://localhost:5080/api/evidence-access/send");
   assert.equal(request.options.method, "POST");
   assert.deepEqual(JSON.parse(request.options.body), body);
   assert.equal(request.options.headers.Authorization, "Bearer admin-token");
 });
 
-test("Account request helper collects all active Evidence before creating the request", async () => {
+test("Send Evidence Access collects all active Evidence before sending", async () => {
   const calls = [];
   globalThis.fetch = async (url, options = {}) => {
     calls.push({ url, options });
@@ -33,8 +33,9 @@ test("Account request helper collects all active Evidence before creating the re
     } }));
     return new Response(JSON.stringify({ success: true, data: { requestId: "request-1" } }));
   };
-  await evidenceAccessService.requestAllActive("user-1", "Incident review");
+  await evidenceAccessService.sendAllActive("user-1", "Incident review");
   assert.equal(calls.length, 2);
+  assert.match(calls[0].url, /\/evidence-access\/send\/metadata\?/);
   assert.match(calls[0].url, /userId=user-1/);
   assert.deepEqual(JSON.parse(calls[1].options.body), {
     targetUserId: "user-1", targetSosRequestId: null, reason: "Incident review",

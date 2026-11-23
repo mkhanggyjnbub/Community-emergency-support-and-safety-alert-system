@@ -3,12 +3,12 @@ import { apiClient } from "./apiClient.js";
 const encode = encodeURIComponent;
 
 export const evidenceAccessApi = {
-  metadata(userId, sosId) {
+  sendMetadata(userId, sosId) {
     const query = new URLSearchParams({ userId });
     if (sosId) query.set("sosId", sosId);
-    return apiClient.get(`/evidence-access/metadata?${query}`);
+    return apiClient.get(`/evidence-access/send/metadata?${query}`);
   },
-  create: (body) => apiClient.post("/evidence-access/requests", body),
+  send: (body) => apiClient.post("/evidence-access/send", body),
   viewAccesses: () => apiClient.get("/evidence-access/accesses"),
   viewAccess: (grantId, evidenceId) => apiClient.get(
     `/evidence-access/accesses/${encode(grantId)}/evidence/${encode(evidenceId)}`,

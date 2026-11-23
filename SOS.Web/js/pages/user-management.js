@@ -12,7 +12,7 @@ function renderAccountMessage(body, message, type) {
   row.append(cell); body.replaceChildren(row);
 }
 
-export function renderAccountRows(body, accounts, type, session = null, onPromote = null, onRequestAccess = null) {
+export function renderAccountRows(body, accounts, type, session = null, onPromote = null, onSendAccess = null) {
   body.replaceChildren();
   if (!accounts.length) { renderAccountMessage(body, 'No accounts found.', type); return; }
   for (const account of accounts) {
@@ -57,16 +57,16 @@ export function renderAccountRows(body, accounts, type, session = null, onPromot
         const accessButton = document.createElement('button');
         accessButton.type = 'button';
         accessButton.className = 'account-evidence-link';
-        accessButton.textContent = 'Request access';
-        accessButton.disabled = !onRequestAccess;
-        accessButton.setAttribute('aria-label', `Request Evidence access for ${account.fullName || account.code}`);
+        accessButton.textContent = 'Send Evidence Access';
+        accessButton.disabled = !onSendAccess;
+        accessButton.setAttribute('aria-label', `Send Evidence Access to ${account.fullName || account.code}`);
         accessButton.addEventListener('click', async event => {
           event.stopPropagation();
           if (accessButton.disabled) return;
           accessButton.disabled = true;
-          const sent = await onRequestAccess(account);
+          const sent = await onSendAccess(account);
           if (sent) {
-            accessButton.textContent = 'Request sent';
+            accessButton.textContent = 'Access sent';
             accessButton.title = 'Waiting for the user to approve';
           } else {
             accessButton.disabled = false;
@@ -114,13 +114,13 @@ export function confirmPromotion(account) {
   });
 }
 
-export function showEvidenceAccessRequestDialog(account, createRequest) {
+export function showSendEvidenceAccessDialog(account, sendAccess) {
   return new Promise(resolve => {
     const dialog = document.createElement('dialog');
     dialog.className = 'account-access-dialog';
     dialog.setAttribute('aria-labelledby', 'account-access-dialog-title');
     const form = document.createElement('form'); form.method = 'dialog';
-    const heading = document.createElement('h2'); heading.id = 'account-access-dialog-title'; heading.textContent = 'Request Evidence access';
+    const heading = document.createElement('h2'); heading.id = 'account-access-dialog-title'; heading.textContent = 'Send Evidence Access';
     const context = document.createElement('p'); context.className = 'account-access-dialog__context';
     context.textContent = `${account.fullName || account.code} will review this request before access is granted.`;
     const scope = document.createElement('p'); scope.className = 'account-access-dialog__scope';
@@ -142,7 +142,7 @@ export function showEvidenceAccessRequestDialog(account, createRequest) {
       if (!value) { reason.focus(); return; }
       error.hidden = true; cancel.disabled = true; submit.disabled = true; submit.textContent = 'Sending...';
       try {
-        await createRequest(value);
+        await sendAccess(value);
         completed = true;
         dialog.close();
       } catch (failure) {
@@ -210,7 +210,7 @@ export async function mountAccountManagement(root = document) {
       if (current !== sequence) return;
       total = result.totalCount;
       if (page > 1 && !result.items.length) { page = Math.max(1, Math.ceil(total / pageSize)); return load(background); }
-      renderAccountRows(body, result.items, requestedType, session, promoteAccount, requestEvidenceAccess); pagination();
+      renderAccountRows(body, result.items, requestedType, session, promoteAccount, sendEvidenceAccess); pagination();
       if (!background && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
         root.getElementById('accountTable')?.animate?.([
           { opacity: 0, transform: `translateX(${requestedType === 'staff' ? '12px' : '-12px'})` },
@@ -232,9 +232,9 @@ export async function mountAccountManagement(root = document) {
       await load();
     } catch (error) { alert(error.message || 'Could not promote this account. Please try again.'); }
   }
-  async function requestEvidenceAccess(account) {
+  async function sendEvidenceAccess(account) {
     if (session.role !== 'Administrator' || session.loginType !== 'STAFF' || !account.id) return false;
-    return showEvidenceAccessRequestDialog(account, reason => evidenceAccessService.requestAllActive(account.id, reason));
+    return showSendEvidenceAccessDialog(account, reason => evidenceAccessService.sendAllActive(account.id, reason));
   }
   root.getElementById('userTabs').addEventListener('click', event => {
     const button = event.target.closest('.user-management-tab');

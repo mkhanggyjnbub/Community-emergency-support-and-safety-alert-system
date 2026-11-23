@@ -45,7 +45,7 @@ class LocalFirstEvidenceRepository implements EvidenceRepository {
     String pin,
     String confirmation,
   ) async {
-    final status = await _guard(() => _api.setPin(userId, pin, confirmation));
+    final status = await _guard(() => _api.createPin(userId, pin, confirmation));
     await _accessCache.save(userId, status);
     return status;
   }

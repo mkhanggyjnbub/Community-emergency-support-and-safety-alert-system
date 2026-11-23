@@ -13,19 +13,19 @@ namespace SOS.API.Controllers;
 [Route("api/evidence-access")]
 public sealed class EvidenceAccessController(IEvidenceAccessService service) : ControllerBase
 {
-    [HttpGet("metadata")]
+    [HttpGet("send/metadata")]
     [Authorize(Policy = "RequestEvidenceAccess")]
-    public async Task<ActionResult<ApiResponse<EvidenceAccessMetadataResponse>>> Metadata(
+    public async Task<ActionResult<ApiResponse<EvidenceAccessMetadataResponse>>> SendMetadata(
         [FromQuery] Guid userId, [FromQuery] Guid? sosId, CancellationToken ct) =>
         Ok(ApiResponse<EvidenceAccessMetadataResponse>.Ok(
-            await service.GetMetadataAsync(Actor(AuthConstants.StaffLoginType), userId, sosId, ct)));
+            await service.GetSendEvidenceAccessMetadataAsync(Actor(AuthConstants.StaffLoginType), userId, sosId, ct)));
 
-    [HttpPost("requests")]
+    [HttpPost("send")]
     [Authorize(Policy = "RequestEvidenceAccess")]
-    public async Task<ActionResult<ApiResponse<EvidenceAccessRequestResponse>>> Create(
-        [FromBody] CreateEvidenceAccessRequest request, CancellationToken ct)
+    public async Task<ActionResult<ApiResponse<EvidenceAccessRequestResponse>>> Send(
+        [FromBody] SendEvidenceAccessRequest request, CancellationToken ct)
     {
-        var result = await service.CreateRequestAsync(Actor(AuthConstants.StaffLoginType), request, ct);
+        var result = await service.SendEvidenceAccessAsync(Actor(AuthConstants.StaffLoginType), request, ct);
         return StatusCode(StatusCodes.Status201Created, ApiResponse<EvidenceAccessRequestResponse>.Ok(result));
     }
 

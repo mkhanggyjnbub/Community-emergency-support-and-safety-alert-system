@@ -85,25 +85,25 @@ classDiagram
     class EvidenceApi {
         <<remote>>
         +getAccess(String userId) Future
-        +setPin(String userId, String pin, String confirmation) Future
+        +createPin(String userId, String pin, String confirmation) Future
     }
     class EvidenceController {
         <<controller>>
         -IEvidenceService _service
         +GetAccess() Task
-        +SetPin() Task
+        +CreatePin() Task
     }
     class IEvidenceService {
         <<interface>>
         +GetAccessStatusAsync() Task
-        +SetPinAsync() Task
+        +CreatePinAsync() Task
     }
     class EvidenceService {
         <<service>>
         -IEvidenceRepository _repository
         -IPasswordHasher _passwordHasher
         +GetAccessStatusAsync() Task
-        +SetPinAsync() Task
+        +CreatePinAsync() Task
     }
     class IEvidenceRepository {
         <<interface>>

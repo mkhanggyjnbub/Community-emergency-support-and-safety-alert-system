@@ -6,28 +6,28 @@ function dataOf(response, action) {
 }
 
 export const evidenceAccessService = {
-  metadata: async (userId, sosId) => dataOf(await evidenceAccessApi.metadata(userId, sosId), "loading Evidence metadata"),
-  requestAllActive: async (userId, reason) => {
-    const metadata = dataOf(await evidenceAccessApi.metadata(userId), "loading Evidence metadata");
+  sendMetadata: async (userId, sosId) => dataOf(await evidenceAccessApi.sendMetadata(userId, sosId), "loading Send Evidence Access metadata"),
+  sendAllActive: async (userId, reason) => {
+    const metadata = dataOf(await evidenceAccessApi.sendMetadata(userId), "loading Send Evidence Access metadata");
     const evidenceIds = Array.isArray(metadata.evidence)
       ? metadata.evidence.map((item) => item.evidenceId).filter(Boolean)
       : [];
     if (!evidenceIds.length) throw new Error("This user has no active Evidence to request.");
-    return dataOf(await evidenceAccessApi.create({
+    return dataOf(await evidenceAccessApi.send({
       targetUserId: userId,
       targetSosRequestId: null,
       reason: reason.trim(),
       allEvidenceForSos: false,
       evidenceIds,
       permissions: ["view", "export"],
-    }), "creating an access request");
+    }), "sending Evidence access");
   },
   viewAccesses: async () => {
     const rows = dataOf(await evidenceAccessApi.viewAccesses(), "viewing Evidence accesses");
     if (!Array.isArray(rows)) throw new Error("Unexpected access request list.");
     return rows;
   },
-  create: async (input) => dataOf(await evidenceAccessApi.create(input), "creating an access request"),
+  send: async (input) => dataOf(await evidenceAccessApi.send(input), "sending Evidence access"),
   viewAccess: async (grantId, evidenceId) => dataOf(await evidenceAccessApi.viewAccess(grantId, evidenceId), "viewing granted Evidence"),
   exportManifest: async (grantId, evidenceId) => dataOf(await evidenceAccessApi.exportManifest(grantId, evidenceId), "loading the export manifest"),
   exportAccess: evidenceAccessApi.exportAccess,

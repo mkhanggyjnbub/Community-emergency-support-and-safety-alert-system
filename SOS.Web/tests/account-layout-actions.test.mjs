@@ -3,25 +3,25 @@ import { test, expect, vi, afterEach } from 'vitest';
 vi.mock('../js/services/accountService.js', () => ({ accountService: { updateAccountStatus: vi.fn() } }));
 vi.mock('../js/services/authService.js', () => ({ loginPage: () => '/login' }));
 import { accountService } from '../js/services/accountService.js';
-import { renderAccountRows, showEvidenceAccessRequestDialog } from '../js/pages/user-management.js';
+import { renderAccountRows, showSendEvidenceAccessDialog } from '../js/pages/user-management.js';
 import { mountAccountStatusActions } from '../js/components/accountStatusActions.js';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); document.body.replaceChildren(); });
 
 test('rows open details while row actions remain independent', async () => {
-  const navigate = vi.fn(), promote = vi.fn().mockResolvedValue(), requestAccess = vi.fn().mockResolvedValue(true);
+  const navigate = vi.fn(), promote = vi.fn().mockResolvedValue(), sendAccess = vi.fn().mockResolvedValue(true);
   vi.stubGlobal('window', { location: { assign: navigate } });
   const body = document.createElement('tbody'); document.body.append(body);
   renderAccountRows(body, [{ id: '018f4f78-88f6-7a36-bf21-72e3823db917', code: 'CODE', fullName: 'Long name', email: 'long@example.test', role: 'Customer', status: 'active' }],
-    'user', { role: 'Administrator', loginType: 'STAFF' }, promote, requestAccess);
+    'user', { role: 'Administrator', loginType: 'STAFF' }, promote, sendAccess);
   expect(body.querySelectorAll('td')).toHaveLength(7);
   expect(body.querySelector('a').textContent).toBe('Long name');
   const evidenceButton = body.querySelector('.account-evidence-link');
-  expect(evidenceButton.textContent).toBe('Request access');
+  expect(evidenceButton.textContent).toBe('Send Evidence Access');
   evidenceButton.click();
   await Promise.resolve();
-  expect(requestAccess).toHaveBeenCalledTimes(1);
-  expect(evidenceButton.textContent).toBe('Request sent');
+  expect(sendAccess).toHaveBeenCalledTimes(1);
+  expect(evidenceButton.textContent).toBe('Access sent');
   expect(navigate).not.toHaveBeenCalled();
   body.querySelector('[role="switch"]').click();
   await Promise.resolve();
@@ -31,7 +31,7 @@ test('rows open details while row actions remain independent', async () => {
   expect(navigate).toHaveBeenCalledWith(expect.stringContaining('user-detail'));
 });
 
-test('Evidence access dialog submits the administrator reason', async () => {
+test('Send Evidence Access dialog submits the administrator reason', async () => {
   const originalShowModal = HTMLDialogElement.prototype.showModal;
   const originalClose = HTMLDialogElement.prototype.close;
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -40,17 +40,17 @@ test('Evidence access dialog submits the administrator reason', async () => {
     this.dispatchEvent(new Event('close'));
   };
   try {
-    const createRequest = vi.fn().mockResolvedValue({ requestId: 'request-1' });
-    const result = showEvidenceAccessRequestDialog(
+    const sendAccess = vi.fn().mockResolvedValue({ requestId: 'request-1' });
+    const result = showSendEvidenceAccessDialog(
       { code: 'USER01', fullName: 'Nguyen Van A' },
-      createRequest,
+      sendAccess,
     );
     const dialog = document.querySelector('.account-access-dialog');
     expect(dialog.textContent).toContain('Nguyen Van A');
     expect(dialog.textContent).toContain('Reason');
     dialog.querySelector('textarea').value = 'Verify incident evidence';
     dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await vi.waitFor(() => expect(createRequest).toHaveBeenCalledWith('Verify incident evidence'));
+    await vi.waitFor(() => expect(sendAccess).toHaveBeenCalledWith('Verify incident evidence'));
     await expect(result).resolves.toBe(true);
   } finally {
     if (originalShowModal) HTMLDialogElement.prototype.showModal = originalShowModal;

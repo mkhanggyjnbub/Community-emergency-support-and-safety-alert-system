@@ -34,8 +34,8 @@ test("Evidence list unwraps the API envelope for the signed-in user", async () =
 });
 
 test("Evidence web clients expose PIN management and viewing operations", () => {
-  assert.deepEqual(Object.keys(evidenceApi), ["getAccess", "setPin", "changePin", "getAll", "getDetail", "verifyPin", "download"]);
-  assert.deepEqual(Object.keys(evidenceService), ["getAccess", "setPin", "changePin", "getAll", "getDetail", "verifyPin", "download"]);
+  assert.deepEqual(Object.keys(evidenceApi), ["getAccess", "createPin", "changePin", "getAll", "getDetail", "verifyPin", "download"]);
+  assert.deepEqual(Object.keys(evidenceService), ["getAccess", "createPin", "changePin", "getAll", "getDetail", "verifyPin", "download"]);
 });
 
 test("Evidence page contains PIN management but no Evidence mutation controls", async () => {
@@ -56,6 +56,16 @@ test("Evidence page contains PIN management but no Evidence mutation controls", 
   assert.match(source, /name="newPin"/);
   assert.match(source, /name="confirmPin"/);
   assert.match(source, /data-detail-dialog/);
+  assert.equal(source.includes("data-lock"), false);
+});
+
+test("Evidence page requires a fresh PIN for every detail view", async () => {
+  const source = await readFile(new URL("../js/pages/evidencePage.js", import.meta.url), "utf8");
+  assert.equal(source.includes("let currentPin"), false);
+  assert.equal(source.includes("ensureUnlocked"), false);
+  assert.match(source, /const pin = await openPin\(\)/);
+  assert.match(source, /getDetail\(session\.userId, groupId, pin\)/);
+  assert.match(source, /renderMedia\(evidence\.attachments \|\| \[\], pin\)/);
 });
 
 test("Evidence PIN can be created from the web", async () => {
@@ -65,7 +75,7 @@ test("Evidence PIN can be created from the web", async () => {
     return new Response(JSON.stringify({ success: true, data: { hasPin: true, isEnabled: true } }));
   };
 
-  const access = await evidenceService.setPin("user-1", "123456", "123456");
+  const access = await evidenceService.createPin("user-1", "123456", "123456");
 
   assert.equal(request.url, "http://localhost:5080/api/evidence/pin");
   assert.equal(request.options.method, "POST");
@@ -111,7 +121,7 @@ test("Evidence rejects mismatched or unchanged replacement PINs before a request
   let called = false;
   globalThis.fetch = async () => { called = true; return new Response(); };
 
-  await assert.rejects(evidenceService.setPin("user-1", "123456", "654321"), /does not match/i);
+  await assert.rejects(evidenceService.createPin("user-1", "123456", "654321"), /does not match/i);
   await assert.rejects(
     evidenceService.changePin("user-1", "123456", "123456", "123456"),
     /must be different/i,
