@@ -233,14 +233,51 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
         }
     }
 
+    public async Task<bool> RemoveDuplicateAsync(
+        Guid userId,
+        string targetType,
+        Guid targetId,
+        string contentHash,
+        CancellationToken cancellationToken = default)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await _connection.GetDatabase().KeyDeleteAsync(
+                    CreateDuplicateKey(userId, targetType, targetId, contentHash));
+                _logger.LogDebug(
+                    "Redis comment duplicate key removal completed in {ElapsedMilliseconds} ms after {AttemptCount} attempt(s).",
+                    stopwatch.ElapsedMilliseconds, attempt + 1);
+                return true;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception exception) when (IsTransient(exception) && attempt < _transientRetryCount)
+            {
+                LogFailure("duplicate key removal", exception, attempt + 1, stopwatch.ElapsedMilliseconds, willRetry: true);
+                await Task.Delay(_transientRetryDelay, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                LogFailure("duplicate key removal", exception, attempt + 1, stopwatch.ElapsedMilliseconds, willRetry: false);
+                return false;
+            }
+        }
+    }
+
     private (RedisKey UserKey, RedisKey PendingKey, RedisKey DuplicateKey, RedisKey BlockKey) CreateKeys(
         CommentRateLimitRequest request)
     {
         var userNamespace = $"{_keyPrefix}:{{{request.UserId:N}}}";
         return ($"{userNamespace}:success", $"{userNamespace}:pending",
-            $"{userNamespace}:duplicate:{request.TargetType}:{request.TargetId:N}:{request.ContentHash}",
+            CreateDuplicateKey(request.UserId, request.TargetType, request.TargetId, request.ContentHash),
             $"{userNamespace}:blocked");
     }
+
+    private RedisKey CreateDuplicateKey(Guid userId, string targetType, Guid targetId, string contentHash) =>
+        $"{_keyPrefix}:{{{userId:N}}}:duplicate:{targetType}:{targetId:N}:{contentHash}";
 
     private void LogFailure(
         string operation, Exception exception, int attempt, long elapsedMilliseconds, bool willRetry)

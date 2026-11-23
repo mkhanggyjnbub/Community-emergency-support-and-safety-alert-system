@@ -140,7 +140,8 @@ public sealed class CommentRepository : ICommentRepository
                 item.AuthorUserId,
                 item.Status,
                 item.CheckpointId != null ? "checkpoint" : item.RouteId != null ? "dangerous_route" : "danger_zone",
-                item.CheckpointId ?? item.RouteId ?? item.ZoneId!.Value))
+                item.CheckpointId ?? item.RouteId ?? item.ZoneId!.Value,
+                item.Content))
             .SingleOrDefaultAsync(cancellationToken);
 
     public async Task<bool> SoftDeleteAsync(
