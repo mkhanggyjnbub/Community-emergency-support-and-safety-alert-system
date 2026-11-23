@@ -7,7 +7,6 @@ const userRoutes = Object.freeze({
   circle: "pages/safety-circle/safety-circle.html",
   map: "pages/map/map.html",
   notifications: "pages/notification/notification.html",
-  settings: "pages/settings/settings.html",
 });
 
 const sharedHeader = document.querySelector('[data-component="navbar"]');
