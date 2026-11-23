@@ -841,6 +841,11 @@ public sealed class SosRequestServiceTests
                 Entity.SosRequestId == sosRequestId ? Entity : null);
         }
 
+        public Task<IReadOnlyList<AdditionalRescueRequest>> GetAdditionalRescueRequestsAsync(
+            int limit,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AdditionalRescueRequest>>([]);
+
         public Task<IReadOnlyList<SosRequest>> GetActiveAsync(
             CancellationToken cancellationToken = default)
         {

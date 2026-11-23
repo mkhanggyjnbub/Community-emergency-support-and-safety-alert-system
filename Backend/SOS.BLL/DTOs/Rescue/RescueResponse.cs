@@ -120,6 +120,7 @@ public sealed record RescueCompletionReviewItemResponse(
     string RequesterName,
     string DangerLevel,
     string Status,
+    string RewardReviewStatus,
     string CompletionImageUrl,
     DateTimeOffset SubmittedAt,
     DateTimeOffset AssignedAt,
@@ -170,6 +171,7 @@ public sealed record ReviewRescueCompletionRequest(
 public sealed record ReviewRescueCompletionResponse(
     Guid RescueRequestId,
     string Status,
+    string RewardReviewStatus,
     Guid DispatcherStaffId,
     DateTimeOffset ReviewedAt,
     int AwardedPoints,

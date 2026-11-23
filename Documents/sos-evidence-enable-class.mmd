@@ -86,24 +86,24 @@ classDiagram
     }
     class EvidenceApi {
         <<remote>>
-        +setPin(String userId, String pin, String confirmation) Future
+        +createPin(String userId, String pin, String confirmation) Future
         +setAccess(String userId, bool enabled, String? pin) Future~void~
     }
     class EvidenceController {
         <<controller>>
         -IEvidenceService _service
-        +SetPin() Task
+        +CreatePin() Task
         +SetAccess() Task
     }
     class IEvidenceService {
         <<interface>>
-        +SetPinAsync() Task
+        +CreatePinAsync() Task
         +SetAccessAsync() Task
     }
     class EvidenceService {
         <<service>>
         -IEvidenceRepository _repository
-        +SetPinAsync() Task
+        +CreatePinAsync() Task
         +SetAccessAsync() Task
     }
     class IEvidenceRepository {

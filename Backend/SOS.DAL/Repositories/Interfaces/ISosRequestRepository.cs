@@ -19,6 +19,10 @@ public interface ISosRequestRepository : IGenericRepository<SosRequest>
         Guid sosRequestId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<AdditionalRescueRequest>> GetAdditionalRescueRequestsAsync(
+        int limit,
+        CancellationToken cancellationToken = default);
+
     Task<SosRequest?> GetForUpdateAsync(
         Guid sosRequestId,
         CancellationToken cancellationToken = default);

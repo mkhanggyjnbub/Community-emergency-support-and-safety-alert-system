@@ -31,6 +31,8 @@ public partial class RescueRequest
 
     public DateTime? CompletionSubmittedAt { get; set; }
 
+    public string? RewardReviewStatus { get; set; }
+
     public DateTime? ReviewedAt { get; set; }
 
     public string? ReviewNote { get; set; }

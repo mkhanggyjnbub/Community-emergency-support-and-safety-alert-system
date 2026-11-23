@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SOS.BLL.Exceptions;
+using SOS.Shared.Exceptions;
 using SOS.BLL.DTOs.Credibility;
 using SOS.BLL.Policies.Credibility;
 using SOS.Shared.Responses;
@@ -42,6 +43,7 @@ public sealed class ExceptionHandlingMiddleware(
                 AuthRateLimitException rateLimit => rateLimit.RetryAfterSeconds,
                 RegistrationEmailUnavailableException delivery => delivery.RetryAfterSeconds,
                 EvidenceRecoveryEmailUnavailableException delivery => delivery.RetryAfterSeconds,
+                PasswordResetEmailUnavailableException delivery => delivery.RetryAfterSeconds,
                 EvidenceRateLimitException rateLimit => rateLimit.RetryAfterSeconds,
                 MapSubmissionLimitException rateLimit => rateLimit.RetryAfterSeconds,
                 CredibilityQuotaExceededException quota when quota.Decision.ResetAt is { } resetAt =>
@@ -64,6 +66,12 @@ public sealed class ExceptionHandlingMiddleware(
             EvidenceRecoveryEmailUnavailableException => (
                 StatusCodes.Status503ServiceUnavailable,
                 ApiResponse<object>.Fail(exception.Message)),
+            EvidenceAccessEmailUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
+            PasswordResetEmailUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
             AuthRateLimitException => (
                 StatusCodes.Status429TooManyRequests,
                 ApiResponse<object>.Fail(exception.Message)),
@@ -77,6 +85,9 @@ public sealed class ExceptionHandlingMiddleware(
                 StatusCodes.Status410Gone,
                 ApiResponse<object>.Fail(exception.Message)),
             ProfileStorageUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
+            ExternalServiceUnavailableException => (
                 StatusCodes.Status503ServiceUnavailable,
                 ApiResponse<object>.Fail(exception.Message)),
             RequestValidationException validation => (

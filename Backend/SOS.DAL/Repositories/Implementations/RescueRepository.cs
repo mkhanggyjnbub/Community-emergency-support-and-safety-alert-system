@@ -93,7 +93,8 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var query = Entities.AsNoTracking().Where(rescue => rescue.Status == "pending_review");
+        var query = Entities.AsNoTracking().Where(rescue =>
+            rescue.Status == "completed" && rescue.RewardReviewStatus == "pending");
         var totalCount = await query.CountAsync(cancellationToken);
         var items = await query
             .Include(rescue => rescue.SupporterUser)
@@ -200,15 +201,14 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
                 item => item.RescueRequestId == rescueRequestId,
                 cancellationToken);
             if (rescue is null) return null;
-            if (rescue.Status != "pending_review")
-                throw new InvalidOperationException("This rescue completion has already been reviewed.");
+            if (rescue.Status != "completed" || rescue.RewardReviewStatus != "pending")
+                throw new InvalidOperationException("This rescue reward has already been reviewed or is not ready for review.");
 
             await DbContext.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT 1 FROM app_user WHERE app_user_id = {rescue.SupporterUserId} FOR UPDATE",
                 cancellationToken);
 
             var pairRewardExists = false;
-            var pointsAwardedToday = 0;
             if (approved)
             {
                 pairRewardExists = await DbContext.SupportPointHistories.AnyAsync(history =>
@@ -222,23 +222,12 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
                 if (pairRewardExists && !overridePairLimit)
                     throw new InvalidOperationException(
                         "This Customer-Supporter pair already received a rescue reward in the last 24 hours.");
-
-                pointsAwardedToday = await DbContext.SupportPointHistories
-                    .Where(history => history.SupporterUserId == rescue.SupporterUserId &&
-                        history.EventType == "rescue_reward" &&
-                        history.PointDelta > 0 &&
-                        history.CreatedAt >= dayStart && history.CreatedAt < dayEnd)
-                    .SumAsync(history => (int?)history.PointDelta, cancellationToken) ?? 0;
-                if (pointsAwardedToday + rewardPoints > dailyPointCap)
-                    throw new InvalidOperationException(
-                        $"This Supporter has reached the daily rescue reward limit of {dailyPointCap} points.");
             }
 
             rescue.DispatcherStaffId = dispatcherStaffId;
             rescue.ReviewedAt = reviewedAt;
             rescue.ReviewNote = reviewNote;
-            rescue.Status = approved ? "completed" : "rejected";
-            rescue.CompletedAt = approved ? reviewedAt : null;
+            rescue.RewardReviewStatus = approved ? "approved" : "rejected";
 
             if (approved)
             {

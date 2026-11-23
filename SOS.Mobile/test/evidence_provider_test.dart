@@ -146,6 +146,46 @@ void main() {
   });
 
   test(
+    'SOS evidence allows metadata edits but rejects attachment changes',
+    () async {
+      final repository = _EvidenceRepositoryFake();
+      final provider = EvidenceProvider(repository, ConnectivityProvider());
+      await provider.unlock(userId, '123456');
+      final initial = _EvidenceRepositoryFake.evidence(sourceType: 'SOS');
+
+      await provider.save(
+        EvidenceDraft(
+          title: 'Updated SOS title',
+          description: 'Updated SOS content',
+          retainedAttachments: initial.attachments,
+          initial: initial,
+        ),
+      );
+
+      await expectLater(
+        provider.save(
+          EvidenceDraft(
+            title: 'Remove SOS file',
+            retainedAttachments: const [],
+            initial: initial,
+          ),
+        ),
+        throwsA(
+          isA<AppFailure>()
+              .having((failure) => failure.kind, 'kind', FailureKind.validation)
+              .having(
+                (failure) => failure.message,
+                'message',
+                'Files captured for SOS evidence cannot be changed or removed.',
+              ),
+        ),
+      );
+
+      expect(repository.saveCalls, 1);
+    },
+  );
+
+  test(
     'change PIN forwards all values and locks the evidence session',
     () async {
       final repository = _EvidenceRepositoryFake();
@@ -252,26 +292,28 @@ class _EvidenceRepositoryFake implements EvidenceRepository {
   Completer<List<EvidenceModel>>? getAllCompleter;
   final pendingSync = Completer<int>();
 
-  static EvidenceModel evidence({String title = 'Existing evidence'}) =>
-      EvidenceModel(
-        evidenceId: '018f47a0-7b7c-7000-8000-000000000010',
-        evidenceGroupId: '018f47a0-7b7c-7000-8000-000000000010',
-        versionNumber: 1,
-        versionStatus: 'ACTIVE',
-        sourceType: 'MANUAL',
-        evidenceTitle: title,
-        attachments: [
-          EvidenceAttachmentModel(
-            evidenceAttachmentId: '018f47a0-7b7c-7000-8000-000000000011',
-            mediaType: 'image',
-            fileUrl: 'https://example.test/file.jpg',
-            fileSizeBytes: 10,
-            sortOrder: 1,
-            createdAt: DateTime.utc(2026),
-          ),
-        ],
+  static EvidenceModel evidence({
+    String title = 'Existing evidence',
+    String sourceType = 'MANUAL',
+  }) => EvidenceModel(
+    evidenceId: '018f47a0-7b7c-7000-8000-000000000010',
+    evidenceGroupId: '018f47a0-7b7c-7000-8000-000000000010',
+    versionNumber: 1,
+    versionStatus: 'ACTIVE',
+    sourceType: sourceType,
+    evidenceTitle: title,
+    attachments: [
+      EvidenceAttachmentModel(
+        evidenceAttachmentId: '018f47a0-7b7c-7000-8000-000000000011',
+        mediaType: 'image',
+        fileUrl: 'https://example.test/file.jpg',
+        fileSizeBytes: 10,
+        sortOrder: 1,
         createdAt: DateTime.utc(2026),
-      );
+      ),
+    ],
+    createdAt: DateTime.utc(2026),
+  );
 
   @override
   Future<EvidenceAccessStatus> createPin(

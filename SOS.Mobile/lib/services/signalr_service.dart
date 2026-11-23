@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:signalr_netcore/signalr_client.dart';
 
 import '../config/api_config.dart';
@@ -16,6 +18,9 @@ class SignalRService {
   final Set<String> _boundDomainEvents = {};
   final Set<void Function()> _domainReconnectHandlers = {};
   bool _domainReconnectBound = false;
+  bool _presenceReconnectBound = false;
+  bool _presenceActive = false;
+  Timer? _presenceTimer;
 
   HubConnection get connection => _connection ??= HubConnectionBuilder()
       .withUrl(
@@ -138,6 +143,53 @@ class SignalRService {
     }
   }
 
+  Future<void> startSupporterPresence({
+    Duration heartbeatInterval = const Duration(seconds: 30),
+  }) async {
+    _presenceActive = true;
+    if (!_presenceReconnectBound) {
+      _presenceReconnectBound = true;
+      connection.onreconnected(({connectionId}) {
+        if (_presenceActive) unawaited(_sendSupporterHeartbeat());
+      });
+    }
+    await connect();
+    await _sendSupporterHeartbeat();
+    _presenceTimer?.cancel();
+    _presenceTimer = Timer.periodic(
+      heartbeatInterval,
+      (_) => unawaited(_sendSupporterHeartbeat()),
+    );
+  }
+
+  Future<void> stopSupporterPresence({bool markInactive = true}) async {
+    final wasActive = _presenceActive;
+    _presenceActive = false;
+    _presenceTimer?.cancel();
+    _presenceTimer = null;
+    if (!markInactive ||
+        !wasActive ||
+        connection.state != HubConnectionState.Connected) {
+      return;
+    }
+    try {
+      await connection.invoke('SupporterInactive');
+    } catch (_) {
+      // The 90-second server lease remains the authoritative fallback.
+    }
+  }
+
+  Future<void> _sendSupporterHeartbeat() async {
+    if (!_presenceActive || connection.state != HubConnectionState.Connected) {
+      return;
+    }
+    try {
+      await connection.invoke('SupporterHeartbeat');
+    } catch (_) {
+      // Reconnect and the server-side TTL will reconcile reachability.
+    }
+  }
+
   Future<void> joinCommentGroup(String targetType, String targetId) async {
     await connect();
     await connection.invoke(
@@ -155,6 +207,7 @@ class SignalRService {
   }
 
   Future<void> disconnect() async {
+    await stopSupporterPresence();
     await _connection?.stop();
   }
 

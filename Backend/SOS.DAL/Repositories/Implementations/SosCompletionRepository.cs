@@ -218,6 +218,8 @@ public sealed class SosCompletionRepository(SosDbContext dbContext) : ISosComple
         {
             assignment.Status = "completed";
             assignment.CompletedAt = completedAt;
+            if (!string.IsNullOrWhiteSpace(assignment.CompletionImageUrl))
+                assignment.RewardReviewStatus = "pending";
         }
     }
 }

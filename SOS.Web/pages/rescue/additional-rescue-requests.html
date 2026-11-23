@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>View Additional Rescue Request | Community SOS</title>
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout/layout.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/additional-rescue-requests.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
+</head>
+<body>
+  <div class="app-shell">
+    <main class="page-content">
+      <div class="additional-rescue" data-feature="additional-rescue-requests" aria-busy="true">
+        <header class="additional-rescue__heading">
+          <div>
+            <h1>View Additional Rescue Request</h1>
+            <p data-additional-summary>Loading requests for reinforcement...</p>
+          </div>
+          <button type="button" class="additional-rescue__refresh" data-additional-refresh>Refresh</button>
+        </header>
+
+        <section class="additional-rescue__overview" aria-label="Additional rescue request summary">
+          <div><span>Needs Supporters</span><strong data-additional-open>0</strong></div>
+          <div><span>Places Still Needed</span><strong data-additional-needed>0</strong></div>
+          <div><span>Fulfilled</span><strong data-additional-fulfilled>0</strong></div>
+        </section>
+
+        <section class="additional-rescue__panel" aria-labelledby="additionalRequestListTitle">
+          <header class="additional-rescue__toolbar">
+            <div>
+              <h2 id="additionalRequestListTitle">Reinforcement queue</h2>
+              <p>Requests created by Supporters who need more people at an SOS.</p>
+            </div>
+            <div class="additional-rescue__filters" role="group" aria-label="Filter additional rescue requests">
+              <button type="button" data-additional-filter="open" aria-pressed="true">Open</button>
+              <button type="button" data-additional-filter="fulfilled" aria-pressed="false">Fulfilled</button>
+              <button type="button" data-additional-filter="all" aria-pressed="false">All</button>
+            </div>
+          </header>
+          <div class="additional-rescue__list" data-additional-list aria-live="polite"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <script type="module" src="../../js/app.js"></script>
+</body>
+</html>

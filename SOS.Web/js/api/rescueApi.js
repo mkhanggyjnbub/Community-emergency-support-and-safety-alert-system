@@ -25,6 +25,7 @@ export const rescueApi = {
     return apiClient.post(
       `/rescue/${encodeURIComponent(rescueRequestId)}/completion`,
       form,
+      { timeoutMs: 35_000 },
     );
   },
   getPendingReviews: (page = 1, pageSize = 20) => apiClient.get(

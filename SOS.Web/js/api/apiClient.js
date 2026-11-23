@@ -33,10 +33,17 @@ class ApiClient {
   }
 
   getBlob(path, options = {}) {
-    return this.request(path, { ...options, responseType: "blob" });
+    return this.request(path, { ...options, method: "GET", responseType: "blob" });
   }
 
-  async request(path, { body, headers = {}, responseType, preserveSessionOnUnauthorized = false, ...options } = {}, retried = false) {
+  async request(path, {
+    body,
+    headers = {},
+    responseType,
+    preserveSessionOnUnauthorized = false,
+    timeoutMs = this.timeoutMs,
+    ...options
+  } = {}, retried = false) {
     const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
     const token = storage.get("accessToken");
     const generation = authGeneration;
@@ -51,7 +58,7 @@ class ApiClient {
       }
     };
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(new DOMException("Request timed out.", "TimeoutError")), this.timeoutMs);
+    const timeout = setTimeout(() => controller.abort(new DOMException("Request timed out.", "TimeoutError")), timeoutMs);
     const abort = () => controller.abort();
     if (options.signal?.aborted) controller.abort();
     options.signal?.addEventListener("abort", abort, { once: true });
@@ -72,7 +79,14 @@ class ApiClient {
         if (storage.get("accessToken") === token) await this.refreshSession();
         ensureCurrentSession();
         if (storage.get("accessToken")) {
-          return this.request(path, { body, headers, responseType, preserveSessionOnUnauthorized, ...options }, true);
+          return this.request(path, {
+            body,
+            headers,
+            responseType,
+            preserveSessionOnUnauthorized,
+            timeoutMs,
+            ...options,
+          }, true);
         }
       }
 
@@ -113,6 +127,19 @@ class ApiClient {
       const responseText = await response.text();
       ensureCurrentSession();
       return responseText ? JSON.parse(responseText) : null;
+    } catch (error) {
+      if (controller.signal.aborted && !options.signal?.aborted) {
+        const timeoutError = new Error("The server did not respond in time. Check that the Backend is running and try again.");
+        timeoutError.status = 408;
+        timeoutError.code = "REQUEST_TIMEOUT";
+        throw timeoutError;
+      }
+      if (error instanceof TypeError) {
+        const connectionError = new Error("Could not connect to the Backend. Check that it is running and try again.");
+        connectionError.code = "BACKEND_UNREACHABLE";
+        throw connectionError;
+      }
+      throw error;
     } finally {
       clearTimeout(timeout);
       options.signal?.removeEventListener("abort", abort);

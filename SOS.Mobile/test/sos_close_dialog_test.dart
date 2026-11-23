@@ -61,6 +61,7 @@ void main() {
     await tester.tap(find.text('Xác nhận hủy'));
     await tester.pumpAndSettle();
 
+    expect(tester.takeException(), isNull);
     expect(result?.code, 'other');
     expect(result?.detail, 'Đã có người thân đến hỗ trợ');
   });

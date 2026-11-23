@@ -11,6 +11,7 @@ bool shouldShowManagedNotificationPopup(NotificationModel notification) =>
       'sos_support_continued',
       'sos_cancelled',
       'sos_safe',
+      'evidence_access_requested',
     }.contains(notification.type) &&
     !notification.isRead;
 

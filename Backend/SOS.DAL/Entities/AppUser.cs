@@ -123,6 +123,8 @@ public partial class AppUser
 
     public virtual ICollection<SupportPointHistory> SupportPointHistories { get; set; } = new List<SupportPointHistory>();
 
+    public virtual ICollection<SupporterPresence> SupporterPresences { get; set; } = new List<SupporterPresence>();
+
     public virtual SupporterPerformance? SupporterPerformance { get; set; }
 
     public virtual ICollection<SystemActivityLog> SystemActivityLogs { get; set; } = new List<SystemActivityLog>();
