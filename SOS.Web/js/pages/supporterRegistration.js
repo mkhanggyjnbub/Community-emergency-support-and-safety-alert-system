@@ -79,7 +79,11 @@ export function mountSupporterRegistration(root = document) {
           ? 'Your account is already a Supporter.'
           : state.latest?.status === 'pending'
             ? 'Your application has been submitted. Please wait for review.'
-            : 'Your account remains a Customer until the application is approved.';
+            : state.eligibilityMessage
+              ? state.eligibilityMessage
+              : state.applicationType === 'reinstatement'
+                ? 'You can submit a request to restore your Supporter access.'
+                : 'Your account remains a Customer until the application is approved.';
     } catch (e) {
       if (!disposed && request === generation) message.textContent = e.message;
     } finally {

@@ -29,6 +29,9 @@ public sealed class AccountService(
             // Repeated requests must not reset points or reactivate a suspended Supporter.
             if (user.UserType == "Supporter") return new(user.AppUserId, user.ConnectionCode, user.UserType, user.SupporterStatus, false);
             if (user.UserType != "Customer") throw new ConflictException("Only Customer accounts can be promoted to Supporter.");
+            if (string.Equals(user.SupporterStatus, "demoted", StringComparison.OrdinalIgnoreCase))
+                throw new ConflictException(
+                    "A demoted former Supporter must use the Supporter reinstatement workflow.");
             var now = time.GetUtcNow().UtcDateTime;
             user.UserType = "Supporter";
             user.SupporterStatus = "active";

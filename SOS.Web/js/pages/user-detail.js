@@ -54,7 +54,7 @@ export async function init() {
             const access = credibilityAccessForRole(session.role);
             document.getElementById('credibilityHistorySection').style.display = access.canViewHistory ? '' : 'none';
             document.getElementById('restoreRequestsSection').style.display = access.canManageRestoreRequests ? '' : 'none';
-            const isSupporter = detail.role === 'Supporter';
+            const isSupporter = detail.role === 'Supporter' || detail.supportPoints != null;
             activeDetailRealtimeContext = { userId: detail.id, access, isSupporter };
             document.getElementById('accountSupportHistoryTab').hidden = !isSupporter;
             document.getElementById('accountSupportRestoreTab').hidden = !isSupporter;

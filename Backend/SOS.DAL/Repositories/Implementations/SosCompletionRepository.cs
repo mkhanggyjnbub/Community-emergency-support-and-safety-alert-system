@@ -115,6 +115,7 @@ public sealed class SosCompletionRepository(SosDbContext dbContext) : ISosComple
             {
                 Complete(sos, confirmation, assignments, decidedAt,
                     autoClosed ? "auto_closed" : "customer_confirmed");
+                await FinalizePendingDemotionsAsync(assignments, decidedAt, cancellationToken);
             }
             else
             {
@@ -187,6 +188,7 @@ public sealed class SosCompletionRepository(SosDbContext dbContext) : ISosComple
                 .Where(item => item.SosRequestId == confirmation.SosRequestId && item.Status == "reserved")
                 .ToListAsync(cancellationToken);
             Complete(sos, confirmation, assignments, utcNow, "auto_closed");
+            await FinalizePendingDemotionsAsync(assignments, utcNow, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             results.Add(new SosCompletionDecisionResult(
@@ -218,6 +220,23 @@ public sealed class SosCompletionRepository(SosDbContext dbContext) : ISosComple
         {
             assignment.Status = "completed";
             assignment.CompletedAt = completedAt;
+        }
+    }
+
+    private async Task FinalizePendingDemotionsAsync(
+        IReadOnlyCollection<RescueRequest> assignments,
+        DateTime completedAt,
+        CancellationToken cancellationToken)
+    {
+        foreach (var assignment in assignments)
+        {
+            var user = await dbContext.AppUsers
+                .Include(item => item.SupporterPerformance)
+                .SingleAsync(item => item.AppUserId == assignment.SupporterUserId, cancellationToken);
+            if (user.SupporterPerformance is null) continue;
+            await SupporterLifecyclePersistence.FinalizePendingDemotionAsync(
+                dbContext, user, user.SupporterPerformance, assignment.RescueRequestId,
+                completedAt, cancellationToken);
         }
     }
 }

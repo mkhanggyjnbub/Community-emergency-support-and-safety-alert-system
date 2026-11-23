@@ -453,7 +453,7 @@
              document.getElementById('modalFgDob').style.display = 'none';
              document.getElementById('modalFgAddress').style.display = 'none';
           } else {
-             const isSupporter = profile.role === 'Supporter' || profile.supporterStatus === 'active';
+             const isSupporter = profile.role === 'Supporter' || profile.supportPoints != null;
              document.getElementById('profileRoleBadge').textContent = isSupporter ? 'Supporter' : 'Customer';
 
              document.getElementById('profileCredibilityScore').textContent = profile.credibilityScore ?? 0;

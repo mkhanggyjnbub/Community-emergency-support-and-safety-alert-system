@@ -7,6 +7,7 @@ using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.BLL.Policies.Credibility;
+using SOS.DAL.Repositories.Models;
 namespace SOS.Tests.Services;
 [TestClass]
 public sealed class SupporterRegistrationServiceTests
@@ -63,6 +64,7 @@ public sealed class SupporterRegistrationServiceTests
     private readonly Mock<IStaffRepository> staff = new();
     private readonly Mock<ILoginDeviceRepository> devices = new();
     private readonly Mock<IAuthTokenRepository> tokens = new();
+    private readonly Mock<ISupporterLifecycleRepository> lifecycle = new();
     private readonly AppUser user = new() { AppUserId = Guid.NewGuid(), UserType = "Customer", Status = "active" };
     private SupporterRegistrationService Service(bool verified = true, bool pending = false, INotificationRepository? notices = null, SOS.BLL.Services.Interfaces.INotificationRealtimePublisher? realtime = null, CredibilityAccessPolicy? policy = null)
     {
@@ -72,7 +74,7 @@ public sealed class SupporterRegistrationServiceTests
         var work = new Mock<IAuthUnitOfWork>();
         work.Setup(w=>w.ExecuteAsync(It.IsAny<string>(),It.IsAny<Func<CancellationToken,Task<SupporterRegistrationResponse>>>(),It.IsAny<CancellationToken>()))
             .Returns((string key, Func<CancellationToken,Task<SupporterRegistrationResponse>> action, CancellationToken ct)=>action(ct));
-        return new(users.Object, registrations.Object, work.Object, staff.Object, devices.Object, tokens.Object, notices, realtime, credibilityPolicy: policy);
+        return new(users.Object, registrations.Object, work.Object, staff.Object, devices.Object, tokens.Object, notices, realtime, credibilityPolicy: policy, lifecycle: lifecycle.Object);
     }
     [TestMethod]
     public async Task VerifiedCustomerCreatesPendingApplicationWithoutChangingRole()
@@ -115,6 +117,56 @@ public sealed class SupporterRegistrationServiceTests
         await Assert.ThrowsExactlyAsync<RequestValidationException>(()=>service.CreateAsync(user.AppUserId,new(new string('x',1001)),default));
         Assert.AreEqual("pending",(await service.CreateAsync(user.AppUserId,new(null),default)).Status);
     }
+
+    [TestMethod]
+    public async Task EligibleDemotedCustomerCreatesReinstatementApplicationLinkedToJsonEvent()
+    {
+        user.UserType = "Customer";
+        user.SupporterStatus = "demoted";
+        user.CredibilityScore = 80;
+        var demotedAt = DateTime.UtcNow.AddDays(-31);
+        var eventId = Guid.NewGuid();
+        var json = SupporterLifecycleJson.Append(null, new SupporterLifecycleEvent(
+            eventId, "automatic_demotion", "Supporter", "active",
+            "Customer", "demoted", 29, 75, null, null, null,
+            "LOW_SUPPORT_POINTS", "Balance dropped below 30.", null,
+            demotedAt, "demotion:eligible"), demotedAt);
+        lifecycle.Setup(item => item.GetRegistrationDataAsync(
+                user.AppUserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SupporterLifecycleRegistrationData(29, json));
+
+        var result = await Service().CreateAsync(
+            user.AppUserId, new("I have completed the waiting period."), default);
+
+        Assert.AreEqual("reinstatement", result.ApplicationType);
+        Assert.AreEqual(eventId, result.DemotionEventId);
+        Assert.AreEqual(29, result.SupportPointsAtSubmission);
+        Assert.AreEqual(80, result.CredibilityScoreAtSubmission);
+        registrations.Verify(item => item.Add(It.Is<SupporterRegistration>(registration =>
+            registration.ApplicationType == "reinstatement" &&
+            registration.DemotionEventId == eventId)), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task DemotedCustomerBeforeCooldownCannotReapply()
+    {
+        user.UserType = "Customer";
+        user.SupporterStatus = "demoted";
+        user.CredibilityScore = 100;
+        var demotedAt = DateTime.UtcNow.AddDays(-29);
+        var json = SupporterLifecycleJson.Append(null, new SupporterLifecycleEvent(
+            Guid.NewGuid(), "automatic_demotion", "Supporter", "active",
+            "Customer", "demoted", 29, 100, null, null, null,
+            "LOW_SUPPORT_POINTS", "Demoted.", null,
+            demotedAt, "demotion:cooldown"), demotedAt);
+        lifecycle.Setup(item => item.GetRegistrationDataAsync(
+                user.AppUserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SupporterLifecycleRegistrationData(29, json));
+
+        Assert.IsFalse((await Service().GetStateAsync(user.AppUserId, default)).CanApply);
+        await Assert.ThrowsExactlyAsync<ForbiddenException>(() =>
+            Service().CreateAsync(user.AppUserId, new(null), default));
+    }
     [TestMethod]
     public async Task InactiveAccountCannotApply()
     {
@@ -129,10 +181,10 @@ public sealed class SupporterRegistrationServiceTests
         staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=admin,Position="Dispatcher",Status="active" });
         var row=new SupporterRegistration { RegistrationId=Guid.NewGuid(),AppUserId=user.AppUserId,Status="pending" };
         registrations.Setup(r=>r.FindAsync(row.RegistrationId,It.IsAny<bool>(),It.IsAny<CancellationToken>())).ReturnsAsync(row);
-        var result=await service.ReviewAsync(row.RegistrationId,admin,true,null,default);
+        var result=await service.ReviewAsync(row.RegistrationId,admin,true,"Eligibility verified",default);
         Assert.AreEqual("approved",result.Status);Assert.AreEqual("Supporter",user.UserType);Assert.AreEqual("active",user.SupporterStatus);
         Assert.AreEqual(admin,row.ReviewedByStaffId);Assert.IsNotNull(row.ReviewedAt);
-        await Assert.ThrowsExactlyAsync<ConflictException>(()=>service.ReviewAsync(row.RegistrationId,admin,true,null,default));
+        await Assert.ThrowsExactlyAsync<ConflictException>(()=>service.ReviewAsync(row.RegistrationId,admin,true,"Eligibility verified",default));
         devices.Verify(r=>r.RevokeAllAsync(user.AppUserId,false,It.IsAny<DateTime>(),It.IsAny<CancellationToken>()),Times.Once);
     }
     [TestMethod]
@@ -142,7 +194,7 @@ public sealed class SupporterRegistrationServiceTests
         var row=new SupporterRegistration { RegistrationId=Guid.NewGuid(),AppUserId=user.AppUserId,Status="pending" };
         registrations.Setup(r=>r.FindAsync(row.RegistrationId,It.IsAny<bool>(),It.IsAny<CancellationToken>())).ReturnsAsync(row);
         staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=actor,Position="Administrator",Status="active" });
-        await Assert.ThrowsExactlyAsync<ForbiddenException>(()=>service.ReviewAsync(row.RegistrationId,actor,true,null,default));
+        await Assert.ThrowsExactlyAsync<ForbiddenException>(()=>service.ReviewAsync(row.RegistrationId,actor,true,"Eligibility verified",default));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(()=>service.ReviewAsync(row.RegistrationId,actor,false," ",default));
         staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=actor,Position="Dispatcher",Status="active" });
         var result=await service.ReviewAsync(row.RegistrationId,actor,false," Need more information ",default);

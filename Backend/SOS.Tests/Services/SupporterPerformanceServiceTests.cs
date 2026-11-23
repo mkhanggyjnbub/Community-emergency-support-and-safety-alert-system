@@ -88,6 +88,41 @@ public sealed class SupporterPerformanceServiceTests
     }
 
     [TestMethod]
+    public async Task CreateRestoreRequest_ForDemotedCustomer_IsAllowedWithoutRestoringRole()
+    {
+        var repository = new Stub();
+        repository.User.UserType = "Customer";
+        repository.User.SupporterStatus = "demoted";
+        var service = new SupporterPerformanceService(repository, TimeProvider.System);
+
+        var result = await service.CreateRestoreRequestAsync(
+            repository.User.AppUserId,
+            "Customer",
+            new(repository.History.SupportPointHistoryId, "Please review this deduction."));
+
+        Assert.AreEqual("pending", result.Status);
+        Assert.AreEqual("Customer", repository.User.UserType);
+        Assert.AreEqual("demoted", repository.User.SupporterStatus);
+    }
+
+    [TestMethod]
+    public async Task DemotedCustomerCanReadOwnPointsAndHistory()
+    {
+        var repository = new Stub();
+        repository.User.UserType = "Customer";
+        repository.User.SupporterStatus = "demoted";
+        var service = new SupporterPerformanceService(repository, TimeProvider.System);
+
+        var points = await service.GetSupportPointsAsync(
+            repository.User.AppUserId, "Customer", null);
+        var history = await service.GetHistoryAsync(
+            repository.User.AppUserId, "Customer", null, 1, 10);
+
+        Assert.AreEqual(40, points.SupportPoints);
+        Assert.AreEqual(1, history.TotalItems);
+    }
+
+    [TestMethod]
     public async Task GetRestoreRequests_ForAdministrator_ReturnsSupportPointRequests()
     {
         var repository = new Stub();

@@ -47,7 +47,8 @@ public sealed class SupporterRegistrationController(ISupporterRegistrationServic
     }
     [HttpPost("{id:guid}/approve")]
     [Authorize(Roles = "Dispatcher")]
-    public Task<IActionResult> Approve(Guid id, CancellationToken ct) => Review(id, true, null, ct);
+    public Task<IActionResult> Approve(Guid id, ReviewSupporterRegistrationRequest request, CancellationToken ct) =>
+        Review(id, true, request.Reason, ct);
     [HttpPost("{id:guid}/reject")]
     [Authorize(Roles = "Dispatcher")]
     public Task<IActionResult> Reject(Guid id, ReviewSupporterRegistrationRequest request, CancellationToken ct) => Review(id, false, request.Reason, ct);

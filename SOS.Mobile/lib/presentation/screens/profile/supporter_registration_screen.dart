@@ -121,6 +121,14 @@ class _SupporterRegistrationScreenState
               ),
             if (state.role == 'Supporter')
               const Text('Your account is already a Supporter.'),
+            if (!state.canApply && state.eligibilityMessage != null)
+              Card(
+                color: const Color(0xFFFFF7ED),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(state.eligibilityMessage!),
+                ),
+              ),
             if (state.canApply) ...[
               if (!registrationAllowed)
                 Card(
@@ -171,9 +179,10 @@ class _SupporterRegistrationScreenState
                 enabled: !p.busy && registrationAllowed,
                 maxLength: 1000,
                 maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText:
-                      'Why would you like to become a Supporter? (optional)',
+                decoration: InputDecoration(
+                  labelText: state.applicationType == 'reinstatement'
+                      ? 'Why should your Supporter access be restored? (optional)'
+                      : 'Why would you like to become a Supporter? (optional)',
                   alignLabelWithHint: true,
                   border: OutlineInputBorder(),
                 ),
@@ -187,15 +196,21 @@ class _SupporterRegistrationScreenState
                         if (submitted && context.mounted) {
                           reason.clear();
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
+                            SnackBar(
                               content: Text(
-                                'Supporter application submitted. Please wait for review.',
+                                state.applicationType == 'reinstatement'
+                                    ? 'Supporter reinstatement request submitted. Please wait for review.'
+                                    : 'Supporter application submitted. Please wait for review.',
                               ),
                             ),
                           );
                         }
                       },
-                child: const Text('Submit application'),
+                child: Text(
+                  state.applicationType == 'reinstatement'
+                      ? 'Request reinstatement'
+                      : 'Submit application',
+                ),
               ),
             ],
           ],

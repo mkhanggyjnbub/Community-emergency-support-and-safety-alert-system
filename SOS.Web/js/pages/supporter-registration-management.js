@@ -35,7 +35,7 @@ export async function mountRegistrationManagement(root=document){
     const name=text('td',''),nameValue=text('span',item.applicantName,'registration-name');nameValue.title=item.applicantName??'';name.append(nameValue);
     const email=text('td',item.email,'registration-email');email.title=item.email??'';
     const status=document.createElement('td');status.append(badge(r.status));
-    tr.append(name,email,status,text('td',date(r.submittedAt),'registration-submitted'));
+    tr.append(name,email,text('td',r.applicationType==='reinstatement'?'Reinstatement':'Initial'),status,text('td',date(r.submittedAt),'registration-submitted'));
     tr.addEventListener('click',()=>{
      const selection=window.getSelection();
      if(selection&&!selection.isCollapsed&&(tr.contains(selection.anchorNode)||tr.contains(selection.focusNode)))return;
@@ -51,16 +51,16 @@ export async function mountRegistrationManagement(root=document){
  }
  async function details(){if(disposed||detailLoading||!selected)return;detailLoading=true;const generation=++detailGeneration,id=selected;review.hidden=true;canApprove=false;body.replaceChildren();detailMessage.textContent='Loading application details...';
   try{const result=await service.detail(id);if(disposed||generation!==detailGeneration)return;const r=result.application,dl=document.createElement('dl');
-   for(const [label,value] of [['Applicant',result.applicantName],['Email',result.email],['Phone',result.phone],['Current role',result.role],['Account status',result.accountStatus],['eKYC',result.isEkycVerified?'Verified':'Not verified'],['Submitted',date(r.submittedAt)],['Reason for applying',r.reason],['Reviewed by',result.reviewerName],['Reviewed at',date(r.reviewedAt)],['Rejection reason',r.rejectionReason]])dl.append(text('dt',label),text('dd',value));
+   for(const [label,value] of [['Applicant',result.applicantName],['Application type',r.applicationType==='reinstatement'?'Supporter reinstatement':'Initial registration'],['Email',result.email],['Phone',result.phone],['Current role',result.role],['Account status',result.accountStatus],['eKYC',result.isEkycVerified?'Verified':'Not verified'],['Current Support Points',result.currentSupportPoints],['Current Credibility Score',result.currentCredibilityScore],['Support Points at submission',r.supportPointsAtSubmission],['Credibility at submission',r.credibilityScoreAtSubmission],['Demotion count',result.demotionCount],['Last demoted',date(result.lastDemotedAt)],['Last demotion reason',result.lastDemotionReason],['Cooldown ends',date(result.cooldownUntil)],['Submitted',date(r.submittedAt)],['Reason for applying',r.reason],['Reviewed by',result.reviewerName],['Reviewed at',date(r.reviewedAt)],['Review reason',r.reviewNote],['Rejection reason',r.rejectionReason]])dl.append(text('dt',label),text('dd',value));
    body.append(badge(r.status),dl);review.hidden=!canReview||r.status!=='pending';canApprove=canReview&&r.status==='pending'&&result.isEkycVerified&&result.accountStatus==='active';approve.disabled=busy||!canApprove;reject.disabled=busy;detailMessage.textContent=canReview?'':'View only. Applications are reviewed by a Dispatcher.';
   }catch(e){if(!disposed&&generation===detailGeneration)detailMessage.textContent=e.message;}finally{if(generation===detailGeneration)detailLoading=false;}
  }
  function open(id,trigger){if(disposed||busy||detailLoading||dialog.open)return;selected=id;detailTrigger=trigger;reason.value='';dialog.showModal();void details();}
  async function decide(value){if(busy||!canReview||!selected)return;
-  if(!value&&!reason.value.trim()){detailMessage.textContent='A rejection reason is required.';reason.focus();return;}
+  if(!reason.value.trim()){detailMessage.textContent='A review reason is required for approval or rejection.';reason.focus();return;}
   if(!await confirmAction({title:value?'Approve Supporter application?':'Reject Supporter application?',message:value?'The applicant will be promoted to Supporter and can begin receiving eligible requests.':'The applicant will be notified that this application was not approved.',detail:value?'Confirm that the identity and eligibility details have been reviewed.':`Reason: ${reason.value.trim()}`,confirmLabel:value?'Approve application':'Reject application',tone:value?'success':'danger'}))return;
   busy=true;approve.disabled=reject.disabled=true;detailMessage.textContent='Saving decision...';
-  try{if(value)await service.approve(selected);else await service.reject(selected,reason.value);reason.value='';await details();await list({force:true});}
+  try{if(value)await service.approve(selected,reason.value);else await service.reject(selected,reason.value);reason.value='';await details();await list({force:true});}
   catch(e){if(!disposed){detailMessage.textContent=`${e.message} Refresh details before trying again.`;review.hidden=true;}}
   finally{busy=false;if(!disposed){approve.disabled=!canApprove;reject.disabled=false;}}
  }

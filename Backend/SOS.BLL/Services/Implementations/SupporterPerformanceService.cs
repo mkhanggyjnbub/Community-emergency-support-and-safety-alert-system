@@ -24,8 +24,8 @@ public sealed class SupporterPerformanceService(
         var target = ResolveTarget(actorId, actorRole, targetUserId, allowMapModerator: false);
         var user = await repository.GetUserAsync(target, cancellationToken)
             ?? throw new KeyNotFoundException($"User with ID '{target}' was not found.");
-        if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Support points are only available for Supporter accounts.");
+        if (!HasSupporterHistory(user))
+            throw new InvalidOperationException("Support points are only available for Supporters or demoted former Supporters.");
         return new SupportPointResponseDto(
             user.AppUserId,
             user.FullName,
@@ -45,15 +45,16 @@ public sealed class SupporterPerformanceService(
             cancellationToken);
         var user = await repository.GetUserAsync(target, cancellationToken)
             ?? throw new KeyNotFoundException($"User with ID '{target}' was not found.");
-        if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Performance is only available for Supporter accounts.");
+        if (!HasSupporterHistory(user))
+            throw new InvalidOperationException("Performance is only available for Supporters or demoted former Supporters.");
         var metrics = await repository.GetTaskMetricsAsync(target, cancellationToken);
         // Active assignments have no final outcome yet, so they must not lower the success rate.
         var completedDecisions = metrics.Completed + metrics.Cancelled + metrics.Declined;
         var successRate = completedDecisions == 0
             ? 0
             : Math.Round((decimal)metrics.Completed * 100 / completedDecisions, 2);
-        var mayViewSupportPoints = IsRole(actorRole, "Supporter") ||
+        var mayViewSupportPoints = target == actorId && HasSupporterHistory(user) ||
+                                   IsRole(actorRole, "Supporter") ||
                                    IsRole(actorRole, "Dispatcher") ||
                                    IsRole(actorRole, "Administrator");
         return new SupporterPerformanceResponseDto(
@@ -98,8 +99,8 @@ public sealed class SupporterPerformanceService(
         var target = ResolveTarget(actorId, actorRole, targetUserId, allowMapModerator: false);
         var user = await repository.GetUserAsync(target, cancellationToken)
             ?? throw new KeyNotFoundException($"User with ID '{target}' was not found.");
-        if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Support point history is only available for Supporter accounts.");
+        if (!HasSupporterHistory(user))
+            throw new InvalidOperationException("Support point history is only available for Supporters or demoted former Supporters.");
         pageNumber = Math.Max(1, pageNumber);
         pageSize = pageSize is >= 1 and <= 100 ? pageSize : 10;
         var (items, total) = await repository.GetHistoryAsync(target, pageNumber, pageSize, cancellationToken);
@@ -162,8 +163,17 @@ public sealed class SupporterPerformanceService(
         CreateSupportPointRestoreRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        if (!IsRole(actorRole, "Supporter"))
-            throw new UnauthorizedAccessException("Only Supporters can request restoration of support points.");
+        if (!IsRole(actorRole, "Supporter") && !IsRole(actorRole, "Customer"))
+            throw new UnauthorizedAccessException("Only Supporters or demoted former Supporters can request restoration of support points.");
+        if (IsRole(actorRole, "Customer"))
+        {
+            var requester = await repository.GetUserAsync(supporterId, cancellationToken)
+                ?? throw new KeyNotFoundException("Account not found.");
+            if (!string.Equals(requester.SupporterStatus, "demoted", StringComparison.OrdinalIgnoreCase) ||
+                requester.SupporterPerformance is null)
+                throw new UnauthorizedAccessException(
+                    "Only demoted former Supporters can request Support Point restoration as a Customer.");
+        }
         var content = request.RequestContent?.Trim() ?? string.Empty;
         if (content.Length is < 10 or > 2000)
             throw new ArgumentException("Request content must contain between 10 and 2000 characters.");
@@ -350,6 +360,12 @@ public sealed class SupporterPerformanceService(
 
     private static bool IsRole(string actual, string expected) =>
         string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasSupporterHistory(AppUser user) =>
+        string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(user.UserType, "Customer", StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(user.SupporterStatus, "demoted", StringComparison.OrdinalIgnoreCase) &&
+        user.SupporterPerformance is not null;
 
     private static void EnsureAdministrator(string actorRole, string action)
     {

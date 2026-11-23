@@ -209,6 +209,7 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
 
             var pairRewardExists = false;
             var pointsAwardedToday = 0;
+            var awardedPoints = 0;
             if (approved)
             {
                 pairRewardExists = await DbContext.SupportPointHistories.AnyAsync(history =>
@@ -256,30 +257,53 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
                 }
 
                 performance.CompletedRescues++;
-                performance.CurrentSupportPoints += rewardPoints;
+                var pointChange = SupportPointPolicy.Apply(
+                    performance.CurrentSupportPoints,
+                    rewardPoints);
+                awardedPoints = pointChange.AppliedDelta;
+                performance.CurrentSupportPoints = pointChange.NewBalance;
                 performance.UpdatedAt = reviewedAt;
-                await DbContext.SupportPointHistories.AddAsync(new SupportPointHistory
+                if (pointChange.AppliedDelta > 0)
                 {
-                    SupportPointHistoryId = Guid.CreateVersion7(),
-                    SupporterUserId = rescue.SupporterUserId,
-                    RescueRequestId = rescue.RescueRequestId,
-                    PointDelta = rewardPoints,
-                    BalanceAfter = performance.CurrentSupportPoints,
-                    EventType = "rescue_reward",
-                    Reason = pairRewardExists && overridePairLimit
-                        ? $"Dispatcher approved rescue completion evidence with a 24-hour pair exception: {overrideReason}"
-                        : "Dispatcher approved rescue completion evidence.",
-                    PerformedByStaffId = dispatcherStaffId,
-                    IdempotencyKey = $"rescue-completion:{rescue.RescueRequestId:N}",
-                    CreatedAt = reviewedAt
-                }, cancellationToken);
+                    var rewardHistory = new SupportPointHistory
+                    {
+                        SupportPointHistoryId = Guid.CreateVersion7(),
+                        SupporterUserId = rescue.SupporterUserId,
+                        RescueRequestId = rescue.RescueRequestId,
+                        PointDelta = pointChange.AppliedDelta,
+                        BalanceAfter = performance.CurrentSupportPoints,
+                        EventType = "rescue_reward",
+                        Reason = pairRewardExists && overridePairLimit
+                            ? $"Dispatcher approved rescue completion evidence with a 24-hour pair exception: {overrideReason}"
+                            : "Dispatcher approved rescue completion evidence.",
+                        PerformedByStaffId = dispatcherStaffId,
+                        IdempotencyKey = $"rescue-completion:{rescue.RescueRequestId:N}",
+                        CreatedAt = reviewedAt
+                    };
+                    await DbContext.SupportPointHistories.AddAsync(rewardHistory, cancellationToken);
+                    var supporterForThreshold = await DbContext.AppUsers.SingleAsync(
+                        item => item.AppUserId == rescue.SupporterUserId,
+                        cancellationToken);
+                    await SupporterLifecyclePersistence.ApplyPointThresholdAsync(
+                        DbContext, supporterForThreshold, performance,
+                        rewardHistory.Reason, rewardHistory.IdempotencyKey, reviewedAt,
+                        rewardHistory.SupportPointHistoryId, null, dispatcherStaffId,
+                        cancellationToken);
+                }
+
+                var supporter = await DbContext.AppUsers.SingleAsync(
+                    item => item.AppUserId == rescue.SupporterUserId,
+                    cancellationToken);
+                await SupporterLifecyclePersistence.FinalizePendingDemotionAsync(
+                    DbContext, supporter, performance, rescue.RescueRequestId, reviewedAt,
+                    cancellationToken);
             }
 
             await DbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new RescueReviewPersistenceResult(
                 rescue,
-                approved ? rewardPoints : 0,
+                awardedPoints,
                 approved && pairRewardExists && overridePairLimit);
         }
         catch

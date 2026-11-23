@@ -15,6 +15,11 @@ public partial class SosDbContext
         e.Property(x => x.ReviewedAt).HasColumnName("reviewed_at");
         e.Property(x => x.ReviewedByStaffId).HasColumnName("reviewed_by_staff_id");
         e.Property(x => x.RejectionReason).HasColumnName("rejection_reason");
+        e.Property(x => x.ApplicationType).HasColumnName("application_type").HasMaxLength(30).IsRequired();
+        e.Property(x => x.DemotionEventId).HasColumnName("demotion_event_id");
+        e.Property(x => x.SupportPointsAtSubmission).HasColumnName("support_points_at_submission");
+        e.Property(x => x.CredibilityScoreAtSubmission).HasColumnName("credibility_score_at_submission");
+        e.Property(x => x.ReviewNote).HasColumnName("review_note");
         e.HasOne<AppUser>().WithMany().HasForeignKey(x => x.AppUserId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_supporter_registration_user");
         e.HasOne<Staff>().WithMany().HasForeignKey(x => x.ReviewedByStaffId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_supporter_registration_reviewer");
         e.HasIndex(x => x.AppUserId).IsUnique().HasFilter("status = 'pending'").HasDatabaseName("ux_supporter_registration_pending_user");

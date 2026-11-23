@@ -148,7 +148,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
 
           final isSupporter =
               data.userType.toLowerCase() == 'supporter' ||
-              (data.supportPoints != null && data.supportPoints! > 0);
+              data.supportPoints != null;
 
           return RefreshIndicator(
             onRefresh: () async {
@@ -797,7 +797,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
           const Align(
             alignment: Alignment.centerLeft,
             child: Text(
-              'Cumulative points · No maximum',
+              'Cumulative points · Maximum 100',
               style: TextStyle(
                 fontSize: 12,
                 color: Color(0xFF64748B),
