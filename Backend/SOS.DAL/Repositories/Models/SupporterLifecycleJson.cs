@@ -29,7 +29,7 @@ public static class SupporterLifecycleJson
     {
         var events = (JsonArray)Parse(json)["events"]!;
         var lastReinstatement = events.OfType<JsonObject>()
-            .Where(item => EventType(item) == "reinstated")
+            .Where(item => EventType(item) is "reinstated" or "demotion_reversed")
             .Select(EffectiveAt)
             .Where(item => item.HasValue)
             .Max();
@@ -37,7 +37,12 @@ public static class SupporterLifecycleJson
             .Where(item => DemotionTypes.Contains(EventType(item), StringComparer.Ordinal))
             .Select(item => new SupporterDemotionSnapshot(
                 Guid.TryParse(item["eventId"]?.GetValue<string>(), out var id) ? id : Guid.Empty,
+                EventType(item) ?? string.Empty,
                 EffectiveAt(item) ?? DateTime.MinValue,
+                Guid.TryParse(item["supportPointHistoryId"]?.GetValue<string>(), out var historyId)
+                    ? historyId : null,
+                Guid.TryParse(item["violationRecordId"]?.GetValue<string>(), out var violationId)
+                    ? violationId : null,
                 item["reasonCode"]?.GetValue<string>(),
                 item["reason"]?.GetValue<string>()))
             .Where(item => item.EventId != Guid.Empty && item.EffectiveAt > (lastReinstatement ?? DateTime.MinValue))
@@ -48,9 +53,8 @@ public static class SupporterLifecycleJson
     public static int DemotionCount(string? json, DateTime? since = null)
     {
         var events = (JsonArray)Parse(json)["events"]!;
-        return events.OfType<JsonObject>().Count(item =>
-            DemotionTypes.Contains(EventType(item), StringComparer.Ordinal) &&
-            (!since.HasValue || EffectiveAt(item) >= since));
+        return EffectiveDemotions(events).Count(item =>
+            !since.HasValue || EffectiveAt(item) >= since);
     }
 
     public static bool ContainsEvent(string? json, Guid eventId) =>
@@ -67,6 +71,17 @@ public static class SupporterLifecycleJson
         if (!reinstatedAt.HasValue) return false;
         var completedAt = events.Where(item => item.Type == "probation_completed").Max(item => item.At);
         return !completedAt.HasValue || completedAt < reinstatedAt;
+    }
+
+    public static IReadOnlyList<SupporterLifecycleEvent> ReadEvents(string? json)
+    {
+        var events = (JsonArray)Parse(json)["events"]!;
+        return events
+            .Select(item => item?.Deserialize<SupporterLifecycleEvent>(SerializerOptions))
+            .Where(item => item is not null)
+            .Cast<SupporterLifecycleEvent>()
+            .OrderByDescending(item => item.EffectiveAt)
+            .ToArray();
     }
 
     private static JsonObject Parse(string? json)
@@ -90,12 +105,11 @@ public static class SupporterLifecycleJson
 
     private static JsonObject BuildSummary(JsonArray events, DateTime now)
     {
-        var demotions = events.OfType<JsonObject>()
-            .Where(item => DemotionTypes.Contains(EventType(item), StringComparer.Ordinal))
+        var demotions = EffectiveDemotions(events)
             .Select(EffectiveAt).Where(item => item.HasValue).Select(item => item!.Value)
             .OrderBy(item => item).ToArray();
         var reinstatements = events.OfType<JsonObject>()
-            .Where(item => EventType(item) == "reinstated")
+            .Where(item => EventType(item) is "reinstated" or "demotion_reversed")
             .Select(EffectiveAt).Where(item => item.HasValue).Select(item => item!.Value)
             .OrderBy(item => item).ToArray();
         var recentCount = demotions.Count(item => item >= now.AddMonths(-12));
@@ -112,6 +126,24 @@ public static class SupporterLifecycleJson
         summary["cooldownUntil"] = demotions.Length == 0 ? null
             : demotions.Last().AddDays(cooldownDays).ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
         return summary;
+    }
+
+    private static IReadOnlyList<JsonObject> EffectiveDemotions(JsonArray events)
+    {
+        var effective = new List<JsonObject>();
+        foreach (var item in events.OfType<JsonObject>()
+                     .OrderBy(entry => EffectiveAt(entry) ?? DateTime.MinValue))
+        {
+            if (DemotionTypes.Contains(EventType(item), StringComparer.Ordinal))
+            {
+                effective.Add(item);
+            }
+            else if (EventType(item) == "demotion_reversed" && effective.Count > 0)
+            {
+                effective.RemoveAt(effective.Count - 1);
+            }
+        }
+        return effective;
     }
 
     private static string? EventType(JsonObject item) => item["eventType"]?.GetValue<string>();
@@ -144,6 +176,9 @@ public sealed record SupporterLifecycleEvent(
 
 public sealed record SupporterDemotionSnapshot(
     Guid EventId,
+    string EventType,
     DateTime EffectiveAt,
+    Guid? SupportPointHistoryId,
+    Guid? ViolationRecordId,
     string? ReasonCode,
     string? Reason);

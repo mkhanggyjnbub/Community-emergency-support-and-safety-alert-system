@@ -91,6 +91,9 @@ function scheduleDetailRealtimeRefresh(event) {
     if (detailRealtimeTimer !== null) window.clearTimeout(detailRealtimeTimer);
     detailRealtimeTimer = window.setTimeout(async () => {
         const tasks = [loadCurrentCredibility(context.userId)];
+        if (event?.type === 'sos:supporter-lifecycle-changed') {
+            tasks.push(loadAccountLifecycleOverview(context));
+        }
         if (context.isSupporter) tasks.push(loadSupporterPerformance(context.userId));
         if (context.access.canViewHistory) {
             tasks.push(loadCredibilityHistory(context.userId));
@@ -102,6 +105,25 @@ function scheduleDetailRealtimeRefresh(event) {
         }
         await Promise.allSettled(tasks);
     }, 150);
+}
+
+async function loadAccountLifecycleOverview(context) {
+    try {
+        const profile = await accountService.getAccountDetail(context.userId, 'user');
+        if (!profile) return;
+        document.getElementById('roleBadge').textContent = profile.role || 'User';
+        const supportPoints = Math.max(0, Math.min(100, Number(profile.supportPoints ?? 0)));
+        document.getElementById('statSupportPoints').textContent = `${supportPoints} / 100`;
+        const supportBar = document.getElementById('adminSupportPointBar');
+        if (supportBar) {
+            supportBar.style.width = `${supportPoints}%`;
+            supportBar.dataset.status = supportPoints < 30 ? 'demoted' : supportPoints < 50 ? 'probation' : 'active';
+        }
+        renderSupporterLifecycle(profile.supporterLifecycle ?? null);
+        context.isSupporter = profile.role === 'Supporter' || profile.supportPoints != null;
+    } catch (error) {
+        console.error('Failed to refresh Supporter lifecycle overview:', error);
+    }
 }
 
 function renderDetail(profile) {
@@ -201,10 +223,17 @@ function renderDetail(profile) {
 
         // Credibility / Performance
         const boxSupportPoints = document.getElementById('boxSupportPoints');
-        if (profile.role === 'Supporter') {
+        if (profile.role === 'Supporter' || profile.supportPoints != null) {
             if (boxSupportPoints) boxSupportPoints.style.display = 'block';
             const statSupport = document.getElementById('statSupportPoints');
-            if (statSupport) statSupport.textContent = profile.supportPoints ?? 0;
+            if (statSupport) statSupport.textContent = `${profile.supportPoints ?? 0} / 100`;
+            const supportBar = document.getElementById('adminSupportPointBar');
+            const supportPoints = Math.max(0, Math.min(100, Number(profile.supportPoints ?? 0)));
+            if (supportBar) {
+                supportBar.style.width = `${supportPoints}%`;
+                supportBar.dataset.status = supportPoints < 30 ? 'demoted' : supportPoints < 50 ? 'probation' : 'active';
+            }
+            renderSupporterLifecycle(profile.supporterLifecycle);
             for (const id of ['statAssigned', 'statCompleted', 'statCancelled', 'statDeclined', 'statSuccess', 'statResponse']) {
                 document.getElementById(id).textContent = '…';
             }
@@ -220,6 +249,7 @@ function renderDetail(profile) {
         } else {
             // Standard User has Credibility score but no support performance
             if (boxSupportPoints) boxSupportPoints.style.display = 'none';
+            renderSupporterLifecycle(null);
             document.getElementById('statAssigned').parentElement.style.display = 'none';
             document.getElementById('statCompleted').parentElement.style.display = 'none';
             document.getElementById('statCancelled').parentElement.style.display = 'none';
@@ -231,6 +261,33 @@ function renderDetail(profile) {
             document.getElementById('statScore').textContent = score;
             document.getElementById('scoreBar').style.width = Math.min(score, 100) + '%';
         }
+    }
+}
+
+function renderSupporterLifecycle(lifecycle) {
+    const section = document.getElementById('accountLifecycle');
+    if (!section) return;
+    section.hidden = !lifecycle;
+    if (!lifecycle) return;
+    const badge = document.getElementById('accountLifecycleBadge');
+    badge.textContent = lifecycle.statusLabel || lifecycle.supporterStatus || 'Unknown';
+    badge.dataset.status = String(lifecycle.supporterStatus || 'unknown').toLowerCase();
+    section.dataset.status = badge.dataset.status;
+    document.getElementById('accountLifecycleDescription').textContent = lifecycle.statusDescription || '';
+    document.getElementById('accountDemotionCount').textContent = String(lifecycle.demotionCount ?? 0);
+    document.getElementById('accountLastDemoted').textContent = lifecycle.lastDemotedAt ? new Date(lifecycle.lastDemotedAt).toLocaleString() : 'Not available';
+    document.getElementById('accountDemotionReason').textContent = lifecycle.lastDemotionReason || 'Not available';
+    document.getElementById('accountCooldownUntil').textContent = lifecycle.cooldownUntil ? new Date(lifecycle.cooldownUntil).toLocaleString() : 'Not applicable';
+    const container = document.getElementById('accountLifecycleEvents');
+    container.replaceChildren();
+    for (const item of Array.isArray(lifecycle.events) ? lifecycle.events : []) {
+        const row = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = String(item.eventType || 'status_changed').replaceAll('_', ' ');
+        const detail = document.createElement('span');
+        detail.textContent = `${new Date(item.effectiveAt).toLocaleString()} · ${item.reason || 'No reason provided'}`;
+        row.append(title, detail);
+        container.append(row);
     }
 }
 
@@ -414,7 +471,14 @@ async function loadCurrentCredibility(userId) {
 async function loadSupporterPerformance(userId) {
     try {
         const data = await supporterPerformanceService.getPerformance(userId);
-        document.getElementById('statSupportPoints').textContent = String(data.supportPoints ?? 0);
+        const supportPoints = Math.max(0, Math.min(100, Number(data.supportPoints ?? 0)));
+        document.getElementById('statSupportPoints').textContent = `${supportPoints} / 100`;
+        const supportBar = document.getElementById('adminSupportPointBar');
+        if (supportBar) {
+            supportBar.style.width = `${supportPoints}%`;
+            supportBar.dataset.status = supportPoints < 30 ? 'demoted' : supportPoints < 50 ? 'probation' : 'active';
+        }
+        renderSupporterLifecycle(data.lifecycle ?? null);
         document.getElementById('statAssigned').textContent = String(data.assignedTasks ?? 0);
         document.getElementById('statCompleted').textContent = String(data.completedTasks ?? 0);
         document.getElementById('statCancelled').textContent = String(data.cancelledTasks ?? 0);
@@ -438,6 +502,9 @@ function renderCredibilitySummary(credibility) {
     const status = document.getElementById('credibilityStatus');
     status.textContent = credibility.credibilityStatus || 'Unknown';
     status.className = `badge ${credibilityService.getStatusBadgeClass(credibility.credibilityStatus)}`;
+    if (Object.hasOwn(credibility, 'supporterLifecycle')) {
+        renderSupporterLifecycle(credibility.supporterLifecycle);
+    }
 }
 
 function setupCredibilityPanels(userId, access, isSupporter) {
@@ -856,6 +923,7 @@ if (document.getElementById('loadingIndicator')) void init();
 const detailRealtimeEvents = [
     'sos:credibility-changed',
     'sos:support-points-changed',
+    'sos:supporter-lifecycle-changed',
     'sos:supporter-performance-changed',
     'sos:restore-request-changed',
     'sos:credibility-support-sync'

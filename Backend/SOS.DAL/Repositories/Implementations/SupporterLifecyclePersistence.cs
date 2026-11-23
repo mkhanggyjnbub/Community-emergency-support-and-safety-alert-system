@@ -20,13 +20,15 @@ internal static class SupporterLifecyclePersistence
         Guid? supportPointHistoryId,
         Guid? violationRecordId,
         Guid? performedByStaffId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowReinstatementProbationCompletion = false)
     {
         if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase)) return;
 
         if (performance.CurrentSupportPoints >= 50 &&
             string.Equals(user.SupporterStatus, "probation", StringComparison.OrdinalIgnoreCase) &&
-            !SupporterLifecycleJson.HasOpenReinstatementProbation(performance.LifecycleData))
+            (allowReinstatementProbationCompletion ||
+             !SupporterLifecycleJson.HasOpenReinstatementProbation(performance.LifecycleData)))
         {
             AppendTransition(performance, user, "probation_completed", "Supporter", "active",
                 "SUPPORT_POINTS_RECOVERED", reason, idempotencyKey + ":active", effectiveAt,
@@ -68,6 +70,72 @@ internal static class SupporterLifecyclePersistence
         await DemoteAsync(db, user, performance, "automatic_demotion", reason,
             "LOW_SUPPORT_POINTS", idempotencyKey + ":demoted", effectiveAt, supportPointHistoryId,
             violationRecordId, null, performedByStaffId, cancellationToken);
+    }
+
+    internal static async Task ApplyApprovedRestorationAsync(
+        SosDbContext db,
+        AppUser user,
+        SupporterPerformance performance,
+        Guid sourceDeductionHistoryId,
+        Guid restorationHistoryId,
+        Guid restoreRequestId,
+        string reason,
+        DateTime effectiveAt,
+        Guid reviewerStaffId,
+        CancellationToken cancellationToken)
+    {
+        if (performance.CurrentSupportPoints < 30) return;
+
+        var events = SupporterLifecycleJson.ReadEvents(performance.LifecycleData);
+        if (string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(user.SupporterStatus, "demotion_pending", StringComparison.OrdinalIgnoreCase))
+        {
+            var latestPendingDemotion = events.FirstOrDefault(item =>
+                item.EventType == "demotion_pending");
+            if (latestPendingDemotion?.SupportPointHistoryId != sourceDeductionHistoryId) return;
+
+            var restoredStatus = performance.CurrentSupportPoints >= 50 ? "active" : "probation";
+            AppendTransition(performance, user, "pending_demotion_cancelled", "Supporter", restoredStatus,
+                "SUPPORT_POINTS_RESTORED", reason,
+                $"support-point-restore:{restoreRequestId:N}:pending-cancelled", effectiveAt,
+                restorationHistoryId, null, null, reviewerStaffId);
+            user.SupporterStatus = restoredStatus;
+            user.IsAvailableForSupport = false;
+            user.UpdatedAt = effectiveAt;
+            performance.UpdatedAt = effectiveAt;
+            return;
+        }
+
+        if (!string.Equals(user.UserType, "Customer", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(user.SupporterStatus, "demoted", StringComparison.OrdinalIgnoreCase)) return;
+
+        var latestDemotion = SupporterLifecycleJson.LatestUnreinstatedDemotion(performance.LifecycleData);
+        if (latestDemotion is null || latestDemotion.EventType != "automatic_demotion" ||
+            latestDemotion.ViolationRecordId.HasValue) return;
+        var latestPendingBeforeDemotion = events
+            .Where(item => item.EventType == "demotion_pending" &&
+                           item.EffectiveAt <= latestDemotion.EffectiveAt)
+            .OrderByDescending(item => item.EffectiveAt)
+            .FirstOrDefault();
+        var linkedToDeduction = latestDemotion.SupportPointHistoryId == sourceDeductionHistoryId ||
+                                latestPendingBeforeDemotion?.SupportPointHistoryId == sourceDeductionHistoryId;
+        if (!linkedToDeduction) return;
+
+        var reversedStatus = performance.CurrentSupportPoints >= 50 ? "active" : "probation";
+        AppendTransition(performance, user, "demotion_reversed", "Supporter", reversedStatus,
+            "SOURCE_DEDUCTION_RESTORED", reason,
+            $"support-point-restore:{restoreRequestId:N}:demotion-reversed", effectiveAt,
+            restorationHistoryId, null, null, reviewerStaffId);
+        user.UserType = "Supporter";
+        user.SupporterStatus = reversedStatus;
+        user.IsAvailableForSupport = false;
+        user.UpdatedAt = effectiveAt;
+        performance.UpdatedAt = effectiveAt;
+
+        var sessions = await db.LoginDevices
+            .Where(item => item.AppUserId == user.AppUserId && item.RevokedAt == null)
+            .ToListAsync(cancellationToken);
+        foreach (var session in sessions) session.RevokedAt = effectiveAt;
     }
 
     internal static async Task FinalizePendingDemotionAsync(

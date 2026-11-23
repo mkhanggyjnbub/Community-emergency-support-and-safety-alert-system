@@ -77,6 +77,9 @@ class SignalRService {
   RealtimeSubscription onSupportPointsChanged(RealtimeHandler handler) =>
       _subscribeDomainEvent('SupportPointsChanged', handler);
 
+  RealtimeSubscription onSupporterLifecycleChanged(RealtimeHandler handler) =>
+      _subscribeDomainEvent('SupporterLifecycleChanged', handler);
+
   RealtimeSubscription onSupporterPerformanceChanged(RealtimeHandler handler) =>
       _subscribeDomainEvent('SupporterPerformanceChanged', handler);
 

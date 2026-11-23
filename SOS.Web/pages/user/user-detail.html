@@ -184,7 +184,16 @@
                   </div>
                 </div>
                 <p class="account-score-hint">Cumulative points · Maximum 100</p>
+                <div class="account-support-bar"><span id="adminSupportPointBar"></span><i style="left:30%"></i><i style="left:50%"></i></div>
+                <div class="account-support-scale" aria-hidden="true"><span>0</span><span style="left:30%">30</span><span style="left:50%">50</span><span style="left:100%">100</span></div>
+                <div class="account-support-zones"><span data-zone="demoted"><strong>0–29</strong><small>Demoted</small></span><span data-zone="probation"><strong>30–49</strong><small>Probation</small></span><span data-zone="active"><strong>50–100</strong><small>Active</small></span></div>
               </div>
+              <section class="account-lifecycle" id="accountLifecycle" hidden>
+                <header><h3>Supporter lifecycle</h3><span id="accountLifecycleBadge"></span></header>
+                <p id="accountLifecycleDescription"></p>
+                <dl><dt>Demotions</dt><dd id="accountDemotionCount">0</dd><dt>Last demoted</dt><dd id="accountLastDemoted">Not available</dd><dt>Reason</dt><dd id="accountDemotionReason">Not available</dd><dt>Cooldown ends</dt><dd id="accountCooldownUntil">Not applicable</dd></dl>
+                <div id="accountLifecycleEvents" class="account-lifecycle-events"></div>
+              </section>
               <div class="stats-grid account-performance-grid">
                 <div class="stat-box">
                   <div class="stat-label">Assigned</div>

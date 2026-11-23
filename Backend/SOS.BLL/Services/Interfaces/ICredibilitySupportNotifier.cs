@@ -71,4 +71,13 @@ public interface ICredibilitySupportNotifier
         int? restoredPoints,
         string reviewNote,
         CancellationToken cancellationToken = default);
+
+    Task NotifySupporterLifecycleChangedAsync(
+        Guid recipientUserId,
+        string eventType,
+        string? supporterStatus,
+        int supportPoints,
+        string reason,
+        DateTime? cooldownUntil,
+        CancellationToken cancellationToken = default);
 }

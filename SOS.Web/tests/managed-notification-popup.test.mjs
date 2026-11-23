@@ -33,6 +33,7 @@ test('managed popup accepts emergency and SOS lifecycle notifications for app us
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'additional_rescue_accepted' }, 'Supporter'), true);
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'sos_cancelled' }, 'Supporter'), true);
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'sos_safe' }, 'Supporter'), true);
+  assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'supporter_lifecycle_changed' }, 'Customer'), true);
   assert.equal(shouldShowManagedNotificationPopup({ ...notification, notificationType: 'safety_circle_request' }, 'Customer'), false);
   assert.equal(shouldShowManagedNotificationPopup(notification, 'Administrator'), false);
   assert.equal(shouldShowManagedNotificationPopup(notification, 'Customer', true), false);

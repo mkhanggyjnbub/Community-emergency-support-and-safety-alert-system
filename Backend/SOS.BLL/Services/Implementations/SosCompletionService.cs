@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Logging;
 using SOS.BLL.DTOs.Notifications;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.DTOs.SosRequests;
 using SOS.BLL.Exceptions;
+using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.ExternalServices.Interfaces;
@@ -19,7 +21,10 @@ public sealed class SosCompletionService(
     IRescueCompletionImageStorage images,
     INotificationPushSender? pushSender,
     TimeProvider timeProvider,
-    ILogger<SosCompletionService> logger) : ISosCompletionService
+    ILogger<SosCompletionService> logger,
+    ICredibilitySupportNotifier? supporterLifecycleNotifier = null,
+    IUserRepository? users = null,
+    ICredibilitySupportRealtimePublisher? credibilityRealtime = null) : ISosCompletionService
 {
     private static readonly TimeSpan ConfirmationWindow = TimeSpan.FromMinutes(5);
     private static readonly HashSet<string> AllowedContinueReasons =
@@ -178,6 +183,61 @@ public sealed class SosCompletionService(
             users,
             dispatchers,
             cancellationToken);
+        await NotifyFinalizedDemotionsAsync(result, cancellationToken);
+    }
+
+    private async Task NotifyFinalizedDemotionsAsync(
+        SosCompletionDecisionResult result,
+        CancellationToken cancellationToken)
+    {
+        if (users is null ||
+            supporterLifecycleNotifier is null && credibilityRealtime is null) return;
+        foreach (var supporterUserId in result.DemotedSupporterUserIds.Distinct())
+        {
+            try
+            {
+                var supporter = await users.GetByIdAsync([supporterUserId], cancellationToken);
+                if (supporter?.SupporterPerformance is null) continue;
+                var lifecycle = supporter.ToLifecycleSummary(
+                    timeProvider.GetUtcNow().UtcDateTime);
+                if (supporterLifecycleNotifier is not null)
+                {
+                    await supporterLifecycleNotifier.NotifySupporterLifecycleChangedAsync(
+                        supporter.AppUserId,
+                        "pending_demotion_finalized",
+                        supporter.SupporterStatus,
+                        supporter.SupporterPerformance.CurrentSupportPoints,
+                        "The active rescue ended, so the pending Supporter demotion is now effective.",
+                        lifecycle?.CooldownUntil,
+                        cancellationToken);
+                }
+                if (credibilityRealtime is not null)
+                {
+                    await RealtimePublishHelper.TryPublishAsync(
+                        () => credibilityRealtime.PublishSupporterLifecycleChangedAsync(
+                            new AccountMetricChangedDto(
+                                Guid.NewGuid(), supporter.AppUserId,
+                                "pending_demotion_finalized", result.Confirmation.SosRequestId,
+                                timeProvider.GetUtcNow().UtcDateTime),
+                            cancellationToken),
+                        logger,
+                        CredibilityRealtimeConstants.SupporterLifecycleChangedEvent,
+                        result.Confirmation.SosRequestId,
+                        cancellationToken);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(
+                    exception,
+                    "Could not queue finalized Supporter demotion notification for {SupporterUserId}.",
+                    supporterUserId);
+            }
+        }
     }
 
     private async Task QueueAsync(

@@ -1031,6 +1031,7 @@ public sealed class RescueServiceTests
                     Status = "completed"
                 },
                 10,
+                false,
                 false));
         var service = new RescueService(
             rescues.Object,

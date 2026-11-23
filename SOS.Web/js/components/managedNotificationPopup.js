@@ -1,5 +1,5 @@
 const popupRecipientRoles = new Set(["Customer", "Supporter", "Dispatcher"]);
-const popupNotificationTypes = new Set(["emergency", "sos_alert", "rescue_accepted", "rescue_cancelled", "additional_rescue_support", "additional_rescue_accepted", "sos_cancelled", "sos_safe", "sos_support_continued"]);
+const popupNotificationTypes = new Set(["emergency", "sos_alert", "rescue_accepted", "rescue_cancelled", "additional_rescue_support", "additional_rescue_accepted", "sos_cancelled", "sos_safe", "sos_support_continued", "supporter_lifecycle_changed"]);
 const supporterOnlyPopupTypes = new Set(["sos_alert", "additional_rescue_support"]);
 const invitationPopupMaxAgeMs = 15 * 60 * 1000;
 

@@ -2,6 +2,8 @@ using System;
 
 namespace SOS.BLL.DTOs.Account;
 
+using SOS.BLL.DTOs.SupporterPerformance;
+
 public class AccountDetailResponse
 {
     public Guid Id { get; set; }
@@ -35,4 +37,6 @@ public class AccountDetailResponse
     public int? TasksDone { get; set; }
     public int? TasksResolved { get; set; }
     public decimal? AvgResponseSeconds { get; set; }
+    public string? SupporterStatus { get; set; }
+    public SupporterLifecycleSummaryDto? SupporterLifecycle { get; set; }
 }

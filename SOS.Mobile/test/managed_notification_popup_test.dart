@@ -47,6 +47,12 @@ void main() {
       shouldShowManagedNotificationPopup(notification('sos_safe')),
       isTrue,
     );
+    expect(
+      shouldShowManagedNotificationPopup(
+        notification('supporter_lifecycle_changed'),
+      ),
+      isTrue,
+    );
   });
 
   testWidgets('emergency notification opens a mobile dialog', (tester) async {

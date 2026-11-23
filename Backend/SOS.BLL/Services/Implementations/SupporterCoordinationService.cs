@@ -65,7 +65,8 @@ public sealed class SupporterCoordinationService(ISupporterCoordinationRepositor
                 var now = clock.GetUtcNow().UtcDateTime;
                 var location = sos.LastLocation ?? sos.Location;
                 var unavailable = SupporterEligibility.Unavailable(user, sos.RequesterUserId, location, now,
-                    Math.Min(request.RadiusKm, SupporterEligibility.Radius(configuration)));
+                    Math.Min(request.RadiusKm, SupporterEligibility.Radius(configuration)),
+                    allowProbationRecovery: true);
                 if (unavailable is not null) throw new ConflictException(unavailable + ". Refresh candidates.");
                 if (await repository.BusyAsync(user.AppUserId, null, token)) throw new ConflictException("The Supporter is busy. Refresh candidates.");
                 if (rescues is not null && await rescues.ExistsAsync(r => r.SosRequestId == sos.SosRequestId
@@ -160,5 +161,8 @@ public sealed class SupporterCoordinationService(ISupporterCoordinationRepositor
         if (sos.Status is not ("pending" or "active")) throw new ConflictException("This SOS is no longer active.");
         return sos;
     }
-    private static SupportAssignment Map(RescueRequest a) => new(a.RescueRequestId,a.SosRequestId,a.SupporterUserId,a.SupporterUser.FullName,a.SosRequest.RequesterUser.FullName,a.Status,a.AssignedAt,a.RespondedAt,(a.SosRequest.LastLocation ?? a.SosRequest.Location).Y,(a.SosRequest.LastLocation ?? a.SosRequest.Location).X,a.AdditionalRescueRequestId,a.AdditionalRescueRequestId is null ? "DISPATCHER_INVITATION" : "REINFORCEMENT");
+    private static SupportAssignment Map(RescueRequest a) => new(a.RescueRequestId,a.SosRequestId,a.SupporterUserId,a.SupporterUser.FullName,a.SosRequest.RequesterUser.FullName,a.Status,a.AssignedAt,a.RespondedAt,(a.SosRequest.LastLocation ?? a.SosRequest.Location).Y,(a.SosRequest.LastLocation ?? a.SosRequest.Location).X,a.AdditionalRescueRequestId,
+        string.Equals(a.SupporterUser.SupporterStatus, "probation", StringComparison.OrdinalIgnoreCase)
+            ? "RECOVERY_MISSION"
+            : a.AdditionalRescueRequestId is null ? "DISPATCHER_INVITATION" : "REINFORCEMENT");
 }

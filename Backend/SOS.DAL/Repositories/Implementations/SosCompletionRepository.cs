@@ -111,11 +111,13 @@ public sealed class SosCompletionRepository(SosDbContext dbContext) : ISosComple
                 .Where(item => item.SosRequestId == sosRequestId && item.Status == "reserved")
                 .ToListAsync(cancellationToken);
             var autoClosed = decidedAt >= confirmation.ExpiresAt;
+            IReadOnlyList<Guid> demotedSupporterUserIds = [];
             if (autoClosed || !needsMoreSupport)
             {
                 Complete(sos, confirmation, assignments, decidedAt,
                     autoClosed ? "auto_closed" : "customer_confirmed");
-                await FinalizePendingDemotionsAsync(assignments, decidedAt, cancellationToken);
+                demotedSupporterUserIds = await FinalizePendingDemotionsAsync(
+                    assignments, decidedAt, cancellationToken);
             }
             else
             {
@@ -134,7 +136,8 @@ public sealed class SosCompletionRepository(SosDbContext dbContext) : ISosComple
                 sos.RequesterUserId,
                 assignments.Select(item => item.SupporterUserId).Distinct().ToArray(),
                 autoClosed || !needsMoreSupport,
-                autoClosed);
+                autoClosed,
+                demotedSupporterUserIds);
         }
         catch
         {
@@ -188,7 +191,8 @@ public sealed class SosCompletionRepository(SosDbContext dbContext) : ISosComple
                 .Where(item => item.SosRequestId == confirmation.SosRequestId && item.Status == "reserved")
                 .ToListAsync(cancellationToken);
             Complete(sos, confirmation, assignments, utcNow, "auto_closed");
-            await FinalizePendingDemotionsAsync(assignments, utcNow, cancellationToken);
+            var demotedSupporterUserIds = await FinalizePendingDemotionsAsync(
+                assignments, utcNow, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             results.Add(new SosCompletionDecisionResult(
@@ -196,7 +200,8 @@ public sealed class SosCompletionRepository(SosDbContext dbContext) : ISosComple
                 sos.RequesterUserId,
                 assignments.Select(item => item.SupporterUserId).Distinct().ToArray(),
                 true,
-                true));
+                true,
+                demotedSupporterUserIds));
         }
         return results;
     }
@@ -223,20 +228,27 @@ public sealed class SosCompletionRepository(SosDbContext dbContext) : ISosComple
         }
     }
 
-    private async Task FinalizePendingDemotionsAsync(
+    private async Task<IReadOnlyList<Guid>> FinalizePendingDemotionsAsync(
         IReadOnlyCollection<RescueRequest> assignments,
         DateTime completedAt,
         CancellationToken cancellationToken)
     {
+        var demotedUserIds = new List<Guid>();
         foreach (var assignment in assignments)
         {
             var user = await dbContext.AppUsers
                 .Include(item => item.SupporterPerformance)
                 .SingleAsync(item => item.AppUserId == assignment.SupporterUserId, cancellationToken);
             if (user.SupporterPerformance is null) continue;
+            var wasPending = string.Equals(
+                user.SupporterStatus, "demotion_pending", StringComparison.OrdinalIgnoreCase);
             await SupporterLifecyclePersistence.FinalizePendingDemotionAsync(
                 dbContext, user, user.SupporterPerformance, assignment.RescueRequestId,
                 completedAt, cancellationToken);
+            if (wasPending && string.Equals(
+                    user.SupporterStatus, "demoted", StringComparison.OrdinalIgnoreCase))
+                demotedUserIds.Add(user.AppUserId);
         }
+        return demotedUserIds.Distinct().ToArray();
     }
 }

@@ -78,6 +78,40 @@ public sealed class DispatcherRescueServiceTests
         rescues.Verify(r => r.GetPageAsync(It.IsAny<Expression<Func<RescueRequest, bool>>>(), It.IsAny<Expression<Func<RescueRequest, object>>>(), It.IsAny<int>(), It.Is<int>(size => size > 100), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [TestMethod]
+    public async Task ProbationSupporterIsExposedOnlyAsDispatcherRecoveryCandidate()
+    {
+        var sosId = Guid.NewGuid();
+        var probation = Supporter(106.001);
+        probation.SupporterStatus = "probation";
+        probation.IsAvailableForSupport = false;
+        var users = new Mock<IUserRepository>();
+        var sos = new Mock<ISosRequestRepository>();
+        var rescues = new Mock<IRescueRepository>();
+        users.Setup(r => r.GetUsersAsync("Supporter", null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([probation]);
+        sos.Setup(r => r.GetByRequestIdAsync(sosId, It.IsAny<CancellationToken>())).ReturnsAsync(
+            new SosRequest { SosRequestId = sosId, RequesterUserId = Guid.NewGuid(), Status = "active", Location = new Point(106, 10) });
+        rescues.Setup(r => r.GetActiveBySosAsync(sosId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        rescues.Setup(r => r.GetBusySupporterIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        rescues.Setup(r => r.GetPageAsync(It.IsAny<Expression<Func<RescueRequest, bool>>>(),
+                It.IsAny<Expression<Func<RescueRequest, object>>>(), 1, 100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Array.Empty<RescueRequest>(), 0));
+        var coordination = new Mock<ISupporterCoordinationService>();
+        coordination.Setup(c => c.AssignmentsAsync(sosId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var result = await new DispatcherRescueService(
+            sos.Object, users.Object, rescues.Object, coordination.Object, TimeProvider.System)
+            .GetSupportersAsync(sosId);
+
+        Assert.IsTrue(result.Single().CanInvite);
+        Assert.IsTrue(result.Single().IsRecoveryCandidate);
+        Assert.IsFalse(result.Single().IsReadyToHelp);
+    }
+
     private static AppUser Supporter(double longitude) => new() {
         AppUserId = Guid.NewGuid(), UserType = "Supporter", Status = "active", SupporterStatus = "active",
         FullName = "Supporter", CredibilityScore = 100, IsAvailableForSupport = true, SupportLocation = new Point(longitude,10),

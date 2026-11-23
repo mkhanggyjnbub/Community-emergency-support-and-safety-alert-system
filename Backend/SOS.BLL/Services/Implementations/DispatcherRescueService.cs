@@ -102,7 +102,9 @@ public sealed class DispatcherRescueService(
         var reason = isInvited ? "Invitation already sent"
             : isAssigned ? "Already assigned to this SOS"
             : isBusy ? "Currently helping another SOS"
-            : SupporterEligibility.Unavailable(supporter, requester, requestLocation, now, radius) ?? capacityReason;
+            : SupporterEligibility.Unavailable(
+                supporter, requester, requestLocation, now, radius,
+                allowProbationRecovery: true) ?? capacityReason;
         var canInvite = reason is null;
         var validLocation = SupporterEligibility.ValidLocation(supporter.SupportLocation);
         var distance = validLocation && SupporterEligibility.ValidLocation(requestLocation)
@@ -128,7 +130,8 @@ public sealed class DispatcherRescueService(
             validLocation ? supporter.SupportLocation!.Y : null,
             validLocation ? supporter.SupportLocation!.X : null,
             ToOffset(supporter.SupportLocationCapturedAt),
-            distance);
+            distance,
+            string.Equals(supporter.SupporterStatus, "probation", StringComparison.OrdinalIgnoreCase));
     }
 
     private static DateTimeOffset? ToOffset(DateTime? value) => value.HasValue

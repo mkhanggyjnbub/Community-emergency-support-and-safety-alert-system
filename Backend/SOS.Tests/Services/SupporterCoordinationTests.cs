@@ -99,6 +99,21 @@ public sealed class SupporterCoordinationTests
         repo.Verify(r=>r.Add(It.IsAny<RescueRequest>()),Times.Once);
     }
     [TestMethod]
+    public async Task DispatcherCanAssignProbationRecoveryMissionWithoutReadyMode()
+    {
+        supporter.SupporterStatus = "probation";
+        supporter.IsAvailableForSupport = false;
+        var service = Service(new CredibilityAccessPolicy());
+
+        var result = await service.AssignAsync(
+            Guid.NewGuid(), new(sos.SosRequestId, supporter.AppUserId, 5), default);
+
+        Assert.AreEqual("pending", result.Status);
+        Assert.AreEqual("RECOVERY_MISSION", result.RequestType);
+        repo.Verify(r => r.Add(It.Is<RescueRequest>(row =>
+            row.SupporterUserId == supporter.AppUserId && row.DispatcherStaffId != null)), Times.Once);
+    }
+    [TestMethod]
     public async Task AssignRejectsStaleUnavailableAndBusyCandidates()
     {
         var service=Service();var request=new AssignSupporterRequest(sos.SosRequestId,supporter.AppUserId,5);

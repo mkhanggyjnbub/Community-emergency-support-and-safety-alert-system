@@ -307,7 +307,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                 }
                 performance.CurrentSupportPoints = change.NewBalance;
                 performance.UpdatedAt = reviewedAt;
-                await db.SupportPointHistories.AddAsync(new SupportPointHistory
+                var restorationHistory = new SupportPointHistory
                 {
                     SupportPointHistoryId = Guid.NewGuid(),
                     SupporterUserId = request.RequesterUserId,
@@ -319,13 +319,20 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                     Reason = $"Support Points restored: {reviewNote}",
                     IdempotencyKey = $"support-point-restore:{restoreRequestId}",
                     CreatedAt = reviewedAt
-                }, cancellationToken);
+                };
+                await db.SupportPointHistories.AddAsync(restorationHistory, cancellationToken);
                 restoredPoints = change.AppliedDelta;
                 var requester = request.RequesterUser;
+                await SupporterLifecyclePersistence.ApplyApprovedRestorationAsync(
+                    db, requester, performance, sourceHistory.SupportPointHistoryId,
+                    restorationHistory.SupportPointHistoryId, restoreRequestId,
+                    $"Support Points restored: {reviewNote}", reviewedAt,
+                    reviewerStaffId, cancellationToken);
                 await SupporterLifecyclePersistence.ApplyPointThresholdAsync(
                     db, requester, performance, $"Support Points restored: {reviewNote}",
                     $"support-point-restore:{restoreRequestId}", reviewedAt,
-                    null, null, reviewerStaffId, cancellationToken);
+                    restorationHistory.SupportPointHistoryId, null, reviewerStaffId,
+                    cancellationToken);
             }
             else
             {

@@ -210,6 +210,8 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
             var pairRewardExists = false;
             var pointsAwardedToday = 0;
             var awardedPoints = 0;
+            var supporterDemoted = false;
+            string? supporterLifecycleChangeType = null;
             if (approved)
             {
                 pairRewardExists = await DbContext.SupportPointHistories.AnyAsync(history =>
@@ -284,19 +286,35 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
                     var supporterForThreshold = await DbContext.AppUsers.SingleAsync(
                         item => item.AppUserId == rescue.SupporterUserId,
                         cancellationToken);
+                    var statusBeforeThreshold = supporterForThreshold.SupporterStatus;
                     await SupporterLifecyclePersistence.ApplyPointThresholdAsync(
                         DbContext, supporterForThreshold, performance,
                         rewardHistory.Reason, rewardHistory.IdempotencyKey, reviewedAt,
                         rewardHistory.SupportPointHistoryId, null, dispatcherStaffId,
-                        cancellationToken);
+                        cancellationToken,
+                        allowReinstatementProbationCompletion:
+                            rescue.DispatcherStaffId.HasValue &&
+                            string.Equals(supporterForThreshold.SupporterStatus, "probation",
+                                StringComparison.OrdinalIgnoreCase));
+                    if (!string.Equals(statusBeforeThreshold, supporterForThreshold.SupporterStatus,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        supporterLifecycleChangeType = "probation_completed";
+                    }
                 }
 
                 var supporter = await DbContext.AppUsers.SingleAsync(
                     item => item.AppUserId == rescue.SupporterUserId,
                     cancellationToken);
+                var wasPending = string.Equals(
+                    supporter.SupporterStatus, "demotion_pending", StringComparison.OrdinalIgnoreCase);
                 await SupporterLifecyclePersistence.FinalizePendingDemotionAsync(
                     DbContext, supporter, performance, rescue.RescueRequestId, reviewedAt,
                     cancellationToken);
+                supporterDemoted = wasPending && string.Equals(
+                    supporter.SupporterStatus, "demoted", StringComparison.OrdinalIgnoreCase);
+                if (supporterDemoted)
+                    supporterLifecycleChangeType = "pending_demotion_finalized";
             }
 
             await DbContext.SaveChangesAsync(cancellationToken);
@@ -304,7 +322,9 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
             return new RescueReviewPersistenceResult(
                 rescue,
                 awardedPoints,
-                approved && pairRewardExists && overridePairLimit);
+                approved && pairRewardExists && overridePairLimit,
+                supporterDemoted,
+                supporterLifecycleChangeType);
         }
         catch
         {

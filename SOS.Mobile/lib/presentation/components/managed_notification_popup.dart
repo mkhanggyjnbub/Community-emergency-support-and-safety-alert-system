@@ -11,6 +11,7 @@ bool shouldShowManagedNotificationPopup(NotificationModel notification) =>
       'sos_support_continued',
       'sos_cancelled',
       'sos_safe',
+      'supporter_lifecycle_changed',
     }.contains(notification.type) &&
     !notification.isRead;
 

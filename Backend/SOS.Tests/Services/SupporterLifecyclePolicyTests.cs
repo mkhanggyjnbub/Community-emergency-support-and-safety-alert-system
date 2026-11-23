@@ -1,4 +1,8 @@
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using SOS.DAL.Database;
+using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Implementations;
 using SOS.DAL.Repositories.Models;
 
 namespace SOS.Tests.Services;
@@ -69,6 +73,26 @@ public sealed class SupporterLifecyclePolicyTests
     }
 
     [TestMethod]
+    public void LifecycleJson_ApprovedAppealReversalClosesAndRemovesDemotionFromCooldownCount()
+    {
+        var demotedAt = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var sourceHistoryId = Guid.NewGuid();
+        var json = SupporterLifecycleJson.Append(null, new SupporterLifecycleEvent(
+            Guid.NewGuid(), "automatic_demotion", "Supporter", "probation",
+            "Customer", "demoted", 20, 90, sourceHistoryId, null, null,
+            "LOW_SUPPORT_POINTS", "Deduction caused demotion.", null,
+            demotedAt, "demotion:appealed"), demotedAt);
+        json = SupporterLifecycleJson.Append(json, new SupporterLifecycleEvent(
+            Guid.NewGuid(), "demotion_reversed", "Customer", "demoted",
+            "Supporter", "probation", 40, 90, Guid.NewGuid(), null, null,
+            "SOURCE_DEDUCTION_RESTORED", "The source deduction was restored.", Guid.NewGuid(),
+            demotedAt.AddDays(2), "restore:reversed"), demotedAt.AddDays(2));
+
+        Assert.IsNull(SupporterLifecycleJson.LatestUnreinstatedDemotion(json));
+        Assert.AreEqual(0, SupporterLifecycleJson.DemotionCount(json));
+    }
+
+    [TestMethod]
     public void LifecycleJson_ReinstatementProbationRemainsOpenUntilCompletionEvent()
     {
         var now = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -87,5 +111,45 @@ public sealed class SupporterLifecyclePolicyTests
             now.AddDays(14), "probation:complete"), now.AddDays(14));
 
         Assert.IsFalse(SupporterLifecycleJson.HasOpenReinstatementProbation(json));
+    }
+
+    [TestMethod]
+    public async Task ApprovedLinkedRestore_CancelsPendingDemotionAtRecoveredThreshold()
+    {
+        var now = new DateTime(2026, 11, 24, 0, 0, 0, DateTimeKind.Utc);
+        var sourceHistoryId = Guid.NewGuid();
+        var performance = new SupporterPerformance
+        {
+            SupporterUserId = Guid.NewGuid(),
+            CurrentSupportPoints = 35
+        };
+        var user = new AppUser
+        {
+            AppUserId = performance.SupporterUserId,
+            UserType = "Supporter",
+            SupporterStatus = "demotion_pending",
+            IsAvailableForSupport = false,
+            CredibilityScore = 90
+        };
+        performance.LifecycleData = SupporterLifecycleJson.Append(null,
+            new SupporterLifecycleEvent(
+                Guid.NewGuid(), "demotion_pending", "Supporter", "active",
+                "Supporter", "demotion_pending", 20, 90, sourceHistoryId, null, null,
+                "LOW_SUPPORT_POINTS_PENDING_HANDOVER", "Finish the active rescue.", null,
+                now.AddHours(-1), "pending:linked"), now.AddHours(-1));
+        await using var db = new SosDbContext(
+            new DbContextOptionsBuilder<SosDbContext>()
+                .UseNpgsql("Host=localhost;Database=not_used;Username=not_used",
+                    options => options.UseNetTopologySuite())
+                .Options);
+
+        await SupporterLifecyclePersistence.ApplyApprovedRestorationAsync(
+            db, user, performance, sourceHistoryId, Guid.NewGuid(), Guid.NewGuid(),
+            "Approved appeal.", now, Guid.NewGuid(), default);
+
+        Assert.AreEqual("Supporter", user.UserType);
+        Assert.AreEqual("probation", user.SupporterStatus);
+        Assert.AreEqual("pending_demotion_cancelled",
+            SupporterLifecycleJson.ReadEvents(performance.LifecycleData).First().EventType);
     }
 }

@@ -37,6 +37,11 @@ class ProfileProvider extends ChangeNotifier {
         realtime.onSupportPointsChanged((_) => _refreshProfileFromRealtime()),
       );
       _realtimeSubscriptions.add(
+        realtime.onSupporterLifecycleChanged(
+          (_) => _refreshProfileFromRealtime(),
+        ),
+      );
+      _realtimeSubscriptions.add(
         realtime.onDomainReconnected(_refreshProfileFromRealtime),
       );
     }

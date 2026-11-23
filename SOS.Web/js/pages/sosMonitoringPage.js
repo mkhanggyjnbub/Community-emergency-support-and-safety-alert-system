@@ -200,6 +200,11 @@ function dangerTag(value) {
 }
 
 function availabilityTag(candidate) {
+  if (candidate.isRecoveryCandidate) {
+    const tag = element("span", "supporter-availability", "Probation recovery");
+    tag.dataset.ready = "recovery";
+    return tag;
+  }
   const ready = candidate.isReadyToHelp;
   const tag = element("span", "supporter-availability", ready ? "Ready to help" : "Not ready");
   tag.dataset.ready = String(ready);
@@ -651,6 +656,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
       supporterAreaFilter.value !== candidateAreaKey(candidate)) return false;
     if (filter === "ready") return candidate.isReadyToHelp;
     if (filter === "not-ready") return !candidate.isReadyToHelp;
+    if (filter === "recovery") return candidate.isRecoveryCandidate;
     if (filter === "busy") return candidate.isBusy;
     return true;
   };

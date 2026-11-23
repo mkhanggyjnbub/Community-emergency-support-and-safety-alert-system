@@ -1,9 +1,11 @@
 using Microsoft.Extensions.Logging;
 using SOS.BLL.DTOs.SupporterPerformance;
 using SOS.BLL.DTOs.Realtime;
+using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
@@ -29,7 +31,10 @@ public sealed class SupporterPerformanceService(
         return new SupportPointResponseDto(
             user.AppUserId,
             user.FullName,
-            user.SupporterPerformance?.CurrentSupportPoints ?? 0);
+            user.SupporterPerformance?.CurrentSupportPoints ?? 0,
+            user.UserType,
+            user.SupporterStatus,
+            user.ToLifecycleSummary(timeProvider.GetUtcNow().UtcDateTime));
     }
 
     public async Task<SupporterPerformanceResponseDto> GetPerformanceAsync(
@@ -67,7 +72,9 @@ public sealed class SupporterPerformanceService(
             metrics.Cancelled,
             metrics.Declined,
             successRate,
-            metrics.AverageResponseSeconds);
+            metrics.AverageResponseSeconds,
+            user.SupporterStatus,
+            user.ToLifecycleSummary(timeProvider.GetUtcNow().UtcDateTime));
     }
 
     private async Task<Guid> ResolvePerformanceTargetAsync(
@@ -149,6 +156,32 @@ public sealed class SupporterPerformanceService(
             NotificationConstants.SupportPointChangedType,
             history.SupportPointHistoryId,
             cancellationToken);
+        var updatedUser = await repository.GetUserAsync(request.TargetUserId, cancellationToken);
+        var lifecycleEvent = updatedUser?.SupporterPerformance is null
+            ? null
+            : SupporterLifecycleJson.ReadEvents(updatedUser.SupporterPerformance.LifecycleData)
+                .FirstOrDefault(item => item.SupportPointHistoryId == history.SupportPointHistoryId);
+        if (updatedUser is not null && lifecycleEvent is not null)
+        {
+            var lifecycle = updatedUser.ToLifecycleSummary(timeProvider.GetUtcNow().UtcDateTime);
+            await TryNotifyAsync(
+                () => notifier!.NotifySupporterLifecycleChangedAsync(
+                    updatedUser.AppUserId,
+                    lifecycleEvent.EventType,
+                    updatedUser.SupporterStatus,
+                    history.BalanceAfter,
+                    lifecycleEvent.Reason,
+                    lifecycle?.CooldownUntil,
+                    cancellationToken),
+                "supporter_lifecycle_changed",
+                lifecycleEvent.EventId,
+                cancellationToken);
+            await PublishSupporterLifecycleChangedAsync(
+                updatedUser.AppUserId,
+                lifecycleEvent.EventType,
+                lifecycleEvent.EventId,
+                cancellationToken);
+        }
         await PublishSupportPointsChangedAsync(
             request.TargetUserId,
             "manual_adjustment",
@@ -283,6 +316,8 @@ public sealed class SupporterPerformanceService(
                 $"Support Point restore request with ID '{restoreRequestId}' was not found.");
         if (!string.Equals(existing.Status, "pending", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("This restore request has already been reviewed.");
+        var previousUserType = existing.RequesterUser.UserType;
+        var previousSupporterStatus = existing.RequesterUser.SupporterStatus;
 
         var history = existing.SupportPointHistory
             ?? throw new InvalidOperationException(
@@ -344,6 +379,33 @@ public sealed class SupporterPerformanceService(
                 "restoration",
                 reviewed.RestoreRequestId,
                 cancellationToken);
+            var updatedUser = await repository.GetUserAsync(
+                reviewed.RequesterUserId, cancellationToken);
+            if (updatedUser?.SupporterPerformance is not null &&
+                (!string.Equals(previousUserType, updatedUser.UserType, StringComparison.OrdinalIgnoreCase) ||
+                 !string.Equals(previousSupporterStatus, updatedUser.SupporterStatus,
+                     StringComparison.OrdinalIgnoreCase)))
+            {
+                var lifecycle = updatedUser.ToLifecycleSummary(
+                    timeProvider.GetUtcNow().UtcDateTime);
+                await TryNotifyAsync(
+                    () => notifier!.NotifySupporterLifecycleChangedAsync(
+                        updatedUser.AppUserId,
+                        "support_point_restoration_status_changed",
+                        updatedUser.SupporterStatus,
+                        updatedUser.SupporterPerformance.CurrentSupportPoints,
+                        "An approved Support Point restoration changed your Supporter status.",
+                        lifecycle?.CooldownUntil,
+                        cancellationToken),
+                    "supporter_lifecycle_changed",
+                    updatedUser.AppUserId,
+                    cancellationToken);
+                await PublishSupporterLifecycleChangedAsync(
+                    updatedUser.AppUserId,
+                    "support_point_restoration_status_changed",
+                    reviewed.RestoreRequestId,
+                    cancellationToken);
+            }
         }
         return MapRestoreRequest(reviewed);
     }
@@ -462,6 +524,25 @@ public sealed class SupporterPerformanceService(
                 cancellationToken),
             logger,
             CredibilityRealtimeConstants.SupportPointsChangedEvent,
+            resourceId ?? userId,
+            cancellationToken);
+    }
+
+    private Task PublishSupporterLifecycleChangedAsync(
+        Guid userId,
+        string changeType,
+        Guid? resourceId,
+        CancellationToken cancellationToken)
+    {
+        if (realtimePublisher is null) return Task.CompletedTask;
+        return RealtimePublishHelper.TryPublishAsync(
+            () => realtimePublisher.PublishSupporterLifecycleChangedAsync(
+                new AccountMetricChangedDto(
+                    Guid.NewGuid(), userId, changeType, resourceId,
+                    timeProvider.GetUtcNow().UtcDateTime),
+                cancellationToken),
+            logger,
+            CredibilityRealtimeConstants.SupporterLifecycleChangedEvent,
             resourceId ?? userId,
             cancellationToken);
     }

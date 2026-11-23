@@ -221,6 +221,8 @@ class CredibilityModel {
   final int credibilityScore;
   final String credibilityStatus;
   final int? supportPoints;
+  final String? supporterStatus;
+  final SupporterLifecycleModel? supporterLifecycle;
   final int? tasksDone;
   final int? tasksResolved;
   final double? avgResponseSeconds;
@@ -234,6 +236,8 @@ class CredibilityModel {
     required this.credibilityScore,
     required this.credibilityStatus,
     this.supportPoints,
+    this.supporterStatus,
+    this.supporterLifecycle,
     this.tasksDone,
     this.tasksResolved,
     this.avgResponseSeconds,
@@ -267,12 +271,112 @@ class CredibilityModel {
       credibilityStatus:
           json['credibilityStatus'] ?? json['CredibilityStatus'] ?? 'Standard',
       supportPoints: json['supportPoints'] ?? json['SupportPoints'],
+      supporterStatus: json['supporterStatus'] ?? json['SupporterStatus'],
+      supporterLifecycle: _lifecycle(
+        json['supporterLifecycle'] ?? json['SupporterLifecycle'],
+      ),
       tasksDone: json['tasksDone'] ?? json['TasksDone'],
       tasksResolved: json['tasksResolved'] ?? json['TasksResolved'],
       avgResponseSeconds: avgSec,
       recentHistories: historiesList,
     );
   }
+
+  static SupporterLifecycleModel? _lifecycle(Object? raw) => raw is Map
+      ? SupporterLifecycleModel.fromJson(Map<String, dynamic>.from(raw))
+      : null;
+}
+
+class SupporterLifecycleModel {
+  const SupporterLifecycleModel({
+    required this.statusLabel,
+    required this.statusDescription,
+    required this.canReceiveNewRescue,
+    required this.demotionCount,
+    required this.canRequestReinstatement,
+    required this.events,
+    this.supporterStatus,
+    this.lastDemotedAt,
+    this.lastDemotionReason,
+    this.cooldownUntil,
+  });
+
+  final String? supporterStatus;
+  final String statusLabel;
+  final String statusDescription;
+  final bool canReceiveNewRescue;
+  final int demotionCount;
+  final DateTime? lastDemotedAt;
+  final String? lastDemotionReason;
+  final DateTime? cooldownUntil;
+  final bool canRequestReinstatement;
+  final List<SupporterLifecycleEventModel> events;
+
+  factory SupporterLifecycleModel.fromJson(Map<String, dynamic> json) {
+    final rawEvents = json['events'] ?? json['Events'];
+    return SupporterLifecycleModel(
+      supporterStatus:
+          (json['supporterStatus'] ?? json['SupporterStatus'])?.toString(),
+      statusLabel:
+          (json['statusLabel'] ?? json['StatusLabel'] ?? 'Unknown').toString(),
+      statusDescription:
+          (json['statusDescription'] ?? json['StatusDescription'] ?? '')
+              .toString(),
+      canReceiveNewRescue:
+          json['canReceiveNewRescue'] ?? json['CanReceiveNewRescue'] ?? false,
+      demotionCount:
+          ((json['demotionCount'] ?? json['DemotionCount']) as num?)?.toInt() ??
+          0,
+      lastDemotedAt: _date(json['lastDemotedAt'] ?? json['LastDemotedAt']),
+      lastDemotionReason:
+          (json['lastDemotionReason'] ?? json['LastDemotionReason'])
+              ?.toString(),
+      cooldownUntil: _date(json['cooldownUntil'] ?? json['CooldownUntil']),
+      canRequestReinstatement:
+          json['canRequestReinstatement'] ??
+          json['CanRequestReinstatement'] ??
+          false,
+      events: rawEvents is List
+          ? rawEvents
+                .whereType<Map>()
+                .map(
+                  (item) => SupporterLifecycleEventModel.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .toList(growable: false)
+          : const [],
+    );
+  }
+
+  static DateTime? _date(Object? value) =>
+      value == null ? null : DateTime.tryParse(value.toString());
+}
+
+class SupporterLifecycleEventModel {
+  const SupporterLifecycleEventModel({
+    required this.eventType,
+    required this.reason,
+    required this.effectiveAt,
+  });
+  final String eventType;
+  final String reason;
+  final DateTime effectiveAt;
+
+  factory SupporterLifecycleEventModel.fromJson(Map<String, dynamic> json) =>
+      SupporterLifecycleEventModel(
+        eventType:
+            (json['eventType'] ?? json['EventType'] ?? 'status_changed')
+                .toString(),
+        reason:
+            (json['reason'] ?? json['Reason'] ?? 'No reason provided')
+                .toString(),
+        effectiveAt:
+            DateTime.tryParse(
+              (json['effectiveAt'] ?? json['EffectiveAt'] ?? '').toString(),
+            ) ??
+            DateTime.fromMillisecondsSinceEpoch(0),
+      );
 }
 
 class CredibilityRestoreRequestModel {

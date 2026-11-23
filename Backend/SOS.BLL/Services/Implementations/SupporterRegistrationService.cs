@@ -1,4 +1,5 @@
 using SOS.BLL.DTOs.SupporterRegistration;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
@@ -14,7 +15,8 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
     INotificationRepository? notifications = null, INotificationRealtimePublisher? realtime = null, ILogger<SupporterRegistrationService>? logger = null,
     CredibilityAccessPolicy? credibilityPolicy = null,
     ICredibilityAccessService? credibilityAccess = null,
-    ISupporterLifecycleRepository? lifecycle = null) : ISupporterRegistrationService
+    ISupporterLifecycleRepository? lifecycle = null,
+    ICredibilitySupportRealtimePublisher? credibilityRealtime = null) : ISupporterRegistrationService
 {
     private async Task<AppUser> ActiveUser(Guid id, CancellationToken ct)
     {
@@ -184,6 +186,22 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
             return Map(row);
         }, ct);
         await PublishNoticeAsync(notice, ct);
+        if (approve && credibilityRealtime is not null)
+        {
+            await RealtimePublishHelper.TryPublishAsync(
+                () => credibilityRealtime.PublishSupporterLifecycleChangedAsync(
+                    new AccountMetricChangedDto(
+                        Guid.NewGuid(), discovered.AppUserId,
+                        discovered.ApplicationType == "reinstatement"
+                            ? "reinstated"
+                            : "supporter_registration_approved",
+                        discovered.RegistrationId, DateTime.UtcNow),
+                    ct),
+                logger,
+                CredibilityRealtimeConstants.SupporterLifecycleChangedEvent,
+                discovered.RegistrationId,
+                ct);
+        }
         return result;
     }
     private async Task PublishNoticeAsync(Notification? notice, CancellationToken ct)

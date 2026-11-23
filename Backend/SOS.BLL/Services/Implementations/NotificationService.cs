@@ -764,6 +764,44 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             cancellationToken);
     }
 
+    public Task NotifySupporterLifecycleChangedAsync(
+        Guid recipientUserId,
+        string eventType,
+        string? supporterStatus,
+        int supportPoints,
+        string reason,
+        DateTime? cooldownUntil,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedStatus = supporterStatus?.Trim().ToLowerInvariant();
+        var (title, consequence) = normalizedStatus switch
+        {
+            "probation" => ("Supporter account is in probation",
+                "Ready and public rescue acceptance are locked. A Dispatcher may assign controlled recovery missions."),
+            "demotion_pending" => ("Supporter demotion is pending",
+                "Finish or hand over current rescues. You cannot accept new missions."),
+            "demoted" => ("Supporter access removed",
+                "Your role is now Customer and your previous session was revoked for security."),
+            "active" => ("Supporter access is active",
+                "You can use Supporter features again."),
+            _ => ("Supporter status changed", $"Your Supporter status is now {normalizedStatus ?? "unknown"}.")
+        };
+        var cooldown = cooldownUntil.HasValue
+            ? $" Reinstatement is available after {cooldownUntil.Value.ToUniversalTime():O}."
+            : string.Empty;
+        return QueueUserDomainNotificationAsync(
+            recipientUserId,
+            null,
+            null,
+            "supporter_lifecycle_changed",
+            title,
+            $"{consequence} Support Points: {supportPoints}/100. " +
+            $"Reason: {NormalizeNotificationReason(reason)}.{cooldown}",
+            "supporter_lifecycle",
+            recipientUserId,
+            cancellationToken);
+    }
+
     public async Task<NotificationResponse> QueueSafetyCircleRequestResultAsync(
         Guid ownerUserId, Guid requesterId, Guid circleMemberId, bool approved,
         CancellationToken cancellationToken = default)

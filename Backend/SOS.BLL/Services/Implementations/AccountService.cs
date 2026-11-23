@@ -5,6 +5,7 @@ using SOS.BLL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Exceptions;
+using SOS.BLL.Mappings;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -109,7 +110,9 @@ public sealed class AccountService(
                 SupportPoints = user.SupporterPerformance?.CurrentSupportPoints,
                 TasksDone = user.SupporterPerformance is null ? null : user.SupporterPerformance.CompletedRescues + user.SupporterPerformance.CancelledRescues,
                 TasksResolved = user.SupporterPerformance?.CompletedRescues,
-                AvgResponseSeconds = user.SupporterPerformance?.AverageResponseSeconds
+                AvgResponseSeconds = user.SupporterPerformance?.AverageResponseSeconds,
+                SupporterStatus = user.SupporterStatus,
+                SupporterLifecycle = user.ToLifecycleSummary(time.GetUtcNow().UtcDateTime)
             };
         }
         else if (accountType.Equals("staff", StringComparison.OrdinalIgnoreCase))
