@@ -5,20 +5,17 @@ import '../../models/user_model.dart';
 import '../../services/device_contacts_service.dart';
 import '../../utils/uuid_v7.dart';
 import '../local/dao/contact_dao.dart';
-import '../remote/contact_api.dart';
 import 'contact_repository.dart';
-import 'remote_failure.dart';
 
-/// Local-first contact settings with server synchronization for Web access.
+/// SQLite-backed contact settings for the authenticated device account.
 class CachedContactRepository
     implements
         ContactManagementRepository,
         ContactSettingsRepository,
         EmergencyContactRepository {
-  const CachedContactRepository(this._dao, [this._api]);
+  const CachedContactRepository(this._dao);
 
   final ContactDao _dao;
-  final ContactApi? _api;
 
   void _checkSession(bool Function() current) {
     if (!current()) {
@@ -38,19 +35,7 @@ class CachedContactRepository
     _checkSession(isCurrentSession);
     final local = await _dao.getSettings(user);
     _checkSession(isCurrentSession);
-    final api = _api;
-    if (api == null) return local;
-    try {
-      final remote = await _getRemoteSettings(api);
-      _checkSession(isCurrentSession);
-      if (local.pendingSync) {
-        return await _pushLocalWithRetry(user, local, remote, isCurrentSession);
-      }
-      return await _persistRemoteSettings(user, remote, isCurrentSession);
-    } on AppFailure catch (failure) {
-      if (!_canDeferSync(failure)) rethrow;
-      return local;
-    }
+    return local;
   }
 
   @override
@@ -76,7 +61,7 @@ class CachedContactRepository
         'Settings revision is invalid.',
       );
     }
-    final local = await _dao.changeSettings(user, (current) {
+    return _dao.changeSettings(user, (current) {
       final currentRevision = current.settingsUpdatedAt?.toUtc();
       final revisionMatches = currentRevision == null
           ? expectedRevision == null
@@ -140,95 +125,6 @@ class CachedContactRepository
         normalize: true,
       );
     }, isCurrentSession: isCurrentSession);
-    final api = _api;
-    if (api == null) return local;
-    try {
-      final remote = await _getRemoteSettings(api);
-      return await _pushLocalWithRetry(user, local, remote, isCurrentSession);
-    } on AppFailure catch (failure) {
-      if (!_canDeferSync(failure)) rethrow;
-      return local;
-    }
-  }
-
-  bool _canDeferSync(AppFailure failure) =>
-      failure.kind == FailureKind.network || failure.kind == FailureKind.server;
-
-  Future<ContactSettings> _getRemoteSettings(ContactApi api) =>
-      guardRemoteRequest(
-        () async => ContactSettings.fromJson(
-          Map<String, dynamic>.from(await api.getSettings() as Map),
-        ),
-      );
-
-  Future<ContactSettings> _pushLocal(
-    UserModel user,
-    ContactSettings local,
-    ContactSettings remote,
-    bool Function() isCurrentSession,
-  ) async {
-    _checkSession(isCurrentSession);
-    final remoteIds = remote.contacts.map((item) => item.contactId).toSet();
-    final saved = await guardRemoteRequest(
-      () async => ContactSettings.fromJson(
-        Map<String, dynamic>.from(
-          await _api!.saveSettings({
-                'settingsUpdatedAt': remote.settingsUpdatedAt
-                    ?.toUtc()
-                    .toIso8601String(),
-                'smsContent': local.smsContent,
-                'contacts': [
-                  for (var index = 0; index < local.contacts.length; index++)
-                    {
-                      'contactId':
-                          remoteIds.contains(local.contacts[index].contactId)
-                          ? local.contacts[index].contactId
-                          : null,
-                      'contactName': local.contacts[index].contactName,
-                      'phoneNumber': local.contacts[index].phoneNumber,
-                      'smsEnabled': local.contacts[index].smsEnabled,
-                      'callEnabled': local.contacts[index].callEnabled,
-                      'shareLocation': true,
-                      'priorityOrder': index + 1,
-                    },
-                ],
-              })
-              as Map,
-        ),
-      ),
-    );
-    _checkSession(isCurrentSession);
-    return _persistRemoteSettings(user, saved, isCurrentSession);
-  }
-
-  Future<ContactSettings> _persistRemoteSettings(
-    UserModel user,
-    ContactSettings remote,
-    bool Function() isCurrentSession,
-  ) async {
-    await _dao.replaceSettings(user, remote);
-    _checkSession(isCurrentSession);
-    // SQLite stores timestamps in milliseconds. Return the persisted snapshot
-    // so the next local optimistic-concurrency check uses the same precision.
-    final persisted = await _dao.getSettings(user);
-    _checkSession(isCurrentSession);
-    return persisted;
-  }
-
-  Future<ContactSettings> _pushLocalWithRetry(
-    UserModel user,
-    ContactSettings local,
-    ContactSettings remote,
-    bool Function() isCurrentSession,
-  ) async {
-    try {
-      return await _pushLocal(user, local, remote, isCurrentSession);
-    } on AppFailure catch (failure) {
-      if (failure.kind != FailureKind.conflict) rethrow;
-      final latest = await _getRemoteSettings(_api!);
-      _checkSession(isCurrentSession);
-      return _pushLocal(user, local, latest, isCurrentSession);
-    }
   }
 
   @override

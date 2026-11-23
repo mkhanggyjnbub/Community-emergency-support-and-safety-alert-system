@@ -26,8 +26,6 @@ const routes = Object.freeze({
   users: new URL("pages/user/user-management.html", webRoot).href,
   profile: new URL("pages/profile/profile.html", webRoot).href,
   safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
-  settings: new URL("pages/settings/settings.html", webRoot).href,
-  contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
   evidence: new URL("pages/evidence/evidence.html", webRoot).href,
   violationBehaviors: new URL("pages/admin/violation-behaviors.html", webRoot).href,
   reports: new URL("pages/report/report-management.html", webRoot).href,
@@ -530,28 +528,10 @@ async function bootstrap() {
     const { mountDangerousRouteModeration } = await import("./pages/dangerousRouteModerationPage.js?v=20261113.2");
     await mountDangerousRouteModeration(dangerousRouteModerationPage);
   }
-  const settingsHome = document.querySelector('[data-feature="settings-home"]');
-  const contactSettingsPage = document.querySelector('[data-feature="contact-settings"]');
   const evidencePage = document.querySelector('[data-feature="evidence"]');
   const rescuePage = document.querySelector('[data-feature="rescue-management"]');
   const rescueDetailPage = document.querySelector('[data-feature="rescue-detail"]');
   const sosMonitoringPage = document.querySelector('[data-feature="sos-monitoring"]');
-  if (settingsHome && !["Customer", "Supporter"].includes(session?.role)) {
-    window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
-    return;
-  }
-  if (settingsHome) {
-    const { mountSettingsPage } = await import("./pages/settingsPage.js");
-    mountSettingsPage(settingsHome);
-  }
-  if (contactSettingsPage) {
-    if (!["Customer", "Supporter"].includes(session?.role)) {
-      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
-      return;
-    }
-    const { mountContactSettingsPage } = await import("./pages/contactSettingsPage.js");
-    mountContactSettingsPage(contactSettingsPage);
-  }
   if (evidencePage) {
     if (!["Customer", "Supporter"].includes(session?.role)) {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
