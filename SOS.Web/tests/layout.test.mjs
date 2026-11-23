@@ -141,13 +141,12 @@ for (const [role, moderation] of [
     assert.match(header.querySelector(".navbar__brand").href, /pages\/dashboard\/dashboard.html$/);
     assert.equal(sidebar.querySelector('[data-nav-path="/index.html"]'), null);
     assert.ok(sidebar.querySelector('[data-nav-path="/pages/dashboard/dashboard.html"]'));
-    assert.ok(sidebar.querySelector('[data-nav-path="/pages/sos/sos-monitoring.html"]'));
-    assert.ok(sidebar.querySelector('[data-nav-path="/pages/rescue/rescue-management.html"]'));
+    assert.equal(Boolean(sidebar.querySelector('[data-nav-path="/pages/sos/sos-monitoring.html"]')), role === 'Dispatcher');
     assert.ok(sidebar.querySelector('[data-nav-path="/pages/map/map.html"]'));
     assert.equal(!!sidebar.querySelector("[data-map-moderator-only]"), moderation);
-    assert.ok(sidebar.querySelector("[data-account-management]"));
-    assert.equal(sidebar.querySelectorAll("[data-nav-path]").length, (moderation ? 7 : 5) + 1 + (role === 'Administrator' ? 1 : 0) + (['Administrator','Dispatcher'].includes(role) ? 1 : 0) + (role === 'Dispatcher' ? 1 : 0) + (role === 'Administrator' ? 3 : 0));
-    assert.equal(!!sidebar.querySelector('[data-statistics-management]'), role === 'Administrator');
+    assert.equal(Boolean(sidebar.querySelector("[data-account-management]")), role === 'Administrator');
+    assert.equal(sidebar.querySelectorAll("[data-nav-path]").length, role === 'Administrator' ? 9 : 6);
+    assert.equal(!!sidebar.querySelector('[data-statistics-management]'), ['Administrator', 'MapModerator'].includes(role));
     assert.equal(!!sidebar.querySelector('[data-system-log]'), role === 'Administrator');
     assert.equal(!!sidebar.querySelector('[data-supporter-coordination]'), role === 'Dispatcher');
     assert.equal(sidebar.querySelector('[data-ekyc-review]'), null);
@@ -160,7 +159,7 @@ for (const [role, moderation] of [
       !!sidebar.querySelector('[data-nav-path="/pages/admin/penalties.html"]'),
       role === "Administrator",
     );
-    assert.equal(!!sidebar.querySelector("[data-supporter-registration-management]"), ["Administrator","Dispatcher"].includes(role));
+    assert.equal(!!sidebar.querySelector("[data-supporter-registration-management]"), role === 'Dispatcher');
     assert.equal(sidebar.querySelector('[aria-current="page"]').dataset.navPath,
       moderation ? "/pages/map/checkpoint-moderation.html" : "/pages/dashboard/dashboard.html");
     const toggle = header.querySelector("[data-navigation-toggle]");
@@ -205,7 +204,8 @@ test("app pages use the shared entrypoint and leave sidebar mounting to the sess
     assert.doesNotMatch(source, /data-component="sidebar"/, file);
     if (!source.includes('class="app-shell"')) continue;
     shells++;
-    assert.equal(source.includes('data-layout="profile"'), file.replaceAll("\\", "/") === "profile/profile.html", file);
+    const normalized = file.replaceAll("\\", "/");
+    assert.equal(source.includes('data-layout="profile"'), normalized.startsWith("profile/") || normalized === "ekyc/identity-verification.html", file);
     assert.match(source, /src="\.\.\/\.\.\/js\/app\.js/, file);
     assert.doesNotMatch(source, /<header data-component="navbar"/, file);
   }

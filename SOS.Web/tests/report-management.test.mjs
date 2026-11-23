@@ -78,16 +78,16 @@ test('a concurrent change blocks resubmission until an explicit reload', async (
   expect(dialog.querySelector('textarea').value).toBe('Reason');
 });
 
-test('report ID is hidden and report participants open the shared mini profile', async () => {
+test('report ID is shown for audit and report participants open the shared mini profile', async () => {
   reportService.getDetail.mockResolvedValue({ ...detail, report: { ...detail.report, reporterUserId: 'user-id', reviewedByStaffId: 'staff-id' }, reviewerName: 'Reviewer' });
   reportService.getParticipantProfile.mockResolvedValue({ fullName: 'Reviewer', role: 'MapModerator', status: 'Active', address: null, isVerified: null });
   const dialog = openReportDetail('r1');
-  await vi.waitFor(() => expect(dialog.querySelectorAll('.report-profile-trigger').length).toBe(2));
-  expect(dialog.textContent).not.toContain('Report ID');
-  expect([...dialog.querySelectorAll('dd')].some(e => e.textContent === 'r1')).toBe(false);
-  dialog.querySelectorAll('.report-profile-trigger')[1].click();
+  await vi.waitFor(() => expect(dialog.querySelectorAll('.report-mini-profile-trigger').length).toBe(2));
+  expect(dialog.textContent).toContain('Report ID');
+  expect([...dialog.querySelectorAll('dd')].some(e => e.textContent === 'r1')).toBe(true);
+  dialog.querySelectorAll('.report-mini-profile-trigger')[1].click();
   await vi.waitFor(() => expect(document.querySelector('.sos-user-profile').textContent).toContain('MapModerator'));
-  expect(reportService.getParticipantProfile).toHaveBeenCalledWith('r1', 'reviewer');
+  expect(reportService.getParticipantProfile).toHaveBeenCalledWith('r1', 'reporter', expect.objectContaining({ signal: expect.any(AbortSignal) }));
   expect(document.querySelector('.sos-user-profile').textContent).toContain('Not applicable');
   document.querySelector('.sos-user-profile__close').click();
   expect(dialog.isConnected).toBe(true);

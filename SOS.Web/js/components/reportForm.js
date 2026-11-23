@@ -1,4 +1,4 @@
-import { reportService } from "../services/reportService.js?v=20261119.2";
+import { reportService } from "../services/reportService.js";
 const LABELS = { checkpoint: "Checkpoint", dangerous_route: "Dangerous route", danger_zone: "Danger zone", sos: "SOS request", comment: "Comment" };
 function node(tag, cls, text) {
   const el = document.createElement(tag); if (cls) el.className = cls;

@@ -163,7 +163,9 @@ export function clearAuthSession() {
   authGeneration++;
   invalidateSessionCache();
   for (const key of ["accessToken", "refreshToken", "authUserId", "authLoginType", "authSessionId"]) storage.remove(key);
-  if (typeof window !== "undefined") window.dispatchEvent(new Event("sos:auth-cleared"));
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new Event("sos:auth-cleared"));
+  }
 }
 
 export const apiClient = new ApiClient();

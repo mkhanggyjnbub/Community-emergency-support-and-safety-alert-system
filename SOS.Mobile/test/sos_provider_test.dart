@@ -266,7 +266,12 @@ void main() {
           triggeredAt: request.createdAt,
           acceptedSupporterCount: 2,
         ),
-      ];
+      ]
+      ..tracking = SosTrackingSnapshot(
+        sosRequestId: request.id,
+        acceptedSupporterCount: 2,
+        supporters: const [],
+      );
     final provider = SosProvider(repository, _FakeLocationService());
 
     await provider.initialize();

@@ -17,7 +17,7 @@ test('only unassigned pending SOS older than 60 seconds needs coordination', () 
 
 test('clock highlights waiting SOS and SignalR rescue event clears alert after acceptance', async () => {
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-16T00:00:59Z'));
-  document.body.innerHTML = readFileSync('SOS.Web/pages/sos/sos-monitoring.html', 'utf8');
+  document.body.innerHTML = readFileSync('pages/sos/sos-monitoring.html', 'utf8');
   const item = { sosRequestId: 'sos-1', requesterName: 'Test', status: 'pending', triggeredAt: '2026-11-16T00:00:00Z', acceptedSupporterCount: 0 };
   const services = { listMonitoringRequests: vi.fn(async () => [{ ...item }]), getTracking: vi.fn(async () => ({ ...item, supporters: [] })) };
   const page = mountSosMonitoringPage(document.querySelector('[data-feature="sos-monitoring"]'), services);
