@@ -63,7 +63,7 @@ export function setCachedSession(session) {
   try { sessionStorage.setItem(key, JSON.stringify(memory)); } catch { /* Keep L1 when storage is unavailable. */ }
 }
 
-if (typeof window !== "undefined") window.addEventListener("storage", (event) => {
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("storage", (event) => {
   if (event.storageArea === window.localStorage && (event.key === null
       || ["accessToken", "refreshToken", "authSessionId", "authUserId", "authLoginType"].includes(event.key))) {
     invalidateSessionCache();

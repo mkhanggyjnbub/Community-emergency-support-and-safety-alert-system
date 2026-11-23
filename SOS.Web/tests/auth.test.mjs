@@ -22,12 +22,17 @@ function json(body, status = 200) {
   });
 }
 
+function unsignedToken(claims) {
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${encode({ alg: "none", typ: "JWT" })}.${encode(claims)}.`;
+}
+
 const roleDestinations = [
   ["USER", "Customer", "index.html"],
   ["USER", "Supporter", "pages/rescue/rescue-management.html"],
   ["STAFF", "Administrator", "pages/dashboard/dashboard.html"],
-  ["STAFF", "MapModerator", "pages/map/map.html"],
-  ["STAFF", "Dispatcher", "pages/sos/sos-monitoring.html"],
+  ["STAFF", "MapModerator", "pages/dashboard/dashboard.html"],
+  ["STAFF", "Dispatcher", "pages/dashboard/dashboard.html"],
 ];
 
 test("UT074-01 password login stores a valid Customer session and creates a device identifier", async () => {
@@ -359,6 +364,8 @@ test("UT076-05 verifyEmail preserves the challenge when the backend rejects veri
 test("UT077-01 getSession returns a supported authenticated session", async () => {
   values.clear();
   values.set("accessToken", "token");
+  values.set("authUserId", "user-id");
+  values.set("authLoginType", "USER");
   globalThis.fetch = async () => json({
     success: true,
     data: { userId: "user-id", loginType: "USER", role: "Customer" },
@@ -389,14 +396,14 @@ test("UT077-04 getSession clears credentials for an invalid successful response"
   assert.equal(values.has("refreshToken"), false);
 });
 
-test("UT077-05 getSession clears credentials and rethrows a 403 response", async () => {
+test("UT077-05 getSession preserves credentials and rethrows a 403 response", async () => {
   values.clear();
   values.set("accessToken", "token");
   values.set("refreshToken", "refresh");
   globalThis.fetch = async () => json({ success: false, message: "Forbidden" }, 403);
   await assert.rejects(authService.getSession(), error => error.status === 403 && error.message === "Forbidden");
-  assert.equal(values.has("accessToken"), false);
-  assert.equal(values.has("refreshToken"), false);
+  assert.equal(values.get("accessToken"), "token");
+  assert.equal(values.get("refreshToken"), "refresh");
 });
 
 test("UT077-06 getSession preserves credentials for a non-authentication server error", async () => {
@@ -433,6 +440,113 @@ test("UT077-08 getSession clears credentials when the successful envelope has no
   assert.equal(await authService.getSession(), null);
   assert.equal(values.has("accessToken"), false);
   assert.equal(values.has("refreshToken"), false);
+});
+
+test("UT077-09 getSession reuses a valid cached session without another API request", async () => {
+  values.clear();
+  values.set("accessToken", unsignedToken({
+    sub: "cached-user",
+    role: "Customer",
+    login_type: "USER",
+    jti: "cache-token-id",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  }));
+  values.set("authUserId", "cached-user");
+  values.set("authLoginType", "USER");
+  values.set("authSessionId", "cache-session");
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return json({
+      success: true,
+      data: { userId: "cached-user", loginType: "USER", role: "Customer" },
+    });
+  };
+
+  const first = await authService.getSession({ force: true });
+  const second = await authService.getSession();
+
+  assert.deepEqual(second, first);
+  assert.equal(calls, 1);
+});
+
+test("UT077-10 getSession deduplicates concurrent verification for the same identity", async () => {
+  values.clear();
+  values.set("accessToken", "concurrent-token");
+  values.set("authUserId", "concurrent-user");
+  values.set("authLoginType", "USER");
+  values.set("authSessionId", "concurrent-session");
+  let calls = 0;
+  let releaseRequest;
+  const responseReady = new Promise(resolve => { releaseRequest = resolve; });
+  globalThis.fetch = async () => {
+    calls++;
+    await responseReady;
+    return json({
+      success: true,
+      data: { userId: "concurrent-user", loginType: "USER", role: "Customer" },
+    });
+  };
+
+  const first = authService.getSession({ force: true });
+  const second = authService.getSession({ force: true });
+  releaseRequest();
+
+  assert.deepEqual(await first, await second);
+  assert.equal(calls, 1);
+});
+
+test("UT077-11 getSession throttles an immediate retry after a 429 response", async () => {
+  values.clear();
+  values.set("accessToken", "rate-token");
+  values.set("refreshToken", "rate-refresh");
+  values.set("authUserId", "rate-user");
+  values.set("authLoginType", "USER");
+  values.set("authSessionId", "rate-session");
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return json({ success: false, message: "Too many requests" }, 429);
+  };
+
+  await assert.rejects(authService.getSession({ force: true }), error => error.status === 429);
+  await assert.rejects(
+    authService.getSession({ force: true }),
+    error => error.status === 429 && error.retryAfter > 0,
+  );
+  assert.equal(calls, 1);
+  assert.equal(values.get("accessToken"), "rate-token");
+  assert.equal(values.get("refreshToken"), "rate-refresh");
+});
+
+test("UT077-12 getSession preserves a replacement session when identity changes in flight", async () => {
+  values.clear();
+  values.set("accessToken", "old-token");
+  values.set("authUserId", "old-user");
+  values.set("authLoginType", "USER");
+  values.set("authSessionId", "old-session");
+  let releaseRequest;
+  const responseReady = new Promise(resolve => { releaseRequest = resolve; });
+  globalThis.fetch = async () => {
+    await responseReady;
+    return json({
+      success: true,
+      data: { userId: "old-user", loginType: "USER", role: "Customer" },
+    });
+  };
+
+  const pending = authService.getSession({ force: true });
+  values.set("accessToken", "new-token");
+  values.set("refreshToken", "new-refresh");
+  values.set("authUserId", "new-user");
+  values.set("authLoginType", "USER");
+  values.set("authSessionId", "new-session");
+  releaseRequest();
+
+  await assert.rejects(pending, error => error.sessionChanged === true);
+  assert.equal(values.get("accessToken"), "new-token");
+  assert.equal(values.get("refreshToken"), "new-refresh");
+  assert.equal(values.get("authUserId"), "new-user");
 });
 
 

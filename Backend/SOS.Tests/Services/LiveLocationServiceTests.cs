@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.BLL.DTOs.SafetyCircles;
 using SOS.BLL.Services.Implementations;
@@ -16,31 +17,40 @@ public sealed class LiveLocationServiceTests
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
     [TestMethod]
-    public async Task DeviceStatus_RequiresSeparateSsidConsent_AndFiltersInvalidValues()
+    public async Task DeviceStatus_FiltersInvalidBatteryNetworkAndSpeedValues()
     {
         var context = Context();
         var result = await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now, double.NaN,
-                new LiveDeviceStatus(Now, 150, true, "wifi", false, "Private Wi-Fi", "available")));
+                new LiveDeviceStatus(Now, 150, "invalid")));
 
         Assert.IsNull(result.Speed);
         Assert.IsNull(result.Device!.BatteryPercentage);
-        Assert.IsTrue(result.Device.IsCharging);
-        Assert.IsNull(result.Device.WifiSsid);
-        Assert.AreEqual("notShared", result.Device.WifiSsidStatus);
-        Assert.IsNull(context.Store.Get(context.UserId, Now)!.Sample.Device!.WifiSsid);
+        Assert.IsNull(result.Device.NetworkType);
+        Assert.IsNull(context.Store.Get(context.UserId, Now)!.Sample.Device!.NetworkType);
     }
 
     [TestMethod]
-    public async Task DeviceStatus_SharesConsentedSsid_AndClearsItForLegacyUpdates()
+    public async Task DeviceStatus_PreservesBatteryAndNetworkAndClearsMissingUpdates()
     {
         var context = Context();
         var result = await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now, 3,
-                new LiveDeviceStatus(Now, 65, false, "wifi", true, "Home", "available")));
-        Assert.AreEqual("Home", result.Device!.WifiSsid);
-        Assert.AreEqual(65, result.Device.BatteryPercentage);
+                new LiveDeviceStatus(Now, 65, "wifi")));
+        var device = result.Device!;
+        Assert.AreEqual(65, device.BatteryPercentage);
+        Assert.AreEqual("wifi", device.NetworkType);
         Assert.AreEqual(3d, result.Speed);
+        var publishedDevice = context.Publisher.LastLocation?.Device;
+        Assert.AreEqual(device, publishedDevice);
+        CollectionAssert.AreEquivalent(
+            new[] { "capturedAt", "batteryPercentage", "networkType" },
+            JsonSerializer.SerializeToElement(
+                    publishedDevice!,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                .EnumerateObject()
+                .Select(property => property.Name)
+                .ToArray());
 
         var updated = await context.Service.UpdateAsync(context.UserId,
             new UpdateLiveLocationRequest(10.77, 106.70, 5, Now));
@@ -49,15 +59,14 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
-    public async Task DeviceStatus_DoesNotExposeStaleOrDisconnectedSsid()
+    public async Task DeviceStatus_DoesNotExposeStaleDeviceSnapshot()
     {
         var clock = new TestTimeProvider(Now);
         var context = Context(clock);
         var started = await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now, null,
-                new LiveDeviceStatus(Now, 65, false, "mobile", true, "Old Wi-Fi", "available")));
-        Assert.IsNull(started.Device!.WifiSsid);
-        Assert.AreEqual("notConnected", started.Device.WifiSsidStatus);
+                new LiveDeviceStatus(Now, 65, "mobile")));
+        Assert.AreEqual("mobile", started.Device!.NetworkType);
 
         clock.UtcNow = Now.AddSeconds(31);
         var visible = await context.Service.GetCurrentAsync(context.Circle.OwnerUserId, context.Circle.CircleId);
@@ -71,7 +80,7 @@ public sealed class LiveLocationServiceTests
         var context = Context();
         await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now, null,
-                new LiveDeviceStatus(Now, 65, false, "wifi", true, "Home", "available")));
+                new LiveDeviceStatus(Now, 65, "wifi")));
         Assert.AreEqual(0, (await context.Service.GetCurrentAsync(Guid.NewGuid(), context.Circle.CircleId)).Count);
         Assert.AreEqual(1, (await context.Service.GetCurrentAsync(context.Circle.OwnerUserId, context.Circle.CircleId)).Count);
 
@@ -79,6 +88,25 @@ public sealed class LiveLocationServiceTests
         Assert.AreEqual(0, (await context.Service.GetCurrentAsync(context.Circle.OwnerUserId, context.Circle.CircleId)).Count);
         await context.Service.StopAsync(context.UserId);
         Assert.AreEqual(0, (await context.Service.GetCurrentAsync(context.UserId, null)).Count);
+    }
+
+    [TestMethod]
+    public void DeviceStatus_ContractContainsOnlySupportedProperties()
+    {
+        var properties = typeof(LiveDeviceStatus).GetProperties()
+            .Select(property => property.Name)
+            .ToArray();
+
+        CollectionAssert.AreEquivalent(
+            new[] { "CapturedAt", "BatteryPercentage", "NetworkType" },
+            properties);
+
+        var json = JsonSerializer.SerializeToElement(
+            new LiveDeviceStatus(Now, 80, "wifi"),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        CollectionAssert.AreEquivalent(
+            new[] { "capturedAt", "batteryPercentage", "networkType" },
+            json.EnumerateObject().Select(property => property.Name).ToArray());
     }
 
     [TestMethod]
@@ -440,6 +468,7 @@ public sealed class LiveLocationServiceTests
     {
         public HashSet<Guid> LocationRecipients { get; } = [];
         public string? LastEventName { get; private set; }
+        public LiveLocationResponse? LastLocation { get; private set; }
         public int LocationPublishCount { get; private set; }
         public int StoppedPublishCount { get; private set; }
         public IReadOnlyCollection<Guid> LastStoppedRecipients { get; private set; } = [];
@@ -448,6 +477,7 @@ public sealed class LiveLocationServiceTests
             LiveLocationResponse location, CancellationToken cancellationToken)
         {
             LastEventName = eventName;
+            LastLocation = location;
             LocationRecipients.UnionWith(recipients);
             LocationPublishCount++;
             return Task.CompletedTask;

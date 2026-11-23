@@ -1,9 +1,12 @@
 if (typeof document !== "undefined") {
   try {
-    await import("./runtimeConfig.local.js");
+    const localRuntimeConfig = "./runtimeConfig.local.js";
+    await import(/* @vite-ignore */ localRuntimeConfig);
   } catch (error) {
     // The ignored local override is optional; surface syntax/runtime errors in a file that exists.
-    if (!(error instanceof TypeError)) throw error;
+    const missingOptionalOverride = error instanceof TypeError
+      || String(error?.message || "").includes("runtimeConfig.local.js");
+    if (!missingOptionalOverride) throw error;
   }
 }
 

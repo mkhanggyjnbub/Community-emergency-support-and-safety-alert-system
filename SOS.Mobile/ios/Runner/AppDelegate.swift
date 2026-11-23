@@ -1,7 +1,6 @@
 import Flutter
 import UIKit
 import CoreLocation
-import NetworkExtension
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -24,26 +23,9 @@ import NetworkExtension
       case "deviceStatus":
         UIDevice.current.isBatteryMonitoringEnabled = true
         let level = UIDevice.current.batteryLevel
-        let state = UIDevice.current.batteryState
-        var values: [String: Any] = ["wifiSsidStatus": "notShared"]
+        var values: [String: Any] = [:]
         if level >= 0 { values["batteryPercentage"] = Int((level * 100).rounded()) }
-        if state != .unknown { values["isCharging"] = state == .charging || state == .full }
-        guard arguments["shareWifiSsid"] as? Bool == true else { result(values); return }
-        let manager = CLLocationManager()
-        let authorization = manager.authorizationStatus
-        guard authorization == .authorizedAlways || authorization == .authorizedWhenInUse,
-              manager.accuracyAuthorization == .fullAccuracy else {
-          values["wifiSsidStatus"] = "permissionDenied"
-          result(values)
-          return
-        }
-        NEHotspotNetwork.fetchCurrent { network in
-          DispatchQueue.main.async {
-            values["wifiSsidStatus"] = network == nil ? "unavailable" : "available"
-            if let network { values["wifiSsid"] = network.ssid }
-            result(values)
-          }
-        }
+        result(values)
       case "reverseGeocode":
         guard let self, let latitude = arguments["latitude"] as? Double,
               let longitude = arguments["longitude"] as? Double else { result(nil); return }

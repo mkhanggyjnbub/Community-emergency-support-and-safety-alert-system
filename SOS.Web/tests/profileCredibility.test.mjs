@@ -250,7 +250,7 @@ test("profile links open separate credibility and Support Point pages", async ()
   assert.match(profile, /title="View Support Points and performance"/);
   assert.ok(profile.indexOf('id="itemCredibilityScore"') < profile.indexOf('id="profileEmail"'));
   assert.ok(profile.indexOf('id="itemSupportPoints"') < profile.indexOf('id="profileEmail"'));
-  assert.equal((screen.match(/role="tab"/g) ?? []).length, 5);
+  assert.equal((screen.match(/role="tab"/g) ?? []).length, 6);
   assert.match(screen, /data-credibility-tab="currentCredibility">Current score</);
   assert.doesNotMatch(screen, /supporterPerformance|supportPointHistory|supportPointRestore/);
   assert.equal((screen.match(/data-violation-audience=/g) ?? []).length, 3);
@@ -260,6 +260,7 @@ test("profile links open separate credibility and Support Point pages", async ()
   for (const panelId of [
     "currentCredibility",
     "credibilityHistory",
+    "credibilityAccessStatus",
     "violationBehaviors",
     "penalties",
     "credibilityRestoreRequests",

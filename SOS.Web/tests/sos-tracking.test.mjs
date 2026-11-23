@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -155,7 +155,7 @@ test("View Rescue Request exposes monitoring and targeted Supporter invitation c
   assert.match(page, /services\.listSupporterCandidates\(selectedId\)/);
   assert.match(page, /candidateAreaKey/);
   assert.match(page, /services\.inviteSupporter\(selectedId, id\)/);
-  assert.match(page, /First to accept gets an available place/);
+  assert.match(page, /Accept confirms the rescue/);
   assert.doesNotMatch(page, /innerHTML/);
   assert.match(app, /session\?\.role !== "Dispatcher"/);
   assert.match(app, /mountSosMonitoringPage/);

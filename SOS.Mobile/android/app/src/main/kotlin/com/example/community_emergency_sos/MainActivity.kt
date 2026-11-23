@@ -11,7 +11,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.BatteryManager
-import android.net.wifi.WifiManager
 import android.location.Geocoder
 import android.os.Handler
 import android.os.Looper
@@ -40,7 +39,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "community_emergency_sos/live_location")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "deviceStatus" -> result.success(liveDeviceStatus(call.argument<Boolean>("shareWifiSsid") == true))
+                    "deviceStatus" -> result.success(liveDeviceStatus())
                     "reverseGeocode" -> {
                         val latitude = call.argument<Double>("latitude")
                         val longitude = call.argument<Double>("longitude")
@@ -75,33 +74,13 @@ class MainActivity : FlutterActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun liveDeviceStatus(shareWifiSsid: Boolean): Map<String, Any?> {
+    private fun liveDeviceStatus(): Map<String, Any?> {
         val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-        val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val values = mutableMapOf<String, Any?>(
+        return mapOf(
             "batteryPercentage" to if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else null,
-            "isCharging" to if (status < 0 || status == BatteryManager.BATTERY_STATUS_UNKNOWN) null
-                else status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
-            "wifiSsidStatus" to "notShared",
         )
-        if (!shareWifiSsid) return values
-        if (!hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
-            values["wifiSsidStatus"] = "permissionDenied"
-            return values
-        }
-        try {
-            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            val ssid = wifi.connectionInfo?.ssid?.removeSurrounding("\"")
-            if (!ssid.isNullOrBlank() && ssid != WifiManager.UNKNOWN_SSID) {
-                values["wifiSsid"] = ssid
-                values["wifiSsidStatus"] = "available"
-            } else values["wifiSsidStatus"] = "unavailable"
-        } catch (_: SecurityException) {
-            values["wifiSsidStatus"] = "permissionDenied"
-        }
-        return values
     }
 
     private fun requestEmergencyPermissions(call: MethodCall, result: MethodChannel.Result) {
