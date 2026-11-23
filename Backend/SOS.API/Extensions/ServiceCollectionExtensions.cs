@@ -77,6 +77,10 @@ public static class ServiceCollectionExtensions
 
         services.AddAuthorization(options => options.AddPolicy("StaffAccountManagement", policy =>
             policy.RequireAuthenticatedUser().RequireClaim(AuthConstants.LoginTypeClaim, AuthConstants.StaffLoginType)));
+        services.AddAuthorization(options => options.AddPolicy("RequestEvidenceAccess", policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireRole("Administrator")
+                .RequireClaim(AuthConstants.LoginTypeClaim, AuthConstants.StaffLoginType)));
         services.AddRateLimiter(AuthRateLimitConfiguration.Configure);
         services.AddBusinessLogic(configuration);
 

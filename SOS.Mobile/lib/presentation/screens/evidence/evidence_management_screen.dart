@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/theme.dart';
+import '../../../app/routes.dart';
 import '../../../models/app_failure.dart';
 import '../../../models/evidence_model.dart';
 import '../../../providers/connectivity_provider.dart';
@@ -124,6 +125,12 @@ class _EvidenceManagementScreenState extends State<EvidenceManagementScreen> {
           flexibleSpace: const AppHeaderBackground(),
           title: const Text('Evidence Management'),
           actions: [
+            IconButton(
+              tooltip: 'Evidence access requests',
+              onPressed: () =>
+                  Navigator.pushNamed(context, AppRoutes.evidenceAccess),
+              icon: const Icon(Icons.admin_panel_settings_outlined),
+            ),
             const NotificationBell(),
             Padding(
               padding: const EdgeInsets.only(right: 12),

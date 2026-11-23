@@ -21,4 +21,18 @@ public sealed class AuthTokenRepository(SosDbContext dbContext)
             && t.Purpose == purpose && t.UsedAt == null).ToListAsync(cancellationToken);
         foreach (var token in tokens) token.UsedAt = now;
     }
+
+    public Task<AuthToken?> FindLatestByContextAsync(Guid ownerId, string purpose, Guid contextId,
+        CancellationToken cancellationToken = default) => Entities
+        .Where(t => t.AppUserId == ownerId && t.Purpose == purpose && t.ContextId == contextId)
+        .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.TokenId)
+        .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task InvalidateByContextAsync(Guid ownerId, string purpose, Guid contextId, DateTime now,
+        CancellationToken cancellationToken = default)
+    {
+        var tokens = await Entities.Where(t => t.AppUserId == ownerId && t.Purpose == purpose
+            && t.ContextId == contextId && t.UsedAt == null).ToListAsync(cancellationToken);
+        foreach (var token in tokens) token.UsedAt = now;
+    }
 }

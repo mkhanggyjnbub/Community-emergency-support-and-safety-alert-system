@@ -61,6 +61,9 @@ public sealed class ExceptionHandlingMiddleware(
             EvidenceRecoveryEmailUnavailableException => (
                 StatusCodes.Status503ServiceUnavailable,
                 ApiResponse<object>.Fail(exception.Message)),
+            EvidenceAccessEmailUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
             PasswordResetEmailUnavailableException => (
                 StatusCodes.Status503ServiceUnavailable,
                 ApiResponse<object>.Fail(exception.Message)),

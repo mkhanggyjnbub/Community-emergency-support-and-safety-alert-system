@@ -93,6 +93,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IStatisticsService, StatisticsService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
+        services.AddScoped<IEvidenceAccessService, EvidenceAccessService>();
         services.AddScoped<EvidencePinRecoveryService>();
         services.AddHostedService<EvidenceRetentionWorker>();
         services.AddHostedService<ScheduledNotificationWorker>();

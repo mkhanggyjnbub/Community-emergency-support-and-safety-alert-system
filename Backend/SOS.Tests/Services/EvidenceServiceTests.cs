@@ -418,6 +418,58 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
+    public async Task UpdateAsync_SosEvidence_AllowsMetadataOnlyChanges()
+    {
+        var userId = Guid.NewGuid();
+        var groupId = Guid.NewGuid();
+        var sosRequestId = Guid.NewGuid();
+        var capturedAt = DateTime.UtcNow;
+        var current = SosEvidence(userId, groupId, sosRequestId, capturedAt);
+        var repository = new EvidenceRepositoryStub
+        {
+            UserExists = true,
+            SosRequestOwnedByUser = true,
+            GroupEvidence = [current]
+        };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+
+        var result = await service.UpdateAsync(groupId, new UpdateEvidenceRequest(
+            Guid.NewGuid(), userId, "123456", sosRequestId, "Updated title", "Updated content",
+            [new EvidenceAttachmentRequest("audio", "https://example.test/sos.m4a", 42, capturedAt, 1)]));
+
+        Assert.AreEqual("Updated title", result.EvidenceTitle);
+        Assert.AreEqual("Updated content", result.Description);
+        Assert.AreEqual(sosRequestId, result.SosRequestId);
+        Assert.AreEqual(1, repository.CreateVersionCallCount);
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_SosEvidence_RejectsAttachmentChanges()
+    {
+        var userId = Guid.NewGuid();
+        var groupId = Guid.NewGuid();
+        var sosRequestId = Guid.NewGuid();
+        var capturedAt = DateTime.UtcNow;
+        var repository = new EvidenceRepositoryStub
+        {
+            UserExists = true,
+            SosRequestOwnedByUser = true,
+            GroupEvidence = [SosEvidence(userId, groupId, sosRequestId, capturedAt)]
+        };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
+        await service.SetPinAsync(new SetEvidencePinRequest(userId, "123456", "123456"));
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.UpdateAsync(groupId, new UpdateEvidenceRequest(
+                Guid.NewGuid(), userId, "123456", sosRequestId, "Updated title", null,
+                [new EvidenceAttachmentRequest("audio", "https://example.test/replaced.m4a", 42, capturedAt, 1)])));
+
+        Assert.AreEqual("Files captured for SOS evidence cannot be changed or removed.", exception.Message);
+        Assert.AreEqual(0, repository.CreateVersionCallCount);
+    }
+
+    [TestMethod]
     public async Task GetAllAsync_ReturnsMetadataWithoutProtectedFileUrls()
     {
         var userId = Guid.NewGuid();
@@ -504,6 +556,36 @@ public sealed class EvidenceServiceTests
         Guid.NewGuid(), userId, pin, null, "Evidence", null,
         [new EvidenceAttachmentRequest("image", "evidence.jpg", 42, null, 1)]);
 
+    private static Evidence SosEvidence(
+        Guid userId,
+        Guid groupId,
+        Guid sosRequestId,
+        DateTime capturedAt) => new()
+        {
+            EvidenceId = Guid.NewGuid(),
+            EvidenceGroupId = groupId,
+            OwnerUserId = userId,
+            SosRequestId = sosRequestId,
+            EvidenceTitle = "SOS audio",
+            VersionNumber = 1,
+            VersionStatus = "ACTIVE",
+            CreatedAt = capturedAt,
+            Attachments =
+            [
+                new EvidenceAttachment
+                {
+                    EvidenceAttachmentId = Guid.NewGuid(),
+                    EvidenceId = Guid.NewGuid(),
+                    MediaType = "audio",
+                    FileUrl = "https://example.test/sos.m4a",
+                    FileSizeBytes = 42,
+                    CapturedAt = capturedAt,
+                    SortOrder = 1,
+                    CreatedAt = capturedAt
+                }
+            ]
+        };
+
     private sealed class EvidenceRepositoryStub : IEvidenceRepository
     {
         public bool UserExists { get; init; }
@@ -512,7 +594,9 @@ public sealed class EvidenceServiceTests
         public int AddEvidenceCallCount { get; private set; }
         public int? CreateRetryAfterSeconds { get; init; }
         public IReadOnlyList<Evidence> ActiveEvidence { get; init; } = [];
+        public IReadOnlyList<Evidence> GroupEvidence { get; init; } = [];
         public int GetActiveCallCount { get; private set; }
+        public int CreateVersionCallCount { get; private set; }
         public int UserExistsCallCount { get; private set; }
         public int GetPasswordCallCount { get; private set; }
         public int GetEvidenceByIdCallCount { get; private set; }
@@ -558,7 +642,9 @@ public sealed class EvidenceServiceTests
         }
 
         public Task<IReadOnlyList<Evidence>> GetGroupAsync(Guid ownerUserId, Guid evidenceGroupId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<Evidence>>([]);
+            Task.FromResult<IReadOnlyList<Evidence>>(GroupEvidence
+                .Where(evidence => evidence.OwnerUserId == ownerUserId && evidence.EvidenceGroupId == evidenceGroupId)
+                .ToArray());
 
         public Task<Evidence?> GetByIdAsync(Guid ownerUserId, Guid evidenceId, CancellationToken cancellationToken = default)
         {
@@ -582,8 +668,11 @@ public sealed class EvidenceServiceTests
             return Task.FromResult(new EvidenceCreateOutcome(null, null));
         }
 
-        public Task<Evidence> CreateVersionAsync(Guid ownerUserId, Guid evidenceGroupId, Evidence newVersion, CancellationToken cancellationToken = default) =>
-            Task.FromResult(newVersion);
+        public Task<Evidence> CreateVersionAsync(Guid ownerUserId, Guid evidenceGroupId, Evidence newVersion, CancellationToken cancellationToken = default)
+        {
+            CreateVersionCallCount++;
+            return Task.FromResult(newVersion);
+        }
 
         public Task<bool> SoftDeleteGroupAsync(Guid ownerUserId, Guid evidenceGroupId, DateTime deletedAt, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);

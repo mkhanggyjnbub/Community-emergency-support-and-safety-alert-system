@@ -54,6 +54,14 @@ public partial class SosDbContext : DbContext
 
     public virtual DbSet<EvidencePassword> EvidencePasswords { get; set; }
 
+    public virtual DbSet<EvidenceAccessRequest> EvidenceAccessRequests { get; set; }
+
+    public virtual DbSet<EvidenceAccessRequestItem> EvidenceAccessRequestItems { get; set; }
+
+    public virtual DbSet<EvidenceAccessGrant> EvidenceAccessGrants { get; set; }
+
+    public virtual DbSet<EvidenceAccessAuditLog> EvidenceAccessAuditLogs { get; set; }
+
     public virtual DbSet<LoginDevice> LoginDevices { get; set; }
 
     public virtual DbSet<Notification> Notifications { get; set; }
@@ -319,6 +327,7 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("token_id");
             entity.Property(e => e.AppUserId).HasColumnName("app_user_id");
+            entity.Property(e => e.ContextId).HasColumnName("context_id");
             entity.Property(e => e.AttemptCount).HasColumnName("attempt_count");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("clock_timestamp()")

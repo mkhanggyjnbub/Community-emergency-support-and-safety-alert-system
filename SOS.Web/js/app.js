@@ -27,6 +27,7 @@ const routes = Object.freeze({
   settings: new URL("pages/settings/settings.html", webRoot).href,
   contactSettings: new URL("pages/settings/contact-settings.html", webRoot).href,
   evidence: new URL("pages/evidence/evidence.html", webRoot).href,
+  evidenceAccess: new URL("pages/evidence/evidence-access.html", webRoot).href,
   violationBehaviors: new URL("pages/admin/violation-behaviors.html", webRoot).href,
   reports: new URL("pages/report/report-management.html", webRoot).href,
   penalties: new URL("pages/admin/penalties.html", webRoot).href,
@@ -346,12 +347,13 @@ async function bootstrap() {
   const reportPage = window.location.pathname.includes("/pages/report/");
   const systemLogPage = window.location.pathname.includes('/pages/system-log/');
   const statisticsPage = window.location.pathname.includes('/pages/statistics/');
+  const evidenceAccessPage = document.querySelector('[data-feature="evidence-access"]');
   const mapPage = document.querySelector('[data-feature="map"]');
   const reportMapPage = Boolean(mapPage) && /(?:[?#&])reportId=/.test(window.location.href);
   const publicMapPage = Boolean(mapPage) && !reportMapPage
     && /\/pages\/map\/map(?:\.html)?$/.test(window.location.pathname);
   if (shell) {
-    const staffPage = systemLogPage || supporterCoordinationPage || supporterRegistrationPage ||
+    const staffPage = evidenceAccessPage || systemLogPage || supporterCoordinationPage || supporterRegistrationPage ||
       additionalRescueRequestsPage || accountPage || reportPage || statisticsPage || reportMapPage || [
       routes.dashboard,
       routes.sos,
@@ -384,7 +386,7 @@ async function bootstrap() {
       if (reportPage && (session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
-      if ((systemLogPage || statisticsPage) && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
+      if ((evidenceAccessPage || systemLogPage || statisticsPage) && (session.loginType !== 'STAFF' || session.role !== 'Administrator')) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
       if (session) {
@@ -565,6 +567,10 @@ async function bootstrap() {
     }
     const { mountEvidencePage } = await import("./pages/evidencePage.js");
     mountEvidencePage(evidencePage, session);
+  }
+  if (evidenceAccessPage) {
+    const { mountEvidenceAccessPage } = await import("./pages/evidenceAccessPage.js");
+    mountEvidenceAccessPage(evidenceAccessPage);
   }
   if (rescuePage) {
     const isSupporter = session?.role === "Supporter" && session?.loginType === "USER";

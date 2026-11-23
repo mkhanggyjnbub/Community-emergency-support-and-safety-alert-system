@@ -33,6 +33,11 @@ public static class NotificationConstants
     public const string SupportPointChangedType = "support_point_changed";
     public const string SupportRestoreRequestedType = "support_restore_requested";
     public const string SupportRestoreReviewedType = "support_restore_reviewed";
+    public const string EvidenceAccessRequestedType = "evidence_access_requested";
+    public const string EvidenceAccessApprovedType = "evidence_access_approved";
+    public const string EvidenceAccessRejectedType = "evidence_access_rejected";
+    public const string EvidenceAccessRevokedType = "evidence_access_revoked";
+    public const string EvidenceAccessRequestTarget = "evidence_access_request";
     public const string CheckpointTarget = "checkpoint";
     public const string DangerousRouteTarget = "dangerous_route";
     public const string CredibilityTarget = "credibility";

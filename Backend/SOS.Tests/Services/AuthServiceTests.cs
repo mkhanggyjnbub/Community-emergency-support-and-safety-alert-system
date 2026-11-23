@@ -2771,6 +2771,19 @@ public sealed class AuthServiceTests
             return Task.CompletedTask;
         }
 
+        public Task<AuthToken?> FindLatestByContextAsync(Guid ownerId, string purpose, Guid contextId,
+            CancellationToken cancellationToken = default) => Task.FromResult(Tokens
+            .Where(t => t.AppUserId == ownerId && t.Purpose == purpose && t.ContextId == contextId)
+            .OrderByDescending(t => t.CreatedAt).FirstOrDefault());
+
+        public Task InvalidateByContextAsync(Guid ownerId, string purpose, Guid contextId, DateTime now,
+            CancellationToken cancellationToken = default)
+        {
+            foreach (var token in Tokens.Where(t => t.AppUserId == ownerId && t.Purpose == purpose
+                         && t.ContextId == contextId && t.UsedAt == null)) token.UsedAt = now;
+            return Task.CompletedTask;
+        }
+
         public override Task<AuthToken?> FirstOrDefaultAsync(
             Expression<Func<AuthToken, bool>> predicate,
             CancellationToken cancellationToken = default) =>

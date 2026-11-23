@@ -165,6 +165,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IStatisticsRepository, StatisticsRepository>();
         services.AddScoped<ICommentRepository, CommentRepository>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();
+        services.AddScoped<IEvidenceAccessRepository, EvidenceAccessRepository>();
         services.AddScoped<ICheckpointRepository, CheckpointRepository>();
         services.AddScoped<IDangerousRouteRepository, DangerousRouteRepository>();
         services.AddScoped<IDangerZoneRepository, DangerZoneRepository>();

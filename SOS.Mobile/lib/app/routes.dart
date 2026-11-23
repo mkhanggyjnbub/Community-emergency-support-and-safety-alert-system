@@ -11,6 +11,7 @@ import '../presentation/screens/credibility/supporter_performance_screen.dart';
 import '../presentation/screens/contact/contact_settings_screen.dart';
 import '../presentation/screens/map/map_screen.dart';
 import '../presentation/screens/notification/notification_screen.dart';
+import '../presentation/screens/evidence/evidence_access_screen.dart';
 import '../presentation/screens/settings/settings_screen.dart';
 import '../presentation/screens/settings/edit_profile_screen.dart';
 import '../presentation/screens/rescue/rescue_screen.dart';
@@ -48,6 +49,7 @@ abstract final class AppRoutes {
   static const settings = '/settings';
   static const map = '/map';
   static const notifications = '/notifications';
+  static const evidenceAccess = '/evidence/access-requests';
   static const profile = '/profile';
   static const changePassword = '/change-password';
   static const editProfile = '/edit-profile';
@@ -88,6 +90,7 @@ abstract final class AppRoutes {
       );
     },
     notifications: (_) => const NotificationScreen(),
+    evidenceAccess: (_) => const EvidenceAccessScreen(),
     profile: (_) => const SettingsScreen(),
     settings: (_) => const SettingsScreen(),
     changePassword: (_) => const ChangePasswordScreen(),

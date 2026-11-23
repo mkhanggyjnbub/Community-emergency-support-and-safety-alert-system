@@ -250,6 +250,18 @@ public sealed class EvidenceService : IEvidenceService
                     "The client request ID belongs to another evidence group.");
             return existing.ToResponse();
         }
+        var current = (await _repository.GetGroupAsync(
+                request.UserId,
+                evidenceGroupId,
+                cancellationToken))
+            .FirstOrDefault(evidence =>
+                string.Equals(evidence.VersionStatus, "ACTIVE", StringComparison.OrdinalIgnoreCase));
+        if (current is null) throw new KeyNotFoundException();
+        if (current.SosRequestId is not null &&
+            (request.SosRequestId != current.SosRequestId ||
+             !AttachmentsMatch(current.Attachments, request.Attachments)))
+            throw new InvalidOperationException(
+                "Files captured for SOS evidence cannot be changed or removed.");
         await ValidateEvidenceAsync(request.UserId, request.SosRequestId, request.EvidenceTitle, request.Attachments, cancellationToken);
         var entity = CreateEntity(
             request.ClientRequestId,
@@ -261,6 +273,31 @@ public sealed class EvidenceService : IEvidenceService
             request.Attachments);
         return (await _repository.CreateVersionAsync(
             request.UserId, evidenceGroupId, entity, cancellationToken)).ToResponse();
+    }
+
+    private static bool AttachmentsMatch(
+        ICollection<EvidenceAttachment> existing,
+        IReadOnlyList<EvidenceAttachmentRequest> requested)
+    {
+        if (existing.Count != requested.Count) return false;
+        var expected = existing.OrderBy(attachment => attachment.SortOrder).ToArray();
+        var actual = requested.OrderBy(attachment => attachment.SortOrder).ToArray();
+        for (var index = 0; index < expected.Length; index++)
+        {
+            if (!string.Equals(
+                    expected[index].MediaType.Trim(),
+                    actual[index].MediaType.Trim(),
+                    StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(
+                    expected[index].FileUrl.Trim(),
+                    actual[index].FileUrl.Trim(),
+                    StringComparison.Ordinal) ||
+                expected[index].FileSizeBytes != actual[index].FileSizeBytes ||
+                expected[index].CapturedAt != actual[index].CapturedAt ||
+                expected[index].SortOrder != actual[index].SortOrder)
+                return false;
+        }
+        return true;
     }
 
     public async Task<bool> DeleteAsync(Guid userId, Guid evidenceGroupId, string pin, CancellationToken cancellationToken = default)
