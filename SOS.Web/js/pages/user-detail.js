@@ -123,7 +123,7 @@ function renderDetail(profile) {
 
     const normalizedStatus = (profile.status || 'active').toLowerCase();
     const statusBadge = document.getElementById('statusBadge');
-    statusBadge.textContent = profile.status ? profile.status.charAt(0).toUpperCase() + profile.status.slice(1) : 'Active';
+    statusBadge.textContent = normalizedStatus === 'pending' ? 'Awaiting email verification' : profile.status ? profile.status.charAt(0).toUpperCase() + profile.status.slice(1) : 'Active';
     const indicator = document.getElementById('statusIndicator');
 
     if(normalizedStatus === 'suspended') {
