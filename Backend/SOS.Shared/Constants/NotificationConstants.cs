@@ -48,6 +48,7 @@ public static class NotificationConstants
     public const string DispatchedDeliveryStatus = "dispatched";
     public const string FailedDeliveryStatus = "failed";
     public const string ScheduledStatus = "scheduled";
+    public const string CancelledStatus = "cancelled";
     public const string ProcessingStatus = "processing";
     public const string SentStatus = "sent";
     public const string FailedStatus = "failed";

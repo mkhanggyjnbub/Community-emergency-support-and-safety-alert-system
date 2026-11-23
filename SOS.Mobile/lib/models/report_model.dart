@@ -7,13 +7,15 @@ class ReportTarget {
   final String type;
   final String id;
   final String name;
-  bool get requiresPhoto => type != 'comment';
+  bool get supportsPhoto => type != 'comment';
+  bool get requiresPhoto => supportsPhoto && type != 'supporter';
   String get label => switch (type) {
     'checkpoint' => 'Checkpoint',
     'dangerous_route' => 'Dangerous route',
     'danger_zone' => 'Danger zone',
     'comment' => 'Comment',
     'sos' => 'SOS request',
+    'supporter' => 'Supporter',
     _ => 'Unavailable target',
   };
   bool get isValid =>
@@ -23,6 +25,7 @@ class ReportTarget {
         'danger_zone',
         'comment',
         'sos',
+        'supporter',
       ].contains(type) &&
       RegExp(
         r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',

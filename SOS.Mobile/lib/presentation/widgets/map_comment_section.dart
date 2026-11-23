@@ -39,7 +39,11 @@ class _MapCommentSectionState extends State<MapCommentSection> {
     _provider ??= context.read<CommentProvider>();
     if (_activated) return;
     _activated = true;
-    unawaited(_provider!.open(_target));
+    // open() notifies listeners, so wait until the initial build is complete.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_provider!.open(_target));
+    });
   }
 
   @override
@@ -395,6 +399,9 @@ class _MapCommentComposerState extends State<MapCommentComposer> {
       builder: (context, provider, _) {
         final access = credibility?.accessFor('COMMENT_CREATE');
         final restricted = access?.isAllowed != true;
+        final hasQuota = (access?.maxUsage ?? 0) > 0 &&
+            (access?.windowMinutes ?? 0) > 0 &&
+            access?.remainingUsage != null;
         void showRestriction() {
           final score = credibility?.accessStatus?.score;
           final required = access?.requiredScore ?? 20;
@@ -472,7 +479,7 @@ class _MapCommentComposerState extends State<MapCommentComposer> {
                   ),
                 ),
               ),
-              if (access?.maxUsage != null && access?.isAllowed == true)
+              if (hasQuota && access?.isAllowed == true)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(

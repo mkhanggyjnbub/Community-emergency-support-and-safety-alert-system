@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { mountSosMonitoringPage } from '../js/pages/sosMonitoringPage.js';
 
 test('Dispatcher sends more invitations than places in one selection', async () => {
-  document.body.innerHTML = readFileSync('SOS.Web/pages/sos/sos-monitoring.html', 'utf8');
+  document.body.innerHTML = readFileSync('pages/sos/sos-monitoring.html', 'utf8');
   const dialog = document.querySelector('dialog');
   dialog.showModal = () => { dialog.open = true; }; dialog.close = () => { dialog.open = false; };
   const item = { sosRequestId: 'sos', requesterName: 'Customer', status: 'pending', triggeredAt: new Date().toISOString() };

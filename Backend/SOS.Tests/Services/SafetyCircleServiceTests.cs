@@ -258,17 +258,22 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
-    [DataRow("accepted")]
-    [DataRow("invited")]
-    public async Task CurrentMemberOrPendingRequestCannotRequestAgain(string status)
+    [DataRow("accepted", "You have already joined this Safety Circle.")]
+    [DataRow("invited", "You already have a pending request to join this Safety Circle.")]
+    public async Task CurrentMemberOrPendingRequestCannotPreviewOrRequestAgain(string status, string message)
     {
         var repository = new CircleRepositoryStub();
         repository.Member = NewMember(repository, status);
         var notifications = new NotificationStub();
+        var service = CreateService(repository, notifications);
 
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
-            CreateService(repository, notifications).RequestToJoinAsync(repository.MemberId, "OWNER"));
+        var previewException = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.GetJoinPreviewAsync(repository.MemberId, "OWNER"));
+        var requestException = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.RequestToJoinAsync(repository.MemberId, "OWNER"));
 
+        Assert.AreEqual(message, previewException.Message);
+        Assert.AreEqual(message, requestException.Message);
         Assert.AreEqual(status, repository.Member.Status);
         Assert.AreEqual(0, notifications.Queued);
     }

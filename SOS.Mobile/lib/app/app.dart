@@ -30,7 +30,6 @@ import '../providers/ekyc_provider.dart';
 import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
 import '../data/remote/credibility_api_service.dart';
-import '../data/remote/contact_api.dart';
 import '../data/remote/comment_api.dart';
 import '../data/remote/map_api.dart';
 import '../data/remote/notification_api.dart';
@@ -323,7 +322,6 @@ class _SosAppState extends State<SosApp> {
     );
     _contactRepository = CachedContactRepository(
       ContactDao(LocalDatabase.shared),
-      ContactApi(_apiClient),
     );
     _emergencyCommunication = const AndroidEmergencyCommunicationService();
     _emergencyContactDispatcher = DeviceEmergencyContactDispatcher(

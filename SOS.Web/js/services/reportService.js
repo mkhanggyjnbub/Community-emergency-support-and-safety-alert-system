@@ -61,8 +61,9 @@ export const reportService = {
   async getDetail(id, options) { return data(await reportApi.getById(id, options)); },
   async updateStatus(snapshot, status, reviewNote, enforcement) {
     const note = reviewNote.trim();
-    if (!['pending', 'reviewing'].includes(snapshot.status)) throw new Error('This report has already been concluded.');
-    if (!['valid', 'invalid'].includes(status)) throw new Error('Select an allowed report status.');
+    const reopening = snapshot.status === 'invalid' && status === 'pending';
+    if (!reopening && !['pending', 'reviewing'].includes(snapshot.status)) throw new Error('This report has already been concluded.');
+    if (!reopening && !['valid', 'invalid'].includes(status)) throw new Error('Select an allowed report status.');
     if (['valid', 'invalid'].includes(status) && !note) throw new Error('A review note is required when concluding a report.');
     if (note.length > 1000) throw new Error('Review note cannot exceed 1000 characters.');
     return data(await reportApi.updateStatus(snapshot.reportId, {

@@ -3,7 +3,9 @@ import 'package:community_emergency_sos/models/rescue_model.dart';
 import 'package:community_emergency_sos/models/location_model.dart';
 import 'package:community_emergency_sos/presentation/screens/rescue/rescue_request_details_screen.dart';
 import 'package:community_emergency_sos/data/repositories/rescue_repository.dart';
+import 'package:community_emergency_sos/data/repositories/session_repository.dart';
 import 'package:community_emergency_sos/providers/rescue_provider.dart';
+import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:community_emergency_sos/services/rescue_completion_photo_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -33,8 +35,15 @@ void main() {
     );
 
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => RescueProvider(_FakeRescueRepository()),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(
+            create: (_) => RescueProvider(_FakeRescueRepository()),
+          ),
+          ChangeNotifierProvider(
+            create: (_) => SessionProvider(_FakeSessionRepository()),
+          ),
+        ],
         child: MaterialApp(
           routes: {
             AppRoutes.map: (context) {
@@ -113,8 +122,13 @@ void main() {
     final repository = _FakeRescueRepository();
     final detail = _detail();
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => RescueProvider(repository),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => RescueProvider(repository)),
+          ChangeNotifierProvider(
+            create: (_) => SessionProvider(_FakeSessionRepository()),
+          ),
+        ],
         child: MaterialApp(home: RescueRequestDetailsScreen(detail: detail)),
       ),
     );
@@ -158,8 +172,13 @@ void main() {
   ) async {
     final repository = _FakeRescueRepository();
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => RescueProvider(repository),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => RescueProvider(repository)),
+          ChangeNotifierProvider(
+            create: (_) => SessionProvider(_FakeSessionRepository()),
+          ),
+        ],
         child: MaterialApp(home: RescueRequestDetailsScreen(detail: _detail())),
       ),
     );
@@ -190,8 +209,15 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => RescueProvider(_FakeRescueRepository()),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(
+            create: (_) => RescueProvider(_FakeRescueRepository()),
+          ),
+          ChangeNotifierProvider(
+            create: (_) => SessionProvider(_FakeSessionRepository()),
+          ),
+        ],
         child: MaterialApp(
           home: RescueRequestDetailsScreen(
             detail: _detail(),
@@ -305,6 +331,11 @@ class _FakeRescueRepository implements RescueRepository {
     String rescueRequestId,
     String imagePath,
   ) => throw UnimplementedError();
+}
+
+class _FakeSessionRepository implements SessionRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _ThrowingCompletionPhotoService extends RescueCompletionPhotoService {

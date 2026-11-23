@@ -33,6 +33,36 @@ function actions(profile, session) {
 const admin = { role: 'Administrator', loginType: 'STAFF', userId: 'admin' };
 const profile = { id: 'user', code: 'CODE', status: 'active' };
 
+test('pending registration cannot be banned or deleted', async () => {
+  const { suspend, remove } = actions({ ...profile, status: 'pending' }, admin);
+  expect(suspend.hidden).toBe(true);
+  expect(remove.hidden).toBe(true);
+  await suspend.onclick();
+  await remove.onclick();
+  expect(accountService.updateAccountStatus).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['suspended', true, 'Restore Registration', 'pending'],
+  ['suspended', false, 'Unban Account', 'active'],
+  ['deleted', true, 'Restore Registration', 'pending'],
+  ['deleted', false, 'Restore Account', 'active'],
+])('%s account uses the appropriate restore action (%s)', async (currentStatus, canRestoreRegistration, label, status) => {
+  accountService.updateAccountStatus.mockResolvedValue(true);
+  const { suspend, remove } = actions({ ...profile, status: currentStatus, canRestoreRegistration }, admin);
+  const button = currentStatus === 'deleted' ? remove : suspend;
+  if (currentStatus === 'suspended' && canRestoreRegistration) {
+    expect(remove.hidden).toBe(true);
+    await remove.onclick();
+    expect(accountService.updateAccountStatus).not.toHaveBeenCalled();
+  }
+  expect(button.textContent).toContain(label);
+  const operation = button.onclick();
+  document.querySelector('.system-dialog__button--primary').click();
+  await operation;
+  expect(accountService.updateAccountStatus).toHaveBeenCalledWith('CODE', 'user', status);
+});
+
 test('deletion needs confirmation and prevents duplicate mutations', async () => {
   const { suspend, remove, reload } = actions(profile, admin);
   let confirmation = remove.onclick();

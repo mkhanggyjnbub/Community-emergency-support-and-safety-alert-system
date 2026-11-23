@@ -483,7 +483,9 @@ export function mountNotificationPage(root, loginUrl, session) {
 
   async function deleteNotification(notification, trigger) {
     if (!await confirmAction({
-      title: "Delete this notification?",
+      title: currentView === "created" && notification.lifecycleStatus === "scheduled"
+        ? "Cancel scheduled notification?"
+        : "Delete this notification?",
       message: notification.title || "This notification will be removed from your list.",
       detail: currentView === "created"
         ? "Recipients who already received this notification may still retain their copy."

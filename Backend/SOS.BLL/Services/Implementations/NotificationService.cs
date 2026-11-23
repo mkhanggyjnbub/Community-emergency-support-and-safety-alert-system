@@ -280,9 +280,14 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         if (notificationId == Guid.Empty)
             throw new ArgumentException(null, nameof(notificationId));
         await GetManagedNotificationActorAsync(staffId, cancellationToken);
+        if (await _notificationRepository.CancelScheduledNotificationAsync(
+                notificationId, staffId, cancellationToken) > 0)
+            return;
         var notification = await _notificationRepository.GetCreatedNotificationAsync(
             notificationId, staffId, true, cancellationToken)
             ?? throw new KeyNotFoundException("Notification not found.");
+        if (notification.LifecycleStatus == NotificationConstants.ProcessingStatus)
+            throw new ConflictException("Notification delivery has already started.");
         notification.IsHiddenByCreator = true;
         await _notificationRepository.SaveChangesAsync(cancellationToken);
     }

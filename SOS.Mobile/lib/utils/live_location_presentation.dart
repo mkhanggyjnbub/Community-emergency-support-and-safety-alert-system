@@ -1,5 +1,4 @@
 import '../models/safety_circle_model.dart';
-import '../models/live_device_status.dart';
 
 const unknownLiveLocationAddress = 'Không xác định được địa chỉ';
 
@@ -12,18 +11,6 @@ bool isLiveLocation(
   return realtimeConnected &&
       current.isBefore(location.freshUntil) &&
       (location.expiresAt == null || current.isBefore(location.expiresAt!));
-}
-
-String liveWifiLabel(LiveDeviceStatus? device) {
-  if (device == null) return 'Unavailable';
-  if (!device.wifiSsidConsent) return 'Not shared';
-  if (device.networkType != 'wifi') return 'Wi-Fi not connected';
-  return switch (device.wifiSsidStatus) {
-    'available' => device.wifiSsid ?? 'Unavailable',
-    'permissionDenied' => 'Permission unavailable',
-    'unsupported' => 'Unsupported on this device',
-    _ => 'Unavailable from OS',
-  };
 }
 
 String formatLiveLocationAge(DateTime capturedAt, {DateTime? now}) {

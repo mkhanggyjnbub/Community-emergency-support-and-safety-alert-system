@@ -200,18 +200,9 @@ public sealed class LiveLocationService : ILiveLocationService
         {
             var network = device.NetworkType is "wifi" or "mobile" or "ethernet" or "none" or "other"
                 ? device.NetworkType : null;
-            var ssid = device.WifiSsidConsent && network == "wifi" &&
-                device.WifiSsidStatus == "available" && !string.IsNullOrWhiteSpace(device.WifiSsid) &&
-                device.WifiSsid.Length <= 32 && !device.WifiSsid.Any(char.IsControl)
-                    ? device.WifiSsid : null;
-            var ssidStatus = !device.WifiSsidConsent ? "notShared"
-                : network != "wifi" ? "notConnected"
-                : ssid is not null ? "available"
-                : device.WifiSsidStatus is "permissionDenied" or "unsupported"
-                    ? device.WifiSsidStatus : "unavailable";
             status = new LiveDeviceStatusData(device.CapturedAt,
                 device.BatteryPercentage is >= 0 and <= 100 ? device.BatteryPercentage : null,
-                device.IsCharging, network, device.WifiSsidConsent, ssid, ssidStatus);
+                network);
         }
         return new LiveLocationSampleData(latitude, longitude, accuracy, capturedAt, validSpeed, status);
     }
@@ -232,9 +223,7 @@ public sealed class LiveLocationService : ILiveLocationService
             : evocativeName.Trim();
         var device = state.Sample.Device;
         var liveDevice = device is not null && now - device.CapturedAt <= Freshness
-            ? new LiveDeviceStatus(device.CapturedAt, device.BatteryPercentage, device.IsCharging,
-                device.NetworkType, device.WifiSsidConsent,
-                device.WifiSsidConsent ? device.WifiSsid : null, device.WifiSsidStatus)
+            ? new LiveDeviceStatus(device.CapturedAt, device.BatteryPercentage, device.NetworkType)
             : null;
         return new LiveLocationResponse(circle.CircleId, state.UserId, displayName, participant.AvatarUrl,
             state.Sample.Latitude, state.Sample.Longitude, state.Sample.Accuracy,

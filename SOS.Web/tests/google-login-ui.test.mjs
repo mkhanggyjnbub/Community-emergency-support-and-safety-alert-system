@@ -61,7 +61,7 @@ test('Google button uses generic text, fits its container and keeps the staff lo
     assert.equal(container.children.length, 1);
     await Promise.all([initialized.callback({ credential: 'google-credential' }), initialized.callback({ credential: 'google-credential' })]);
     assert.equal(calls, 1);
-    assert.match(redirected, /pages\/sos\/sos-monitoring.html$/);
+    assert.match(redirected, /pages\/dashboard\/dashboard.html$/);
     assert.equal(container.inert, false);
     assert.equal(feedback.hidden, true);
   } finally {

@@ -89,12 +89,6 @@
 .profile-page .section-header { margin-top:28px; }
 .profile-page .security-icon { padding:0; background:transparent; }
 .profile-page .verified-tag { color:var(--positive); font-size:12px; }
-.settings-home__card { max-width:none; padding:24px; border-color:var(--border); border-radius:20px; }
-.settings-home__icon { background:transparent; width:28px; height:28px; }
-.settings-home__icon svg { width:24px; height:24px; }
-.settings-home__arrow { display:flex; }
-.settings-home__copy small { font-size:14px; line-height:1.7; }
-.settings-home__error { color:var(--danger); }
 .notification-list { gap:0; border:1px solid var(--border); border-radius:16px; overflow:hidden; }
 .notification-item { padding:20px 24px; border:0; border-bottom:1px solid var(--border); border-radius:0; transition:background-color var(--t-hover); }
 .notification-list > li:last-child .notification-item { border-bottom:0; }
@@ -301,7 +295,6 @@
   .app-shell :is(.page-card,.account-card,.profile-card) { padding:20px; }
   .profile-page .profile-main .profile-card { padding:20px; }
   .notification-item { padding:18px 16px; }
-  .settings-home__card { padding:18px; }
   .auth-surface .auth-layout { padding:28px 16px; }
   .auth-surface .auth-card { padding:28px 22px; }
   .auth-surface .change-pwd-wrapper { padding:16px; }

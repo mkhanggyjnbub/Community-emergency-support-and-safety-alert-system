@@ -31,10 +31,9 @@ test("address fallback is presented in English", () => {
   expect(UNKNOWN_LIVE_LOCATION_ADDRESS).toBe("Address unavailable");
 });
 
-test("device details require fresh data and separate SSID consent", () => {
+test("device details require fresh battery data", () => {
   const sample = { ...location, speed: 3, accuracy: 5, device: {
-    capturedAt: new Date(now).toISOString(), batteryPercentage: 65, isCharging: true,
-    networkType: "wifi", wifiSsidConsent: false, wifiSsid: "Private Wi-Fi", wifiSsidStatus: "available",
+    capturedAt: new Date(now).toISOString(), batteryPercentage: 65, networkType: "wifi",
   } };
   expect(memberLocationDetails(sample, true, 1200, now)).toMatchObject({
     battery: "65%", accuracy: "±5 m", distance: "1.2 km",

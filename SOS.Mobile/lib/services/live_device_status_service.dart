@@ -11,11 +11,10 @@ class LiveDeviceStatusService {
   final Connectivity _connectivity = Connectivity();
   LiveDeviceStatus? _cached;
 
-  Future<LiveDeviceStatus?> capture({required bool shareWifiSsid}) async {
+  Future<LiveDeviceStatus?> capture() async {
     final now = DateTime.now();
     final cached = _cached;
     if (cached != null &&
-        cached.wifiSsidConsent == shareWifiSsid &&
         now.difference(cached.capturedAt) < const Duration(seconds: 15)) {
       return cached;
     }
@@ -23,17 +22,15 @@ class LiveDeviceStatusService {
     try {
       native =
           await channel
-              .invokeMapMethod<String, dynamic>('deviceStatus', {
-                'shareWifiSsid': shareWifiSsid,
-              })
+              .invokeMapMethod<String, dynamic>('deviceStatus')
               .timeout(const Duration(seconds: 3)) ??
           {};
     } on MissingPluginException {
-      native = {'wifiSsidStatus': 'unsupported'};
+      native = {};
     } on PlatformException {
-      native = {'wifiSsidStatus': 'unavailable'};
+      native = {};
     } on TimeoutException {
-      native = {'wifiSsidStatus': 'unavailable'};
+      native = {};
     }
     String? network;
     try {
@@ -60,12 +57,6 @@ class LiveDeviceStatusService {
       ...native,
       'capturedAt': now.toUtc().toIso8601String(),
       'networkType': network,
-      'wifiSsidConsent': shareWifiSsid,
-      'wifiSsidStatus': !shareWifiSsid
-          ? 'notShared'
-          : network != 'wifi'
-          ? 'notConnected'
-          : native['wifiSsidStatus'] ?? 'unavailable',
     });
   }
 

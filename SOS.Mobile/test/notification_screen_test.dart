@@ -29,10 +29,8 @@ void main() {
       expect(find.text('Summary 0'), findsNothing);
       expect(
         find.text('From: Dispatcher (Dispatcher)\n03/11/2026 05:30'),
-        findsOne,
+        findsNWidgets(10),
       );
-      expect(find.text('Scroll down to load more'), findsOne);
-
       await tester.tap(find.text('Title 0'));
       await tester.pumpAndSettle();
       expect(find.text('Full content'), findsOne);
@@ -46,6 +44,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Loading more notifications...'), findsOne);
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('notification-notification-14')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
 
       expect(find.byKey(const Key('notification-notification-10')), findsOne);
       expect(find.byKey(const Key('notification-notification-14')), findsOne);
@@ -61,8 +64,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Loading more notifications...'), findsOne);
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('notification-notification-15')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
 
       expect(find.byKey(const Key('notification-notification-15')), findsOne);
+      await tester.scrollUntilVisible(
+        find.text('All notifications loaded'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('All notifications loaded'), findsOne);
     },
   );

@@ -24,8 +24,7 @@ beforeEach(async () => {
   sample = { circleId: "circle", userId: "member", displayName: "Member", latitude: 10, longitude: 106,
     accuracy: 5, speed: 3, capturedAt: new Date().toISOString(),
     freshUntil: new Date(Date.now() + 30_000).toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    device: { capturedAt: new Date().toISOString(), batteryPercentage: 65, isCharging: true,
-      networkType: "wifi", wifiSsidConsent: true, wifiSsidStatus: "available", wifiSsid: '<img src=x onerror="alert(1)">' },
+    device: { capturedAt: new Date().toISOString(), batteryPercentage: 65, networkType: "wifi" },
   };
   safetyCircleService.getOverview.mockResolvedValue({ circleId: "circle", owner: { userId: "viewer", fullName: "Viewer" } });
   safetyCircleService.getMemberships.mockResolvedValue([]);

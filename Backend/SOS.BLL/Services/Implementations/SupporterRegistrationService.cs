@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using SOS.BLL.Policies.Credibility;
 namespace SOS.BLL.Services.Implementations;
 public sealed class SupporterRegistrationService(IUserRepository users, ISupporterRegistrationRepository registrations, IAuthUnitOfWork work, IStaffRepository staff, ILoginDeviceRepository devices, IAuthTokenRepository tokens,
+    ISupporterPerformanceRepository performance,
     INotificationRepository? notifications = null, INotificationRealtimePublisher? realtime = null, ILogger<SupporterRegistrationService>? logger = null,
     CredibilityAccessPolicy? credibilityPolicy = null,
     ICredibilityAccessService? credibilityAccess = null) : ISupporterRegistrationService
@@ -111,7 +112,8 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
                 if (applicant.UserType is not ("Customer" or "Supporter")) throw new ConflictException("This account cannot become a Supporter.");
                 if (applicant.UserType == "Customer") {
                     applicant.UserType = "Supporter"; applicant.SupporterStatus = "active"; applicant.UpdatedAt = now;
-                    // Existing promotion trigger initializes 100 points; never reset an existing Supporter's balance/status.
+                    await performance.InitializePointsIfMissingAsync(
+                        applicant.AppUserId, SupporterPointDefaults.InitialBalance, now, token);
                     await devices.RevokeAllAsync(applicant.AppUserId, false, now, token);
                     foreach (var purpose in new[] { "otp", "password_reset", "email_verification" })
                         await tokens.InvalidateAsync(applicant.AppUserId, false, purpose, now, token);
