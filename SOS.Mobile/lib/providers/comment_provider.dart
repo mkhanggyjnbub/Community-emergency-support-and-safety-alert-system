@@ -323,7 +323,10 @@ class CommentProvider extends ChangeNotifier {
       return true;
     } on AppFailure catch (error) {
       if (revision == _revision) {
-        final credibilityMessage = credibilityAccessMessage(error.code);
+        final credibilityMessage = credibilityAccessMessage(
+          error.code,
+          retryAfterSeconds: error.retryAfterSeconds,
+        );
         if (credibilityMessage != null) {
           errorMessage = credibilityMessage;
         } else if (error.statusCode == 429) {

@@ -107,7 +107,7 @@ public sealed class ExceptionHandlingMiddlewareTests
         Assert.AreEqual(35, data.GetProperty("currentScore").GetInt32());
         Assert.AreEqual(50, data.GetProperty("requiredScore").GetInt32());
         Assert.AreEqual("Restricted", data.GetProperty("currentLevel").GetString());
-        Assert.AreEqual("Deny", data.GetProperty("accessMode").GetString());
+        Assert.AreEqual("BLOCK", data.GetProperty("accessMode").GetString());
     }
 
     [TestMethod]

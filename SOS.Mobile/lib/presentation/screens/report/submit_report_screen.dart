@@ -351,11 +351,13 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
                         : null,
                   ),
                 ),
-                if (report.target.requiresPhoto) ...[
+                if (report.target.supportsPhoto) ...[
                   const SizedBox(height: 24),
-                  const Text(
-                    'Report photo *',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  Text(
+                    report.target.requiresPhoto
+                        ? 'Report photo *'
+                        : 'Report photo (optional)',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const Text(
                     'Attach one JPEG or PNG photo, up to 5 MB. This is a photo supplied with your report.',

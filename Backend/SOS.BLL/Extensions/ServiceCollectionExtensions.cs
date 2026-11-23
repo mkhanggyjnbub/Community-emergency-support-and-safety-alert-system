@@ -82,6 +82,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICredibilityLevelChangeService, CredibilityLevelChangeService>();
         services.AddSingleton<CredibilityAccessPolicy>();
         services.AddScoped<ICredibilityAccessService, CredibilityAccessService>();
+        services.AddScoped<ICredibilityAccessRuleService, CredibilityAccessRuleService>();
+        services.AddHostedService<FeatureUsageCleanupWorker>();
+        services.AddHostedService<SupporterPointSuspensionWorker>();
         services.AddScoped<ISupporterPerformanceService, SupporterPerformanceService>();
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
         services.AddScoped<IPenaltyService, PenaltyService>();

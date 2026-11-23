@@ -3,6 +3,7 @@ namespace SOS.BLL.DTOs.Reports;
 public sealed record CreateReportRequest(string TargetType, Guid TargetId, string Reason)
 {
     public Guid? BehaviorId { get; init; }
+    public Guid? ClientRequestId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public Stream? Image { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
@@ -61,7 +62,12 @@ public sealed record ReportDetailResponse(
     bool CanDeductCredibility = false, Guid? ReportedBehaviorId = null, ReportPenaltySummary? Penalty = null)
 {
     public string? ReportedBehaviorName { get; init; }
+    public ReportAiAnalysisResponse? AiAnalysis { get; init; }
 }
+
+public sealed record ReportAiAnalysisResponse(
+    decimal MatchScore, decimal Confidence, bool SufficientEvidence, string Explanation,
+    string ModelVersion, string Recommendation, DateTime CreatedAt);
 
 public sealed record ReportPenaltySummary(Guid? ViolationRecordId, int DeductedPoints, int? BalanceAfter,
     bool AlreadyApplied, string? SkippedReason = null, int SupportDeductedPoints = 0, int? SupportBalanceAfter = null,

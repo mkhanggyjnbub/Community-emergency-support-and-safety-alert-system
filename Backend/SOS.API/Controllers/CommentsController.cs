@@ -78,13 +78,22 @@ public sealed class CommentsController : ControllerBase
     {
         var userId = ResolveSubjectId(AuthConstants.UserLoginType);
         if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
-        await _credibilityAccessService.EnsureAllowedAsync(
+        var requestId = request.ClientRequestId?.ToString("N")
+            ?? Request.Headers["Idempotency-Key"].FirstOrDefault()
+            ?? Guid.NewGuid().ToString("N");
+        var lease = await _credibilityAccessService.CheckAndReserveUsageAsync(
             userId.Value,
             CredibilityFeatureCodes.CommentCreate,
+            requestId,
             cancellationToken);
+        var domainSaved = false;
         try
         {
             var created = await _commentService.CreateAsync(userId.Value, request, cancellationToken);
+            domainSaved = true;
+            if (lease.UsageReserved)
+                await _credibilityAccessService.CompleteUsageAsync(
+                    userId.Value, CredibilityFeatureCodes.CommentCreate, requestId, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, created);
         }
         catch (CommentRateLimitExceededException exception)
@@ -129,6 +138,12 @@ public sealed class CommentsController : ControllerBase
         catch (KeyNotFoundException)
         {
             return NotFound(ApiResponse<object>.Fail("Map item was not found or is not publicly visible."));
+        }
+        finally
+        {
+            if (!domainSaved && lease.UsageReserved)
+                await _credibilityAccessService.ReleaseUsageAsync(
+                    userId.Value, CredibilityFeatureCodes.CommentCreate, requestId, CancellationToken.None);
         }
     }
 

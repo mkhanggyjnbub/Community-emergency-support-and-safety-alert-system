@@ -11,8 +11,10 @@ using Microsoft.Extensions.Logging;
 using SOS.BLL.Policies.Credibility;
 namespace SOS.BLL.Services.Implementations;
 public sealed class SupporterRegistrationService(IUserRepository users, ISupporterRegistrationRepository registrations, IAuthUnitOfWork work, IStaffRepository staff, ILoginDeviceRepository devices, IAuthTokenRepository tokens,
+    ISupporterPerformanceRepository performance,
     INotificationRepository? notifications = null, INotificationRealtimePublisher? realtime = null, ILogger<SupporterRegistrationService>? logger = null,
-    CredibilityAccessPolicy? credibilityPolicy = null) : ISupporterRegistrationService
+    CredibilityAccessPolicy? credibilityPolicy = null,
+    ICredibilityAccessService? credibilityAccess = null) : ISupporterRegistrationService
 {
     private async Task<AppUser> ActiveUser(Guid id, CancellationToken ct)
     {
@@ -27,11 +29,11 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
         var verified = await Verified(userId, ct);
         var latest = await registrations.LatestAsync(userId, ct);
         var pending = await registrations.HasPendingAsync(userId, ct);
-        var canApplyByCredibility = credibilityPolicy?.Evaluate(
-            CredibilityFeatureCodes.SupporterRegister,
-            user.CredibilityScore,
-            IsSuspended(user),
-            string.Equals(user.Status, "active", StringComparison.OrdinalIgnoreCase)).IsAllowed ?? true;
+        var canApplyByCredibility = credibilityAccess is not null
+            ? (await credibilityAccess.CheckAsync(userId, CredibilityFeatureCodes.SupporterRegister, ct)).IsAllowed
+            : credibilityPolicy?.Evaluate(
+                CredibilityFeatureCodes.SupporterRegister, user.CredibilityScore, IsSuspended(user),
+                string.Equals(user.Status, "active", StringComparison.OrdinalIgnoreCase)).IsAllowed ?? true;
         return new(verified, verified && canApplyByCredibility && user.UserType == "Customer" && !pending && latest?.Status != "approved", user.UserType, latest == null ? null : Map(latest));
     }
     public async Task<SupporterRegistrationResponse> CreateAsync(Guid userId, CreateSupporterRegistrationRequest request, CancellationToken ct)
@@ -42,11 +44,11 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
         try {
             var result = await work.ExecuteAsync($"auth:owner:{userId:N}", async token => {
                 var user = await ActiveUser(userId, token);
-                credibilityPolicy?.EnsureAllowed(
-                    CredibilityFeatureCodes.SupporterRegister,
-                    user.CredibilityScore,
-                    IsSuspended(user),
-                    true);
+                if (credibilityAccess is not null)
+                    await credibilityAccess.EnsureAllowedAsync(userId, CredibilityFeatureCodes.SupporterRegister, token);
+                else
+                    credibilityPolicy?.EnsureAllowed(CredibilityFeatureCodes.SupporterRegister,
+                        user.CredibilityScore, IsSuspended(user), true);
                 if (user.UserType != "Customer") throw new ConflictException("Only Customer accounts can apply to become a Supporter.");
                 if (!await Verified(userId, token)) throw new ForbiddenException("Verify your identity through eKYC before applying to become a Supporter.");
                 if (await registrations.HasPendingAsync(userId, token)) throw new ConflictException("You already have a pending Supporter application.");
@@ -101,16 +103,17 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
             var now = DateTime.UtcNow;
             if (approve) {
                 var applicant = await ActiveUser(row.AppUserId, token);
-                credibilityPolicy?.EnsureAllowed(
-                    CredibilityFeatureCodes.SupporterRegister,
-                    applicant.CredibilityScore,
-                    IsSuspended(applicant),
-                    true);
+                if (credibilityAccess is not null)
+                    await credibilityAccess.EnsureAllowedAsync(applicant.AppUserId, CredibilityFeatureCodes.SupporterRegister, token);
+                else
+                    credibilityPolicy?.EnsureAllowed(CredibilityFeatureCodes.SupporterRegister,
+                        applicant.CredibilityScore, IsSuspended(applicant), true);
                 if (!await Verified(row.AppUserId, token)) throw new ConflictException("The applicant must have a verified eKYC record before approval.");
                 if (applicant.UserType is not ("Customer" or "Supporter")) throw new ConflictException("This account cannot become a Supporter.");
                 if (applicant.UserType == "Customer") {
                     applicant.UserType = "Supporter"; applicant.SupporterStatus = "active"; applicant.UpdatedAt = now;
-                    // Existing promotion trigger initializes 100 points; never reset an existing Supporter's balance/status.
+                    await performance.InitializePointsIfMissingAsync(
+                        applicant.AppUserId, SupporterPointDefaults.InitialBalance, now, token);
                     await devices.RevokeAllAsync(applicant.AppUserId, false, now, token);
                     foreach (var purpose in new[] { "otp", "password_reset", "email_verification" })
                         await tokens.InvalidateAsync(applicant.AppUserId, false, purpose, now, token);
@@ -148,7 +151,6 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
     private static SupporterRegistrationDetail Detail(SupporterRegistrationInfo r) => new(Map(r.Registration), r.Registration.AppUserId,
         r.ApplicantName, r.Email, r.Phone, r.Role, r.AccountStatus, r.IsEkycVerified, r.ReviewerName);
     private static SupporterRegistrationResponse Map(SupporterRegistration r) => new(r.RegistrationId, r.Status, r.Reason, r.SubmittedAt, r.ReviewedAt, r.RejectionReason);
-    private static bool IsSuspended(AppUser user) => user.SuspensionIsPermanent
-        || user.SuspendedUntil > DateTime.UtcNow
-        || string.Equals(user.Status, "suspended", StringComparison.OrdinalIgnoreCase);
+    private static bool IsSuspended(AppUser user) =>
+        AccountSuspensionState.IsSuspended(user, DateTime.UtcNow);
 }

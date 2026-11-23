@@ -34,7 +34,7 @@ class ReportRepository {
         'A report photo is required.',
       );
     }
-    if (!target.requiresPhoto && photoPath != null) {
+    if (!target.supportsPhoto && photoPath != null) {
       throw const AppFailure(
         FailureKind.validation,
         'Comment reports do not accept a photo.',

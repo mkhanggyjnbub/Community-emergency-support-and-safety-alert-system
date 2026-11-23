@@ -86,7 +86,8 @@ public sealed class ReportController : ControllerBase
         return await Create(new CreateReportRequest(form.TargetType, form.TargetId, form.Reason)
         {
             BehaviorId = form.BehaviorId, Image = stream, ImageFileName = form.Image?.FileName,
-            ImageContentType = form.Image?.ContentType, ImageSizeBytes = form.Image?.Length ?? 0
+            ImageContentType = form.Image?.ContentType, ImageSizeBytes = form.Image?.Length ?? 0,
+            ClientRequestId = form.ClientRequestId
         }, cancellationToken);
     }
 
@@ -99,11 +100,14 @@ public sealed class ReportController : ControllerBase
         if (reporter is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
         if (request.BehaviorId is null || request.BehaviorId == Guid.Empty)
             return BadRequest(ApiResponse<object>.Fail("Select a violation behavior before submitting your report."));
+        if (request.ClientRequestId is null
+            && Guid.TryParse(Request.Headers["Idempotency-Key"].FirstOrDefault(), out var headerRequestId))
+            request = request with { ClientRequestId = headerRequestId };
         try
         {
             var result = await _reportService.CreateAsync(reporter.Value, request, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, ApiResponse<CreatedReportResponse>.Ok(result,
-                "Your report has been submitted and is pending review."));
+                "Your report has been submitted."));
         }
         catch (ArgumentException exception)
         {

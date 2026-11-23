@@ -31,7 +31,8 @@ public sealed class RescueService(
     IGenericRepository<NotificationRecipient>? notificationRecipients = null,
     ISupporterCoordinationRepository? coordination = null,
     IAuthUnitOfWork? work = null,
-    ICredibilitySupportRealtimePublisher? performanceRealtime = null, IConfiguration? configuration = null, CredibilityAccessPolicy? credibilityPolicy = null) : IRescueService
+    ICredibilitySupportRealtimePublisher? performanceRealtime = null, IConfiguration? configuration = null,
+    CredibilityAccessPolicy? credibilityPolicy = null, ICredibilityAccessService? credibilityAccess = null) : IRescueService
 {
     private const int CompletionRewardPoints = 10;
     private const int DailyRescueRewardPointCap = 50;
@@ -217,12 +218,13 @@ public sealed class RescueService(
         var supporter = await EnsureEligibleSupporterAsync(
             supporterUserId,
             cancellationToken);
-        credibilityPolicy?.EnsureAllowed(
-            CredibilityFeatureCodes.SupporterAcceptRescue,
-            supporter.CredibilityScore,
-            supporter.SuspensionIsPermanent || supporter.SuspendedUntil > timeProvider.GetUtcNow().UtcDateTime ||
-                string.Equals(supporter.Status, "suspended", StringComparison.OrdinalIgnoreCase),
-            string.Equals(supporter.Status, "active", StringComparison.OrdinalIgnoreCase));
+        if (credibilityAccess is not null)
+            await credibilityAccess.EnsureAllowedAsync(
+                supporterUserId, CredibilityFeatureCodes.RescueAccept, cancellationToken);
+        else
+            credibilityPolicy?.EnsureAllowed(CredibilityFeatureCodes.RescueAccept, supporter.CredibilityScore,
+                AccountSuspensionState.IsSuspended(supporter, timeProvider.GetUtcNow().UtcDateTime),
+                AccountSuspensionState.IsActive(supporter, timeProvider.GetUtcNow().UtcDateTime));
         if (await rescues.ExistsAsync(
                 rescue => rescue.SupporterUserId == supporterUserId &&
                     rescue.SosRequestId == sosRequestId &&

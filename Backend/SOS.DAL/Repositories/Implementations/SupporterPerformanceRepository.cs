@@ -7,6 +7,36 @@ namespace SOS.DAL.Repositories.Implementations;
 
 public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporterPerformanceRepository
 {
+    public async Task InitializePointsIfMissingAsync(Guid userId, int initialPoints, DateTime changedAt,
+        CancellationToken cancellationToken)
+    {
+        if (await db.SupporterPerformances.AnyAsync(row => row.SupporterUserId == userId, cancellationToken))
+            return;
+
+        // The caller holds the account lock and commits these rows with the role change.
+        db.SupporterPerformances.Add(new SupporterPerformance
+        {
+            SupporterUserId = userId,
+            CurrentSupportPoints = initialPoints,
+            UpdatedAt = changedAt
+        });
+        var key = $"supporter-initial:{userId:N}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO support_point_history
+                (support_point_history_id, supporter_user_id, point_delta, balance_after, event_type, reason, idempotency_key, created_at)
+            VALUES ({Guid.CreateVersion7()}, {userId}, {initialPoints}, {initialPoints}, 'adjustment',
+                'Initial points on becoming a Supporter', {key}, {changedAt})
+            """, cancellationToken);
+    }
+
+    public Task<int> ExpirePointSuspensionsAsync(DateTime now, CancellationToken cancellationToken) =>
+        db.AppUsers.Where(user => user.UserType == "Supporter" && user.SupporterStatus == "suspended"
+                && user.SupporterSuspendedUntil <= now)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(user => user.SupporterStatus, "active")
+                .SetProperty(user => user.SupporterSuspendedUntil, (DateTime?)null)
+                .SetProperty(user => user.UpdatedAt, now), cancellationToken);
+
     public Task<AppUser?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
         db.AppUsers.AsNoTracking()
             .Include(user => user.SupporterPerformance)
@@ -90,6 +120,8 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
             if (await db.SupportPointHistories.AnyAsync(item => item.IdempotencyKey == idempotencyKey, cancellationToken))
                 throw new InvalidOperationException("This support point update has already been processed.");
 
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM app_user WHERE app_user_id = {targetUserId} FOR UPDATE", cancellationToken);
             var user = await db.AppUsers.Include(item => item.SupporterPerformance)
                 .FirstOrDefaultAsync(item => item.AppUserId == targetUserId, cancellationToken)
                 ?? throw new KeyNotFoundException($"User with ID '{targetUserId}' was not found.");
@@ -109,6 +141,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
 
             user.SupporterPerformance.CurrentSupportPoints = newBalance;
             user.SupporterPerformance.UpdatedAt = changedAt;
+            if (appliedDelta < 0) SupporterPointSuspension.ApplyAfterDeduction(user, newBalance, changedAt);
             var history = new SupportPointHistory
             {
                 SupportPointHistoryId = Guid.NewGuid(),
@@ -280,6 +313,8 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                         nameof(restoredPoints));
                 }
 
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM app_user WHERE app_user_id = {request.RequesterUserId} FOR UPDATE", cancellationToken);
                 var performance = await db.SupporterPerformances
                     .FirstOrDefaultAsync(
                         item => item.SupporterUserId == request.RequesterUserId,

@@ -36,6 +36,10 @@ public partial class SosDbContext : DbContext
 
     public virtual DbSet<CredibilityRestrictionRule> CredibilityRestrictionRules { get; set; }
 
+    public virtual DbSet<CredibilityRestrictionRuleHistory> CredibilityRestrictionRuleHistories { get; set; }
+
+    public virtual DbSet<FeatureUsageEvent> FeatureUsageEvents { get; set; }
+
     public virtual DbSet<CredibilityRule> CredibilityRules { get; set; }
 
     public virtual DbSet<DangerZone> DangerZones { get; set; }
@@ -609,12 +613,24 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.ActionCode)
                 .HasMaxLength(100)
                 .HasColumnName("action_code");
+            entity.Property(e => e.AccessType)
+                .HasMaxLength(20)
+                .HasDefaultValue("ALLOW")
+                .HasColumnName("access_type");
+            entity.Property(e => e.MaxUsage).HasColumnName("max_usage");
+            entity.Property(e => e.WindowMinutes).HasColumnName("window_minutes");
             entity.Property(e => e.Description).HasColumnName("description");
             entity.Property(e => e.IsActive)
                 .HasDefaultValue(true)
                 .HasColumnName("is_active");
             entity.Property(e => e.MaxScore).HasColumnName("max_score");
             entity.Property(e => e.MinScore).HasColumnName("min_score");
+            entity.Property(e => e.EffectiveFrom)
+                .HasDefaultValueSql("clock_timestamp()")
+                .HasColumnName("effective_from");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("clock_timestamp()")
+                .HasColumnName("created_at");
             entity.Property(e => e.RestrictionName)
                 .HasMaxLength(150)
                 .HasColumnName("restriction_name");
@@ -622,11 +638,59 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("updated_at");
             entity.Property(e => e.UpdatedByStaffId).HasColumnName("updated_by_staff_id");
+            entity.Property(e => e.Version)
+                .HasDefaultValue(1)
+                .IsConcurrencyToken()
+                .HasColumnName("version");
+
+            entity.HasIndex(e => new { e.ActionCode, e.MinScore, e.MaxScore }, "uq_credibility_restriction_rule_scope")
+                .IsUnique();
+            entity.HasIndex(e => new { e.ActionCode, e.IsActive, e.EffectiveFrom }, "ix_credibility_restriction_rule_effective");
 
             entity.HasOne(d => d.UpdatedByStaff).WithMany(p => p.CredibilityRestrictionRules)
                 .HasForeignKey(d => d.UpdatedByStaffId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_restriction_updater");
+        });
+
+        modelBuilder.Entity<CredibilityRestrictionRuleHistory>(entity =>
+        {
+            entity.HasKey(e => e.HistoryId).HasName("credibility_restriction_rule_history_pkey");
+            entity.ToTable("credibility_restriction_rule_history");
+            entity.Property(e => e.HistoryId).HasDefaultValueSql("uuidv7()").HasColumnName("history_id");
+            entity.Property(e => e.RestrictionRuleId).HasColumnName("restriction_rule_id");
+            entity.Property(e => e.UpdatedByStaffId).HasColumnName("updated_by_staff_id");
+            entity.Property(e => e.PreviousVersion).HasColumnName("previous_version");
+            entity.Property(e => e.NewVersion).HasColumnName("new_version");
+            entity.Property(e => e.OldValues).HasColumnType("jsonb").HasColumnName("old_values");
+            entity.Property(e => e.NewValues).HasColumnType("jsonb").HasColumnName("new_values");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("clock_timestamp()").HasColumnName("created_at");
+            entity.Property(e => e.NotificationId).HasColumnName("notification_id");
+            entity.HasIndex(e => new { e.RestrictionRuleId, e.NewVersion }, "uq_credibility_restriction_history_version").IsUnique();
+            entity.HasOne(e => e.RestrictionRule).WithMany().HasForeignKey(e => e.RestrictionRuleId).OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_restriction_history_rule");
+            entity.HasOne(e => e.UpdatedByStaff).WithMany().HasForeignKey(e => e.UpdatedByStaffId).OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_restriction_history_staff");
+            entity.HasOne(e => e.Notification).WithMany().HasForeignKey(e => e.NotificationId).OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_restriction_history_notification");
+        });
+
+        modelBuilder.Entity<FeatureUsageEvent>(entity =>
+        {
+            entity.HasKey(e => e.UsageEventId).HasName("feature_usage_event_pkey");
+            entity.ToTable("feature_usage_event");
+            entity.Property(e => e.UsageEventId).HasDefaultValueSql("uuidv7()").HasColumnName("usage_event_id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.FeatureCode).HasMaxLength(100).HasColumnName("feature_code");
+            entity.Property(e => e.RequestId).HasMaxLength(200).HasColumnName("request_id");
+            entity.Property(e => e.Status).HasMaxLength(20).HasDefaultValue("reserved").HasColumnName("status");
+            entity.Property(e => e.OccurredAt).HasColumnName("occurred_at");
+            entity.Property(e => e.ReservationExpiresAt).HasColumnName("reservation_expires_at");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("clock_timestamp()").HasColumnName("created_at");
+            entity.HasIndex(e => new { e.UserId, e.FeatureCode, e.RequestId }, "uq_feature_usage_request").IsUnique();
+            entity.HasIndex(e => new { e.UserId, e.FeatureCode, e.OccurredAt }, "ix_feature_usage_sliding_window");
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_feature_usage_user");
         });
 
         modelBuilder.Entity<CredibilityRule>(entity =>

@@ -102,18 +102,32 @@ export function createMapComments(targetType, targetId, session, access = {}) {
   controls.append(sortLabel);
   const status = element("p", "map-comments__status");
   status.setAttribute("role", "status");
+  const accessHint = element("p", "map-comments__access");
+  const renderAccessHint = (decision) => {
+    if (!Number.isFinite(Number(decision?.maxUsage)) || decision?.isAllowed !== true) {
+      accessHint.hidden = true;
+      accessHint.textContent = "";
+      return;
+    }
+    const reset = decision.resetAt
+      ? ` Resets ${new Date(decision.resetAt).toLocaleString()}.`
+      : "";
+    accessHint.textContent = `${Number(decision.remainingUsage ?? 0)} of ${Number(decision.maxUsage)} comments remain in the current quota window.${reset}`;
+    accessHint.hidden = false;
+  };
   const list = element("div", "map-comments__list");
   const more = element("button", "map-button map-button--secondary map-comments__more", "View more comments");
   more.type = "button";
   more.hidden = true;
-  disclosure.append(controls, status, list, more);
+  renderAccessHint(access.accessDecision);
+  disclosure.append(controls, accessHint, status, list, more);
 
   const canCreate = session?.loginType === "USER" && ["Customer", "Supporter"].includes(session?.role);
   const commentAccess = access.accessDecision;
   const commentRestricted = commentAccess?.isAllowed === false;
   const restrictionMessage = commentRestricted
-    ? `Creating comments requires at least ${commentAccess.requiredScore || 50} credibility points.`
-      + (Number.isFinite(Number(access.currentScore)) ? ` Current score: ${Number(access.currentScore)}.` : "")
+    ? commentAccess.message || (`Creating comments requires at least ${commentAccess.requiredScore || 20} credibility points.`
+      + (Number.isFinite(Number(access.currentScore)) ? ` Current score: ${Number(access.currentScore)}.` : ""))
     : "";
   const canUseRealtime = ["Customer", "Supporter", "MapModerator"].includes(session?.role);
   let composerForm = null;
@@ -186,6 +200,8 @@ export function createMapComments(targetType, targetId, session, access = {}) {
       status.textContent = "Posting comment...";
       try {
         const created = await commentService.create(targetType, targetId, input.value);
+        const updatedAccess = await access.onUsageRecorded?.();
+        if (updatedAccess) renderAccessHint(updatedAccess);
         startCooldown(created?.cooldownSeconds || 3);
         input.value = "";
         input.dispatchEvent(new Event("input"));

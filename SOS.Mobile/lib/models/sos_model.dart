@@ -64,6 +64,7 @@ class SosTrackingSupporter {
     this.additionalRescueRequestId,
     this.supporterAvatarUrl,
     this.supporterPhoneNumber,
+    this.respondedAt,
   });
 
   final String rescueRequestId;
@@ -73,6 +74,7 @@ class SosTrackingSupporter {
   final String? supporterAvatarUrl;
   final String? supporterPhoneNumber;
   final String status;
+  final DateTime? respondedAt;
 
   factory SosTrackingSupporter.fromApiJson(Map<String, Object?> json) =>
       SosTrackingSupporter(
@@ -83,6 +85,7 @@ class SosTrackingSupporter {
         supporterAvatarUrl: json['supporterAvatarUrl'] as String?,
         supporterPhoneNumber: json['supporterPhoneNumber'] as String?,
         status: json['status']! as String,
+        respondedAt: DateTime.tryParse(json['respondedAt']?.toString() ?? ''),
       );
 }
 

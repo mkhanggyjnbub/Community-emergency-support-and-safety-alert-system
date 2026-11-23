@@ -56,6 +56,7 @@ CREATE TABLE app_user (
     gender varchar(20),
     address text,
     supporter_status varchar(30) CHECK (supporter_status IN ('pending', 'active', 'suspended', 'inactive')),
+    supporter_suspended_until timestamptz,
     is_available_for_support boolean NOT NULL DEFAULT false,
     support_location geometry(Point, 4326),
     support_location_captured_at timestamptz,
@@ -695,7 +696,8 @@ CREATE TABLE ai_analysis_result (
     route_id uuid,
     zone_id uuid,
     comment_id uuid,
-    analysis_type varchar(30) NOT NULL CHECK (analysis_type IN ('spam_detection', 'danger_assessment', 'content_moderation')),
+    report_id uuid REFERENCES report(report_id) ON DELETE CASCADE,
+    analysis_type varchar(30) NOT NULL CHECK (analysis_type IN ('spam_detection', 'danger_assessment', 'content_moderation', 'report_moderation')),
     result_payload jsonb NOT NULL,
     confidence_score numeric(5,4) CHECK (confidence_score IS NULL OR confidence_score BETWEEN 0 AND 1),
     model_version varchar(100) NOT NULL,
@@ -817,6 +819,7 @@ CREATE INDEX ix_sos_last_location ON sos_request USING gist (last_location);
 CREATE INDEX ix_app_user_available_support_location ON app_user USING gist (support_location)
 WHERE is_available_for_support = true AND support_location IS NOT NULL;
 CREATE INDEX ix_rescue_sos_status ON rescue_request (sos_request_id, status);
+CREATE INDEX ix_app_user_supporter_suspended_until ON app_user (supporter_suspended_until) WHERE supporter_suspended_until IS NOT NULL;
 CREATE INDEX ix_rescue_supporter_status ON rescue_request (supporter_user_id, status);
 CREATE INDEX ix_rescue_supporter_assigned_at ON rescue_request (supporter_user_id, assigned_at DESC);
 CREATE INDEX ix_rescue_pending_review_submitted ON rescue_request (completion_submitted_at, rescue_request_id)
@@ -874,6 +877,7 @@ CREATE UNIQUE INDEX ux_restore_request_pending_support_history
     ON point_restore_request(requester_user_id, support_point_history_id)
     WHERE status = 'pending' AND support_point_history_id IS NOT NULL;
 CREATE INDEX ix_ai_chat_user_session ON ai_chat_log (user_id, session_key, created_at);
+CREATE UNIQUE INDEX ux_ai_analysis_report_id ON ai_analysis_result (report_id) WHERE report_id IS NOT NULL;
 CREATE INDEX ix_ai_analysis_review_status ON ai_analysis_result (review_status, created_at);
 CREATE INDEX ix_activity_entity ON system_activity_log (entity_type, entity_id, created_at DESC);
 CREATE INDEX ix_activity_created_at ON system_activity_log (created_at DESC);

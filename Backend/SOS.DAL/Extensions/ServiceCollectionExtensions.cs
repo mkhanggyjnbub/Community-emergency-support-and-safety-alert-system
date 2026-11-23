@@ -107,6 +107,20 @@ public static class ServiceCollectionExtensions
             client.Timeout = Timeout.InfiniteTimeSpan;
         }).RedactLoggedHeaders(["x-goog-api-key"]);
 
+        services.AddOptions<GeminiReportModerationOptions>()
+            .Bind(configuration.GetSection(GeminiReportModerationOptions.SectionName))
+            .Validate(options => options.RequestTimeoutSeconds is >= 1 and <= 10,
+                "GeminiReportModeration:RequestTimeoutSeconds must be between 1 and 10.")
+            .Validate(options => !string.IsNullOrWhiteSpace(options.Model) && options.Model.Length <= 100,
+                "GeminiReportModeration:Model must be a Gemini model ID.")
+            .ValidateOnStart();
+        services.AddHttpClient<IReportModerationClient, GeminiReportModerationClient>((provider, client) =>
+        {
+            var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<GeminiReportModerationOptions>>().Value;
+            client.BaseAddress = new Uri("https://generativelanguage.googleapis.com/v1beta/");
+            client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
+        }).RedactLoggedHeaders(["x-goog-api-key"]);
+
         services
             .AddOptions<RedisOptions>()
             .Bind(configuration.GetSection(RedisOptions.SectionName))
@@ -181,6 +195,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISosCompletionRepository, SosCompletionRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();
+        services.AddScoped<ICredibilityAccessRuleRepository, CredibilityAccessRuleRepository>();
         services.AddScoped<ISupporterPerformanceRepository, SupporterPerformanceRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEkycRepository, EkycRepository>();

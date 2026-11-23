@@ -16,6 +16,7 @@ import '../../../config/api_config.dart';
 import '../../widgets/map_comment_section.dart';
 import '../../widgets/sticky_comment_visibility.dart';
 import '../../../models/checkpoint_model.dart';
+import '../../../models/credibility_model.dart';
 import '../../../models/dangerous_route_model.dart';
 import '../../../models/danger_zone_model.dart';
 import '../../../models/device_location.dart';
@@ -1190,8 +1191,9 @@ class _MapScreenState extends State<MapScreen> {
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
             child: Text(
               '${overlapping.length} dangerous routes overlap here',
-              style: Theme.of(context).textTheme.titleLarge
-                  ?.copyWith(fontWeight: FontWeight.w800),
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
             ),
           ),
           Flexible(
@@ -1286,8 +1288,9 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _startCheckpointLocationSelection(MapProvider provider) async {
     if (!await _ensureCredibilityAccess(
-      'CHECKPOINT_WRITE',
+      'CHECKPOINT_CREATE',
       action: 'create, update, or delete checkpoints',
+      showConditions: false,
     )) {
       return;
     }
@@ -1428,8 +1431,9 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _startDangerousRouteSelection() async {
     if (!await _ensureCredibilityAccess(
-      'DANGEROUS_ROUTE_WRITE',
+      'DANGEROUS_ROUTE_CREATE',
       action: 'create, update, or delete dangerous routes',
+      showConditions: false,
     )) {
       return;
     }
@@ -1480,6 +1484,13 @@ class _MapScreenState extends State<MapScreen> {
       builder: (_) => const CreateDangerousRouteSheet(),
     );
     if (draft != null && mounted) {
+      if (!await _ensureCredibilityAccess(
+        'DANGEROUS_ROUTE_CREATE',
+        action: 'create dangerous routes',
+      )) {
+        await _clearDangerousRouteSelection();
+        return;
+      }
       final start = _dangerousRouteDraftPoints[0];
       final end = _dangerousRouteDraftPoints.last;
       final created = await provider.createDangerousRoute(
@@ -1494,12 +1505,21 @@ class _MapScreenState extends State<MapScreen> {
         endLongitude: end.lng.toDouble(),
         pathCoordinates: roadPath,
       );
+      if (created && mounted) {
+        await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+      }
       if (mounted) {
+        final requiresReview =
+            context
+                .read<CredibilityProvider?>()
+                ?.accessFor('DANGEROUS_ROUTE_CREATE')
+                ?.requiresReview ==
+            true;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               created
-                  ? draft.visibility == 'private'
+                  ? draft.visibility == 'private' && !requiresReview
                         ? 'Private dangerous route saved. Only you can see it.'
                         : 'Dangerous route submitted and waiting for moderator approval.'
                   : provider.viewError ?? 'Unable to create dangerous route.',
@@ -1560,7 +1580,7 @@ class _MapScreenState extends State<MapScreen> {
     DangerousRouteModel route,
   ) async {
     if (!await _ensureCredibilityAccess(
-      'DANGEROUS_ROUTE_WRITE',
+      'DANGEROUS_ROUTE_UPDATE',
       action: 'update dangerous routes',
     )) {
       return;
@@ -1592,12 +1612,24 @@ class _MapScreenState extends State<MapScreen> {
       visibility: draft.visibility,
       expiresAt: draft.expiresAt,
     );
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
+    final directPrivateUpdate =
+        draft.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('DANGEROUS_ROUTE_UPDATE')
+                ?.requiresReview !=
+            true;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Dangerous route update submitted for moderator approval.'
+              ? directPrivateUpdate
+                    ? 'Private dangerous route updated.'
+                    : 'Dangerous route update submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the route update.',
         ),
       ),
@@ -1609,18 +1641,31 @@ class _MapScreenState extends State<MapScreen> {
     DangerousRouteModel route,
   ) async {
     if (!await _ensureCredibilityAccess(
-      'DANGEROUS_ROUTE_WRITE',
+      'DANGEROUS_ROUTE_DELETE',
       action: 'delete dangerous routes',
     )) {
       return;
     }
     if (!mounted) return;
+    final directPrivateDelete =
+        route.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('DANGEROUS_ROUTE_DELETE')
+                ?.requiresReview !=
+            true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Request dangerous route deletion?'),
-        content: const Text(
-          'The route remains visible until a map moderator approves the deletion.',
+        title: Text(
+          directPrivateDelete
+              ? 'Delete private dangerous route?'
+              : 'Request dangerous route deletion?',
+        ),
+        content: Text(
+          directPrivateDelete
+              ? 'This private route will be deleted immediately.'
+              : 'The route remains visible until a map moderator approves the deletion.',
         ),
         actions: [
           TextButton(
@@ -1629,19 +1674,24 @@ class _MapScreenState extends State<MapScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Request deletion'),
+            child: Text(directPrivateDelete ? 'Delete' : 'Request deletion'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
     final success = await provider.requestDangerousRouteDelete(route);
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Dangerous route deletion submitted for moderator approval.'
+              ? directPrivateDelete
+                    ? 'Private dangerous route deleted.'
+                    : 'Dangerous route deletion submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the route deletion.',
         ),
       ),
@@ -2570,7 +2620,7 @@ class _MapScreenState extends State<MapScreen> {
     required double distanceMeters,
   }) async {
     if (!await _ensureCredibilityAccess(
-      'CHECKPOINT_WRITE',
+      'CHECKPOINT_CREATE',
       action: 'create checkpoints',
     )) {
       return;
@@ -2594,12 +2644,21 @@ class _MapScreenState extends State<MapScreen> {
       latitude: latitude,
       longitude: longitude,
     );
+    if (created && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
+    final requiresReview =
+        context
+            .read<CredibilityProvider?>()
+            ?.accessFor('CHECKPOINT_CREATE')
+            ?.requiresReview ==
+        true;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           created
-              ? draft.visibility == 'private'
+              ? draft.visibility == 'private' && !requiresReview
                     ? 'Private checkpoint saved. Only you can see it.'
                     : 'Checkpoint submitted and waiting for moderator approval.'
               : provider.viewError ?? 'Unable to create checkpoint.',
@@ -2613,7 +2672,7 @@ class _MapScreenState extends State<MapScreen> {
     CheckpointModel checkpoint,
   ) async {
     if (!await _ensureCredibilityAccess(
-      'CHECKPOINT_WRITE',
+      'CHECKPOINT_UPDATE',
       action: 'update checkpoints',
     )) {
       return;
@@ -2638,12 +2697,24 @@ class _MapScreenState extends State<MapScreen> {
       visibility: draft.visibility,
       expiresAt: draft.expiresAt,
     );
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
+    final directPrivateUpdate =
+        draft.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('CHECKPOINT_UPDATE')
+                ?.requiresReview !=
+            true;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Update request submitted for moderator approval.'
+              ? directPrivateUpdate
+                    ? 'Private checkpoint updated.'
+                    : 'Update request submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the update request.',
         ),
       ),
@@ -2655,18 +2726,31 @@ class _MapScreenState extends State<MapScreen> {
     CheckpointModel checkpoint,
   ) async {
     if (!await _ensureCredibilityAccess(
-      'CHECKPOINT_WRITE',
+      'CHECKPOINT_DELETE',
       action: 'delete checkpoints',
     )) {
       return;
     }
     if (!mounted) return;
+    final directPrivateDelete =
+        checkpoint.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('CHECKPOINT_DELETE')
+                ?.requiresReview !=
+            true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Request checkpoint deletion?'),
-        content: const Text(
-          'The checkpoint remains visible until a map moderator approves the deletion.',
+        title: Text(
+          directPrivateDelete
+              ? 'Delete private checkpoint?'
+              : 'Request checkpoint deletion?',
+        ),
+        content: Text(
+          directPrivateDelete
+              ? 'This private checkpoint will be deleted immediately.'
+              : 'The checkpoint remains visible until a map moderator approves the deletion.',
         ),
         actions: [
           TextButton(
@@ -2675,19 +2759,24 @@ class _MapScreenState extends State<MapScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Submit request'),
+            child: Text(directPrivateDelete ? 'Delete' : 'Submit request'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
     final success = await provider.requestCheckpointDelete(checkpoint);
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Deletion request submitted for moderator approval.'
+              ? directPrivateDelete
+                    ? 'Private checkpoint deleted.'
+                    : 'Deletion request submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the deletion request.',
         ),
       ),
@@ -2697,16 +2786,29 @@ class _MapScreenState extends State<MapScreen> {
   Future<bool> _ensureCredibilityAccess(
     String featureCode, {
     required String action,
+    bool showConditions = true,
   }) async {
     final provider = context.read<CredibilityProvider?>();
-    if (provider == null) return true;
+    if (provider == null) {
+      await _showAccessUnavailable(action);
+      return false;
+    }
     var decision = provider.accessFor(featureCode);
     if (decision == null) {
       await provider.fetchAccessStatus();
       if (!mounted) return false;
       decision = provider.accessFor(featureCode);
     }
-    if (decision?.isAllowed != false) return true;
+    if (decision == null) {
+      await _showAccessUnavailable(action, provider.accessErrorMessage);
+      return false;
+    }
+    if (decision.isAllowed &&
+        showConditions &&
+        (decision.requiresReview || decision.maxUsage != null)) {
+      return await _confirmConditionalAccess(action, decision);
+    }
+    if (decision.isAllowed) return true;
 
     final currentScore = provider.accessStatus?.score;
     final requiredScore = decision!.requiredScore;
@@ -2733,6 +2835,65 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
     return false;
+  }
+
+  Future<void> _showAccessUnavailable(
+    String action, [
+    String? detail,
+  ]) => showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Unable to verify access'),
+      content: Text(
+        detail?.trim().isNotEmpty == true
+            ? detail!
+            : 'Access for $action could not be checked. Check your connection and try again.',
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
+
+  Future<bool> _confirmConditionalAccess(
+    String action,
+    CredibilityFeatureAccessModel decision,
+  ) async {
+    final details = <String>[];
+    if (decision.requiresReview) {
+      details.add(
+        'A moderator must approve this action before it takes effect.',
+      );
+    }
+    if (decision.maxUsage != null) {
+      details.add(
+        '${decision.remainingUsage ?? 0} of ${decision.maxUsage} submissions remain in the current quota window.',
+      );
+    }
+    if (decision.resetAt != null) {
+      details.add('Quota resets at ${decision.resetAt!.toLocal()}.');
+    }
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Credibility conditions'),
+            content: Text(details.join('\n\n')),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text('Continue to $action'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 }
 
@@ -2916,8 +3077,9 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
                 Expanded(
                   child: Text(
                     route.name,
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w800),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -2963,9 +3125,9 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
                   errorBuilder: (_, _, _) => Container(
                     height: 96,
                     alignment: Alignment.center,
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
                     child: const Text('Route photo unavailable'),
                   ),
                 ),
@@ -3063,8 +3225,9 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
                     Expanded(
                       child: Text(
                         zone.name,
-                        style: Theme.of(context).textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     IconButton(
@@ -4354,7 +4517,9 @@ class _DirectionsOriginPickerState extends State<_DirectionsOriginPicker> {
                       child: Padding(
                         padding: const EdgeInsets.all(24),
                         child: Text(
-                          loading ? 'Searching…' : 'Enter an address or place name, or choose a point on the map.',
+                          loading
+                              ? 'Searching…'
+                              : 'Enter an address or place name, or choose a point on the map.',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodyLarge,
                         ),
