@@ -24,10 +24,31 @@ test("Admin Evidence access request sends only selected scope and permissions", 
   assert.equal(request.options.headers.Authorization, "Bearer admin-token");
 });
 
-test("Evidence access page never asks the Admin for an approval OTP", async () => {
+test("Account request helper collects all active Evidence before creating the request", async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (String(url).includes("/metadata?")) return new Response(JSON.stringify({ success: true, data: {
+      evidence: [{ evidenceId: "evidence-1" }, { evidenceId: "evidence-2" }],
+    } }));
+    return new Response(JSON.stringify({ success: true, data: { requestId: "request-1" } }));
+  };
+  await evidenceAccessService.requestAllActive("user-1", "Incident review");
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].url, /userId=user-1/);
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    targetUserId: "user-1", targetSosRequestId: null, reason: "Incident review",
+    allEvidenceForSos: false, evidenceIds: ["evidence-1", "evidence-2"], permissions: ["view", "export"],
+  });
+});
+
+test("Evidence access page is request monitoring only", async () => {
   const source = await readFile(new URL("../pages/evidence/evidence-access.html", import.meta.url), "utf8");
-  assert.match(source, /data-request-form/);
+  assert.match(source, /<title>View Evidence Accesses \| Community SOS<\/title>/);
+  assert.match(source, /<h1 id="page-title">View Evidence Accesses<\/h1>/);
   assert.match(source, /data-request-list/);
+  assert.doesNotMatch(source, /data-request-form/);
+  assert.doesNotMatch(source, /Target User ID/);
   assert.doesNotMatch(source, /name="otp"/i);
 });
 
@@ -35,4 +56,21 @@ test("Evidence access page delegates HTTP to its service and API layers", async 
   const source = await readFile(new URL("../js/pages/evidenceAccessPage.js", import.meta.url), "utf8");
   assert.doesNotMatch(source, /\bfetch\s*\(/);
   assert.match(source, /evidenceAccessService/);
+  assert.match(source, /Export Evidence Access/);
+  assert.doesNotMatch(source, /Open Evidence/);
+});
+
+test("Approved Evidence can be exported as one ZIP archive", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(new Blob(["PK-test"], { type: "application/zip" }));
+  };
+
+  const result = await evidenceAccessService.exportAccess("grant-1");
+
+  assert.equal(request.url, "http://localhost:5080/api/evidence-access/exports/grant-1");
+  assert.equal(request.options.method, "GET");
+  assert.equal(request.options.headers.Authorization, "Bearer admin-token");
+  assert.equal(result.type, "application/zip");
 });

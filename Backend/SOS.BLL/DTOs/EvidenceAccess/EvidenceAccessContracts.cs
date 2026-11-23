@@ -45,7 +45,7 @@ public sealed record EvidenceAccessGrantResponse(
     DateTime? RevokedAt,
     string Status);
 
-public sealed record EvidenceAccessOtpResponse(DateTime ExpiresAt, int RetryAfterSeconds);
+public sealed record EvidenceAccessOtpResponse(string Otp, DateTime ExpiresAt, int RetryAfterSeconds);
 public sealed record ApproveEvidenceAccessRequest(string Otp);
 
 public sealed record GrantedEvidenceResponse(

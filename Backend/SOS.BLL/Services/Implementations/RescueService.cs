@@ -785,15 +785,16 @@ public sealed class RescueService(
         var activeRequests = await sosRequests.GetActiveAsync(cancellationToken);
         return activeRequests
             .Where(request =>
-                request.RescueRequests.Any(rescue =>
-                    rescue.SupporterUserId == supporterUserId &&
-                    OpenAssignmentStatuses.Contains(rescue.Status)) ||
-                reinforcementInvitationSosIds.Contains(request.SosRequestId) ||
-                (primaryInvitationSosIds.Contains(request.SosRequestId) &&
-                 (includeClaimedPrimaryInvitations ||
-                  !request.RescueRequests.Any(rescue =>
-                      rescue.AdditionalRescueRequestId == null &&
-                      OpenAssignmentStatuses.Contains(rescue.Status)))))
+                request.RequesterUserId != supporterUserId &&
+                (request.RescueRequests.Any(rescue =>
+                     rescue.SupporterUserId == supporterUserId &&
+                     OpenAssignmentStatuses.Contains(rescue.Status)) ||
+                 reinforcementInvitationSosIds.Contains(request.SosRequestId) ||
+                 (primaryInvitationSosIds.Contains(request.SosRequestId) &&
+                  (includeClaimedPrimaryInvitations ||
+                   !request.RescueRequests.Any(rescue =>
+                       rescue.AdditionalRescueRequestId == null &&
+                       OpenAssignmentStatuses.Contains(rescue.Status))))))
             .Select(request =>
             {
                 var location = request.LastLocation ?? request.Location;

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../../../models/evidence_access.dart';
 import '../../../providers/evidence_access_provider.dart';
+import '../../components/evidence_access_otp_dialog.dart';
 
 class EvidenceAccessScreen extends StatefulWidget {
   const EvidenceAccessScreen({super.key});
@@ -25,49 +26,20 @@ class _EvidenceAccessScreenState extends State<EvidenceAccessScreen> {
 
   Future<void> _approve(EvidenceAccessRequestModel request) async {
     final provider = context.read<EvidenceAccessProvider>();
-    if (!await provider.sendOtp(request.id) || !mounted) {
+    final issuedOtp = await provider.issueReviewOtp(request.id);
+    if (issuedOtp == null || !mounted) {
       _error(provider);
       return;
     }
-    final controller = TextEditingController();
-    final otp = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Verify approval'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'A 6-digit code was sent to your verified email. It expires in 5 minutes.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Approval OTP'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, controller.text.trim()),
-            child: const Text('Approve'),
-          ),
-        ],
-      ),
+    final otp = await showEvidenceAccessOtpDialog(
+      context,
+      reason: request.reason,
+      issuedOtp: issuedOtp,
     );
-    controller.dispose();
-    if (otp == null || !RegExp(r'^\d{6}$').hasMatch(otp) || !mounted) return;
-    if (!await provider.approve(request.id, otp) && mounted) _error(provider);
+    if (otp == null || !mounted) return;
+    if (!await provider.approveReview(request.id, otp) && mounted) {
+      _error(provider);
+    }
   }
 
   void _error(EvidenceAccessProvider provider) {
@@ -82,7 +54,7 @@ class _EvidenceAccessScreenState extends State<EvidenceAccessScreen> {
     length: 2,
     child: Scaffold(
       appBar: AppBar(
-        title: const Text('Evidence access'),
+        title: const Text('Review Evidence Access'),
         bottom: const TabBar(
           tabs: [
             Tab(text: 'Requests'),
@@ -158,7 +130,7 @@ class _EvidenceAccessScreenState extends State<EvidenceAccessScreen> {
                         onPressed: provider.busy
                             ? null
                             : () async {
-                                if (!await provider.reject(request.id)) {
+                                if (!await provider.rejectReview(request.id)) {
                                   _error(provider);
                                 }
                               },
@@ -208,7 +180,7 @@ class _EvidenceAccessScreenState extends State<EvidenceAccessScreen> {
                     onPressed: provider.busy
                         ? null
                         : () async {
-                            if (!await provider.revoke(grant.id)) {
+                            if (!await provider.revokeReviewedGrant(grant.id)) {
                               _error(provider);
                             }
                           },

@@ -37,13 +37,13 @@ test("Dispatcher lists additional rescue requests through the dedicated endpoint
   assert.equal(request.options.headers.Authorization, "Bearer dispatcher-token");
 });
 
-test("Additional Rescue Requests has a separate Dispatcher screen", async () => {
+test("View Additional Rescue Request has a separate Dispatcher screen", async () => {
   const html = await readFile(new URL("../pages/rescue/additional-rescue-requests.html", import.meta.url), "utf8");
   const page = await readFile(new URL("../js/pages/additionalRescueRequestsPage.js", import.meta.url), "utf8");
   const app = await readFile(new URL("../js/app.js", import.meta.url), "utf8");
 
   assert.match(html, /data-feature="additional-rescue-requests"/);
-  assert.match(html, /<h1>Additional Rescue Requests<\/h1>/);
+  assert.match(html, /<h1>View Additional Rescue Request<\/h1>/);
   assert.match(html, /data-additional-list/);
   assert.match(page, /listAdditionalRescueRequests/);
   assert.match(page, /Open Rescue Request/);

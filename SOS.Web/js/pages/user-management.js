@@ -1,17 +1,18 @@
 import { subscribeAccountUpdates } from '../realtime/accountUpdates.js';
 import { accountService } from '../services/accountService.js';
 import { loginPage } from '../services/authService.js';
+import { evidenceAccessService } from '../services/evidenceAccessService.js';
 import { accountPageLink, accountPageParameters } from '../utils/accountNavigation.js';
 
 function renderAccountMessage(body, message, type) {
   const row = document.createElement('tr');
   const cell = document.createElement('td');
-  cell.colSpan = type === 'user' ? 6 : 5;
+  cell.colSpan = type === 'user' ? 7 : 5;
   cell.textContent = message;
   row.append(cell); body.replaceChildren(row);
 }
 
-export function renderAccountRows(body, accounts, type, session = null, onPromote = null) {
+export function renderAccountRows(body, accounts, type, session = null, onPromote = null, onRequestAccess = null) {
   body.replaceChildren();
   if (!accounts.length) { renderAccountMessage(body, 'No accounts found.', type); return; }
   for (const account of accounts) {
@@ -49,6 +50,33 @@ export function renderAccountRows(body, accounts, type, session = null, onPromot
       const ekycBadge = document.createElement('span');
       ekycBadge.className = `status-badge status-${account.hasEkyc ? 'active' : 'pending'}`;
       ekycBadge.textContent = account.hasEkyc ? 'Confirmed' : 'Unconfirmed'; row.children[5].replaceChildren(ekycBadge);
+
+      const actionCell = document.createElement('td');
+      actionCell.className = 'account-evidence-action';
+      if (account.id) {
+        const accessButton = document.createElement('button');
+        accessButton.type = 'button';
+        accessButton.className = 'account-evidence-link';
+        accessButton.textContent = 'Request access';
+        accessButton.disabled = !onRequestAccess;
+        accessButton.setAttribute('aria-label', `Request Evidence access for ${account.fullName || account.code}`);
+        accessButton.addEventListener('click', async event => {
+          event.stopPropagation();
+          if (accessButton.disabled) return;
+          accessButton.disabled = true;
+          const sent = await onRequestAccess(account);
+          if (sent) {
+            accessButton.textContent = 'Request sent';
+            accessButton.title = 'Waiting for the user to approve';
+          } else {
+            accessButton.disabled = false;
+          }
+        });
+        actionCell.append(accessButton);
+      } else {
+        actionCell.textContent = '—';
+      }
+      row.append(actionCell);
     }
     const href = accountPageLink('user-detail', { id: account.code, type });
     const link = document.createElement('a'); link.className = 'account-row-link';
@@ -86,6 +114,48 @@ export function confirmPromotion(account) {
   });
 }
 
+export function showEvidenceAccessRequestDialog(account, createRequest) {
+  return new Promise(resolve => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'account-access-dialog';
+    dialog.setAttribute('aria-labelledby', 'account-access-dialog-title');
+    const form = document.createElement('form'); form.method = 'dialog';
+    const heading = document.createElement('h2'); heading.id = 'account-access-dialog-title'; heading.textContent = 'Request Evidence access';
+    const context = document.createElement('p'); context.className = 'account-access-dialog__context';
+    context.textContent = `${account.fullName || account.code} will review this request before access is granted.`;
+    const scope = document.createElement('p'); scope.className = 'account-access-dialog__scope';
+    scope.textContent = 'The request covers all active Evidence with View and Export permission. Approved access lasts 15 minutes.';
+    const label = document.createElement('label'); label.textContent = 'Reason';
+    const reason = document.createElement('textarea');
+    reason.name = 'reason'; reason.required = true; reason.maxLength = 1000; reason.rows = 4;
+    reason.placeholder = 'Explain why access is necessary';
+    label.append(reason);
+    const error = document.createElement('p'); error.className = 'account-access-dialog__error'; error.setAttribute('role', 'alert'); error.hidden = true;
+    const actions = document.createElement('div'); actions.className = 'account-access-dialog__actions';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-outline'; cancel.textContent = 'Cancel';
+    const submit = document.createElement('button'); submit.type = 'submit'; submit.className = 'btn-primary'; submit.textContent = 'Send request';
+    let completed = false;
+    cancel.addEventListener('click', () => dialog.close());
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const value = reason.value.trim();
+      if (!value) { reason.focus(); return; }
+      error.hidden = true; cancel.disabled = true; submit.disabled = true; submit.textContent = 'Sending...';
+      try {
+        await createRequest(value);
+        completed = true;
+        dialog.close();
+      } catch (failure) {
+        error.textContent = failure?.message || 'Could not send the access request.';
+        error.hidden = false; cancel.disabled = false; submit.disabled = false; submit.textContent = 'Send request';
+      }
+    });
+    dialog.addEventListener('close', () => { dialog.remove(); resolve(completed); }, { once: true });
+    actions.append(cancel, submit); form.append(heading, context, scope, label, error, actions); dialog.append(form); document.body.append(dialog);
+    dialog.showModal(); reason.focus();
+  });
+}
+
 export async function mountAccountManagement(root = document) {
   const body = root.getElementById('accountTableBody');
   const search = root.getElementById('searchAccount');
@@ -111,6 +181,7 @@ export async function mountAccountManagement(root = document) {
     }
     ekyc.hidden = type !== 'user'; ekyc.value = '';
     root.getElementById('thEkyc').hidden = type !== 'user';
+    root.getElementById('thEvidenceAccess').hidden = type !== 'user';
     root.getElementById('userTabs').setAttribute('data-active-tab', type);
     root.getElementById('accountTable')?.setAttribute('data-account-type', type);
     root.querySelectorAll('.user-management-tab').forEach(button => {
@@ -139,7 +210,7 @@ export async function mountAccountManagement(root = document) {
       if (current !== sequence) return;
       total = result.totalCount;
       if (page > 1 && !result.items.length) { page = Math.max(1, Math.ceil(total / pageSize)); return load(background); }
-      renderAccountRows(body, result.items, requestedType, session, promoteAccount); pagination();
+      renderAccountRows(body, result.items, requestedType, session, promoteAccount, requestEvidenceAccess); pagination();
       if (!background && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
         root.getElementById('accountTable')?.animate?.([
           { opacity: 0, transform: `translateX(${requestedType === 'staff' ? '12px' : '-12px'})` },
@@ -160,6 +231,10 @@ export async function mountAccountManagement(root = document) {
       account.role = 'Supporter';
       await load();
     } catch (error) { alert(error.message || 'Could not promote this account. Please try again.'); }
+  }
+  async function requestEvidenceAccess(account) {
+    if (session.role !== 'Administrator' || session.loginType !== 'STAFF' || !account.id) return false;
+    return showEvidenceAccessRequestDialog(account, reason => evidenceAccessService.requestAllActive(account.id, reason));
   }
   root.getElementById('userTabs').addEventListener('click', event => {
     const button = event.target.closest('.user-management-tab');

@@ -627,9 +627,7 @@ class SosProvider extends ChangeNotifier {
         : null;
     if (trackingRepository == null) return null;
     final tracking = await trackingRepository.getTracking(sosRequestId);
-    if (_disposed || (isSosActive && !_matchesActiveSos(sosRequestId))) {
-      return null;
-    }
+    if (_disposed) return null;
     completionConfirmation = tracking.completionConfirmation;
     _notify();
     return completionConfirmation;

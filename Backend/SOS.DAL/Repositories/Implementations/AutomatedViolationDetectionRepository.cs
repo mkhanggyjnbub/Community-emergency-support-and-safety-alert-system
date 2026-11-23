@@ -25,8 +25,9 @@ public sealed class AutomatedViolationDetectionRepository(
         DateTime completedFromInclusive,
         DateTime completedToInclusive,
         int limit,
-        CancellationToken cancellationToken = default) =>
-        await dbContext.SosRequests
+        CancellationToken cancellationToken = default)
+    {
+        var candidates = await dbContext.SosRequests
             .AsNoTracking()
             .Where(request => request.Status != "resolved")
             .SelectMany(
@@ -34,18 +35,30 @@ public sealed class AutomatedViolationDetectionRepository(
                     .Where(rescue => rescue.Status == "completed" &&
                                      rescue.CompletedAt >= completedFromInclusive &&
                                      rescue.CompletedAt <= completedToInclusive),
-                (request, rescue) => new UnconfirmedSosCandidate(
+                (request, rescue) => new
+                {
                     request.SosRequestId,
                     request.RequesterUserId,
-                    rescue.CompletedAt!.Value))
+                    RescueCompletedAt = rescue.CompletedAt!.Value
+                })
             .GroupBy(candidate => new { candidate.SosRequestId, candidate.RequesterUserId })
-            .Select(group => new UnconfirmedSosCandidate(
+            .Select(group => new
+            {
                 group.Key.SosRequestId,
                 group.Key.RequesterUserId,
-                group.Max(candidate => candidate.RescueCompletedAt)))
+                RescueCompletedAt = group.Max(candidate => candidate.RescueCompletedAt)
+            })
             .OrderBy(candidate => candidate.RescueCompletedAt)
             .Take(limit)
             .ToListAsync(cancellationToken);
+
+        return candidates
+            .Select(candidate => new UnconfirmedSosCandidate(
+                candidate.SosRequestId,
+                candidate.RequesterUserId,
+                candidate.RescueCompletedAt))
+            .ToArray();
+    }
 
     public async Task<IReadOnlyList<AbandonedRescueCandidate>> GetAbandonedRescueCandidatesAsync(
         DateTime closedFromInclusive,

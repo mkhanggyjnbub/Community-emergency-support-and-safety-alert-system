@@ -126,7 +126,7 @@ class _EvidenceManagementScreenState extends State<EvidenceManagementScreen> {
           title: const Text('Evidence Management'),
           actions: [
             IconButton(
-              tooltip: 'Evidence access requests',
+              tooltip: 'Review Evidence Access',
               onPressed: () =>
                   Navigator.pushNamed(context, AppRoutes.evidenceAccess),
               icon: const Icon(Icons.admin_panel_settings_outlined),

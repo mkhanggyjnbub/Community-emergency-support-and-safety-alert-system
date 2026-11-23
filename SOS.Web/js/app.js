@@ -1,6 +1,7 @@
 import { mountLayout } from "./components/layout.js";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
-import { createSignalRClient } from "./realtime/signalrClient.js?v=20261114.1";
+import { createSignalRClient } from "./realtime/signalrClient.js?v=20261123.1";
+import { createSupporterPresenceHeartbeat } from "./realtime/supporterPresenceHeartbeat.js?v=20261123.1";
 import { API_CONFIG } from "../config/apiConfig.js";
 import { liveLocationSharingService } from "./services/liveLocationSharingService.js";
 import { notificationService } from "./services/notificationService.js";
@@ -43,6 +44,12 @@ let activeSession = null;
 let managedNotificationSyncTimer = null;
 let managedNotificationSyncPromise = null;
 let supportAvailabilityController = null;
+const supporterPresenceHeartbeat = createSupporterPresenceHeartbeat({
+  send: () => realtimeClient?.supporterHeartbeat(),
+  onError: (error) => {
+    console.warn("Could not refresh Supporter online presence.", error);
+  },
+});
 const shownManagedNotificationIds = new Set();
 const playedNotificationSoundIds = new Set();
 const sosAlertAudioUrl = new URL("assets/audio/sos_alert.mp3", webRoot).href;
@@ -88,6 +95,15 @@ function publishRealtimeState(connected) {
   document.dispatchEvent(new Event(connected
     ? "sos:realtime-connected"
     : "sos:realtime-disconnected"));
+}
+
+function startSupporterPresenceHeartbeat() {
+  if (activeSession?.role !== "Supporter" || activeSession?.loginType !== "USER" || !realtimeStarted) return;
+  void supporterPresenceHeartbeat.start();
+}
+
+function stopSupporterPresenceHeartbeat() {
+  supporterPresenceHeartbeat.stop();
 }
 
 function managedPopupStorageKey() {
@@ -273,6 +289,7 @@ async function startNotificationRealtime() {
       });
       realtimeClient.onReconnected(() => {
         publishRealtimeState(true);
+        startSupporterPresenceHeartbeat();
         document.dispatchEvent(new Event("sos:account-sync"));
     document.dispatchEvent(new Event("sos:report-sync"));
     document.dispatchEvent(new Event("sos:supporter-registration-sync"));
@@ -284,8 +301,12 @@ async function startNotificationRealtime() {
         document.dispatchEvent(new Event("sos:credibility-support-sync"));
         document.dispatchEvent(new Event("sos:credibility-catalog-sync"));
       });
-      realtimeClient.onReconnecting(() => publishRealtimeState(false));
+      realtimeClient.onReconnecting(() => {
+        stopSupporterPresenceHeartbeat();
+        publishRealtimeState(false);
+      });
       realtimeClient.onClosed(() => {
+        stopSupporterPresenceHeartbeat();
         realtimeStarted = false;
         publishRealtimeState(false);
         retryNotificationRealtime();
@@ -293,6 +314,7 @@ async function startNotificationRealtime() {
     }
     await realtimeClient.start();
     realtimeStarted = true;
+    startSupporterPresenceHeartbeat();
     document.dispatchEvent(new Event("sos:account-sync"));
     document.dispatchEvent(new Event("sos:report-sync"));
     document.dispatchEvent(new Event("sos:supporter-registration-sync"));
@@ -307,6 +329,7 @@ async function startNotificationRealtime() {
     document.dispatchEvent(new Event("sos:credibility-support-sync"));
     document.dispatchEvent(new Event("sos:credibility-catalog-sync"));
   })().catch(() => {
+    stopSupporterPresenceHeartbeat();
     publishRealtimeState(false);
     // REST remains authoritative while realtime is unavailable.
     retryNotificationRealtime();
@@ -484,6 +507,7 @@ async function bootstrap() {
     document.addEventListener("sos:notification-sync", () => void syncManagedNotifications());
     document.addEventListener("sos:logout", () => {
       realtimeStopped = true;
+      stopSupporterPresenceHeartbeat();
       if (realtimeRetryTimer !== null) window.clearTimeout(realtimeRetryTimer);
       if (managedNotificationSyncTimer !== null) window.clearInterval(managedNotificationSyncTimer);
       realtimeRetryTimer = null;

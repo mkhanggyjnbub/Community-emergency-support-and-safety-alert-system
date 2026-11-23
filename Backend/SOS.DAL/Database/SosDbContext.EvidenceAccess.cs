@@ -69,6 +69,11 @@ public partial class SosDbContext
             entity.Property(x => x.CreatedAt).HasColumnName("created_at");
             entity.Property(x => x.Metadata).HasColumnName("metadata").HasColumnType("jsonb");
             entity.HasIndex(x => new { x.EvidenceAccessRequestId, x.CreatedAt }, "ix_evidence_access_audit_request");
+            // These relationships let EF order principal inserts before audit rows in the same SaveChanges batch.
+            entity.HasOne<EvidenceAccessRequest>().WithMany()
+                .HasForeignKey(x => x.EvidenceAccessRequestId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<EvidenceAccessGrant>().WithMany()
+                .HasForeignKey(x => x.EvidenceAccessGrantId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

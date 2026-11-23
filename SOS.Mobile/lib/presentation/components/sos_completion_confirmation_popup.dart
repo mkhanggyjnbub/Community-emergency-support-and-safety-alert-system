@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/sos_model.dart';
 import '../../services/rescue_completion_photo_service.dart';
 
+bool isSupportedSosRequesterRole(String? userType) =>
+    const {'customer', 'supporter'}.contains(userType?.trim().toLowerCase());
+
 Future<void> showSosCompletionConfirmationPopup(
   BuildContext context,
   SosCompletionConfirmation confirmation, {

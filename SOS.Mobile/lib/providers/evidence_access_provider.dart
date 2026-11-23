@@ -13,37 +13,50 @@ class EvidenceAccessProvider extends ChangeNotifier {
 
   Future<bool> load() async => _run(() async {
     final values = await Future.wait([
-      repository.requests(),
-      repository.grants(),
+      repository.reviewRequests(),
+      repository.reviewedGrants(),
     ]);
     requests = values[0] as List<EvidenceAccessRequestModel>;
     grants = values[1] as List<EvidenceAccessGrantModel>;
   });
 
-  Future<bool> sendOtp(String requestId) =>
-      _run(() => repository.sendOtp(requestId), refresh: false);
-  Future<bool> approve(String requestId, String otp) => _run(() async {
-    await repository.approve(requestId, otp);
+  Future<String?> issueReviewOtp(String requestId) async {
+    if (busy) return null;
+    busy = true;
+    error = null;
+    notifyListeners();
+    try {
+      return await repository.issueReviewOtp(requestId);
+    } catch (e) {
+      error = e is AppFailure
+          ? e.message
+          : 'The Evidence access request could not be completed.';
+      return null;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> approveReview(String requestId, String otp) => _run(() async {
+    await repository.approveReview(requestId, otp);
     await _reload();
   });
-  Future<bool> reject(String requestId) => _run(() async {
-    await repository.reject(requestId);
+  Future<bool> rejectReview(String requestId) => _run(() async {
+    await repository.rejectReview(requestId);
     await _reload();
   });
-  Future<bool> revoke(String grantId) => _run(() async {
-    await repository.revoke(grantId);
+  Future<bool> revokeReviewedGrant(String grantId) => _run(() async {
+    await repository.revokeReviewedGrant(grantId);
     await _reload();
   });
 
   Future<void> _reload() async {
-    requests = await repository.requests();
-    grants = await repository.grants();
+    requests = await repository.reviewRequests();
+    grants = await repository.reviewedGrants();
   }
 
-  Future<bool> _run(
-    Future<void> Function() action, {
-    bool refresh = true,
-  }) async {
+  Future<bool> _run(Future<void> Function() action) async {
     if (busy) return false;
     busy = true;
     error = null;

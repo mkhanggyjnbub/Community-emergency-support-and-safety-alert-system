@@ -39,6 +39,8 @@ public static class ServiceCollectionExtensions
             .Validate(options => !string.IsNullOrWhiteSpace(options.CloudName), "Cloudinary:CloudName is required.")
             .Validate(options => !string.IsNullOrWhiteSpace(options.ApiKey), "Cloudinary:ApiKey is required.")
             .Validate(options => !string.IsNullOrWhiteSpace(options.ApiSecret), "Cloudinary:ApiSecret is required.")
+            .Validate(options => options.UploadTimeoutSeconds is >= 5 and <= 60,
+                "Cloudinary:UploadTimeoutSeconds must be between 5 and 60.")
             .ValidateOnStart();
         services.AddSingleton<IEvidenceFileStorage, CloudinaryEvidenceStorage>();
         services.AddSingleton<IDangerZoneImageStorage, CloudinaryDangerZoneImageStorage>();

@@ -118,6 +118,7 @@ test("View Rescue Request exposes monitoring and targeted Supporter invitation c
   assert.doesNotMatch(html, /data-sos-filter="all"/);
   assert.doesNotMatch(html, /data-sos-filter="danger"/);
   assert.match(html, /data-supporter-picker/);
+  assert.match(html, /data-additional-request-context/);
   assert.match(html, /data-supporter-search/);
   assert.match(html, /data-supporter-area-filter/);
   assert.match(html, /All areas/);
@@ -128,8 +129,13 @@ test("View Rescue Request exposes monitoring and targeted Supporter invitation c
   assert.match(page, /sos:rescue-status-changed/);
   assert.match(page, /sos:location-updated/);
   assert.match(page, /Assigned Supporters/);
-  assert.match(page, /View Additional Requests/);
-  assert.match(page, /additional-rescue-requests\.html/);
+  assert.match(page, /Additional Supporters requested/);
+  assert.match(page, /activeAdditionalRescueRequests/);
+  assert.match(page, /dataset\.additionalRequestAlert/);
+  assert.match(page, /Coordinate Additional Rescue Request/);
+  assert.match(page, /Invite selected Supporters/);
+  assert.match(page, /openSupporterPicker\(trigger, requests\)/);
+  assert.doesNotMatch(page, /additional-rescue-requests\.html/);
   assert.doesNotMatch(page, /function reinforcementGroup/);
   assert.match(page, /supporterProgressStage\(supporter\.status\)/);
   assert.match(page, /"sos-supporter-progress"/);

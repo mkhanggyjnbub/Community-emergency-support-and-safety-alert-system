@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Evidence Access | Community SOS</title>
+  <title>View Evidence Accesses | Community SOS</title>
   <link rel="stylesheet" href="../../css/style.css">
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
@@ -15,25 +15,13 @@
     <main class="page-content">
       <section class="evidence-access" data-feature="evidence-access" aria-labelledby="page-title">
         <header class="evidence-access__header">
-          <div><p class="eyebrow">USER-APPROVED ACCESS</p><h1 id="page-title">Evidence Access</h1><p>Request a time-limited grant. Evidence stays unavailable until the owner verifies the approval OTP.</p></div>
+          <div><p class="eyebrow">USER-APPROVED ACCESS</p><h1 id="page-title">View Evidence Accesses</h1><p>Request a time-limited grant. Evidence stays unavailable until the owner verifies the approval OTP.</p></div>
           <button class="button button--secondary" type="button" data-refresh>Refresh</button>
         </header>
 
         <div class="evidence-access__grid">
-          <form class="evidence-access__card" data-request-form>
-            <h2>New access request</h2>
-            <label>Target User ID<input name="targetUserId" required placeholder="UUID"></label>
-            <label>SOS Request ID <span>(optional)</span><input name="targetSosRequestId" placeholder="UUID"></label>
-            <button class="button button--secondary" type="button" data-load-scope>Load Evidence metadata</button>
-            <fieldset><legend>Evidence scope</legend><label class="check"><input type="checkbox" name="allEvidenceForSos"> All Evidence currently attached to this SOS</label><div data-evidence-options class="scope-list"><p>Enter a User ID, then load metadata.</p></div></fieldset>
-            <label>Reason<textarea name="reason" maxlength="1000" required rows="4" placeholder="Explain why access is necessary"></textarea></label>
-            <fieldset><legend>Requested permissions</legend><label class="check"><input type="checkbox" name="view" checked> View</label><label class="check"><input type="checkbox" name="export" checked> Export</label></fieldset>
-            <p class="form-error" data-form-error role="alert" hidden></p>
-            <button class="button button--primary" type="submit" data-submit>Send request</button>
-          </form>
-
           <section class="evidence-access__card evidence-access__requests">
-            <div class="card-heading"><div><h2>Requests</h2><p>Approval grants access for 15 minutes from server time.</p></div><select data-status-filter aria-label="Filter status"><option value="">All</option><option>pending</option><option>approved</option><option>rejected</option><option>expired</option></select></div>
+            <div class="card-heading"><div><h2>Requests</h2><p>Create a request from Account Management. User approval grants access for 15 minutes.</p></div><select data-status-filter aria-label="Filter status"><option value="">All</option><option>pending</option><option>approved</option><option>rejected</option><option>expired</option></select></div>
             <p data-loading>Loading requests…</p><p data-empty hidden>No access requests yet.</p><div data-request-list class="request-list"></div>
           </section>
         </div>
@@ -41,7 +29,6 @@
     </main>
   </div>
 
-  <dialog class="access-dialog" data-evidence-dialog><article><header><div><h2 data-detail-title>Evidence</h2><p data-detail-meta></p></div><button type="button" data-close aria-label="Close">×</button></header><p data-detail-description></p><div data-attachment-list></div><p class="form-error" data-detail-error hidden></p></article></dialog>
   <script type="module" src="../../js/app.js"></script>
 </body>
 </html>

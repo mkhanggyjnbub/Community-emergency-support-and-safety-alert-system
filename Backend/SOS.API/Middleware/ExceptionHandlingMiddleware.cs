@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SOS.BLL.Exceptions;
+using SOS.Shared.Exceptions;
 using SOS.Shared.Responses;
 
 namespace SOS.API.Middleware;
@@ -80,6 +81,9 @@ public sealed class ExceptionHandlingMiddleware(
                 StatusCodes.Status410Gone,
                 ApiResponse<object>.Fail(exception.Message)),
             ProfileStorageUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
+            ExternalServiceUnavailableException => (
                 StatusCodes.Status503ServiceUnavailable,
                 ApiResponse<object>.Fail(exception.Message)),
             RequestValidationException validation => (

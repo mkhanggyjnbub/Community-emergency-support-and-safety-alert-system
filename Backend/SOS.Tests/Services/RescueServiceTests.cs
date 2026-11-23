@@ -94,6 +94,63 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
+    public async Task GetAvailableAsync_DoesNotReturnSupportersOwnSosFromStaleNotification()
+    {
+        var supporterId = Guid.CreateVersion7();
+        var sosId = Guid.CreateVersion7();
+        var rescues = new Mock<IRescueRepository>();
+        var sosRequests = new Mock<ISosRequestRepository>();
+        var users = new Mock<IUserRepository>();
+        var notifications = new Mock<INotificationRepository>();
+        users.Setup(repository => repository.GetByIdAsync(
+                It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AppUser
+            {
+                AppUserId = supporterId,
+                UserType = "Supporter",
+                Status = "active",
+                SupporterStatus = "active",
+                IsAvailableForSupport = true,
+                SupportLocation = new Point(106.70, 10.77) { SRID = 4326 }
+            });
+        notifications.Setup(repository => repository.GetNotificationsByRecipientAsync(
+                supporterId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new NotificationRecipient
+            {
+                AppUserId = supporterId,
+                Notification = new Notification
+                {
+                    NotificationType = "sos_alert",
+                    TargetType = "sos_request",
+                    TargetId = sosId
+                }
+            }]);
+        sosRequests.Setup(repository => repository.GetActiveAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SosRequest
+            {
+                SosRequestId = sosId,
+                RequesterUserId = supporterId,
+                RequesterUser = new AppUser { AppUserId = supporterId, FullName = "Same Supporter" },
+                Location = new Point(106.705, 10.775) { SRID = 4326 },
+                LocationCapturedAt = DateTime.UtcNow,
+                DangerLevel = "high",
+                Status = "pending",
+                TriggeredAt = DateTime.UtcNow
+            }]);
+        rescues.Setup(repository => repository.GetPageAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, bool>>>(),
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, object>>>(),
+                1, 100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<RescueRequest>(), 0));
+        var service = new RescueService(
+            rescues.Object, sosRequests.Object, users.Object, notifications.Object, TimeProvider.System);
+
+        var result = await service.GetAvailableAsync(supporterId);
+
+        Assert.IsEmpty(result);
+    }
+
+    [TestMethod]
     public async Task GetAvailableAsync_WhenSupporterIsBusy_ReturnsOnlyCurrentRescue()
     {
         var supporterId = Guid.CreateVersion7();

@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
@@ -21,7 +23,6 @@ public sealed class EvidenceAccessService(
     IAuthTokenRepository tokens,
     IAuthUnitOfWork unitOfWork,
     IVerificationTokenHasher tokenHasher,
-    IEmailSender emails,
     IEvidenceFileStorage files,
     INotificationRepository notifications,
     INotificationRealtimePublisher realtime,
@@ -109,36 +110,28 @@ public sealed class EvidenceAccessService(
         return await MapRequestAsync(result.Request, ct);
     }
 
-    public async Task<IReadOnlyList<EvidenceAccessRequestResponse>> GetAdminRequestsAsync(Guid adminId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<EvidenceAccessRequestResponse>> ViewEvidenceAccessesAsync(Guid adminId, CancellationToken ct = default)
     {
         await EnsureAdministratorAsync(adminId, ct);
         var rows = await access.GetRequestsForStaffAsync(adminId, ct);
         return await MapRequestsAsync(rows, ct);
     }
 
-    public async Task<IReadOnlyList<EvidenceAccessRequestResponse>> GetUserRequestsAsync(Guid userId, CancellationToken ct = default) =>
+    public async Task<IReadOnlyList<EvidenceAccessRequestResponse>> GetEvidenceAccessReviewsAsync(Guid userId, CancellationToken ct = default) =>
         await MapRequestsAsync(await access.GetRequestsForUserAsync(userId, ct), ct);
 
-    public async Task<EvidenceAccessRequestResponse> GetRequestAsync(Guid actorId, bool isStaff, Guid requestId, CancellationToken ct = default)
+    public async Task<EvidenceAccessRequestResponse> GetEvidenceAccessReviewAsync(Guid userId, Guid requestId, CancellationToken ct = default)
     {
         var request = await access.GetRequestAsync(requestId, ct) ?? throw new KeyNotFoundException("Evidence access request not found.");
-        if (isStaff)
-        {
-            await EnsureAdministratorAsync(actorId, ct);
-            if (request.RequestedByStaffId != actorId) throw new ForbiddenException("This request belongs to another administrator.");
-        }
-        else if (request.TargetUserId != actorId) throw new ForbiddenException("This request belongs to another user.");
+        if (request.TargetUserId != userId) throw new ForbiddenException("This review belongs to another user.");
         return await MapRequestAsync(request, ct);
     }
 
-    public async Task<EvidenceAccessOtpResponse> SendApprovalOtpAsync(Guid userId, Guid requestId, CancellationToken ct = default)
+    public async Task<EvidenceAccessOtpResponse> IssueEvidenceAccessReviewOtpAsync(Guid userId, Guid requestId, CancellationToken ct = default)
     {
         var delivery = await unitOfWork.ExecuteAsync(LockKey(requestId), async token =>
         {
             var request = await RequirePendingOwnedRequestAsync(userId, requestId, token);
-            var user = await users.FirstOrDefaultAsync(x => x.AppUserId == userId, token)
-                ?? throw new KeyNotFoundException("User not found.");
-            if (user.EmailVerifiedAt is null) throw new ConflictException("A verified email is required to approve Evidence access.");
             var latest = await tokens.FindLatestByContextAsync(userId, AuthConstants.EvidenceAccessApprovalPurpose, requestId, token);
             if (latest is not null && latest.CreatedAt.Add(OtpCooldown) > Now)
                 throw new AuthRateLimitException(Math.Max(1, (int)Math.Ceiling((latest.CreatedAt.Add(OtpCooldown) - Now).TotalSeconds)));
@@ -151,20 +144,13 @@ public sealed class EvidenceAccessService(
             };
             authToken.TokenHash = tokenHasher.HashOtp(authToken.TokenId, authToken.Purpose, otp);
             await tokens.AddAsync(authToken, token);
-            await AddAuditAsync(requestId, null, userId, null, null, "otp_sent", new { expiresAt = authToken.ExpiresAt }, token);
-            return (user.Email, Otp: otp, authToken.ExpiresAt);
+            await AddAuditAsync(requestId, null, userId, null, null, "otp_issued_in_app", new { expiresAt = authToken.ExpiresAt }, token);
+            return new EvidenceAccessOtpResponse(otp, authToken.ExpiresAt, (int)OtpCooldown.TotalSeconds);
         }, ct);
-        try
-        {
-            await emails.SendEmailAsync(delivery.Email, "SOS SAFETY - Evidence access approval code",
-                $"Your Evidence access approval code is: {delivery.Otp}. It expires in 5 minutes. Do not share this code.", ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception exception) { throw new EvidenceAccessEmailUnavailableException(exception); }
-        return new EvidenceAccessOtpResponse(delivery.ExpiresAt, (int)OtpCooldown.TotalSeconds);
+        return delivery;
     }
 
-    public async Task<EvidenceAccessGrantResponse> ApproveAsync(Guid userId, Guid requestId, ApproveEvidenceAccessRequest input, CancellationToken ct = default)
+    public async Task<EvidenceAccessGrantResponse> ApproveEvidenceAccessReviewAsync(Guid userId, Guid requestId, ApproveEvidenceAccessRequest input, CancellationToken ct = default)
     {
         if (!Regex.IsMatch(input.Otp ?? string.Empty, "^[0-9]{6}$", RegexOptions.CultureInvariant))
             throw new RequestValidationException("OTP must contain exactly 6 digits.");
@@ -207,7 +193,7 @@ public sealed class EvidenceAccessService(
         return await MapGrantAsync(outcome.Grant, ct);
     }
 
-    public async Task RejectAsync(Guid userId, Guid requestId, CancellationToken ct = default)
+    public async Task RejectEvidenceAccessReviewAsync(Guid userId, Guid requestId, CancellationToken ct = default)
     {
         var result = await unitOfWork.ExecuteAsync(LockKey(requestId), async token =>
         {
@@ -222,7 +208,7 @@ public sealed class EvidenceAccessService(
         await PublishStaffAsync(result.RequestedByStaffId, result.Notice, ct);
     }
 
-    public async Task<IReadOnlyList<EvidenceAccessGrantResponse>> GetUserGrantsAsync(Guid userId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<EvidenceAccessGrantResponse>> GetReviewedEvidenceAccessGrantsAsync(Guid userId, CancellationToken ct = default)
     {
         var grants = await access.GetGrantsForUserAsync(userId, ct);
         var result = new List<EvidenceAccessGrantResponse>(grants.Count);
@@ -230,7 +216,7 @@ public sealed class EvidenceAccessService(
         return result;
     }
 
-    public async Task RevokeAsync(Guid userId, Guid grantId, CancellationToken ct = default)
+    public async Task RevokeEvidenceAccessReviewAsync(Guid userId, Guid grantId, CancellationToken ct = default)
     {
         var result = await unitOfWork.ExecuteAsync($"evidence-access:grant:{grantId:N}", async token =>
         {
@@ -248,7 +234,7 @@ public sealed class EvidenceAccessService(
         if (result.Notice is not null) await PublishStaffAsync(result.GrantedToStaffId, result.Notice, ct);
     }
 
-    public async Task<GrantedEvidenceResponse> GetGrantedEvidenceAsync(Guid adminId, Guid grantId, Guid evidenceId, CancellationToken ct = default)
+    public async Task<GrantedEvidenceResponse> ViewEvidenceAccessAsync(Guid adminId, Guid grantId, Guid evidenceId, CancellationToken ct = default)
     {
         var row = await ValidatePermissionAsync(adminId, grantId, evidenceId, "view", ct);
         await AddAccessAuditAndSaveAsync(row.Grant, adminId, evidenceId, "evidence_viewed", new { }, ct);
@@ -258,7 +244,7 @@ public sealed class EvidenceAccessService(
                 x.EvidenceAttachmentId, x.MediaType, x.FileSizeBytes, x.CapturedAt, x.SortOrder)).ToArray());
     }
 
-    public async Task<GrantedEvidenceExportManifestResponse> GetExportManifestAsync(Guid adminId, Guid grantId,
+    public async Task<GrantedEvidenceExportManifestResponse> GetEvidenceAccessExportManifestAsync(Guid adminId, Guid grantId,
         Guid evidenceId, CancellationToken ct = default)
     {
         var row = await ValidatePermissionAsync(adminId, grantId, evidenceId, "export", ct);
@@ -268,7 +254,106 @@ public sealed class EvidenceAccessService(
                 x.EvidenceAttachmentId, x.MediaType, x.FileSizeBytes, x.CapturedAt, x.SortOrder)).ToArray());
     }
 
-    public async Task<EvidenceAccessFile> DownloadGrantedAttachmentAsync(Guid adminId, Guid grantId, Guid evidenceId,
+    public async Task<EvidenceAccessFile> ExportEvidenceAccessAsync(Guid adminId, Guid grantId,
+        CancellationToken ct = default)
+    {
+        var grant = await ValidateGrantPermissionAsync(adminId, grantId, "export", ct);
+        var archiveStream = new MemoryStream();
+        var manifestEvidence = new List<object>();
+        var attachmentCount = 0;
+
+        using (var archive = new ZipArchive(archiveStream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var evidenceIndex = 0;
+            foreach (var item in grant.Request.Items.OrderBy(x => x.EvidenceId))
+            {
+                ct.ThrowIfCancellationRequested();
+                var row = await access.GetEvidenceAsync(grant.TargetUserId, item.EvidenceId, ct)
+                    ?? throw new KeyNotFoundException("Evidence not found.");
+                evidenceIndex++;
+                var folder = $"evidence-{evidenceIndex:D2}_{SafeArchiveSegment(row.EvidenceTitle)}";
+                var manifestAttachments = new List<object>();
+                var attachmentIndex = 0;
+
+                var infoEntry = archive.CreateEntry($"{folder}/evidence-info.txt", CompressionLevel.Fastest);
+                await using (var infoStream = infoEntry.Open())
+                await using (var writer = new StreamWriter(infoStream, new UTF8Encoding(false)))
+                {
+                    var info = string.Join(Environment.NewLine,
+                        $"Title: {row.EvidenceTitle}",
+                        $"Description: {row.Description ?? "No description"}",
+                        $"Evidence ID: {row.EvidenceId}",
+                        $"SOS Request ID: {row.SosRequestId?.ToString() ?? "None"}",
+                        $"Created at (UTC): {row.CreatedAt:O}");
+                    await writer.WriteAsync(info.AsMemory(), ct);
+                }
+
+                foreach (var attachment in row.Attachments.OrderBy(x => x.SortOrder))
+                {
+                    var storedFileName = GetStoredFileName(attachment.FileUrl)
+                        ?? throw new ConflictException("Evidence attachment storage reference is invalid.");
+                    var content = await files.DownloadAsync(grant.TargetUserId, storedFileName, ct)
+                        ?? throw new KeyNotFoundException("Evidence attachment file not found.");
+                    attachmentIndex++;
+                    attachmentCount++;
+                    var extension = Path.GetExtension(storedFileName).ToLowerInvariant();
+                    var entryPath = $"{folder}/attachment-{attachmentIndex:D2}_{attachment.EvidenceAttachmentId:N}{extension}";
+                    var entry = archive.CreateEntry(entryPath, CompressionLevel.Fastest);
+                    await using (var entryStream = entry.Open())
+                    {
+                        await entryStream.WriteAsync(content.Bytes, ct);
+                    }
+
+                    manifestAttachments.Add(new
+                    {
+                        attachmentId = attachment.EvidenceAttachmentId,
+                        attachment.MediaType,
+                        attachment.FileSizeBytes,
+                        attachment.CapturedAt,
+                        attachment.SortOrder,
+                        file = entryPath,
+                        sha256 = Convert.ToHexStringLower(SHA256.HashData(content.Bytes))
+                    });
+                }
+
+                manifestEvidence.Add(new
+                {
+                    evidenceId = row.EvidenceId,
+                    row.SosRequestId,
+                    title = row.EvidenceTitle,
+                    row.Description,
+                    row.CreatedAt,
+                    attachments = manifestAttachments
+                });
+            }
+
+            var manifestEntry = archive.CreateEntry("manifest.json", CompressionLevel.Fastest);
+            await using var manifestStream = manifestEntry.Open();
+            await JsonSerializer.SerializeAsync(manifestStream, new
+            {
+                grantId = grant.EvidenceAccessGrantId,
+                requestId = grant.EvidenceAccessRequestId,
+                grant.TargetUserId,
+                grant.GrantedAt,
+                grant.ExpiresAt,
+                exportedAt = Now,
+                evidence = manifestEvidence
+            }, cancellationToken: ct);
+        }
+
+        var bytes = archiveStream.ToArray();
+        await AddAuditAsync(grant.EvidenceAccessRequestId, grant.EvidenceAccessGrantId, null, adminId, null,
+            "evidence_archive_exported", new
+            {
+                evidenceCount = manifestEvidence.Count,
+                attachmentCount,
+                sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes))
+            }, ct);
+        await access.SaveChangesAsync(ct);
+        return new EvidenceAccessFile(bytes, "application/zip", $"evidence-access-{grantId:N}.zip");
+    }
+
+    public async Task<EvidenceAccessFile> DownloadEvidenceAccessAttachmentAsync(Guid adminId, Guid grantId, Guid evidenceId,
         Guid attachmentId, bool export, CancellationToken ct = default)
     {
         var row = await ValidatePermissionAsync(adminId, grantId, evidenceId, export ? "export" : "view", ct);
@@ -288,9 +373,22 @@ public sealed class EvidenceAccessService(
     private async Task<(EvidenceAccessGrant Grant, Evidence Evidence)> ValidatePermissionAsync(Guid adminId, Guid grantId,
         Guid evidenceId, string permission, CancellationToken ct)
     {
+        var grant = await ValidateGrantPermissionAsync(adminId, grantId, permission, ct);
+        if (!grant.Request.Items.Any(x => x.EvidenceId == evidenceId))
+            throw new ForbiddenException("Evidence is outside the approved scope.");
+        var row = await access.GetEvidenceAsync(grant.TargetUserId, evidenceId, ct)
+            ?? throw new KeyNotFoundException("Evidence not found.");
+        return (grant, row);
+    }
+
+    private async Task<EvidenceAccessGrant> ValidateGrantPermissionAsync(Guid adminId, Guid grantId,
+        string permission, CancellationToken ct)
+    {
         await EnsureAdministratorAsync(adminId, ct);
-        var grant = await access.GetGrantAsync(grantId, ct) ?? throw new KeyNotFoundException("Evidence access grant not found.");
-        if (grant.GrantedToStaffId != adminId) throw new ForbiddenException("This permission belongs to another administrator.");
+        var grant = await access.GetGrantAsync(grantId, ct)
+            ?? throw new KeyNotFoundException("Evidence access grant not found.");
+        if (grant.GrantedToStaffId != adminId)
+            throw new ForbiddenException("This permission belongs to another administrator.");
         if (grant.Request.Status != "approved" || grant.RevokedAt is not null || grant.Status == "revoked")
             throw new ForbiddenException("Evidence access permission has expired or was revoked.");
         if (grant.ExpiresAt <= Now || grant.Status == "expired")
@@ -307,11 +405,7 @@ public sealed class EvidenceAccessService(
         if (grant.Status != "active") throw new ForbiddenException("Evidence access permission is not active.");
         if (!grant.Permissions.Contains(permission, StringComparer.Ordinal))
             throw new ForbiddenException($"The grant does not include {permission} permission.");
-        if (!grant.Request.Items.Any(x => x.EvidenceId == evidenceId))
-            throw new ForbiddenException("Evidence is outside the approved scope.");
-        var row = await access.GetEvidenceAsync(grant.TargetUserId, evidenceId, ct)
-            ?? throw new KeyNotFoundException("Evidence not found.");
-        return (grant, row);
+        return grant;
     }
 
     private async Task<EvidenceAccessRequest> RequirePendingOwnedRequestAsync(Guid userId, Guid requestId, CancellationToken ct)
@@ -447,6 +541,14 @@ public sealed class EvidenceAccessService(
         var name = path.Split('/').LastOrDefault();
         return path.Contains("/api/evidence/file/", StringComparison.OrdinalIgnoreCase)
             && name is not null && StoredFileName.IsMatch(name) ? name : null;
+    }
+
+    private static string SafeArchiveSegment(string value)
+    {
+        var cleaned = Regex.Replace(value.Trim(), @"[^\p{L}\p{N}\-_ ]+", "_");
+        cleaned = Regex.Replace(cleaned, @"\s+", "-").Trim('-', '_');
+        if (cleaned.Length > 80) cleaned = cleaned[..80].TrimEnd('-', '_');
+        return cleaned.Length == 0 ? "Evidence" : cleaned;
     }
 
     private static string LockKey(Guid requestId) => $"evidence-access:request:{requestId:N}";

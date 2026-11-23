@@ -597,6 +597,34 @@ void main() {
     provider.dispose();
   });
 
+  test(
+    'loads requester completion confirmation despite stale local SOS identity',
+    () async {
+      final confirmation = SosCompletionConfirmation(
+        id: 'confirmation-1',
+        initiatedByRescueRequestId: 'rescue-1',
+        attemptNumber: 1,
+        status: 'pending',
+        startedAt: DateTime.utc(2026, 11, 23, 12),
+        expiresAt: DateTime.utc(2026, 11, 23, 12, 5),
+      );
+      final repository = _FakeSosRepository()
+        ..requests.add(_FakeSosRepository.sos())
+        ..tracking = SosTrackingSnapshot(
+          sosRequestId: 'server-sos-2',
+          supporters: const [],
+          completionConfirmation: confirmation,
+        );
+      final provider = SosProvider(repository, _FakeLocationService());
+      addTearDown(provider.dispose);
+      await provider.initialize();
+
+      final result = await provider.loadCompletionConfirmation('server-sos-2');
+
+      expect(result, same(confirmation));
+    },
+  );
+
   testWidgets('dispatches emergency contacts after SOS is saved locally', (
     tester,
   ) async {

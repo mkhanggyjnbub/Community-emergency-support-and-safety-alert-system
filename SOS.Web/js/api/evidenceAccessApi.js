@@ -9,18 +9,21 @@ export const evidenceAccessApi = {
     return apiClient.get(`/evidence-access/metadata?${query}`);
   },
   create: (body) => apiClient.post("/evidence-access/requests", body),
-  requests: () => apiClient.get("/evidence-access/requests"),
-  detail: (id) => apiClient.get(`/evidence-access/requests/${encode(id)}`),
-  evidence: (grantId, evidenceId) => apiClient.get(
-    `/evidence-access/grants/${encode(grantId)}/evidence/${encode(evidenceId)}/view`,
+  viewAccesses: () => apiClient.get("/evidence-access/accesses"),
+  viewAccess: (grantId, evidenceId) => apiClient.get(
+    `/evidence-access/accesses/${encode(grantId)}/evidence/${encode(evidenceId)}`,
   ),
   exportManifest: (grantId, evidenceId) => apiClient.get(
-    `/evidence-access/grants/${encode(grantId)}/evidence/${encode(evidenceId)}/export-manifest`,
+    `/evidence-access/exports/${encode(grantId)}/evidence/${encode(evidenceId)}/manifest`,
+  ),
+  exportAccess: (grantId) => apiClient.getBlob(
+    `/evidence-access/exports/${encode(grantId)}`,
+    { timeoutMs: 120_000 },
   ),
   viewAttachment: (grantId, evidenceId, attachmentId) => apiClient.getBlob(
-    `/evidence-access/grants/${encode(grantId)}/evidence/${encode(evidenceId)}/attachments/${encode(attachmentId)}/view`,
+    `/evidence-access/accesses/${encode(grantId)}/evidence/${encode(evidenceId)}/attachments/${encode(attachmentId)}`,
   ),
   exportAttachment: (grantId, evidenceId, attachmentId) => apiClient.getBlob(
-    `/evidence-access/grants/${encode(grantId)}/evidence/${encode(evidenceId)}/attachments/${encode(attachmentId)}/export`,
+    `/evidence-access/exports/${encode(grantId)}/evidence/${encode(evidenceId)}/attachments/${encode(attachmentId)}`,
   ),
 };

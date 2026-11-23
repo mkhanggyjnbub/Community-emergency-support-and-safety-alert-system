@@ -3,7 +3,8 @@ BEGIN;
 ALTER TABLE auth_token ADD COLUMN IF NOT EXISTS context_id uuid;
 ALTER TABLE auth_token DROP CONSTRAINT IF EXISTS auth_token_purpose_check;
 ALTER TABLE auth_token ADD CONSTRAINT auth_token_purpose_check CHECK (
-    purpose IN ('email_verification', 'password_reset', 'evidence_recovery', 'evidence_access_approval', 'otp'));
+    purpose IN ('ACCESS_TOKEN', 'REFRESH_TOKEN', 'email_verification', 'password_reset',
+        'evidence_recovery', 'evidence_access_approval', 'otp'));
 
 CREATE TABLE IF NOT EXISTS evidence_access_request (
     evidence_access_request_id uuid PRIMARY KEY DEFAULT uuidv7(),

@@ -77,6 +77,7 @@ import '../providers/sos_provider.dart';
 import '../providers/safety_circle_provider.dart';
 import '../providers/user_provider.dart';
 import '../providers/violation_behavior_provider.dart';
+import '../presentation/components/evidence_access_otp_dialog.dart';
 import '../presentation/components/managed_notification_popup.dart';
 import '../presentation/components/sos_completion_confirmation_popup.dart';
 import '../presentation/screens/auth/auth_gate.dart';
@@ -233,7 +234,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
           );
         }
         if (notification.type == 'sos_completion_confirmation' &&
-            currentRole == 'Customer') {
+            isSupportedSosRequesterRole(currentRole)) {
           _showSosCompletionConfirmation(notification);
         }
         if (notification.type == 'sos_support_continued' &&
@@ -250,7 +251,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
               'sos_completion_confirmed',
               'sos_completion_auto_closed',
             }.contains(notification.type) &&
-            currentRole == 'Customer' &&
+            isSupportedSosRequesterRole(currentRole) &&
             notification.targetId != null) {
           unawaited(
             _sosProvider.receiveCompletionClosed(notification.targetId!),
@@ -442,6 +443,9 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _syncSupporterPresence();
+      if (_sessionProvider.canUseRemoteServices) {
+        unawaited(_notificationProvider.load());
+      }
     } else {
       unawaited(_notificationRealtime.stopSupporterPresence());
     }
@@ -485,7 +489,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
         barrierDismissible: false,
         builder: (dialog) => AlertDialog(
           icon: const Icon(Icons.admin_panel_settings_outlined, size: 48),
-          title: const Text('Evidence access request'),
+          title: const Text('Review Evidence Access'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -513,46 +517,24 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
       );
       if (!mounted || !context.mounted || decision == null) return;
       if (!decision) {
-        if (await _evidenceAccessProvider.reject(request.id)) {
+        if (await _evidenceAccessProvider.rejectReview(request.id)) {
           await _notificationProvider.open(notification.id);
         }
         return;
       }
-      if (!await _evidenceAccessProvider.sendOtp(request.id) ||
-          !context.mounted) {
+      final issuedOtp = await _evidenceAccessProvider.issueReviewOtp(
+        request.id,
+      );
+      if (issuedOtp == null || !context.mounted) {
         return;
       }
-      final otpController = TextEditingController();
-      final otp = await showDialog<String>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialog) => AlertDialog(
-          title: const Text('Enter approval OTP'),
-          content: TextField(
-            controller: otpController,
-            autofocus: true,
-            maxLength: 6,
-            keyboardType: TextInputType.number,
-            obscureText: true,
-            decoration: const InputDecoration(
-              helperText: 'The code expires in 5 minutes.',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, otpController.text.trim()),
-              child: const Text('Confirm'),
-            ),
-          ],
-        ),
+      final otp = await showEvidenceAccessOtpDialog(
+        context,
+        reason: request.reason,
+        issuedOtp: issuedOtp,
       );
-      otpController.dispose();
-      if (otp != null && RegExp(r'^\d{6}$').hasMatch(otp)) {
-        if (await _evidenceAccessProvider.approve(request.id, otp)) {
+      if (otp != null && context.mounted) {
+        if (await _evidenceAccessProvider.approveReview(request.id, otp)) {
           await _notificationProvider.open(notification.id);
         }
       }
