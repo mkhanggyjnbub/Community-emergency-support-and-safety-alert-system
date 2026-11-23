@@ -116,18 +116,32 @@ public sealed class CommentService : ICommentService
             throw new DuplicateCommentException();
         }
 
-        var rateLimit = await _rateLimitStore.TryReserveAsync(
-            new CommentRateLimitRequest(
+        var rateLimitRequest = new CommentRateLimitRequest(
+            authorUserId,
+            targetType,
+            request.TargetId,
+            contentHash,
+            _rateLimitOptions.CooldownSeconds,
+            _rateLimitOptions.ShortTermLimit,
+            _rateLimitOptions.ShortTermWindowSeconds,
+            _rateLimitOptions.DuplicateWindowSeconds,
+            _rateLimitOptions.MaxRetryAfterSeconds);
+        var rateLimit = await _rateLimitStore.TryReserveAsync(rateLimitRequest, cancellationToken);
+        if (rateLimit.Outcome == CommentRateLimitOutcome.Duplicate)
+        {
+            recentContents = await _repository.GetRecentContentsAsync(
                 authorUserId,
                 targetType,
                 request.TargetId,
-                contentHash,
-                _rateLimitOptions.CooldownSeconds,
-                _rateLimitOptions.ShortTermLimit,
-                _rateLimitOptions.ShortTermWindowSeconds,
-                _rateLimitOptions.DuplicateWindowSeconds,
-                _rateLimitOptions.MaxRetryAfterSeconds),
-            cancellationToken);
+                now.UtcDateTime.AddSeconds(-_rateLimitOptions.DuplicateWindowSeconds),
+                cancellationToken);
+            if (recentContents.Any(item => ComputeDuplicateHash(item) == contentHash))
+                throw new DuplicateCommentException();
+            var removed = await _rateLimitStore.RemoveDuplicateAsync(
+                authorUserId, targetType, request.TargetId, contentHash, cancellationToken);
+            if (!removed) throw new CommentRateLimitUnavailableException();
+            rateLimit = await _rateLimitStore.TryReserveAsync(rateLimitRequest, cancellationToken);
+        }
         if (rateLimit.Outcome == CommentRateLimitOutcome.Unavailable)
             throw new CommentRateLimitUnavailableException();
         if (rateLimit.Outcome == CommentRateLimitOutcome.Duplicate)
@@ -336,6 +350,16 @@ public sealed class CommentService : ICommentService
             _timeProvider.GetUtcNow().UtcDateTime,
             cancellationToken);
         if (!deleted) throw new KeyNotFoundException("Comment not found.");
+        var duplicateRemoved = await _rateLimitStore.RemoveDuplicateAsync(
+            comment.AuthorUserId,
+            comment.TargetType,
+            comment.TargetId,
+            ComputeDuplicateHash(comment.Content),
+            CancellationToken.None);
+        if (!duplicateRemoved)
+            _logger?.LogWarning(
+                "The Redis duplicate key for deleted comment {CommentId} could not be removed immediately.",
+                comment.CommentId);
         if (_realtimePublisher is not null)
         {
             await _realtimePublisher.PublishDeletedAsync(

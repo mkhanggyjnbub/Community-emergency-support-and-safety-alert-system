@@ -104,7 +104,13 @@ export function createMapComments(targetType, targetId, session, access = {}) {
   status.setAttribute("role", "status");
   const accessHint = element("p", "map-comments__access");
   const renderAccessHint = (decision) => {
-    if (!Number.isFinite(Number(decision?.maxUsage)) || decision?.isAllowed !== true) {
+    const maximum = Number(decision?.maxUsage);
+    const remaining = Number(decision?.remainingUsage);
+    const windowMinutes = Number(decision?.windowMinutes);
+    if (decision?.isAllowed !== true
+        || !Number.isFinite(maximum) || maximum <= 0
+        || !Number.isFinite(remaining) || remaining < 0
+        || !Number.isFinite(windowMinutes) || windowMinutes <= 0) {
       accessHint.hidden = true;
       accessHint.textContent = "";
       return;
@@ -112,7 +118,7 @@ export function createMapComments(targetType, targetId, session, access = {}) {
     const reset = decision.resetAt
       ? ` Resets ${new Date(decision.resetAt).toLocaleString()}.`
       : "";
-    accessHint.textContent = `${Number(decision.remainingUsage ?? 0)} of ${Number(decision.maxUsage)} comments remain in the current quota window.${reset}`;
+    accessHint.textContent = `${remaining} of ${maximum} comments remain in the current quota window.${reset}`;
     accessHint.hidden = false;
   };
   const list = element("div", "map-comments__list");

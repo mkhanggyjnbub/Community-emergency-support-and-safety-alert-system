@@ -125,21 +125,54 @@ public sealed class CredibilityAccessService(
             return accessPolicy.Evaluate(code, user.CredibilityScore, suspended, active);
         }
         if (rule is null)
-            return accessPolicy.Evaluate(code, user.CredibilityScore, suspended, active);
+            return await EvaluateFallbackAsync(user, code, suspended, active, now, cancellationToken);
+
+        var accessType = rule.AccessType.Trim().ToUpperInvariant();
+        if (!CredibilityAccessModes.All.Contains(accessType))
+            return await EvaluateFallbackAsync(user, code, suspended, active, now, cancellationToken);
+
+        var limited = accessType is CredibilityAccessModes.Limit or CredibilityAccessModes.LimitReview;
+        if (limited && (rule.MaxUsage is not > 0 || rule.WindowMinutes is not > 0))
+            return await EvaluateFallbackAsync(user, code, suspended, active, now, cancellationToken);
 
         int? remaining = null;
         DateTime? resetAt = null;
-        if (rule.AccessType is CredibilityAccessModes.Limit or CredibilityAccessModes.LimitReview
-            && rule.MaxUsage is > 0 && rule.WindowMinutes is > 0)
+        if (limited)
         {
             var usage = await ruleRepository.GetUsageAsync(user.AppUserId, code, rule.WindowMinutes.Value,
                 now, cancellationToken);
             remaining = Math.Max(0, rule.MaxUsage.Value - usage.Used);
             resetAt = usage.ResetAt;
         }
-        return accessPolicy.EvaluateRule(code, user.CredibilityScore, rule.AccessType, rule.MaxUsage,
+        var maximum = limited ? rule.MaxUsage : null;
+        var window = limited ? rule.WindowMinutes : null;
+        return accessPolicy.EvaluateRule(code, user.CredibilityScore, accessType, maximum,
             remaining, resetAt, rule.RestrictionRuleId, rule.Version, suspended, active) with
-            { WindowMinutes = rule.WindowMinutes };
+            { WindowMinutes = window };
+    }
+
+    private async Task<CredibilityAccessDecision> EvaluateFallbackAsync(
+        AppUser user,
+        string featureCode,
+        bool suspended,
+        bool active,
+        DateTime utcNow,
+        CancellationToken cancellationToken)
+    {
+        var fallback = accessPolicy.Evaluate(featureCode, user.CredibilityScore, suspended, active);
+        if (ruleRepository is null
+            || fallback.AccessMode is not (CredibilityAccessModes.Limit or CredibilityAccessModes.LimitReview)
+            || fallback.MaxUsage is not > 0
+            || fallback.WindowMinutes is not > 0)
+            return fallback;
+
+        var usage = await ruleRepository.GetUsageAsync(user.AppUserId, featureCode,
+            fallback.WindowMinutes.Value, utcNow, cancellationToken);
+        return fallback with
+        {
+            RemainingUsage = Math.Max(0, fallback.MaxUsage.Value - usage.Used),
+            ResetAt = usage.ResetAt
+        };
     }
 
     private async Task<AppUser> GetCurrentUserAsync(Guid userId, CancellationToken cancellationToken)
