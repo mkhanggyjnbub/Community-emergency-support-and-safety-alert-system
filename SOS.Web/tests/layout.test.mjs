@@ -42,6 +42,7 @@ class Element extends EventTarget {
   setAttribute(key, value) { this.attributes[key] = value; }
   getAttribute(key) { return this.attributes[key] ?? null; }
   removeAttribute(key) { delete this.attributes[key]; }
+  hasAttribute(key) { return key in this.attributes; }
   toggleAttribute(key, force) { if (force) this.setAttribute(key, ""); else this.removeAttribute(key); }
   focus() { document.activeElement = this; }
   set innerHTML(html) {
@@ -142,6 +143,7 @@ for (const [role, moderation] of [
     assert.equal(sidebar.querySelector('[data-nav-path="/index.html"]'), null);
     assert.ok(sidebar.querySelector('[data-nav-path="/pages/dashboard/dashboard.html"]'));
     assert.equal(Boolean(sidebar.querySelector('[data-nav-path="/pages/sos/sos-monitoring.html"]')), role === 'Dispatcher');
+    assert.equal(sidebar.querySelector('[data-nav-path="/pages/rescue/rescue-management.html"]'), null);
     assert.ok(sidebar.querySelector('[data-nav-path="/pages/map/map.html"]'));
     assert.equal(!!sidebar.querySelector("[data-map-moderator-only]"), moderation);
     assert.equal(Boolean(sidebar.querySelector("[data-account-management]")), role === 'Administrator');
@@ -164,12 +166,38 @@ for (const [role, moderation] of [
       moderation ? "/pages/map/checkpoint-moderation.html" : "/pages/dashboard/dashboard.html");
     const toggle = header.querySelector("[data-navigation-toggle]");
     assert.equal(toggle.getAttribute("aria-controls"), "app-navigation");
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
     toggle.dispatchEvent(new Event("click"));
-    assert.equal(shell.getAttribute("data-navigation-open"), "");
+    assert.equal(shell.getAttribute("data-sidebar-collapsed"), "");
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    toggle.dispatchEvent(new Event("click"));
+    assert.equal(shell.getAttribute("data-sidebar-collapsed"), null);
     document.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
-    assert.equal(shell.getAttribute("data-navigation-open"), null);
+    assert.equal(shell.getAttribute("data-sidebar-collapsed"), null);
   });
 }
+
+test("staff hamburger collapses the desktop sidebar and preserves the preference", async () => {
+  const shell = setup();
+  const preferences = new Map();
+  window.localStorage = {
+    getItem: (key) => preferences.get(key) ?? null,
+    setItem: (key, value) => preferences.set(key, value),
+  };
+  const session = { role: "Administrator", loginType: "STAFF" };
+  await mountLayout(shell, session);
+  const toggle = shell.querySelector("[data-navigation-toggle]");
+
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  toggle.dispatchEvent(new Event("click"));
+  assert.equal(shell.getAttribute("data-sidebar-collapsed"), "");
+  assert.equal(toggle.getAttribute("aria-label"), "Expand navigation sidebar");
+  assert.equal(preferences.get("sos:staff-sidebar-collapsed"), "true");
+
+  await mountLayout(shell, session);
+  assert.equal(shell.getAttribute("data-sidebar-collapsed"), "");
+  assert.equal(shell.querySelector("[data-navigation-toggle]").getAttribute("aria-expanded"), "false");
+});
 
 test("public layout keeps sign-in and hides protected account actions", async () => {
   setup();
@@ -210,6 +238,36 @@ test("app pages use the shared entrypoint and leave sidebar mounting to the sess
     assert.doesNotMatch(source, /<header data-component="navbar"/, file);
   }
   assert.ok(shells > 0);
+});
+
+test("every branded page loads the shared UI system after feature styles", async () => {
+  const webRoot = new URL("../", import.meta.url);
+  const files = await readdir(webRoot, { recursive: true });
+  let brandedPages = 0;
+  for (const file of files.filter((file) => file.endsWith(".html"))) {
+    const source = await readFile(new URL(file.replaceAll("\\", "/"), webRoot), "utf8");
+    if (!source.includes("css/style.css")) continue;
+    brandedPages++;
+    const sharedUiIndex = source.lastIndexOf("css/components/ui.css");
+    assert.notEqual(sharedUiIndex, -1, `${file} must load the shared UI stylesheet`);
+    assert.ok(sharedUiIndex > source.lastIndexOf("css/pages/"), `${file} must load shared UI after page styles`);
+  }
+  assert.ok(brandedPages > 0);
+});
+
+test("collapsed staff layout stays narrow on the fullscreen map without page-load shifting", async () => {
+  const layoutCss = await readFile(new URL("../css/layout/layout.css", import.meta.url), "utf8");
+  const mapCss = await readFile(new URL("../css/pages/map.css", import.meta.url), "utf8");
+  const appSource = await readFile(new URL("../js/app.js", import.meta.url), "utf8");
+  const mapSource = await readFile(new URL("../js/pages/mapPage.js", import.meta.url), "utf8");
+
+  assert.doesNotMatch(layoutCss, /transition:\s*grid-template-columns/);
+  assert.match(
+    mapCss,
+    /\.map-fullscreen-page \.app-shell\[data-layout="staff"\]\[data-sidebar-collapsed\][^{]*\{[^}]*grid-template-columns:\s*5rem/s,
+  );
+  assert.ok(appSource.indexOf("await mountLayout") < appSource.indexOf("shell.hidden = false"));
+  assert.match(mapSource, /new ResizeObserver\([\s\S]*?map\.resize\(\)/);
 });
 
 

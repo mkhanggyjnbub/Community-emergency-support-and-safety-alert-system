@@ -222,7 +222,7 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task CreateManagedDangerousRouteAsync_WithImage_StoresManagerPhoto()
+    public async Task CreateManagedDangerousRouteAsync_WithoutExpiration_StoresIndefiniteRoute()
     {
         var repository = new DangerousRouteRepositoryStub();
         var service = CreateService(repository);
@@ -238,8 +238,7 @@ public sealed class DangerousRouteServiceTests
 
         Assert.IsNotNull(route.ImageUrl);
         Assert.AreEqual(ModeratorId, repository.Items.Single().ImageOwnerId);
-        Assert.IsNotNull(route.ExpiresAt);
-        Assert.AreEqual(24, (route.ExpiresAt.Value - route.CreatedAt).TotalHours, 0.01);
+        Assert.IsNull(route.ExpiresAt);
     }
 
     [TestMethod]

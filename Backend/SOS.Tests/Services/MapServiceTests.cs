@@ -282,7 +282,7 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
-    public async Task CreateDangerZoneAsync_OpenBoundary_IsClosedAndDefaultsToPending()
+    public async Task CreateDangerZoneAsync_WithoutExpiration_CreatesIndefinitePendingZone()
     {
         var repository = new DangerZoneRepositoryStub();
         var images = new DangerZoneImageStorageStub();
@@ -307,8 +307,7 @@ public sealed class MapServiceTests
         Assert.AreEqual("pending", result.Status);
         Assert.HasCount(4, result.Boundary);
         Assert.AreEqual(result.Boundary[0], result.Boundary[^1]);
-        Assert.IsNotNull(result.ExpiresAt);
-        Assert.AreEqual(24, (result.ExpiresAt.Value - result.CreatedAt).TotalHours, 0.01);
+        Assert.IsNull(result.ExpiresAt);
     }
 
     [TestMethod]

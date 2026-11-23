@@ -23,8 +23,7 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
         if (!includeUnapproved)
             query = query.Where(item => item.Status == "approved"
                 && item.Visibility == "public"
-                && item.ExpiresAt != null
-                && item.ExpiresAt > DateTime.UtcNow);
+                && (item.ExpiresAt == null || item.ExpiresAt > DateTime.UtcNow));
         var routes = await query.OrderByDescending(item => item.CreatedAt).ToListAsync(cancellationToken);
         return routes.Select(route => ToData(route)).ToArray();
     }
@@ -38,8 +37,7 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
             item => item.RouteId == routeId && (includeUnapproved
                 || (item.Status == "approved"
                     && item.Visibility == "public"
-                    && item.ExpiresAt != null
-                    && item.ExpiresAt > DateTime.UtcNow)),
+                    && (item.ExpiresAt == null || item.ExpiresAt > DateTime.UtcNow))),
             cancellationToken);
         return route is null ? null : ToData(route);
     }
@@ -334,7 +332,7 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
     private static bool IsPublic(DangerousRoute route) =>
         string.Equals(route.Status, "approved", StringComparison.OrdinalIgnoreCase)
         && string.Equals(route.Visibility, "public", StringComparison.OrdinalIgnoreCase)
-        && route.ExpiresAt > DateTime.UtcNow;
+        && (route.ExpiresAt is null || route.ExpiresAt > DateTime.UtcNow);
 
     private static DangerousRouteChangePayload ParsePayload(string reason) =>
         JsonSerializer.Deserialize<DangerousRouteChangePayload>(reason)
