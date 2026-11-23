@@ -406,7 +406,6 @@ async function bootstrap() {
       const { mountRoleDashboard } = await import('./pages/dashboard/dashboardPage.js');
       mountRoleDashboard(dashboardPage, session);
     }
-    shell.hidden = false;
   } else if (homePage) {
     try {
       session = await authService.getSession();
@@ -444,7 +443,10 @@ async function bootstrap() {
       });
   }
 
-  if (!homePage) await mountLayout(shell ?? document, session);
+  if (!homePage) {
+    await mountLayout(shell ?? document, session);
+    if (shell) shell.hidden = false;
+  }
   document.querySelectorAll('[data-ekyc-user-entry]').forEach(link => { link.hidden = session?.loginType !== 'USER'; });
   if (session?.role !== "Administrator") {
     document.querySelectorAll("[data-violation-viewer], [data-penalty-viewer]").forEach((link) => link.remove());

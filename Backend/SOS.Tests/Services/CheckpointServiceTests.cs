@@ -21,7 +21,7 @@ public sealed class CheckpointServiceTests
     private static readonly Guid ModeratorId = Guid.Parse("0199a002-0000-7000-8000-000000000001");
 
     [TestMethod]
-    public async Task CreateCheckpointAsync_ValidNearbySubmission_CreatesPendingCheckpoint()
+    public async Task CreateCheckpointAsync_WithoutExpiration_CreatesIndefinitePendingCheckpoint()
     {
         var repository = new CheckpointRepositoryStub();
         var storage = new FileStorageStub();
@@ -51,8 +51,7 @@ public sealed class CheckpointServiceTests
         Assert.AreEqual("create", notifier.PendingRequestType);
         Assert.AreEqual(NotificationConstants.CheckpointTarget, notifier.PendingTargetType);
         Assert.AreEqual(result.CheckpointId, notifier.PendingTargetId);
-        Assert.IsNotNull(result.ExpiresAt);
-        Assert.AreEqual(24, (result.ExpiresAt.Value - result.CreatedAt).TotalHours, 0.01);
+        Assert.IsNull(result.ExpiresAt);
     }
 
     [TestMethod]

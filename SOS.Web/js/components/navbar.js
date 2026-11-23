@@ -66,29 +66,78 @@ export async function mountNavbar(element, session = null) {
   }, { signal });
   signal.addEventListener('abort', () => qrDialog?.close(), { once: true });
   document.addEventListener('sos:logout', () => qrDialog?.close(), { signal });
-  function closeNavigation() {
-    menuToggle.setAttribute("aria-expanded", "false");
-    menuToggle.setAttribute("aria-label", "Open navigation");
-    element.removeAttribute("data-navigation-open");
-    shell?.removeAttribute("data-navigation-open");
+  const staffSidebar = isStaff && shell?.dataset.layout === "staff";
+  const compactNavigation = window.matchMedia?.("(max-width: 48rem)") ?? null;
+  const sidebarPreferenceKey = "sos:staff-sidebar-collapsed";
+
+  function isCompactNavigation() {
+    return compactNavigation?.matches ?? false;
   }
-  menuToggle.addEventListener("click", () => {
-    const open = menuToggle.getAttribute("aria-expanded") !== "true";
+
+  function sidebarIsCollapsed() {
+    return shell?.hasAttribute("data-sidebar-collapsed") ?? false;
+  }
+
+  function updateNavigationToggle() {
+    if (staffSidebar && !isCompactNavigation()) {
+      const collapsed = sidebarIsCollapsed();
+      menuToggle.setAttribute("aria-expanded", String(!collapsed));
+      menuToggle.setAttribute("aria-label", collapsed ? "Expand navigation sidebar" : "Collapse navigation sidebar");
+      menuToggle.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+      return;
+    }
+    const open = shell?.hasAttribute("data-navigation-open") ?? false;
     menuToggle.setAttribute("aria-expanded", String(open));
     menuToggle.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+    menuToggle.title = open ? "Close navigation" : "Open navigation";
+  }
+
+  function closeNavigation() {
+    menuToggle.setAttribute("aria-expanded", "false");
+    element.removeAttribute("data-navigation-open");
+    shell?.removeAttribute("data-navigation-open");
+    updateNavigationToggle();
+  }
+
+  if (staffSidebar) {
+    let collapsed = false;
+    try {
+      collapsed = window.localStorage?.getItem(sidebarPreferenceKey) === "true";
+    } catch {
+      // Navigation remains usable when browser storage is unavailable.
+    }
+    shell.toggleAttribute("data-sidebar-collapsed", collapsed);
+  }
+  updateNavigationToggle();
+
+  menuToggle.addEventListener("click", () => {
+    if (staffSidebar && !isCompactNavigation()) {
+      const collapsed = !sidebarIsCollapsed();
+      shell.toggleAttribute("data-sidebar-collapsed", collapsed);
+      try {
+        window.localStorage?.setItem(sidebarPreferenceKey, String(collapsed));
+      } catch {
+        // Sidebar state only lasts for this page when browser storage is unavailable.
+      }
+      updateNavigationToggle();
+      return;
+    }
+    const open = menuToggle.getAttribute("aria-expanded") !== "true";
     element.toggleAttribute("data-navigation-open", open);
     shell?.toggleAttribute("data-navigation-open", open);
+    updateNavigationToggle();
   }, { signal });
   element.addEventListener("click", (event) => {
     if (event.target.closest("nav a")) closeNavigation();
   }, { signal });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && menuToggle.getAttribute("aria-expanded") === "true") {
+    if (event.key === "Escape" && shell?.hasAttribute("data-navigation-open")) {
       closeNavigation();
       menuToggle.focus();
     }
   }, { signal });
   shell?.querySelector(".page-content")?.addEventListener("click", closeNavigation, { signal });
+  compactNavigation?.addEventListener?.("change", closeNavigation, { signal });
   element._navbarCleanup = () => controller.abort();
 
   const avatar = element.querySelector("[data-avatar]");

@@ -235,10 +235,23 @@ class _MapScreenState extends State<MapScreen> {
   DateTime? _lastVerificationPromptAt;
   bool _dangerAlertDialogOpen = false;
   bool _credibilityAccessRequested = false;
+  bool? _wasMainMapTabActive;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final tabs = MainTabScope.of(context);
+    final isMainMapTabActive = tabs?.selectedIndex == 2;
+    final wasMainMapTabActive = _wasMainMapTabActive;
+    _wasMainMapTabActive = tabs == null ? null : isMainMapTabActive;
+    if (wasMainMapTabActive == false && isMainMapTabActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || MainTabScope.maybeOf(context)?.selectedIndex != 2) {
+          return;
+        }
+        unawaited(_focusCurrentLocationOnTabReturn());
+      });
+    }
     final provider = context.read<MapProvider>();
     if (!_credibilityAccessRequested) {
       _credibilityAccessRequested = true;
@@ -635,13 +648,23 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _focusCurrentLocationOnOpen() async {
     if (_hasAutoFocusedCurrentLocation) return;
     _hasAutoFocusedCurrentLocation = true;
+    await _focusCurrentLocation();
+  }
+
+  Future<void> _focusCurrentLocationOnTabReturn() async {
+    if (_map == null || _currentLocationMarkerManager == null) return;
+    await _focusCurrentLocation();
+  }
+
+  Future<void> _focusCurrentLocation() async {
     final provider = _provider;
     if (provider == null) return;
+    final map = _map;
     final location = await provider.startCurrentLocationTracking(
       requestPermissionIfDenied: true,
       preferLastKnownPosition: true,
     );
-    if (!mounted || location == null) return;
+    if (!mounted || !identical(map, _map) || location == null) return;
     await _showCurrentLocation(location);
   }
 

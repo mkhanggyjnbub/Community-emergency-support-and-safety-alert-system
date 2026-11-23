@@ -166,8 +166,10 @@ export async function mountMap(root, session) {
       credibilityScore: null,
       credibilityAccessLoaded: false,
       credibilityAccessError: null,
+      resizeObserver: null,
       session,
     };
+    state.resizeObserver = observeMapResize(elements.canvas, map);
     const dispose = () => disposeMapPage(state);
     window.addEventListener("pagehide", dispose, {
       once: true,
@@ -297,6 +299,7 @@ export function focusViewerLocationOnEntry(
 function disposeMapPage(state) {
   if (state.lifecycle.signal.aborted) return;
   state.lifecycle.abort();
+  state.resizeObserver?.disconnect();
   state.intervalIds.forEach((intervalId) => window.clearInterval(intervalId));
   state.intervalIds.length = 0;
   state.directionsPlanner?.dispose?.();
@@ -305,6 +308,22 @@ function disposeMapPage(state) {
   state.checkpointMarkers.forEach((marker) => marker.remove());
   state.sosMarkers.forEach((marker) => marker.remove());
   state.map?.remove?.();
+}
+
+function observeMapResize(canvas, map) {
+  if (typeof ResizeObserver === "undefined") return null;
+  let animationFrame = 0;
+  const observer = new ResizeObserver(() => {
+    window.cancelAnimationFrame(animationFrame);
+    animationFrame = window.requestAnimationFrame(() => map.resize());
+  });
+  observer.observe(canvas);
+  return {
+    disconnect() {
+      observer.disconnect();
+      window.cancelAnimationFrame(animationFrame);
+    },
+  };
 }
 
 async function focusReportedTarget(elements, state) {
@@ -2161,7 +2180,11 @@ async function loadCredibilityAccess(state) {
   }
 }
 
-function ensureFeatureAccess(state, featureCode, action) {
+export function ensureFeatureAccess(state, featureCode, action) {
+  // Map moderators are authorized by the map-management endpoints and do not
+  // have a customer credibility profile to load.
+  if (state.canManageCheckpoints) return true;
+
   const decision = state.credibilityAccess?.get(featureCode);
   if (!state.credibilityAccessLoaded || !decision) {
     window.alert(`Unable to verify whether you can ${action}. Check your connection and try again.`);
