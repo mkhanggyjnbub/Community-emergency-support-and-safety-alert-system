@@ -35,6 +35,10 @@ public interface INotificationRepository : IGenericRepository<Notification>
         Guid notificationId, Guid staffId, bool tracking,
         CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
+    Task<int> CancelScheduledNotificationAsync(
+        Guid notificationId, Guid staffId,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
     Task<(IReadOnlyList<Guid> AppUserIds, IReadOnlyList<Guid> StaffIds)> ResolveTargetsAsync(
         IReadOnlyCollection<string> audiences, string? provinceCode,
         string? communeCode, string? canonicalAddress,
